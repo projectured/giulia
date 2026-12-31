@@ -431,8 +431,12 @@ end
 # Print the variables and the values of a loop, and those of each loop in its head. The block of the last one is the block of the text.
 function print_loop_heads!(printer::Printer, node::Node)
     column = get_next_column(printer)
-    print_loop_head!(printer, node, 0)
     block = node.children[2]
+    rest = 0
+    if has_next_loop_head(printer, block)
+        rest = 1                             # the `,`
+    end
+    print_loop_head!(printer, node, rest)
     while has_next_loop_head(printer, block)
         print!(printer, ",")
         print_next_loop_head!(printer, block.children[1], column)

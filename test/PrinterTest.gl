@@ -900,6 +900,14 @@ function test_printer_writes_the_head_of_a_loop_in_one_form()
            combine_texts([wrap_statement("for a in x\n        # one\n        for b in y\n        end\n    end"), "\n"])
 end
 
+# The `,` before the next loop is a part of the line. With a name of 70 letters the first loop fits, and with one more letter its values start a new line.
+function test_printer_counts_the_sign_behind_the_first_loop_of_a_head()
+    short = combine_texts(["for a in (", fill_name("N", 70), " & 3):2:"])
+    long = combine_texts(["for a in (", fill_name("N", 71), " & 3):2:"])
+    return print_text(wrap_statement(combine_texts([short, "(x + 1), b in x; end"]))) == combine_texts([wrap_statement(combine_texts([short, "(x + 1),\n        b in x\n    end"])), "\n"]) &&
+           print_text(wrap_statement(combine_texts([long, "(x + 1), b in x; end"]))) == combine_texts([wrap_statement(combine_texts([long, "(x +\n            1), b in x\n    end"])), "\n"])
+end
+
 function test_printer_keeps_a_chain_of_comparisons()
     pairs = FormPair[]
     for place in ["VALUE", "x || VALUE", "x && VALUE", "VALUE && x", "VALUE || x", "!(VALUE)", "(VALUE) == y", "[VALUE, x]", "z -> VALUE", "f(VALUE; z = VALUE)", "x + (VALUE)"]
