@@ -3241,7 +3241,7 @@ new type too, without a rule of its own. Only these parts know the difference:
 | `zip-values`: `zip` as a value, `Iterators.product`, the literals `r"…"` and `s"…"`, `Dict` with pairs of different types | dafd251ab | Giulia bootstrap | merged; its near files and the comparisons `reader` and `printer` are green on its branch, and the random collections of `library` too; SetLibraryTest stands in two files (d06ce4696) |
 | `iterators-for-the-parser`: ranges of each type of whole numbers, `reverse_iterator`, `truncate` of a buffer, the type of an item of `1:count` | d65910049, 5470f88cb and 37d41eb05 | Giulia update struct | merged and saved in the library here; green, with LibraryFunctionTest |
 | `questions-green-2`: `applicable`, `hasmethod` and `which` in the language, `which(f, Tuple{T...})`, faults 460, 462, 467 and 485 | 7a483ac20 | Giulia operation functions | merged and saved in the library here; its near files are green on its branch |
-| `iterator-size`: `IteratorSize` and `IteratorEltype` | 0440906b4 | Giulia update struct | merged; ten near files are green on its branch |
+| `iterator-size`: `IteratorSize` and `IteratorEltype`, and the right answer for each collection of the library | 0440906b4 and 6064370f3 | Giulia update struct | merged; the near files are green here and on its branch |
 | `read-a-character`: `read(io, Char)`, `peek(io, Char)` | f30a4d960 | Giulia text and number | merged and saved in the library here; green |
 | `random-number-of-a-type`: `rand(T)` | eb72f7bde | Giulia text and number | merged; `rand(random, T)`, `rand(T, n)` and the matrix forms go into the next join |
 | `comparisons-of-the-night`: the comparisons `patterns` and `orders` (fault 457) | db435dd8e | Giulia CI | merged; only tests and one document |
