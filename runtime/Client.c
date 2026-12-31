@@ -6,6 +6,7 @@
 #include "Runtime.h"
 #include <errno.h>
 #include <limits.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -44,10 +45,29 @@ static char *make_store_path(const char *name) {
     return result;
 }
 
+static const char SOCKET_FILE[] = "socket";                 // `server/Server.gl` makes it
+
+static void check_socket_path(const char *path) {
+    const size_t size = strlen(path), limit = sizeof ((struct sockaddr_un *)NULL)->sun_path - 1;
+    if (size <= limit) return;
+    char text[PATH_MAX + 200];
+    snprintf(text, sizeof text, "the path of the store is too long: %s has %zu bytes, and the path of a socket can have %zu", path, size, limit);
+    errno = 0;
+    fail(text);
+}
+
+// Ends the start of a server in the working folder when no command could reach it.
+void check_store_path(void) {
+    char path[PATH_MAX + sizeof SOCKET_FILE];
+    if (!getcwd(path, PATH_MAX)) fail("cannot find the folder of the store");
+    strcat(strcat(path, "/"), SOCKET_FILE);
+    check_socket_path(path);
+}
+
 static int connect_to_server(void) {
     struct sockaddr_un address = {.sun_family = AF_UNIX};
-    const char *path = make_store_path("socket");
-    if (strlen(path) >= sizeof address.sun_path) fail("the path of the store is too long");
+    const char *path = make_store_path(SOCKET_FILE);
+    check_socket_path(path);
     strcpy(address.sun_path, path);
     int connection = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (connection < 0) fail("cannot make a socket");

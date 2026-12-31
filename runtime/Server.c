@@ -251,6 +251,7 @@ static void start_profile(void) {
 _Noreturn void start_server(const char *folder) {
     if (mkdir(folder, 0755) < 0 && errno != EEXIST) fail(folder);
     if (chdir(folder) < 0) fail(folder);
+    check_store_path();
     copy_files_of_clone();
     check_clone_variable();
     run_program_of_store();
