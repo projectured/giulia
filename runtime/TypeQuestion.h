@@ -354,11 +354,55 @@ static char *list_members(char **table, int64_t type, int64_t array_type, int64_
     return (char *)array;
 }
 
+// Whether Julia has type parameters for a type that the language keeps without them, or with a part that is no value of the language: the names of a tuple with names, a `Vararg`, or a `Type{Label}`.
+static bool hides_parameters(char **table, int64_t type) {
+    static const char *const names[] = {"IOBuffer", "IOContext", "Base.Condition", "Base.CodePointError", "Base.InvalidCharError"};
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    const JuliaPart *part = find_julia_part(description);
+    TupleTypes parts;
+    if (read_tuple_types(description, &parts)) return parts.repeated || is_signature_description(description);
+    if (part->kind == VALUE_FUNCTION) return part->count > 0;
+    if (part->kind == VALUE_POINTER || part->kind == VALUE_VAL || part->kind == VALUE_NAMED_TUPLE) return true;
+    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++)
+        if (is_struct_kind(part->kind) && strcmp(name_type(table, type), names[index]) == 0) return true;
+    return false;
+}
+
+// `T.parameters`: an array with the types and the values in the braces of a type, or with the types of the parts of a tuple type. Only a `DataType` has this field. `val_type` is the number of `Val`,
+// whose description has the types of a symbol, a number and a `Bool`.
+static char *list_parameters(char **table, int64_t type, int64_t val_type, int64_t array_type, int64_t type_type) {
+    static const Text field = {10, "parameters"};
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    const JuliaPart *part = find_julia_part(description);
+    const BracesPart *braces = find_braces_part(description);
+    mark_type(table, type);
+    int64_t place = get_type_place(table, type);
+    if (place) stop(table, FAULT_FIELD, get_type_list((const TypeDescription *)table[type_type])[1 + place], (int64_t)find_symbol(table, &field));
+    refuse_backtrace(table, type, "parameters");
+    if (hides_parameters(table, type)) stop_field(table, "the field `parameters` of the type %s is not in the language yet", name_type(table, type));
+    const int64_t vector[] = {part->count, PART_VALUE_NUMBER_START + 1};
+    TupleTypes parts = {0};
+    if (part->kind == VALUE_ARRAY) parts = (TupleTypes){2, 1, 0, vector};
+    else if (braces) parts = (TupleTypes){braces->count, sizeof braces->parts[0] / sizeof(int64_t), 0, &braces->parts[0].type};
+    else read_tuple_types(description, &parts);
+    Array *array = (Array *)make_object(table, array_type, sizeof *array);
+    *array = (Array){make_elements(table, array_type, parts.count, sizeof(char *)), parts.count, parts.count};
+    char **values = (char **)array->elements;
+    memset(values, 0, parts.count * sizeof *values);
+    for (int64_t index = 0; index < parts.count; index++) {
+        int64_t found = get_tuple_type(&parts, index), held = get_val_word(found);
+        values[index] = is_part_value(found) ? make_open_value(table, find_julia_part((const TypeDescription *)table[val_type])->fields[get_val_kind(found) - VAL_SYMBOL], (const char *)&held)
+                                             : (char *)make_type_value(table, found, type_type);
+    }
+    return (char *)array;
+}
+
 // `subtypes(T)` or `list_argument_types(f, place)`: an array with the types of a list, in the order of their names of now. `compiler/TypeQuestion.gl` describes the list.
 // `asked` is the address of the description of `T` when only the run knows it, or NULL. The elements of the array have an open type when `element_type` is the number of
-// `Type`. The slot 0 asks for the members of the type `asked`. The slot of the list goes into the record of a test, as that of a description, and so does each name.
+// `Type`. The slot 0 asks for the members of the type `asked`, and the number of `Val` below 0 for its type parameters. The slot of the list goes into the record of a test, as that of a description, and so does each name.
 static char *list_types(char **table, int64_t slot, const char *asked, int64_t array_type, int64_t element_type) {
     if (!slot) return list_members(table, find_julia_part((const TypeDescription *)asked)->type, array_type, element_type);
+    if (slot < 0) return list_parameters(table, find_julia_part((const TypeDescription *)asked)->type, -slot, array_type, element_type);
     if (asked) {
         int64_t type = find_julia_part((const TypeDescription *)asked)->type;
         mark_type(table, type);
