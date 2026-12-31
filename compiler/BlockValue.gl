@@ -32,6 +32,11 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
                 count = count + 1
                 child = make_steps(names, child, count)
                 node.children[index] = child
+            elseif child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_TUPLE && has_inner_tuple(child.children[1])
+                child = make_place_node(child, NODE_BLOCK, 0, list_part_steps(names, child))
+                node.children[index] = child
+            elseif child.kind == NODE_FOR && child.name == 0 && has_inner_tuple(child.children[3])
+                open_loop_names!(names, child)
             elseif child.kind == NODE_RETURN && node.kind == NODE_BLOCK && child.name == 0 && length(child.children) == 1 && has_paths(child.children[1]) && child.children[1].kind != NODE_TRY
                 child = make_plain_statement(names, child.children[1])
                 give_path_values!(names, child, 0)
@@ -114,6 +119,63 @@ function has_one_name(node::Node, names::Vector{Int})::Bool
         end
     end
     return false
+end
+
+# -------------------------------------------------------------------------------------------------------------------- a tuple in a tuple of places
+
+# A tuple in the names of a loop, of an assignment or of an argument of a closure. Its part gets a hidden name, and a statement of its own takes the part apart:
+#
+#     for (index, (name, value)) in items … end    # for (index, W) in items; LOCAL name; LOCAL value; name, value = W; … end
+#
+# `W` is a hidden variable. As in Julia, it is taken apart behind the last part of the tuple around it.
+
+# Change a loop with such a tuple. Its names are new ones in each pass, and hide the variables around the loop.
+function open_loop_names!(names::TextTable, loop::Node)
+    steps = Node[]
+    for place in loop.children[3].children
+        if place.kind == NODE_TUPLE
+            for name in list_part_names(names, place)
+                push!(steps, make_place_node(place, NODE_LOCAL, name, Node[]))
+            end
+        end
+    end
+    loop.children[3] = open_inner_tuples!(steps, names, loop.children[3], false)
+    block = loop.children[2]
+    for statement in block.children
+        push!(steps, statement)
+    end
+    block.children = steps
+end
+
+# The statements for an assignment to a tuple, which can have another tuple in it. When the values stand in the text, each place gets its value from left to right, as in Julia.
+function list_part_steps(names::TextTable, assignment::Node)
+    steps = Node[]
+    places = assignment.children[1]
+    if has_inner_tuple(places)
+        places = open_inner_tuples!(steps, names, places, assignment.children[2].kind == NODE_TUPLE)
+    end
+    all_steps = [make_place_node(assignment, NODE_ASSIGNMENT, 0, [places, assignment.children[2]])]
+    for step in steps
+        push!(all_steps, step)
+    end
+    return all_steps
+end
+
+# The tuple with a hidden name in the place of each tuple in it, or of each place when `hides_all` is true. Add the statements that give the hidden parts to their places.
+function open_inner_tuples!(steps::Vector{Node}, names::TextTable, tuple::Node, hides_all::Bool)::Node
+    parts = Node[]
+    for place in tuple.children
+        if place.kind == NODE_TUPLE || hides_all
+            hidden = get_number!(names, combine_texts([HIDDEN_NAME_START, "of node ", make_number_text(place.number)]))
+            push!(parts, make_place_node(place, NODE_NAME, hidden, Node[]))
+            for step in list_part_steps(names, make_place_node(place, NODE_ASSIGNMENT, 0, [place, make_place_node(place, NODE_NAME, hidden, Node[])]))
+                push!(steps, step)
+            end
+        else
+            push!(parts, place)
+        end
+    end
+    return make_place_node(tuple, NODE_TUPLE, tuple.name, parts)
 end
 
 # --------------------------------------------------------------------------------------------------------------------- the value of a path

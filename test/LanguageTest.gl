@@ -990,6 +990,31 @@ function test_language_run_symbols_of_signs()
            Symbol("=") === :(=) && Symbol(".") === :.
 end
 
+# The names of a loop hide the variables around it, also in a tuple of names. A value in the text gives its parts from left to right, and another value gives a tuple in it last.
+function test_language_run_names_in_names()
+    a = 5
+    b = 6
+    total = 0
+    items = [(1, (2, 3)), (4, (5, 6))]
+    for (index, (a, b)) in enumerate([(7, 8), (9, 10)])
+        a = a * index
+        total = total + a + b
+    end
+    lists = [c - b for (b, (c, _)) in items if c > 2]
+    places = map(((d, (e, f)),) -> d * e + f, items)
+    first, (second, (third,)) = 1, (a, (b,))
+    (left, right), left = (1, 2), 3
+    value = ((1, 2), 3)
+    (low, high), low = value
+    text = ""
+    for (key, (name, count)) in ["x" => ("y", 1), "z" => ("w", 2)], part in 1:count
+        text = "$text$key$name$part "
+    end
+    open_total = sum(d * e for (d, (e, f)) in Any[(1, (2, 3)), (4, [5, 6])] if f > 3; init = 1)
+    return total == 7 + 8 + 18 + 10 && (a, b) == (5, 6) && lists == [1] && places == [5, 26] && (first, second, third) == (1, 5, 6) && (left, right) == (3, 2) && (low, high) == (1, 2) &&
+           text == "xy1 zw1 zw2 " && open_total == 21
+end
+
 function test_language_run_signs_for_a_terminal()
     name = "a"
     text = "\e[7m$name\e[0m\a\b\f\v\'"

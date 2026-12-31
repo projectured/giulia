@@ -1187,13 +1187,13 @@ function parse_try!(parser::Parser)::Node
     return finish_node(parser, start, NODE_TRY, variable, [body, catch_block, finally_block])
 end
 
-# Whether a node is a tuple of one name or more, which a loop or an argument of a closure can take apart.
-function has_only_names(node::Node)
+# Whether a node is a tuple of one name or more, which a loop or an argument of a closure can take apart. A part can be such a tuple itself, as in `(index, (name, value))`.
+function has_only_names(node::Node)::Bool
     if node.kind != NODE_TUPLE || length(node.children) == 0
         return false
     end
     for part in node.children
-        if part.kind != NODE_NAME
+        if part.kind != NODE_NAME && !has_only_names(part)
             return false
         end
     end
@@ -1294,7 +1294,7 @@ function refuse_changed_variables!(parser::Parser, loops::Vector{Node}, block::N
         if loops[index].name != 0
             refuse_assignments!(parser, loops[index].name, block)
         else
-            for variable in loops[index].children[3].children
+            for variable in list_given_places(loops[index])
                 refuse_assignments!(parser, variable.name, block)
             end
         end
@@ -1321,13 +1321,13 @@ end
 # Whether an assignment gives a value to a variable, also as one of two or more.
 function changes_variable(assignment::Node, variable::Int)
     place = assignment.children[1]
-    return place.kind == NODE_NAME && place.name == variable || has_only_names(place) && has_name(place.children, variable)
+    return place.kind == NODE_NAME && place.name == variable || has_only_names(place) && has_name(list_tuple_places(place), variable)
 end
 
 # Whether a loop, a `catch` or a closure has a variable of its own with a name.
 function makes_variable(node::Node, name::Int)
     if node.kind == NODE_FOR && node.name == 0
-        return has_name(node.children[3].children, name)
+        return has_name(list_given_places(node), name)
     elseif node.kind == NODE_FOR || node.kind == NODE_TRY
         return node.name == name
     end
@@ -2201,14 +2201,23 @@ end
 function make_loop_closure(loop::Node, value::Node)::Node
     argument = make_name_node(loop, loop.name)
     if loop.name == 0
-        names = Node[]
-        for part in loop.children[3].children
-            push!(names, make_name_node(part, part.name))
-        end
-        argument = make_inner_statement(loop.children[3], NODE_TUPLE, names)
+        argument = copy_part_names(loop.children[3])
     end
     result = make_inner_statement(value, NODE_RETURN, [value])
     return make_inner_statement(value, NODE_CLOSURE, [make_inner_statement(argument, NODE_LIST, [argument]), make_node(NODE_NONE, 0, Node[]), make_inner_statement(value, NODE_BLOCK, [result])])
+end
+
+# The tuple of the names of a loop again, for a closure of its own.
+function copy_part_names(tuple::Node)::Node
+    names = Node[]
+    for part in tuple.children
+        if part.kind == NODE_TUPLE
+            push!(names, copy_part_names(part))
+        else
+            push!(names, make_name_node(part, part.name))
+        end
+    end
+    return make_inner_statement(tuple, NODE_TUPLE, names)
 end
 
 function make_name_node(place::Node, name::Int)

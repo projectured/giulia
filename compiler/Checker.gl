@@ -3096,7 +3096,9 @@ function check_address!(checker::FunctionChecker, node::Node, user::String)
 end
 
 function describe_value(checker::FunctionChecker, node::Node)::String
-    if node.kind == NODE_NAME || node.kind == NODE_CONSTANT_READ
+    if node.kind == NODE_NAME && is_hidden_name(checker.program.names, node.name)
+        return "this part"
+    elseif node.kind == NODE_NAME || node.kind == NODE_CONSTANT_READ
         return get_text(checker.program.names, node.name)
     elseif node.kind == NODE_INVOKE
         return describe_value(checker, node.children[1])

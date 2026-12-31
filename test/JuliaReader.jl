@@ -585,7 +585,8 @@ function describe_new_variable(variable)
     is_named_function(variable) && return describe_statement(variable)
     check(Meta.isexpr(variable, :(=), 2))
     place = variable.args[1]
-    check(!Meta.isexpr(place, (:ref, :.)) && !(Meta.isexpr(place, :tuple) && !all(part -> part isa Symbol, place.args)))
+    check(!Meta.isexpr(place, (:ref, :.)))
+    Meta.isexpr(place, :tuple) && describe_part_names(place)
     return describe_statement(variable)
 end
 
@@ -598,14 +599,14 @@ function describe_closure_argument(argument)
     return join_parts("-", describe_type(type), "-", describe_part_names(names))
 end
 
-"One name or more in parentheses, each for a part of a tuple."
+"One name or more in parentheses, each for a part of a tuple. A part can be such a tuple itself."
 function describe_part_names(names)
-    check(!isempty(names.args) && all(name -> name isa Symbol, names.args))
+    check(!isempty(names.args) && all(name -> name isa Symbol || Meta.isexpr(name, :tuple), names.args))
     return join_parts("tuple", map(describe_part_name, names.args)...)
 end
 
 "A name with only the letter `_` stands for a part that nobody uses."
-describe_part_name(name) = is_unused_name(name) ? string(name) : describe_variable(name)
+describe_part_name(name) = Meta.isexpr(name, :tuple) ? describe_part_names(name) : is_unused_name(name) ? string(name) : describe_variable(name)
 is_unused_name(name) = all(==('_'), string(name))
 
 "A place that an assignment gives a value."
@@ -809,6 +810,8 @@ function describe_statement(statement)
     elseif head === :(=)
         if Meta.isexpr(args[1], :tuple)
             check(!isempty(args[1].args))
+            # A tuple in the tuple has a name in each place.
+            any(place -> Meta.isexpr(place, :tuple), args[1].args) && return join_parts("=", describe_part_names(args[1]), describe_value(args[2]))
             places = [place isa Symbol ? describe_part_name(place) : describe_place(place) for place in args[1].args]
             return join_parts("=", join_parts("tuple", places...), describe_value(args[2]))
         elseif Meta.isexpr(args[1], :(::), 2) && args[1].args[1] isa Symbol

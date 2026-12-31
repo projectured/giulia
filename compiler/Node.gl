@@ -220,14 +220,42 @@ function is_counted(values::Node)
     return has_range_form(values) && values.type == 0
 end
 
-# The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple, or the one place.
+# The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple and of the tuples in it, or the one place.
 function list_given_places(node::Node)
     if node.kind == NODE_FOR
-        return node.children[3].children
+        return list_tuple_places(node.children[3])
     elseif node.children[1].kind == NODE_TUPLE
-        return node.children[1].children
+        return list_tuple_places(node.children[1])
     end
     return [node.children[1]]
+end
+
+# Whether a tuple of places has another tuple in it, as in `for (index, (name, value)) in items`. The check works on a tree without one (`open_inner_tuples!`).
+function has_inner_tuple(tuple::Node)
+    for place in tuple.children
+        if place.kind == NODE_TUPLE
+            return true
+        end
+    end
+    return false
+end
+
+# The places in a tuple and in the tuples in it, from left to right.
+function list_tuple_places(tuple::Node)::Vector{Node}
+    if !has_inner_tuple(tuple)
+        return tuple.children
+    end
+    found = Node[]
+    for place in tuple.children
+        if place.kind == NODE_TUPLE
+            for inner in list_tuple_places(place)
+                push!(found, inner)
+            end
+        else
+            push!(found, place)
+        end
+    end
+    return found
 end
 
 # Whether a node itself gives a variable a value: an assignment, a `try` with a name for its exception, or a local function. The nodes in it do not count.
@@ -288,7 +316,7 @@ end
 # The names of the variables in the parentheses of a loop or of an argument of a closure.
 function list_part_names(names::TextTable, tuple::Node)
     found = Int[]
-    for place in tuple.children
+    for place in list_tuple_places(tuple)
         if !is_unused_name(names, place.name)
             push!(found, place.name)
         end

@@ -670,6 +670,15 @@ function test_reader_takes_where_as_a_name()
            are_refused([make_refused_return("a where T", "a type has no `where` of its own"), make_refused_return("(a\n where {T})", "a type has no `where` of its own")])
 end
 
+function test_reader_takes_names_in_names()
+    lines = ["for (i, (b, c)) in xs\n a = b\nend", "for (i, (b, (c, _))) in xs, ((d,), e) in b\n a = d\nend", "a = [b for (i, (b, c)) in xs if c > i]", "a = sum(b * i for (i, (b, c)) in xs; init = 0)",
+             "a = map(((i, (b, c)),) -> b + i, xs)", "a = map(xs) do (i, (b, c))\n return b\nend", "i, (b, c) = xs", "(b, c), i = xs", "a = (i, (b, c)) = xs", "local (i, (b, c)) = xs", "let (i, (b, c)) = xs\n a = b\nend"]
+    names_alone = "a tuple in the places before a `=` needs a name in each place"
+    return are_read([combine_texts(["function f(a, xs)\n", line, "\nreturn a\nend"]) for line in lines]) &&
+           are_refused([make_refused_body("$line\nreturn xs", 2, names_alone) for line in ["i, (b, xs.c) = xs", "i, (b, xs[1]) = xs", "xs[1], (b, c) = xs"]]) &&
+           are_unread(["function f(xs)\nfor (i, $part) in xs\nend\nreturn xs\nend" for part in ["()", "(b, 1)", "(b, c.d)", "[b, c]", "(b; c)"]])
+end
+
 function test_reader_refuses_a_name_that_no_thing_can_have()
     for name in ["ccall", "cglobal", "var\"a b\""]
         texts = [

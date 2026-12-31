@@ -1173,6 +1173,11 @@ function test_printer_keeps_where_as_a_name()
     return print_text(text) == text
 end
 
+function test_printer_keeps_names_in_names()
+    text = "function f(xs)\n    for (i, (b, (c, _))) in xs, ((d,), e) in b\n        k, (l, m) = xs\n        (l, m), k = xs\n    end\n    a = map(((i, (b, c)),) -> b + i, xs)\n    return [b for (i, (b, c)) in a if c > i]\nend\n"
+    return print_text(text) == text
+end
+
 function test_printer_keeps_each_form_of_a_command()
     return print_text(make_command_program()) == make_command_program()
 end

@@ -314,9 +314,11 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     end
     for index in 1:length(arguments)
         if has_part_names(arguments[index])
-            statement = make_part_statement(names, arguments[index], index)
-            statement.number = arguments[index].number
-            check_taken_apart!(inner, statement)
+            statements = make_part_statements(names, arguments[index], index)
+            statements[1].number = arguments[index].number
+            for statement in statements
+                check_taken_apart!(inner, statement)
+            end
         end
     end
     mark_short_result!(node)
