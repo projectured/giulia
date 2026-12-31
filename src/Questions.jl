@@ -140,25 +140,39 @@ get_answer_text(questions::Questions, slot::String) = questions.program.answers.
 find_name(questions::Questions, name::Int) = name == 0 ? nothing : questions.program.names.texts[name]
 
 """
+Errors with their lines. The names in a message without a long number are those that a person reads, so its lists get their order here. `show_names` gives it to each other message.
+"""
+function make_code_errors(program, lines, messages)
+    return map(lines, messages) do line, message
+        occursin(Char(Compiler.THING_MARK), message) && return CodeError(line, message)
+        shown = Compiler.write_circle_lists(program, message)
+        while !Compiler.has_each_answer!(program)
+            shown = Compiler.write_circle_lists(program, message)
+        end
+        return CodeError(line, Compiler.show_lists(shown))
+    end
+end
+
+"""
 The answer about the definition in a slot, as a check. An abstract type has the check of a struct, and so has a constant, which has an answer only
 when it is computed, a set of restrictions, a name for a type or a scoped value.
 """
 function make_check(questions::Questions, slot::String)
     (; program) = questions
     definition = questions.known.definitions[slot]
-    definition isa ConstantDefinition && isempty(get_answer_text(questions, slot)) && return StructCheck([], nothing, nothing)
+    definition isa ConstantDefinition && isempty(get_answer_text(questions, slot)) && return StructCheck([], [], nothing)
     number = Compiler.get_number!(program.names, slot)
     answer = read_answer(questions, slot)
-    errors = map(CodeError, Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
-    obstacle = find_name(questions, answer.obstacle)
+    errors = make_code_errors(program, Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
+    obstacles = program.names.texts[answer.obstacles]
     if !(definition isa FunctionDefinition)
         kind, code_slot = find_answer_kind(questions, slot)
-        return StructCheck(errors, obstacle, kind == Compiler.ASK_FUNCTION ? code_slot : nothing)
+        return StructCheck(errors, obstacles, kind == Compiler.ASK_FUNCTION ? code_slot : nothing)
     end
     called_slots = [program.names.texts[name] for name in answer.called_slots]
-    warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
+    warnings = make_code_errors(program, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
     value_slots = [program.names.texts[name] for name in answer.value_slots]
-    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots, slot, isempty(definition.keywords))
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacles, warnings, value_slots, slot, isempty(definition.keywords))
 end
 
 function read_answer(questions::Questions, slot::String)
@@ -341,11 +355,11 @@ function walk_made_slots(find_check, slots)
 end
 
 """
-The slots without a definition that a function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. This code can be
+The slots without a definition that a function calls, the trees of the comparisons that it has as values, and the exact codes that block it. Such a code can be
 behind another exact code whose method has an error, and then no called slot names it. A computed constant needs the slot of its value.
 """
 get_needed_made_slots(check::FunctionCheck) = [filter(is_made_slot, check.called_slots); filter(has_made_tree, check.value_slots);
-                                               filter(is_exact_slot, [something(check.blocked_by, "")])]
+                                               filter(is_exact_slot, check.blocked_by)]
 get_needed_made_slots(check::StructCheck) = check.value_slot === nothing ? String[] : [check.value_slot]
 
 """
@@ -370,25 +384,25 @@ function make_made_check(questions::Questions, slot::String)
         if Compiler.has_own_errors(program, number)
             message_definition = Compiler.find_message_definition(program, number)
             find_lines(nodes) = Compiler.find_lines(program, message_definition, Compiler.find_message_nodes(program, number, nodes))
-            append!(errors, map(CodeError, find_lines(answer.error_nodes), answer.error_messages))
-            is_exact_slot(slot) && append!(warnings, map(CodeError, find_lines(answer.warning_nodes), answer.warning_messages))
+            append!(errors, make_code_errors(program, find_lines(answer.error_nodes), answer.error_messages))
+            is_exact_slot(slot) && append!(warnings, make_code_errors(program, find_lines(answer.warning_nodes), answer.warning_messages))
         end
     end
     definition = find_name(questions, Compiler.find_made_method(program, number))
-    obstacle = isempty(errors) ? find_made_obstacle(questions, slot) : nothing
-    return FunctionCheck(result_type, filter(!=(slot), called_slots), errors, obstacle, warnings, value_slots, definition, code_definition != 0)
+    obstacles = isempty(errors) ? list_made_obstacles(questions, slot) : String[]
+    return FunctionCheck(result_type, filter(!=(slot), called_slots), errors, obstacles, warnings, value_slots, definition, code_definition != 0)
 end
 
 """
-The definition that blocks a slot without a definition, or `nothing`. The answer about the code of the slot read the answer about its function. That
+The definitions that block a slot without a definition. The answer about the code of the slot read the answer about its function. That
 answer is empty for a slot that no method has, such as `h(Int; q::Int)` for a method without a keyword `q`. A function with an obstacle before this call
 names the slot, because it does not ask for the error of the call yet, and nothing else blocks the slot.
 """
-function find_made_obstacle(questions::Questions, slot::String)
+function list_made_obstacles(questions::Questions, slot::String)
     (; program) = questions
-    definition = Compiler.find_answered_obstacle(program, Compiler.get_number!(program.names, slot))
-    (definition == 0 || isempty(get_answer_text(questions, slot)) || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
-    return program.names.texts[definition]
+    definitions = Compiler.list_answered_obstacles(program, Compiler.get_number!(program.names, slot))
+    (isempty(definitions) || isempty(get_answer_text(questions, slot)) || Compiler.is_function_valid(read_answer(questions, slot))) && return String[]
+    return program.names.texts[definitions]
 end
 
 """

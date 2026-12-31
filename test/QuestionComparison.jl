@@ -248,7 +248,7 @@ function check_set(program, slot)
     messages = [message for (_, message) in get_function_errors(program, slot)]
     broken = filter(is_broken_set, messages)
     (summary.kept == 0 || length(broken) < length(messages)) && return nothing, true
-    has_answer(kind) = Compiler.read_function_answer(program, get_answer(program, kind, slot)).obstacle == 0
+    has_answer(kind) = isempty(Compiler.read_function_answer(program, get_answer(program, kind, slot)).obstacles)
     has_answer(Compiler.ASK_FUNCTION) || return nothing, true
     expected = count(fact -> Compiler.has_fact(summary.kept, fact) && (summary.values[fact] != Compiler.FACT_YES || summary.promises[fact] != 0),
                      1:Compiler.FACT_COUNT)
@@ -294,7 +294,7 @@ function check_break_steps(questions, slot)
     text = known.definitions[slot].text
     # A function with an error, and one that uses a definition with an error, have no steps.
     answer = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_BODY, slot))
-    has_check = isempty(answer.error_messages) && answer.obstacle == 0 && startswith(slot, r"r\d")
+    has_check = isempty(answer.error_messages) && isempty(answer.obstacles) && startswith(slot, r"r\d")
     reads(field) = occursin("tally.$field", condition)
     assigned = any(field -> reads(field) && occursin("tally.$field = ", text), ("total", "calls", "last"))
     changed = reads("last") && any(change -> occursin(change, text), ("push!(tally.last", "last[1] = "))

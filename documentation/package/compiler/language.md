@@ -3501,7 +3501,7 @@ Each of them has a plan:
 - `invoke` of a struct with the default constructor is refused.
 - In an `invoke`, the value at the place of `typeof(x)` is `x` itself, when `x` has an open type.
 - A warning for two methods without a winner comes from the meets of the call and two methods. It can name meets where a third method wins
-  for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call gets warnings for at most 64 lists of meets.
+  for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call with more than 64 lists of meets gets a warning that names none of them.
 - The print of a union names its members with `Nothing` first and the others in the order of their names. Julia puts the types without fields
   first, then the types whose values hold no pointer, and then the others, each group in the order of the names.
 - The language takes no union that a variable makes from two types, except a union with `Nothing`. [`name::Type = value`](#the-type-of-a-variable) names one.

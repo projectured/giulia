@@ -183,6 +183,18 @@ function describe_missing_entry(slot::String, found::Int)
     return combine_texts(["the program has more than one ", slot])
 end
 
+# The definitions with an error that stop something: "area(Box) has an error", or "area(Box) and area(Ring) have an error".
+function describe_error_slots(program::Program, error_slots::Vector{Int})
+    texts = String[]
+    for slot in error_slots
+        push!(texts, get_text(program.names, slot))
+    end
+    if length(texts) == 1
+        return combine_texts([texts[1], " has an error"])
+    end
+    return combine_texts([make_shown_list(texts, " and "), " have an error"])
+end
+
 # Why a function can not run, or "".
 function find_run_obstacle(program::Program, obstacles::Obstacles, slot::Int)
     error_slot = find_value(obstacles.error_slots, slot)

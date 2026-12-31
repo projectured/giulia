@@ -926,7 +926,7 @@ end
     # An error of the method blocks the line, as it blocks each caller.
     program = ask_about(LINE_PROGRAM * "function broken(cell::Cell{T}) where {T}\n    return missing_function(cell)\nend\nprecompile(broken, (Cell{Int},))\n")
     @test first.(find_errors(program)) == ["broken(Cell)"]
-    @test program.names.texts[read_function(program, "precompile(broken, Cell{Int})").obstacle] == "broken(Cell)"
+    @test program.names.texts[read_function(program, "precompile(broken, Cell{Int})").obstacles] == ["broken(Cell)"]
     @test get_answer(program, Compiler.ASK_LINE_CALLS, "broken(Cell)") == ""
     # With a written result type, the caller of a function with an error is not blocked, and neither is the line. The function has the error, and the line has no warning about it.
     program = ask_about(LINE_PROGRAM * "function broken(value::Int)\n    return missing_function(value)\nend\nfunction describe(cell::Cell{T})::String where {T}\n    return broken(cell.value)\nend\n" *

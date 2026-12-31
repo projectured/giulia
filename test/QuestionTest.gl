@@ -109,7 +109,7 @@ function describe_checked_edit(program::Program, text::String)::String
         check = check_definition(program, definition)
         if !is_valid_check(check)
             if length(check.errors) == 0
-                push!(errors, describe_slot_error(make_blocked_slot(check.slot, check.blocked_by)))
+                push!(errors, describe_slot_error(make_blocked_slot(check.slot, join_texts(check.blocked_by, ", "))))
             end
             for found in check.errors
                 push!(errors, describe_slot_error(SlotError(check.slot, found.line, found.message)))

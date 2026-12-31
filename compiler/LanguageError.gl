@@ -31,8 +31,8 @@ function write_language_errors(program::Program, slot::Int, body::String)
         return ""
     end
     add_language_errors!(checker, errors)
-    return write_function_answer(program, FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
-        checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[], checker.value_slots))
+    return write_function_answer(program, FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacles, checker.called_slots, make_function_code(),
+        checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[], checker.value_slots, Int[]))
 end
 
 # The slots of the answer about a body that can stand for a method of the language. Most functions have none, so no other slot gets a number here.

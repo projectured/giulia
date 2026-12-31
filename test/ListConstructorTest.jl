@@ -115,7 +115,7 @@ end
 # Julia takes `Frame{Int,String}(items...)` for two values, because the constructor of the struct is a method for each `Frame{A,B}`. The language does not know this rule.
 const NO_WINNER = "and none of them accepts fewer types"
 const CONSTRUCTOR_ERRORS = [
-    "Frame{Int,String}(1, \"a\")" => "the call Frame{Int,String}(Int, String) fits Frame{Int,String}(Vararg{Any}) and Frame{Int,String}(Int, String), $NO_WINNER; write a method for " *
+    "Frame{Int,String}(1, \"a\")" => "the call Frame{Int,String}(Int, String) fits Frame{Int,String}(Int, String) and Frame{Int,String}(Vararg{Any}), $NO_WINNER; write a method for " *
                                      "Frame{Int,String}(Int, String), or make one of them narrower",
     "Count{Int}(\"a\")" => "there is no Count{Int}(String); Count{Int} exists as Count{Int}(Vararg{Int})",
     "Count{String}(1)" => "there is no Count{String}(Int); Count{String} exists as Count{Int}(Vararg{Int})",

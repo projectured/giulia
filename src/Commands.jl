@@ -456,14 +456,16 @@ describe_warnings(checked::CheckedProgram, slot::String) =
 function describe_messages(checked::CheckedProgram, slot::String, messages::Vector{CodeError}, get_nodes)
     isempty(messages) && return []
     is_made_slot(slot) && return describe_made_messages(checked, slot, messages === checked.checks[slot].errors ? Compiler.list_made_errors : Compiler.list_exact_warnings)
-    lines = @lock COMPILER_LOCK begin
+    nodes, lines = @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound, program) = questions
         number = Compiler.get_number!(program.names, slot)
         nodes = get_nodes(read_answer(questions, slot))
-        Compiler.find_shown_lines(bound, Compiler.find_slot_thing(bound, number), nodes)
+        nodes, Compiler.find_shown_lines(bound, Compiler.find_slot_thing(bound, number), nodes)
     end
-    return show_names(checked, [(; slot = get_shown_slot(slot), line, message.message) for (line, message) in zip(lines, messages)])
+    shown = show_names(checked, [(; slot = get_shown_slot(slot), line, message.message) for (line, message) in zip(lines, messages)])
+    # Two messages at one node, such as those of two members of a union, have no order in the program, so they get the one of their texts.
+    return shown[sort(eachindex(shown); by = index -> (findfirst(==(nodes[index]), nodes), shown[index].message))]
 end
 
 "The messages about a slot that the compiler makes. They stand at definitions, because its code has no text."
@@ -527,7 +529,7 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     errors = [(; error.line, error.message) for error in [describe_errors(checked, definition_slot); made_errors]]
     code_slot = is_function_line ? slot : get_code_slot(checks, slot)
     code_check = get(checks, code_slot, nothing)
-    blocked_by = get_shown_slot(check.blocked_by)
+    blocked_by = sort_by_names!(checked, unique(get_shown_slot(obstacle) for obstacle in check.blocked_by))
     code_check isa FunctionCheck || return show_names(checked, (; line..., errors, blocked_by))
     callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [code_slot])))))
     return show_names(checked, (; slot, group, text, result = code_check.result_type, callers, errors, blocked_by))

@@ -261,7 +261,7 @@ function compare_errors_of(random, text; function_count)
             # A general code has each error of its method as a warning.
             new_warnings = filter(warning -> !contains(warning, "missing_definition") && !contains(warning, OWN_MESSAGE), setdiff(warnings, known))
             is_same = length(errors) == length(expected) && all(contains.(errors, expected)) && isempty(new_warnings)
-            counts[:blocked] += is_same && isempty(errors) && Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, name)).obstacle != 0
+            counts[:blocked] += is_same && isempty(errors) && !isempty(Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, name)).obstacles)
             is_same && continue
             counts[:different] += 1
             println("an error in $slot$(length(changed) == 2 ? ", and an own error in $other" : ""): $name has the errors $errors and the new warnings $new_warnings\n",

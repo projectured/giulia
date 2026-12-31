@@ -441,8 +441,6 @@ function test_run_names_stopped_selection()
     run = run_main(server, combine_texts([program, "\n", COMBINE_METHODS]), "1")
     line = read_line_bytes(run.output)
     end_test_server(server)
-    # The order of the two methods is that of the store.
-    line = replace_text(line, "combine(Shape, Box) and combine(Box, Shape)", "combine(Box, Shape) and combine(Shape, Box)")
     return check_text(line, combine_texts(["{\"step\": 0, \"fault\": \"stopped\", \"reason\": \"the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) ",
                                            "with the types of its values, and none of them accepts fewer types\"}"]))
 end

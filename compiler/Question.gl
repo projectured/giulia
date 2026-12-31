@@ -120,6 +120,12 @@ function make_open_question(number::Int, place::Int)
     return OpenQuestion(number, Int[], 0, 1, true, place)
 end
 
+# A method that takes a closure of the method `owner`, so its own answer waits for the check of this method.
+struct ClosureTaker
+    owner::Int
+    method::Int
+end
+
 # The state of the computations that one worker runs now, one inside the other. The rest of `Program` is about the program itself: its questions and their answers. So the answers do not
 # depend on the worker, and a second worker needs only a second object of this type.
 mutable struct Worker
@@ -128,6 +134,9 @@ mutable struct Worker
     last_mark::Int                           # the last mark that `start_mark!` gave
     needed::Int                              # the first question that has no answer yet, and that a computation needs
     circle::Vector{Int}                      # the slots of all functions that call each other, while their answers are computed, in the order of their texts
+    circle_places::NumberMap                 # for each of these slots, its place in `circle`
+    circle_methods::Vector{Int}              # their methods as an error names them, each one time
+    closure_takers::Vector{ClosureTaker}     # those of them that take a closure
     is_in_circle::Bool                       # the computation of a question of a circle runs
     also_needed::Vector{Int}                 # the other questions without an answer that a computation with `ask_each` needs
     searches_inside::Bool                    # the innermost computation finds a missing answer of a chain inside itself
@@ -141,7 +150,7 @@ mutable struct Worker
 end
 
 function make_worker()
-    return Worker(Vector{Int}[], Int[], 0, 0, Int[], false, Int[], false, 0, OpenQuestion[], Int[], false, UInt8[], Int[], Int[])
+    return Worker(Vector{Int}[], Int[], 0, 0, Int[], make_number_map(), Int[], ClosureTaker[], false, Int[], false, 0, OpenQuestion[], Int[], false, UInt8[], Int[], Int[])
 end
 
 # The questions about one program, which can change. After a change, `update_program!` finds the answers again.
@@ -728,13 +737,13 @@ function answer_circle!(program::Program, place::Int)
         worker.open[place].first = place
         return
     end
-    worker.circle = list_circle_slots(program, numbers)
+    start_circle!(program, numbers)
     computations = Record[]
     for number in numbers
         worker.needed = 0
         push!(computations, compute_circle_record!(program, number))
     end
-    worker.circle = Int[]
+    end_circle!(worker)
     worker.needed = 0
     worker.also_needed = Int[]
     while length(numbers) > 0
@@ -745,26 +754,71 @@ function answer_circle!(program::Program, place::Int)
     end
 end
 
-# The slots of the functions of a circle, in the order of their texts: those whose body is a question of the circle. A circle without a body is one of
+# Put the functions of a circle into the worker: those whose body is a question of the circle, in the order of the texts of their slots. A circle without a body is one of
 # facts, whose answers say that nothing is known: the names of its questions stand for it, so that a computation sees a circle.
-function list_circle_slots(program::Program, numbers::Vector{Int})
-    texts = String[]
+function start_circle!(program::Program, numbers::Vector{Int})
+    bodies = String[]
+    others = String[]
     for number in numbers
         if program.questions[number].kind == ASK_BODY
-            push!(texts, get_text(program.names, program.questions[number].name))
+            push!(bodies, get_text(program.names, program.questions[number].name))
+        else
+            push!(others, get_text(program.names, program.questions[number].name))
         end
     end
-    if length(texts) == 0
-        for number in numbers
-            push!(texts, get_text(program.names, program.questions[number].name))
-        end
+    if length(bodies) > 0
+        program.worker.circle = list_sorted_names!(program, bodies)
+        add_circle_methods!(program)
+    else
+        program.worker.circle = list_sorted_names!(program, others)
     end
+    for place in 1:length(program.worker.circle)
+        set_value!(program.worker.circle_places, program.worker.circle[place], place)
+    end
+end
+
+function end_circle!(worker::Worker)
+    worker.circle = Int[]
+    worker.circle_places = make_number_map()
+    worker.circle_methods = Int[]
+    worker.closure_takers = ClosureTaker[]
+end
+
+function list_sorted_names!(program::Program, texts::Vector{String})
     sort_texts!(texts)
-    slots = Int[]
+    names = Int[]
     for text in texts
-        push!(slots, get_number!(program.names, text))
+        push!(names, get_number!(program.names, text))
     end
-    return slots
+    return names
+end
+
+# Find the methods of the functions in `Worker.circle`, and which of them take a closure. The error of each method of the circle reads both.
+function add_circle_methods!(program::Program)
+    names = program.names
+    worker = program.worker
+    places = make_number_map()
+    for slot in worker.circle
+        method = get_shown_method(names, get_positional_slot(names, slot))
+        if find_value(places, method) == 0
+            set_value!(places, method, 1)
+            push!(worker.circle_methods, method)
+        end
+        types = get_slot_types(names, slot)
+        for type in get_exact_types(names, slot)
+            # An exact code has the type of a closure behind its arguments, as in `apply(Any) where {Closure {1, f(Int)}}`.
+            push!(types, type)
+        end
+        owners = Int[]
+        for type in types
+            if type != 0
+                add_closure_owners!(names, type, owners)
+            end
+        end
+        for owner in owners
+            push!(worker.closure_takers, ClosureTaker(owner, method))
+        end
+    end
 end
 
 # Whether an own property ends the circle of some questions. The code of a property for one name leaves out the written result type `Any` of its method only when its

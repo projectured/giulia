@@ -125,7 +125,7 @@ end
 
 # Find the steps of a checked function that can break a condition. The function calls the condition of each one.
 function find_struct_steps!(checker::FunctionChecker)
-    if !checker.uses_condition || length(checker.error_nodes) > 0 || checker.obstacle != 0
+    if !checker.uses_condition || length(checker.error_nodes) > 0 || length(checker.obstacles) > 0
         return
     end
     held = Vector{Int}[]                     # for each variable, the reads of a field that can give its array, as places in `struct_reads`

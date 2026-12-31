@@ -463,7 +463,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         return facts
     end
     facts = make_local_facts(length(tree.children[1].children), length(checker.variables))
-    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || length(checker.obstacles) > 0
         facts.is_known = false
         return facts
     end

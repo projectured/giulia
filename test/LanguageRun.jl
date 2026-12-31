@@ -100,6 +100,15 @@ end
 get_slots(program) = [program.names.texts[question.name] for question in program.questions
                       if question.kind == Compiler.ASK_SOURCE && question.answer > 0 && program.answers.texts[question.answer] != ""]
 
+"A message as the server shows it to a person."
+function show_message(program, message)
+    shown = Compiler.write_circle_lists(program, message)
+    while !Compiler.has_each_answer!(program)
+        shown = Compiler.write_circle_lists(program, message)
+    end
+    return Compiler.show_lists(shown)
+end
+
 "Each error of the checker: the slot, the line in the definition, and the message."
 function find_errors(program)
     errors = Tuple{String,Int,String}[]
@@ -111,7 +120,7 @@ function find_errors(program)
         text == "" && continue
         answer = endswith(code_slot, ')') ? Compiler.read_function_answer(program, text) : Compiler.ask_layout(program, number)
         for (line, message) in zip(Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
-            push!(errors, (slot, line, message))
+            push!(errors, (slot, line, show_message(program, message)))
         end
     end
     return errors
@@ -137,7 +146,7 @@ end
 
 """
 A slot without code is a method with type parameters, which has only the codes for its types, or a function that calls such a code with an error. This error is not among those of
-the definitions. Stop with the error of an exact code or with the name of the obstacle, or give the exact codes that the slot calls.
+the definitions. Stop with the error of an exact code or with the names of the obstacles, or give the exact codes that the slot calls.
 """
 function find_hidden_error(program, slot)
     number = Compiler.get_number!(program.names, slot)
@@ -147,10 +156,10 @@ function find_hidden_error(program, slot)
     isempty(answer.error_messages) || error("$slot: ", join(answer.error_messages, '\n'))
     exact_slots = filter(name -> Compiler.is_exact_slot(program.names, Compiler.get_number!(program.names, name)), program.names.texts[answer.called_slots])
     # An obstacle needs a reason: an error of an exact code that the slot calls.
-    obstacle_text = answer.obstacle == 0 ? "" : program.names.texts[answer.obstacle]
-    endswith(obstacle_text, "*}") && find_hidden_error(program, obstacle_text)
-    answer.obstacle == 0 || any(name -> get_answer(program, Compiler.ASK_CODE, name) == "", exact_slots) ||
-        error("$slot has no code, and $obstacle_text is the obstacle without an error")
+    obstacles = program.names.texts[answer.obstacles]
+    foreach(obstacle -> endswith(obstacle, "*}") && find_hidden_error(program, obstacle), obstacles)
+    isempty(obstacles) || any(name -> get_answer(program, Compiler.ASK_CODE, name) == "", exact_slots) ||
+        error("$slot has no code, and $(join(obstacles, ", ")) is an obstacle without an error")
     return exact_slots
 end
 

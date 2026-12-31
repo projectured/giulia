@@ -137,7 +137,8 @@ it is complete ([decision 360](../../design/architecture-decisions.md#360-a-circ
 3. When a question waits for no question before it, and no question behind it can come further, all questions from its place on are the circle. `answer_circle!` gives each one its answer.
 
 So a circle has each question that waits for itself through the others, and the question that is the first one does not change it. Each answer from outside of the circle is there before.
-Each function of the circle gets the error, and the error names all others in the order of their names.
+Each function of the circle gets the error, and the error names all others in the order of their names. Only the answer of the first function has the list of them (`FunctionAnswer.circle`),
+and each error names this function in a mark. The reader of an error puts the list in the place of the mark (`write_circle_lists`, `show_circle_lists!`).
 
 An answer from a circle of functions that call each other has no record, so the compiler computes it again each
 time that an edit can reach it. Each answer from a circle is a text that its readers can read: the answer about a method is that of the check of

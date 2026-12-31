@@ -859,7 +859,7 @@ function has_no_method(checker::FunctionChecker, node::Node)
         return true
     elseif node.name == NAME_HASH
         return length(types) > 2 || length(types) == 2 && types[2] != NAME_UINT64 && !is_open_type(program, types[2]) ||
-               length(types) > 0 && find_own_equality(program, types[1]) != 0
+               length(types) > 0 && length(list_own_equalities(program, types[1])) > 0
     elseif node.name == NAME_ISEQUAL
         return length(types) > 2
     elseif node.name <= LAST_TYPE && takes_methods(node.name) && length(types) != 1
@@ -1269,12 +1269,17 @@ function write_stop!(writer::LlvmWriter, node::Node)
         first = write_number_conversion!(writer, value, type, NAME_INT)
         second = add_value!(writer, ["ptrtoint ptr ", write_converted!(writer, values[1], node.children[1].type, NAME_ANY), " to i64"])
     elseif node.target != STOP_CALL
-        first = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, get_text(writer.checker.program.names, node.name)), " to i64"])
+        first = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, show_stop_reason(writer.checker.program, node.name)), " to i64"])
     end
     if node.target != STOP_CALL
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(fault), ", i64 ", first, ", i64 ", second, ")"])
     end
     add_line!(writer, ["unreachable"])
+end
+
+# The text of the reason of a stop with the names of now, because an executable has no server that puts them in. So a new name in a reason changes the code of the stop.
+function show_stop_reason(program::Program, reason::Int)
+    return show_lists(show_thing_names(program, write_circle_lists(program, get_text(program.names, reason))))
 end
 
 # End the run at a place where Julia does something that the language does not have yet. No `catch` takes this end.

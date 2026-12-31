@@ -432,9 +432,9 @@ function describe_own_cause(bound::BoundProgram, slot::Int)
     elseif is_function_valid(read_function_answer(program, text))
         return "the questions about it wait for each other"
     end
-    error_slot = find_error_slot(bound, slot)
-    if error_slot == slot
+    error_slots = list_error_slots(bound, slot)
+    if has_number(error_slots, slot)
         return "has an error"
     end
-    return combine_texts(["the compiler can not check it, because ", get_text(program.names, error_slot), " has an error"])
+    return combine_texts(["the compiler can not check it, because ", describe_error_slots(program, error_slots)])
 end

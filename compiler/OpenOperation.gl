@@ -493,18 +493,19 @@ function join_tuple_results(program::Program, type::Int, other::Int)::Int
     return joined
 end
 
-# A method of the program that can take an array of a call `getindex`, `setindex!` or `push!` with values of open types, and that Julia finds ambiguous with its
-# own method for each array, or 0.
-function find_ambiguous_method(program::Program, call::Int)
+# The methods of the program that can take an array of a call `getindex`, `setindex!` or `push!` with values of open types, and that Julia finds ambiguous with its
+# own method for each array.
+function list_ambiguous_methods(program::Program, call::Int)
+    ambiguous = Int[]
     if has_keyword_part(program.names, call)
-        return 0
+        return ambiguous
     end
     for method in find_possible_methods(program, call)
         if is_ambiguous_for_array(program, call, method)
-            return method
+            push!(ambiguous, method)
         end
     end
-    return 0
+    return ambiguous
 end
 
 # Whether Julia finds a method ambiguous with its own method for each array, in a call that can give it an array: the method takes an array because it takes each
@@ -609,18 +610,15 @@ function list_called_equalities(program::Program, call::Int)
     return Int[]
 end
 
-# The method of `==` or `isequal` that hides the value of `hash(a)`, or 0: the code of `hash` asks for these methods as a `hasmethod` does, and one of them has a type that does not exist.
-function find_hash_obstacle(program::Program, call::Int)
-    if find_call_operation(program, call) != OPERATION_HASH
-        return 0
-    end
-    for equality in list_called_equalities(program, call)
-        obstacle = find_question_obstacle(program, equality)
-        if obstacle != 0
-            return obstacle
+# The methods of `==` and `isequal` that hide the value of `hash(a)`: the code of `hash` asks for these methods as a `hasmethod` does, and each one in the list has a type that does not exist.
+function list_hash_obstacles(program::Program, call::Int)
+    obstacles = Int[]
+    if find_call_operation(program, call) == OPERATION_HASH
+        for equality in list_called_equalities(program, call)
+            add_numbers!(obstacles, list_question_obstacles(program, equality))
         end
     end
-    return 0
+    return obstacles
 end
 
 # The slot of the call `a == b` that `isequal` of two values of open types makes, or 0 for each other call. The tree of `isequal` has only the comparison of the elements of two

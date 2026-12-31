@@ -10,7 +10,7 @@
 mutable struct Layout
     error_nodes::Vector{Int}                 # the numbers of the nodes with an error
     error_messages::Vector{String}
-    obstacle::Int                            # the first struct in it that has an error or an obstacle, or 0
+    obstacles::Vector{Int}                   # the types in it that have an error or an obstacle
     is_mutable::Bool
     field_names::Vector{Int}
     field_types::Vector{Int}
@@ -26,11 +26,11 @@ mutable struct Layout
 end
 
 function make_layout(is_mutable::Bool)
-    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", Int[], is_mutable, false, false, false, false, 0)
+    return Layout(Int[], String[], Int[], is_mutable, Int[], Int[], "", Int[], is_mutable, false, false, false, false, 0)
 end
 
 function is_layout_valid(layout::Layout)
-    return length(layout.error_nodes) == 0 && layout.obstacle == 0
+    return length(layout.error_nodes) == 0 && length(layout.obstacles) == 0
 end
 
 # The type of LLVM for a value.
@@ -123,7 +123,7 @@ function compute_layout(program::Program, name::Int)
         layout.has_data = false
         return write_layout(program, layout)
     elseif has_braces(names, name) && !is_layout_valid(ask_layout(program, get_type_family(names, name)))
-        layout.obstacle = get_type_family(names, name)
+        push!(layout.obstacles, get_type_family(names, name))
         return write_layout(program, layout)
     elseif has_type_parameters(tree)
         layout.is_abstract = true
@@ -259,6 +259,21 @@ function names_closure_of(names::TextTable, type::Int, method::Int)::Bool
     return false
 end
 
+# Add the methods whose closures a type names.
+function add_closure_owners!(names::TextTable, type::Int, owners::Vector{Int})
+    if is_closure_type(names, type)
+        add_number!(owners, get_closure_method(names, type))
+    elseif is_union_type(names, type)
+        for member in get_member_types(names, type)
+            add_closure_owners!(names, member, owners)
+        end
+    elseif has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            add_closure_owners!(names, get_part_type(names, part), owners)
+        end
+    end
+end
+
 # A field whose type names a closure can hold a struct with an error, which is the obstacle of the layout.
 function add_closure_part!(program::Program, layout::Layout, type::Int)
     names = program.names
@@ -266,9 +281,9 @@ function add_closure_part!(program::Program, layout::Layout, type::Int)
         for part in get_part_types(names, type)
             add_closure_part!(program, layout, part)
         end
-    elseif layout.obstacle == 0 && !is_plain_or_address(names, type) && !is_vector_type(names, type) && !is_function_type(names, type) && !is_open_type(program, type) &&
+    elseif length(layout.obstacles) == 0 && !is_plain_or_address(names, type) && !is_vector_type(names, type) && !is_function_type(names, type) && !is_open_type(program, type) &&
            ask_tree_kind(program, type) != NODE_MUTABLE_STRUCT && !is_layout_valid(ask_stored_layout(program, type))
-        layout.obstacle = type
+        push!(layout.obstacles, type)
     end
 end
 
@@ -310,7 +325,7 @@ function check_supertype!(program::Program, layout::Layout, tree::Node, name::In
     if is_struct(other)
         add_layout_error!(layout, node, combine_texts([get_text(names, supertype), " is a struct, so it can not be a supertype"]))
     elseif is_type_name(other)
-        layout.obstacle = family
+        push!(layout.obstacles, family)
     elseif other.kind != NODE_ABSTRACT_TYPE
         add_layout_error!(layout, node, describe_missing_thing(program, family, "there is no abstract type ", "type"))
     elseif !check_type_parts!(program, layout, node, supertype)
@@ -320,7 +335,7 @@ function check_supertype!(program::Program, layout::Layout, tree::Node, name::In
     elseif supertype == name || has_number(find_supertypes(program, supertype), get_type_name(names, name))
         add_layout_error!(layout, node, combine_texts([get_text(names, get_type_name(names, name)), " is above itself in its supertypes"]))
     elseif !is_layout_valid(ask_layout(program, supertype))
-        layout.obstacle = supertype
+        push!(layout.obstacles, supertype)
     end
 end
 
@@ -386,9 +401,7 @@ function check_named_types!(program::Program, layout::Layout, node::Node, type::
     elseif !is_language_name(name) && !is_closure_type(names, type)
         tree = ask_tree(program, name)
         if is_type_name(tree)
-            if layout.obstacle == 0
-                layout.obstacle = name
-            end
+            add_number!(layout.obstacles, name)
             return false
         elseif !is_type_definition(tree)
             add_layout_error!(layout, node, describe_missing_thing(program, name, "there is no type ", "type"))
@@ -555,7 +568,7 @@ end
 function write_layout(program::Program, layout::Layout)
     bytes = UInt8[]
     append_errors!(bytes, layout.error_nodes, layout.error_messages)
-    append_name_field!(bytes, program, layout.obstacle)
+    append_name_fields!(bytes, program, layout.obstacles)
     append_flag!(bytes, layout.is_mutable)
     append_field!(bytes, layout.fields_type)
     append_flag!(bytes, layout.has_data)
@@ -626,11 +639,11 @@ end
 # and makes no value of them.
 function is_abstract_layout(text::String)
     reader = TextReader(text, 1)
-    # Each error has two parts. Then come the obstacle, whether a value can change, the type for LLVM, and whether a value has a byte.
-    count = 2 * read_number_field!(reader) + 4
-    for index in 1:count
-        skip_field!(reader)
-    end
+    skip_fields!(reader, 2)                  # the errors
+    skip_fields!(reader, 1)                  # the obstacles
+    skip_field!(reader)                      # whether a value can change
+    skip_field!(reader)                      # the type for LLVM
+    skip_field!(reader)                      # whether a value has a byte
     return read_number_field!(reader) == 1
 end
 
@@ -679,7 +692,7 @@ end
 function read_layout_part!(reader::TextReader, program::Program)
     layout = make_layout(false)
     read_errors!(reader, layout.error_nodes, layout.error_messages)
-    layout.obstacle = read_name_field!(reader, program)
+    read_name_fields!(reader, program, layout.obstacles)
     layout.is_mutable = read_number_field!(reader) == 1
     layout.fields_type = read_field!(reader)
     layout.has_data = read_number_field!(reader) == 1

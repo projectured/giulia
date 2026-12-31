@@ -1,6 +1,6 @@
 # The compiler names all, and never picks one
 
-> **Status (2026-12-31):** approved by the owner on 2026-12-22, with its proposals 1 to 6 (section 2), and with the decisions C to F of 2026-12-25. Step 1 is in work on the local branch `names-all`, which holds the work of `names-all-probe` (the list of the steps says what is missing). Step 2 comes after it. No land without the word of the coordinator.
+> **Status (2026-12-31):** approved by the owner on 2026-12-22, with its proposals 1 to 6 (section 2), and with the decisions C to F of 2026-12-25. The work is on the local branch `names-all`, which holds the work of `names-all-probe`. Of step 1, some random programs are missing. Of step 2, the parts 2.1 to 2.3 are built, and the decisions C, D and F are open (the list of the steps says what is missing). No land without the word of the coordinator.
 
 ## 1. The goal
 
@@ -182,12 +182,26 @@ The probe of step 1 found them ([same-answers.jl](../../probe/same-answers.jl)).
 | `describe_inner_union`, `BracesType.gl` | a union in braces with two types below a third one | 13 / 7 | the first type that is below another one. The advice `write Union{Ring,Shape}` then leads to a second error. | the advice leaves out each type that is below another one: `write Shape` |
 | `check_open_places!`, `Checker.gl` | a union of two types below a type of the language | 15 / 5 | the last type below a type of the language | the error names all of them |
 
+**The names since step 2.** These functions of the table have another name now, because each of them gives a list:
+
+| Before | Now |
+|---|---|
+| `find_select_obstacle` | `list_select_obstacles` |
+| `find_slot_without_winner` | `compute_slots_without_winner` |
+| `find_refused_method` | `list_refused_methods` |
+| `find_question_obstacle` | `list_question_obstacles` |
+| `find_ambiguous_method` | `list_ambiguous_methods` |
+| `find_own_equality` | `list_own_equalities` |
+| `find_winner` of `Machine.c` | `choose_winner` and `write_winner_reason` |
+| `find_tuple_method` | gone: `check_tuple_selection!` does its work |
+
 **Places where only the order changes.** The server puts these names in the order of the alphabet when it shows an answer:
 
 - the methods in `there is no area(Int); area exists as …` (`add_missing_function!` and `add_missing_method!`, `Checker.gl`)
 - the methods in `… fits … and …, and none of them accepts fewer types` (`select_method!` and `add_winner_warning!`, `Checker.gl`)
 - the methods in `the methods for this value are …` (`add_missing_value_method!`, `ClosureCheck.gl`)
 - the errors of the keywords, joined with `; ` (`compute_select_result_type`, `Selection.gl`)
+- the methods in the text of a stop, `the language does not know which method Julia takes: … fits … and …` (`make_winner_stop`, `ListCall.gl`), which the probe did not find
 - the members of a union in each shown text, also in the name of a method: `show_area(Union{Ring,Box})`. Two such names are one method. The lists of `show`, `uses` and `callers` stand in another
   order with them.
 
@@ -210,9 +224,11 @@ at once. The new rule:
 So the group is each method that waits for itself through the others, and no order changes it. Each answer from outside the group is known before the group gets its answers. Today a
 check in a loop can meet an answer that is there only because another function asked for it before.
 
-**The list of the group is an answer of its own.** Equal answers have one number
-([decision 26](../../documentation/design/architecture-decisions.md#26-an-answer-is-a-text-and-equal-answers-have-one-number)), so a store keeps the list one time, and not one time for each
-method.
+**The list of the group stands in one answer.** The answer of the first function of the group has it, and the error of each method has a mark that names this function. So a store keeps the list one time, and not one
+time for each method. The server puts the names into the place of the mark when it shows the error.
+
+- **Rejected: an answer of its own,** as the first text of this plan said. The answers of a group come from one computation and have no record, so nothing would say when this answer is old.
+- **Rejected: a list in each error,** as the first build had it. A group of 1,000 methods then has a million names in the store, about 16 MB, and the limit of section 5 is 2 MB.
 
 ### 3.3 What an agent sees
 
@@ -226,6 +242,9 @@ With more than ten names, the message ends with `and 24 others, and none of them
 giulia show main show_area
 {…, "blocked_by": ["area(Box)", "area(Ring)"]}
 ```
+
+**How the server makes the order.** The compiler puts the names of a list between marks, and the server sorts them when it puts the names into the message
+([decision 361](../../documentation/design/architecture-decisions.md#361-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). The run process does the same with the names that it has.
 
 ### 3.4 Six reasons that the rule does not fit
 
@@ -398,6 +417,17 @@ the owner.
   other 375 programs with circles, `circles 125 --seed 126`, one minute for each 125 programs. The step is then done.
 - [ ] **Step 2: each place names all.** Section 3, with the decisions C to F for the places of section 3.4. *Needs* step 1. `open-types-proof` is on `main`. The part for
   decision C also needs `types-that-select` on `main`, because this branch changes the same code.
+
+  - [ ] **2.1** the group of the methods that call each other (section 3.2, [decision 360](../../documentation/design/architecture-decisions.md#360-a-circle-of-questions-gets-its-answers-when-it-is-complete)).
+    It is built, and its tests run.
+  - [ ] **2.2** the obstacles as a list, the messages with all names, and `blocked_by` as a list
+    ([decision 361](../../documentation/design/architecture-decisions.md#361-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). They are built, and their tests run.
+  - [x] **2.3** the run process, which names each method that no other one beats (`ProgramRunTest`, `BuildTest` and `BuildFileTest`).
+  - [ ] **2.4** decision C: an error when a type parameter can get two types.
+  - [ ] **2.5** decision D: the type above all results.
+  - [ ] **2.6** decision F: the cause of a fact.
+  - [x] **2.7** decision E: the text of a union. It is on `main` as the repair of fault 157.
+
   *Done when* the 20 stores of step 1 give equal answers for each text, each place of section 3.1 has a test that fails without its change, and the report of the converter has
   the same numbers with three seeds. The measures of section 5 are in this plan.
 - [ ] **Step 3: the guard.** The comparison of step 1 becomes the random comparison `numbers`, and the rule becomes the invariant `GAR-NO-ORDER-FROM-NUMBERS`: no answer depends on the order of

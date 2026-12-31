@@ -949,11 +949,11 @@ Julia with many random arguments.
   slot whose answer is not valid as blocked by the definition, also when its caller has a type from a written result type. Its errors are those
   of the definition, and it does not count as a blocked function.
   The code of `default f(Shape)` ends with a call that selects its method, and this can be another method than the definition. So when the code has no
-  error of its own, the slot is blocked by the definition that the code needs (`find_blocking_method`), as a method of the language is. An example is a
+  error of its own, the slot is blocked by the definitions that the code needs (`list_blocking_methods`), as a method of the language is. An example is a
   valid `f(Shape, Int)` beside an `f(Box, Int)` with an error: `f(Box, Int)` blocks each caller of `f(shape)`.
   This call can also have an error that no definition has, for example when it fits two methods (`has_own_errors`). The error then stands at the first line of
-  the method with the default values, with the names of the arguments that the call leaves out, and only when a definition makes such a call. The walk to the error
-  (`find_error_slot`) ends at this method, also when it calls itself. A place at each call was rejected: one error would then stand many times, and an edit of the
+  the method with the default values, with the names of the arguments that the call leaves out, and only when a definition makes such a call. The walks to the errors
+  (`list_error_slots`) end at this method, also when it calls itself. A place at each call was rejected: one error would then stand many times, and an edit of the
   method corrects it.
   A default constructor `new Row(Int)` is made from its struct, so the struct is its definition (`find_made_definition`). Its check finds no error that the
   struct does not have. Without this rule, the walk asked for the answer about the slot of the constructor. No other question asks for it when no valid
@@ -2196,8 +2196,8 @@ assistant in "The design of part 5" of the plan.
   two methods and none of the methods that fit accepts fewer types than both, the run stops there.
 - **The search:** for each pair of methods that can fit the call and of which none accepts fewer types than the other, the meet of the call and the
   two methods at each place. A type has one chain of supertypes, so the meet of two types is the lower one, and a union gives the meets of its
-  members. The checker asks `ASK_SELECTION` for each list of meets, at most 64 for each call. The first list with two lines or more gives the
-  warning.
+  members. The checker asks `ASK_SELECTION` for each list of meets, at most 64 for each call. The warning names each list with two lines or more and its methods, and an answer shows
+  the first ten of them ([decision 361](#361-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). A call with more lists of meets gets a warning that says this and names none.
 - **Nothing is missed:** when a list of exact types has no winner, two of the methods that fit it are such a pair, and `ASK_SELECTION` of their
   meets has both of them. A warning can name meets where a third method wins for each list of exact types below them, as
   `Test.detect_ambiguities` of Julia reports a pair when no one method covers its meet.
@@ -2213,8 +2213,7 @@ assistant in "The design of part 5" of the plan.
 - **Cost:** each check of a call with values of open types looks at each pair of methods that can fit it. For most pairs, this is a look at the names of the types only: two names, such as those
   of two structs, share a value only when one of them is above the other, and what stands in braces does not matter. So the compiler makes the names above each type one time for each method
   (`list_name_chains` of [TypeMatch.gl](../../compiler/TypeMatch.gl)), and compares the types of a pair only when no place has two such names. The block of the methods for the run uses the same
-  look. In the first `set` of a converted editor with 5,515 definitions, where functions have hundreds of methods, this look saves 127 of 825 G instructions, and 8 of 42 s with 8 processors. A call
-  with more than 64 lists of meets gets no warning for the later ones.
+  look. In the first `set` of a converted editor with 5,515 definitions, where functions have hundreds of methods, this look saves 127 of 825 G instructions, and 8 of 42 s with 8 processors.
 - **Shown by:** the test "A warning for a call with open values that fits two methods without a winner" of
   [CheckerTest.gl](../../test/CheckerTest.gl), and the test "an edit gives a warning for a call that fits two methods without a winner, and the
   program runs" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
@@ -7746,17 +7745,47 @@ function edge(x::Int)
 end
 ```
 
-All three wait for each other. Before, the search closed the first circle that it met, `area` and `side`, and gave these two the error. Then `edge` read an answer that was there, so it got no error of its own.
-A search that began at `edge` gave other errors for the same program. The numbers of the methods decided where a search began, and the numbers come from the history of a store.
+All three wait for each other. A search that closes the first circle that it meets gives the error to `area` and `side` only: `edge` reads an answer that is there, so it gets no error of its own.
+A search that begins at `edge` gives other errors for the same program. The numbers of the methods decide where such a search begins, and the numbers come from the history of a store.
 
 - **The rule:** a question that needs an open one waits. The search goes on with all other answers that the questions of the circle need. When none of them can come further, all of them get their answers together. So the
   circle has each question that waits for itself through the others, which is a property of the program and not of the order.
 - **How:** the search of Tarjan for the sets of points that reach each other, as the cycles of calls have it. Each open question knows how far back it waits (`OpenQuestion.first`), and a computation starts again only when
   an answer came that it needed (`OpenQuestion.has_news`).
 - **The error** of a function in a circle names all others in the order of their names, and it is at the first call whose type waits for the circle.
+- **The list of the circle is in one answer.** With a list in each error, a circle of 1,000 functions has a million names. So only the answer of the first function of the circle has the
+  list (`FunctionAnswer.circle`), and each error has a mark that names this function and its own one (`make_circle_list`). When a person or a test reads the error, `write_circle_lists` puts the list in its place.
+- **A method that the language makes,** such as `>(Color, Color)`, gets no error, because an agent can not edit it. It keeps the functions that it waits for, and `list_blocking_methods` follows them to a
+  method of the program.
 - **A result type of a call that selects in the run** names the questions of all its methods together (`ask_each`), so all of its methods are in the circle.
 - **An answer from outside of a circle is there before.** So the check of a function in a circle never meets an answer that is there only because another search asked for it.
 - **Rejected: the search closes the first circle, and sorts its names.** The names then have a fixed order, but the set of the functions still depends on the start.
+- **Rejected: a question of its own for the list of a circle.** All answers of a circle come from one computation, so none of them has a record, and nothing would say when this answer is old.
+- **Rejected: a list only for a small circle, and a count for a large one.** The first ten names of a large circle then need the names of the things, which the compiler does not know.
 - **Rejected: a walk over all calls of the program before the check.** A call of a method with a type parameter is known only after the check of the method that calls it.
 - **Shown by:** "gives the error to each method of a circle" in [CheckerTest.gl](../../test/CheckerTest.gl), where random methods have the errors that a simple model expects for each order of the questions, and
   [same-answers.jl](../../probe/same-answers.jl), which gives one program to stores with other numbers.
+
+## 361. A message names each thing of a list, and the server makes the order
+
+**Built** ([Type.gl](../../compiler/Type.gl), [Machine.c](../../runtime/Machine.c)). The owner approved on 2026-12-22 that a message names all reasons, that the server makes the order, and that an answer shows the first
+ten names of a group. The marks are **a proposal of the assistant.** This call fits three methods, and none of them accepts fewer types than the two others:
+
+```
+the call pick(Shape) fits pick(Union{Ball,Box}) and pick(Union{Ball,Cube}) and pick(Union{Ball,Disk}), and none of them accepts fewer types
+```
+
+- **The problem:** the compiler knows the numbers of the things and not their names. An order of the numbers comes from the history of a store, so two stores with the same program gave two texts. A text with only the
+  first two names of such an order named other methods in each store.
+- **The rule:** the compiler puts all entries of such a list into the message, between marks (`make_shown_list`). When a message gets its names, `show_lists` sorts the entries and takes the marks away. So the answer that
+  the store keeps does not depend on a name, and a new name checks no caller again.
+- **A long list** can name the first ten entries and the count of the others (`make_short_list`): the functions of a circle, and the lists of types of a warning. The kept answer has all of them.
+- **The text of a stop** in the code of a function gets the names and the order from the compiler (`show_stop_reason`), because an executable has no server that shows it. So a new name computes the code of such a
+  function again. These functions are few: each one has a call that the checker refuses, or a call with a list of values without a winner.
+- **The marks** are five letters at the end of the part of Unicode for private use. A text of a program can have such a letter too, so a mark without a whole list behind it stays as it is.
+- **A run** names each method that fits and that no other one beats, with the same marks when the block of the methods has numbers. A process that has the names sorts them itself. Its text has room for about 3,800
+  bytes of names. Methods that do not fit into it are a count.
+- **`blocked_by`** in the answer of `show` is a list with each definition that has an error of its own and stops this one. It is empty when nothing stops the definition.
+- **Rejected: the compiler asks for the names and sorts them.** Each new name would then compute the answer again, also for the callers.
+- **Rejected: a list of texts beside each message.** An error is a node and a text everywhere, in both servers and in the store, and a message can have two lists, one in the other.
+- **Shown by:** "the text of a stop does not depend on the order of the methods" in [LanguageTest.jl](../../test/LanguageTest.jl), and [same-answers.jl](../../probe/same-answers.jl).

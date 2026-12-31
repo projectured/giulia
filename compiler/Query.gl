@@ -823,7 +823,7 @@ function list_object_types(program::Program, slot::Int, marks_reported::Bool)
         end
         if marks_reported && (is_reported(checker, use.number) || is_reported(checker, use.call))
             types[use.number] = REPORTED_USE
-        elseif marks_reported && types[use.number] == 0 && (length(checker.error_nodes) > 0 || checker.obstacle != 0)
+        elseif marks_reported && types[use.number] == 0 && (length(checker.error_nodes) > 0 || length(checker.obstacles) > 0)
             types[use.number] = HIDDEN_USE
         end
     end

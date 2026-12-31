@@ -195,7 +195,7 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
             send("set", "main"; input = STOPPED_SELECTION_EXAMPLE)
             with_run(server, "main") do process
                 @test startswith(readline(process), "{\"program\": 2")
-                @test sort_selection_names(readline(process)) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
+                @test readline(process) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
             end
         end
     end
