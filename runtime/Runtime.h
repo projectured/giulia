@@ -97,14 +97,17 @@ typedef struct {
     int32_t constructors;               // the number of the slot with the calls of the type itself, such as `calls Label`, or 0. The program has this block only when it can call the type
     int64_t size;                       // of a struct or a box, or of one element of an array
     int32_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0 for a value that no call takes; only the code reads the list
-    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0, and `PLACED_CLOSURE_MARK`
+    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0, and the marks `PLACED_CLOSURE_MARK` and `ARRAY_MARK`
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
 // Added to `braces_place` for the type of a closure with a place in the text (`ClosurePlace`), and for a type with such a type in its braces or as its elements. Two such types can be one
 // type in Julia. For each other type, two descriptions at two addresses are two types.
-enum { PLACED_CLOSURE_MARK = 1 };
+//
+// `ARRAY_MARK` stands in the description of `Array` and of each type of it, such as `Matrix{Int}` and `Array{Int}`. `Vector{Int}` is `Array{Int,1}` for these types, and it has no such mark.
+enum { PLACED_CLOSURE_MARK = 1, ARRAY_MARK = 2 };
+static inline bool is_array_struct(const TypeDescription *description) { return description->braces_place & ARRAY_MARK; }
 static inline bool has_placed_closure(const TypeDescription *description) { return description->braces_place & PLACED_CLOSURE_MARK; }
 
 // The names of the language in the place of a type number before the types in braces. The number of a slot is 1 or more, and the slot with the number 1 can be a type too.
@@ -130,7 +133,7 @@ typedef struct {
 static inline bool is_part_value(int64_t word) { return word >= PART_VALUE_SYMBOL_START; }
 
 static inline const BracesPart *find_braces_part(const TypeDescription *description) {
-    int32_t place = description->braces_place & ~PLACED_CLOSURE_MARK;
+    int32_t place = description->braces_place & ~(PLACED_CLOSURE_MARK | ARRAY_MARK);
     return place ? (const BracesPart *)((const char *)description + place) : NULL;
 }
 
@@ -446,6 +449,8 @@ enum PartKind {
     PART_HEXADECIMAL_2, PART_HEXADECIMAL_4, PART_HEXADECIMAL_8, PART_HEXADECIMAL_16,
     PART_SHOWN_FLOAT32, PART_KNOWN_FLOAT32,     // as `1.0f0`, and as `1.0` where the type is known
     PART_SHOWN_CHARACTER,
+    PART_SHORT_FLOAT64, PART_SHORT_FLOAT32, PART_SHORT_SHOWN_FLOAT32,       // the floats above with at most six digits, and without `f0`
+    // The machine makes the text of each of the next ones before it joins the texts.
     PART_SHOWN_VALUE,                   // a plain value of an open type
     PART_TYPE,                          // the name of the type at an address of a description
     PART_VALUE_TYPE,                    // the name of the type of a value of an open type, or the name of a function
@@ -871,10 +876,19 @@ static inline bool is_entry_type(char **table, int64_t type, const JuliaPart *pa
     return name->count > 7 && (memcmp(name->bytes, "Dict{", 5) == 0 || memcmp(name->bytes, "IdDict{", 7) == 0);
 }
 
+// The number of the dimensions of an array with a size, such as 2 for a `Matrix{Int}`, or 0 for a value of each other type, also for a `Vector{Int}`.
+static inline int64_t count_dimensions(const TypeDescription *description) {
+    return is_array_struct(description) && find_julia_part(description)->kind == VALUE_STRUCT ? find_braces_part(description)->parts[1].type - PART_VALUE_NUMBER_START : 0;
+}
+
+// The size of such an array in each dimension, which is its second field.
+static inline const int64_t *get_array_size(const JuliaPart *part, const char *value) { return (const int64_t *)(value + part->fields[2]); }
+
 // Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
 static inline bool is_implicit_type(char **table, int64_t type, RecordName *record) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (part->kind == VALUE_ARRAY) return is_implicit_type(table, part->count, record);
+    if (count_dimensions((const TypeDescription *)table[type])) return is_implicit_type(table, part->fields[1], record);
     if (is_entry_type(table, type, part, record)) return is_implicit_type(table, part->fields[1], record) && is_implicit_type(table, part->fields[3], record);
     if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE)
         return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT || has_one_value(table, type);
@@ -1324,7 +1338,7 @@ void free_answer_print(AnswerPrint *print);
 const Array *find_backtrace_calls(char **table, int64_t type, const char *place);
 // The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
 // `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
-size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);
+size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark, bool is_short);
 // The 64 highest bits of 5^exponent.
 enum { LEAST_POWER_OF_FIVE = -291, MOST_POWER_OF_FIVE = 308 };
 uint64_t get_power_of_five(int64_t exponent);

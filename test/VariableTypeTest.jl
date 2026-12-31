@@ -135,6 +135,29 @@ end
     @test refused == []
 end
 
+"Bodies whose loop goes through `[a]` in its first pass and through `[b]` in the second one. The compiler sees the type of the second array only behind the loop, and it does not know this type."
+const LATER_ITEM_FORMS = [
+    (a, b) -> "    for pass in 1:2\n        for x in items\n            push!(texts, describe(x))\n        end\n        items = hide([$b])\n    end\n",
+    (a, b) -> "    for pass in 1:2, x in items\n        push!(texts, describe(x))\n        items = hide([$b, $a])\n    end\n",
+    (a, b) -> "    while length(texts) < 3\n        for x in items\n            read = () -> describe(x)\n            push!(texts, read())\n        end\n        items = hide(($b, $a))\n    end\n",
+    (a, b) -> "    for pass in 1:2\n        append!(texts, [describe(x) for x in items])\n        items = hide([$b])\n    end\n",
+    (a, b) -> "    pairs = [(1, $a)]\n    for pass in 1:2\n        for (place, x) in pairs\n            push!(texts, string(describe(place), describe(x)))\n        end\n        pairs = hide([($b, $a)])\n    end\n",
+    (a, b) -> "    value = $a\n    for x in [(before = value; value = hide($b); before) for pass in 1:2]\n        push!(texts, describe(x))\n    end\n",
+    (a, b) -> "    value = $a\n    for x in [(before = value; try; throw($b); catch value; end; before) for pass in 1:2]\n        push!(texts, describe(x))\n    end\n",
+]
+
+@testset "a loop variable has the type of the items, also when this type grows later in the function" begin
+    random = MersenneTwister(3)
+    bodies = [string("    texts = String[]\n    items = [$a]\n", form(a, b), "    return join_texts(texts, \", \")\n")
+              for form in LATER_ITEM_FORMS for (a, b) in [("1", "text"); ("1", "Circle(5)"); [(rand(random, VARIABLE_VALUES), rand(random, VARIABLE_VALUES)) for _ in 1:6]]]
+    # The type of an item can grow to one that the program names, and the loop can give the variable a value too.
+    append!(bodies, ["    items = [Circle(1)]\n    all = \"\"\n    for pass in 1:2\n        for x in items\n            all = string(all, describe(x))\n        end\n        items = [hide(Square(2))::Shape]\n    end\n    return all\n",
+                     "    items = [1]\n    all = \"\"\n    for pass in 1:2\n        for x in items\n            all = string(all, describe(x))\n            x = 5\n            all = string(all, describe(x))\n        end\n        items = hide([text])\n    end\n    return all\n"])
+    different, refused = find_variable_differences(bodies)
+    @test different == []
+    @test refused == []
+end
+
 "The errors of a function with some lines."
 find_messages(lines) = [error[3] for error in find_errors(ask_about(VARIABLE_LIBRARY * VARIABLE_PROGRAM * "function run(text::String, count::Int)\n    $(join(lines, "\n    "))\nend\n"))]
 
@@ -146,6 +169,9 @@ find_messages(lines) = [error[3] for error in find_errors(ask_about(VARIABLE_LIB
           ["first is Absent, the value gives Int; write `first::Any = …` at its first value"]
     @test find_messages(["count = text", "return count"]) == ["count is Int, text gives String; give the new value another name"]
     @test find_messages(["for index in 1:3", "    index = text", "end", "return count"]) == ["index is Int, text gives String; give the new value another name"]
+    # The items get a second type behind the loop, which has no common type with the value of the assignment.
+    @test find_messages(["items = [1]", "for pass in 1:2", "    for item in items", "        item = hide(1)::Union{Int,String}", "    end", "    items = hide([1])::Union{Vector{Int},Vector{Union{Int,Float64}}}", "end", "return count"]) ==
+          ["item is Union{Float64,Int}, the value gives Union{Int,String}; give the new value another name"]
     @test find_messages(["limit::Float64 = 1", "limit = text", "return limit"]) == ["limit is Float64, text gives String"]
     @test find_messages(["limit::Limit = 1", "return limit"]) == ["there is no type Limit"]
     @test find_messages(["limit::Any = 1", "limit = \"none\"", "return limit"]) == []

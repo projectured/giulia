@@ -308,6 +308,46 @@ static void show_struct(Printer *printer, int64_t type, const char *bytes, const
     put(printer, ")");
 }
 
+// The places of a row or of a column that a print shows: of more than four, the first two and the last two.
+static bool is_cut_out(int64_t place, int64_t count) { return count > 4 && place > 1 && place < count - 2; }
+
+// `[1 2; 3 4]`, `[1; 2;;]` for one column, and `Matrix{Int64}(undef, 0, 2)` for a matrix without elements.
+static void show_matrix(Printer *printer, int64_t type, const char *bytes, int64_t typeinfo) {
+    const JuliaPart *part = get_part(printer, type);
+    int64_t items_type = get_field_type(part, 0), element = get_part(printer, items_type)->count, size = get_description(printer, items_type)->size;
+    const Array *items = (const Array *)read_address(bytes + get_field_offset(part, 0));
+    int64_t height = get_array_size(part, bytes)[0], width = get_array_size(part, bytes)[1];
+    if (show_circular(printer, items_type, (const char *)items)) return;
+    if (items->count == 0) {
+        put_name(printer, type);
+        put_format(printer, "(undef, %*" PRId64, (uint64_t)height, 0);
+        put_format(printer, ", %*" PRId64 ")", (uint64_t)width, 0);
+        return;
+    }
+    if (typeinfo != type && !is_implicit_type(printer->table, element, NULL)) put_name(printer, element);
+    put(printer, "[");
+    push_shown(printer, items_type, (const char *)items);
+    for (int64_t row = 0; row < height; row++) {
+        if (is_cut_out(row, height)) {
+            if (row == 2) put(printer, "… ; ");
+            continue;
+        }
+        for (int64_t column = 0; column < width; column++) {
+            if (is_cut_out(column, width)) {
+                if (column == 2) put(printer, " … ");
+                continue;
+            }
+            if (column > 0 && !(width > 4 && column == width - 2)) put(printer, " ");
+            const char *place = items->elements + (column * height + row) * size;
+            if (is_undefined(printer, element, place)) put(printer, "#undef");
+            else show(printer, element, place, element);
+        }
+        if (row < height - 1) put(printer, "; ");
+    }
+    printer->shown_count--;
+    put(printer, width == 1 ? ";;]" : "]");
+}
+
 // The type that is known of the part where a walk is, or 0. The tuple is in a place with the type `typeinfo`: in a `Vector{Tuple{Vararg{Bool}}}`, each part is a
 // `Bool`, and in a `Vector{Tuple}`, nothing is known about the parts.
 static int64_t find_known_part_type(Printer *printer, const PartWalk *walk, int64_t typeinfo) {
@@ -861,7 +901,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         double number;
         memcpy(&number, value, sizeof number);
         char bytes[40];
-        put_bytes(printer, bytes, write_float_text(bytes, number, false, true, 'e'));
+        put_bytes(printer, bytes, write_float_text(bytes, number, false, true, 'e', false));
         break;
     }
     case VALUE_FLOAT32: {
@@ -869,7 +909,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         float number;
         memcpy(&number, value, sizeof number);
         char bytes[40];
-        put_bytes(printer, bytes, write_float_text(bytes, number, true, !is_known_type(printer, type, typeinfo), 'f'));
+        put_bytes(printer, bytes, write_float_text(bytes, number, true, !is_known_type(printer, type, typeinfo), 'f', false));
         break;
     }
     case VALUE_POINTER:
@@ -893,6 +933,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     case VALUE_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
     case VALUE_STRUCT:
         if (get_description(printer, type)->kind == DESCRIPTION_MISSING) put(printer, "missing");
+        else if (count_dimensions(get_description(printer, type)) == 2) show_matrix(printer, type, value, typeinfo);
         else show_struct(printer, type, value, value);
         break;
     case VALUE_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;

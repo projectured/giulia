@@ -112,6 +112,12 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `empty`, `copyto!` | a `Vector`; `empty` also takes a `Dict` |
 | | `first(items, count)`, `last(items, count)`, `invperm` | each list |
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
+| [library/matrix.gl](../../../library/library/matrix.gl) | `Matrix{T}(undef, height, width)`, `fill`, `zeros`, `ones`, `hcat`, `reduce(hcat, lists)`, `falses`, `trues` | [a new matrix](#the-matrices), with two numbers or with a tuple of them |
+| | `size`, `length`, `isempty`, `axes`, `eachindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash`, `in`, `fill!`, `isassigned`, `summary` | each matrix: a `Matrix`, a `BitMatrix` and an own type below `AbstractMatrix`; `axes` also takes a list |
+| | `matrix[row, column]`, `matrix[place]`, `matrix[:, column]`, `matrix[rows, columns]`, `matrix[places]`, and a write to each one | a place, a range, a list of places or `:` |
+| | `items[:]`, `items[places] = others`, `items[:] = others` | each list |
+| | `view(matrix, :, column)`, `view(matrix, row, :)`, `view(matrix, rows, columns)`, `view(matrix, places)` | a matrix, with a range or a list of places for each `:` |
+| | `Matrix{T}(matrix)`, `convert(Matrix{T}, matrix)` | a matrix. A field, an array and a dictionary with the type `Matrix{T}` convert a matrix with another type too. |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
 | | `union`, `intersect` | [two lists](#the-sets), or a list and a set; `union` also one list, and three or more lists |
@@ -387,7 +393,30 @@ into the list is an error. Two such lists are `===` when their texts are. Julia 
 - **A view keeps the places and not the memory.** When the list becomes shorter after that, a read behind its new end throws a `BoundsError`. Julia reads the old memory there. So a program that Julia calls wrong has a fixed result here.
 - **The type** has three parameters, `SubArray{T,P,I}`: the type of an item, of the list and of the places. In Julia it has five, so the text of `typeof(view(…))` differs. A `BoundsError` of a view names this type, and Julia writes
   `3-element view(::Vector{Int64}, 2:4) with eltype Int64` there.
-- **What is missing:** a view of a matrix, of a text, and with `:` or with one place.
+- **What is missing:** a view of a text, and a view with one place.
+
+## The matrices
+
+A matrix has its elements column after column, as in Julia. So a loop over the rows inside of a loop over the columns reads them in the order of the memory:
+
+```julia
+matrix = zeros(2, 3)                  # a `Matrix{Float64}` with 2 rows and 3 columns
+matrix[1, :] = [1, 2, 3]
+for column in axes(matrix, 2), row in axes(matrix, 1)
+    matrix[row, column] += 1
+end
+matrix[:, 1]                          # the first column, a new `Vector{Float64}`
+matrix[1:2, 2:3]                      # a new matrix
+reduce(hcat, [[1, 2], [3, 4]])        # each list is a column
+```
+
+- **A place outside throws a `BoundsError`** with the text of Julia: `attempt to access 2×3 Matrix{Float64} at index [3, 1]`. For a `:`, it has the range that it stands for.
+- **A write of a list or of a matrix needs the right count.** Another count throws a `DimensionMismatch` with the text of Julia, and one value for many places an `ArgumentError`.
+- **`falses(2, 3)` and `trues(2, 3)` give a `BitMatrix`.** It has a byte for each element, as the [`BitVector`](#a-list-of-true-and-false). A part of it is a `BitVector` or a `BitMatrix`.
+- **`collect(x + 1 for x in matrix)` gives a matrix** with the size of the first one, as in Julia.
+- **A view of a column or of a row** is a `SubArray` with the places of its elements in the matrix. A view of rows and columns is a `SubMatrix`. Julia has the name `SubArray` for both, so the text of `typeof(view(…))` differs.
+- **The `BoundsError` of a `BitMatrix` and of a view** has no size in its text.
+- **What is missing:** a list of the type `Bool` as an index of a matrix, `matrix[1, 2, 1]`, `CartesianIndices`, `matrix .= value`, `reshape`, `matrix'`, `sum(matrix; dims = 1)`, `vcat` and `hcat` of matrices, and a matrix with `[1 2; 3 4]`.
 
 ## A list of `true` and `false`
 
@@ -598,7 +627,7 @@ end
 - **The result of `sum` has the type `Any`,** because `init` can decide its type: `sum(Int[]; init = 0.5)` is `0.5`. Write the type where the code after it needs it: `sum(sizes)::Int`.
 - **`argmin` gives the first smallest item,** and a `NaN` is less than each other number, as in Julia.
 - **`zeros` has a method for each type,** so a call with a type that only the run knows finds it too. `fill(0x0001, 3)` makes an array for each other value.
-- **What is missing:** `argmin` and `argmax` of a dictionary; `argmax(items)` without a function; `zeros` with two sizes, which gives a matrix.
+- **What is missing:** `argmin` and `argmax` of a dictionary; `argmax(items)` without a function.
 
 ## The order of values
 
@@ -1415,9 +1444,10 @@ function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 
 [CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs. It also compares
 `isidentifier` of each character, at the start of a name and behind it, with stock Julia. [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
 
-Fifteen tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [NumberFunctionTest.jl](../../../test/NumberFunctionTest.jl) for `digits`, `nextfloat`, `signed`, `isprimitivetype`, `circshift` and `isdisjoint`,
+Eighteen tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [NumberFunctionTest.jl](../../../test/NumberFunctionTest.jl) for `digits`, `nextfloat`, `signed`, `isprimitivetype`, `circshift` and `isdisjoint`,
 [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
-[ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
+[ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
+[IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,
 [SeveralAddedItemsTest.jl](../../../test/SeveralAddedItemsTest.jl) for several collections and items in one call of `append!`, `prepend!` and `pushfirst!`,
 [DeepCopyTest.jl](../../../test/DeepCopyTest.jl) and [DeepCopyStructTest.jl](../../../test/DeepCopyStructTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, [DateTest.jl](../../../test/DateTest.jl) for days and moments, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random

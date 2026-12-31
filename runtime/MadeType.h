@@ -437,9 +437,17 @@ static int64_t find_union(char **table, FormTypes *members) {
     return find_or_add_type(table, &(MadeType){.kind = VALUE_OPEN, .above = *members}, &is_new);
 }
 
+// Whether the name before the braces of a type is `Array`.
+static bool is_array_family_number(char **table, int64_t family) { return family > FAMILY_VECTOR && is_array_struct((const TypeDescription *)table[family]); }
+
 // A type with braces. A new one gets the types above it and those of its fields, which can name the type itself.
 static FormType find_braces_type(char **table, int64_t family, int64_t forms_slot, FormTypes *parts, bool is_open) {
     bool leaves_open = false, is_new;
+    if (is_array_family_number(table, family) && !parts->items[1].is_open && parts->items[1].type == PART_VALUE_NUMBER_START + 1) {
+        // `Array{Int,1}` is `Vector{Int}`.
+        family = FAMILY_VECTOR;
+        parts->count = 1;
+    }
     for (int64_t index = 0; index < parts->count; index++) leaves_open |= parts->items[index].is_open;
     if (family == FAMILY_ABSTRACT_ARRAY) {
         MadeType type = {.kind = VALUE_OPEN, .family = family, .parts = *parts};
@@ -872,13 +880,15 @@ static Text *write_made_name(char **table, const MadeType *type) {
         while (type->kind == VALUE_OPEN && !has_members && count > 0 && parts->items[count - 1].is_open &&
                (has_text(names[parts->items[count - 1].type], "Any") || (limits && limits->parts[count - 1].type == parts->items[count - 1].type))) count--;
         const char *family = has_members ? "Union" : "Vector";
-        if (type->family == FAMILY_ABSTRACT_ARRAY) {
-            // `AbstractArray{Int64, 1}` is `AbstractVector{Int64}`, and `AbstractArray{<:Any, 2}` is `AbstractMatrix`.
+        bool is_array = is_array_family_number(table, type->family);
+        if (type->family == FAMILY_ABSTRACT_ARRAY || is_array) {
+            // `AbstractArray{Int64, 1}` is `AbstractVector{Int64}`, `AbstractArray{<:Any, 2}` is `AbstractMatrix`, and `Array{Int64, 2}` is `Matrix{Int64}`.
             int64_t dimensions = parts->items[1].is_open ? 0 : parts->items[1].type - PART_VALUE_NUMBER_START;
-            family = dimensions == 1 ? "AbstractVector" : dimensions == 2 ? "AbstractMatrix" : "AbstractArray";
+            if (is_array) family = dimensions == 2 ? "Matrix" : "Array";
+            else family = dimensions == 1 ? "AbstractVector" : dimensions == 2 ? "AbstractMatrix" : "AbstractArray";
             if (dimensions == 1 || dimensions == 2) count = !(parts->items[0].is_open && has_text(names[parts->items[0].type], "Any"));
         }
-        if (type->family > FAMILY_VECTOR) append_type_name(&bytes, names, type->family);
+        if (type->family > FAMILY_VECTOR && !is_array) append_type_name(&bytes, names, type->family);
         else append_name(&bytes, family, strlen(family));
         if (count > 0) {
             append_name(&bytes, "{", 1);
@@ -990,6 +1000,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
         }
     }
     if (has_closure) words->words[2] |= (int64_t)PLACED_CLOSURE_MARK << 32;
+    if (is_array_family_number(table, type->family)) words->words[2] |= (int64_t)ARRAY_MARK << 32;
 }
 
 static void write_made_description(char **table, int64_t type) {

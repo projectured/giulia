@@ -277,6 +277,18 @@ function test_checker_finds_a_closure_before_the_first_value_of_its_variable()
         make_body_valid_case("Int", "g = () -> begin\n w = 1\n return w\nend\nv = g()\nreturn v")]) == ""
 end
 
+# Only closures give the variable a value that can run: it has the type of their values.
+function test_checker_finds_the_type_of_a_variable_that_only_closures_give_a_value()
+    message = "v is String, k gives Int; write `v::Any = …` at its first value"
+    return find_first_wrong_body(make_box_and_drop_text(), [
+        make_body_valid_case("Int", "local v\ng = () -> begin\n v = k\n return v\nend\nreturn g()"),
+        make_body_valid_case("Int", "if k isa String\n v = 1\nend\ng = () -> begin\n v = k\n return v\nend\nreturn g()"),
+        make_body_valid_case("Int", "local v\ng = () -> begin\n if k isa String\n  v = 1\n end\n return 2\nend\nreturn g()"),
+        make_body_error_case("Int", "local v\ng = () -> begin\n v = \"a\"\n return 1\nend\nh = () -> begin\n v = k\n return 2\nend\nreturn g() + h()", 8, message),
+        make_body_error_case("Int", "if k isa String\n v = 1\nend\ng = () -> begin\n v = \"a\"\n return 1\nend\nh = () -> begin\n v = k\n return 2\nend\nreturn g() + h()", 10, message),
+        make_body_error_case("Int", "local v\ng = () -> begin\n v = missing_name\n return 1\nend\nreturn g()", 4, "there is no variable or constant missing_name")]) == ""
+end
+
 # A function that gives no value, and the type of a value.
 function test_checker_finds_the_errors_of_calls_without_a_value_and_of_types_of_values()
     return find_first_wrong_body(make_box_and_drop_text(), [
@@ -5363,6 +5375,44 @@ function test_checker_finds_the_errors_of_inner_methods()
                         "field position needs Int, position gives String"),
         make_valid_case(combine_texts([state, "function State(position::Bool)\n return new(position, 1.0)\nend"])),
         make_error_case("function f()\n return new(1)\nend", "f()", 2, "`new` makes a value only in a method of a struct")]) == ""
+end
+
+# A method of `Array` makes the struct of an array with a known number of dimensions. An array with one dimension is a `Vector`, which has no fields.
+function test_checker_needs_the_dimensions_of_a_new_array()
+    fault = "`new` in a method of `Array` needs a whole number other than 1 for the dimensions, as in `new{T,2}(items, size)`; `Vector{T}(undef, count)` makes an array with one dimension"
+    grid = "struct Init end\nfunction Base.Array{T,2}(init::Init, items::Vector{T}, size::Tuple{Int,Int}) where {T}\n return "
+    return find_first_wrong_case([
+        make_valid_case(combine_texts([grid, "new{T,2}(items, size)\nend\nfunction f()\n return Array{Int,2}(Init(), [1], (1, 1))\nend"])),
+        make_valid_case(combine_texts([grid, "new(items, size)\nend\nfunction f()\n return Array{Int,2}(Init(), [1], (1, 1))\nend"])),
+        make_error_case(combine_texts([grid, "new{T,1}(items, size)\nend"]), "Matrix{#1}(Init, Vector{#1}, Tuple{Int,Int})", 2, fault),
+        make_error_case("struct Init end\nfunction Base.Array{T,N}(init::Init, items::Vector{T}, size::Tuple{Vararg{Int,N}}) where {T,N}\n return new{T,N}(items, size)\nend",
+                        "Array{#1,#2}(Init, Vector{#1}, Tuple{Vararg{Int,#2}})", 2, fault)]) == ""
+end
+
+# The struct of an `Array` has no default constructor, as in Julia. A method that the program has calls `new`, and no other call takes the values of the fields.
+function test_checker_gives_an_array_no_default_constructor()
+    start = "struct Start end\nfunction Base.Array{T,2}(::Start, size::Tuple{Int,Int}) where {T}\n return "
+    return find_first_wrong_case([
+        make_error_case("f() = Matrix{Int}([1, 2], (1, 2))", "f()", 1, "there is no function or struct Matrix{Int}"),
+        make_error_case("f() = Array{Int,3}([1], (1, 1, 1))", "f()", 1, "there is no function or struct Array{Int,3}"),
+        make_error_case("f() = Matrix([1, 2], (1, 2))", "f()", 1, "there is no function or struct Matrix"),
+        make_error_case(combine_texts([start, "Matrix{T}(T[], size)\nend\nf() = Matrix{Int}(Start(), (0, 0))"]), "Matrix{#1}(Start, Tuple{Int,Int})", 3, "there is no Matrix{T}(Vector{T}, Tuple{Int,Int}); Matrix{T} exists as Matrix{#1}(Start, Tuple{Int,Int})"),
+        make_valid_case(combine_texts([start, "new{T,2}(T[], size)\nend\nf() = Matrix{Int}(Start(), (0, 0))"]))]) == ""
+end
+
+# A list from a rule with the elements of a matrix is a matrix in Julia. A loop with an `if` and two loops make a list, as in Julia, and the run tests a value of an unknown type.
+function test_checker_refuses_a_list_from_a_rule_over_a_matrix()
+    grid = "struct Grid <: AbstractMatrix{Int}\n height::Int\nend\nfunction Base.iterate(grid::Grid, place::Int = 1)\n return place > 2 ? nothing : (place, place + 1)\nend\n"
+    fault = "a list from a rule with the elements of a matrix is a matrix in Julia, and this is not in the language yet; write a loop that fills a `Matrix{T}(undef, size(matrix))`"
+    return find_first_wrong_case([
+        make_error_case(combine_texts([grid, "f() = [x + 1 for x in Grid(2)]"]), "f()", 1, fault),
+        make_error_case(combine_texts([grid, "f() = Int[x for x in Grid(2)]"]), "f()", 1, fault),
+        make_error_case(combine_texts([grid, "f() = [place for (place, x) in enumerate(Grid(2))]"]), "f()", 1, fault),
+        make_valid_case(combine_texts([grid, "f() = [x + 1 for x in Grid(2) if x > 1]"])),
+        make_valid_case(combine_texts([grid, "f() = [x + 1 for x in Grid(2) for y in 1:2]"])),
+        make_valid_case(combine_texts([grid, "f() = [x for y in 1:2 for x in Grid(2)]"])),
+        make_valid_case("f(items::Any) = [x for x in items]\ng() = f(Any[1])"),
+        make_valid_case("f(items::AbstractVector{Int}) = [x for x in items]\ng() = f([1])")]) == ""
 end
 
 # `new` can leave the last fields empty. In a struct that can not change, no such field can be or hold an address.
