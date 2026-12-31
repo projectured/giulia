@@ -21,7 +21,7 @@ This document says what `run_code` does, how a program gets it, and how it works
 | `run_code(code)` | the code needs no value |
 
 - **The code means what it means in the program itself.**
-- **The value of the code:** a block and a `let` have the value of their last statement, an `if` that of its branch, an assignment that of its right side, and a loop has `nothing`. A call that gives no value, such as `println(1)`, has the value `nothing` too.
+- **The value of the code:** a block and a `let` have the value of their last statement, an `if` that of its branch, an assignment that of its right side, and a loop has `nothing`. A call that gives no value, such as `println(1)`, has the value `nothing` too, also when only the run finds the function, as in `action(2)` with a function in the variable `action`.
   A `return` ends the code, and its value is the value of the code: `x > 3 && return x`. It must be a statement. For a `return` in the middle of a value, such as `y = x > 3 ? x : return 0`, `run_code` throws a `CodeException`, and also for a
   statement directly behind a `return`, because it can never run.
 - **A given value wins over a name of the program and of the language.** With `pi = 3`, the code `pi * 2` gives 6. This is a rule of `run_code` only: in the text
@@ -139,8 +139,8 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - **The type of a closure that new code made** has the text of this code in its name, and that of each closure that it uses. When the name has more than 2,000 bytes, the variable gets the type `Any`.
 - **The hook** gets its time at [a check of the code](../../design/architecture-decisions.md#59-a-thread-stops-at-a-check). After 10 ms, a thread asks for a check by a write into the word that each check reads, and it asks
   again each millisecond until a check calls the hook. A signal would also end the wait of a C function. Without a hook, there is no such thread, and the code has no other cost.
-- **A form that Giulia does not have yet** throws a `MissingFormError`, as in [each executable](../../design/architecture-decisions.md#317-a-missing-form-is-an-exception-in-an-executable), so new code does not end the program. An example is a call that gives no value, when only the run finds
-  the function. Julia has no exception there, so a `catch` could hide a wrong result. For this reason, the program also writes the text to the error output.
+- **A form that Giulia does not have yet** throws a `MissingFormError`, as in [each executable](../../design/architecture-decisions.md#317-a-missing-form-is-an-exception-in-an-executable), so new code does not end the program. An example is a call that gives no value in a place that uses it, as
+  `y = action(2)`, when only the run finds the function. Julia has no exception there, so a `catch` could hide a wrong result. For this reason, the program also writes the text to the error output.
 
 | File | What it does |
 | --- | --- |

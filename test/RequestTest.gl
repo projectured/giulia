@@ -263,8 +263,8 @@ function test_request_takes_a_call_without_a_value_at_the_end_of_a_path()
         RequestCase("(sum_rows(table); add_row!(table, 5))", "arguments: table; value: none; results: -")]) == ""
 end
 
-# A call with a list can stand at the end as each other call, also when its function gives no value.
-function test_request_takes_a_list_call_without_a_value_at_its_end()
+# A call with a list and an `invoke` can stand at the end as each other call, also when the function gives no value.
+function test_request_takes_a_list_call_and_an_invoke_without_a_value_at_its_end()
     return find_wrong_request([
         RequestCase("add_row!((table, 5)...)", "arguments: table; value: none; results: -"),
         RequestCase("x = total\nadd_row!(table, [x]...)", "arguments: table, total; value: none; results: x::Int"),
@@ -273,6 +273,9 @@ function test_request_takes_a_list_call_without_a_value_at_its_end()
         RequestCase("total > 2 ? add_row!((table, 5)...) : 1", "arguments: table, total; value: Union{Nothing,Int}; results: -"),
         RequestCase("total > 2 ? add_row!((table, 5)...) : add_row!(table, 6)", "arguments: table, total; value: none; results: -"),
         RequestCase("println([total]...)", "arguments: total; value: none; results: -"),
+        RequestCase("invoke(add_row!, Tuple{Table,Int}, table, 5)", "arguments: table; value: none; results: -"),
+        RequestCase("total > 2 ? invoke(add_row!, Tuple{Table,Int}, table, 5) : 1", "arguments: table, total; value: Union{Nothing,Int}; results: -"),
+        RequestCase("invoke(sum_rows, Tuple{Table}, table)", "arguments: table; value: Int; results: -"),
         RequestCase("error([\"no\"]...)", "arguments: -; value: none; results: -"),
         RequestCase("sum_rows((table,)...)", "arguments: table; value: Int; results: -"),
         RequestCase("total > 2 ? sum_rows((table,)...) : 1", "arguments: table, total; value: Int; results: -")]) == ""
