@@ -4399,8 +4399,9 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   error there blocks nothing.
 - **A check asks for the errors behind a call that the run selects, and not for the code of the call.** The server asks for the code of the types, because it names the calls of their values, and for the
   result type of `select f(T)`, which asks each method that can fit. The result type of `iterate` of an `Any`, of an open use of a property and of `propertynames` is `Any` without such a question. So the
-  server itself asks there for the result type of each own method that can fit. The code of `select f(T)`, and of the block and the entries behind it, waits for the first run that needs it.
-  **Rejected:** the code of each such slot at each edit. In a JSON editor with 3.4 MB of text, the first check then writes 16 % more answers into the store, and in a program of 23 MB it takes 30 % more time. The walk can
+  server itself asks there for the result type of each own method that can fit. It asks which methods fit one time for each type, because the name of a property selects no method. The code of
+  `select f(T)`, and of the block and the entries behind it, waits for the first run that needs it. **Rejected:** this question for each type and each name. In a program of 23 MB with 1,380 own methods
+  of `getproperty`, the first check then needs 40 % more instructions. **Rejected:** the code of each such slot at each edit. In a JSON editor with 3.4 MB of text, the first check then writes 16 % more answers into the store, and in a program of 23 MB it takes 30 % more time. The walk can
   find more slots than the program needs, but no error of a slot that the program needs can be missing.
 - **An error counts only when a definition of now needs its slot** (`is_needed_slot` in [ShowAnswer.gl](../../server/ShowAnswer.gl)). An edit can leave an older code in the store. The search follows the
   called slots of each definition, as the server in Julia does (`get_made_slots`). The list of the errors and the count of the blocked functions use the same slots, so an answer that counts a blocked function
