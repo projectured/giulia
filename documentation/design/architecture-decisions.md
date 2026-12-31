@@ -6145,7 +6145,10 @@ their first type, as `ASK_SUBTYPES` has the types by the name of the type above 
 - **The list says which methods to compare, and `is_subtype` still decides.** Under `Box` stand the methods for `Box`, for `Box{Int}` and for `Box{T}`. The layout of `Box{Bool}` compares them all.
 - **A method stands under a name only when nothing but this name matters.** `Any` has each other method: that for a union, that for a type parameter which two arguments share, and each one whose slot names a second type of the program or a type that the checker refuses.
   A refused type counts for each call, also when the first type does not fit. Each search reads the list for `Any`.
-- **A name for a type stands under itself.** The slot of a method for `Cell` does not say that `const Cell = Box{Any}`, and the constant can come later. So a search also reads the list of each name for a type.
+- **A name for a type stands under itself.** The slot of a method for `Cell` does not say that `const Cell = Box{Any}`, and the constant can come later. So a search also needs the lists of all names for types.
+- **One question has the lists of all names for types:** `ASK_TAKES_PROPERTY` for the function itself, such as `getproperty`. Its answer has the methods that stand under such a name, and most programs have none. So a new name for a type
+  computes one answer again, and a layout only when this answer changes. A converted editor has 4,213 names for types and 3,645 structs. When each layout reads two lists for each name, these reads are about 90 % of all reads of a check.
+  With one question, the first check of 36,222 definitions of the editor needs 3.4 GB in place of 7.1 GB, 197 s in place of 294 s, and 1.2 GB of the store in place of 3.1 GB (one run of each state, on 4 processors, with other jobs beside them).
 - **A type with another type below it compares all methods, as before.** A method for `Circle` can take a value of `Shape`. A walk down through all types below `Shape` reads more questions than there are methods when `Shape` is wide.
   A program can also have an error, such as a struct below a struct, so the search asks `ASK_SUBTYPES` and not whether the type is abstract.
 - **The order stays that of `ASK_METHODS`,** because the search sorts the texts of the methods that it found, as `set_definition!` does.
@@ -6158,7 +6161,7 @@ their first type, as `ASK_SUBTYPES` has the types by the name of the type above 
   and a load of 6 to 9: the same questions need 0.12 s in place of 1.1 s, and an edit that adds a struct with an own method 2.0 s in place of 3.3 s. An edit that changes no own method, such as those
   of `selection` and `cell` in this program, needs the same time as before. The counts of instructions do not depend on the load: the first `set` of this program needs 545 G in place of 563 G, and the edit with the new struct 14 to 16 G in place of 30 to 33 G.
 - **Cost:** one row in the store for each type with such a method, and one for each struct that asks. A program without such methods has two more rows, for `getproperty(Any)` and `setproperty!(Any)`.
-- **Shown by:** the random edits of the comparison `properties`, which compare the found methods with all methods after each edit, and "a new own method starts only the layouts that it can change" in [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl).
+- **Shown by:** the random edits of the comparison `properties`, which compare the found methods with all methods after each edit, and "a new own method starts only the layouts that it can change" and "the names for types are one question for all layouts" in [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl).
 
 ## 261. The facts of a cycle of calls do not depend on the names of its methods
 
