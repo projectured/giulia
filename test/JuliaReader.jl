@@ -688,6 +688,7 @@ end
 "A type. The reader knows no variables, so `typeof(f)` is the type of a function here also when `f` is a variable."
 function describe_type(type)
     is_condition_type(type) && return "Base.Condition"
+    Meta.isexpr(type, :where) && return describe_type(open_where_type(type))
     Meta.isexpr(type, :call, 2) && type.args[1] === :typeof && (type.args[2] isa Symbol || is_condition_type(type.args[2])) && return string("Typeof {", describe_value(type.args[2]), "}")
     type isa Symbol && return (check(!(type in (:Ptr, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
     is_named_tuple_type(type) && return describe_named_tuple_type(type)
@@ -745,6 +746,33 @@ function describe_run_part(part)
     Meta.isexpr(part, :curly) && return describe_value_type(part)
     description = find_description(describe_type_part, part)
     return description === nothing ? describe_value(part) : description
+end
+
+"A type with a `where` as the same type without it, or an error when the language has no such type."
+function open_where_type(type)
+    type, parameters = split_where(type)
+    check(!isempty(parameters))
+    limits = map(parameters) do parameter
+        parameter isa Symbol && return parameter => :Any
+        check(Meta.isexpr(parameter, :(<:), 2) && parameter.args[1] isa Symbol)
+        return parameter.args[1] => parameter.args[2]
+    end
+    for (name, limit) in limits
+        check(count_name(type, name) == 1 && !any(other -> count_name(last(other), name) > 0, limits))
+    end
+    return foldl(open_part, limits; init = type)
+end
+
+function open_part(type, (name, limit))
+    check(Meta.isexpr(type, :curly) && !(type.args[1] in (:Union, :NTuple, :NamedTuple, :Vararg)))
+    is_tuple = type.args[1] === :Tuple
+    parts = map(type.args[2:end]) do part
+        part === name && return is_tuple ? limit : Expr(:(<:), limit)
+        count_name(part, name) == 0 && return part
+        check(is_tuple)
+        return open_part(part, name => limit)
+    end
+    return Expr(:curly, type.args[1], parts...)
 end
 
 "The description of a type, or `nothing` for another value."
@@ -1117,6 +1145,8 @@ function describe_value(value)
         return describe_quote(only(args))
     elseif is_macro_call(value)
         return describe_macro_call(value)
+    elseif head === :where
+        return describe_value(open_where_type(value))
     elseif head === :curly || is_named_tuple_type(value)
         return describe_value_type(value)
     elseif is_condition_type(value)

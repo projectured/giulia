@@ -145,6 +145,8 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | `Point{2,Int}`, `Tag{true}`, `parts::NTuple{N,T}` | a type with a number or a `Bool` as a part, and a tuple whose count of parts is a type parameter ([below](#a-number-as-a-part-of-a-type)) |
 
 - **One type has one text.** `Vector{<:Any}` is `Vector`, `Pair{Int,<:Any}` is `Pair{Int}`, `T<:Any` is `T`, and `where {S<:T} where {T}` is `where {T, S<:T}`.
+- **A type can have a `where` of its own,** at each place of a type and as a value: `Vector{T} where {T<:Item}` is `Vector{<:Item}`, and `Tuple{typeof(make),Type{T}} where {T}` is `Tuple{typeof(make),Type}`. Each type parameter must stand one
+  time, directly in the braces, or in those of a part of a `Tuple`. Another type, such as `Vector{Box{T}} where {T}`, has no other text and is refused. `==` and `<:` see no difference between the two texts in Julia, and `===` does for the second one.
 - **A type with other types in its braces is another type,** as in Julia: `Box{Int}` is below `Box` and `Box{<:Real}`, and it is not below `Box{Real}` or `Box{Any}`.
 - **A method has one slot, also when it has type parameters.** `f(a::Item)` and `f(a::A) where {A<:Item}` accept the same calls, so they are one method with the slot `f(Item)`. A parameter
   that a type of the text can not replace gets a number: `f(a::A, b::A) where {A<:Item}` has the slot `f(#1<:Item, #1)`, and a command can name the method by it.
@@ -3098,7 +3100,7 @@ end
 | ``write `Val{:dark}()` without a value, or `Val(name)` with one`` | `Val{:dark}(x)` |
 | ``write each type in the braces here, and not a limit such as `<:Item` `` | `<:Item` in the braces of a supertype or of a call |
 | ``only a method has a `where`; …`` | a `where` of a closure or of a local function |
-| ``a type has no `where` of its own: …`` | `Vector{Point{T}} where {T}` in the place of a type |
+| ``the `where` of a type takes only a type parameter that stands one time and directly in the braces, …`` | `Vector{Point{T}} where {T}` in the place of a type, or `Pair{T,T} where {T}` |
 | `` `new{T}` takes no keyword`` and `` `new` takes no keyword`` | `new{T}(value; size = 1)` and `new{typeof(value)}(value; size = 1)` |
 | ``write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)` `` | `new{typeof(1)}(1)`, `new{string(value)}(value)` |
 | `` `typeof` of a variable is a type only in the braces of `new` and in the `Tuple{...}` of a `hasmethod` or an `invoke`; …`` | `other::typeof(value)` in a body, with a variable `value` |

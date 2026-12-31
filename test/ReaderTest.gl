@@ -1301,8 +1301,24 @@ function test_reader_refuses_a_bad_form_of_type_parameters()
         RefusedText("function f(x::S) where {S<:T, T}\n return x\nend", 1, "the limit of S can name only the type parameters before it, and not T"),
         RefusedText("function f(x::T) where {T<:Vector{T}}\n return x\nend", 1,
                     "the limit of T can name only the type parameters before it, and not T"),
-        RefusedText("function f(x::Vector{T} where {T})\n return x\nend", 1, "a type has no `where` of its own"),
-        RefusedText("const Boxes = Vector{Box{T}} where {T}", 1, "a type has no `where` of its own")])
+        RefusedText("const Boxes = Vector{Box{T}} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Pair{T,T} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Tuple{T,Vector{T}} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Tuple{Vararg{T}} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Tuple{Vector{Box{T}}} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Pair{S,T} where {T, S<:Vector{T}}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Vector{Int} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Union{Int,T} where {T}", 1, "the `where` of a type takes only"),
+        RefusedText("const Boxes = Int where {T}", 1, "the `where` of a type takes only")])
+end
+
+# A type with a `where` gets the limits of its type parameters into its braces.
+function test_reader_opens_the_type_parameters_of_a_type()
+    return find_wrong_form([
+        ExpectedText("Vector{T} where {T<:Item}", "Vector{<:Item}"), ExpectedText("Vector{T} where T", "Vector"), ExpectedText("Pair{Int,T} where {T}", "Pair{Int}"),
+        ExpectedText("Pair{T,S} where {T<:Item, S}", "Pair{<:Item}"), ExpectedText("Pair{T,S} where {S<:Item} where {T}", "Pair{<:Any,<:Item}"),
+        ExpectedText("Tuple{T,Int} where {T<:Item}", "Tuple{Item,Int}"), ExpectedText("Tuple{Vector{T},S} where {T<:Item, S}", "Tuple{Vector{<:Item},Any}")],
+        "function f(x::", ")\n return x\nend", "function f(x::", ")\n    return x\nend\n") == ""
 end
 
 function test_reader_refuses_a_union_with_a_type_parameter_as_a_limit()
