@@ -373,16 +373,6 @@ function put_slot_name!(program::Program, slot::Int, tree::Node)
     return true
 end
 
-# Whether a `let` or a `local` makes a variable with a name.
-function makes_variable(names::TextTable, node::Node, name::Int)
-    for variable in get_new_variables(node)
-        if has_number(list_new_names(names, variable), name)
-            return true
-        end
-    end
-    return false
-end
-
 # Whether a node gives the variable with a name a value, or has another variable with this name.
 function gives_name(names::TextTable, node::Node, name::Int)::Bool
     if node.kind == NODE_ASSIGNMENT && has_number(list_given_names(names, node), name) || (node.kind == NODE_LET || node.kind == NODE_LOCAL) && makes_variable(names, node, name)

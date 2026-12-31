@@ -473,6 +473,16 @@ function list_new_names(names::TextTable, variable::Node)
     return [variable.name]
 end
 
+# Whether a `let` or a `local` makes a variable with a name.
+function makes_variable(names::TextTable, node::Node, name::Int)
+    for variable in get_new_variables(node)
+        if has_number(list_new_names(names, variable), name)
+            return true
+        end
+    end
+    return false
+end
+
 # Whether a part of a node is a scope of its own: the block of a loop, and each block of a `try`.
 function is_scope_part(node::Node, index::Int)
     return node.kind == NODE_TRY || index == 2 && (node.kind == NODE_FOR || node.kind == NODE_WHILE)
