@@ -7,6 +7,7 @@ const DOTTED_CHAIN_FORM = "a chain of comparisons with dots is not in the langua
 const DOTTED_TEST_FORM = "`.&&` and `.||` are not in the language yet; write `.&` or `.|`, or a list from a rule"
 const DOTTED_VALUE_FORM = "an operator with a dot is no value in the language yet; write a closure, such as `(a, b) -> a .+ b`"
 const DOTTED_CALL_FORM = "a call with a dot takes no `...`, no `do` block and no function that the language reads by its text"
+const DOTTED_GAP_FORM = "in a call with a dot, as `f.(x)`, the `(` stands directly behind the dot"
 const LETTER_SIGN_FORM = "`≤`, `≥` and `≠` stand only between two values; write `<=`, `>=` or `!=` for the function"
 const LINE_END_FORM = "the value of a `return` and of a `local` ends with its line, also in parentheses; write the operator at the end of the line before it"
 const CONDITIONAL_FORM = "write `test ? value : other` with a space before and after the `?` and the `:`"
@@ -2632,7 +2633,14 @@ function parse_field!(parser::Parser, start::Token, object::Node)::Node
         parse_arguments!(parser)
         return finish_other(parser, start, DOTTED_CALL_FORM)
     elseif is_sign(token, NAME_LEFT_PARENTHESIS)
-        return finish_dotted_call(parser, start, parse_call!(parser, start, object))
+        is_whole_sign = is_adjacent(parser)
+        call = parse_call!(parser, start, object)
+        if !is_whole_sign
+            return finish_other(parser, start, DOTTED_GAP_FORM)
+        elseif is_keyword(parser.tokens[parser.place - 1], NAME_END)
+            return finish_other(parser, start, DOTTED_CALL_FORM)
+        end
+        return finish_dotted_call(parser, start, call)
     elseif is_sign(token, NAME_AT)
         # `Threads.@spawn value`
         call = parse_macro_call!(parser)
