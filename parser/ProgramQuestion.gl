@@ -1,0 +1,56 @@
+# A question about the program from inside of its own process. The answer is that of the same command of `giulia`, so an agent reads a definition before it changes it with `edit_program`:
+#
+#     ask_program(["show", "get_color(Circle)"])
+#     ask_program(["uses", "get_color(Circle)"])
+
+const OWN_VERSION_NAME = "the program"       # stands for the branch in a command, which a question does not name
+
+# Answer the command `show`, `uses`, `list`, `compare` or `versions`, whose words come without the branch. The answer is about the version of the program from which the next edit starts: that of the
+# last edit of this process, or that of the build. `version` is the number of another program, such as that of an edit before. A command that `giulia` refuses throws an exception with its reason.
+function ask_program(words::Vector{String}; version::Int = 0)::String
+    command = get_parameter(words, 1, "")
+    if !is_read_command(command)
+        error(combine_texts(["a question about the program has the words of the command show, uses, list, compare or versions, and not ", command]))
+    end
+    new_code = get_new_code()
+    refuse_in_hook(new_code, "ask the program")
+    own = new_code.own
+    reason = start_reading_own_store!(own)
+    if reason != ""
+        error(reason)
+    end
+    end_reading_own_store!(own)
+    if version == 0
+        version = new_code.edited
+    end
+    if version == 0
+        version = own.program
+    end
+    store = make_own_connection(own, open_store(combine_texts([own.folder, "/"])))
+    try
+        start_reading!(store)
+        if !has_stored_program(store.database, version)
+            error(combine_texts(["the store has no program ", make_number_text(version)]))
+        end
+        holder = make_holder()
+        holder.branch = OWN_VERSION_NAME
+        holder.edit.base = version
+        parameters = [OWN_VERSION_NAME]
+        for word in get_texts_behind(words, 1)
+            push!(parameters, word)
+        end
+        answer = answer_read_command(store, holder, command, parameters)
+        if !answer.is_good
+            error(combine_texts(["a question has the words of this command without the branch: ", answer.text]))
+        end
+        return answer.text
+    catch exception
+        if exception isa RequestRefusal
+            error(exception.answer.text)
+        end
+        rethrow()
+    finally
+        disconnect_store!(store)
+        close_other_code_files!(store, 0)
+    end
+end

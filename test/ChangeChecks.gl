@@ -667,6 +667,46 @@ end
     return
 end
 
+# ------------------------------------------------------------------------------------------------------------------------------- questions
+
+# An agent reads a definition, finds its callers, writes an edit and changes to the new version, only with new code. The texts of the program are those of the version from which the next edit starts.
+function check_questions()
+    first = get_first_version()
+    cells = Cell[]
+    program = combine_texts(["{\"program\": ", string(first), ", "])
+    shown = run_text("ask_program([\"show\", \"get_scale()\"])", cells, first)
+    check_parts(shown, [program, "return 2\\n"])
+    check_parts(run_text("ask_program([\"uses\", \"get_scale()\"])", cells, first), [program, "describe_shape(Circle)"])
+    check_parts(ask_program(["list", "get_scale"]), [program, "get_scale()"])
+    check_parts(ask_program(["versions", "get_scale()"]), [program, "\"versions\": [{"])
+    edit = edit_program(OTHER_SCALE)
+    second = combine_texts(["{\"program\": ", string(edit.version), ", "])
+    check_parts(ask_program(["show", "get_scale()"]), [second, "return 2.5\\n"])
+    change_and_check(edit.version)
+    check_parts(ask_program(["show", "get_scale()"]), [second, "return 2.5\\n"])
+    check_text(ask_program(["show", "get_scale()"]; version = first), shown)
+    check_parts(ask_program(["compare", edit.branch]; version = first), ["\"old_program\": ", "get_scale()"])
+    return check_text(draw_picture(), "circle 7.5, square 4, red, green, work 11")
+end
+
+function check_refused_questions()
+    check_parts(get_question_refusal(String[], 0), ["has the words of the command show"])
+    check_parts(get_question_refusal(["set", "get_scale()"], 0), ["and not set"])
+    check_parts(get_question_refusal(["uses"], 0), ["without the branch"])
+    check_parts(get_question_refusal(["show", "get_size()"], 0), ["get_size()"])
+    check_parts(get_question_refusal(["show", "get_scale()"], 1000000), ["the store has no program 1000000"])
+    check_text(find_wrong_code(), "")
+    return check_text(draw_picture(), FIRST_PICTURE)
+end
+
+@noinline function get_question_refusal(words::Vector{String}, version::Int)::String
+    try
+        return combine_texts(["the answer is ", ask_program(words; version)])
+    catch exception
+        return describe_exception(exception)
+    end
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------- the run of the checks
 
 const CHANGE_CHECKS = Any[check_change_of_function, check_comparison_of_codes,
@@ -674,7 +714,8 @@ const CHANGE_CHECKS = Any[check_change_of_function, check_comparison_of_codes,
                           check_constant_of_old_closure, check_same_closure, check_scoped_value, check_deleted_function, check_counts_of_function, check_task_that_starts_later,
                           check_first_call_after_change, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,
                           check_struct_of_new_code, check_function_that_waits, check_tasks_that_wait, check_struct_that_changed, check_version_of_other_branch, check_hook_of_edit,
-                          check_stop_of_edit, check_stop_after_store, check_version_of_other_agent, check_stop_after_edit_of_agent]
+                          check_stop_of_edit, check_stop_after_store, check_version_of_other_agent, check_stop_after_edit_of_agent,
+                          check_questions, check_refused_questions]
 
 # Run each check in a copy of this process, and print one line for each one, such as `check_same_closure passed`.
 function run_change_checks()
