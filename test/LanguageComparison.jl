@@ -214,7 +214,8 @@ find_comment_words(text) = sort!([String(word.match) for (token, kind) in split_
 has_same_description(text, printed) = JuliaReader.describe_definitions(text; has_values = true) == JuliaReader.describe_definitions(printed; has_values = true)
 
 # The compiler knows these macros of Julia, so their code is code of the function around them. Julia writes a text above a definition as a call of `@doc`.
-const LANGUAGE_MACROS = [GlobalRef(Core, Symbol("@doc")); map(Symbol, ["@async", "@inline", "@inbounds", "@noinline", "@nospecialize", "@simd"])]
+const LANGUAGE_MACROS = [GlobalRef(Core, Symbol("@doc")); Expr(:., :Base, QuoteNode(Symbol("@propagate_inbounds")));
+                         map(Symbol, ["@async", "@inline", "@inbounds", "@noinline", "@nospecialize", "@simd"])]
 
 "The form of each function in code for a macro, in the tree of the parser of Julia: `function`, `->`, `do`, or `=` for one with a name. The order of the values in a call can change, so the words are in the order of the alphabet."
 list_function_forms(text) = sort!(add_function_forms!(String[], Meta.parseall(text), false))
