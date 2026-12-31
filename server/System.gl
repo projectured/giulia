@@ -3,6 +3,7 @@
 
 const LIBC = "libc.so.6"
 
+const ERROR_MISSING = 2
 const ERROR_INTERRUPTED = 4
 const WAIT_FOR_READ = 1                      # `POLLIN`
 const WAIT_FOR_WRITE = 4                     # `POLLOUT`
@@ -82,6 +83,16 @@ end
 # Open a file. Return its number, or a negative one when this is not possible.
 function open_file(path::String, flags::Int)
     return Int(ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32, Int32), path, Int32(flags | CLOSE_ON_EXEC), Int32(FILE_MODE)))
+end
+
+# Open a file with a name in an open folder, as `open_file`.
+function open_file_in(folder::Int, name::String, flags::Int)
+    return Int(ccall((:openat, LIBC), Int32, (Int32, Ptr{UInt8}, Int32, Int32), Int32(folder), name, Int32(flags | CLOSE_ON_EXEC), Int32(FILE_MODE)))
+end
+
+# Whether a name in an open folder is a link.
+function is_link_in(folder::Int, name::String)
+    return ccall((:readlinkat, LIBC), Int, (Int32, Ptr{UInt8}, Ptr{UInt8}, Int), Int32(folder), name, make_bytes(1), 1) >= 0
 end
 
 function close_file(file::Int)
@@ -355,11 +366,6 @@ function make_folder(path::String)
         return true
     end
     return get_error_number() == ERROR_EXISTS && is_folder(path)
-end
-
-# Delete a folder that is empty. Return false when it is not empty, or when the system does not allow it.
-function delete_folder(path::String)
-    return ccall((:rmdir, LIBC), Int32, (Ptr{UInt8},), path) == Int32(0)
 end
 
 # The size of a file and the time of its last change, or no number when there is no file.

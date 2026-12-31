@@ -36,9 +36,6 @@ function save_files!(store::Store, number::Int, folder::String, files::FolderFil
     hash = compute_files_hash(files)
     found = read_folder(folder, "", FolderFiles(String[], String[]))
     check_folder(store, folder, found)
-    start_writing!(store)
-    add_save!(store, hash, number, origins)
-    end_writing!(store)
     push!(files.names, HASH_FILE)
     push!(files.texts, combine_texts([hash, "\n"]))
     written = String[]
@@ -55,16 +52,27 @@ function save_files!(store::Store, number::Int, folder::String, files::FolderFil
         end
     end
     if length(written) > 0 || length(deleted) > 0
-        write_folder_file(store, folder, HASH_FILE, UNFINISHED_HASH)
-        for name in written
-            if name != HASH_FILE
-                write_folder_file(store, folder, name, files.texts[find_text_place(files.names, name)])
+        open = open_save_folder(store, folder)
+        try
+            check_save_names(store, open, written, deleted)
+            keep_save!(store, hash, number, origins)
+            write_folder_file(store, open, HASH_FILE, UNFINISHED_HASH)
+            for name in written
+                if name != HASH_FILE
+                    write_folder_file(store, open, name, files.texts[find_text_place(files.names, name)])
+                end
+            end
+            for name in deleted
+                delete_folder_file(store, open, name)
+            end
+            write_folder_file(store, open, HASH_FILE, files.texts[length(files.texts)])
+        finally
+            for file in open.files
+                close_file(file)
             end
         end
-        for name in deleted
-            delete_folder_file(folder, name)
-        end
-        write_folder_file(store, folder, HASH_FILE, files.texts[length(files.texts)])
+    else
+        keep_save!(store, hash, number, origins)
     end
     writer = make_json_writer()
     open_object!(writer)
@@ -234,25 +242,116 @@ function find_saved_files(store::Store, hash::String)
     return make_folder_files(print_files!(open_program(store, number)), get_origins_text(store, number))
 end
 
-function write_folder_file(store::Store, folder::String, name::String, text::String)
-    path = combine_texts([folder, "/", name])
-    slash = find_last_byte(path, 47)
-    if !make_folders(get_text_part(path, 1, slash - 1)) || !write_file(path, text)
-        refuse_request(store, combine_texts(["the folder ", folder, " can not have the files: ", describe_error()]))
+# Remember that a program has the files with a hash.
+function keep_save!(store::Store, hash::String, number::Int, origins::String)
+    start_writing!(store)
+    add_save!(store, hash, number, origins)
+    end_writing!(store)
+end
+
+# The open folders of one save: its own folder with the name "", and those below it that the save needed until now, such as `model`. A save writes only into its own folder. So it opens each folder
+# and each file by its name in the open folder around it, and none of them is a link.
+struct SaveFolders
+    path::String                             # of its own folder, as the person gave it
+    names::Vector{String}
+    files::Vector{Int}
+end
+
+# Open the folder of a save, and make it when it is missing. This folder can be a link, because the person gave its name.
+function open_save_folder(store::Store, path::String)
+    file = -1
+    if make_folders(path)
+        file = open_file(path, OPEN_READ | OPEN_FOLDER)
+    end
+    if file < 0
+        refuse_save_files(store, path, describe_error())
+    end
+    return SaveFolders(path, [""], [file])
+end
+
+function refuse_save_files(store::Store, folder::String, reason::String)
+    refuse_request(store, combine_texts(["the folder ", folder, " can not have the files: ", reason]))
+end
+
+# The open folder of a file or of a folder with a name, such as `model` for `model/motion.gl`. It is -1 when it is missing and `makes_folders` is false.
+function open_folder_around!(store::Store, open::SaveFolders, name::String, makes_folders::Bool)::Int
+    path = get_text_part(name, 1, find_last_byte(name, 47) - 1)
+    place = find_text_place(open.names, path)
+    if place != 0
+        return open.files[place]
+    end
+    around = open_folder_around!(store, open, path, makes_folders)
+    if around < 0
+        return -1
+    end
+    refuse_link(store, open, around, path)
+    last_name = get_last_name(path)
+    if makes_folders
+        ccall((:mkdirat, LIBC), Int32, (Int32, Ptr{UInt8}, UInt32), Int32(around), last_name, UInt32(FOLDER_MODE))
+    end
+    file = open_file_in(around, last_name, OPEN_READ | OPEN_FOLDER | OPEN_NO_LINK)
+    if file >= 0
+        push!(open.names, path)
+        push!(open.files, file)
+    elseif makes_folders || get_error_number() != ERROR_MISSING
+        refuse_save_files(store, open.path, describe_error())
+    end
+    return file
+end
+
+# The part of a name behind the last `/`.
+function get_last_name(name::String)
+    return get_text_part(name, find_last_byte(name, 47) + 1, ncodeunits(name))
+end
+
+function refuse_link(store::Store, open::SaveFolders, around::Int, name::String)
+    if is_link_in(around, get_last_name(name))
+        refuse_save_files(store, open.path, combine_texts([name, " is a link, and a save writes only into its own folder"]))
     end
 end
 
-# Delete a file, and each folder that is empty then.
-function delete_folder_file(folder::String, name::String)
-    delete_file(combine_texts([folder, "/", name]))
+# Refuse a save that must write to a link or into one, before it changes a file.
+function check_save_names(store::Store, open::SaveFolders, written::Vector{String}, deleted::Vector{String})
+    refuse_link(store, open, open.files[1], HASH_FILE)
+    for name in written
+        around = open_folder_around!(store, open, name, false)
+        if around >= 0
+            refuse_link(store, open, around, name)
+        end
+    end
+    for name in deleted
+        open_folder_around!(store, open, name, false)
+    end
+end
+
+function write_folder_file(store::Store, open::SaveFolders, name::String, text::String)
+    around = open_folder_around!(store, open, name, true)
+    file = open_file_in(around, get_last_name(name), OPEN_WRITE | OPEN_CREATE | OPEN_EMPTY | OPEN_NO_LINK)
+    if file < 0
+        refuse_link(store, open, around, name)
+        refuse_save_files(store, open.path, describe_error())
+    end
+    is_good = try_to_write(file, get_text_address(text), ncodeunits(text))
+    reason = describe_error()
+    close_file(file)
+    if !is_good
+        refuse_save_files(store, open.path, reason)
+    end
+end
+
+const DELETE_FOLDER = 512                    # `AT_REMOVEDIR`
+
+# Delete a file, and each folder that is empty then. A name that is a link goes away, and its target stays.
+function delete_folder_file(store::Store, open::SaveFolders, name::String)
     part = name
-    slash = find_last_byte(part, 47)
-    while slash > 0
-        part = get_text_part(part, 1, slash - 1)
-        if !delete_folder(combine_texts([folder, "/", part]))
+    flags = 0
+    while part != ""
+        around = open_folder_around!(store, open, part, false)
+        if around < 0 || ccall((:unlinkat, LIBC), Int32, (Int32, Ptr{UInt8}, Int32), Int32(around), get_last_name(part), Int32(flags)) != Int32(0)
             return
         end
-        slash = find_last_byte(part, 47)
+        part = get_text_part(part, 1, find_last_byte(part, 47) - 1)
+        flags = DELETE_FOLDER
     end
 end
 

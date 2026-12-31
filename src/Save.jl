@@ -42,16 +42,25 @@ function save_branch!(server::Server, branch::String, folder::String)
     @lock server.folder_lock begin
         found = read_folder(folder)
         check_folder(server, state, folder, copy(found))
-        change_store!(() -> add_save!(server.store, hash, state.number), server.store)
         files[HASH_FILE] = hash * "\n"
         written = sort!([name for (name, text) in files if get(found, name, nothing) != text])
         deleted = sort!(collect(setdiff(keys(found), keys(files))))
+        isempty(written) && isempty(deleted) || foreach(name -> check_no_link(folder, name), [HASH_FILE; written])
+        change_store!(() -> add_save!(server.store, hash, state.number), server.store)
         isempty(written) && isempty(deleted) && return state.number, written, deleted
         write_file(folder, HASH_FILE, UNFINISHED_HASH)
         foreach(name -> name == HASH_FILE || write_file(folder, name, files[name]), written)
         foreach(name -> delete_file(folder, name), deleted)
         write_file(folder, HASH_FILE, files[HASH_FILE])
         return state.number, written, deleted
+    end
+end
+
+"Stop when a name that a save must write is a link, or a folder around it. The folder of the save can be a link."
+function check_no_link(folder::String, name::String)
+    for path in accumulate(joinpath, splitpath(name))
+        islink(joinpath(folder, path)) || continue
+        throw(RequestException("the folder $folder can not have the files: $path is a link, and a save writes only into its own folder"))
     end
 end
 
