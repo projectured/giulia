@@ -394,8 +394,23 @@ The command works for a function of a branch (`runtime/LiveValue.h`, `server/Liv
 - [x] The list of a function and of an instance, the help text, `profile.md`, the guides and [decision 304](../../documentation/design/architecture-decisions.md#304-the-list-of-the-living-values-has-one-way-to-each-value).
 - [x] The near tests, with the new file `LiveProfileTest`: 7 files pass.
 - [x] `CloneTest` uses 96 % of its limit of instructions with a trial seed of this branch. With the older seed in git it uses 116 %.
-- [ ] The land with a new seed, the exact run and the comparisons. It is one land on the branch `memory-joined` with the holder that keeps the answers of a test request, and with the open arenas. The owner approved it on 2026-12-29, and also the four larger sizes that the open
+- [x] The land with a new seed, the exact run and the comparisons, on 2026-12-31. It is one land on the branch `memory-joined` with the holder that keeps the answers of a test request, and with the open arenas. The owner approved it on 2026-12-29, and also the four larger sizes that the open
   arenas bring.
+
+The exact run of that land, against the state of `main` before it:
+
+| Measure | Change |
+| --- | --- |
+| the size of `giulia` | +8.2 % |
+| the small run process that `giulia` carries | +7.4 % |
+| the file of a small program | up to +6.9 % |
+| the seed in git | +3.9 % |
+| the compiler compiles its source, instructions | -6.6 % |
+| the compiler compiles its source, largest memory | -21.7 % |
+| a round of `CompilerRounds`, instructions | -9.6 % |
+
+The owner accepted +7.0 %, +5.9 % and +2.3 % for the first, second and fourth row on 2026-12-30. The rest came with the edits of a program that runs, and with lists and matrices of the library. A run process has about 9,500 bytes
+more for the arenas, 8,000 for the living values and 3,000 for the edits. `giulia` has this code two times, because it carries the small run process too. One copy in place of two is a possible gain for a later plan.
 
 The three parts meet at these places:
 
