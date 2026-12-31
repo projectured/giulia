@@ -7,7 +7,7 @@ load_helpers("DateComparison", "LanguageComparison", "LanguageRun", "LanguageTex
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
 # These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryOutsideTest` has the standard streams and the environment, `ProcessTest` has the commands and the programs, `SocketTest` has the connections, `MonitorTest` has the watched folders, `LibraryFunctionTest` has `Ref`,
-# `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest`, `ListLibraryTest` and `RangeLibraryTest` have the functions for arrays, `SetLibraryTest` has the sets, `PairTest` and `DictionaryUseTest` have the pairs and the dictionaries,
+# `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest`, `ListLibraryTest` and `RangeLibraryTest` have the functions for arrays, `SetLibraryTest` and `SetUseTest` have the sets, `PairTest` and `DictionaryUseTest` have the pairs and the dictionaries,
 # `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `OrderFunctionTest` has `foldl`, `sort` and `isuppercase`, `CollectionFunctionTest` has the functions for values of any type, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
 # `MissingLibraryTest` has `missing` and its functions.
 # `PowerTest` has `^`, `log10` and `exp10`, and `AngleFunctionTest` has the angles, `log` and `cbrt`: these are functions of Julia that the comparison would replace. `TextFunctionTest`, `ListPartTest`, `FlagListTest`, `IteratorFunctionTest`,

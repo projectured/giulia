@@ -1616,8 +1616,9 @@ optimizations that change a result. When a result still differs, it asks PCRE2 a
 
 [ListLibraryTest.jl](../../../test/ListLibraryTest.jl) calls the functions for each list with four own list types and with arrays, with known and with open types, and compares each text with stock Julia.
 
-[SetLibraryTest.jl](../../../test/SetLibraryTest.jl) makes 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` with ten kinds of keys, and compares them with the `IdSet` of stock Julia. It has different keys with one hash, the use of the
-cells, and searches of the memory at each new value. It also compares the machine code of a program without a set, with and without the group in the program.
+[SetLibraryTest.jl](../../../test/SetLibraryTest.jl) makes 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` with ten kinds of keys, and compares them with the `IdSet` of stock Julia. It has different keys with one hash,
+and searches of the memory at each new value. [SetUseTest.jl](../../../test/SetUseTest.jl) has the use of a set in the cells of ProjecturEd and the union of lists. It also compares the machine code of a program without a set, with and without the
+group in the program.
 
 [DictionaryTest.jl](../../../test/DictionaryTest.jl) makes 10,080 random series of edits, also in loops, with a `Dict`, an `IdDict`, a `Set` and an `IdSet` and with nine kinds of keys. It compares them with a model in stock Julia that keeps the
 order of the new keys. [DictionaryUseTest.jl](../../../test/DictionaryUseTest.jl) compares small programs with the dictionaries of stock Julia: each function, the prints, and own methods of `hash` that
