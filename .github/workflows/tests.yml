@@ -1,5 +1,5 @@
 # Runs all test files on clean machines, with the official Julia and only the needs that the README and the setup guide name. The testing guide
-# says when it runs, and what a red run means. A branch `queue/*` is a commit that lands on `main` when its run is green.
+# says when it runs, and what a red run means. A branch `queue/<number>-<name>` is a commit that lands on `main` when its run is green. A branch `queue/test-<name>` gets the same run and never lands.
 name: tests
 
 on:
@@ -12,12 +12,18 @@ permissions:
   contents: read
   actions: read
 
+# The machines of GitHub have different processors, and each one takes the files that Julia makes for this processor.
+env:
+  JULIA_CPU_TARGET: x86-64-v3
+
 jobs:
   documents:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
-      work: ${{ steps.change.outputs.work }}
+      early: ${{ steps.jobs.outputs.early }}
+      first: ${{ steps.jobs.outputs.first }}
+      second: ${{ steps.jobs.outputs.second }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,41 +42,6 @@ jobs:
           needs_tests=true
           is_entry=false
           kinds=
-          # A job works for about 150 s before its tests, and on a slow runner for up to 400 s. It ends after 30 minutes, and GitHub runs 20 jobs at a time.
-          # The test files have four parts. Each part has about 2,100 s of work for four processes, so its tests need about 10 minutes.
-          # The jobs share the comparisons: each one, with the longest first, goes to the job with the least time. A job gets about 300 s while eight jobs are
-          # enough. Else there are more jobs, with at most 450 s for each one, because a runner can be two times slower than another one. A kind that needs more
-          # than 450 s alone has parts of at most 300 s, such as `proof:2/2`, and together they make all its rounds. A kind of `comparison/compare.jl` has a job
-          # of its own, because it has three processes with a server each. They make the same rounds in each land, for about 250 s, and start no round after 600 s.
-          # All kinds together need about 30 jobs, beside the four of the test files.
-          # `times` has the seconds on GitHub with the number of processes that `run-comparisons.jl` chooses there, and a kind without a number counts 100 s.
-          # The numbers are the medians of nine entries of one day.
-          times=' questions 780 proof 550 type-parameters 500 memory 490 executables 485 prints 370 builds 365 orders 295 loads 265 collect 235 binder 210 reports 210
-            queries 205 harmless 195 merges 185 programs 170 conditions 140 keyword-lists 140 tasks 140 properties 135 agents 130 operations 130 again 125
-            patterns 115 texts 115 exchange 110 forms 110 kills 110 list-rules 120 obstacles 100 scopes 100 histories 90 servers 90 store 90 instances 80 field-renames 75
-            files 70 git-merges 70 structs 70 repeats 65 own-errors 60 small-merges 55 executable-tasks 45 list-arguments 45 numbers 45 queues 45 git-moves 40
-            program-merges 40 '
-          times=$(tr -s '\n ' ' ' <<< "$times")
-          share_kinds() {
-            random_kinds=
-            for kind in $kinds; do
-              if grep -q "^    $kind = (; file" comparison/compare.jl; then echo "compare.jl $kind"; else random_kinds+=" $kind"; fi
-            done
-            for kind in $random_kinds; do
-              seconds=100
-              if [[ "$times" =~ \ $kind\ ([0-9]+) ]]; then seconds=${BASH_REMATCH[1]}; fi
-              if [ $seconds -le 450 ]; then echo "$seconds $kind"; continue; fi
-              count=$(((seconds + 299) / 300))
-              for ((part = 1; part <= count; part++)); do echo "$((seconds / count)) $kind:$part/$count"; done
-            done | sort -rn | awk '{ seconds[NR] = $1; name[NR] = $2; sum += $1 }
-                                   END { count = int((sum + 299) / 300)
-                                         if (count > 8) { count = int((sum + 399) / 400); if (count < 8) count = 8 }
-                                         if (count > NR) count = NR
-                                         for (place = 1; place <= NR; place++) {
-                                           best = 1; for (job = 2; job <= count; job++) if (time[job] + 0 < time[best] + 0) best = job
-                                           time[best] += seconds[place]; names[best] = names[best] " " name[place] }
-                                         for (job = 1; job <= count; job++) print "run-comparisons.jl" names[job] }'
-          }
           # Without an answer of GitHub, the count is no number, and then the tests run.
           count_green_runs() { gh run list --workflow tests.yml --commit "$1" --status success --json databaseId --jq length; }
           if [[ "$GITHUB_REF" == refs/heads/queue/* ]]; then
@@ -87,80 +58,209 @@ jobs:
             echo "Changed files after $BEFORE that are no document:"; echo "$others"
             if [ -z "$others" ] && { $is_entry || [ "$(count_green_runs "$BEFORE")" -gt 0 ]; }; then needs_tests=false; fi
           fi
-          work=$({ if $needs_tests; then printf 'runtests.jl --part %s/4\n' 1 2 3 4; fi
-                   share_kinds; } | jq -cRn '[inputs]')
-          echo "work=$work" | tee -a "$GITHUB_OUTPUT"
+          if $needs_tests; then kinds="test-files $kinds"; fi
+          echo "kinds=$(tr -s '\n ' ' ' <<< "$kinds")" | tee -a "$GITHUB_OUTPUT"
       - uses: julia-actions/setup-julia@v3
         with:
           version: '~1.14.0-rc1'
+      # Each green run keeps the seconds of its works in a small file with the name `times`. The file of a pull request from another repository does not count. Without an answer of
+      # GitHub, each work counts the same time.
+      - name: The jobs
+        id: jobs
+        shell: bash
+        env:
+          KINDS: ${{ steps.change.outputs.kinds }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/times"
+          cd "$RUNNER_TEMP/times"
+          if [ -n "${KINDS// /}" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=times&per_page=20" --jq '.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id) | .id' | while read -r number; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$number/zip" > times.zip && unzip -p times.zip > "$number.tsv" || true
+            done || true
+          fi
+          cd "$GITHUB_WORKSPACE"
+          read -ra kinds <<< "$KINDS"
+          julia .github/share-work.jl "$RUNNER_TEMP/times" "${kinds[@]}" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2) | tee -a "$GITHUB_OUTPUT"
       - name: The check of the documents
         run: julia test/DocumentationTest.jl
 
-  tests:
+  # One job makes the package and the server in the folder `build`, and each other job takes this folder. The keys of the machine code have the processor. So a job on another
+  # processor makes the server again, and never uses code that its processor does not have.
+  build:
     needs: documents
-    if: ${{ !cancelled() && needs.documents.outputs.work != '' && needs.documents.outputs.work != '[]' }}
+    if: ${{ !cancelled() && needs.documents.outputs.first != '' && !(needs.documents.outputs.first == '[]' && needs.documents.outputs.second == '[]') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - &julia
+        uses: julia-actions/setup-julia@v3
+        with:
+          version: '~1.14.0-rc1'
+      - &libraries
+        name: The libraries
+        run: .github/install-libraries.sh
+      - name: The build
+        run: julia --project test/prepare-build.jl
+      # The packed file keeps the rights of the programs, and an artifact does not.
+      - name: The packed build
+        run: tar --zstd -cf build.tar.zst build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build
+          path: build.tar.zst
+          compression-level: 0
+          overwrite: true
+          retention-days: 1
+
+  # The next three groups have the jobs with the tests (share-work.jl). A job that does not pass ends the other jobs of its group, and `land.sh` ends the whole run.
+  # The comparisons with stock Julia by commands do not use the build, so they do not wait for it.
+  early:
+    needs: documents
+    if: ${{ !cancelled() && needs.documents.outputs.early != '' && needs.documents.outputs.early != '[]' }}
     name: ${{ matrix.work }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
-        work: ${{ fromJSON(needs.documents.outputs.work) }}
-    env:
+        work: ${{ fromJSON(needs.documents.outputs.early) }}
+    env: &work
       WORK: ${{ matrix.work }}
     steps:
       # GitHub goes on with the run of an entry that left the queue. A job that starts later ends here, so the machine is free for the entries that wait.
-      - name: The entry in the queue
+      - &entry
+        name: The entry in the queue
         if: ${{ startsWith(github.ref, 'refs/heads/queue/') }}
         run: |
           code=0
           git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" || code=$?
           if [ "$code" = 2 ]; then echo "$GITHUB_REF left the queue"; exit 1; fi
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: '~1.14.0-rc1'
-      # `bubblewrap` and SDL2 are only for two tests, which a machine without them skips.
-      - name: The libraries
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0
-      # The comparison with stock Julia by commands uses no package.
-      - name: The build
-        if: ${{ !startsWith(matrix.work, 'compare.jl') }}
-        run: julia --project -e 'include("test/Workers.jl"); build_package()'
+      - *checkout
+      - *julia
+      - *libraries
       # One runner can be two times slower than another one, so a file has more time than on the machine of an agent.
       # A round of a comparison has 600 s, because a round of `executables` or `proof` needs more than 360 s on a slow runner.
-      - name: The tests
+      # The first work that does not pass ends the job.
+      - &tests
+        name: The tests
         shell: bash
         run: |
-          if [[ "$WORK" == compare.jl* ]]; then julia --project=comparison comparison/$WORK --land --time 600 --processes 3 2>&1 | tee tests.txt; exit; fi
-          if [[ "$WORK" != run-comparisons.jl* ]]; then julia --project test/$WORK --limit 360 2>&1 | tee tests.txt; exit; fi
-          is_equal=true
-          for work in ${WORK#run-comparisons.jl}; do
+          for work in $WORK; do
             IFS=: read -r kind part <<< "$work"
-            julia --project test/run-comparisons.jl "$kind" --part "${part:-1/1}" --limit 600 2>&1 | tee -a tests.txt || is_equal=false
+            if [ "$kind" = test-files ]; then command=(--project test/runtests.jl --part "${part:-1/1}" --limit 360)
+            elif grep -q "^    $kind = (; file" comparison/compare.jl; then command=(--project=comparison comparison/compare.jl "$kind" --land --time 600 --processes 3)
+            else command=(--project test/run-comparisons.jl "$kind" --part "${part:-1/1}" --limit 600); fi
+            start=$SECONDS
+            julia "${command[@]}" 2>&1 | tee -a tests.txt
+            printf '%s\t%s\n' "$kind" $((SECONDS - start)) >> times.tsv
           done
-          $is_equal
-      - name: The summary
+      - &times
+        uses: actions/upload-artifact@v7
+        with:
+          name: times of job ${{ github.job }} ${{ strategy.job-index }}
+          path: times.tsv
+          overwrite: true
+          retention-days: 1
+      - &summary
+        name: The summary
         if: ${{ !cancelled() }}
         shell: bash
         run: if [ -f tests.txt ]; then { echo '```'; head -c 900000 tests.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
 
+  # The test files, because most faults are there. Without the folder of the job `build`, each job makes it by itself.
+  first:
+    needs: [documents, build]
+    if: ${{ !cancelled() && needs.documents.outputs.first != '' && needs.documents.outputs.first != '[]' }}
+    name: ${{ matrix.work }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        work: ${{ fromJSON(needs.documents.outputs.first) }}
+    env: *work
+    steps:
+      - *entry
+      - *checkout
+      - *julia
+      - *libraries
+      - &download
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: build
+          path: ${{ runner.temp }}
+      - &build
+        name: The build
+        run: |
+          if [ -f "$RUNNER_TEMP/build.tar.zst" ]; then tar --zstd -xf "$RUNNER_TEMP/build.tar.zst"; fi
+          julia --project -e 'include("test/Workers.jl"); build_package()'
+      - *tests
+      - *times
+      - *summary
+
+  # The random comparisons start only when the test files passed, so a fault that the test files find needs no more machines.
+  second:
+    needs: [documents, build, first]
+    if: ${{ !cancelled() && (needs.first.result == 'success' || needs.first.result == 'skipped') && needs.documents.outputs.second != '' && needs.documents.outputs.second != '[]' }}
+    name: ${{ matrix.work }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        work: ${{ fromJSON(needs.documents.outputs.second) }}
+    env: *work
+    steps:
+      - *entry
+      - *checkout
+      - *julia
+      - *libraries
+      - *download
+      - *build
+      - *tests
+      - *times
+      - *summary
+
   # GitHub takes a commit on `main` only when it has this check, because the names of the other jobs change with each entry.
   green:
-    needs: [documents, tests]
+    needs: [documents, build, early, first, second]
     if: ${{ always() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
+      # A group without works has no jobs, and GitHub skips it. It also skips a group when a job before it did not pass.
       - name: The results of the other jobs
         env:
           DOCUMENTS: ${{ needs.documents.result }}
-          TESTS: ${{ needs.tests.result }}
-          WORK: ${{ needs.documents.outputs.work }}
+          EARLY: ${{ needs.early.result }} ${{ needs.documents.outputs.early }}
+          FIRST: ${{ needs.first.result }} ${{ needs.documents.outputs.first }}
+          SECOND: ${{ needs.second.result }} ${{ needs.documents.outputs.second }}
         run: |
-          echo "the documents: $DOCUMENTS, the tests: $TESTS, the work: $WORK"
-          [ "$DOCUMENTS" = success ] && { [ "$TESTS" = success ] || [ "$TESTS $WORK" = 'skipped []' ]; }
+          echo "the documents: $DOCUMENTS"; printf '%s\n' "$EARLY" "$FIRST" "$SECOND"
+          [ "$DOCUMENTS" = success ]
+          for group in "$EARLY" "$FIRST" "$SECOND"; do [[ "$group" = 'success '* || "$group" = 'skipped []' ]]; done
+      # The next runs share their work by these seconds. A failure of the network here is no fault of the commit.
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.first.result == 'success' }}
+        continue-on-error: true
+        with:
+          pattern: times of job *
+          path: times
+      - name: The seconds of each work
+        if: ${{ needs.first.result == 'success' }}
+        continue-on-error: true
+        run: cat times/*/times.tsv | awk -F '\t' '{ seconds[$1] += $2 } END { for (work in seconds) printf "%s\t%d\n", work, seconds[work] }' | sort | tee times.tsv
+      - uses: actions/upload-artifact@v7
+        if: ${{ needs.first.result == 'success' }}
+        continue-on-error: true
+        with:
+          name: times
+          path: times.tsv
+          overwrite: true
+          retention-days: 90

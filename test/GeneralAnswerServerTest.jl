@@ -206,3 +206,242 @@ const OBJECT_PROGRAM = """
         @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1, \"problems\": []")
     end
 end
+
+# A program whose test calls `count_parts` with a `Vector{Box{Float64}}`, whose type only the run knows, and a method of `count_parts`.
+const COUNTED_PROGRAM = """
+    struct Box{T}
+        value::T
+    end
+    function hide(value)::Any
+        return value
+    end
+    function wrap(value::T) where {T}
+        return Box{T}(value)
+    end
+    function count_parts(parts)
+        return 1
+    end
+    function test_count()
+        parts::Any = [wrap(hide(2.5))]
+        return count_parts(parts) == 1
+    end
+    """
+make_count_method(type, count) = "function count_parts(parts::$type)\n    return $count\nend\n"
+
+@testset "a test that ended at a call with two methods runs again when the function gets a method that wins" begin
+    with_both_servers() do ask
+        ask("set"; input = COUNTED_PROGRAM)
+        ask("set"; input = make_count_method("AbstractVector{Box{Float64}}", 1))
+        @test contains(ask("set"; input = make_count_method("Vector", 2)), "the language does not know which method Julia takes")
+        @test contains(ask("set"; input = make_count_method("Vector{Box{Float64}}", 1)), "\"passed\": 1, \"problems\": []")
+    end
+end
+
+@testset "a type in braces that does not exist is no value, also when the struct has a constructor with braces" begin
+    message = "C has no type parameters, so nothing stands in braces behind it"
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            struct C
+                function C{P}(value::P) where {P}
+                end
+            end
+            function compare_type(value)
+                return value == C{Vector{Int}}
+            end
+            function test_compare()
+                return compare_type(3) == false
+            end
+            """)
+        @test contains(answer, "{\"slot\": \"compare_type(Any)\", \"line\": 2, \"message\": \"$message\"") && contains(answer, "\"blocked\": [{\"test\": \"test_compare()\"")
+        @test !contains(answer, "a fault in the server")
+    end
+end
+
+@testset "a method that a definition calls in its text and through its default value has the callers of both" begin
+    with_both_servers() do ask
+        ask("set"; input = "function add_up(first::Int, second = 1)\n    return add_up(first, 2)\nend\nfunction add_up(first::Int, second::Int)\n    return first + second\nend\n" *
+                           "function use_default()\n    return add_up(3)\nend\n")
+        @test contains(ask("show", "add_up(Int, Int)"), "\"callers\": [\"add_up(Int, Any)\", \"use_default()\"]")
+        @test contains(ask("show", "add_up(Int, Any)"), "\"callers\": [\"use_default()\"]")
+    end
+end
+
+# For each kind of use: the text of a definition that calls `pass_…(3)`, which is a method with a type parameter. `pass_…` calls `work_…` only in its exact code for an Int.
+const KINDS_OF_USE = [
+    "constant" => "const SIZE = pass_constant(3)",
+    "test" => "function test_use()\n    return pass_test(3) == 3\nend",
+    "start" => "function main()\n    println(pass_start(3))\nend",
+    "precompile" => "precompile(pass_precompile, (Int,))",
+    "argument" => "function take_argument(first::Int, second::Int = pass_argument(3))\n    return first + second\nend",
+    "keyword" => "function take_keyword(first::Int; second::Int = pass_keyword(3))\n    return first + second\nend",
+    "condition" => "function take_positive(value::Int)\n    requires(pass_condition(value) > 0)\n    return value\nend",
+    "struct" => "maintains(Even, even -> pass_struct(even.value) % 2 == 0)",
+    "value" => "function use_value()\n    return apply(pass_value, 3)\nend",
+    "error" => "function use_error()\n    return missing_name + pass_error(3)\nend",
+    "list" => "function use_list(values::Vector{Int})\n    return pass_list(values...)\nend",
+    "union" => "function use_union(value::Union{Int,Nothing})\n    if value === nothing\n        return 0\n    end\n    return pass_union(value)\nend"]
+
+@testset "each kind of use makes an exact code a caller, and a code that never had a use is none" begin
+    work(kind) = "function work_$kind(value::Int)\n    return value\nend\n"
+    pass(kind) = "function pass_$kind(value::T) where {T}\n    return work_$kind(value)\nend\n"
+    helpers = "struct Even\n    value::Int\nend\nfunction apply(call::F, value::Int) where {F}\n    return call(value)\nend\n"
+    with_both_servers() do ask
+        find_callers(kind) = match(r"\"callers\": (\[[^\]]*\])", ask("show", "work_$kind(Int)"))[1]
+        ask("set"; input = helpers * join(work(kind) * pass(kind) for (kind, _) in KINDS_OF_USE))
+        @test [(kind, find_callers(kind)) for (kind, _) in KINDS_OF_USE] == [(kind, "[]") for (kind, _) in KINDS_OF_USE]
+        ask("set"; input = join(text * "\n" for (_, text) in KINDS_OF_USE))
+        @test [(kind, find_callers(kind)) for (kind, _) in KINDS_OF_USE] == [(kind, "[\"pass_$kind(Any)\"]") for (kind, _) in KINDS_OF_USE]
+    end
+end
+
+# A method of a function of the language with a type parameter: its exact code calls `work_…`. No text of the program names the method.
+@testset "the exact code of a method of a function of the language is a caller, and the value of a constant is one" begin
+    work(kind) = "function work_$kind(value::Int)\n    return value\nend\n"
+    with_both_servers() do ask
+        ask("set"; input = join(work(kind) for kind in ("convert", "equal", "hash", "property", "constant")) * """
+            struct Meter
+                value::Int
+            end
+            struct Pack{T}
+                value::T
+            end
+            function Base.convert(::Type{Meter}, value::T) where {T <: Integer}
+                return Meter(work_convert(value))
+            end
+            function Base.:(==)(first::Pack{T}, second::Pack{T}) where {T}
+                return work_equal(first.value) == work_equal(second.value)
+            end
+            function Base.hash(pack::Pack{T}, seed::UInt64) where {T}
+                return hash(work_hash(pack.value), seed)
+            end
+            function Base.getproperty(pack::Pack{T}, name::Symbol) where {T}
+                if name == :size
+                    return work_property(getfield(pack, :value))
+                end
+                return getfield(pack, name)
+            end
+            function use_all(meters::Vector{Meter}, pack::Pack{Int})
+                push!(meters, 3)
+                return [pack] == [Pack(2)] || hash(pack) == hash(Pack(2)) || pack.size == 2
+            end
+            const SIZE = work_constant(3)
+            """)
+        for (kind, caller) in ("convert" => "convert(Type{Meter}, Integer)", "equal" => "==(Pack{#1}, Pack{#1})", "hash" => "hash(Pack, UInt64)", "property" => "getproperty(Pack, Symbol)", "constant" => "SIZE")
+            @test contains(ask("show", "work_$kind(Int)"), "\"callers\": [\"$caller\"]")
+        end
+    end
+end
+
+@testset "a call in the default value of a keyword counts, also when the called method has an error" begin
+    with_both_servers() do ask
+        ask("set"; input = "function pass(value::T) where {T}\n    return value + missing_name\nend\nfunction use(value::Int; size::Int = pass(3))\n    return value\nend\n")
+        @test contains(ask("show", "pass(Any)"), "\"callers\": [\"use(Int)\"]")
+    end
+end
+
+# The name of `TwoPart{T,T}` is two times as long as that of `T`. The names of 13 such types have 261,969 bytes together, and with the struct name `TwoParts` 278,338 bytes. The
+# server describes the types of each kept result again at each request, so it keeps no result with more than 262,144 bytes.
+@testset "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" begin
+    make_program(name) = """
+        struct $name{A,B}
+            first::A
+            second::B
+        end
+        function make_two(value::T)::Any where {T}
+            return $name{T,T}(value, value)
+        end
+        function repeat_two(value, count::Int)
+            for step in 1:count
+                value = make_two(value)
+            end
+            return value isa $name
+        end
+        function test_types()
+            return repeat_two(1, 13)
+        end
+        function test_failure()
+            return !repeat_two(1, 13)
+        end
+        function test_number()
+            return length([1, 2]) == 2
+        end
+        """
+    find_ran(answer) = [String(found[1]) for found in eachmatch(r"\"(test_\w+)\(\)\"", split(answer, "\"ran\": ")[end])]
+    for (name, again) in ("TwoPart" => [], "TwoParts" => ["test_failure", "test_types"])
+        with_both_servers() do ask
+            reasons = join(("{\"test\": \"$test()\", \"reason\": \"its types have names of more than 256 KB\"}" for test in again), ", ")
+            field = "\"blocked\": [], " * (isempty(again) ? "" : "\"runs_again\": [$reasons], ") * "\"compiled"
+            answer = ask("set"; input = make_program(name))
+            @test contains(answer, "\"passed\": 2, ") && contains(answer, "\"ran_count\": 3") && contains(answer, field)
+            answer = ask("test")
+            @test contains(answer, field)
+            @test contains(answer, "\"passed\": 2, \"problems\": [{\"test\": \"test_failure()\", \"outcome\": \"failed\"")
+            @test (name, find_ran(answer)) == (name, again)
+        end
+    end
+end
+
+@testset "a test stops with a reason when a C function ends its process, and the other tests go on" begin
+    # The status of a process can be the number of an outcome, such as 0 for a test that passed, or that of a fault of the run process, 100.
+    statuses = [0, 1, 4, 5, 100, 255]
+    program = "const LIBC = \"libc.so.6\"\n" * join("""
+        function test_exit_$status()
+            declares(outside_effect)
+            return ccall((:exit, LIBC), Int32, (Int32,), Int32($status)) == Int32(1)
+        end
+        """ for status in statuses) * """
+        function test_number()
+            return length([1, 2]) == 2
+        end
+        """
+    get_problem(status) = "{\"test\": \"test_exit_$status()\", \"outcome\": \"stopped\", \"reason\": \"a C function ended the process of the test with the status $status\", "
+    with_both_servers() do ask
+        answers = [ask("set"; input = program), ask("test")]
+        for answer in answers
+            @test contains(answer, "\"passed\": 1, \"problems\": [") && all(status -> contains(answer, get_problem(status)), statuses)
+            @test !contains(answer, "runs_again")
+        end
+        @test contains(answers[2], "\"ran\": [") && !contains(split(answers[2], "\"ran\": ")[2], "test_number")
+        # The run for an explanation ends in the same way, so it has no call.
+        get_end(status) = "\"outcome\": \"stopped\", \"reason\": \"a C function ended the process of the test with the status $status\", \"passed_in\": "
+        for status in statuses
+            @test ask("explain", "test_exit_$status()") == "{\"test\": \"test_exit_$status()\", $(get_end(status))null}\n"
+        end
+        note = "\"first_difference\": null, \"note\": \"the process of the test ended in the run for the explanation too, so the answer names no call; "
+        for (call, ending) in ("(:exit, LIBC), Int32, (Int32,), Int32(100)" => get_end(100), "(:raise, LIBC), Int32, (Int32,), Int32(9)" => "\"outcome\": \"crashed\", \"signal\": 9, \"passed_in\": ")
+            make_test(result) = "function test_last()\n    declares(outside_effect)\n    return $result == Int32(0)\nend\n"
+            ask("set"; input = make_test("Int32(0)"))
+            ask("set"; input = make_test("ccall($call)"))
+            answer = ask("explain", "test_last()")
+            @test contains(answer, ending) && contains(answer, note)
+        end
+    end
+end
+
+@testset "a long list of tests that run again shows the first ones, and the number of the others" begin
+    get_name(number) = "test_symbol_with_a_comma_$number"
+    make_tests(numbers) = join("function $(get_name(number))()\n    return is_comma(hide(Val(Symbol(string(\",\", $number)))))\nend\n" for number in numbers)
+    program = """
+        function hide(value::Any)::Any
+            return value
+        end
+        function is_comma(value::Val)
+            return true
+        end
+        function is_comma(value::Val{:dark})
+            return false
+        end
+        """
+    entries = ["{\"test\": \"$(get_name(number))()\", \"reason\": \"its run used a type that a kept result can not name\"}" for number in 101:200]
+    # An answer of `test` has at most 10,000 characters in its lists, with the two between two entries.
+    shown_count = count(<=(10000), cumsum(length.(entries) .+ 2))
+    with_both_servers() do ask
+        ask("set"; input = program)
+        # The changes of 25 functions fit into an answer of each server. The versions, which only the server in the language writes, count for the limit of the list.
+        foreach(numbers -> ask("set"; input = make_tests(numbers)), Iterators.partition(101:200, 25))
+        answer = ask("test")
+        @test contains(answer, "{\"passed\": 100, \"problems\": [], \"blocked\": [], \"runs_again\": [$(join(entries[1:shown_count], ", "))], ")
+        @test 0 < shown_count < 100 && contains(answer, "\"ran_count\": 100, \"left_out\": {\"runs_again\": $(100 - shown_count)}}")
+        @test contains(ask("test", "--all"), "\"runs_again\": [$(join(entries, ", "))], ")
+    end
+end

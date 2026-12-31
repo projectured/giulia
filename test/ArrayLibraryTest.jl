@@ -342,7 +342,11 @@ const ORDER_PROGRAM = """
     end
     function run_no_order(text::String)
         points = make_items(number -> Point(number % 5, number / 2), read_numbers(text), Point[])
-        sort!(points)
+        try
+            sort!(points)
+        catch exception
+            return string(typeof(exception))
+        end
         return string(length(points))
     end
     """

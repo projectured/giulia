@@ -133,7 +133,13 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
     for name in checker.closure_uses[place].names
         value = make_node(NODE_NAME, name, Node[])
         value.number = node.number
-        find_value_type!(checker, value)
+        if find_checked_variable(checker, name) == 0
+            # A variable of the function never means a thing of the program, also before its first value.
+            add_check_error!(checker, value, combine_texts(["the closure uses ", get_text(names, name), ", and the function gives it its first value only behind the closure; ",
+                "write a value before the closure, or another name in the closure"]))
+        else
+            find_value_type!(checker, value)
+        end
         value_type = value.type
         if value_type != 0 && value.target != 0 && is_shared(checker, value.target)
             value_type = make_shared_type(names, value_type)
@@ -184,7 +190,7 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
         return 0
     end
     closure.result_type = inner.result_type
-    if inner.result_type == NAME_NOTHING && node.children[2].kind == NODE_NONE && never_gives_result(checker, node.children[3])
+    if inner.result_type == NAME_NOTHING && node.children[2].kind == NODE_NONE && (never_gives_result(checker, node.children[3]) || stops_without_return(node.children[3]))
         closure.result_type = NEVER
     end
     closure.is_open = false
@@ -490,9 +496,9 @@ function find_struct_call_type!(checker::FunctionChecker, node::Node)
         push!(given, get_argument(value).type)
     end
     given = list_selecting_types(program, NAME_DECLARE, node.children, given)
-    types = copy_first_types(given, length(given) - count_keywords(node))
     call = make_node(NODE_CALL, NAME_DECLARE, node.children)
     call.number = node.number
+    types = open_run_tuples!(program, call, NAME_DECLARE, copy_first_types(given, length(given) - count_keywords(node)))
     slot = add_call_keywords(program, node, get_slot!(names, NAME_DECLARE, types), given)
     is_open = has_open_type(program, types) || is_selected_by_type(program, slot, types)
     has_method = false

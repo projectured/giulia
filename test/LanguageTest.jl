@@ -156,7 +156,6 @@ end
     end
 end
 
-const HIDDEN_WINNER_TEXT = "; Julia can prefer one of them, and the language does not know which one"
 
 # For two methods without a winner, `hasmethod` gives `false` as in stock Julia. The types `Union{Box, Nothing}` and `Shape` have no order in the language, and Julia has a
 # winner for them, so the run stops there and no `catch` takes this end.
@@ -205,7 +204,7 @@ const HIDDEN_WINNER_TEXT = "; Julia can prefer one of them, and the language doe
     results = run_calls(compile_program(program), ["run_question" => "", "run_other_question" => ""])
     @test (results[1].outcome, results[1].text) == (Giulia.passed, "no")
     @test (results[2].outcome, results[2].text) ==
-          (Giulia.stopped, "the call measure(Shape) fits measure(Union{Box,Int}) and measure(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types" * HIDDEN_WINNER_TEXT)
+          (Giulia.stopped, NO_WINNER_FACT * "the call measure(Shape) fits measure(Union{Box,Int}) and measure(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types")
     @test find_differences(program, ["run_question" => ""]) == []
 end
 
@@ -286,7 +285,7 @@ end
         end
         """ for (index, call) in enumerate(calls))
     differences = find_differences(program * definitions, ["run_$index" => "" for index in eachindex(calls)])
-    @test [(calls[parse(Int, chopprefix(name, "run_"))], result.outcome, endswith(result.text, HIDDEN_WINNER_TEXT)) for ((name, _), _, result) in differences] ==
+    @test [(calls[parse(Int, chopprefix(name, "run_"))], result.outcome, is_no_winner(result.text)) for ((name, _), _, result) in differences] ==
           [(call, Giulia.stopped, true) for call in calls[(end - 1):end]]
 end
 
@@ -323,8 +322,18 @@ end
         """
     result = only(run_calls(compile_program(program), ["run_measure" => ""]))
     @test result.outcome == Giulia.stopped
-    @test result.text == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, " *
-                         "and none of them accepts fewer types" * HIDDEN_WINNER_TEXT
+    @test result.text == NO_WINNER_FACT * "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, " *
+                         "and none of them accepts fewer types"
+end
+
+# The text of a stop has a limit, so the names of two methods with long types do not fit into it. The start of the text says what happened.
+@testset "a stop with long names says that the language does not know the winner" begin
+    ball, box, cube = (name * "y"^130 for name in ("Ball", "Box", "Cube"))
+    program = join("struct $type\n    size::Int\nend\n" for type in (ball, box, cube)) *
+              join("function measure(shape::Union{$ball,$type})\n    return 1\nend\n" for type in (box, cube)) *
+              "function hide(value)::Any\n    return value\nend\nfunction run_measure(text::String)\n    return string(measure(hide($ball(1))))\nend\n"
+    result = only(run_calls(compile_program(program), ["run_measure" => ""]))
+    @test is_no_winner(result) && contains(result.text, box) && !contains(result.text, cube)
 end
 
 # Four methods fit the value, and none of them wins. The text names the two whose names come first, whatever the order of the definitions.
@@ -336,7 +345,7 @@ end
         program = structs * join(ordered) * "function hide(value)::Any\n    return value\nend\nfunction run_measure(text::String)\n    return string(measure(hide(Ball(1))))\nend\n"
         only(run_calls(compile_program(program), ["run_measure" => ""])).text
     end
-    @test texts[1] == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, and none of them accepts fewer types" * HIDDEN_WINNER_TEXT
+    @test texts[1] == NO_WINNER_FACT * "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, and none of them accepts fewer types"
     @test allequal(texts)
 end
 
@@ -3332,8 +3341,8 @@ end
 
 @testset "the comparison knows a call for which only Julia can find a winner" begin
     reason = "the call pick(Union{Nothing,Box}) fits pick(Union{Box,Int}) and pick(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types"
-    # Without the second part of the text, the run threw a `MethodError`, and Julia must throw one too.
-    @test is_no_winner(reason * HIDDEN_WINNER_TEXT) && !is_no_winner(reason)
+    # Without the fact at the start of the text, the run threw a `MethodError`, and Julia must throw one too.
+    @test is_no_winner(NO_WINNER_FACT * reason) && !is_no_winner(reason)
 end
 
 # The compile processes of the server count the functions that they took with the place of one file. Two copies must be at this step at the same moment to

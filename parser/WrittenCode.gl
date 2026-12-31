@@ -29,7 +29,7 @@ function parse_written_code(text::String)::Code
     for comment in lexer.comments
         push!(is_taken, false)
     end
-    maker = WrittenMaker(reading.names, Node[], NoteReader(text, lexer.comments, 1, Note[]), is_taken)
+    maker = WrittenMaker(reading.names, Node[], NoteReader(text, lexer.comments, 1, Note[], false), is_taken)
     places = Int[]
     trees = read_written_statements!(reading, lexer.tokens, places)
     codes = make_statement_codes(maker, reading, lexer.tokens, places, trees)
@@ -171,7 +171,7 @@ function parse_written_statement!(parser::Parser)::Node
     elseif is_definition
         return parse_definition!(parser)
     end
-    return parse_statement!(parser)
+    return parse_code_statement!(parser)
 end
 
 # Whether the next token is a text that describes the statement behind it. As in Julia, this can be each statement in the same line or in the next one.
@@ -527,6 +527,10 @@ function make_marked_code(maker::WrittenMaker, node::Node)::Any
     if peek_byte(text, place) == 40 && is_name_start(peek_byte(text, place - 1))
         place = find_next_code(maker.reader, place + 1)
     end
+    if node.kind == NODE_CLOSURE
+        # The word `function` decides which code the closure has.
+        place = find_function_start(maker.reader, place)
+    end
     code = make_unmarked_code(maker, move_start(node, place))
     for index in length(words):-1:1
         if words[index] == "Base.@propagate_inbounds"
@@ -859,7 +863,8 @@ end
 
 # The value of an `@async` or of a `@spawn`, or its `begin` block.
 function make_task_code(maker::WrittenMaker, block::Node)::Any
-    if is_word_at(get_code_text(maker), block.first, "begin")
+    # In `f(@async begin … end, b)`, the value is a tuple, and its first item is the `begin` block.
+    if is_word_at(get_code_text(maker), block.first, "begin") && (length(block.children) == 0 || block.children[1].first != block.first)
         return make_body_code(maker, block)
     end
     statement = block.children[1]

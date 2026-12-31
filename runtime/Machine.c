@@ -135,6 +135,7 @@ static struct {
     char **table;                       // that of the code which gives the values to `throw_refused_call`
     bool has_called;                    // whether the first value that the code gives is the called one
     const int64_t *range_types;         // the types of the language when the call is `first:last`, where the values say what Julia does, or NULL
+    bool has_pairs;                     // whether each two values behind the first one are a pair in Julia: a key of an `IOContext` and its value
 } refused_call;
 
 // The call of a function with `...` that is a value, with a count of values that has no entry of its own: the entry for each other count, and the count.
@@ -152,6 +153,7 @@ static void note_refused_call(int64_t type, int64_t count) {
     refused_call.type = type;
     refused_call.count = count;
     refused_call.range_types = NULL;
+    refused_call.has_pairs = false;
 }
 
 // Whether the frame of a call is below the stack pointer of a handler, so that an exception which the handler takes leaves the call. Without a
@@ -615,7 +617,15 @@ static bool needs_keywords(void) { return method_text.size > 0 && method_text.by
 // Ends such a text with the types of the values of the refused call. Each other text stays as it is.
 static RARE void finish_method_text(char **table) {
     if (method_text.size == 0 || method_text.bytes[method_text.size - 1] != '(') return;
-    for (int64_t index = 0; index < refused_call.count; index++) add_value_argument(table, refused_call.values[index]);
+    int64_t single_count = refused_call.has_pairs ? 1 : refused_call.count;
+    for (int64_t index = 0; index < single_count; index++) add_value_argument(table, refused_call.values[index]);
+    for (int64_t index = single_count; index < refused_call.count; index += 2) {
+        add_method_text(&method_text, ", ::Pair{");
+        add_value_type(table, refused_call.values[index]);
+        add_method_text(&method_text, ", ");
+        add_value_type(table, refused_call.values[index + 1]);
+        add_method_text(&method_text, "}");
+    }
     add_method_text(&method_text, ")");
 }
 
@@ -927,10 +937,6 @@ static void forget_unfinished_types(char **table);
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
     if (kind == FAULT_DECLARES && first < 0) first = -first;            // the word of a test
-    if (kind == FAULT_LANGUAGE_LIMIT && first) {
-        snprintf(fault_text, sizeof fault_text, "the call of a value of the type %s would select its method by the types in a tuple, which is not in the language yet", get_type_name(table, first));
-        first = 0;
-    }
     if (is_exception(kind)) {
         // A declaration says nothing about a missing form, as it says nothing about a full stack: Julia throws no exception there.
         leave_throws(table, is_missing_form(kind) ? FAULT_STACK : kind, NULL);
@@ -2723,6 +2729,9 @@ static RARE void refuse_open_map(char **table, int64_t methods_slot, bool has_ma
     stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
+// The start of the text for two methods without a winner when Julia can have one. `make_winner_stop` of the compiler has the same text.
+static const char NO_WINNER_FACT[] = "the language does not know which method Julia takes: ";
+
 // Writes the reason of a `MethodError`: no method fits the types, or two fit and none of them accepts fewer types than the other. The names are those
 // of the block, or those that the process keeps beside its table for the slot of the block, which the program shows: the block has the long
 // numbers of the things.
@@ -2875,6 +2884,13 @@ _Noreturn static RARE void refuse_keywords(char **table, const char *const *valu
     refuse_values(table, 0, count - 1, values + 1);
 }
 
+// Whether each value of the call of a block has the type `Any` there, as in `nameof(Any)`. Such a call stands in a text of the language, and Julia names the types of its values.
+static RARE bool has_open_values(const char *call) {
+    call = strchr(call, '(') + 1;
+    while (strncmp(call, "Any, ", 5) == 0) call += 5;
+    return strncmp(call, "Any)", 4) == 0;
+}
+
 // The same for the code, with the reason: the value `first` takes no such values, `first` is the text, or `first` is the slot of the block of a call.
 static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t count, int64_t called) {
     if (kind == CALL_WITH_KEYWORDS || kind == REFUSED_KEYWORDS) {
@@ -2890,8 +2906,12 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
     if (kind == REFUSED_TEXT || kind == REFUSED_CONVERSION) copy_reason((const Text *)first);
     if (kind == REFUSED_TEXT) start_refused_text(called);
     if (kind == REFUSED_SELECTION) {
+        const char *call = (const char *)table[first] + ((const int64_t *)table[first])[2];
         write_selection_reason(table, first, NULL, 0, -1, -1);
-        return take_refused_selection(table, first, count);
+        if (has_open_values(call)) start_refused_text(first);
+        char *thrower = take_refused_selection(table, first, count);
+        refused_call.has_pairs = count > 2 && strncmp(call, "IOContext(", 10) == 0;
+        return thrower;
     }
     if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called, NULL, count == 1);
     if (kind == REFUSED_LIST_WITH_NAMES) refuse_list(table, first, (const Tuple *)called, (const Tuple *)count, false);
@@ -2972,71 +2992,56 @@ static bool has_method_bit(const int64_t *rows, int64_t row_size, int64_t method
     return (uint64_t)rows[method * row_size + other / 64] >> (other % 64) & 1;
 }
 
+// What a selection knows about a method of a block.
+typedef struct {
+    bool fits;
+    bool needs_parts;                   // only the types in the value of a tuple say whether it fits
+    int64_t entry;
+    const int64_t *word;                // the word of the block after the entry
+} ComparedMethod;
+
 // Whether Julia has no winner either, when two methods fit and none of them wins here: each method that fits surely does not win against another one that fits.
-static bool lacks_winner(const int64_t *rows, int64_t method_count, int64_t row_size, const bool *fits) {
+static bool lacks_winner(const int64_t *rows, int64_t method_count, int64_t row_size, const ComparedMethod *compared) {
     const int64_t *losses = rows + method_count * row_size;
     for (int64_t method = 0; method < method_count; method++) {
-        if (!fits[method]) continue;
+        if (!compared[method].fits) continue;
         bool loses = false;
         for (int64_t other = 0; other < method_count; other++)
-            loses |= other != method && fits[other] && (has_method_bit(rows, row_size, other, method) || has_method_bit(losses, row_size, method, other));
+            loses |= other != method && compared[other].fits && (has_method_bit(rows, row_size, other, method) || has_method_bit(losses, row_size, method, other));
         if (!loses) return false;
     }
     return true;
 }
 
-// Ends the run when a method for which only the types in the value of a tuple say whether it fits could change the winner. It can not when the winner accepts fewer types, or when both have
+// Whether a method for which only the types in the value of a tuple say whether it fits can change the winner. It can not when the winner accepts fewer types, or when both have
 // the same code, as the two methods of the language for `convert`. `winner` is -1 when no method wins.
-static void check_tuple_selection(char **table, const int64_t *rows, int64_t row_size, int64_t method_count, const bool *needs_parts, const int64_t *entries, int64_t winner) {
+static bool can_parts_decide(const int64_t *rows, int64_t row_size, int64_t method_count, const ComparedMethod *compared, int64_t winner) {
     for (int64_t method = 0; method < method_count; method++)
-        if (needs_parts[method] && (winner < 0 || (!has_method_bit(rows, row_size, winner, method) && entries[winner] != entries[method]))) stop_tuple_match(table);
+        if (compared[method].needs_parts && (winner < 0 || (!has_method_bit(rows, row_size, winner, method) && compared[winner].entry != compared[method].entry))) return true;
+    return false;
 }
 
-// The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods. It
-// gives -1 when no method fits, and -2 with the text of the reason when two fit and none of them wins. The text then names the first two methods that fit
+// What `choose_winner` gives in the place of a method: no method fits; two fit and none of them wins; or only the types in the value of a tuple say which one wins.
+enum { NO_FIT = -1, TWO_FIT = -2, PARTS_NEEDED = -3 };
+
+// The method that wins: it fits, and it accepts fewer types than each other method that fits. `rows` has the order of the methods. When two fit and none of them wins, the reason has its
+// text. The text then names the first two methods that fit
 // and that no other method that fits beats, as the compiler names them for exact types. When Julia can have a winner there, the run ends, and no `catch` takes
-// this end. `winner` gets the word of the block after the entry of the method.
-static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t *entry, const int64_t **winner) {
+// this end.
+static int64_t choose_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, const ComparedMethod *compared, const int64_t *rows) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
-    TypeReads *reads = is_program_fixed() ? NULL : &selection_reads;
     int64_t method_count = methods[0] & (LANGUAGE_MARK - 1);
     int64_t row_size = (method_count + 63) / 64;
-    bool fits[method_count > 0 ? method_count : 1], needs_parts[method_count > 0 ? method_count : 1];
-    int64_t entries[method_count > 0 ? method_count : 1];
-    const int64_t *words[method_count > 0 ? method_count : 1];
-    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 7 : 3);
-    for (int64_t method = 0; method < method_count; method++) {
-        entries[method] = *word++;
-        words[method] = word;
-        needs_parts[method] = false;
-        if (methods[0] & FORMS_MARK) {
-            fits[method] = fits_method(table, word, types, count, reads, NULL, &needs_parts[method]) && !needs_parts[method];
-            word = skip_method(word, count);
-            continue;
-        }
-        fits[method] = true;
-        for (int64_t place = 0; place < count; place++) {
-            int64_t accepted_count = *word++;
-            if (accepted_count > 0 && !is_accepted(table, types[place], word, accepted_count, reads)) fits[method] = false;
-            word += accepted_count;
-        }
-    }
-    const int64_t *rows = word;
     int64_t first = -1, second = -1;
     for (int64_t method = 0; method < method_count; method++) {
-        if (!fits[method]) continue;
+        if (!compared[method].fits) continue;
         bool wins = true, loses = false;
         for (int64_t other = 0; other < method_count; other++) {
-            if (other == method || !fits[other]) continue;
+            if (other == method || !compared[other].fits) continue;
             if (!has_method_bit(rows, row_size, method, other)) wins = false;
             if (has_method_bit(rows, row_size, other, method)) loses = true;
         }
-        if (wins) {
-            check_tuple_selection(table, rows, row_size, method_count, needs_parts, entries, method);
-            *entry = entries[method];
-            *winner = words[method];
-            return method;
-        }
+        if (wins) return can_parts_decide(rows, row_size, method_count, compared, method) ? PARTS_NEEDED : method;
         if (loses) continue;
         // The reason names the two methods whose names come first, so it does not depend on the numbers of the slots.
         if (first < 0 || is_named_before(table, methods_slot, method, first)) {
@@ -3046,18 +3051,44 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
             second = method;
         }
     }
-    check_tuple_selection(table, rows, row_size, method_count, needs_parts, entries, -1);
-    if (first < 0) return -1;
+    if (can_parts_decide(rows, row_size, method_count, compared, -1)) return PARTS_NEEDED;
+    if (first < 0) return NO_FIT;
     // Another method beats each of the others, but not the first one.
     for (int64_t method = 0; second < 0 && method < method_count; method++)
-        if (method != first && fits[method] && !has_method_bit(rows, row_size, first, method)) second = method;
+        if (method != first && compared[method].fits && !has_method_bit(rows, row_size, first, method)) second = method;
     write_selection_reason(table, methods_slot, types, count, first, second);
-    if (methods[0] & HIDDEN_WINNER_MARK && !lacks_winner(rows, method_count, row_size, fits)) {
-        size_t size = strlen(fault_text);
-        snprintf(fault_text + size, sizeof fault_text - size, "; Julia can prefer one of them, and the language does not know which one");
+    if (methods[0] & HIDDEN_WINNER_MARK && !lacks_winner(rows, method_count, row_size, compared)) {
+        // Two long names can fill the whole text, so the fact stands before them.
+        size_t size = sizeof NO_WINNER_FACT - 1;
+        memmove(fault_text + size, fault_text, sizeof fault_text - size - 1);
+        memcpy(fault_text, NO_WINNER_FACT, size);
+        fault_text[sizeof fault_text - 1] = 0;
         stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     }
-    return -2;
+    return TWO_FIT;
+}
+
+// Compares the types of a call with each method of a block, and gives the word after the methods, where the order of the methods starts. `types` has no value of a tuple, so a method can
+// need the types of its parts.
+static const int64_t *compare_methods(char **table, const int64_t *methods, const int64_t *types, int64_t count, ComparedMethod *compared) {
+    TypeReads *reads = is_program_fixed() ? NULL : &selection_reads;
+    int64_t method_count = methods[0] & (LANGUAGE_MARK - 1);
+    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 7 : 3);
+    for (int64_t method = 0; method < method_count; method++) {
+        int64_t entry = *word++;
+        compared[method] = (ComparedMethod){true, false, entry, word};
+        if (methods[0] & FORMS_MARK) {
+            compared[method].fits = fits_method(table, word, types, count, NULL, reads, NULL, &compared[method].needs_parts);
+            word = skip_method(word, count);
+            continue;
+        }
+        for (int64_t place = 0; place < count; place++) {
+            int64_t accepted_count = *word++;
+            if (accepted_count > 0 && !is_accepted(table, types[place], word, accepted_count, reads)) compared[method].fits = false;
+            word += accepted_count;
+        }
+    }
+    return word;
 }
 
 // Whether two values are the same, as `===` says: they have one type, and a text has the same bytes, a number, `Nothing` and a struct that can
@@ -3524,10 +3555,10 @@ static void record_slot_name(char **table, int64_t slot, const Text *text) {
 
 void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
 
-static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count);
+static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count, const char *const *values);
 
-// The entry of a row for types that two methods fit and where none wins.
-enum { NO_WINNER = -1 };
+// The entry of a row for types that two methods fit and where none wins, and that of a row for which only the types in the value of a tuple say which method wins.
+enum { NO_WINNER = -1, PARTS_DECIDE = -2 };
 
 // The types of a call for the comparisons and for the texts. A value that is a type has the numbers of its type, such as `DataType`, and of itself there, and not its address. A `Val` keeps its key.
 static void read_type_values(char **table, const int64_t *methods, const int64_t *types, int64_t count, int64_t *found) {
@@ -3561,7 +3592,23 @@ static int64_t find_exact_entry(const int64_t *methods, int64_t place, const int
     return entry;
 }
 
-// The row of a call, whose entry is that of the method that wins for the types, 0 when no method fits, or `NO_WINNER`. A new row goes into the table and into the record of
+// The methods of a block that a row leaves to the values of a call, because only the types in a tuple say which one wins: their count, the place in the block of the word after the methods,
+// and for each method its number and the place of its word. The list stays until the process ends, as its row does. It does not depend on the types in the tuple.
+static const int64_t *keep_left_methods(const int64_t *methods, const ComparedMethod *compared, const int64_t *rows) {
+    int64_t method_count = methods[0] & (LANGUAGE_MARK - 1), count = 0;
+    for (int64_t method = 0; method < method_count; method++) count += compared[method].fits || compared[method].needs_parts;
+    int64_t *left = allocate(2 + 2 * count, sizeof *left), *word = left;
+    *word++ = count;
+    *word++ = rows - methods;
+    for (int64_t method = 0; method < method_count; method++) {
+        if (!compared[method].fits && !compared[method].needs_parts) continue;
+        *word++ = method;
+        *word++ = compared[method].word - methods;
+    }
+    return left;
+}
+
+// The row of a call, whose entry is that of the method that wins for the types, 0 when no method fits, `NO_WINNER`, or `PARTS_DECIDE` with the list of the methods that are left. A new row goes into the table and into the record of
 // a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)`, of
 // `has f(T)` or of `properties f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block, and nobody asks for its types.
 static const Selection *select_row(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count, bool keeps_types) {
@@ -3571,34 +3618,69 @@ static const Selection *select_row(char **table, int64_t select_slot, int64_t me
     const Selection *known = selection_room ? find_selection_row(table, methods, key, count) : NULL;
     if (known && !known->methods) known = NULL;
     if (known && known->entry != NO_WINNER) return known;
-    int64_t entry = 0;
-    const int64_t *winner = NULL, *selected = NULL;
+    const int64_t *selected = NULL;
     int64_t found[count + 1];
     read_type_values(table, methods, types, count, found);
     selection_reads.count = 0;
-    int64_t place = find_winner(table, methods_slot, found, count, &entry, &winner);
-    if (place == -2) entry = NO_WINNER;       // each such call needs the text of its reason
-    if (known) return known;
-    if (selection_record) add_to_record(table, select_slot, found, count);
-    if (keeps_types && winner && methods[0] & FORMS_MARK && winner[0] > 0) selected = keep_selected_types(table, winner, found, count);
-    if (selected && methods[0] & EXACT_CODES_MARK) entry = find_exact_entry(methods, place, selected, entry);
+    // The search can end the run, and the result of the test depends on the methods then too.
+    if (selection_record && !known) add_to_record(table, select_slot, found, count);
+    ComparedMethod compared[(methods[0] & (LANGUAGE_MARK - 1)) + 1];
+    const int64_t *rows = compare_methods(table, methods, found, count, compared);
+    int64_t place = choose_winner(table, methods_slot, found, count, compared, rows);
+    int64_t entry = place >= 0 ? compared[place].entry : place == TWO_FIT ? NO_WINNER : place == PARTS_NEEDED ? PARTS_DECIDE : 0;
+    if (known) return known;            // each call without a winner needs the text of its reason
+    if (place == PARTS_NEEDED) selected = keep_left_methods(methods, compared, rows);
+    if (keeps_types && place >= 0 && methods[0] & FORMS_MARK && compared[place].word[0] > 0) selected = keep_selected_types(table, compared[place].word, found, count, NULL);
+    if (selected && place >= 0 && methods[0] & EXACT_CODES_MARK) entry = find_exact_entry(methods, place, selected, entry);
     return add_selection_row(methods, count, entry, selected, &selection_reads);
 }
 
-// Selects the method of `select_method` with the table of selections. When no method wins, the result is the function that throws the reason, or NULL when the language computes the call.
-static RARE char *select_other_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count, NearKey key) {
-    const Selection *row = select_row(table, select_slot, methods_slot, types, count, true);
-    if (row->entry > 0) {
-        write_near_row(table, key, row->entry, row->selected);
-        get_machine(table)->selected_types = row->selected;
-        return table[row->entry];
+// What a selection found: the entry of a method, 0 or `NO_WINNER`, and the types of its type parameters.
+typedef struct {
+    int64_t entry;
+    const int64_t *selected;
+} FoundMethod;
+
+// Selects one of the methods that a row leaves to the values of a call. `values` has the address of each value, or NULL for a written type. The selection leaves no row, because a program
+// can have any number of types of tuples.
+static RARE FoundMethod select_left_method(char **table, int64_t methods_slot, const int64_t *left, const int64_t *types, int64_t count, const char *const *values, bool keeps_types) {
+    const int64_t *methods = (const int64_t *)table[methods_slot];
+    int64_t method_count = methods[0] & (LANGUAGE_MARK - 1), found[count + 1];
+    ComparedMethod compared[method_count];
+    memset(compared, 0, sizeof compared);
+    read_type_values(table, methods, types, count, found);
+    for (int64_t index = 0; index < left[0]; index++) {
+        const int64_t *word = methods + left[3 + 2 * index];
+        ComparedMethod *method = &compared[left[2 + 2 * index]];
+        *method = (ComparedMethod){.entry = word[-1], .word = word};
+        method->fits = fits_method(table, word, found, count, values, NULL, NULL, &method->needs_parts);
     }
+    int64_t place = choose_winner(table, methods_slot, found, count, compared, methods + left[1]);
+    if (place < 0) return (FoundMethod){place == TWO_FIT ? NO_WINNER : 0, NULL};
+    FoundMethod winner = {compared[place].entry, NULL};
+    if (keeps_types && compared[place].word[0] > 0) winner.selected = keep_selected_types(table, compared[place].word, found, count, values);
+    if (winner.selected && methods[0] & EXACT_CODES_MARK) winner.entry = find_exact_entry(methods, place, winner.selected, winner.entry);
+    return winner;
+}
+
+// The address of the code for what a selection found. When no method wins, it is the function that throws the reason, or NULL when the language computes the call.
+static RARE char *take_found_method(char **table, int64_t methods_slot, const int64_t *types, int64_t count, FoundMethod method) {
+    get_machine(table)->selected_types = method.selected;
+    if (method.entry > 0) return table[method.entry];
+    if (method.entry == PARTS_DECIDE) stop_match(table, "a call that selects a method by the types in a tuple");
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t marks = methods[0], found[count + 1];
-    if (row->entry == 0 && marks & LANGUAGE_MARK) return NULL;
+    if (method.entry == 0 && marks & LANGUAGE_MARK) return NULL;
     read_type_values(table, methods, types, count, found);
-    if (row->entry == 0) write_selection_reason(table, methods_slot, found, count, -1, -1);
+    if (method.entry == 0) write_selection_reason(table, methods_slot, found, count, -1, -1);
     return take_refused_selection(table, methods_slot, marks & MADE_MARK ? count - 1 : count);
+}
+
+// Selects the method of `select_method` with the table of selections.
+static RARE char *select_other_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count, NearKey key) {
+    const Selection *row = select_row(table, select_slot, methods_slot, types, count, true);
+    if (row->entry > 0) write_near_row(table, key, row->entry, row->selected);
+    return take_found_method(table, methods_slot, types, count, (FoundMethod){row->entry, row->selected});
 }
 
 // The entry of the method that wins for the types of the values of a call. The code of a method with type parameters reads the types that the selection found for them
@@ -3611,11 +3693,37 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
     return table[near->entry];
 }
 
+// The same for a call that can meet a method with a tuple type at the place of a value of an open type. The addresses of the values stand behind the types, with 0 for a written type. A row
+// and a near row for the types of the values have the methods that are left when the types in a tuple decide.
+static char *select_by_parts(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
+    NearKey key = make_near_select_key(methods_slot, types, count);
+    const NearRow *near = key.place ? find_near_row(table, key) : NULL;
+    FoundMethod method = {0};
+    if (near) {
+        method = (FoundMethod){near->entry, near->selected};
+    } else {
+        const Selection *row = select_row(table, select_slot, methods_slot, types, count, true);
+        method = (FoundMethod){row->entry, row->selected};
+        if (row->entry > 0 || row->entry == PARTS_DECIDE) write_near_row(table, key, row->entry, row->selected);
+    }
+    if (method.entry == PARTS_DECIDE) method = select_left_method(table, methods_slot, method.selected, types, count, (const char *const *)(types + count), true);
+    return take_found_method(table, methods_slot, types, count, method);
+}
+
 // Without a winner, `hasmethod` gives false, as in Julia.
 static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     const Selection *row = select_row(table, select_slot, methods_slot, types, count, false);
+    if (row->entry == PARTS_DECIDE) stop_match(table, "a `hasmethod` for a value that is a tuple");
     return row->entry > 0;
 }
+
+// The same for a question that can meet a method with a tuple type, with the addresses of the values behind the types as in `select_by_parts`.
+static bool has_method_by_parts(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
+    const Selection *row = select_row(table, select_slot, methods_slot, types, count, false);
+    if (row->entry != PARTS_DECIDE) return row->entry > 0;
+    return select_left_method(table, methods_slot, row->selected, types, count, (const char *const *)(types + count), false).entry > 0;
+}
+
 // ---------------------------------------------------------------------------------------------- the fields that a run finds by their names
 //
 // The code of a use such as `item.size`, where the compiler does not know the struct of `item`, calls one of the three functions below. The process
@@ -3704,9 +3812,9 @@ static int64_t refuse_variable(const TypeDescription *description, int64_t entry
 // Ends the run for a value in which the search found no field that the program can use.
 _Noreturn static RARE void stop_search(char **table, const char *value, int64_t entry, const Text *name) {
     int64_t type = get_type(value);
-    // The code of a use has the type of the fields of the structs, and a part of a tuple with names can have each type.
+    // A read gives the part of a tuple with names, so this is a write.
     bool has_part = entry == NO_FIELD && is_named_tuple(table, value) && find_named_part(table, (const Tuple *)value, name);
-    if (has_part) stop_field(table, "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part %s", name->bytes);
+    if (has_part) stop_field(table, "the value is a tuple with names, and its part %s can not change", name->bytes);
     if (entry == NO_FIELD && is_tuple(table, value)) throw_part_error(table, (const Tuple *)value, name);
     if (entry == NO_FIELD && is_tuple(table, value)) stop_field(table, "a value of %s has no field %s", get_type_name(table, (int64_t)value), name->bytes);
     if (entry == NO_FIELD) stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, name));
@@ -3814,10 +3922,10 @@ static void check_field_value(char **table, const char *value, const int64_t *fi
     stop(table, FAULT_UNDEFINED, UNDEFINED_FIELD, 0);
 }
 
-static char *read_field(char **table, int64_t slot, char *value, int64_t takes_part) {
+static char *read_field(char **table, int64_t slot, char *value) {
     const Text *name = get_machine(table)->names[slot];
     int64_t entry = find_used_entry(table, slot, value);
-    if (entry == NO_FIELD && takes_part && is_named_tuple(table, value)) return take_named_part(table, (const Tuple *)value, name);
+    if (entry == NO_FIELD && is_named_tuple(table, value)) return take_named_part(table, (const Tuple *)value, name);
     if (entry <= MORE_FIELDS) stop_search(table, value, entry, name);
     const int64_t *field = (const int64_t *)entry;
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getproperty(WeakRef, :value)");
@@ -4021,10 +4129,10 @@ static const int64_t *find_called_part(char **table, int64_t slot, const char *v
 }
 
 // The numbers of `compiler/FieldName.gl`.
-enum CalledField { CALLED_FIELD_VALUE, CALLED_FIELD_ADDRESS, CALLED_FIELD_PART };
+enum CalledField { CALLED_FIELD_VALUE, CALLED_FIELD_ADDRESS };
 
 static char *take_called_field(char **table, int64_t slot, char *value, const Text *symbol, int64_t form) {
-    if (form == CALLED_FIELD_PART && is_named_tuple(table, value))
+    if (form == CALLED_FIELD_VALUE && is_named_tuple(table, value))
         return take_named_part(table, (const Tuple *)value, symbol ? symbol : get_machine(table)->names[slot]);
     const int64_t *field = find_called_part(table, slot, value, symbol);
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getfield(WeakRef, :value)");
@@ -4096,30 +4204,35 @@ static void copy_type_reads(const Selection *row) {
 typedef struct {
     int64_t entry;
     const int64_t *selected;
+    bool needs_value;                   // the types in the tuple that a write gives selected the method, so no row can keep it
 } FoundProperty;
 
 // Looks for the property of a struct. The record of a test gets the name of the field, whose key says which own methods the struct has, and the selection of an own method.
-static RARE FoundProperty find_property(char **table, int64_t list_slot, const int64_t *types, int64_t count, const Text *symbol, const Text *name) {
+static RARE FoundProperty find_property(char **table, int64_t list_slot, const int64_t *types, int64_t count, const Text *symbol, const Text *name, const char *new_value) {
     const int64_t *list = (const int64_t *)table[list_slot];
     int64_t type = types[0], slot = list[PROPERTY_FIELD], methods = list[PROPERTY_METHODS];
     const Text *fields = get_field_names(table, type);
+    bool needs_value = false;
     selection_reads.count = 0;
     if (selection_record && symbol) record_field_name(table, slot, type, symbol);
     else if (selection_record) add_to_record(table, slot, &type, 1);
     if (has_own_method(fields, count == 3 ? "setproperty!" : "getproperty")) {
         const Selection *row = select_row(table, list_slot, methods, types, count, true);
-        if (row->entry == NO_WINNER) return (FoundProperty){NO_WINNER, NULL};
+        FoundMethod method = {row->entry, row->selected};
+        needs_value = row->entry == PARTS_DECIDE;
+        if (needs_value) method = select_left_method(table, methods, row->selected, types, count, (const char *const[]){NULL, NULL, new_value}, true);
+        if (method.entry == NO_WINNER) return (FoundProperty){NO_WINNER, NULL, needs_value};
         copy_type_reads(row);
         // The code for one name stands for the method that wins for each value of the struct.
         int64_t code = find_property_code(list, type);
-        if (code) return (FoundProperty){-2 * code, NULL};
-        if (row->entry) return (FoundProperty){-2 * row->entry - 1, row->selected};
+        if (code) return (FoundProperty){-2 * code, NULL, false};
+        if (method.entry) return (FoundProperty){-2 * method.entry - 1, method.selected, needs_value};
         // The method of Julia itself takes the values that no own method takes.
     }
     if (symbol) check_julia_fields(table, type, fields);
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t entry = find_field_entry(description, fields, name);
-    return (FoundProperty){symbol ? entry : refuse_variable(description, entry), NULL};
+    return (FoundProperty){symbol ? entry : refuse_variable(description, entry), NULL, needs_value};
 }
 
 // Looks for the property of a struct in the table of selections, and adds a row for a new one. A write that can reach an own method depends on the type of the new value too, so it gets
@@ -4145,11 +4258,11 @@ static RARE FoundProperty find_property_row(char **table, int64_t list_slot, int
     const Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, size) : NULL;
     if (row && row->methods) {
         if (!new_value || !can_have_method) write_near_row(table, near_key, row->entry, row->selected);
-        return (FoundProperty){row->entry, row->selected};
+        return (FoundProperty){row->entry, row->selected, false};
     }
-    FoundProperty found = find_property(table, list_slot, types, new_value ? 3 : 2, symbol, field_name);
+    FoundProperty found = find_property(table, list_slot, types, new_value ? 3 : 2, symbol, field_name, new_value);
     memcpy(make_key_room(size), key, size * sizeof *key);
-    if (found.entry != NO_WINNER) add_selection_row((const int64_t *)fields, size, found.entry, found.selected, &selection_reads);
+    if (found.entry != NO_WINNER && !found.needs_value) add_selection_row((const int64_t *)fields, size, found.entry, found.selected, &selection_reads);
     return found;
 }
 
@@ -4160,7 +4273,7 @@ static char *take_property(char **table, int64_t list_slot, char *value, char *n
     int64_t type = get_type(value), count = new_value ? 3 : 2;
     NearKey near_key = make_near_key(new_value ? NEAR_NEW_PROPERTY : NEAR_PROPERTY, list_slot, type, (uint64_t)symbol);
     const NearRow *near = find_near_row(table, near_key);
-    FoundProperty found = near ? (FoundProperty){near->entry, near->selected} : find_property_row(table, list_slot, type, symbol, field_name, new_value, near_key);
+    FoundProperty found = near ? (FoundProperty){near->entry, near->selected, false} : find_property_row(table, list_slot, type, symbol, field_name, new_value, near_key);
     if (found.entry < 0) {
         bool needs_name = found.entry == NO_WINNER || -found.entry % 2;
         machine->property_name = !needs_name ? value : name ? name : make_symbol_value(table, list[PROPERTY_SYMBOL], field_name);
@@ -4776,7 +4889,7 @@ static const int64_t *complete_selected_types(char **table, const int64_t *marke
     }
     FoundType *found = find_type_place(kept->call_types, types, kept->count);
     if (!is_found_type(found, kept->call_types, types, kept->count))
-        set_found_type(found, kept->call_types, types, kept->count, (int64_t)keep_selected_types(table, kept->method, types, kept->count));
+        set_found_type(found, kept->call_types, types, kept->count, (int64_t)keep_selected_types(table, kept->method, types, kept->count, NULL));
     return (const int64_t *)found->type;
 }
 
@@ -4848,6 +4961,8 @@ MAKE_ENTRY(compute_object_number, "");
 MAKE_ENTRY(select_method, "");
 MAKE_ENTRY(is_same_value, "");
 MAKE_ENTRY(has_method, "");
+MAKE_ENTRY(select_by_parts, "");
+MAKE_ENTRY(has_method_by_parts, "");
 MAKE_ENTRY(find_field, "");
 MAKE_ENTRY(read_field, "");
 MAKE_ENTRY(write_field, "");
@@ -4964,6 +5079,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers, .call_system = enter_call_system,
                      .holds_value = enter_holds_value, .collect_tuple = enter_collect_tuple, .refuse_call = enter_refuse_call,
                      .collect_list = enter_collect_list, .collect_names = enter_collect_names, .name_values = enter_name_values,
+                     .select_by_parts = enter_select_by_parts, .has_method_by_parts = enter_has_method_by_parts,
                      .append_text = enter_append_text,
                      .read_part = enter_read_part, .describe_value = enter_describe_value, .get_part_type = enter_get_part_type,
                      .take_called_field = enter_take_called_field, .write_called_field = enter_write_called_field, .ask_fields = enter_ask_fields,
@@ -6207,7 +6323,7 @@ static void search_on_request(char **table) {
     if (has_pages(get_machine(table))) search_memory(table, INT64_MAX);
 }
 
-volatile bool is_time_over;
+volatile bool is_time_over, is_end_asked, is_writing;
 
 // The first value of `checks_left` in a run.
 static int64_t get_first_checks(void) { return memory.checks_between_searches ? memory.checks_between_searches - 1 : CHECKS_WITHOUT_STOP; }
@@ -6224,6 +6340,7 @@ static void arrive_at_check(char **table) {
         run->checks_left = CHECKS_WITHOUT_STOP;
     }
     if (is_time_over) end_at_time_limit();
+    if (is_end_asked) end_at_asked_signal();
     if (is_stop_asked) stop_at_check(table);
 }
 

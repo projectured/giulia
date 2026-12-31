@@ -114,7 +114,15 @@ void write_log(const char *text, int64_t size) {
     }
 }
 
+static struct { bool *mark; pid_t process; } failure;
+
+void mark_failure(bool *mark) {
+    failure.mark = mark;
+    failure.process = getpid();
+}
+
 _Noreturn void fail(const char *message) {
+    if (failure.mark && failure.process == getpid()) *failure.mark = true;
     const char *format = errno ? "%s: %s\n" : "%s\n", *reason = strerror(errno);
     if (has_log) {
         char text[PATH_MAX + 200];

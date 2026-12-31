@@ -149,12 +149,13 @@ static pid_t make_bound_copy(void) {
     return copy;
 }
 
-// The function returns in a copy of this process. This one only waits, and then ends as the copy did.
-void continue_in_copy(void) {
+// The function returns in a copy of this process. This one only waits. Then it calls `finish`, and ends as the copy did.
+void continue_in_copy(void (*finish)(void)) {
     pid_t copy = make_bound_copy();
     if (copy == 0) return;
     int status;
     while (waitpid(copy, &status, 0) < 0) continue;         // only a signal can end this wait
+    finish();
     end_like(status);
 }
 

@@ -140,8 +140,11 @@ names the call and the methods. So a call that finds its method pays nothing for
 the compiler names them for exact types. The code of an executable asks for a selection only when its own tests of the types find no method
 ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
-For a tuple, a method with type parameters can need the types of the parts, which only the value has. The run goes on when the method that wins accepts fewer types than this one, or when both have the same code. Else it ends with the text
-"not in the language yet" (`check_tuple_selection`).
+
+A tuple in the place of an open type has the types of its parts in the value, and its type number is that of `Tuple` or of `NamedTuple`. When the types of the parts can decide which method wins, the code of the call asks `select_by_parts` in
+place of `select_method`, with the address of each value ([decision 323](../../design/architecture-decisions.md#323-a-call-selects-by-the-types-in-a-tuple-that-only-the-run-knows)). The first search with some type numbers sorts the methods
+of the block: a method fits, does not fit, or needs the parts. When a method wins against each one that needs the parts, the row has this method. Else the row has the entry `PARTS_DECIDE` and the list of the methods that are left, and each call
+compares the parts of its tuples with the forms of these methods (`select_left_method`). So a run with 10,000 lists of types has one row for them. For `hasmethod`, the entry is `has_method_by_parts`.
 
 A row has 24 bytes: the address of the block, the value, and the place and the length of its key. The keys lie in a second array. The table doubles its room when it is three quarters full.
 The time limit can end a run in the middle of a new row, and the process of a program continues with the next step. So a new room is written after its memory, the key is counted before its row, and the address of the block is written
@@ -214,7 +217,7 @@ with the name `Box` looks: the calls of its values, the limits of the type param
 - **An element of a new array and a field that a `new` leaves out** are 0, or `nothing` when the type is a union with `Nothing` and no type of the union is or holds an address in Julia. Only the run knows the type, so
   `has_no_address` asks the descriptions, as the function with this name in [Checker.gl](../../../compiler/Checker.gl) asks the types.
 - **`TypeMatch.h`, `MadeType.h`, `JoinedType.h` and `PromotedType.h` are compiled for a small size,** because each executable has them, also one that never needs them. A selection and a made type are kept, so this code
-  runs one time for each list of types. The type of an array `[a, b]` is found again for each array with values of two types.
+  runs one time for each list of types. Only a selection by the types in a tuple runs it at each call. The type of an array `[a, b]` is found again for each array with values of two types.
 - **The table of the program has room** for 65,536 made types behind the slots. The system gives a page of this room only when the process writes it. The next type ends the run as a limit of the language.
 - **The names of the made types have at most 16 MB together,** because the name of `Two{T,T}` is two times as long as that of `T`, and the memory of these names is outside of the memory limit of a run. The name that
   passes this limit ends the run in the same way. The reason says which of the two limits it is: "the run made more than 65536 types" or "the run made types whose names have more than 16 MB".
@@ -222,7 +225,10 @@ with the name `Box` looks: the calls of its values, the limits of the type param
 - **A made type stays** until the process ends. Only a run whose program never changes can make one: that of a test, of a call, of a profile and of an executable. The run of a program with `giulia run`
   and a request of an instance end there with "not in the language yet", and the request changes no variable.
 - **The run for an explanation** makes no such type, because it holds two programs, and a type can have another layout in each one. The report of `explain` then has a `note` that says this.
-- **A row in the record of a test** never has a made type, because the next process gives the number to another type. The next run makes this selection again.
+- **The record of a test has a row for each made type,** which says what the type is, because the next process gives the number to another type. So the server can name the type in the rows of the selections.
+- **A test has no record when the names of its made types have more than 256 KB together** (`KEPT_NAME_LIMIT`). The server describes each type of the record again when it asks whether a result still holds, and
+  with 16 MB of names each request needed almost a minute for it. Without a record, the result holds for one run, and the test runs at each request
+  ([decision 344](../../design/architecture-decisions.md#344-a-test-that-makes-types-with-very-long-names-runs-again)).
 
 #### The exact type of a tuple
 
@@ -355,8 +361,12 @@ outcomes:
 | `passed`, `failed` | The test gave `true` or `false`. |
 | `stack_full` | The program calls too deep, and no `catch` takes the `StackOverflowError`. Each test has a stack of 8 MB. |
 | `time_over` | The test used more processor time than the request gives, or it slept longer. Both servers give each test 1 s. |
-| `stopped` | The program ended its run, such as with a throw that no `catch` takes, with an index outside of an array, with a call for which no method fits, with a broken condition, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The reason of a throw is the text of an `ErrorException`, as for `error(text)`, the reason of the fault for an exception of a fault, and the print of another value. The answer of a server has the type of the exception in the field `exception`, such as `BoundsError`; a limit of the language and a broken condition have none. The server writes the reason from the fault, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
+| `stopped` | The program ended its run, such as with a throw that no `catch` takes, with an index outside of an array, with a call for which no method fits, with a broken condition, when a C function such as `exit` ended the process, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The reason of a throw is the text of an `ErrorException`, as for `error(text)`, the reason of the fault for an exception of a fault, and the print of another value. The answer of a server has the type of the exception in the field `exception`, such as `BoundsError`; a limit of the language, a broken condition and the end by a C function have none. The server writes the reason from the fault, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
 | `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function, or the program used a wrong address in the memory of C. |
+
+The status of the copy says how the test ended only when the copy came to the end of its work, which it writes into memory that it shares with the run process. Without this, the status is that of a C function, and the
+reason is `a C function ended the process of the test with the status 0`. So a test passes only when its own function gives `true`. A fault of the run process in the copy (`fail`) has a mark of its own there
+(`mark_failure`), and ends the request. The runs of [a profile](profile.md) follow the same rule.
 
 The marks lie in memory that the copy shares with the run process, so they are known after each outcome. Each new row of the table of selections
 of the copy lies in such memory too. A test that needs more than 1,048,576 numbers for its rows stops.
@@ -370,7 +380,9 @@ The store keeps the outcomes `passed` and `failed`, and `stopped` for an error o
 have the same keys, the questions of the test about files have [the same answers](#the-inputs-of-a-test), the calls with values of open types select the same methods, and the types whose abstract types the run read have the same descriptions ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). For a field that the run found by its
 name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other ends come from the machine, so these tests run each time: a limit of the time or of the memory, a crash, a C function
 that ends the process, such as `exit`, and a C function that the system does not have.
-A test whose stack was full also runs each time, when it passed too, because its result depends on the size of the frames in the code.
+A test whose stack was full also runs each time, when it passed too, because its result depends on the size of the frames in the code. So does a test that made types whose names have more than 256 KB together, and a test that used something that its record can not name, such as a `Val` of a symbol with a comma.
+The run process gives the reason with the answer of the test (`RESULT_OF_FULL_STACK` and the next ones in [TestRun.c](../../../runtime/TestRun.c)), and both servers write it in the field `runs_again`
+([decision 344](../../design/architecture-decisions.md#344-a-test-that-makes-types-with-very-long-names-runs-again)).
 
 A result can be old when the test used what the store does not see: a clock, the random numbers, a file or another program of the system, which only a test that declares `outside_effect` can reach, a C function, or a
 [`WeakRef`](memory.md#weak-references) that a search made empty. The run process gives this with the answer of the test (`was_outside_used` in [Task.c](../../../runtime/Task.c)). The answer of the server has the number of these
@@ -523,7 +535,9 @@ To give it only good code, let it follow a branch of its own, and merge into thi
 A program refuses an edit when `advance` has an error, when it is missing or gives another type, or when a struct in
 the state changed. It takes a new name of a struct or of a field, and prints the state with the names of its start. It stops when the command ends, when the server stops, or with exit code 1 when `make_state`
 breaks a limit. Ctrl-C ends it: at once between two steps, and in a step with an `InterruptException` in the function that runs. It then prints the line of this step and ends with the signal `SIGINT`,
-also when the step ended before the exception arrived. A program whose step takes the exception in a `catch` goes on.
+also when the step ended before the exception arrived. A program whose step takes the exception in a `catch` goes on. `SIGTERM` also ends the step, and no `catch`
+sees it. Then [the functions of `atexit`](tasks.md#the-end-by-sigterm) run. The step gives a line only when
+it ended before the check.
 
 The process maps a range of 64 GB of addresses for the code file, so it sees code that comes later. One program has
 0.12 MB of memory of its own, and 0.20 MB when the program has 10,000 functions.
@@ -573,7 +587,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
 | [Help.c](../../../runtime/Help.c), [Help.txt](../../../runtime/Help.txt), [HelpBytes.S](../../../runtime/HelpBytes.S) | prints a page of the help; the text of all pages; the text inside the program |
 | [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types, of the fields and of the blocks of methods beside it |
-| [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit; takes the signal of Ctrl-C ([tasks.md](tasks.md#the-stop-by-a-person)) |
+| [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit; takes the signal of Ctrl-C ([tasks.md](tasks.md#the-stop-by-a-person)) and `SIGTERM` ([tasks.md](tasks.md#the-end-by-sigterm)) |
 | [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended, and that of the calls that wait at a sample |
 | [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h), [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the samples of a run, and the runs of a function for its profile |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |

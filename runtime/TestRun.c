@@ -19,6 +19,7 @@
 #include "Runtime.h"
 #include <errno.h>
 #include <signal.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
@@ -41,18 +42,19 @@ enum { INPUT_SIZE = 1 << 24 };          // the bytes of the inputs of one test; 
 // memory of the marks, of the selections, of the inputs and of the fault. The first number of `selections` is the number of the numbers after it, and that of
 // `inputs` the number of the bytes after it. The selections can name types that the test made, and the rows that say what these are come only at the end of the run. So a
 // copy without `has_record` gives no selections, and its outcome holds only for this run: one that crashed, one that a C function ended, or one whose record can not name
-// something or has no room.
+// something, has no room, or would name made types with very long names.
 typedef struct {
     pid_t process;
     int64_t slot;
     char *marks;
     int64_t *selections, *inputs;
-    struct { bool has_record; int64_t unmade_slot, validity, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
+    struct { bool has_record, has_failed; int64_t unmade_slot, validity, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
 } TestCopy;
 
-// How long the outcome of a test holds: until a name of its record changes, the same for a run that used something outside of the program or whose search for free
-// memory made a `WeakRef` empty, or only for this run.
-enum { RESULT_STAYS, RESULT_CAN_BE_OLD, RESULT_FOR_ONE_RUN };
+// How long the outcome of a test holds: until a name of its record changes, or the same for a run that used something outside of the program or whose search for free
+// memory made a `WeakRef` empty. Each other number is an outcome that holds only for this run, with the reason: the copy did not come to the end of its work, its stack was
+// full, the names of its made types are very long, or its record can not name something.
+enum { RESULT_STAYS, RESULT_CAN_BE_OLD, RESULT_FOR_ONE_RUN, RESULT_OF_FULL_STACK, RESULT_OF_LONG_NAMES, RESULT_OF_UNNAMED_TYPE };
 
 static RequestHeader header;
 // A test of the request. One that declares an effect outside of the program has the clocks of the system.
@@ -100,6 +102,7 @@ static void take_late_code(void) {
 _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
+    mark_failure(&copy->fault->has_failed);
     close(answer_file);
     if (has_outside_effect) end_programs_with_process();
     if (mremap(copy->marks, program.marks_size, program.marks_size, MREMAP_MAYMOVE | MREMAP_FIXED, program.marks) == MAP_FAILED)
@@ -124,9 +127,9 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     // They are a part of the test, but only its function says whether it passed.
     call_end_functions(true);
     record_made_types();
-    if (was_stack_full()) copy->fault->validity = RESULT_FOR_ONE_RUN;
-    else copy->fault->validity = was_reference_emptied() || was_outside_used() ? RESULT_CAN_BE_OLD : RESULT_STAYS;
-    copy->fault->has_record = !has_unnamed_need();
+    copy->fault->validity = was_stack_full() ? RESULT_OF_FULL_STACK : has_long_names() ? RESULT_OF_LONG_NAMES : has_unnamed_need() ? RESULT_OF_UNNAMED_TYPE :
+                            was_reference_emptied() || was_outside_used() ? RESULT_CAN_BE_OLD : RESULT_STAYS;
+    copy->fault->has_record = !has_long_names() && !has_unnamed_need();
     _exit(outcome == COMPLETE && !result ? FAILED : outcome);
 }
 
@@ -142,6 +145,7 @@ static void start_test(TestCopy *copy, const RequestedTest *test) {
     if (slot < 1 || slot > program.slot_count || !program.table[slot]) fail("a test has no code");
     memset(copy->marks, 0, program.marks_size);
     memset(copy->fault, 0, sizeof *copy->fault);
+    copy->fault->validity = RESULT_FOR_ONE_RUN;
     copy->selections[0] = copy->inputs[0] = 0;
     copy->slot = slot;
     copy->process = make_copy();
@@ -151,11 +155,17 @@ static void start_test(TestCopy *copy, const RequestedTest *test) {
 static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     int signal = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
     bool is_unmade = copy->fault->unmade_slot != 0;     // also when only a process that the test made called the function
-    if (!is_unmade && !signal && WEXITSTATUS(status) >= CRASHED) fail("a copy could not run its test");
+    if (!is_unmade && copy->fault->has_failed) fail("a copy could not run its test");
+    // The copy did not come to the end of its work, so its status is that of a C function such as `exit`, and the function of the test gave no value.
+    bool has_c_end = !is_unmade && !signal && copy->fault->validity == RESULT_FOR_ONE_RUN;
+    if (has_c_end && !copy->fault->kind) {
+        copy->fault->kind = FAULT_FILE;
+        copy->fault->size = snprintf(copy->fault->bytes, FAULT_TEXT_LIMIT, "a C function ended the process of the test with the status %d", WEXITSTATUS(status));
+    }
     answer[0] = copy->slot;
-    answer[1] = signal ? CRASHED : WEXITSTATUS(status);
+    answer[1] = signal ? CRASHED : has_c_end ? STOPPED : WEXITSTATUS(status);
     answer[2] = signal;
-    answer[3] = copy->fault->has_record ? copy->fault->validity : RESULT_FOR_ONE_RUN;
+    answer[3] = copy->fault->validity;
     answer[4] = copy->fault->kind;
     answer[5] = copy->fault->first;
     answer[6] = copy->fault->second;

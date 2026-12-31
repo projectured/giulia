@@ -404,7 +404,7 @@ const TASK_PROGRAM = """
     mutable struct Tally{T}
         "The finished parts."
         @atomic count::Int
-        @atomic last::Union{T,Nothing}           # the last part
+        @atomic last::Union{Nothing,T}           # the last part
         @atomic other
         name::String
     end
@@ -423,7 +423,7 @@ const TASK_PROGRAM = """
         isempty(items) || @atomic tally.last = items[1]
         task = (Threads.@spawn yield()).queue
         ccall(:jl_set_task_tid, Cint, (Any, Cint), task, size - 1)
-        return (@atomic tally.count) == 1 ? size : @atomic(tally.count)
+        return @atomic(tally.count) == 1 ? size : @atomic tally.count
     end
     """
 

@@ -1,0 +1,34 @@
+# The hashes SHA-256 and SHA-1 of the server against the answers of the package `SHA` of stock Julia.
+
+function get_text_bytes(text::String)
+    bytes = UInt8[]
+    append_text!(bytes, text)
+    return bytes
+end
+
+function test_hash_of_standard_texts()
+    # The texts of FIPS 180-4: no block before the end, one block, and an end that needs a block more.
+    long = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+    return compute_text_sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" &&
+           compute_text_sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" &&
+           compute_text_sha256(long) == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1" &&
+           compute_sha1(get_text_bytes("")) == "da39a3ee5e6b4b0d3255bfef95601890afd80709" &&
+           compute_sha1(get_text_bytes("abc")) == "a9993e364706816aba3e25717850c26c9cd0d89d" &&
+           compute_sha1(get_text_bytes(long)) == "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+end
+
+# The answers are the hashes of the texts of 201 hashes, one for each count of bytes from 0 to 200. So each place of the end in a block has a part in them.
+function test_hash_of_each_length()
+    hashes = String[]
+    git_hashes = String[]
+    for count in 0:200
+        bytes = UInt8[]
+        for index in 1:count
+            push!(bytes, UInt8((7 * index + 13 * count) & 255))
+        end
+        push!(hashes, compute_sha256(bytes))
+        push!(git_hashes, compute_sha1(bytes))
+    end
+    return compute_text_sha256(combine_texts(hashes)) == "3af82704bf7515fdb02399b7218419999b58934d6cc22dc9e6e7dc4c7f9777cc" &&
+           compute_sha1(get_text_bytes(combine_texts(git_hashes))) == "6329de514fdca0141da9c376b0003235aca35528"
+end

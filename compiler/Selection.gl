@@ -20,6 +20,8 @@ function compute_selection(program::Program, slot::Int)
             return ""
         end
         return get_text(names, list)
+    elseif has_slot_start(names, slot, METHODS_SLOT_START)
+        return compute_tuple_selection(program, get_inner_slot(names, slot))
     elseif has_keyword_part(names, slot)
         return compute_keyword_selection(program, slot)
     elseif is_shown_name(find_function_name(program, slot))
@@ -154,21 +156,35 @@ function has_only_rest_methods(names::TextTable, methods::Vector{Int})
     return true
 end
 
-# The first method that does not fit a call because the checker refuses one of its types, or 0 when a method that fits has exactly the types of the call.
+# The first method that does not fit a call because the checker refuses one of its types, or 0. A method that fits and has exactly the types of the call wins against each refused one, with
+# one exception: a method with a `Type{Int}` wins against one with `DataType` for the value `Int`. So for a type as a value and for a `Val`, a refused method that can take the values counts too.
 function find_refused_method(program::Program, call::Int, fitting::Vector{Int})
     names = program.names
     types = get_slot_types(names, call)
+    has_exact_method = false
     for method in fitting
-        if has_same_numbers(types, get_method_types(program, method))
-            return 0
-        end
+        has_exact_method = has_exact_method || has_same_numbers(types, get_method_types(program, method))
+    end
+    if has_exact_method && !has_selecting_value(types)
+        return 0
     end
     for method in list_reachable_methods(program, find_function_name(program, call), types)
-        if has_unchecked_type(program, method) && !has_number(fitting, method)
+        if has_unchecked_type(program, method) && !has_number(fitting, method) && (!has_exact_method || can_take_values(program, method, types))
             return method
         end
     end
     return 0
+end
+
+# Whether each argument of a method can take a value of the type of a call at its place.
+function can_take_values(program::Program, method::Int, types::Vector{Int})
+    method_types = find_widest_types(program, method)
+    for index in 1:length(types)
+        if index > length(method_types) || !can_meet(program, types[index], method_types[index])
+            return false
+        end
+    end
+    return true
 end
 
 # Whether the checker refuses a type in the slot of a method. The types of a default constructor are those of the fields.
@@ -788,7 +804,7 @@ end
 # The record of a test names what its run found, beside the functions that ran:
 #   - `selected f(M)` for each row that a call or a `hasmethod` added to the table of selections, with the type at each place of the call `select f(T)` or
 #     `has f(T)` when it ran, as `find_selected_type` gives it, and with the keywords of the call. Its key is the answer of `ASK_SELECTION` for `f(M)`, so a new method changes it only where
-#     it wins.
+#     it wins. When a type of `M` is that of a tuple, the key is the answer for `methods f(M)`, because the row does not say which types the tuples of the run had.
 #   - `found size(Item)` for a name that the run looked for in a type, also when the type does not have the field. Its key is the answer of `ASK_FIELD` for
 #     `size(Item)`. `found (Item)` stands for all names of the fields of the type.
 #   - `type Box` for a type whose description the run read, for the abstract types above it, for its calls, or for a write into a field that it found. Its key is the code of this slot.
@@ -839,8 +855,7 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
 end
 
 # The type of a place in the name of a selection. The type that the run found for a tuple is only `Tuple` or `NamedTuple`, and the type of the call can say which
-# tuples stand there: `Tuple{Vararg{Int}}` for a value of the type `Union{Nothing,Tuple{Vararg{Int}}}`. A method takes each of them or none, because a call selects no
-# method by the types that only the run finds in a tuple.
+# tuples stand there: `Tuple{Vararg{Int}}` for a value of the type `Union{Nothing,Tuple{Vararg{Int}}}`.
 function find_selected_type(names::TextTable, found::Int, call_type::Int)
     if found != NAME_TUPLE && found != NAME_NAMED_TUPLE
         return found
@@ -884,7 +899,15 @@ function get_key_name(names::TextTable, name::Int)
     if get_key_kind(names, name) == ASK_CODE
         return name
     end
-    return get_inner_slot(names, name)
+    slot = get_inner_slot(names, name)
+    if has_slot_start(names, name, SELECTED_NAME_START)
+        for type in get_selecting_types(names, slot)
+            if type != NAME_ANY && can_hold_tuple(names, type)
+                return make_selection_slot(names, METHODS_SLOT_START, slot)
+            end
+        end
+    end
+    return slot
 end
 
 function has_open_type(program::Program, types::Vector{Int})
@@ -1351,8 +1374,8 @@ end
 
 # The result type of `select f(T)`: the join of the result types of the methods that can fit, and of what the language gives. Two exact types give `Any`. When
 # a method can come back without a value, the call gives none, so the checker refuses each use of its result. An error in the tree of a comparison is an error of
-# the call. A method that never comes back adds nothing, and
-# so does one that always throws for the keywords of the call. When each method throws for them, the call has the errors of all. The use of a property (`OpenProperty.gl`)
+# the call. A method that never comes back adds nothing, and so does one that always throws for the keywords of the call. When no method comes back, the call does not either.
+# When each method throws for the keywords, the call has the errors of all. The use of a property (`OpenProperty.gl`)
 # and `propertynames` always give `Any`, and so does `iterate` for an `items` of the type `Any`.
 function compute_select_result_type(program::Program, slot::Int)
     names = program.names
@@ -1393,6 +1416,7 @@ function compute_select_result_type(program::Program, slot::Int)
         return ""
     end
     errors = String[]
+    has_end = false                          # whether a method never comes back
     for method in find_possible_codes(program, call)
         text = ask(program, ASK_RESULT_TYPE, method)
         if program.worker.needed != 0 || text == "" || text == NO_FUNCTION
@@ -1403,7 +1427,9 @@ function compute_select_result_type(program::Program, slot::Int)
         end
         type = get_number!(names, text)
         if type == NAME_NOTHING || text == NEVER_RESULT
-            gives_value = gives_value && never_comes_back(program, method)
+            has_end = true
+            # A method of default values selects a method again, so only its result type says how it ends.
+            gives_value = gives_value && (text == NEVER_RESULT || !has_slot_start(names, method, DEFAULT_SLOT_START) && never_comes_back(program, method))
         else
             joined = join_results(program, joined, type)
         end
@@ -1415,6 +1441,8 @@ function compute_select_result_type(program::Program, slot::Int)
     elseif gives_value && joined == 0 && has_parameter_method(program, methods)
         # Each code ends with a stop, and a general code can stop only because the language does not have a form yet.
         return get_text(names, NAME_ANY)
+    elseif gives_value && joined == 0 && has_end && !is_language
+        return NEVER_RESULT
     elseif !gives_value || joined == 0
         return get_text(names, NAME_NOTHING)
     end
@@ -1439,7 +1467,12 @@ function never_comes_back(program::Program, method::Int)::Bool
         method = made
     end
     body = ask_tree(program, method).children[3]
-    return has_result(body) || !has_return(body) && stops_run(body)
+    return has_result(body) || stops_without_return(body)
+end
+
+# Whether a method without a `return` never comes back, such as one that only throws. A call of a function in a line of its own ends no path here, also when this function never comes back.
+function stops_without_return(body::Node)::Bool
+    return !has_return(body) && stops_run(body)
 end
 
 # Whether no path reaches the end of a block or of a statement without a `return`: each one ends with `error`, a `throw` or a loop without an end.

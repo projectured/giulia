@@ -282,10 +282,11 @@ const MEMORY_PROGRAM = """
     mktempdir() do folder
         with_new_server(folder; seed = 1) do send
             send("set", "main"; input = REPORT_PROGRAM)
-            profile(arguments...) = last(send("profile", "main", arguments...))
+            profile(arguments...; options...) = last(send("profile", "main", arguments...; options...))
             read_numbers(answer, name) = [parse(Int, found[1]) for found in eachmatch(Regex("\"$name\": (\\d+)"), answer)]
             @testset "a function that does almost all work is the first one" begin
-                answer = profile("test_report")
+                # The 1,000 samples end the profile. A busy machine gives less than 100 samples in a second, so 10 s are too short for them there.
+                answer = profile("test_report", "--time", "60"; limit = 90)
                 @test startswith(answer, "{\"program\": 2, \"function\": \"test_report()\", \"runs\": ")
                 @test only(read_numbers(answer, "runs")) > 10
                 @test only(read_numbers(answer, "samples")) >= 1000
@@ -364,6 +365,15 @@ const MEMORY_PROGRAM = """
                 @test only(read_numbers(answer, "unknown")) == 0
                 shares = [parse(Int, only(match(Regex("{\"method\": \"closure $number of run_tasks\\(\\)\\(\\)\", \"own\": \\d+, \"with_calls\": (\\d+)}"), answer).captures)) for number in 1:2]
                 @test shares == [33, 67]
+            end
+            @testset "a profile names the end of a run whose process a C function ends" begin
+                for status in (0, 100)
+                    code = "const EXIT_LIBC = \"libc.so.6\"\nfunction run_c_exit()\n    return ccall((:exit, EXIT_LIBC), Int32, (Int32,), Int32($status))\nend\n"
+                    send("set", "memory"; input = code)
+                    end_text = "\"end\": {\"outcome\": \"stopped\", \"reason\": \"a C function ended the process of the run with the status $status\"}"
+                    @test contains(profile_memory("run_c_exit"), end_text)
+                    @test status != 0 || contains(last(send("profile", "memory", "run_c_exit", "--time", "1")), end_text)
+                end
             end
             @testset "a wrong request" begin
                 @test profile("find_word") == "{\"error\": \"the branch main has no function find_word() without arguments\"}\n"

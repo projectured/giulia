@@ -3,7 +3,8 @@
 > **Status (2026-12-24):** written after three answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
 > owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done, and its four answers stand in section 5.1.
 > The owner started step 2 on 2026-12-25: "Yes, start step 2 of the Julia tests plan". It is done, and section 5.2 says what it built.
-> Steps 3 and 4 are not started, and each one needs a word of the owner.
+> The owner approved step 3 on 2026-12-30: build it on a branch, and ask again before its land and its push. The owner approved both on the same day. It is built, and section 5.3 says what it is. It is done when three nights gave a report.
+> Step 4 is not started, and it needs a word of the owner.
 
 ## 1. The goal
 
@@ -307,7 +308,7 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
 | [TestFile.jl](../../comparison/julia-tests/TestFile.jl), [TestCut.jl](../../comparison/julia-tests/TestCut.jl), [TestChoice.jl](../../comparison/julia-tests/TestChoice.jl) | the names in a test file, the cut of section 4.2, and the class of a check of section 4.1 |
 | [TestLists.jl](../../comparison/julia-tests/TestLists.jl) | all that a person wrote: the files, the names and the single checks that depend on the implementation, the known differences, and the plan behind each reason |
 | [TestReason.jl](../../comparison/julia-tests/TestReason.jl), [TestReport.jl](../../comparison/julia-tests/TestReport.jl), [TestRow.jl](../../comparison/julia-tests/TestRow.jl) | the reasons in the messages of Giulia, the report, and the record |
-| [KnownTests.jl](../../comparison/julia-tests/KnownTests.jl) | 13 checks with known answers. Each run asks them first. `@test !(NamedTuple isa DataType)` must differ. |
+| [KnownTests.jl](../../comparison/julia-tests/KnownTests.jl) | 13 checks with known answers. Each run asks them first. One of them, the `show` of an own number below `Signed`, must differ. |
 
 **What the work decided:**
 
@@ -366,6 +367,30 @@ of the check. The owner decided against it (decision 4): it helps at most 15 che
 
 **Two runs of one commit gave the same report and the same record,** byte for byte. A full run needed 6 min 43 s to 8 min 30 s with 2 cores, while other jobs used the machine, and 2.6 GB. The start of the server and the library need
 2 minutes of it, stock Julia 3 to 4, and Giulia 2.
+
+### 5.3 What step 3 built
+
+The workflow of the night, [night.yml](../../.github/workflows/night.yml), has one more job, `julia-tests`. The section
+[The tests of Julia in each night](../../documentation/guide/testing-guide.md#the-tests-of-julia-in-each-night) says how to read its report.
+
+| File | What it does |
+|---|---|
+| [TestRecord.jl](../../comparison/julia-tests/TestRecord.jl) | what a night keeps in `night.tsv` for the next one, and the comparison of two nights |
+| [find-julia-tests.sh](../../.github/find-julia-tests.sh) | gets the record of the last night run on `main` that has one |
+| [LandTest.jl](../../test/LandTest.jl) | tests the choice of the jobs, the search for the record, and two small nights with a planted difference |
+
+**What the work decided:**
+
+- **The job stands beside the comparisons and not in their list,** because it has no seed and no rounds. A run by hand starts it with the kind `julia-tests` only.
+- **Three things make it red:** a check with another result than in Julia and without a known cause; a check that passed in the night before and is refused now; and a check that passed there and has no row now, with the same version of
+  Julia.
+- **A lost check makes one night red, and not each one after it.** The report keeps it in a list with the first night without a pass, until it passes again. A night that is red for the same cause each day hides a new cause.
+- **A check keeps its identity when its place in the file changes.** The comparison finds it by its file and its program, and then by its file and its text.
+- **An entry of the two lists that no check needs any more is only printed in a night.** It makes a run by hand red, as before.
+- **The record is an artifact of GitHub,** kept for 30 days. Only a night run of all jobs on `main` that did all its checks keeps one. So a branch or a run by hand can not change what the next night compares with.
+- **Without a record, the report has no comparison, and the job is green.** This is so in the first night, and after 30 days without one.
+- **The run ends itself after 60 minutes,** says how many checks it did not ask, and writes no report and no record. The step has 70 minutes and the job 80, so a run that hangs still gives its issue. A check that passes needs
+  more time than a refused one, and more checks pass now than in step 2: on 2026-12-30, the 236 checks of `some.jl` and `keywordargs.jl` needed 130 s with 2 cores on a busy machine, and 94 of them pass.
 
 ## 6. Risks
 

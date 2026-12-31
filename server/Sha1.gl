@@ -4,10 +4,10 @@ const SHA1_START_NUMBERS = "67452301efcdab8998badcfe10325476c3d2e1f0"
 const SHA1_ROUND_NUMBERS = "5a8279996ed9eba18f1bbcdcca62c1d6"         # one for each 20 rounds
 
 # Take 64 bytes into the 5 numbers of the hash. `words` has room for 80 numbers.
-function add_sha1_block!(hash::Vector{UInt64}, numbers::Vector{UInt64}, words::Vector{UInt64}, bytes::Vector{UInt8}, start::Int)
+function add_sha1_block!(hash::Vector{UInt32}, numbers::Vector{UInt32}, words::Vector{UInt32}, bytes::Vector{UInt8}, start::Int)
     for index in 1:16
         place = start + 4 * (index - 1)
-        words[index] = UInt64(bytes[place]) << 24 | UInt64(bytes[place + 1]) << 16 | UInt64(bytes[place + 2]) << 8 | UInt64(bytes[place + 3])
+        words[index] = UInt32(bytes[place]) << 24 | UInt32(bytes[place + 1]) << 16 | UInt32(bytes[place + 2]) << 8 | UInt32(bytes[place + 3])
     end
     for index in 17:80
         words[index] = turn_right(xor(xor(words[index - 3], words[index - 8]), xor(words[index - 14], words[index - 16])), 31)
@@ -21,31 +21,31 @@ function add_sha1_block!(hash::Vector{UInt64}, numbers::Vector{UInt64}, words::V
         part = div(index - 1, 20) + 1
         choice = xor(xor(b, c), d)
         if part == 1
-            choice = xor(b & c, xor(b, UInt64(LOW_BITS)) & d)
+            choice = xor(d, b & xor(c, d))
         elseif part == 3
             choice = xor(xor(b & c, b & d), c & d)
         end
-        sum = (turn_right(a, 27) + choice + e + numbers[part] + words[index]) & UInt64(LOW_BITS)
+        sum = turn_right(a, 27) + choice + e + numbers[part] + words[index]
         e = d
         d = c
         c = turn_right(b, 2)
         b = a
         a = sum
     end
-    hash[1] = (hash[1] + a) & UInt64(LOW_BITS)
-    hash[2] = (hash[2] + b) & UInt64(LOW_BITS)
-    hash[3] = (hash[3] + c) & UInt64(LOW_BITS)
-    hash[4] = (hash[4] + d) & UInt64(LOW_BITS)
-    hash[5] = (hash[5] + e) & UInt64(LOW_BITS)
+    hash[1] = hash[1] + a
+    hash[2] = hash[2] + b
+    hash[3] = hash[3] + c
+    hash[4] = hash[4] + d
+    hash[5] = hash[5] + e
 end
 
 # The hash of some bytes, with 40 digits.
 function compute_sha1(bytes::Vector{UInt8})
     hash = read_hex_numbers(SHA1_START_NUMBERS)
     numbers = read_hex_numbers(SHA1_ROUND_NUMBERS)
-    words = UInt64[]
+    words = UInt32[]
     for index in 1:80
-        push!(words, UInt64(0))
+        push!(words, UInt32(0))
     end
     block_count = div(length(bytes), 64)
     for block in 1:block_count

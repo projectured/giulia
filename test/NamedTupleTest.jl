@@ -832,6 +832,8 @@ end
 # The bodies that the checker accepts, with the type that it finds. The type has a limit when only the run knows the type of a part.
 const GOOD_BODIES = [
     "return (a = x, b = 1.5)" => "NamedTuple{:a,:b,Tuple{Int,Float64}}",
+    "return use((width = get_open(x),))" => "Int",
+    "value = get_open(x)\nif value isa NamedTuple\nreturn use(value)\nend\nreturn 0" => "Int",
     "return (; x)" => "NamedTuple{:x,Tuple{Int}}",
     "return (;)" => "NamedTuple{Tuple{}}",
     "return typeof((a = get_open(x),))" => "DataType",
@@ -851,7 +853,7 @@ const GOOD_BODIES = [
     "return get_options(x).width" => "Any",
     "return getfield(get_options(x), :width)" => "Any",
     "shape = Shape((width = 1, note = 2))\nreturn getfield(shape, :size)" => "NamedTuple{:width,:note,Tuple{Int,Any}}",
-    "return getfield(get_open(x), :size)" => "NamedTuple{:width,:note,Tuple{Int,Any}}",
+    "return getfield(get_open(x), :size)" => "Any",
     "return (a = x, b = 1.5)[x]" => "Any",
     "return typeof(make(x)) === @NamedTuple{a}" => "Bool",
     "size = (a = x,)\nif x > 1\nsize = (a = \"a\",)\nend\nreturn size" => "NamedTuple",
@@ -874,8 +876,7 @@ const WRONG_BODIES = [
     "return getfield(get_size(), \"width\")" => ["the name of a field needs Symbol, the value gives String"],
     "return getfield((1, 2), :a)" => ["`getfield` needs a value whose fields have names, the value gives Tuple{Int,Int}; write a part as `pair[1]`"],
     "options = get_options(x)\noptions.width = 3\nreturn 1" => ["the parts of a tuple can not change; make a new tuple"],
-    "return get_open(x).width" => ["a value of Any can be no struct with a field width; test a tuple with names with `isa` first"],
-    "size = nothing\nif x > 1\nsize = (a = x,)\nend\nreturn size.a" => ["a value of Union{Nothing,@NamedTuple{a::Int}} can be no struct with a field a; test a tuple with names with `isa` first"],
+    "size = nothing\nif x > 1\nsize = (a = x,)\nend\nreturn size.b" => ["a value of Union{Nothing,@NamedTuple{a::Int}} can be no struct with a field b"],
     "return @NamedTuple{a::Float64}[(a = 1,)]" => ["this array needs @NamedTuple{a::Float64}, the value gives @NamedTuple{a::Int}"],
     "return (a = 1, b = 2)[3]" => ["the value gives @NamedTuple{a::Int,b::Int}, which has no part 3"],
     "return get_size()[UInt8(1)]" => ["the index of a tuple with names needs Int, UInt8 gives UInt8"],
@@ -885,11 +886,6 @@ const WRONG_BODIES = [
     "return Shape((note = 1, width = 2))" => ["field size needs @NamedTuple{width::Int,note}, the value gives @NamedTuple{note::Int,width::Int}"],
     "return Shape((width = \"a\", note = 2))" => ["field size needs @NamedTuple{width::Int,note}, the value gives @NamedTuple{width::String,note::Int}"],
     "return Shape((1, 2))" => ["field size needs @NamedTuple{width::Int,note}, the value gives Tuple{Int,Int}"],
-    "return use((width = get_open(x),))" =>
-        ["only the run knows whether use(@NamedTuple{width::Any}) fits use(@NamedTuple{width::Int}), and a call selects no method by the types in a tuple yet; " *
-         "test value 1 with `isa @NamedTuple{width::Int}` first"],
-    "value = get_open(x)\nif value isa NamedTuple\nreturn use(value)\nend\nreturn 0" =>
-        ["only the run knows whether use(NamedTuple) fits use(@NamedTuple{width::Int}), and a call selects no method by the types in a tuple yet; test value 1 with `isa @NamedTuple{width::Int}` first"],
     "return [(a = x,), (a = \"a\",)]" => ["write `Any[...]` for an array with values of the types @NamedTuple{a::Int}, @NamedTuple{a::String}; Julia gives it a type that is not in the language yet"],
     "value = (1, 2)\nif x > 1\nvalue = (a = 1, b = 2)\nend\nreturn value" => ["value is Tuple{Int,Int}, the value gives @NamedTuple{a::Int,b::Int}; write `value::Any = …` at its first value"],
     "return @NamedTuple{a::Tuple{Int,Any}}[]" => ["a part with the type Tuple{Int,Any} in the type of a tuple with names is not in the language yet; write `Any`"],
@@ -1060,7 +1056,7 @@ const NAMED_FIELD_PROGRAM = """
         push!(tests, shelf.choice === 9)
         return count_true(tests)
     end
-    # For "mixed", "write", "type" and "no names", the run ends. Julia throws for "write", and gives a value or converts one for the others.
+    # For "write", "type" and "no names", the run ends. Julia throws for "write", and gives a value or converts one for the others.
     function use_limit(text::String)
         shelf = make_shelf(text)
         if text == "read"
@@ -1103,12 +1099,12 @@ const NAMED_FIELD_PROGRAM = """
     for copy_limit in (Compiler.COPY_LIMIT, 0)
         @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, runs; copy_limit) == []
     end
-    is_tuple = "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size"
-    ends = ["mixed" => is_tuple, "write" => is_tuple,
+    is_tuple = "the value is a tuple with names, and its part size can not change"
+    ends = ["write" => is_tuple,
             "type" => "Giulia does not change a value of `@NamedTuple{width::Int64, height::UInt8}` into `@NamedTuple{width::Int64, height::Int64}` yet, and Julia does",
             "no names" => "Giulia does not change a value of `Tuple{Int64, Int64}` into `@NamedTuple{width::Int64, height::Int64}` yet, and Julia does"]
     # Julia has no change for other names, for a place with two types, and from a tuple with names into a tuple.
-    @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, ["run_limit" => text for text in ("read", "missing", "written type", "name", "order", "names", "tuple")]) == []
+    @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, ["run_limit" => text for text in ("read", "missing", "mixed", "written type", "name", "order", "names", "tuple")]) == []
     results = run_calls(compile_program(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM), ["run_limit" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)

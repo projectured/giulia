@@ -254,7 +254,7 @@ f(x::NTuple{3,T}) where {T} = "three"
 f((1, 2, 3))                    # Julia: "real"
 ```
 
-Giulia refuses this call, or ends the run with "Julia can prefer one of them, and the language does not know which one". It never gives another result than Julia. Each call that such a rule refuses counts in the random comparison.
+Giulia refuses this call, or ends the run with "the language does not know which method Julia takes". It never gives another result than Julia. Each call that such a rule refuses counts in the random comparison.
 
 **What stays out of step 1,** each with a clear message: a symbol, a type of number other than `Int`, and a tuple in the braces of an own type; `Point(values)` with a tuple whose types only the run knows; `items::Vararg{T,N}` as an argument; a computed number, below.
 

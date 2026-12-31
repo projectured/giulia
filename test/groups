@@ -106,6 +106,7 @@ test/CheckedProgramTest.gl
 test/QuestionTest.gl
 test/MadeValueTest.gl
 test/KeptObjectTest.gl
+test/Editing.gl
 test/BinderTest.gl
 test/MacroCallTest.gl
 test/CodeTextTest.gl

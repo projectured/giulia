@@ -149,7 +149,7 @@ const LIBRARY_CALLS = [
     LibraryCall("splitpath", ["String"], "Vector{String}", random -> (draw_path(random),); is_short = false),
     (LibraryCall("joinpath", fill("String", count), "String", random -> ntuple(_ -> draw_path(random), count)) for count in 2:6)...,
     LibraryCall("joinpath", ["Vector{String}"], "String", random -> ([draw_path(random) for _ in 1:rand(random, 0:7)],)),
-    (make_number_call(name, 2) for name in ("max", "min", "fld", "cld", "mod", "mod1"))...,
+    (make_number_call(name, 2) for name in ("max", "min", "fld", "cld", "mod", "mod1", "fld1"))...,
     # For each base but 2, Julia computes the power with a logarithm that can round up, so `prevpow(8, typemax(Int))` is negative there. `LibraryFunctionTest` has the large numbers.
     LibraryCall("prevpow", ["Int", "Int"], "Int", random -> rand(random, Bool) ? (2, draw_number(random)) : (draw_number(random), rand(random, -2:rand(random, (20, 2^20, 2^40))))),
     (make_number_call(name, 3) for name in ("max", "min", "clamp"))...,
@@ -166,6 +166,7 @@ const LIBRARY_CALLS = [
     LibraryCall("mod", ["Int", "Float64"], "Float64", random -> (draw_number(random), draw_float(random))),
     make_float_call("copysign", 2),
     make_float_call("eps", 1),
+    LibraryCall("nextfloat", ["Float64", "Int"], "Float64", random -> (draw_float(random), rand(random, Bool) ? rand(random, -3:3) : draw_number(random))),
     (LibraryCall(name, [type], "Bool", random -> (draw(random),)) for name in ("signbit",) for (type, draw) in (("Int", draw_number), ("Float64", draw_float)))...,
     LibraryCall("isapprox", ["Float64", "Float64"], "Bool", draw_near_floats),
     LibraryCall("isapprox", ["Int", "Int"], "Bool", draw_near_numbers),
@@ -184,7 +185,7 @@ any type `V`, those for items of the type `I`, those with a `Float32`, and the k
 """
 function list_library_methods()
     heads = eachmatch(r"^function (\w+)\(([^()]*)\)(.*(?:\n.*<:.*)*)"m, LIBRARY_TEXT)
-    write_type(argument, limits) = replace(last(split(argument, "::")), r"\b[A-Z]\b" => letter -> occursin("$letter<:AbstractString", limits) ? "String" : letter)
+    write_type(argument, limits) = replace(first(split(last(split(argument, "::")), " = ")), r"\b[A-Z]\b" => letter -> occursin("$letter<:AbstractString", limits) ? "String" : letter)
     methods = [(name, split(first(split(arguments, ";")), r",\s+"), limits) for (name, arguments, limits) in heads]
     typed_methods = [(name, write_type.(arguments, limits)) for (name, arguments, limits) in methods if all(contains("::"), arguments)]
     return unique("$name($(join(types, ", ")))" for (name, types) in typed_methods if Base.isexported(Base, Symbol(name)) && last(types) != "N" && !(first(types) in ("F", "I", "V")) && !("Float32" in types))

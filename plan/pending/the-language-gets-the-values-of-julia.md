@@ -1040,9 +1040,77 @@ the branch of the type parameters, as its session says.
     fault of Julia does not count, land short-tuples".
   - **Shown by** `ShortTupleTest`: 37 methods with six tuples each, and 14 lists behind `...`, beside stock Julia, also with a search for free memory at each new value.
   - **What stays:** a tuple in a place of another type, such as a field of the type `String`, still ends the run in an exact code, where Julia throws the `MethodError` of `convert`.
-- [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
+- [x] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100. It is built on the branch `choose-by-tuple-parts`, and it is not on `main` yet.
+  [How it is built](#how-step-1-of-part-62b-is-built) names what still stops.
 - [x] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia. It is on `main` since 2026-12-28,
   with the land 32ba3d406. The rules about the selection between methods belong to step 1. [What the build decided](#how-step-2-of-part-62b-is-built) names what still stops.
+
+#### How step 1 of part 6.2b is built
+
+**The owner, 2026-12-30, 01:01:** "Yes to all 7", to a list whose point 6 was "Build, on a branch only, the choice of a method by the types in a tuple? Without it, 485 methods of the IDE do not compile." **The owner, 2026-12-30, about 01:10:** "Yes, you can build that", to the
+question of the session "Giulia operation functions" whether it can build this on a branch and test it there, with no land and no push. The points below are decisions of the assistant inside this answer.
+
+[Decision 323](../../documentation/design/architecture-decisions.md#323-a-call-selects-by-the-types-in-a-tuple-that-only-the-run-knows) has the design and what still stops. The work had two parts:
+
+- [x] **The edit takes the call** (7749d9fa8). The run ended there only when the types in the tuple could change the winner. With this part, the program of the whole editor with 25,539 definitions has 0 errors in place of 483, and 0 blocked definitions in place of 13,175.
+- [x] **The run compares the types in the tuple.**
+
+**What the build decided:**
+
+- **A type parameter that stands at two places needs the values too,** as in `same(first::T, second::T)`. Two tuples are of one type only when all their parts are.
+- **The question `ASK_TUPLE_OBSTACLE` is gone** ([decision 302](../../documentation/design/architecture-decisions.md#302-the-check-for-a-tuple-behind-an-open-call-is-an-answer-of-the-store)), because the compiler refuses no such call.
+- **A body with a function as a value reads the list of the methods of its name.** The question that went away was the only thing that this body read about them, so the search for the callers did not find the body.
+- **A type parameter for a tuple in a tuple** still ends the run when the body uses it as a type. The types of a general code come from the values of open types, and a part of a tuple is no such value. This is open, for a later question to the owner.
+- **One open value can open another one.** For `find_both((value, 1), (value, 1))`, a method can be possible only when the run knows the types of the second value, and then the first value needs them too. So `open_tuple_types` looks again until nothing changes.
+- **An index opens the tuple too.** The first build refused `grid[(value, 1)]` and `grid[1] = (value, 1)` with the advice `value::Any = …`. This advice was wrong: a local variable with a written type keeps the narrower type of its value. The code of an index already gives
+  each value the type of the slot, so only the check of the edit had to change.
+- **A type parameter can tie a tuple to another value** (`is_tied_parameter`): it stands at two places, or its limit names another type parameter, as in `f(pair::T, list::Vector{S}) where {S, T<:S}`. The first rule counted each place of a type parameter, also `Vector{T}`, which
+  takes no tuple. So a test ran again after a new method that it could not call, and `NewServerTest` found this. The run process looks at the limit of a type parameter first, so a
+  limit such as `T<:Real` needs no parts.
+- **A union with the type of a tuple in a tuple** stops the run as this type alone does. The random comparison found that `S` was `Union{Int64, Tuple}` in place of `Union{Int64, Tuple{Int64, String}}`.
+- **An `invoke` takes the type of a type parameter from an exact written type** (6e2c2b761). Each value that passes the test of the code has this type. For another written type only the run knows the type, and an `invoke` selects no general code yet. So the edit
+  refuses it when the method needs the type, and the text names a way out: `(value::Int, 2)`. The build with the library has no `invoke`. The converted editor has 188, and the edit refuses none of them.
+  `main` gave such a method a wrong type. When the result does not show the type, as with `return T <: Tuple`, the result was right there, and this correct program is refused now.
+- **An `isequal` asks which `==` it can select** (a56848a28). The question that is gone also blocked a test whose `isequal` can run an own `==` with an error. The first repair read the list of the methods of `==`, and then a new method checked
+  bodies again that it can not change. `QuestionTest` found this. The code now asks for the selection, whose answer changes less often.
+- **Ten faults that were on `main` before,** each with a test. The repair of 344 has a commit of its own (45eb6dfd5), which also fits `main` alone:
+  - **344:** a value that is a type ended the process with signal 11, when a method had a tuple type with a type parameter. `reader(Int)` for an open value `reader` did this, with the methods `(::Reader)(::Type{Int})` and `(::Reader)(::Tuple{T,T}) where {T}`. The match read the
+    word of such a value as the number of a type (`find_tuple_types`). The random comparison did not find it, because it left out the tuple types.
+  - **347:** `shape.size = (value, 1)` ran the general `setproperty!` in place of the one for `Tuple{Int,Int}`.
+  - **348:** `Crate{Int}((value, 1))` ran the default constructor in place of the own one for a tuple type.
+  - **349:** `pick(list...)` with a list of such tuples threw a `MethodError`, when the only method had a tuple type.
+  - **350:** `grid::Grid = (value, 1)` with own methods of `convert` for tuple types ended the check with an internal error.
+  - **361:** `find_place((value, 1), hide([(1, 1)]))` ran the wrong method for `find_place(pair::T, list::Vector{S}) where {S, T<:S}`, and `S[first]` in such a method made an array of the type `Union{Int64, Tuple{Any, Int64}}`.
+  - **375:** a tuple in a place of the type `Tuple{Vararg{Int}}` of an `invoke` ended the check with an internal error.
+  - **376:** `invoke(f, Tuple{Any}, (value, 2))` ran `f(x::T) where {T}` with `T = Tuple{Any,Int}`. Stock Julia gives `Tuple{Int64, Int64}`.
+  - **378:** a test did not get blocked when its `isequal(a, b)` can run an own `==` with an error, for `a::Union{Int,Label}`. The test process then asked for the code of this method, and the answer was "a fault in the server".
+  - **No number:** `f(::T, ::Int...) where {T}` won against `f(::T, ::Union{Int,String}...) where {T<:Real}` (40ee4a449). The rule for a method that surely loses took two type parameters with one name for the same type. The random comparison found it with the seed 57000.
+  - **The common cause of 347, 348, 349 and 361:** a place selected its method in the edit with the type `Tuple{Any,Int}`, and did not see that the value can have a narrower type. A comparison of 50 places with stock Julia found them. Each place now opens the tuple with one function (`open_tuple_types`), or refuses it.
+
+**The checks of 224027fa2,** on 2026-12-30, beside `main` at 4c5b16871:
+
+- **Near tests:** 37 files with 4,949 checks pass. The repair of 344 alone on `main` passes `TypeSelectionTest` and `StructFunctionTest`, and without it the new test ends with signal 11.
+- **Machine code:** 58,812 codes of 118 forms of programs. The compiler, with 4,335 codes, has no difference, and so has a program with an own `getindex` and `setindex!` for `Tuple{Int,Int}`. 18 codes differ, each in the traced and in the `direct` form: 13 selections of the library
+  and 5 of random programs. Each of them can meet a tuple, or a type parameter that ties one.
+- **The source of the compiler:** 75,702 → 75,870 lines, and 3,579,754 → 3,588,046 bytes as one text (+0.23 %).
+- **The compiler compiles its own source,** with one search thread and fixed addresses. For the source of `main`, both compilers search 11 times for free memory, and the instructions go from 18,196 to 18,203 million (+0.04 %). The source of the branch needs 12 searches with both
+  compilers, and 19,094 and 19,100 million instructions. So the row of the record gets about 5.0 % more, from one more search for a source that is 0.23 % longer. For the source of 2bb1785, both compilers search 2 times, and the instructions grow by 0.04 %.
+- **Random comparisons:** `type-parameters` with the seeds 53002, 53003, 54000, 54002 and 55000 to 55004, and `list-arguments`, `keyword-lists`, `properties`, `programs` and `numbers` with 4 rounds each from the seed 56000, have no difference. Two more seeds do not pass:
+  - **54001,** and 52003 before the last change, find only fault 324, which is on `main` too. Its smallest program has the methods `pick(value::Union{Nothing,Type{<:Item}})` and `pick(value::Type{<:Union{Item,String}})`, with `struct Label <: Item end`. `pick(Label)` has no winner in Julia,
+    and Giulia runs the first method. The branch `fault-328` refuses it.
+  - **55005** ends with a fault of the generator of `compare_tuple_selections`: it writes the limit `<:Union{Nothing,S}`, which the language refuses on purpose. The branch `compare-forms` repairs the generator.
+
+**The checks of 40ee4a449,** the last code of the branch, on 2026-12-30:
+
+- **Near tests:** 47 files with 15,174 checks pass.
+- **Random comparisons:** `type-parameters` with the seeds 57000 and 58000 to 58004, and from the seed 58000 `list-arguments`, `keyword-lists`, `properties`, `programs` and `numbers` with 4 rounds each and `questions` with 1 round, have no difference.
+- **Another session looked for faults** with its own 139 test files and random programs beside stock Julia: 28,504 calls that select by a tuple, 9,551 of `invoke` and 21,448 of `hasmethod` give the right result, and no program gives a wrong value. 38 of its files fail, and each of them also fails
+  on `main` at 4c5b16871 or at 216c65c21. After random edits of own methods, 2,571 states are the same as in a new store. Five programs or edits ended with "the index 0 is outside". Three of them work with the repair of fault 334, which is not in this branch, and the two others have the form of this fault.
+- **The converted editor,** with 188 calls of `invoke` in 611,648 lines, loads with 0 errors and 0 blocked definitions.
+- **Machine code:** as at 224027fa2. 58,812 codes of 118 forms of programs, and the same 18 codes differ in each of the two forms, 13 of the library and 5 of random programs. The compiler has no difference.
+- **The source of the compiler:** 75,702 → 75,884 lines, and 3,579,754 → 3,589,375 bytes as one text (+0.27 %).
+- **The compiler compiles its own source,** with one search thread and fixed addresses. For the source of `main`, both compilers search 11 times, and the instructions go from 18,196 to 18,203 million (+0.04 %). The source of the branch needs 12 searches with both compilers, and 19,098 and 19,104 million
+  instructions. So the row of the record gets about 5.0 % more. For the source of 2bb1785, both search 2 times, and the instructions go from 3,478.5 to 3,480.0 million (+0.04 %).
 
 #### How step 2 of part 6.2b is built
 
@@ -1069,7 +1137,7 @@ joined commit.
 
 **What still stops:**
 
-- **A selection by the parts of a tuple,** such as `same(first::T, second::T)` with two tuples. This is step 1 of part 6.2b.
+- **A selection by the parts of a tuple,** such as `same(first::T, second::T)` with two tuples. This is [step 1 of part 6.2b](#how-step-1-of-part-62b-is-built).
 - **A tuple type that no text of the program names, in `giulia run` and in an instance**
   ([decision 188](../../documentation/design/architecture-decisions.md#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)).
 - **A tuple with a `Val` whose value only the run knows** (fault 246). `make_list(hide((Val(:a), 1)))` gave `Vector{Tuple{Val, Int64}}`, which is wrong. Now the run ends with "the type of a tuple with a `Val` whose value only the run knows is not
@@ -1507,7 +1575,7 @@ The night runs of the random comparison `list-arguments` on 2026-12-26 (92c03b2a
     last place changes this only when the type of the other method is more specific there. `String` is not more specific than `Union{Int,String}`, because it is a member of the union itself. A type below a member is more specific,
     such as `Box` beside `Union{Shape,Nothing}`.
   - *The place:* `loses_surely` in [TypeMatch.gl](../../compiler/TypeMatch.gl), line 1349. It says that the second method surely loses, because `String` is below the union at the last place. So the block of the methods has no mark for a
-    winner that the language does not know, and the run throws in place of the end with "Julia can prefer one of them". `is_preferred`, line 1312, gives no answer for a union.
+    winner that the language does not know, and the run throws in place of the end with "the language does not know which method Julia takes". `is_preferred`, line 1312, gives no answer for a union.
   - *The repair:* `is_never_preferred` holds the rule of Julia for two types without a type parameter. `is_preferred` uses it in the last place, so Giulia selects the same method. For each union where the rule is not sure, `loses_surely` gives no
     answer, and the run ends with the message. Two types with other names in their chains count by these names alone, so `Score <: AbstractVector{Int}` can be preferred to `AbstractVector{String}`, and the rule gives no answer there.
   - *The seeds:* 202612260066, 202612260101, 202612260114, 202612260149, 202612260160, 202612260224, 202612260259, 202612260469 (two calls), 202612260524, 202612260552, 202612270099, 202612270115, 202612270178, 202612270416,

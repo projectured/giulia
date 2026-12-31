@@ -343,6 +343,30 @@ end
     end
 end
 
+# The run process reads a type in a value of an open type as the word of a type, and not as the number of a tuple type.
+@testset "a type and a `Val` that only the run knows, beside a method with a tuple type" begin
+    program = """
+        struct Reader
+            size::Int
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function (reader::Reader)(kind::Type{Int})
+            return "the type Int"
+        end
+        function (reader::Reader)(pair::Tuple{T,T}) where {T}
+            return "a pair"
+        end
+        function (reader::Reader)(value::Any)
+            return "a value"
+        end
+        """
+    text, runs = make_call_program(program, ["hide(Reader(1))(hide($value))" for value in ("Int", "String", "Vector{Int}", "Val(1)", "5", "\"a\"")])
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, runs) == []
+end
+
 # The error of the method stops each usual way to the code of the call. The server asks for this code in a walk over all functions, when a code that the compiler made still has an error of an
 # older program.
 @testset "a call that selects its method in the run has no code for a result type without a layout: $result" for (result, value) in [("Type{Int}", "Int"), ("Val{:plan}", "Val(:plan)"), ("Tuple{Int,Type{Int}}", "(value, Int)")]
@@ -353,6 +377,76 @@ end
 
 # Stock Julia prefers `Type{<:Item}` to `Type{<:Union{Item,String}}`, but it does not prefer a union with `Type{<:Item}` as a member for this reason. For some unions, as the one with `DataType`, it takes the
 # other method. The language refuses each such call.
+@testset "two constructors beside a limit `$limit` that names a type parameter in two members" for limit in ("Union{AbstractVector{K},Bag{K}}", "Union{Duo{K,Int},Duo{Int,K}}", "Union{Nothing,Vector{K},Duo{K,Int}}", "Union{AbstractVector{K},Vector{K}}")
+    definitions = """
+        abstract type Bag{T} end
+        struct Duo{A,B}
+            first::A
+            second::B
+        end
+        struct Pack{K, KS<:$limit}
+            items::KS
+        end
+        function Pack{K}(item) where {K}
+            return "one value"
+        end
+        function Pack{K}(item::Duo) where {K}
+            return "one pair"
+        end
+        function Pack{K}(item::Duo{K,Int}) where {K}
+            return "one pair with its type"
+        end
+        function count_packs(packs::Vector{Vector{<:Union{Vector{K},Duo{K,Int}}}}, item::K) where {K}
+            return "packs of its type"
+        end
+        function count_packs(packs, item)
+            return "other packs"
+        end
+        """
+    values = ["Duo(\"a\", 1)", "Duo(1, \"a\")", "Duo(2, 1)", "1"]
+    packs = ["Vector{Vector{<:Union{Vector{$type},Duo{$other,Int}}}}(undef, 0)" for type in ("Int", "String") for other in ("Int", "String")]
+    calls = [["Pack{$type}($value)" for type in ("String", "Int") for value in [values; "hide(" .* values .* ")"]];
+             ["count_packs($pack, $item)" for pack in [packs; "hide(" .* packs .* ")"] for item in ("1", "\"a\"", "hide(1)")]]
+    @test find_call_differences(TYPE_METHODS * definitions, calls) == []
+end
+
+@testset "a type parameter in a limit in two braces has the type that stands there" begin
+    definitions = """
+        abstract type Bag{T} end
+        struct Duo{A,B}
+            first::A
+            second::B
+        end
+        function find_type(packs::Vector{Vector{<:Vector{K}}}, item) where {K}
+            return K
+        end
+        function find_type(packs::Vector{Vector{<:AbstractVector{K}}}, item::K) where {K}
+            return K
+        end
+        function find_type(packs::Vector{Vector{<:Union{Bag{K},Duo{K,Int}}}}, item::K) where {K}
+            return K
+        end
+        function find_type(packs, item)
+            return "other packs"
+        end
+        function find_limit(packs::Vector{Vector{<:K}}, item::K) where {K}
+            return K
+        end
+        function find_limit(packs, item)
+            return "other packs"
+        end
+        function find_two(packs::Vector{Vector{<:K}}, others::Vector{Vector{<:K}}) where {K<:Number}
+            return "one type"
+        end
+        function find_two(packs, others)
+            return "other packs"
+        end
+        """
+    packs = "Vector{Vector{<:" .* ["Vector{Int}", "Vector{Any}", "AbstractVector{Int}", "AbstractVector{String}", "Union{Bag{Int},Duo{Int,Int}}", "Union{Bag{Int},Duo{String,Int}}", "Int", "Integer", "Any", "String"] .* "}}(undef, 0)"
+    calls = [["string($name($pack, $item))" for name in ("find_type", "find_limit") for pack in [packs; "hide(" .* packs .* ")"] for item in ("1", "\"a\"", "hide(1)")]; ["find_two(hide($pack), $other)" for pack in packs[7:end] for other in packs[7:end]]]
+    @test find_call_differences(TYPE_METHODS * definitions, calls) == []
+end
+
 @testset "a union with `Type{<:Item}` does not win against `Type{<:Union{Item,String}}`" begin
     get_methods(name, member; more = "") = "function $name(::Union{$member,Type{<:Item}}$more)\n    return \"the union\"\nend\nfunction $name(::Type{<:Union{Item,String}}$more)\n    return \"an item or a text\"\nend\n"
     methods = string(TYPE_METHODS, get_methods("find_union", "Nothing"), get_methods("find_data", "DataType"), get_methods("find_both", "Nothing"; more = ", count::Int"),
@@ -370,6 +464,22 @@ end
         own_method = "function $(replace(slot, "(" => "(::", ", " => ", ::"))\n    return \"the own method\"\nend\n"
         @test find_call_differences(methods * own_method, [call, replace(call, r"\((\w+)" => s"(hide(\1)")]) == []
     end
+end
+
+# The same holds for each type that is below the other one only because a union in the braces of the other one has more members. Another narrower part lets the union win.
+@testset "a union with `$member` beside `$other`" for (member, other, value, other_value, has_winner) in [
+        ("Box{<:Item}", "Box{<:Union{Item,String}}", "Box(Label(1))", "Box(\"a\")", false), ("Vector{<:Item}", "Vector{<:Union{Item,String}}", "[Label(1)]", "[\"a\"]", false),
+        ("AbstractVector{<:Item}", "AbstractVector{<:Union{Item,String}}", "[Label(1)]", "[\"a\"]", false), ("Box{<:Vector{<:Item}}", "Box{<:Vector{<:Union{Item,String}}}", "Box([Label(1)])", "Box([\"a\"])", false),
+        ("Tuple{Item,Int}", "Tuple{Union{Item,String},Int}", "(Label(1), 1)", "(\"a\", 1)", false), ("Tuple{Vararg{Item}}", "Tuple{Vararg{Union{Item,String}}}", "(Label(1), Label(2))", "(\"a\",)", false),
+        ("Box{<:Integer}", "Box{<:Union{Real,String}}", "Box(1)", "Box(\"a\")", true), ("Box{Label}", "Box{<:Union{Item,String}}", "Box(Label(1))", "Box(\"a\")", true),
+        ("Vector{<:Item}", "AbstractVector{<:Union{Item,String}}", "[Label(1)]", "[\"a\"]", true), ("Tuple{Item,Int}", "Tuple{Union{Item,String},Integer}", "(Label(1), 1)", "(\"a\", 1)", true)]
+    methods = "$(TYPE_METHODS)function pick(::Union{Nothing,$member})\n    return \"the union\"\nend\nfunction pick(::$other)\n    return \"the other\"\nend\n"
+    values = has_winner ? ["nothing", other_value, value] : ["nothing", other_value]
+    # No call selects a method by the types in a tuple that only the run knows.
+    changes = startswith(member, "Tuple") ? [""] : ["", "hide"]
+    @test find_call_differences(methods, ["pick($change($value))" for value in values for change in changes]) == []
+    messages = last.(find_errors(ask_about("$(methods)function run(text::String)\n    return pick($value)\nend\n")))
+    @test length(messages) == (has_winner ? 0 : 1) && all(contains("and none of them accepts fewer types"), messages)
 end
 
 # The run process reads a type in a value of an open type as the word of a type, and not as the number of a tuple type.

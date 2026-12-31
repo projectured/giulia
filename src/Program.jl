@@ -194,29 +194,39 @@ is_valid(check::Check) = isempty(check.errors) && check.blocked_by === nothing
 
 """
 The functions that can not run, each with the definition whose error stops it. A function can not run
-when a run of it can reach a function that is not valid. When it can reach more than one, the first one in the
-order of `sort_slots!` counts, so the answer does not depend on the edits before. A function that has `f` as a value can reach each method of `f`, and of a method
-with type parameters only the general code.
+when a run of it can reach a function that is not valid. When it can reach more than one definition with an error, the first one in the
+order of `sort_slots!` counts, so the answer does not depend on the edits before. A definition with an error of its own names itself. A function that has `f` as a value can reach each
+method of `f`, and of a method with type parameters only the general code. A call with values of open types can reach each slot that `list_possible_slots` gives for its `select f(T)`.
 """
-function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
+function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!, list_possible_slots = selection -> String[])
     obstacles = Dict{String,String}()
     callers = Dict{String,Vector{String}}()
     all(is_valid, values(checks)) && return obstacles
+    stopped_slots = Dict{String,Vector{String}}()    # the functions that are not valid, for each definition where the walk from them ends
+    own_definitions = Dict{String,String}()          # for a function with an error in its own text, the definition with this text
+    listed = Set(find_error_definition(checks, slot) for (slot, check) in checks if !isempty(check.errors))
     for (slot, check) in checks
         check isa FunctionCheck || continue
-        is_valid(check) || (obstacles[slot] = find_error_slot(checks, slot))
-        foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), [check.called_slots; check.value_slots])
+        if !is_valid(check)
+            definition = find_error_slot(checks, slot)
+            push!(get!(() -> String[], stopped_slots, definition), slot)
+            definition in listed && definition == find_error_definition(checks, slot) && (own_definitions[slot] = definition)
+        end
+        possible_slots = startswith(slot, Compiler.SELECT_SLOT_START) ? list_possible_slots(slot) : String[]
+        foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), [check.called_slots; check.value_slots; possible_slots])
     end
     get_callers(slot) = is_exact_slot(slot) && !is_general_slot(slot) ? get(callers, slot, String[]) :
                         [get(callers, slot, String[]); get(callers, make_function_type_slot(slot), String[])]
-    for invalid_slot in sort_slots!(collect(keys(obstacles)))
-        waiting = [invalid_slot]
+    # A walk that ended at a definition without an error counts only for a function that no definition with an error reaches.
+    definitions = sort_slots!(collect(keys(stopped_slots)))
+    for definition in [filter(in(listed), definitions); filter(!in(listed), definitions)]
+        waiting = copy(stopped_slots[definition])
         while !isempty(waiting)
-            for caller in get_callers(pop!(waiting))
-                haskey(obstacles, caller) && continue
-                obstacles[caller] = obstacles[invalid_slot]
-                push!(waiting, caller)
-            end
+            slot = pop!(waiting)
+            # No run passes a function with an error of its own, and its check does not know each call of it. So the search from another definition ends there.
+            (haskey(obstacles, slot) || get(own_definitions, slot, definition) != definition) && continue
+            obstacles[slot] = definition
+            append!(waiting, get_callers(slot))
         end
     end
     return obstacles
@@ -225,20 +235,27 @@ end
 "The slot of the type of the function that a slot calls."
 make_function_type_slot(slot::String) = string(Compiler.TYPE_SLOT_START, Compiler.NAMED_FUNCTION_TYPE_START, first(split(slot, '('; limit = 2)), '}')
 
+"The definition that a person reads and edits for an error in a slot. The list of the errors names the same one."
+function find_error_definition(checks::Dict{String,Check}, slot::String)
+    check = checks[slot]
+    return get_shown_slot(check isa FunctionCheck ? something(check.definition, slot) : slot)
+end
+
 """
 The definition whose error stops a function that is not valid. The call with the default values at the end of `default f(Int)` can have an error that no
 definition on the way has. The walk then ends at the method with these default values, where the error stands: the slot has the error, the way has no other
-slot, or it comes back to a slot. The reason of a struct can be a type with its types in braces, such as `Box{Int}`, and its definition is the struct `Box`.
+slot, or it comes back to a slot. A method that calls itself can be its own obstacle, and then the walk ends at a method without an error. The reason of a struct can be a type with its types
+in braces, such as `Box{Int}`, and its definition is the struct `Box`.
 """
 function find_error_slot(checks::Dict{String,Check}, slot::String)
     visited = Set{String}()
     while isempty(checks[slot].errors) && !(slot in visited)
         push!(visited, slot)
-        check = checks[slot]
-        check.blocked_by === nothing && return check isa FunctionCheck ? something(check.definition, slot) : slot
-        slot = haskey(checks, check.blocked_by) ? check.blocked_by : String(first(split(check.blocked_by, '{'; limit = 2)))
+        obstacle = checks[slot].blocked_by
+        obstacle === nothing && break
+        slot = haskey(checks, obstacle) ? obstacle : String(first(split(obstacle, '{'; limit = 2)))
     end
-    return startswith(slot, Compiler.DEFAULT_SLOT_START) && !is_exact_slot(slot) ? checks[slot].definition : slot
+    return find_error_definition(checks, slot)
 end
 
 """

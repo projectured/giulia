@@ -317,7 +317,8 @@ find_lost_uses(answer) = [String(found[1]) => parse(Int, found[2]) for found in 
         @test contains(answer, "\"slot\": \"find_first(Int)\"") && Set(first.(find_lost_uses(answer))) == Set(["get_size(Item)", "print_size(Item)", "get_next(Item)"])
         # The list has the limit of the answer, and the definitions with a test stay in it.
         ask("set", "--whole"; input = "# group main.gl\n\n$LOST_USE_PROGRAM")
-        ask("set"; input = join("function get_size_$index(item::Item)\n    return item.size + $index\nend\n" for index in 1:300) * "function test_last()\n    return get_size_300(Label(1)) == 301\nend")
+        # The answer has the changes of all definitions, because the versions of one server use a part of its limit.
+        ask("set", "--all"; input = join("function get_size_$index(item::Item)\n    return item.size + $index\nend\n" for index in 1:300) * "function test_last()\n    return get_size_300(Label(1)) == 301\nend")
         answer = ask("rename", "Label.size", "height")
         shown = find_lost_uses(answer)
         @test shown[1:3] == ["get_size(Item)" => 2, "get_size_300(Item)" => 1, "print_size(Item)" => 0]
@@ -462,7 +463,7 @@ function with_all_branches(action)
         with_new_server(mktempdir(); seed = 7) do send
             function ask(arguments...; input = "")
                 expected, (code, text) = ask_server(server, arguments...; input), send(arguments...; input)
-                @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
+                @test (code == 0, hide_numbers(remove_versions(text))) == (expected.is_good, hide_numbers(expected.text))
                 return text
             end
             action(ask)
@@ -1037,6 +1038,47 @@ const NAMED_VALUE_STORE_PROGRAM = """
     end
 end
 
+# The store has no empty input that no question read, so after a start only the open uses say that the name needs its structs.
+@testset "a use finds a field that a struct gets after a start of the server" begin
+    program = "struct Ship\n    size::Int\nend\n\nfunction pick(count::Int)::Thing\n    return Ship(count)\nend\n\nfunction read_width(count::Int)\n    return pick(count).width\nend\n\n" *
+              "function test_width()\n    return read_width(1) == 1\nend\n"
+    mktempdir() do folder
+        with_new_server(send -> (@test contains(last(send("set", "main"; input = program)), "Thing")), folder)
+        with_new_server(folder) do send
+            answer = last(send("set", "main"; input = "abstract type Thing end\n\nstruct Ship <: Thing\n    width::Int\nend\n"))
+            @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1, \"problems\": []")
+        end
+    end
+end
+
+@testset "a field that no struct has gets a warning until a struct with the field comes, in each order of the edits" begin
+    warning(slot, name) = "\"warnings\": [{\"slot\": \"$slot\", \"line\": 2, \"message\": \"no struct of the program has a field $name, so only a tuple with names can have it\"}]"
+    get_width = "function get_width(label)\n    return label.width\nend\n"
+    label = "struct Label\n    width::Int\nend\n"
+    tests = "function test_tuple()::Bool\n    return get_width((width = 3,)) == 3\nend\n"
+    with_both_servers() do ask
+        answer = ask("set"; input = get_width * tests)
+        @test contains(answer, "\"errors\": []") && contains(answer, warning("get_width(Any)", "width")) && contains(answer, "\"passed\": 1")
+        # The answer of each edit has the warnings of the whole program.
+        @test contains(ask("set"; input = "function other()\n    return 1\nend\n"), warning("get_width(Any)", "width"))
+        @test !contains(ask("set"; input = label * "function test_label()::Bool\n    return get_width(Label(4)) == 4\nend\n"), "warnings")
+        @test contains(ask("test"), "\"passed\": 2")
+        # The last struct with the field loses its name, so the warning comes back.
+        @test contains(ask("rename", "Label.width", "height"), warning("get_width(Any)", "width")) && contains(ask("test"), "\"passed\": 1")
+        @test !contains(ask("rename", "Label.height", "width"), "warnings")
+        # An own method that takes each name can give a value for this name too.
+        ask("rename", "Label.width", "height")
+        @test !contains(ask("set"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return getfield(label, :height)\nend\n"), "warnings")
+        @test contains(ask("test"), "\"passed\": 2")
+        @test contains(ask("delete", "getproperty(Label, Symbol)"), warning("get_width(Any)", "width"))
+    end
+    with_both_servers() do ask
+        @test !contains(ask("set"; input = label), "warnings")
+        @test !contains(ask("set"; input = get_width), "warnings")
+        @test contains(ask("delete", "Label"), warning("get_width(Any)", "width"))
+    end
+end
+
 @testset "a run finds the names of now" begin
     program = replace(FOUND_FIELD_RUN, "return value.size" => "return getfield(value, Symbol(\"size\"))")
     @test program != FOUND_FIELD_RUN
@@ -1464,7 +1506,7 @@ const OPEN_USE = "function read_open(item::Item)\n    return item.parts\nend\nfu
         for (method, errors) in ((HOLDING_METHOD, held), (DECLARING_METHOD, declared))
             answer = edit_and_check(errors, ["test_open"], "set"; input = method)
             @test contains(answer, "\"blocked_count\": 2,") && find_blocked(ask("test")) == ["test_open"]
-            @test contains(ask("explain", "test_open()"), "test_open() can not run, because $(method == HOLDING_METHOD ? "hold(Any) where {Vector{Int}}" : "getproperty(Sheet, Symbol) where {.parts of Sheet}") has an error")
+            @test contains(ask("explain", "test_open()"), "test_open() can not run, because $(only(first.(errors))) has an error")
         end
         edit_and_check([], [], "delete", "getproperty(Sheet, Symbol)")
         # A new struct below an abstract type brings the code to an own method that stays as it is.
@@ -1472,6 +1514,114 @@ const OPEN_USE = "function read_open(item::Item)\n    return item.parts\nend\nfu
         edit_and_check(held, [], "set"; input = "struct Panel <: View\n    parts::Vector{Int}\nend\n")
         # The error goes away with the last use that can select the code.
         edit_and_check([], [], "delete", "read_view")
+    end
+end
+
+# A struct with a type parameter and own methods for its properties, and a function that reads or writes a property of the open type `Table`.
+const OPEN_TABLE = """
+    mutable struct Table{T}
+        rows::T
+    end
+    """
+
+const TABLE_READS = """
+    function Base.getproperty(table::Table, name::Symbol)
+        return getfield(table, name)
+    end
+    function use_rows(table::Table)
+        return table.rows
+    end
+    function test_rows()
+        return use_rows(Table(1)) == 1
+    end
+    """
+
+const TABLE_WRITES = """
+    function Base.setproperty!(table::Table, name::Symbol, value)
+        return setfield!(table, name, value)
+    end
+    function use_rows(table::Table)
+        table.rows = 2
+        return getfield(table, :rows)
+    end
+    function test_rows()
+        return use_rows(Table(1)) == 2
+    end
+    """
+
+"The messages of the errors of an answer, in the order of their texts."
+find_messages(answer) = sort([String(message[1]) for message in eachmatch(r"\"message\": \"([^\"]*)\"", hide_numbers(answer))])
+
+"Check the edits that take `Table` away in one server. `ask` sends a command for the branch `main` and returns the text of the answer."
+function check_missing_table(ask)
+    set_text(text) = ask("set", "--whole"; input = "# group main.gl\n\n" * text)
+    missing_type = ["there is no function or struct Table", "there is no type Table", "there is no type Table"]
+    for (uses, open_errors) in (TABLE_READS => ["Table has no method"],
+                                TABLE_WRITES => ["Table has no method", "a value of Table can be no struct with a field rows"])
+        edits = [() -> ask("delete", "Table") => fill("Tableₙ was deleted", 3), () -> set_text(uses) => missing_type,
+                 () -> set_text("abstract type Table{T} end\n" * uses) => open_errors]
+        for edit! in edits
+            answer = set_text(OPEN_TABLE * uses)
+            @test isempty(find_messages(answer)) && contains(answer, "\"passed\": 1")
+            answer, messages = edit!()
+            @test (find_messages(answer), contains(answer, "fault in the server")) == (messages, false)
+        end
+    end
+end
+
+@testset "a struct with a type parameter and own methods for its properties can go away" begin
+    # The two rows of a name whose thing goes away and comes back stand in the order of their long numbers, which is another one in each server.
+    with_server(server -> check_missing_table((command, arguments...; input = "") -> ask_server(server, command, "main", arguments...; input).text))
+    with_new_server(send -> check_missing_table((command, arguments...; input = "") -> last(send(command, "main", arguments...; input))), mktempdir())
+end
+
+# A struct whose own property methods hand the name on to the struct of its first field, and a function that uses its second field.
+const OUTER_LABEL = "mutable struct Outer\n    inner::Inner\n    label::Int\nend\n"
+
+const LABEL_READS = """
+    function Base.getproperty(outer::Outer, name::Symbol)
+        if name === :size
+            return getfield(getfield(outer, :inner), name)
+        end
+        return getfield(outer, name)
+    end
+    function use_label(outer::Outer)
+        return outer.label
+    end
+    function test_label()
+        return use_label(Outer(Inner(1), 2)) == 2
+    end
+    """
+
+const LABEL_WRITES = """
+    function Base.setproperty!(outer::Outer, name::Symbol, value)
+        if name === :size
+            return setfield!(getfield(outer, :inner), name, value)
+        end
+        return setfield!(outer, name, value)
+    end
+    function use_label(outer::Outer)
+        outer.label = 3
+        return getfield(outer, 2)
+    end
+    function test_label()
+        return use_label(Outer(Inner(1), 2)) == 3
+    end
+    """
+
+@testset "a field that an own method for the properties hands on can go away" begin
+    lost_field = replace(OUTER_LABEL, "    label::Int\n" => "")
+    new_name = replace(OUTER_LABEL, "label" => "title")
+    lost_errors = ["Outer has 1 fields, it gets 2 values", "Outer has no field labelₙ"]
+    for (uses, new, messages) in [(LABEL_READS, lost_field, [lost_errors; "the result of getproperty(Outer, Symbol) is Int, getfield gives Inner"]),
+                                  (LABEL_READS, new_name, ["Outer has no field labelₙ"]),
+                                  (LABEL_WRITES, lost_field, ["Outer has 1 fields, it gets 2 values", "Outer has no field 2", "Outer has no field labelₙ"]),
+                                  (LABEL_WRITES, new_name, ["Outer has no field labelₙ"])]
+        with_both_servers() do ask
+            answer = ask("set"; input = "mutable struct Inner\n    size::Int\nend\n" * OUTER_LABEL * uses)
+            @test isempty(find_messages(answer)) && contains(answer, "\"passed\": 1")
+            @test find_messages(ask("set"; input = new)) == messages
+        end
     end
 end
 

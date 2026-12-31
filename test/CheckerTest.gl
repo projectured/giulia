@@ -244,7 +244,37 @@ function test_checker_finds_the_errors_inside_closures_of_a_method()
         make_body_error_case("Int", "g = x -> none(x)\nreturn g(1)", 2, "there is no function or struct none"),
         make_body_valid_case("Function", "return k(1) + 1"),
         make_body_valid_case("Function", "if k(1)\n return 1\nend\nreturn 2"),
-        make_body_error_case("Function", "return Ptr{UInt8}(k(1))", 2, make_open_value_message("Ptr{UInt8}", "the value"))]) == ""
+        make_body_error_case("Function", "return Ptr{UInt8}(k(1))", 2, "Ptr{UInt8} needs a value of an exact type, the value gives Any; write its type behind it with `::`")]) == ""
+end
+
+# A name behind the block of its variable means a thing of the program. When the program has none, the error says that the variable has no value there.
+function test_checker_finds_a_read_of_a_variable_outside_of_its_block()
+    message = "a path reads v before it has a value"
+    return find_first_wrong_body(make_box_and_drop_text(), [
+        make_body_error_case("Int", "while k > 3\n v = 1\n k -= v\nend\nreturn v", 6, message),
+        make_body_error_case("Int", "for v in 1:3\n k += v\nend\nreturn v", 5, message),
+        make_body_error_case("Int", "for (v, i) in [(1, 2)]\n k += v + i\nend\nreturn v", 5, message),
+        make_body_error_case("Int", "k += v\nfor v in 1:3\n k += v\nend\nreturn k", 2, message),
+        make_body_error_case("Int", "for v in 1:3\n k += v\nend\nreturn v(k)", 5, message),
+        make_body_error_case("Int", "try\n v = 1\n k += v\ncatch\n v = 2\n k += v\nend\nreturn v", 9, message),
+        make_body_error_case("Int", "x = try v = 1; v catch; 2 end\nreturn v + x", 3, message),
+        make_body_error_case("Int", "for i in 1:3\n local v = i\n k += v\nend\nreturn v", 6, message),
+        make_body_error_case("Int", "for i in 1:3\n k += i\nend\nreturn v", 5, "there is no variable or constant v"),
+        make_body_valid_case("Int", "for drop in 1:3\n k += drop\nend\ndrop(k)\nreturn k"),
+        make_body_valid_case("Int", "try\n Box = 1\n k += Box\ncatch drop\n k = 2\nend\ndrop(Box(k).size)\nreturn k")]) == ""
+end
+
+# A closure that gives a value to a variable of the function, which has its first value only behind the closure. The name can be that of a function of the language or of the program.
+function test_checker_finds_a_closure_before_the_first_value_of_its_variable()
+    behind = ", and the function gives it its first value only behind the closure; write a value before the closure, or another name in the closure"
+    return find_first_wrong_body(make_box_and_drop_text(), [
+        make_body_error_case("Int", "g = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v", 2, combine_texts(["the closure uses v", behind])),
+        make_body_error_case("Int", "g = () -> begin\n max = 1\n return max\nend\nmax = g()\nreturn max", 2, combine_texts(["the closure uses max", behind])),
+        make_body_error_case("Int", "g = () -> begin\n drop = 1\n return drop\nend\ndrop = g()\nreturn drop", 2, combine_texts(["the closure uses drop", behind])),
+        make_body_error_case("Int", "h = () -> begin\n g = () -> begin\n  v = 1\n  return v\n end\n return g()\nend\nv = h()\nreturn v", 2, combine_texts(["the closure uses v", behind])),
+        make_body_valid_case("Int", "v = 0\ng = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v"),
+        make_body_valid_case("Int", "if k > 1\n v = 0\nend\ng = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v"),
+        make_body_valid_case("Int", "g = () -> begin\n w = 1\n return w\nend\nv = g()\nreturn v")]) == ""
 end
 
 # A function that gives no value, and the type of a value.
@@ -753,6 +783,23 @@ function test_checker_blocks_a_call_by_the_method_with_a_type_that_is_not_in_the
            find_block_of_call("function h(x::Vector{Type{Int}}; size::Int = 1) where {P} return P end", "h(5; size = 2)") == "h(Vector{Type{Int}})" &&
            find_block_of_call("function Bag{T}(x::Vector{Type{Int}}) where {T} return Bag{T}(3) end", "Bag{Int}(\"a\")") == "Bag{#1}(Vector{Type{Int}})" &&
            find_block_of_call("", "Kind(5, 6)") == "Kind" && find_block_of_call("", "Kind{String}(5, 6)") == "Kind"
+end
+
+# For the value `Int`, a method with a `Type{Int}` wins against one with `DataType`, as one with a `Val{:dark}` against one with `Val`. When the language refuses the first one, it blocks the call, and no other
+# method runs. A refused method that takes none of the values blocks nothing.
+function test_checker_blocks_a_call_by_the_refused_method_for_a_type_as_a_value()
+    pack = "struct Pack size::Int end\nstruct Other size::Int end\n"
+    general = combine_texts([pack, "function Base.getindex(pack::Pack, type::DataType) return 1 end\nfunction Base.getindex(pack::Pack, type::UnionAll) return 1 end\n",
+                             "function Base.getindex(pack::Pack, type::Val) return 1 end\n"])
+    operator = combine_texts([pack, "function Base.:+(pack::Pack, type::DataType) return 1 end\nfunction Base.:+(pack::Pack, type::Type{Int}) return 2 end\n"])
+    own = combine_texts([pack, "function pick(pack::Pack, type::DataType) return 1 end\nfunction pick(pack::Pack, type::Type{Int}) return 2 end\n"])
+    return find_block_of_call(combine_texts([general, "function Base.getindex(pack::Pack, type::Type{Int}) return 2 end"]), "Pack(x)[Int]") == "getindex(Pack, Type{Int})" &&
+           find_block_of_call(combine_texts([general, "function Base.getindex(pack::Pack, type::Type{Vector}) return 2 end"]), "Pack(x)[Vector]") == "getindex(Pack, Type{Vector})" &&
+           find_block_of_call(combine_texts([general, "function Base.getindex(pack::Pack, type::Val{:dark}) return 2 end"]), "Pack(x)[Val(:dark)]") == "getindex(Pack, Val{:dark})" &&
+           find_block_of_call(operator, "Pack(x) + Int") == "+(Pack, Type{Int})" &&
+           find_block_of_call(combine_texts([general, "function Base.getindex(other::Other, type::Type{Int}) return 2 end"]), "Pack(x)[Int]") == "" &&
+           find_block_of_call(combine_texts([general, "function Base.getindex(pack::Pack, types::Vector{Type{Int}}) return 2 end"]), "Pack(x)[Int]") == "" &&
+           find_block_of_call(own, "pick(Pack(x), Int)") == "" && find_block_of_call(general, "Pack(x)[Int]") == ""
 end
 
 # A type with more types in its braces than its definition takes is an error where it stands, and fits no value
@@ -1334,7 +1381,7 @@ function test_checker_finds_the_errors_of_a_selected_call()
         make_error_case(combine_texts([shapes, "function g(a::Box)\n return 1\nend\nfunction h(s::Round)\n return g(s)\nend"]), "h(Round)", 2,
                         "there is no g(Round); g exists as g(Box)"),
         make_error_case(combine_texts([shapes, "function g(a::Box)\n return 1\nend\nfunction g(a::Circle)\n return \"one\"\nend\nfunction h(s::Shape)\n return Ptr{UInt8}(g(s))\nend"]),
-                        "h(Shape)", 2, "Ptr{UInt8} needs a value of an exact type, g(Shape) gives Any; test it with `isa` first")]) == ""
+                        "h(Shape)", 2, "Ptr{UInt8} needs a value of an exact type, g(Shape) gives Any; write its type behind it with `::`")]) == ""
 end
 
 function test_checker_refuses_an_open_value_without_a_test_with_isa()
@@ -1389,7 +1436,7 @@ function test_checker_takes_an_open_value_after_a_test_with_isa()
     return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
 end
 
-# The use of a field of an open value has the type of the fields with this name
+# The read of a field of an open value gives the type of the fields with this name, or `Any` when the value can be a tuple with names
 
 function make_field_shapes_text()::String
     return combine_texts(["abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\n label::Int\nend\n",
@@ -1432,14 +1479,20 @@ end
 
 # One type for each field with the name, in the structs that the value can be.
 function test_checker_gives_a_field_of_an_open_value_the_type_of_the_fields_with_its_name()
-    return find_wrong_field_reads([FieldRead("Shape", "size", "Int"), FieldRead("Any", "size", "Int"), FieldRead("Round", "label", "String"),
-                                   FieldRead("Union{Nothing,Box}", "label", "Int"), FieldRead("Union{Int,Box}", "label", "Int"), FieldRead("Any", "depth", "Nothing")]) == ""
+    return find_wrong_field_reads([FieldRead("Shape", "size", "Int"), FieldRead("Union{Shape,Point}", "size", "Int"), FieldRead("Round", "label", "String"),
+                                   FieldRead("Union{Nothing,Box}", "label", "Int"), FieldRead("Union{Int,Box}", "label", "Int"), FieldRead("Union{Shape,Point}", "depth", "Nothing")]) == ""
 end
 
 # A type that has the values of all others, and a union with `Nothing`.
 function test_checker_gives_a_field_of_an_open_value_a_type_that_has_the_values_of_all()
-    return find_wrong_field_reads([FieldRead("Any", "shown", "Shape"), FieldRead("Round", "center", "Union{Nothing,Box}"),
-                                   FieldRead("Any", "center", "Union{Nothing,Box}"), FieldRead("Shape", "label", "Any"), FieldRead("Any", "label", "Any")]) == ""
+    return find_wrong_field_reads([FieldRead("Union{Point,Line}", "shown", "Shape"), FieldRead("Round", "center", "Union{Nothing,Box}"),
+                                   FieldRead("Union{Shape,Point}", "center", "Union{Nothing,Box}"), FieldRead("Shape", "label", "Any")]) == ""
+end
+
+# A part of a tuple with names can have each type.
+function test_checker_gives_any_for_a_field_of_a_value_that_can_be_a_tuple_with_names()
+    return find_wrong_field_reads([FieldRead("Any", "size", "Any"), FieldRead("Any", "depth", "Any"), FieldRead("Any", "center", "Any"), FieldRead("Any", "label", "Any"),
+                                   FieldRead("NamedTuple", "size", "Any"), FieldRead("Union{Nothing,NamedTuple,Box}", "size", "Any")]) == ""
 end
 
 # The exceptions of the language are structs too.
@@ -1448,17 +1501,16 @@ function test_checker_gives_a_field_of_an_open_exception_its_type()
                                    FieldRead("Exception", "field", "Symbol")]) == ""
 end
 
-# A type of the argument of `f`, a field that no struct of the value has, and what the message says after the field.
+# A type of the argument of `f`, and a field that no value of this type has.
 struct FieldRefusal
     type::String
     field::String
-    advice::String
 end
 
 function find_wrong_field_refusals(refusals::Vector{FieldRefusal})::String
     for refusal in refusals
         text = combine_texts([make_field_shapes_text(), "function f(x::", refusal.type, ")\n return x.", refusal.field, "\nend"])
-        message = combine_texts(["a value of ", refusal.type, " can be no struct with a field ", refusal.field, refusal.advice])
+        message = combine_texts(["a value of ", refusal.type, " can be no struct with a field ", refusal.field])
         wrong = find_wrong_field_answer(text, "", [LineMessage(2, message)])
         if wrong != ""
             return wrong
@@ -1468,14 +1520,44 @@ function find_wrong_field_refusals(refusals::Vector{FieldRefusal})::String
 end
 
 function test_checker_refuses_a_field_that_no_struct_of_an_open_value_has()
-    return find_wrong_field_refusals([FieldRefusal("Shape", "width", ""), FieldRefusal("Any", "width", "; test a tuple with names with `isa` first"),
-                                      FieldRefusal("Round", "shown", ""), FieldRefusal("Union{Nothing,Int}", "size", "")]) == ""
+    return find_wrong_field_refusals([FieldRefusal("Shape", "width"), FieldRefusal("Round", "shown"), FieldRefusal("Union{Nothing,Int}", "size")]) == ""
+end
+
+function make_missing_field_case(body::String)::MessageCase
+    text = combine_texts([make_field_shapes_text(), "function f(x)\n ", body, "\nend"])
+    return make_message_warning_case(text, "f(Any)", 2, "no struct of the program has a field width, so only a tuple with names can have it")
+end
+
+function make_width_read_text(type::String)::String
+    return combine_texts([make_field_shapes_text(), "function f(x::", type, ")\n return x.width\nend"])
+end
+
+# A tuple with names can have each name, so a use of a value of the type `Any` has no error. A union says which tuples the value can be, so a use that finds a part there has no warning.
+function test_checker_warns_about_a_field_that_no_struct_has()
+    return find_first_wrong_message_case([
+        make_missing_field_case("return x.width"),
+        make_missing_field_case("return getfield(x, :width)"),
+        make_missing_field_case("return getproperty(x, :width)"),
+        make_missing_field_case("return (x.width::Int) + 1"),
+        make_missing_field_case("x.width = 3"),
+        make_missing_field_case("return setproperty!(x, :width, 3)"),
+        make_silent_case(make_width_read_text("NamedTuple"), "f(NamedTuple)"),
+        make_silent_case(make_width_read_text("Union{Nothing,NamedTuple}"), "f(Union{Nothing,NamedTuple})"),
+        make_silent_case(make_width_read_text("Union{Box,@NamedTuple{width::Int}}"), "f(Union{Box,NamedTuple{:width,Tuple{Int}}})"),
+        make_message_error_case(make_width_read_text("Union{Box,@NamedTuple{depth::Int}}"), "f(Union{Box,NamedTuple{:depth,Tuple{Int}}})", 2,
+                                "a value of Union{Box,NamedTuple{:depth,Tuple{Int}}} can be no struct with a field width")]) == "" &&
+           find_wrong_field_reads([FieldRead("Any", "width", "Any"), FieldRead("Union{Nothing,NamedTuple}", "width", "Any"), FieldRead("Union{Box,@NamedTuple{width::Int}}", "width", "Any")]) == ""
+end
+
+# An own method that takes each name can give a value for this one too.
+function test_checker_gives_no_warning_about_a_name_that_an_own_method_takes()
+    text = combine_texts([make_field_shapes_text(), "function Base.getproperty(x::Box, name::Symbol)\n return 1\nend\nfunction f(x)\n return x.width\nend"])
+    return find_first_wrong_message_case([make_silent_case(text, "f(Any)")]) == ""
 end
 
 # A program can not read the fields `args` and `condition` of the exceptions.
 function test_checker_refuses_a_field_that_no_exception_has_for_a_program()
-    return find_wrong_field_refusals([FieldRefusal("Exception", "size", ""), FieldRefusal("Exception", "f", ""),
-                                      FieldRefusal("Exception", "condition", "")]) == ""
+    return find_wrong_field_refusals([FieldRefusal("Exception", "size"), FieldRefusal("Exception", "f"), FieldRefusal("Exception", "condition")]) == ""
 end
 
 function test_checker_names_the_struct_of_a_field_that_one_struct_lacks()
@@ -1563,6 +1645,30 @@ function test_checker_gives_no_type_of_a_block_of_a_try_that_never_runs()
     return find_wrong_check_errors(text, SlotError[]) == "" && find_wrong_defined_result_types(text, [
         SlotType("dead_try(Box)", "Int"), SlotType("dead_throw(Box)", "Int"), SlotType("dead_in_try(Box)", "Int"),
         SlotType("dead_after_try(Box)", "Int"), SlotType("dead_catch(Box)", "Nothing")]) == ""
+end
+
+# A `catch` gives its exception to a variable of the function. Behind each block around the `try`, and at the start of the next pass, the variable has its whole type.
+function make_caught_names_text()::String
+    caught = " try\n  error(\"text\")\n catch b\n end\n"
+    return combine_texts([
+        "function after_try()\n b = 5\n", caught, " return b\nend\n",
+        "function after_for()\n b = 5\n for index in 1:2\n", caught, " end\n return b\nend\n",
+        "function after_while(count::Int)\n b = 5\n while count < 2\n count += 1\n", caught, " end\n return b\nend\n",
+        "function in_next_pass()\n b = 5\n c = 1\n for index in 1:2\n c = b\n", caught, " end\n return c\nend\n",
+        "function after_outer_try()\n b = 5\n try\n", caught, " catch\n end\n return b\nend\n",
+        "function after_outer_catch()\n b = 5\n try\n error(\"text\")\n catch\n", caught, " end\n return b\nend\n",
+        "function after_outer_finally(count::Int)\n b = 5\n try\n count += 1\n finally\n", caught, " end\n return b\nend\n",
+        "function after_let(count::Int)\n b = 5\n while count < 2\n count += 1\n let\n", caught, " end\n end\n return b\nend\n",
+        "function after_test(b)\n b isa Int && (try\n error(\"text\")\n catch b\n true\n end) && return b\n return 1\nend\n",
+        "function after_other_variable()\n b = 5\n for index in 1:2\n local b = 3\n", caught, " end\n return b\nend\n"])
+end
+
+function test_checker_forgets_the_type_of_a_variable_that_gets_an_exception()
+    text = make_caught_names_text()
+    return find_wrong_check_errors(text, SlotError[]) == "" && find_wrong_defined_result_types(text, [
+        SlotType("after_try()", "Any"), SlotType("after_for()", "Any"), SlotType("after_while(Int)", "Any"), SlotType("in_next_pass()", "Any"),
+        SlotType("after_outer_try()", "Any"), SlotType("after_outer_catch()", "Any"), SlotType("after_outer_finally(Int)", "Any"),
+        SlotType("after_let(Int)", "Any"), SlotType("after_test(Any)", "Any"), SlotType("after_other_variable()", "Int")]) == ""
 end
 
 function make_ending_text()::String
@@ -3043,7 +3149,7 @@ function test_checker_takes_no_word_from_the_call_of_a_value_of_an_open_type()
     methods = make_test_methods_text("", make_plain_test_body())
     return find_first_wrong_case([
         make_error_case(combine_texts([methods, make_test_use_text("Test", "reads_only")]), "f(Test, Int)", 3,
-                        "`f(Test, Int)` keeps `reads_only`, and the compiler can not say what this call changes: it selects its method when the program runs; test each value of an open type with `isa` first"),
+                        "`f(Test, Int)` keeps `reads_only`, and the compiler can not say what this call changes: it selects its method when the program runs; test each value of an open type with `isa` first, or write its type behind it"),
         make_error_case(combine_texts([methods, make_test_use_text("Any", "reads_only")]), "f(Any, Int)", 3,
                         "`f(Any, Int)` keeps `reads_only`, and the compiler can not say what this call changes: it is the call of a value, whose code the run finds")]) == ""
 end
@@ -3887,7 +3993,7 @@ function test_checker_refuses_a_condition_with_a_call_of_an_open_value()
         make_changes_error_case(String[], ["requires(describe(shapes[1]) > 0)"], "", 2,
                                 make_requires_message("reads_only", combine_texts([unknown, make_keep_advice("describe", "reads_only")]))),
         make_message_error_case(ordered, "f(Shape, Shape)", 2,
-                                make_requires_message("reads_only", combine_texts([unknown, "; test each value of an open type with `isa` first"]))),
+                                make_requires_message("reads_only", combine_texts([unknown, "; test each value of an open type with `isa` first, or write its type behind it"]))),
         make_silent_case(combine_texts([make_shapes_text(), "function f(shape::Shape)\n requires(shape isa Box && describe(shape) > 0)\n return 1\nend"]), "f(Shape)")]) == ""
 end
 
@@ -5084,7 +5190,8 @@ function test_checker_takes_a_reference_of_a_type_parameter()
         make_silent_case(combine_texts([start, "function f()\n give(Ref{Cint}(1))\nend\n"]), "give(Ref) where {Int32}"),
         make_message_warning_case(combine_texts([start, "function f()\n give(Ref(\"a\"))\nend\n"]), "give(Ref) where {String}", 2,
                                 combine_texts(["C needs Ptr{Nothing}, item gives Ref{String}", memory, ", so the run stops there"])),
-        make_message_error_case(combine_texts([start, "function f(item::Ref)\n ", call, "\nend\n"]), "f(Ref)", 2, "C needs Ptr{Nothing}, item gives Ref")]) == ""
+        make_message_error_case(combine_texts([start, "function f(item::Ref)\n ", call, "\nend\n"]), "f(Ref)", 2, "C needs Ptr{Nothing}, item gives Ref; test it with `isa` first"),
+        make_silent_case(combine_texts([start, "function f(item::Ref)\n if item isa Ref{Cint}\n  ", call, "\n end\nend\n"]), "f(Ref)")]) == ""
 end
 
 # A struct that differs from the `Ref` of the library in one thing does not go to C.
@@ -5171,9 +5278,7 @@ function test_checker_refuses_a_type_that_does_not_exist()
     return find_first_wrong_case([
         CheckCase("function f(x::A)::B\n return x\nend", [SlotError("f(A)", 1, "there is no type A"), SlotError("f(A)", 1, "there is no type B")]),
         # A test with a type that does not exist narrows nothing.
-        CheckCase("function f(x)\n x isa A || return 0\n return x.size\nend",
-                  [SlotError("f(Any)", 2, "there is no type A"),
-                   SlotError("f(Any)", 3, "a value of Any can be no struct with a field size; test a tuple with names with `isa` first")]),
+        CheckCase("struct C\n size::Int\nend\nfunction f(x)\n x isa A || return 0\n return x.size\nend", [SlotError("f(Any)", 2, "there is no type A")]),
         make_error_case("struct A\n x::Int\n b::B\nend", "A", 3, "there is no type B")]) == ""
 end
 

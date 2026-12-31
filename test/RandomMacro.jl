@@ -2,7 +2,7 @@
 
 """
 Where a piece of code stands. In a function, only the variables of the function have a value. In code for a macro, values stand as statements. Definitions stand only in the code of a
-`quote` and in a call between the definitions, and not in another definition there.
+`quote` and in a call between the definitions, and not in another definition or in a block of a statement there.
 """
 struct MacroPlace
     random::MersenneTwister
@@ -49,13 +49,16 @@ function make_macro_value(place, depth)
     end
     make(rest = depth - 1) = make_macro_value(place, rest)
     is_chosen(place, 0.15) && return make_block_value(place, depth - 1)
-    choice = choose(place, 1:(place.is_in_code ? 20 : 18))
+    is_chosen(place, 0.08) && return make_close_value(place, depth - 1)
+    choice = choose(place, 1:(place.is_in_code ? 22 : 18))
+    choice >= 21 && return make_written_function(place, depth - 1)
     choice == 16 && return make_chain(place, depth)
     choice == 17 && return string(choose(place, VARIABLES), choose(place, (" ≤ ", " ≥ ", " ≠ ")), make(0))
     choice == 18 && return string(choose(place, ("@inline", "@inbounds")), "(", is_chosen(place, 0.4) ? make_block_value(place, depth - 1) : choose(place, ("f1(a)", "a[1]", "a + b", "f2(a)[b]")), ")")
     choice == 3 && is_chosen(place, 0.2) && return string("f(x)(", make_values(place, depth, choose(place, 0:2)), "; size = ", make(0), choose(place, ("", ", options...")), ")")
     choice <= 3 && return string("f", choose(place, 1:3), "(", make_values(place, depth, choose(place, 0:3)), ")")
     choice == 4 && is_chosen(place, 0.2) && return string("(", choose(place, ("+", "-", "*", "==", "<=", "!")), ")(", choose(place, VARIABLES), "..., ", make_values(place, depth, 1), ")")
+    choice == 4 && is_chosen(place, 0.2) && return string(choose(place, ("+", "-", "*", "==", "÷", "!")), "(", choose(place, VARIABLES), "...", is_chosen(place, 0.5) ? ")" : ", $(make_values(place, depth, 1)))")
     choice == 4 && return string("(", make(), ")", choose(place, (" + ", " * ", " == ", " && ", " - ", " | ")), "(", make(), ")")
     choice == 5 && return string(choose(place, VARIABLES), choose(place, (" + ", " * ", " < ", " || ", " => ")), make(0))
     choice == 6 && return string(choose(place, VARIABLES), ".", make_name(place))
@@ -69,7 +72,24 @@ function make_macro_value(place, depth)
     choice in (12, 13) && return make_enclosed_call(place, depth - 1)
     choice in (14, 15) && return place.is_in_quote ? make_dollar(place, depth) : make_quote(place, depth - 1)
     choice == 19 && return string("(", choose(place, VARIABLES), "::", make_macro_type(place), ")")
-    return string("f(begin\n", make_code_block(place, depth - 1), "\nend, 1)")
+    return string("f(begin\n", make_code_block(enter_definition(place), depth - 1), "\nend, 1)")
+end
+
+"A function without a name, in one of the forms that code for a macro keeps."
+function make_written_function(place, depth)
+    arguments = choose(place, ("x", "(x, y)", "(x, y = 2)", "(x; size = 2)", "()"))
+    list = startswith(arguments, "(") ? arguments : "($arguments)"
+    block() = make_macro_block(place, depth)
+    return choose(place, (() -> "($arguments -> return $(make_macro_value(place, depth)))", () -> "($arguments -> return)", () -> "($arguments -> begin\n$(block())\nend)",
+                          () -> "($arguments -> $(make_let_head(place, depth))\n$(block())\nend)", () -> "($arguments -> @inbounds begin\n$(block())\nend)", () -> "(function $list\n$(block())\nend)",
+                          () -> "f1(function $list\n$(block())\nend, $(make_values(place, depth, 1)))", () -> "($(choose(place, ("f2(a)", "|>(f1)", "f1(a; size = 1)"))) do x, y\n$(block())\nend)"))()
+end
+
+"A local function in one of the forms that code for a macro keeps. No other function has its name."
+function make_written_local_function(place, depth)
+    head = string("g", choose(place, 10000:99999), choose(place, ("(x)", "(x, y = 2)", "(x; size = 2)", "()", "(x)::Int")))
+    return choose(place, (() -> "$head = $(make_macro_value(place, depth))", () -> "$head = return $(make_macro_value(place, depth))", () -> "$head = begin\n$(make_macro_block(place, depth))\nend",
+                          () -> "$(choose(place, ("", "", "@inline ", "@inbounds ")))(function $head\n$(make_macro_block(place, depth))\nend)"))()
 end
 
 "A new variable of a `let`, which can hide another one."
@@ -94,7 +114,8 @@ end
 function make_block_value(place, depth)
     value() = make_macro_value(place, depth)
     variable() = choose(place, VARIABLES)
-    statement() = choose(place, (() -> string(variable(), " = ", value()), () -> string(variable(), " += ", value()), () -> string("f1(", value(), ")"), () -> string(variable(), " && f2(", variable(), ")"), () -> string("g", choose(place, 1:99), "(x) = ", value()), () -> make_local(place, depth)))()
+    statement() = choose(place, (() -> string(variable(), " = ", value()), () -> string(variable(), " += ", value()), () -> string("f1(", value(), ")"), () -> string(variable(), " && f2(", variable(), ")"), () -> string("g", choose(place, 1:99), "(x) = ", value()),
+                                 () -> string("function g", choose(place, 1:99), "(x)\nreturn ", value(), "\nend"), () -> make_local(place, depth)))()
     list(separator) = join([[statement() for _ in 1:choose(place, 0:2)]; value()], separator)
     choice = choose(place, 1:13)
     # Directly behind the `->`, the block is the one of the closure, also with a mark. It gives a value only with `return`, and the reader refuses most blocks without one.
@@ -111,6 +132,27 @@ function make_block_value(place, depth)
     choice == 8 && return string("(if ", value(), "\n", list("\n"), "\n", choose(place, ("", string("elseif ", value(), "\n", list("\n"), "\n"))), "else\n", list("\n"), "\nend)")
     choice == 9 && return string("(try\n", list("\n"), "\ncatch\n", list("\n"), "\nend)")
     return string(variable(), " == (", variable(), " = ", value(), ")")
+end
+
+"""
+A value whose text is close to that of another value: `-((a, b))` beside `-(a, b)`, a mark before a call with a list, before an assignment in parentheses or before a part of a call,
+and a closure in front of or behind a value that runs one time.
+"""
+function make_close_value(place, depth)
+    value(rest = 0) = make_macro_value(place, rest)
+    variable() = choose(place, VARIABLES)
+    mark() = choose(place, ("@inline", "@inbounds"))
+    chain() = string(variable(), choose(place, (" < ", " <= ")), "2", variable(), choose(place, (" < ", " <= ")), value())
+    choice = choose(place, 1:9)
+    choice == 1 && return string(choose(place, ("-", "!")), "((", value(), ", ", value(depth), "))", choose(place, ("", "[1]")))
+    choice == 2 && return string("-((", value(), ", ", value(), ")[", choose(place, ("1", "end")), "])")
+    choice == 3 && return string("-(", variable(), ", ", value(), ")")
+    choice == 4 && return string("(", variable(), " = ", mark(), " f1(", value(), choose(place, (", b...", "; b...", ", b..., 1", "; size = 1, b...")), ");)")
+    choice == 5 && return string("(", mark(), " ", variable(), " = ", variable(), "[1];)")
+    choice == 6 && return string("(", variable(), " += ", mark(), "(", variable(), "[1]);)")
+    choice == 7 && return string("ccall((:g, LIBC), Int, (Int, Int), ", mark(), "(", variable(), "[1]), ", value(), ")")
+    choice == 8 && return string("f(x -> begin\nb = ", chain(), "\nreturn b\nend, ", chain(), choose(place, ("", "; size = $(chain())")), ")")
+    return string("f(", chain(), ") do x\nreturn ", chain(), "\nend")
 end
 
 "Three or four values with a comparison between each two of them."
@@ -168,9 +210,11 @@ end
 
 function make_macro_statement(place, depth)
     value() = make_macro_value(place, depth)
-    choice = choose(place, 1:(place.is_in_code ? 17 : 14))
+    choice = choose(place, 1:(place.is_in_code ? 18 : 14))
+    choice == 18 && return make_written_local_function(place, depth)
     choice == 17 && return string(make_let_head(place, depth), "\n", make_macro_statement(place, depth - 1), "\nend")
     choice == 16 && return make_local(place, depth)
+    is_chosen(place, 0.06) && return make_close_statement(place, depth)
     choice == 10 && return make_update(place, depth)
     choice == 11 && return make_short_loop(place, depth)
     choice == 12 && return string(choose(place, ("@inline ", "@inbounds ")), choose(place, ("a = f1(b)", "f1(a, b)", "a[1] = b", "a.name += 1", "begin\n f1(a)\n a[1] = b\nend", "if a\n f1(b)\nend",
@@ -188,11 +232,27 @@ function make_macro_statement(place, depth)
     return value()
 end
 
+"A local function with a block behind the `=`, or a mark before the only statement behind an `else`."
+function make_close_statement(place, depth)
+    # Outside of the code for a macro, a block of lines gives a value only with `return`.
+    result = place.is_in_code ? "" : "return "
+    value() = result * make_macro_value(place, depth - 1)
+    name = string("g", choose(place, 100:9999))
+    choice = choose(place, 1:4)
+    choice == 1 && return string(name, "(x) = begin\nf1(x)\n", value(), "\nend")
+    choice == 2 && return string(name, "(x)::Int = try\n", result, "f1(x)\ncatch\n", value(), "\nend")
+    choice == 3 && return string("function ", name, "(x)\nf1(x)\nreturn ", make_macro_value(place, depth - 1), "\nend")
+    return string("if a\nf1(b)\nelse\n", choose(place, ("@inline ", "@inbounds ")), "if b\nf1(a[1])\nend\nend")
+end
+
 "The value of a constant, or a `ScopedValue` that has it as its first value."
 function make_first_value(place, value)
     is_chosen(place, 0.7) && return value
     return is_chosen(place, 0.5) ? "ScopedValue($value)" : "ScopedValue{$(make_macro_type(place))}($value)"
 end
+
+"The methods of a struct, in each form that code for a macro keeps."
+make_inner_methods(place, name) = ("$name(x) = new(x)", "@inline $name(@nospecialize(x), y) = new(x)", "$name(x) = begin\nf1(x)\nreturn new(x)\nend", "function $name(x)\nf1(x)\nreturn new(x)\nend")
 
 "A definition in code for a macro."
 function make_macro_definition(place, depth)
@@ -200,7 +260,7 @@ function make_macro_definition(place, depth)
     name, type = make_name(place, ("Item", "Entry")), () -> make_macro_type(place)
     choice = choose(place, 1:6)
     if choice <= 2
-        fields = [choose(place, ("$(make_name(place)) # note", "$(make_name(place))::$(type())", "$(make_name(place))::$(type()) = $(make_macro_value(place, depth - 1))", "\"the text of a field\"\nz$index::Int", (startswith(name, "\$(") ? () : ("$name(x) = new(x)", "@inline $name(@nospecialize(x), y) = new(x)"))...)) for index in 1:choose(place, 0:4)]
+        fields = [choose(place, ("$(make_name(place)) # note", "$(make_name(place))::$(type())", "$(make_name(place))::$(type()) = $(make_macro_value(place, depth - 1))", "\"the text of a field\"\nz$index::Int", (startswith(name, "\$(") ? () : make_inner_methods(place, name))...)) for index in 1:choose(place, 0:4)]
         place.is_in_quote && is_chosen(place, 0.3) && push!(fields, "\$(list...)")
         # Two fields of one struct have two names.
         fields = unique(field -> first(split(field, r"::| ")), fields)
@@ -227,8 +287,16 @@ end
 
 make_macro_name(place) = choose(place, ("@document", "@wrap_at", "@log", "@n"))
 
+"Two parts in the line of a call: one that ends with `end`, with or without parentheses, and behind it one whose first sign can also stand between two values or behind a value."
+function make_close_parts(place, depth)
+    code = enter_code(place)
+    head = choose(place, ("x -> begin", "(x, y = 2) -> begin", "x -> @inbounds begin", "x -> let y = a", "function (x)", "function (x; size = 2)", "f1(a) do x", "begin", "if a", "let x = a", "try\nf1(a)\ncatch"))
+    value = string(head, "\n", make_macro_block(code, depth - 1), "\nend")
+    return [is_chosen(place, 0.4) ? "($value)" : value; choose(place, (":(a + 1)", ":a", ":(!a)", "!a", "!(a + b)", "[a, 1]", "[1]", "(a, b)", "(a + b)", "(-a)", "\"text\"", "\"a \$b\"", "`log 'a'`", "::Int", "x -> !x"))]
+end
+
 "`@name part other`. Julia reads a `begin` before an operator as a part of its own, and a text directly behind the name of a macro is a part too."
-make_line_call(place, depth) = join([make_macro_name(place); make_parts(place, depth)], " ")
+make_line_call(place, depth) = join([make_macro_name(place); is_chosen(place, 0.15) ? make_close_parts(place, depth) : make_parts(place, depth)], " ")
 make_enclosed_call(place, depth) = string(make_macro_name(place), "(", join(make_parts(place, depth), ", "), ")")
 
 "The parts of a call. Only the last one can be a constant or a function with a mark."

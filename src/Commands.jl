@@ -179,7 +179,8 @@ end
 
 """
 Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is made in
-the old one, and then merged. Return the state of the branch and the answer that describes the edit, with at most `room` characters of entries.
+the old one, and then merged. The store then also gets the old program with the edit alone, whose number is the right one for the next edit of the agent. Return
+the state of the branch and the answer that describes the edit, with at most `room` characters of entries.
 """
 function edit_branch!(edit::Function, server::Server, branch::String, from::String, room::Int)
     known, seed = get_branch_state!(server, branch), server.draw_seed()
@@ -189,8 +190,15 @@ function edit_branch!(edit::Function, server::Server, branch::String, from::Stri
     while true
         is_merged = number != known.number
         merged = is_merged ? merge_edit(program, edited, known.checked, known.number, seed, server.store.last_number) : edited
-        stored = put_branch_state!(server, branch, known, [known.number], merged, room; source = is_merged ? edited.program : nothing)
-        stored === nothing || return stored
+        stored = put_branch_state!(server, branch, known, [known.number], merged, room; source = is_merged ? edited.program : nothing, own = is_merged ? number => edited : nothing)
+        if stored !== nothing
+            is_merged || return stored
+            (; state, answer) = stored
+            # The program of the agent comes directly before the merged one. An edit that changes nothing in the branch stores none of them.
+            own_number = state.number == known.number ? number : state.number - 1
+            fields = (; program = own_number, merged = (; program = state.number, with = known.number), answer.fields...)
+            return (; state, answer = EditAnswer(fields, answer.left_out, answer.lost_uses, answer.use_room, answer.field_names))
+        end
         # Another agent was faster.
         known = get_branch_state!(server, branch)
     end
@@ -551,7 +559,7 @@ function describe_old_tests(report::TestReport)
     return can_be_old_count == 0 ? (;) : (; can_be_old_count)
 end
 
-"The tests that did not pass, and the tests that can not run, in the order of the names."
+"The tests that did not pass, the tests that can not run, and the tests that run again at each request, in the order of the names. An answer has the last list only when it has a test."
 function list_test_faults(report::TestReport)
     (; checked) = report
     show(values) = show_names(checked, values)
@@ -560,8 +568,15 @@ function list_test_faults(report::TestReport)
     order = sortperm(problems; by = problem -> problem.test)
     short_problems = map(shorten_problem, problems)
     blocked = sort!(show([(; test, error_in = get_shown_slot(error_in)) for (test, error_in) in report.obstacles]); by = entry -> entry.test)
-    return (; problems = AnswerList(problems[order], short_problems[order]), blocked = AnswerList(blocked))
+    unkept = sort!(show([(; result.test, reason = UNKEPT_REASONS[result.validity]) for result in report.results if haskey(UNKEPT_REASONS, result.validity) && has_own_end(result)]);
+                   by = entry -> entry.test)
+    return (; problems = AnswerList(problems[order], short_problems[order]), blocked = AnswerList(blocked), (isempty(unkept) ? (;) : (; runs_again = AnswerList(unkept)))...)
 end
+
+"Why the store does not keep the result of a test that the program ended. For each other test that runs again, `problems` says why."
+const UNKEPT_REASONS = Dict(result_of_full_stack => "its calls filled the whole stack",
+                            result_of_long_names => "its types have names of more than 256 KB",
+                            result_of_unnamed_type => "its run used a type that a kept result can not name")
 
 function describe_problem(checked::CheckedProgram, result::TestResult, is_old::Bool)
     outcome, used = string(result.outcome), sort_by_names!(checked, get_shown_slot.(collect(result.used_slots)))

@@ -423,6 +423,10 @@ function describe_step_break(checker::FunctionChecker, root::Node, value::Int, p
             describe_help(checker.program, parts, fact, value, is_promise_accepted)])
     elseif step.kind == STEP_STORE && fact == FACT_READS_ONLY
         problem = combine_texts([describe_write(checker, node), " changes ", changed])
+    elseif is_make_step(step.kind) && step.name == NAME_GETFIELD
+        problem = combine_texts([describe_open_read(checker, node), describe_object_advice(checker, node)])
+    elseif step.kind == STEP_RETURN && fact == FACT_KEEPS_NOTHING
+        problem = combine_texts([parts[1].text, describe_result_advice(checker, node)])
     elseif step.kind != NO_CAUSE_STEP && parts[1].is_about_method
         problem = combine_texts(["this ", parts[1].text])
     elseif step.kind != NO_CAUSE_STEP
@@ -795,10 +799,11 @@ end
 
 # What an agent can write about a call of which the compiler does not know enough, as the end of an error. When the way ends at a call that selects its
 # method, the function of this call can keep the word. When a promise is accepted, the called method can declare it. The unknown of a test has the value of
-# a promise, because a test keeps the word without a statement.
+# a promise, because a test keeps the word without a statement. A call that selects its method never keeps `keeps_nothing`, so only a written type helps there.
 function describe_help(program::Program, parts::Vector{CausePart}, fact::Int, value::Int, is_promise_accepted::Bool)
     names = program.names
-    if value != FACT_UNKNOWN && value != FACT_DECLARED_YES || !is_passed_fact(fact)
+    is_passed = is_passed_fact(fact)
+    if value != FACT_UNKNOWN && value != FACT_DECLARED_YES || !is_passed && fact != FACT_KEEPS_NOTHING
         return ""
     end
     ways = String[]
@@ -806,13 +811,13 @@ function describe_help(program::Program, parts::Vector{CausePart}, fact::Int, va
     if has_slot_start(names, last.method, SELECT_SLOT_START)
         name = find_function_name(program, get_inner_slot(names, last.method))
         if is_language_name(name)
-            push!(ways, "test each value of an open type with `isa` first")
-        else
+            push!(ways, "test each value of an open type with `isa` first, or write its type behind it")
+        elseif is_passed
             push!(ways, combine_texts(["the function `", get_text(names, name), "` can keep `", get_restriction_word(fact), "`"]))
         end
     end
     called = find_declaring_method(program, parts[1].step)
-    if is_promise_accepted && fact != FACT_ENDS && called != 0
+    if is_passed && is_promise_accepted && fact != FACT_ENDS && called != 0
         push!(ways, combine_texts([get_text(names, called), " can declare `", get_restriction_word(fact), "`"]))
     end
     if length(ways) == 0

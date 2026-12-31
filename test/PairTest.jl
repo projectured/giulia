@@ -98,6 +98,42 @@ const PAIR_PROGRAM = """
         push!(parts, string(add_last(pair, 9), add_last(Pair{Any,Any}(1, text), 2), ([1 => 2, 3 => 4]..., 5)))
         return join_texts(parts, "; ")
     end
+    struct LimitHolder
+        pair::Pair{<:Integer,Int}
+    end
+    function hold_first(pair::Pair{<:Integer,Int})
+        one, other = pair
+        return map(step -> one + step, (1, other))
+    end
+    function join_parts(pair::Pair{<:Union{Int,String},Int})::String
+        one, other = pair
+        return string(one, other)
+    end
+    function read_last(pair::Pair{<:Integer,<:AbstractVector})
+        count, items = pair
+        return string(count, length(items), items[2])
+    end
+    function add_pairs(pairs::Vector{<:Pair{<:Integer,Int}})
+        total = 0
+        for (key, value) in pairs
+            total = total * 3 + key * value
+        end
+        return total
+    end
+    function add_parts(pair::Pair{Int,<:Integer})
+        total = 0
+        for part in pair
+            total = total * 3 + part
+        end
+        return total
+    end
+    # A limit in the braces of a pair leaves the type of this part to the run.
+    function run_limits(text::String)
+        holder = LimitHolder(5 => 6)
+        one, other = holder.pair
+        return string(hold_first(1 => 2), hold_first(true => 3), join_parts(4 => 5), join_parts(text => 5), read_last(2 => [1, 7]), read_last(3 => [text, "b", "c"]), add_pairs([1 => 2, 3 => 4]),
+            add_parts(7 => 8), one + other, string(holder.pair), holder.pair isa Pair{<:Integer,Int})
+    end
     function run_too_many(text::String)
         a, b, c = Any[1 => 2][1]
         return string(a, b, c)
@@ -148,7 +184,7 @@ const PAIR_PROGRAM = """
     end
     """
 
-const PAIR_CALLS = [name => text for name in ("run_values", "run_open_values", "run_union", "run_splats", "run_too_many", "run_variables", "run_comparisons", "run_prints", "run_questions") for text in ("", "héllo")]
+const PAIR_CALLS = [name => text for name in ("run_values", "run_open_values", "run_union", "run_splats", "run_limits", "run_too_many", "run_variables", "run_comparisons", "run_prints", "run_questions") for text in ("", "héllo")]
 
 "The program of the pairs for stock Julia, which has the type `ScopedValue` in a module."
 const JULIA_PAIR_PROGRAM = TEXT_FUNCTIONS * PAIR_PROGRAM
@@ -158,6 +194,35 @@ const JULIA_PAIR_PROGRAM = TEXT_FUNCTIONS * PAIR_PROGRAM
         program = compile_program(PAIR_LIBRARY * PAIR_PROGRAM; is_direct)
         @test find_differences(program, JULIA_PAIR_PROGRAM, PAIR_CALLS) == []
         withenv(() -> (@test find_differences(program, JULIA_PAIR_PROGRAM, PAIR_CALLS) == []), SEARCH_AT_EACH_VALUE...)
+    end
+end
+
+const KEY_PROGRAM = """
+    function keep_open(value::Any)::Any
+        return value
+    end
+    function run_known(text::String)
+        return string(Base.get(IOContext(IOBuffer(), keep_open(:limit => true)), :limit, false))
+    end
+    function run_open(text::String)
+        return string(Base.get(IOContext(keep_open(IOBuffer()), keep_open(text => 5)), :limit, false))
+    end
+    function run_wrong(text::String)
+        try
+            return string(Base.get(IOContext(keep_open(text), keep_open(:limit => true)), :limit, false))
+        catch exception
+            output = IOBuffer()
+            showerror(output, exception)
+            return String(Base.take!(output))
+        end
+    end
+    """
+
+@testset "an `IOContext` stops for a pair that only the run knows" begin
+    message = "the keys of an `IOContext` need the sign `=>` in its brackets, as in `IOContext(io, :limit => true)`, and this pair is a value"
+    for is_direct in (false, true)
+        results = run_calls(compile_program(PAIR_LIBRARY * KEY_PROGRAM; is_direct), ["run_known" => "", "run_open" => "a", "run_wrong" => "a"])
+        @test [result.text for result in results] == [message, message, "MethodError: no method matching IOContext(::String, ::Pair{Symbol, Bool})"]
     end
 end
 

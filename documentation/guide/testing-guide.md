@@ -50,7 +50,8 @@ process of its own. At most 8 run at the same time, and fewer with fewer cores o
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. A process that still uses the memory of its parent, because its own program did not start yet, adds nothing. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is
-full, the system ends a process. Such a file runs again when there is room, at most two more times. Each process has a group of its own for the processes that it starts, such as a server. This group ends
+full, the system ends a process with the signal 9, or a program that guards the memory, such as `earlyoom`, ends it with the signal 15. Such a file runs again when there is room, at most two more times, and
+the answer has a line for each try before: `the file ran again, because the try 1 ended with the signal 15, as a program that guards the memory does`. Each process has a group of its own for the processes that it starts, such as a server. This group ends
 with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
 the helpers.
 
@@ -102,6 +103,9 @@ The first run of new code costs up to 17 points of the limit more, because Julia
 So the command runs a file that is over its limit one more time, and the second run counts. A source file of the package that changes during a run costs much more: the next test process builds the package, and one build needs 624 G
 instructions. So when a file is still over its limit, run it again without an edit beside it.
 
+On a branch that changes the compiler, `CloneTest` can be over its limit until the branch has [a new seed](build-guide.md#a-new-seed): the server of the old seed makes a server with another compiler, and this one makes the code of all functions
+again. On 2026-12-31 one such branch needed 555 G instructions with the old seed and 475 G with a new one.
+
 When a file comes near its limit, make its tests cheaper, move random rounds to the [random comparison](#the-random-comparisons) of the part, or divide the file. Only the owner
 changes a limit, in a commit of its own.
 
@@ -115,8 +119,10 @@ another worktree.
 
 ### The files that only GitHub runs
 
-Twenty-one files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, and says so in its last line.
-GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` in [TestFiles.jl](../../test/TestFiles.jl) names them, and only the owner adds a file there.
+Twenty-one files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, and says so in its last line. The same holds
+for the files of the folder `test/adversarial`, whose cases are many and small.
+GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` in [TestFiles.jl](../../test/TestFiles.jl) names them, and only the owner adds a file there. A new file in
+`test/adversarial` needs no change of this list.
 
 | File | What it checks | Run it here by its name before a land |
 |---|---|---|
@@ -139,6 +145,7 @@ GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` 
 | `ServerStoreProgramTest` | those about profiles, questions, the rows and the form of the store, the values of an answer, faults and holders | the same |
 | `ServerInstanceProgramTest` | those about instances, the file of a build, the names that an answer shows, and own operations | the same |
 | `ServerExecutableProgramTest` | those about the errors of operations, the forms of a call, and executables | the same |
+| the files of [test/adversarial](../../test/adversarial/README.md) | programs, edits and requests that showed a fault, or that could show one | when the branch changes what the first comment of a file names |
 
 A session that changes `server/` names the file for its part, for example `julia --project test/runtests.jl ServerGitProgramTest` after a change of `server/GitBranch.gl`. `ServerProgramTest`, with the first part of these tests, runs without a name.
 
@@ -183,9 +190,12 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 
 1. The command merges the branch with `main`, or with the last branch that waits, and pushes the merge as a temporary branch `queue/<number>-facts`. It needs no checkout
    of the branch.
-2. GitHub runs all test files in four parts, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
+2. GitHub runs all test files, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
    [comparison/](#the-comparison-with-stock-julia-by-commands), in one list. For a branch that changes only documents, it runs only their check.
-3. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
+   With a name that is no comparison, such as `all`, the command ends before it pushes, and prints all names.
+3. The first job that does not pass ends the command, which prints the failure. So correct one fault, and the next run can show another one. When the fault is one of the machine at GitHub, such as
+   a download that ended, start the command again.
+4. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
 
 | Exit code | What it means | What you do |
 |---|---|---|
@@ -194,7 +204,10 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 | 2 | the branch has a conflict with `main`, it is there already, or it has commits of another branch that left the queue | do what the message says, for example merge `main` into the branch by hand, and start again |
 | 3 | GitHub gave no result | look at the state of GitHub, and start again |
 
-- **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs.
+- **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs. The command also stops the run of
+  an entry that left the queue. GitHub refuses this for a login that can only read, so the command takes the login of the owner of the repository when `gh` has it on this computer, only for this stop.
+  Without it, the command says that GitHub refused. Then the jobs that work go on to their end, and each later job ends at its first step.
+- **An entry can be red before the entry in front of it has a result.** The command then ends too, and names the entry in front. When that one does not pass either, the fault can be there: start your command again.
 - **A branch that has commits of a red branch does not enter again by itself.** It would bring the fault to `main`, tested only with its own comparisons. The command stops and names the red branch and
   the commits. Merge the repair into your branch, and start the command again. The command also stops when the other branch left without a result and is not back in the queue. Commits that are on `main`, or in an
   entry in front of yours, or in a green entry stop nothing.
@@ -206,19 +219,51 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 - **A branch with a new seed** gets the merge with `main` first, and then its seed. Such branches land one after the other.
 - **The exact measures stay on this machine** ([before a land](#before-a-land)).
 
+### The tests at GitHub before the land
+
+A branch can get the run of an entry before the owner approves its land, for example to find its faults early. Run this in the checkout of `main`:
+
+```
+.github/test-branch.sh facts --compare conditions,language
+```
+
+- **Nothing lands.** [test-branch.sh](../../.github/test-branch.sh) pushes the merge of the branch with `main` as `queue/test-facts`. The land command takes only the names with a number, such as `queue/5986-facts`. Never push a branch `queue/<number>-<name>`
+  by hand: when its run is green, the next land command moves `main` to it.
+- **One such branch is there at a time,** because its run uses the machines of the lands. The command refuses a second one.
+- **The command does not wait for the result.** Look at it with `gh run list --branch queue/test-facts`. When the run ended, or when you do not need it, remove the branch with `git push origin :queue/test-facts`. Without the branch, each job that did not start ends at its first step.
+- The land still tests the branch again, because `main` moves only to a commit that is in the queue.
+
 ## The run on GitHub
 
 A fault that only another machine shows would reach a user, such as a library that only one machine has. So GitHub runs the tests on a clean
 machine, with the newest official build of Julia 1.14 and only the needs that the [setup guide](setup-guide.md) names. The workflow is
-[tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. Then four jobs run the test files at
-the same time, each with a quarter of them (`runtests.jl --part 1/4`). The limit of a job is 30 minutes, for a runner that is much slower than the others.
+[tests.yml](../../.github/workflows/tests.yml). Its first job checks the documents and decides which tests the commit needs. The job `build` makes the package and
+the server one time ([prepare-build.jl](../../test/prepare-build.jl)), and the other jobs take them. The jobs with the tests are in three groups:
+
+| Group | What it has | When it starts |
+| --- | --- | --- |
+| `early` | the kinds of [comparison/](#the-comparison-with-stock-julia-by-commands), which do not use the build | beside the job `build` |
+| `first` | the test files, because most faults are there | after the job `build` |
+| `second` | the random comparisons | when all test files passed |
+
+When an entry has at most 18 jobs, the random comparisons are in the group `first` too, and nothing waits. A job that does not pass ends the other jobs of its group.
+
+**A job has at most 10 minutes of tests.** [share-work.jl](../../.github/share-work.jl) shares the test files and the comparisons between the jobs. The name of a job says what it runs: `test-files:2/10` is the
+second of ten parts of the test files, and `proof:1/2 closures` is the first half of the rounds of `proof` and all of `closures`.
+
+- **The seconds of each work come from the last runs.** Each green run keeps them in a small file, the artifact `times`, and the median of the last five counts. So nobody corrects a table, and a new kind counts 100 s until its first green run.
+  When GitHub gives no times, for example because it does not answer, the older ones in [times.tsv](../../.github/times.tsv) count.
+- **A job has about 5 minutes of tests, and an entry has at most 18 jobs at a time.** GitHub gives the account 20 machines, and other entries and other repositories use some of them. An entry with more work gets 36 jobs, which fill two rounds. GitHub starts jobs in an order of its own, so only the groups put the test files first.
+  An entry never has more than 36 jobs. The page of the run has a warning when the tests need more than 10 minutes for each of them. Then the session whose land added the most makes its comparison cheaper.
+- A kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has no parts, so it can need more than 10 minutes alone. The page of the run names the longest job.
+- GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
 
 | It starts | What it runs |
 | --- | --- |
 | for each push to `main`, and for each pull request | the check of the documents, and all test files |
 | the same, when only plans and documents changed after a green commit | the check of the documents |
 | for a push to `main` of a commit that has a green run | the check of the documents |
-| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of at most 450 s. A comparison that needs more than 450 s alone, such as `proof`, has parts in different jobs. Each kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has a job of its own, with three processes for 300 s. |
+| for each push to a branch `queue/<number>-<name>` or `queue/test-<name>` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. |
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
@@ -233,7 +278,7 @@ When a run is red, read its summary on the page that `gh run view <number> --web
 Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
 [night.yml](../../.github/workflows/night.yml). It has a job for each [random comparison](#the-random-comparisons), with the count of a
 night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, a job with three processes for 40 minutes for each kind of
-[the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands), one for [the faults](#the-faults), with a report for each part of the compiler, and one for `CloneTest` with a frequent search for free memory. The first seed of a night is its date
+[the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands), one for [the faults](#the-faults), with a report for each part of the compiler, one for `CloneTest` with a frequent search for free memory, and one for [the tests of Julia](#the-tests-of-julia-in-each-night). The first seed of a night is its date
 and four digits, such as `202612230000`, so each night does new work.
 
 - **A timer on the machine of the owner starts the run at 02:17,** so that it ends before the lands of the morning. The timer calls
@@ -253,6 +298,24 @@ and four digits, such as `202612230000`, so each night does new work.
 
 `gh workflow run night.yml -f kind=proof -f count=20 -f seed=1000` starts one job by hand. Each of the three values can be left out, and `--ref <branch>` runs the
 code of a branch that is on GitHub.
+
+### The tests of Julia in each night
+
+The job `julia-tests` measures how much of the language of Julia Giulia has ([the kind `julia-tests`](#the-comparison-with-stock-julia-by-commands)). It has no seed, so each night runs the same checks. The report is
+the summary of the job. Read it from the top:
+
+1. **The share:** how many of the checks that count pass. A low number is no fault.
+2. **Since the night before:** how many more or fewer checks pass, each check that passed in the night before and does not pass now, and each one that passed in an earlier night, with the first
+   night in which it did not pass.
+3. **The differences without a known cause.** Each one is a fault of Giulia, or it needs a line in `KNOWN_DIFFERENCES`.
+4. **The files, and the reasons for a refused check** with the plan that brings the feature.
+
+- **The job is red for three reasons,** and then it opens an issue as each other job: a check gives another result than in Julia and has no known cause; Giulia refuses a check that passed in the night
+  before; or a check that passed there has no row now, with the same version of Julia. A refused check makes one night red. After that it is only in the list, until it passes again.
+- **A change can take a check away on purpose.** Then close the issue with the reason. When the check is about the implementation of Julia, add it to `IMPLEMENTATION_CHECKS`.
+- **The night before** is the last night run on `main` that has a record, up to 30 days back. [find-julia-tests.sh](../../.github/find-julia-tests.sh) gets it. Without one, the report has no comparison, and this is no
+  fault. A run by hand and a run of another branch compare with it too, but they keep no record. `gh workflow run night.yml -f kind=julia-tests` starts only this job.
+- **On your machine,** `--before <folder>` compares with the record in a folder, such as the one that `gh run download <run> --name julia-tests --dir <folder>` gives.
 
 ### A difference with a known cause
 
@@ -289,6 +352,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | the programs of the tests of the language in Giulia. The tests have the results that stock Julia gave, and the kind `language` of [comparison/](#the-comparison-with-stock-julia-by-commands) asks stock Julia again. |
 | `Explaining.gl`, `GitUse.gl`, `StoreUse.gl`, `ProcessUse.gl` | more helpers of the tests of the server in Giulia: the first difference in a report of `explain`; a repository, another writer and a `git` with faults; the blocks of the code file; an edit that runs in a process of its own, and what the system says about a process ([below](#a-test-of-the-server-in-giulia)) |
 | `Checking.gl` | the helpers of the tests of the checker in Giulia: the check of each definition of a program and of each slot without a definition that it needs, as `check_program` of `src/Questions.jl` makes it, and the comparison with expected errors, types, messages and called slots |
+| `Editing.gl` | the helpers of the tests that edit a program in the memory in Giulia: a text for some definitions or for the whole program, and why the edit is refused |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, tests that use the memory of C, and edits of values of open types and of addresses for a report |
 | `OutputProgram.jl` | a program whose tests write to the standard output and read the standard input |
@@ -298,6 +362,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `TestPrograms.jl` | the programs of the tests in Giulia: the files of each one, and the run of its tests in a server |
 | `OwnMethodForms.jl` | the forms of a program that reach an own method through a method of the language, and the comparison of each one with stock Julia after each edit of the own method |
 | `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler, and the rows of its store |
+| `CaseServer.jl`, `CaseComparison.jl` | one server for many small cases of a file, where each case has the branches of its commands for itself, and the comparison of a case with stock Julia |
 | `ParserMerge.jl` | a new store whose branch `main` takes the parser from the branch `giulia-parser` |
 | `NewStoreUse.jl` | some servers in the language, each with a store of its own, that share a git repository |
 | `SmallMergeUse.jl` | what the answer of a small merge says, as a test expects it |
@@ -568,10 +633,11 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `late-code` | 30 commands: a server that makes the machine code of a function only when a test calls it gives the answers, the results of the tests and the executables of one that makes all before the tests, and its store has the same rows without the blocks that no test called. With one processor and with many, the store has the same bytes. A process that gets signal 9 leaves a good store, and a function that LLVM can not compile blocks only the tests that call it | the machine code of the tests, the run process of the tests, the compile processes |
 | `small-merges` | 60 steps: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow search for the start of each merge, also when a program has an origin with a larger number; small merges and then a full one give the program of one full merge; and a server that collects between the commands gives the same answers | the graph of each definition, `merge --only`, `merge --known`, `collect` |
 | `program-merges` | 200 steps in the server in the language: random edits of all kinds of definitions, small merges with each option, full merges, decisions and `collect` in three branches. Each part of each thing has a version that the second description of the rules allows, as in `merges`. A thing that a merge did not look at does not change, and each thing that a definition uses has a name. Small merges and then a full one give the program of one full merge | `merge --only`, `merge --known`, the merge, the graph of each definition |
+| `agent-texts` | 100 steps in the server in the language: three agents change their texts in one branch, and each edit has the number of the answer that gave its texts. The branch has what a plain model says, which knows no numbers of programs: an edit of a text that another agent changed is a conflict, and each other edit stays | the merge of an edit, the number in the answer of an edit, `collect` |
 | `git-merges` | 60 steps: two servers share four branches through git, and a third server has all four. Edits, small merges and full merges give the same answers and the same programs in both ways, each commit gives the same files in both stores, and the file `origins` names only programs of commits. A round ends when two programs have the same files | the file `origins`, `save`, `load`, the graph of each definition |
 | `field-renames` | a new name for each field of a program where many functions find a field when they run, and the old name again after it, by `rename` or by a new text of the struct, in both servers: the answers are equal, each test that a new name breaks used a definition of the lists `open_uses` and `texts`, and a merge lists the open use and the text that its source brings. A method with a type parameter that also has an exact code is in `open_uses`, also when no test runs its use | the lists of open uses, `rename`, `set` of a struct, the merge |
 | `histories` | 100 edits of a method and of its struct by a new text, a new name or a merge: type parameters, limits, default values, keywords, inner constructors and errors come and go. The branch gives the errors, the blocked functions and the outcomes of the tests of a new branch with the same text. Each blocked test has an error that says why, the answer to the edit counts each blocked test, and each other test passes when it passes in stock Julia. `waiting` counts the states with a test that an error of another function blocks | the slots that the compiler makes from a method, the search for the blocked functions, the store |
-| `obstacles` | 40 edits of a program whose functions call each other with exact values, with values of open types and as values: a method with another body or other types, a method less, a new name of a function, a merge, a second branch from the same holder and a new start of the server. The branch gives the errors, the blocked functions with the error that stops each one, and the outcomes of a new branch with the same text. `moved` counts the states with the errors of the state before and other blocked tests | the search for the functions that can not run, and its result in the memory of a holder |
+| `obstacles` | 40 edits of a program whose functions call each other with exact values, with values of open types and as values: a method with another body or other types, a method less, a new name of a function, a merge, a second branch from the same holder and a new start of the server. The branch gives the errors, the blocked functions with the error that stops each one, and the outcomes of a new branch with the same text. The definition that stops a test is one in the list of the errors. `moved` counts the states with the errors of the state before and other blocked tests | the search for the functions that can not run, and its result in the memory of a holder |
 | `orders` | 4 programs, half of them of the whole language and half of them with errors, circles of calls and missing names. Each one goes into four branches: all definitions in one step, in the order of the text and in a random order; one step for each definition in a random order; and random groups, where some definitions have a wrong text first and some go away and come back. With names in the place of numbers, the branches give the same texts, errors, facts, uses, answers of the compiler and outcomes of tests, and stock Julia gives these outcomes too. Then each branch gets one more edit: the functions that compile are those with a new text for LLVM, the tests that run are those for which no kept result holds, and the branches are equal to a new one with the text after the edit. Differences with a known cause count apart: `union_order`, `list_order`, `member_order` and `examples` come from the order of the long numbers, `error_in` and `circles` from the way to a circle of calls in a program with errors, `old_fields` from a use that keeps the field of an old type, `old_callers` from the callers of a code for exact types that no call needs any more, and `refused_groups` from a step with a missing type and a method that waited for it | the binder, the questions of the compiler and what they depend on, the kept results |
 | `own-errors` | 80 errors, one after the other, in the functions of the library, of a random program of the whole language, and of methods whose statements have an error for a value of a wrong type, such as `count(items[2:end])`, or use the value of a call that never comes back. Each error blocks the callers of its function. No other function gets an error or a warning of its own, and in half of the cases an own error of a second function stays | what the checker says behind a blocked call |
 | `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
@@ -619,7 +685,7 @@ A random edit can miss what the kind compares: an edit that breaks the start fun
 table of the kinds in [run-comparisons.jl](../../test/run-comparisons.jl) can name a count and its least mean for a round, and the comparison does not pass with a smaller mean.
 
 The last line of a comparison has its memory: the most memory of a process, the number of processes at the same time, the least free memory of the machine, and how many processes
-the system ended. The system ends a process when the memory is full, and the command then runs it again, at most two times. So a number over 0 there says that the kind
+ended because the memory was full. The system or a program that guards the memory ends such a process, and the command then runs it again, at most two times. So a number over 0 there says that the kind
 needs fewer processes at the same time, also when no round has a fault. A runner of GitHub has 16 GB for up to 4 processes.
 
 Two rounds of `conditions` used 1,343 MB in a process, so a job with 5 GB is enough for a few rounds. But a random edit can make a test that fills the memory, and such a test has 4 GB before the run process
@@ -636,7 +702,7 @@ julia --project=comparison comparison/compare.jl language 1 --seed 1007  # one r
 julia --project=comparison comparison/compare.jl --time 2400             # each kind for its part of 2,400 s, with at least one round
 julia --project=comparison comparison/compare.jl reader --time 300 --processes 3  # in three processes, each one with a server and seeds of its own; only the first one runs the chosen programs
 julia --project=comparison comparison/compare.jl reader --land --processes 3  # the rounds of a land, which are the same ones in each run
-julia --project=comparison comparison/compare.jl julia-tests             # the tests of Julia: 7 to 9 minutes with 2 cores, and 3 GB
+julia --project=comparison comparison/compare.jl julia-tests             # the tests of Julia: 20 to 45 minutes with 2 cores by an estimate, and 3 GB
 julia --project=comparison comparison/compare.jl julia-tests --only core:3153  # one check of core.jl, with its program and the answer of Giulia
 ```
 
@@ -680,10 +746,10 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
   seeds 1000 to 1005, 4000 to 4005 and 7000 to 7005. A test file can not replace them, because it runs stock Julia with `optimize = 0` and makes fewer calls. When an entry was red, read each round of the log: two rounds can have
   two faults.
 - **What a land does not test:** new seeds. Only [the night](#the-run-of-each-night) looks for them, with other seeds each time and three processes for 40 minutes for each kind. It opens an issue for a difference.
-- **The tests of Julia:** `julia-tests` measures how much of the language of Julia Giulia has. It runs alone and only by its name, and no job of GitHub runs it. Stock Julia cuts each check out of its
+- **The tests of Julia:** `julia-tests` measures how much of the language of Julia Giulia has. It runs alone and only by its name, and GitHub runs it [each night](#the-tests-of-julia-in-each-night). Stock Julia cuts each check out of its
   test file with the definitions that it needs, and runs it and its opposite. A check counts when stock Julia passes it, and it is about the language and not about the implementation of Julia. Giulia
   then gets the same text. The folder `build/julia-tests` has the results: `report.md` with the two numbers, the checks of each file, and the reasons why Giulia refuses a check with the plan that changes
-  this; and `record.tsv` with a line for each check. Two runs of the same commit write the same files. A low number is no fault. The run fails
+  this; `record.tsv` with a line for each check; and `night.tsv` with what a night keeps for the next one. Two runs of the same commit write the same report and record. A low number is no fault. The run fails
   when a check gives another answer than in Julia and `KNOWN_DIFFERENCES` in [TestLists.jl](../../comparison/julia-tests/TestLists.jl) does not name it, when an entry of a list there fits no
   check any more, or when a check of the small test file does not give its known answer. When a difference is wanted, add the check to the list with the place in the documents that describes
   it. `IMPLEMENTATION_CHECKS` in the same file names the checks that only a person can see to be about the implementation.
@@ -783,6 +849,8 @@ clone from the seed; `long-chain`, the longest chain of calls that the compiler 
 the server into an empty folder. Run `exact` in a job with 4 cores and 8 GB, and `times` in a job with 8 cores. The server splits a
 compile among the processors that it can use, and each more compile process counts more instructions. So `exact` gives each server 4 processors, and
 stops when the job has fewer. In a job with more cores each server still gets 4.
+The server of the rows `from the edit to its results` has one processor. With 4, one to three compile processes got a function of this small edit, and each one costs 5.9 million instructions, so the same commit gave three
+values. With one processor, these rows count the work of the edit, and they do not show when the start of more compile processes becomes more expensive. The rows of the builds have 4 processors and show it.
 The group `work` runs the test files, so its job needs 24 GB. Each result goes into the history
 `~/.local/state/giulia-measures/history.tsv`, with the commit, the load of the machine and the configuration: the processor and the versions
 of LLVM, the C compiler, the C library and Julia. The variable `GIULIA_MEASURES_HOME` puts the history into another folder. An exact value of
