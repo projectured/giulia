@@ -71,6 +71,10 @@ const STREAM_ACTION_TEXT = """
             return string(eof(stream))
         elseif name == "peek"
             return string(Int(peek(stream)))
+        elseif name == "peek a character" && isopen(stream)
+            return string(reinterpret(UInt32, peek(stream, Char)), " ", position(stream))
+        elseif name == "read a character"
+            return string(reinterpret(UInt32, read(stream, Char)))
         elseif name == "read"
             return describe_text(read(stream, String))
         elseif name == "read bytes"
@@ -227,7 +231,7 @@ const STREAM_ACTION_TEXT = """
 
 const STREAM_ACTIONS = Dict(
     "open" => ["open", "open", "open", "open with keywords"], "look" => ["look"], "call" => ["open for a call"],
-    "read" => ["eof", "peek", "read", "read bytes", "read a part", "read a part", "read a part", "readline", "readline", "readline with its end", "readlines", "readlines with ends",
+    "read" => ["eof", "peek", "peek a character", "read a character", "read a character", "read", "read bytes", "read a part", "read a part", "read a part", "readline", "readline", "readline with its end", "readlines", "readlines with ends",
                "readuntil a byte", "readuntil with a byte", "readuntil a character", "readuntil a text", "readuntil with a text"],
     "move" => ["seek", "seek", "seekstart", "seekend", "skip", "skip", "mark", "reset", "unmark"],
     "change" => ["write", "write", "write a byte", "write bytes", "print", "println", "truncate", "flush", "close", "filesize", "state"])
