@@ -128,6 +128,7 @@ const COMPILER_PARTS = [
     "the names of the fields" => (["FieldName", "FieldNumber"], ["TestProgramTest", "FieldNameTest", "FieldNumberTest", "OpenNameTest", "OpenFieldTest", "NamedTupleTest"]),
     "the own properties" => (["OwnProperty", "OpenProperty"], ["TestProgramTest", "OwnPropertyTest", "PropertyTest", "OpenFieldTest"]),
     "the questions about types" => (["TypeQuestion"], ["TypeQuestionTest", "TypeQuestionServerTest"]),
+    "the calls of types" => (["TypeCall"], ["CalledTypeTest", "CalledTypeServerTest"]),
     "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest", "DefaultClosureTest", "ClosureFieldTest", "ClosurePlaceTest"]),
     "the scoped values" => (["ScopedValue", "ComputedConstant"], ["TestProgramTest", "ScopedValueTest", "ComputedConstantTest"]),
     "the values of blocks" => (["BlockValue"], ["TestProgramTest", "BlockValueTest"]),

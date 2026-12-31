@@ -49,6 +49,7 @@ compiler/FieldNumber.gl
 compiler/OwnProperty.gl
 compiler/OpenProperty.gl
 compiler/TypeQuestion.gl
+compiler/TypeCall.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
