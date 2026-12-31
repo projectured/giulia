@@ -1035,6 +1035,13 @@ function test_reader_refuses_a_bad_form_of_an_array_with_undef()
         make_refused_return("Vector{Int}(undef)", form), make_refused_return("Vector{Int}(a, undef)", form), make_refused_return("Vector{Int}(undef, a, a)", form)])
 end
 
+# The run process has no call of the type of an array, so a type that only the run knows can not stand in the braces of a new array.
+function test_reader_refuses_a_new_array_with_a_type_of_the_run()
+    form = "a value in the braces of a new array is not in the language yet"
+    return are_refused([
+        make_refused_return("Vector{typeof(a)}(undef, 1)", form), make_refused_return("Vector{Vector{typeof(a)}}(undef, 1)", form), make_refused_return("Vector{a}(undef, 1)", form)])
+end
+
 # A letter with a number is a byte or a character that a text can hold, and a text in three quotes holds no value.
 function test_reader_refuses_a_bad_form_of_a_text()
     form = "a text has the form"
