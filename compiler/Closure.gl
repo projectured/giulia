@@ -407,6 +407,13 @@ mutable struct ClosureUse
     default_count::Int                       # how many of the first names a default value of an argument or of a keyword uses
 end
 
+# A label before the place of a walk.
+struct ScanLabel
+    name::Int
+    owner::Int                               # the number of the closure whose label it is, or 0 for one of the method
+    step::Int
+end
+
 # A walk through a method in the order in which it runs. A variable belongs to a scope, as Julia finds it: the function, a closure, a loop, and each
 # block of a `try` are scopes, and a name that a scope assigns is a variable of the outermost scope around it that has the name.
 mutable struct ClosureScan
@@ -431,10 +438,11 @@ mutable struct ClosureScan
     owner::Int                               # the number of the closure around the place, or 0
     scope::Int                               # the scope of the place
     step::Int
+    labels::Vector{ScanLabel}                # the labels before the place
 end
 
 function make_closure_scan(names::TextTable)
-    return ClosureScan(names, ClosureUse[], Int[], Int[], Int[], Int[], Int[], Bool[], Bool[], Node[], Int[], Int[], Bool[], Int[], Int[], [0], 0, 0, 0, 0)
+    return ClosureScan(names, ClosureUse[], Int[], Int[], Int[], Int[], Int[], Bool[], Bool[], Node[], Int[], Int[], Bool[], Int[], Int[], [0], 0, 0, 0, 0, ScanLabel[])
 end
 
 # The variables that the closures of a tree use, one entry for each closure in the order of the text.
@@ -631,6 +639,12 @@ function scan_node!(scan::ClosureScan, node::Node)
     elseif node.kind == NODE_CLOSURE
         scan_closure!(scan, node)
         return
+    elseif node.kind == NODE_LABEL
+        note_label!(scan, node.name)
+        return
+    elseif node.kind == NODE_GOTO
+        note_goto!(scan, node.name)
+        return
     elseif node.kind == NODE_LIST_RULE
         # The first child is a type.
         scan_node!(scan, node.children[2])
@@ -751,6 +765,32 @@ function note_use!(scan::ClosureScan, name::Int)
     loop = scan.outer_loops[variable] + 1
     if loop <= length(scan.loop_steps) && scan.assigned_steps[variable] >= scan.loop_steps[loop]
         scan.shared[variable] = true
+    end
+end
+
+# Behind a label, Julia does not know that a variable has only the value from before it, so a closure there uses the variable in a `Core.Box`.
+const BRANCH_BEFORE_LABEL = -1
+
+function note_label!(scan::ClosureScan, name::Int)
+    for variable in 1:length(scan.variables)
+        if scan.owners[variable] == scan.owner && scan.assigned_counts[variable] > 0
+            scan.assigned_branches[variable] = BRANCH_BEFORE_LABEL
+        end
+    end
+    scan.step = scan.step + 1
+    push!(scan.labels, ScanLabel(name, scan.owner, scan.step))
+end
+
+# A jump back is a loop: a variable that gets a value behind the label can get another one after a closure used it. Julia gives the closure the value alone when the variable is in no box.
+function note_goto!(scan::ClosureScan, name::Int)
+    for label in scan.labels
+        if label.name == name && label.owner == scan.owner
+            for variable in 1:length(scan.variables)
+                if scan.owners[variable] == scan.owner && scan.captured[variable] && scan.assigned_steps[variable] > label.step && is_boxed(scan, variable)
+                    scan.shared[variable] = true
+                end
+            end
+        end
     end
 end
 

@@ -133,6 +133,7 @@ const COMPILER_PARTS = [
     "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest", "DefaultClosureTest", "ListClosureTest", "OperatorValueTest", "ClosureFieldTest", "ClosurePlaceTest"]),
     "the scoped values" => (["ScopedValue", "ComputedConstant"], ["TestProgramTest", "ScopedValueTest", "ComputedConstantTest"]),
     "the values of blocks" => (["BlockValue"], ["TestProgramTest", "BlockValueTest"]),
+    "the labels and the jumps" => (["Jump"], ["TestProgramTest", "JumpTest"]),
     "the values of places" => (["PlacedValue"], ["TestProgramTest", "ConvertTest", "ConvertPlaceTest"]),
     "the commands" => (["Command"], ["TestProgramTest", "CommandTest"]),
     "the patterns" => (["PatternLiteral"], ["ReaderProgramTest", "ServerEditProgramTest"]),

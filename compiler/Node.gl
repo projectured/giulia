@@ -120,6 +120,8 @@ const NODE_STEPS = 75                        # only in the checker: some stateme
 
 const NODE_PATTERN = 76                      # a pattern such as `r"[a-z]+"i`, or the text of a change such as `s"\1"`: `name` is the literal as it is written. The checker puts the read of
                                              # its constant in its place, so no code of a function has one.
+const NODE_LABEL = 78                        # `@label again`: the place with the name `name`. In a checked function, `target` is 1 when a path reaches it, and else 0
+const NODE_GOTO = 79                         # `@goto again`: a jump to the label `name` of the same function. In a checked function, `target` is the number of this label
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -687,9 +689,9 @@ function gives_nothing(node::Node)
     return node.kind == NODE_CALL && (is_print_name(node.name) || node.name == NAME_SHOW || node.name == NAME_SHOWERROR || node.name == NAME_DROP)
 end
 
-# Whether a node is a `return`, a `break` or a `continue`.
+# Whether a node is a `return`, a `break`, a `continue` or a `@goto`.
 function is_jump(node::Node)
-    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
+    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE || node.kind == NODE_GOTO
 end
 
 # Whether a statement throws an exception and does nothing else. The stop at a missing form is one, because no run goes on behind it.
@@ -711,7 +713,7 @@ function find_leaving_statement(block::Node)
     return first
 end
 
-# Whether a `return`, a `break` or a `continue` is in a node, outside the closures in it.
+# Whether a `return`, a `break`, a `continue` or a `@goto` is in a node, outside the closures in it.
 function has_jump(node::Node)::Bool
     if is_jump(node)
         return true

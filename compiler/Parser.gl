@@ -26,6 +26,9 @@ const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with on
 const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(=)`, or `Symbol(text)` for each other text"
 const DESCRIPTION_FORM = "a text stands only above a function, a struct, a type, a constant or a field, and it holds no value: write `\\\$` for the sign"
 const MARK_FORM = "write `@inline` or `@inbounds` right before a method, a statement, a call or another operation, in the same line, and only one of them"
+const LABEL_FORM = "write `@label name` as a statement of its own, with one name in the same line"
+const GOTO_FORM = "write `@goto name` with the name of one label in the same line"
+const LABEL_IN_CODE_FORM = "a `@label` and a `@goto` in the code of a macro are not in the language yet"
 const SIMD_FORM = "`@simd` stands only right before a `for` with one name, without a `break` or a `continue` in it"
 const PROPAGATE_FORM = "write `Base.@propagate_inbounds` right before a method, in the same line"
 const NOSPECIALIZE_FORM = "write `@nospecialize` only at an argument of a method, as in `f(@nospecialize(x::Int), y) = y`"
@@ -85,6 +88,7 @@ mutable struct Parser
     is_in_code::Bool                         # in the parts of a macro call or in the code of a `quote`, which can hold definitions (`Macro.gl`)
     is_in_quote::Bool                        # in the code of a `quote`
     has_local::Bool                          # whether the text up to now has a `local`
+    has_label::Bool                          # whether it has a `@label` or a `@goto`
     async_end::Int                           # the place behind the last `@async` whose value is not in parentheses
     has_fault::Bool                          # after a fault, the parser stands at the end of the text
     fault_place::Int
@@ -93,7 +97,7 @@ mutable struct Parser
 end
 
 function make_parser(text::String, names::TextTable, tokens::Vector{Token})
-    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, 0, false, false, false, 0, false, 0, 0, "")
+    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, 0, false, false, false, false, 0, false, 0, 0, "")
 end
 
 # What the brackets around a place mean for the tokens in them.
@@ -764,7 +768,7 @@ function make_guard(node::Node)::Node
         return node
     end
     statement = make_guard(open_assignment(node.children[2]))
-    is_value = !has_paths(statement) && statement.kind != NODE_RETURN && statement.kind != NODE_BREAK && statement.kind != NODE_CONTINUE &&
+    is_value = !has_paths(statement) && !is_jump(statement) && statement.kind != NODE_LABEL &&
                statement.kind != NODE_ASSIGNMENT && statement.kind != NODE_C_CALL && statement.kind != NODE_VALUE_CALL && statement.kind != NODE_MACRO_CALL && !is_guard(statement) &&
                statement.kind != NODE_LIST_CALL && statement.kind != NODE_INDEX && statement.kind != NODE_EMPTY_ARRAY &&
                (statement.kind != NODE_CALL || is_value_operator(get_sign_function(statement.name)))
@@ -839,7 +843,7 @@ function is_statement(node::Node)::Bool
     if is_conditional(node)
         return is_statement(node.children[2].children[1]) && is_statement(node.children[3].children[1])
     end
-    return node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE || node.kind == NODE_IF ||
+    return node.kind == NODE_ASSIGNMENT || is_jump(node) || node.kind == NODE_LABEL || node.kind == NODE_IF ||
            node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_TRY || gives_no_value(node)
 end
 
@@ -2923,6 +2927,10 @@ function parse_macro_call!(parser::Parser)::Node
         return parse_marked_value!(parser)
     elseif text == "nospecialize"
         return parse_nospecialize!(parser)
+    elseif text == "label"
+        return parse_label!(parser, NODE_LABEL, LABEL_FORM)
+    elseif text == "goto"
+        return parse_label!(parser, NODE_GOTO, GOTO_FORM)
     elseif is_program_call_start(parser)
         return parse_program_call!(parser)
     end
@@ -2939,6 +2947,31 @@ function parse_macro_call!(parser::Parser)::Node
         return finish_other(parser, start, SPAWN_FORM)
     end
     return finish_other(parser, start, NOT_IN_LANGUAGE)
+end
+
+# A `@label name` or a `@goto name`, which gets the kind `kind`. The name stands in the same line, and no other part stands behind it.
+function parse_label!(parser::Parser, kind::Int, form::String)::Node
+    start = take_token!(parser)
+    word = take_token!(parser)
+    place = parser.tokens[parser.place]
+    if is_sign(place, NAME_LEFT_PARENTHESIS) && place.first == word.last + 1
+        take_token!(parser)
+        skip_bracket!(parser)
+        return finish_other(parser, start, form)
+    elseif place.kind != TOKEN_NAME || place.first == word.last + 1
+        skip_statement!(parser)
+        return finish_other(parser, start, form)
+    end
+    take_token!(parser)
+    next = parser.tokens[parser.place]
+    if !is_statement_end(next) && !is_sign(next, NAME_RIGHT_PARENTHESIS) && !is_sign(next, NAME_COLON)
+        skip_statement!(parser)
+        return finish_other(parser, start, form)
+    elseif parser.is_in_code
+        return finish_other(parser, start, LABEL_IN_CODE_FORM)
+    end
+    parser.has_label = true
+    return finish_node(parser, start, kind, place.name, Node[])
 end
 
 # Whether the line has one more value after the value of an `@async`. Julia gives all values of the line to the macro, also in the condition of an `if`,
@@ -3511,6 +3544,7 @@ function parse_text_code!(parser::Parser, code::Lexer)::Node
     value = parse_expression!(inner, false)
     parser.kept_count = inner.kept_count
     parser.has_local = parser.has_local || inner.has_local
+    parser.has_label = parser.has_label || inner.has_label
     if inner.has_fault
         parser.has_fault = true
         parser.fault_place = parser.place

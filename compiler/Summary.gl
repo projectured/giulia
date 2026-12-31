@@ -16,7 +16,7 @@ const STEP_EFFECT = 8                        # a function of the language with a
                                              # target is 1 when a call of the system only reads files
 const STEP_CATCH = 9                         # the target is the exception that a `catch` gets
 const STEP_FOR = 10                          # a `for` over the elements of the source, an array; the target is the last step of its body
-const STEP_WHILE = 11                        # a `while`; the target is 1 when it has a measure, and else 0
+const STEP_WHILE = 11                        # a `while`, or a jump back; the target is 1 when it has a measure, and else 0
 const STEP_SIDE_CALL = 12                    # a call of a method in a condition or in a measure, of the method or of a loop; it changes nothing; the
                                              # source is 1 when it runs before the body
 const STEP_THROW = 13                        # an operation that can throw an exception, whose type is the field; the source is as that of a `STEP_SIDE_CALL`
@@ -538,7 +538,9 @@ function add_method_steps!(facts::LocalFacts, checker::FunctionChecker)
         add_box!(facts, checker, checker.argument_types[index], checker.variable_types[index], checker.tree.children[1].children[index])
     end
     add_box_steps!(facts, checker)
+    facts.is_repeated = length(checker.labels) > 0 && has_jump_back(checker.tree.children[3])
     add_block_steps!(facts, checker, checker.tree.children[3])
+    facts.is_repeated = false
 end
 
 # A shared variable lies in a box, which is an object that can change. So its value is a part of the box: a read of the variable loads it from there, and an
@@ -977,7 +979,10 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
                 add_step!(facts, STEP_RETURN, target, value, statement)
             end
         end
-    elseif kind != NODE_BREAK && kind != NODE_CONTINUE && kind != NODE_LOCAL && !is_side_statement(statement)
+    elseif is_jump_back(statement)
+        # As a loop without a measure, whose steps are all steps of the method.
+        add_step!(facts, STEP_WHILE, 0, 0, statement)
+    elseif !is_jump(statement) && kind != NODE_LABEL && kind != NODE_LOCAL && !is_side_statement(statement)
         value = add_value_steps!(facts, checker, statement)
         if kind == NODE_CLOSURE && statement.target != 0
             value = place_value!(facts, checker, value, statement.type, checker.variable_types[statement.target], statement)

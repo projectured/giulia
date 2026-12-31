@@ -1,0 +1,421 @@
+# The labels and the jumps of a function: `@label again` and `@goto again`.
+#
+# As in Julia, a jump goes to a label of the same function, forward or back. It can leave loops and the parts of a `try` without a `finally`, and it can go into the branch of an `if`. It goes into no
+# loop, no `let` and no part of a `try`, because the variables of such a scope have no value there. A label is a statement, and stands in no block that gives a value.
+#
+# Behind a label, a variable has a value when it has one on each path to the label. The reader sees the jumps before the label, and it refuses a later jump from a path without one of these values.
+
+const LABEL_PLACE = "a `@label` is a statement of a function, and stands in no block that gives a value"
+const LABEL_IN_FINALLY = "a `finally` block has no `@label`, as in Julia; write a loop"
+const GOTO_BEFORE_FINALLY = "no jump leaves a `try` or a `catch` with a `finally`; put the label into the same part"
+const GOTO_PLACE = "no loop, no `let` and no part of a `try` starts with a jump into it; put the label before it, or the `@goto` into the same one"
+
+# Find the labels of a function or of a closure, and check that no jump goes into a scope.
+function read_labels!(reader::PathReader, block::Node)
+    reader.labels = PathLabel[]
+    if reader.reading.can_have_label
+        collect_labels!(reader.labels, block, Node[], false)
+        check_jump_scopes!(reader, block, Node[])
+    end
+end
+
+function find_label(reader::PathReader, name::Int)
+    for index in 1:length(reader.labels)
+        if reader.labels[index].node.name == name
+            return index
+        end
+    end
+    return 0
+end
+
+# Add the labels in a node, outside the closures in it. A label in a block that gives a value is none.
+function collect_labels!(labels::Vector{PathLabel}, node::Node, scopes::Vector{Node}, gives_value::Bool)
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_LABEL && node.kind == NODE_BLOCK && !gives_value
+            push!(labels, PathLabel(child, copy(scopes), false, false, false, Bool[]))
+        elseif has_own_jumps(child)
+            count = length(scopes)
+            open_jump_scopes!(scopes, node, child)
+            collect_labels!(labels, child, scopes, gives_value || takes_value(node, index))
+            close_jump_scopes!(scopes, count)
+        end
+    end
+end
+
+# Whether the statements in a node belong to the function around it.
+function has_own_jumps(node::Node)
+    return length(node.children) > 0 && node.kind != NODE_CLOSURE && node.kind != NODE_QUOTE && node.kind != NODE_MACRO_CALL
+end
+
+# Add the scopes that start with a child of a node.
+function open_jump_scopes!(scopes::Vector{Node}, node::Node, child::Node)
+    if node.kind == NODE_TRY
+        push!(scopes, node)
+        push!(scopes, child)
+    elseif child.kind == NODE_FOR || child.kind == NODE_WHILE || child.kind == NODE_LET || child.kind == NODE_LIST_RULE
+        push!(scopes, child)
+    end
+end
+
+function close_jump_scopes!(scopes::Vector{Node}, count::Int)
+    while length(scopes) > count
+        pop!(scopes)
+    end
+end
+
+# Check the scopes that each jump in a node leaves and enters.
+function check_jump_scopes!(reader::PathReader, node::Node, scopes::Vector{Node})
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_GOTO
+            check_jump_scope!(reader, child, scopes)
+        elseif has_own_jumps(child)
+            count = length(scopes)
+            open_jump_scopes!(scopes, node, child)
+            check_jump_scopes!(reader, child, scopes)
+            close_jump_scopes!(scopes, count)
+        end
+    end
+end
+
+function check_jump_scope!(reader::PathReader, jump::Node, scopes::Vector{Node})
+    place = find_label(reader, jump.name)
+    if place == 0
+        return
+    end
+    label = reader.labels[place]
+    label.is_used = true
+    count = length(label.scopes)
+    is_inside = count <= length(scopes)
+    for index in 1:count
+        is_inside = is_inside && label.scopes[index] === scopes[index]
+    end
+    if !is_inside
+        add_code_error!(reader.reading, jump, GOTO_PLACE)
+        return
+    end
+    for index in (count + 1):length(scopes)
+        if scopes[index].kind == NODE_LIST_RULE
+            add_code_error!(reader.reading, jump, LEAVES_LIST)
+            return
+        elseif scopes[index].kind == NODE_TRY && scopes[index].children[3].kind == NODE_BLOCK
+            message = GOTO_BEFORE_FINALLY
+            if scopes[index].children[3] === scopes[index + 1]
+                message = LEAVES_FINALLY
+            end
+            add_code_error!(reader.reading, jump, message)
+            return
+        end
+    end
+end
+
+# Whether a label stands in a `finally` block. The code of such a block stands at each way out of its `try`, so the label would be at many places.
+function is_in_finally(label::PathLabel)
+    for index in 1:(length(label.scopes) - 1)
+        if label.scopes[index].kind == NODE_TRY && label.scopes[index].children[3] === label.scopes[index + 1]
+            return true
+        end
+    end
+    return false
+end
+
+# How many variables a label and a place with a jump to it have together. The scopes around the label are around the jump too, so these variables are the first ones at both.
+function count_shared_variables(label::PathLabel, assigned::Vector{Bool})
+    if length(label.assigned) < length(assigned)
+        return length(label.assigned)
+    end
+    return length(assigned)
+end
+
+# Check a label, behind which a path starts. `can_continue` says that the path before it comes to it.
+function check_label!(reader::PathReader, node::Node, assigned::Vector{Bool}, can_continue::Bool)
+    place = find_label(reader, node.name)
+    if place == 0 || reader.labels[place].node !== node
+        message = LABEL_PLACE
+        if place != 0
+            message = combine_texts(["the function has another label ", get_text(reader.reading.names, node.name)])
+        end
+        add_code_error!(reader.reading, node, message)
+        return
+    end
+    label = reader.labels[place]
+    if is_in_finally(label)
+        add_code_error!(reader.reading, node, LABEL_IN_FINALLY)
+    end
+    if label.has_path
+        for index in 1:count_shared_variables(label, assigned)
+            assigned[index] = label.assigned[index] && (assigned[index] || !can_continue)
+        end
+    elseif !can_continue && !label.is_used
+        add_code_error!(reader.reading, node, NEVER_RUNS)
+    end
+    label.is_passed = true
+    label.assigned = copy(assigned)
+end
+
+# Check a `@goto`, which ends a path.
+function check_goto!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    place = find_label(reader, node.name)
+    if place == 0
+        add_code_error!(reader.reading, node, combine_texts(["the function has no label ", get_text(reader.reading.names, node.name)]))
+        return
+    end
+    label = reader.labels[place]
+    count = count_shared_variables(label, assigned)
+    if label.is_passed
+        for index in 1:count
+            if label.assigned[index] && !assigned[index]
+                add_code_error!(reader.reading, node, combine_texts([get_text(reader.reading.names, reader.variables[index]),
+                    " has no value on this path, and the paths before the label give it one; give it a value before this jump"]))
+                return
+            end
+        end
+    elseif label.has_path
+        for index in 1:count
+            label.assigned[index] = label.assigned[index] && assigned[index]
+        end
+    else
+        label.has_path = true
+        label.assigned = copy(assigned)
+    end
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------------- the types
+
+# The check of the types knows the type of now of each variable at a jump. A label joins those of the paths before it. For a jump from behind the label, the check first takes that it changes none
+# of them. When the jump comes with another type, or when no path before the label comes to it, the check notes this in `open_labels` and starts again.
+
+const ONLY_FROM_BEHIND = 0                   # the `variable` of an `OpenLabel` that only a jump from behind it reaches
+
+# The label of a function that the check knows now, or a new one.
+function get_checked_label!(checker::FunctionChecker, name::Int)
+    for label in checker.labels
+        if label.name == name
+            return label
+        end
+    end
+    label = CheckedLabel(name, 0, false, Int[], Node[])
+    push!(checker.labels, label)
+    return label
+end
+
+function is_open_label(checker::FunctionChecker, name::Int, variable::Int)
+    for label in checker.open_labels
+        if label.scope == checker.base_scope && label.name == name && label.variable == variable
+            return true
+        end
+    end
+    return false
+end
+
+function add_open_label!(checker::FunctionChecker, name::Int, variable::Int)
+    if !is_open_label(checker, name, variable)
+        push!(checker.open_labels, OpenLabel(checker.base_scope, name, variable))
+    end
+end
+
+# Check a label. `continues` says that the path before it comes to it. Return whether a path starts behind it.
+function check_label_types!(checker::FunctionChecker, node::Node, continues::Bool)::Bool
+    label = get_checked_label!(checker, node.name)
+    node.target = 1
+    if label.has_path && continues
+        join_now_types!(checker, label.types, checker.hides_types && checker.hidden_calls > 0)
+    elseif label.has_path
+        restore_types!(checker, label.types)
+    elseif !continues && is_open_label(checker, node.name, ONLY_FROM_BEHIND)
+        restore_types!(checker, Int[])
+    elseif !continues
+        node.target = 0
+        return false
+    end
+    for variable in 1:length(checker.variables)
+        if checker.variables[variable] != 0 && is_open_label(checker, node.name, checker.variables[variable])
+            checker.now_types[variable] = 0
+        end
+    end
+    label.number = node.number
+    label.types = copy(checker.now_types)
+    for jump in label.jumps
+        jump.target = node.number
+    end
+    return true
+end
+
+# Check a `@goto`. Its `target` is the number of the node of its label, which is less than its own number for a jump from behind the label.
+function check_goto_types!(checker::FunctionChecker, node::Node)
+    label = get_checked_label!(checker, node.name)
+    node.target = label.number
+    if label.number == 0
+        if label.has_path
+            join_now_types!(checker, label.types, checker.hides_types && checker.hidden_calls > 0)
+        end
+        label.has_path = true
+        label.types = copy(checker.now_types)
+        push!(label.jumps, node)
+        return
+    end
+    for variable in 1:length(label.types)
+        type = label.types[variable]
+        now_type = checker.now_types[variable]
+        is_kept = type == 0 || now_type == type || now_type != 0 && !checker.hides_types && is_subtype(checker.program, now_type, type)
+        if !is_kept && checker.variables[variable] != 0
+            add_open_label!(checker, node.name, checker.variables[variable])
+        end
+    end
+end
+
+# At the end of a function, note each label with a jump behind it that the check did not reach.
+function note_missed_labels!(checker::FunctionChecker)
+    for label in checker.labels
+        if label.has_path && label.number == 0
+            add_open_label!(checker, label.name, ONLY_FROM_BEHIND)
+        end
+    end
+end
+
+# Go over a statement to which no path comes. A path can start at a label in it. Return whether a path reaches its end.
+function skip_statement_types!(checker::FunctionChecker, node::Node)::Bool
+    if length(checker.labels) == 0 && length(checker.open_labels) == 0
+        skip_code!(checker, node)
+        return false
+    elseif node.kind == NODE_LABEL && check_label_types!(checker, node, false)
+        return true
+    elseif node.kind == NODE_BLOCK && !is_let_block(node)
+        return check_statements!(checker, node, false)
+    elseif node.kind == NODE_IF
+        skip_code!(checker, node.children[1])
+        then_continues = check_statements!(checker, node.children[2], false)
+        then_types = copy(checker.now_types)
+        else_continues = check_statements!(checker, node.children[3], false)
+        if then_continues && else_continues
+            join_now_types!(checker, then_types, checker.hides_types && checker.hidden_calls > 0)
+        elseif then_continues
+            restore_types!(checker, then_types)
+        end
+        return then_continues || else_continues
+    end
+    skip_code!(checker, node)
+    return false
+end
+
+# -------------------------------------------------------------------------------------------------------------- the code without what never runs
+
+# Whether a path starts at a label in a statement to which no path comes. No jump goes into a loop, a `let` or a `try`.
+function starts_path(node::Node)::Bool
+    if node.kind == NODE_LABEL
+        return node.target != 0
+    elseif node.kind == NODE_IF || node.kind == NODE_BLOCK && !is_let_block(node)
+        for child in node.children
+            if starts_path(child)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# Add what can run of a statement to which no path comes to `kept`. Return whether a path reaches its end.
+function cut_skipped_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node})::Bool
+    if !starts_path(node)
+        return false
+    elseif node.kind == NODE_LABEL
+        push!(kept, node)
+        return true
+    elseif node.kind == NODE_BLOCK
+        return cut_statements!(checker, node, kept, false)
+    end
+    return cut_decided_if!(checker, node, kept, TAKES_NO_BRANCH)
+end
+
+# Which branch of an `if` a path takes when the types decide it: the `target` of an `if` that stays only for a label in it. Each other `if` has 0.
+const TAKES_THEN = 1
+const TAKES_ELSE = 2
+const TAKES_NO_BRANCH = 3                    # no path comes to the `if`
+
+function takes_branch(node::Node, branch::Int)
+    return node.target == 0 || node.target == branch
+end
+
+# An `if` whose condition the types decide, or that no path comes to, and with a label in a branch that the condition does not take. It stays, and its condition is a literal.
+function cut_decided_if!(checker::FunctionChecker, node::Node, kept::Vector{Node}, branch::Int)::Bool
+    value = 0
+    if branch == TAKES_THEN
+        value = 1
+    end
+    condition = make_place_node(node, NODE_BOOL, value, Node[])
+    condition.type = NAME_BOOL
+    node.children[1] = condition
+    node.target = branch
+    push!(kept, node)
+    then_continues = cut_block!(checker, node.children[2], branch == TAKES_THEN)
+    else_continues = cut_block!(checker, node.children[3], branch == TAKES_ELSE)
+    return then_continues || else_continues
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------------- the code
+
+# How many handlers a `try` puts around a node with the number `number` and the kind `kind` in another node, or -1 when it is not there.
+function count_handlers_around(node::Node, kind::Int, number::Int)::Int
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == kind && child.number == number
+            return 0
+        elseif child.kind != NODE_CLOSURE
+            count = count_handlers_around(child, kind, number)
+            if count >= 0
+                if node.kind == NODE_TRY && index < 3 && node.children[3].kind == NODE_BLOCK
+                    count = count + 1
+                end
+                if node.kind == NODE_TRY && index == 1 && node.children[2].kind == NODE_BLOCK
+                    count = count + 1
+                end
+                return count
+            end
+        end
+    end
+    return -1
+end
+
+# Write a label. `continues` says that the path before it comes to it.
+function write_label!(writer::LlvmWriter, node::Node, continues::Bool)
+    text = combine_texts(["label", make_number_text(node.number)])
+    if continues
+        add_line!(writer, ["br label %", text])
+    end
+    add_label!(writer, text, "")
+end
+
+# Write a jump: it leaves each `try` around it that is not around its label, and none of them has a `finally`. A jump back is a pass of a loop, so it checks whether the run must stop.
+function write_goto!(writer::LlvmWriter, node::Node)
+    body = writer.checker.tree.children[3]
+    count = count_handlers_around(body, NODE_GOTO, node.number) - count_handlers_around(body, NODE_LABEL, node.target)
+    last = length(writer.handlers)
+    for place in last:-1:(last - count + 1)
+        leave_handler!(writer, writer.handlers[place], false)
+    end
+    if is_jump_back(node)
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_COUNT_DOWN), "(ptr %table)"])
+    end
+    add_line!(writer, ["br label %label", make_number_text(node.target)])
+end
+
+# Whether a jump of a checked function goes to a label before it, so that the code between them can run again.
+function is_jump_back(node::Node)
+    return node.kind == NODE_GOTO && node.target < node.number
+end
+
+# Whether a node has such a jump, outside the closures in it.
+function has_jump_back(node::Node)::Bool
+    if is_jump_back(node)
+        return true
+    elseif node.kind == NODE_CLOSURE
+        return false
+    end
+    for child in node.children
+        if has_jump_back(child)
+            return true
+        end
+    end
+    return false
+end
