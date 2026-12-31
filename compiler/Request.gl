@@ -619,13 +619,16 @@ function add_request_value!(checker::FunctionChecker, node::Node, type::Int)
     end
 end
 
-# The variables that a request gives back, in their order. A closure can assign each variable that it shares with the request.
+# The variables that a request gives back, in their order. A closure can assign each variable that it shares with the request. A variable that the compiler made, such as the one for the
+# first value of a `let`, belongs to this request only.
 function find_request_results(checker::FunctionChecker)
+    names = checker.program.names
     assigned = make_zeros(length(checker.variables))
     mark_assigned_variables!(assigned, checker.tree.children[3])
     results = Int[]
     for index in 1:length(checker.variables)
-        if (assigned[index] == 1 || is_shared(checker, index)) && checker.variables[index] != 0
+        name = checker.variables[index]
+        if (assigned[index] == 1 || is_shared(checker, index)) && name != 0 && !is_hidden_name(names, name)
             push!(results, index)
         end
     end
