@@ -4,6 +4,8 @@
 const LIBM₂₁ = "libm.so.6"
 const LIBM_fmod_is_pure₂₂ = true
 
+function max₂₃ end
+
 function max₂₃(a::Int, b::Int)
     if a < b
         return b
@@ -30,6 +32,8 @@ end
 function max₂₃(a::Float64, b::Float64, c::Float64)
     return max(max(a, b), c)
 end
+
+function min₂₄ end
 
 function min₂₄(a::Int, b::Int)
     if b < a
@@ -591,4 +595,148 @@ end
 # Whether a number is 1.
 function isone₉₄₄₅(number::N)::Bool where {N<:Number}
     return number == 1
+end
+
+# `parse(T, text)` and `tryparse(T, text)` for a type or for a text that the compiler does not know. For a known type of numbers and a known text, the code of the caller has the call of the run process.
+# Each type has a method of its own, so the run selects it by the value of the type.
+function Base.parse(type::Type{Int}, text::AbstractString)::Int
+    return parse(Int, text)
+end
+
+function Base.tryparse(type::Type{Int}, text::AbstractString)::Union{Nothing,Int}
+    return tryparse(Int, text)
+end
+
+function Base.parse(type::Type{Int32}, text::AbstractString)::Int32
+    return parse(Int32, text)
+end
+
+function Base.tryparse(type::Type{Int32}, text::AbstractString)::Union{Nothing,Int32}
+    return tryparse(Int32, text)
+end
+
+function Base.parse(type::Type{Int16}, text::AbstractString)::Int16
+    return parse(Int16, text)
+end
+
+function Base.tryparse(type::Type{Int16}, text::AbstractString)::Union{Nothing,Int16}
+    return tryparse(Int16, text)
+end
+
+function Base.parse(type::Type{Int8}, text::AbstractString)::Int8
+    return parse(Int8, text)
+end
+
+function Base.tryparse(type::Type{Int8}, text::AbstractString)::Union{Nothing,Int8}
+    return tryparse(Int8, text)
+end
+
+function Base.parse(type::Type{UInt64}, text::AbstractString)::UInt64
+    return parse(UInt64, text)
+end
+
+function Base.tryparse(type::Type{UInt64}, text::AbstractString)::Union{Nothing,UInt64}
+    return tryparse(UInt64, text)
+end
+
+function Base.parse(type::Type{UInt32}, text::AbstractString)::UInt32
+    return parse(UInt32, text)
+end
+
+function Base.tryparse(type::Type{UInt32}, text::AbstractString)::Union{Nothing,UInt32}
+    return tryparse(UInt32, text)
+end
+
+function Base.parse(type::Type{UInt16}, text::AbstractString)::UInt16
+    return parse(UInt16, text)
+end
+
+function Base.tryparse(type::Type{UInt16}, text::AbstractString)::Union{Nothing,UInt16}
+    return tryparse(UInt16, text)
+end
+
+function Base.parse(type::Type{UInt8}, text::AbstractString)::UInt8
+    return parse(UInt8, text)
+end
+
+function Base.tryparse(type::Type{UInt8}, text::AbstractString)::Union{Nothing,UInt8}
+    return tryparse(UInt8, text)
+end
+
+function Base.parse(type::Type{Float64}, text::AbstractString)::Float64
+    return parse(Float64, text)
+end
+
+function Base.tryparse(type::Type{Float64}, text::AbstractString)::Union{Nothing,Float64}
+    return tryparse(Float64, text)
+end
+
+function Base.parse(type::Type{Float32}, text::AbstractString)::Float32
+    return parse(Float32, text)
+end
+
+function Base.tryparse(type::Type{Float32}, text::AbstractString)::Union{Nothing,Float32}
+    return tryparse(Float32, text)
+end
+
+function Base.parse(type::Type{Bool}, text::AbstractString)::Bool
+    return parse(Bool, text)
+end
+
+function Base.tryparse(type::Type{Bool}, text::AbstractString)::Union{Nothing,Bool}
+    return tryparse(Bool, text)
+end
+
+# The digit that a character stands for, as `parse(Int, '7')` reads it.
+function find_digit_value₅₅₄₀₀(character::AbstractChar)::Int
+    digit = 0
+    if '0' <= character && character <= '9'
+        digit = character - '0'
+    elseif 'A' <= character && character <= 'Z'
+        digit = character - 'A' + 10
+    elseif 'a' <= character && character <= 'z'
+        digit = character - 'a' + 10
+    else
+        throw(ArgumentError(string("invalid digit: ", repr(character))))
+    end
+    if digit >= 10
+        throw(ArgumentError(string("invalid base 10 digit ", repr(character))))
+    end
+    return digit
+end
+
+function Base.parse(type::Type{Int}, character::AbstractChar)::Int
+    return find_digit_value(character)
+end
+
+function Base.parse(type::Type{Int32}, character::AbstractChar)::Int32
+    return convert(Int32, find_digit_value(character))
+end
+
+function Base.parse(type::Type{Int16}, character::AbstractChar)::Int16
+    return convert(Int16, find_digit_value(character))
+end
+
+function Base.parse(type::Type{Int8}, character::AbstractChar)::Int8
+    return convert(Int8, find_digit_value(character))
+end
+
+function Base.parse(type::Type{UInt64}, character::AbstractChar)::UInt64
+    return convert(UInt64, find_digit_value(character))
+end
+
+function Base.parse(type::Type{UInt32}, character::AbstractChar)::UInt32
+    return convert(UInt32, find_digit_value(character))
+end
+
+function Base.parse(type::Type{UInt16}, character::AbstractChar)::UInt16
+    return convert(UInt16, find_digit_value(character))
+end
+
+function Base.parse(type::Type{UInt8}, character::AbstractChar)::UInt8
+    return convert(UInt8, find_digit_value(character))
+end
+
+function Base.parse(type::Type{Bool}, character::AbstractChar)::Bool
+    return convert(Bool, find_digit_value(character))
 end
