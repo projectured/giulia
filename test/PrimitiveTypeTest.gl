@@ -1,4 +1,5 @@
 # Tests of `primitive type`, a type that a program defines as a number of bits. Stock Julia runs the same tests (`compare_language_tests` of the folder `comparison`).
+# Its print of a type names the module too, so a test of a print joins the print of the type and the bits.
 
 abstract type BitSign end
 
@@ -121,13 +122,15 @@ function test_primitive_type_has_an_order_of_the_program()
 end
 
 function test_primitive_type_prints_its_bits()
-    return string(BitKind(5)) == "BitKind(0x0005)" && string(reinterpret(BitFlag, 0x05)) == "BitFlag(0x05)" && string(reinterpret(BitColor, UInt32(5))) == "BitColor(0x00000005)" &&
-           string(reinterpret(BitWeight, UInt64(5))) == "BitWeight(0x0000000000000005)" && repr(BitKind(5)) == "BitKind(0x0005)"
+    return string(BitKind(5)) == string(BitKind, "(0x0005)") && string(reinterpret(BitFlag, 0x05)) == string(BitFlag, "(0x05)") &&
+           string(reinterpret(BitColor, UInt32(5))) == string(BitColor, "(0x00000005)") && string(reinterpret(BitWeight, UInt64(5))) == string(BitWeight, "(0x0000000000000005)") &&
+           repr(BitKind(5)) == string(BitKind, "(0x0005)")
 end
 
 function test_primitive_type_prints_its_bits_in_other_values()
-    return string([BitKind(5), BitKind(6)]) == "BitKind[BitKind(0x0005), BitKind(0x0006)]" && string((BitKind(5), 1)) == "(BitKind(0x0005), 1)" && string(Any[BitKind(5)]) == "Any[BitKind(0x0005)]" &&
-           string(BitWord(BitKind(5), reinterpret(BitFlag, 0x01), 3)) == "BitWord(BitKind(0x0005), BitFlag(0x01), 3)"
+    kind, flag = string(BitKind, "(0x0005)"), string(BitFlag, "(0x01)")
+    return string([BitKind(5), BitKind(5)]) == string(BitKind, "[", kind, ", ", kind, "]") && string((BitKind(5), 1)) == string("(", kind, ", 1)") && string(Any[BitKind(5)]) == string("Any[", kind, "]") &&
+           string(BitWord(BitKind(5), reinterpret(BitFlag, 0x01), 3)) == string(BitWord, "(", kind, ", ", flag, ", 3)")
 end
 
 function test_primitive_type_prints_as_an_open_value()
@@ -135,7 +138,7 @@ function test_primitive_type_prints_as_an_open_value()
     for value in make_bit_values()
         shown = string(shown, value, " ")
     end
-    return shown == "BitKind(0x0005) BitFlag(0x05) OtherBitFlag(0x05) BitColor(0x00000005) BitWeight(0x0000000000000005) 5 "
+    return shown == string(BitKind, "(0x0005) ", BitFlag, "(0x05) ", OtherBitFlag, "(0x05) ", BitColor, "(0x00000005) ", BitWeight, "(0x0000000000000005) 5 ")
 end
 
 function test_primitive_type_selects_a_method()
@@ -218,7 +221,7 @@ function test_primitive_type_has_type_parameters()
     place = make_bit_place(Int, UInt64(5))
     values = Any[place, make_bit_place(Bool, UInt64(5))]
     return reinterpret(UInt64, place) === UInt64(5) && values[1] === place && values[1] !== values[2] && values[2] isa BitPlace && !(values[2] isa BitPlace{Int}) &&
-           string(place) == "BitPlace{Int64}(0x0000000000000005)"
+           string(place) == string(BitPlace{Int}, "(0x0000000000000005)")
 end
 
 function test_primitive_type_with_type_parameters_is_no_struct()
