@@ -10,6 +10,7 @@ Small programs in Giulia, and two scripts that turn a program into an executable
 | [hanoi.gl](hanoi.gl) | solves the Towers of Hanoi for the number of disks given on the command line | `solve_hanoi(Vector{String})` |
 | [hello-window.gl](hello-window.gl) | opens a window that says `Hello, world!` | `main()` |
 | [mandelbrot.gl](mandelbrot.gl) | shows the Mandelbrot set in a window, with zoom and pan | `main()` |
+| [change-itself.gl](change-itself.gl) | prints a number, then changes itself so that the next run prints the next number | `main()` |
 
 ## Trying them
 
@@ -62,7 +63,7 @@ sh build.sh ~/store hanoi.gl ~/hanoi 'solve_hanoi(Vector{String})'
 ~/hanoi 3
 ```
 
-The executable needs neither the store nor Giulia, so you can stop the server and still run it.
+The executable needs neither the store nor Giulia, so you can stop the server and still run it. The exception is [`change-itself`](#a-program-that-changes-itself), which needs its store.
 
 ## The examples with a window
 
@@ -103,6 +104,40 @@ code. Each time covers both the edit and the build of the complete executable.
 Your numbers can differ. The times depend on the machine, and the first count depends on the store: functions that the store has already compiled for another program are not compiled again.
 
 The script needs no SDL2, but the executable does. `~/mandelbrot-edited` shows the set with the colors of the last edit.
+
+## A program that changes itself
+
+`change-itself` prints a number, replaces its own function `get_number` while it runs, and writes its own executable again. Each run therefore prints the next number:
+
+```
+$ ~/change-itself
+0
+This process changed itself: get_number() gives 1 now.
+$ ~/change-itself
+1
+This process changed itself: get_number() gives 2 now.
+```
+
+The program contains the Giulia compiler. Add the functions that it needs to the store once, then build it like the other examples:
+
+```sh
+~/store/giulia merge giulia-compiler main --only edit_program ProgramEdit EditException change_program ChangeException build_program --with-used
+sh build.sh ~/store change-itself.gl ~/change-itself
+~/change-itself
+```
+
+The merge takes about 12 seconds, and the first build 4 to 8 seconds. The other examples still build in less than a second afterwards. The executable is about 6.5 MB, because the compiler is in it.
+
+A run makes three calls:
+
+1. `edit_program` checks and compiles the new text of `get_number`, and saves it in the store as a new version of the program.
+2. `change_program` switches the running process to that version. The second line of the output comes from the same process, which now runs the new function.
+3. `build_program` writes the executable of the new version over the old file. It compiles only `get_number`; everything else is already in the store.
+
+`get_number` is marked `@noinline`, so its code is not copied into `main`. This matters because `main` is still running when the program changes, and a running function must keep its code.
+
+The program does not need the server, but it does need the store that built it, in the same place. Without the store, it prints the number and exits with an error. Each run leaves a branch in
+the store, named `change-itself-1`, `change-itself-2` and so on, which you can delete with `~/store/giulia delete-branch`. To start again from 0, build the example again.
 
 ## Changing an example
 
