@@ -251,6 +251,9 @@ end
                     written = read_readers()
                     @test length(setdiff(written, before)) >= least
                     @test written == read_records()
+                    # A write of a text takes the hash of its search. Each text has its own hash, and stands in one row.
+                    texts = run_store_query(folder, "SELECT hash, text FROM texts")
+                    @test all(((hash, text),) -> hash == Int(Giulia.CompilerInJulia.compute_text_hash(String(text)) >>> 1), texts) && allunique(last.(texts))
                     # `collect` makes the table again from the reads of each record that stays.
                     @test first(send("collect")) == 0
                     @test length(read_readers()) > 100 && issubset(read_readers(), written) && read_readers() == read_records()

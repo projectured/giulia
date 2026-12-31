@@ -4108,3 +4108,19 @@ end
 function test_question_block_of_many_methods_asks_for_their_answers_together()
     return count_block_computations(20, false) <= count_block_computations(20, true) + 2
 end
+
+# The lines of numbers
+
+function test_lines_of_numbers()
+    numbers = Int[]
+    expected = String[]
+    for number in [0, 1, 9, 10, 11, 99, 100, 101, 12345, 999999, 1000000, 9223372036854775807]
+        push!(numbers, number)
+        push!(expected, make_number_text(number))
+        push!(expected, "\n")
+        if make_number_lines(numbers) != combine_texts(expected) || make_number_lines([number]) != combine_texts([make_number_text(number), "\n"])
+            return false
+        end
+    end
+    return make_number_lines(Int[]) == ""
+end
