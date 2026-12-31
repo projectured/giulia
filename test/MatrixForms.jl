@@ -1,4 +1,4 @@
-# The library and the functions of the programs with the forms of a matrix, for `MatrixFormTest` and `MatrixRowTest`.
+# The library and the functions of the programs with the forms of a matrix, for `MatrixFormTest`, `MatrixRowTest` and `CartesianIndexTest`.
 
 load_helpers("LibraryCalls", "MatrixPrograms")
 
@@ -22,41 +22,7 @@ const FORM_FUNCTIONS = """
         count_up!(counter)
         return items
     end
-    function make_grid(height::Int, width::Int)::Matrix{Int}
-        return [10 * row + column for row in 1:height, column in 1:width]
-    end
-    function add_all(items::A) where {T, A<:AbstractMatrix{T}}
-        total = zero(T)
-        for place in CartesianIndices(items)
-            total = total + items[place]
-        end
-        return total
-    end
-    # The places of `matrix` that a way from its edge reaches without a wall, as the hand cursor of ProjecturEd finds them.
-    function find_outside(matrix::AbstractMatrix{Int})
-        outside = falses(size(matrix))
-        rows, columns = axes(matrix)
-        pending = [index for index in CartesianIndices(matrix)
-                   if index[1] in (first(rows), last(rows)) || index[2] in (first(columns), last(columns))]
-        steps = (CartesianIndex(1, 0), CartesianIndex(-1, 0), CartesianIndex(0, 1), CartesianIndex(0, -1))
-        while !isempty(pending)
-            index = pop!(pending)
-            checkbounds(Bool, matrix, index) && !outside[index] && matrix[index] < 5 || continue
-            outside[index] = true
-            for step in steps
-                push!(pending, index + step)
-            end
-        end
-        return outside
-    end
-    function find_largest(matrix::AbstractMatrix{Int}, reach::Int)
-        every = CartesianIndices(matrix)
-        edge = CartesianIndex(reach, reach)
-        return map(every) do index
-            maximum(view(matrix, max(first(every), index - edge):min(last(every), index + edge)))
-        end
-    end
     """
 
-"The bodies with another result in Giulia than in stock Julia, in programs of at most 35 bodies."
-compare_form_bodies(bodies) = compare_matrix_bodies(bodies; library = FORM_LIBRARY, text = FORM_FUNCTIONS, size = 35, open_size = 35)
+"The bodies with another result in Giulia than in stock Julia, in programs of at most 35 bodies. `functions` is the text of more functions that the bodies call."
+compare_form_bodies(bodies, functions = "") = compare_matrix_bodies(bodies; library = FORM_LIBRARY, text = FORM_FUNCTIONS * functions, size = 35, open_size = 35)

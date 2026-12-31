@@ -73,11 +73,13 @@ const MATRIX_TYPES = """
 split_calls(text) = filter(!isempty, split(text, '\n'))
 
 """
-A result without the parts that Giulia does not write: the size of an array of the library or of the program in the text of a BoundsError, and the lines after the first line of a MethodError.
+A result without the parts that Giulia does not write: the size of an array of the library or of the program in the text of a BoundsError, the module of `OneTo`, and the lines after the first line of a MethodError.
 """
 function forget_known_parts(text)
     text = replace(text, r"(MethodError: [^\n]*)\n.*"s => s"\1")
-    return replace(text, r"attempt to access (\d+×\d+ )?(Table|BitMatrix|SubMatrix\{.*\}|view\(.*\) with eltype \w+) at index" => "attempt to access an array at index")
+    # Julia writes the name `OneTo` with its module, because it does not export the name.
+    text = replace(text, "Base.OneTo{" => "OneTo{")
+    return replace(text, r"attempt to access (\d+×\d+ )?(Table|BitMatrix|CartesianIndices\{.*\}|SubMatrix\{.*\}|view\(.*\) with eltype \w+) at index" => "attempt to access an array at index")
 end
 
 """

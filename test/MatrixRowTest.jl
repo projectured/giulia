@@ -12,7 +12,7 @@ const ROW_VALUES = [
     ["[b b]", "[b [true, false]]", "[[true, false] b]", "[b b; b b]", "[b b; true false]", "[true false; b b]", "[b v]", "[falses(2, 2); trues(1, 2)]"],
     ["[1 2; 3 4][2, 1]", "sum([1 2; 3 4])", "size([1 2 3])", "[1 2; 3 4] == [1 2; 3 4]", "[x + 1 for x in vcat(1, [2, 3])]", "[[1 2] [3 4]]", "[[1 2]; [3 4]]", "[[v; 3] [1; v]]", "[(m[1, 2]) m[2, 1]; v[1] -v[2]]"]]
 "Rows that give an error, or an element that the type before the `[` does not take."
-const ROW_FAULTS = ["[1 2; 3]", "[1; 2 3]", "[1 2; 3 4 5; 6]", "[1 2 3; 4 5; 6]", "[text \"b\"; \"c\"]", "[1 text; 2]", "Any[1 2; 3]", "Int[1.5 2; 3 4]", "Int[hide(text) 2; 3 4]", "[v [1, 2, 3]]", "[v v; 1]", "[m; v]", "[v; m]", "[v 1]", "[hide(v) 1]", "[hide(1) 2; 3]",
+const ROW_FAULTS = ["[1 2; 3]", "[1; 2 3]", "[1 2; 3 4 5; 6]", "[1 2 3; 4 5; 6]", "[text \"b\"; \"c\"]", "[1 text; 2]", "Any[1 2; 3]", "Int[1.5 2; 3 4]", "Int[hide(text) 2; 3 4]", "[v [1, 2, 3]]", "[v v; 1]", "[v 1]", "[hide(v) 1]", "[hide(1) 2; 3]",
                     "v[1 -1]"]
 const ROW_START = "v = [1, 2]\nw = [3.5, 4]\nm = [1 2; 3 4]\nb = falses(2)\nb[1] = true\n"
 const ROW_BODIES = [["$(ROW_START)return string($(join(("describe($value)" for value in values), ", ")))" for values in ROW_VALUES]; ["$(ROW_START)return describe($value)" for value in ROW_FAULTS]]

@@ -1,5 +1,5 @@
-# A list from a rule with a `,` between two loops, `[f(r, c) for r in rows, c in columns]`, and the places `CartesianIndices(matrix)`. The compiler gives the loops their order (`compiler/BlockValue.gl`), and
-# the library gives the result its shape (`library/matrix.gl`, `library/cartesian.gl`). Each result is compared with the one of stock Julia. `MatrixRowTest.jl` has the rows in brackets.
+# A list from a rule with a `,` between two loops, `[f(r, c) for r in rows, c in columns]`. The compiler gives the loops their order (`compiler/BlockValue.gl`), and the library gives the result its shape
+# (`library/matrix.gl`). Each result is compared with the one of stock Julia. `MatrixRowTest.jl` has the rows in brackets, and `CartesianIndexTest.jl` has the places of a matrix.
 
 using Random: MersenneTwister
 load_helpers("MatrixForms")
@@ -32,21 +32,6 @@ const RULE_BODIES = [
     "return string([Int8(100 * r) for r in 1:2, c in 1:2])",
     "return string([x for x in hide(nothing), y in 1:2])"]
 
-const PLACE_BODIES = [
-    "grid = make_grid(2, 3)\nevery = CartesianIndices(grid)\nreturn string(every, typeof(every), size(every), length(every), first(every), last(every), every[2], every[2, 3], every[end], collect(every), every == CartesianIndices((2, 3)))",
-    "place = CartesianIndex(1, 2)\nother = CartesianIndex(2, 1)\nreturn string(place, typeof(place), place[1], place[2], place.I, Tuple(place), place + other, place - other, min(place, other), max(place, other), place < other, isless(other, place), place == CartesianIndex(1, 2), length(place), repr(place))",
-    "return string(CartesianIndex(3), CartesianIndex(1, 2, 3), CartesianIndex((4, 5)), CartesianIndex(1) + CartesianIndex(2), CartesianIndex(1, 2, 3) - CartesianIndex(1, 1, 1), min(CartesianIndex(1, 5, 3), CartesianIndex(2, 1, 3)), CartesianIndex(1, 2, 3) < CartesianIndex(3, 2, 1))",
-    "grid = make_grid(3, 4)\npart = CartesianIndex(2, 2):CartesianIndex(3, 4)\nreturn string(part, typeof(part), size(part), collect(part), view(grid, part), grid[part], sum(grid[part]), CartesianIndex(1, 1) in part, CartesianIndex(3, 3) in part, isempty(CartesianIndex(2, 2):CartesianIndex(1, 4)))",
-    "grid = make_grid(2, 3)\nreturn string([place for place in CartesianIndices(grid)  if grid[place] > 12], [Tuple(place) for place in CartesianIndices(grid) if place[1] == 2], count(place -> grid[place] > 20, CartesianIndices(grid)), add_all(grid), add_all(view(grid, 1:2, 2:3)))",
-    "grid = make_grid(2, 3)\nfor place in CartesianIndices(grid)\n grid[place] += place[1] * 100\nend\ngrid[CartesianIndex(1, 1)] = 7\nreturn string(grid, grid[[CartesianIndex(1, 1), CartesianIndex(2, 3)]], map(place -> grid[place] + 1, CartesianIndices(grid)))",
-    "grid = make_grid(5, 6)\nreturn string(find_outside([grid[r, c] % 9 for r in 1:5, c in 1:6]), find_largest([r * c % 7 for r in 1:4, c in 1:5], 1))",
-    "list = [5, 6, 7]\nreturn string(CartesianIndices(list), [list[place] for place in CartesianIndices(list)], list[CartesianIndex(2)], CartesianIndices((3,)), CartesianIndices((1:2, 3:4)), CartesianIndices((0, 2)), keys(make_grid(1, 2)))",
-    "grid = make_grid(2, 3)\nreturn string(checkbounds(Bool, grid, 2, 3), checkbounds(Bool, grid, 3, 1), checkbounds(Bool, grid, 6), checkbounds(Bool, grid, 7), checkbounds(Bool, grid, CartesianIndex(0, 1)), checkbounds(Bool, grid, CartesianIndex(2, 3)))",
-    "return string(make_grid(2, 3)[CartesianIndex(3, 1)])", "return string(CartesianIndices((2, 3))[7])", "return string(CartesianIndices((2, 3))[3, 1])", "checkbounds(make_grid(2, 3), CartesianIndex(0, 1))\nreturn \"no error\"",
-    "checkbounds(make_grid(2, 3), 3, 1)\nreturn \"no error\"", "return string(sort([CartesianIndex(2, 1), CartesianIndex(1, 2), CartesianIndex(1, 1)]), Dict(CartesianIndex(1, 2) => 3)[CartesianIndex(1, 2)], CartesianIndex(1, 2) in Set([CartesianIndex(1, 2)]))",
-    "place = hide(CartesianIndex(1, 2))\nreturn string(hide(make_grid(2, 3))[place], place + place, [hide(place)[1] for place in hide(CartesianIndices((2, 2)))  if true], typeof([place for place in hide(CartesianIndices((2, 2))) if place[1] == 1]))",
-    "return string(map(x -> x + 1, make_grid(2, 2)), map(x -> string(x), make_grid(1, 2)), map(x -> x > 11 ? 0.5 : x, make_grid(1, 2)), first(make_grid(2, 2)), last(make_grid(2, 2)))"]
-
 const RULE_VALUES = ["1:2", "1:3", "0:1", "[1, 2]", "[2.5, 1.0]", "(1, 2, 3)", "Any[1, 2.5]", "hide([1, 2])", "hide((3, 4))", "\"ab\"", "2:-1:1", "Int[]", "UInt8[1, 2]", "[true, false]", "Set([4])", "eachsplit(text, 'b')", "[x + y for x in 1:2 for y in 1:2]"]
 
 "A random list from a rule with two loops or more, whose element names each variable."
@@ -68,8 +53,4 @@ end
 @testset "a list from a rule with two loops" begin
     random = MersenneTwister(20261231)
     @test compare_form_bodies([RULE_BODIES; [draw_rule_body(random) for _ in 1:40]]) == []
-end
-
-@testset "the places of a matrix" begin
-    @test compare_form_bodies(PLACE_BODIES) == []
 end
