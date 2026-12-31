@@ -1861,7 +1861,8 @@ end
 - **A list is what `(items...,)` takes:** each value that a `for` loop takes, such as a tuple, an array, a text, a [rule](#a-rule-without-brackets) or a value with an own [`iterate`](#a-loop-over-a-value-of-the-program-iterate). All values come from left to right, and then the code reads the lists.
 - **When the compiler knows the count of each list,** the call is the call with the values, with the same errors. Else the call selects its method when the program runs, and a call that no method takes throws a `MethodError`.
   A function that the program does not have is an error of the edit in both cases.
-- **`push!(list, values...)` adds each value, one after the other,** as in Julia. An own method such as `Base.push!(book::Book, pages...)` takes the whole list. The call gives no value, unless an own method surely takes the list. Of a list that no method takes whole, Julia gives
+- **`push!(list, values...)` adds each value, one after the other,** as in Julia. An own method such as `Base.push!(book::Book, pages...)` takes the whole list. When its body calls `push!` for a value of an open type, it
+  needs a written result type, because this call can select the method again. The call gives no value, unless an own method surely takes the list. Of a list that no method takes whole, Julia gives
   the first two values to one `push!`. So a list of three values or more ends the run when its first value has an own `push!` for two values, or one whose types do not take each value.
 - **A function with `...` can be a value,** and each call of the value can have another number of values. [A closure and a local function](#closures-and-functions-as-values) can have an argument with `...` too.
 - **An array with a list takes each element as an array without one does.** `Cell[cell, row...]` changes each value into a `Cell`, or throws the `MethodError` of Julia. Without a written type, the elements give the type: `[1, row...]` is a

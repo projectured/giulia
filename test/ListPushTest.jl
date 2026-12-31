@@ -15,7 +15,7 @@ const LIST_PUSH_HEAD = TEXT_FUNCTIONS * """
         push!(chain.items, (value, length(chain.items)))
         return chain
     end
-    # One with a method for all values, as `push!(::ReferencedDocument, values...)` of the editor.
+    # One with a method for all values. It can call itself, because the type of the pages is open, so it has a written result type.
     struct Book
         pages::Any
     end
@@ -28,7 +28,10 @@ const LIST_PUSH_HEAD = TEXT_FUNCTIONS * """
         end
         return pages
     end
-    Base.push!(book::Book, values...) = (push!(get_pages(book), get_all_pages(values)...); book)
+    function Base.push!(book::Book, values...)::Book
+        push!(get_pages(book), get_all_pages(values)...)
+        return book
+    end
     # One with a method for one value, one for two and one for all others, which need a type.
     mutable struct Stack
         text::String
