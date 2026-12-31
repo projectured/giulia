@@ -24,6 +24,11 @@ function open_database_for_reading(path::String)
     return handle[1]
 end
 
+# Whether a connection only reads, as one of `open_database_for_reading`.
+function is_read_only(database::Int)::Bool
+    return ccall((:sqlite3_db_readonly, SQLITE), Int32, (Int, Ptr{UInt8}), database, "main") == Int32(1)
+end
+
 # End the request when SQLite gives another status than 0.
 function check_database(database::Int, status::Int)
     if status != 0

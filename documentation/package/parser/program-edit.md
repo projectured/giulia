@@ -38,6 +38,10 @@ ask_program(["list", "color"])                 # the definitions with this text
 - **`version` asks about another program:** `ask_program(["show", "get_color(Circle)"]; version = 415)` reads the text that an edit with `from = 415` changes.
 - **`compare` names a branch.** After some edits, `ask_program(["compare", edit.branch]; version = 412)` gives all that changed since the program 412.
 - **A question that the command refuses throws an exception** with the reason. A hook can not ask while the compiler works.
+- **A question writes nothing.** It takes only the commands that read, and its connection to the store can not write.
+- **An answer is right, or it is an exception.** A question makes no check. When the store has none of the compiler in this process, or when a library of C changed after the last one, the exception says so. The next `edit_program`
+  makes the check for the program that it changes.
+- **A question sees each edit of this process at once,** and nothing of a refused one.
 
 ## The branch
 
@@ -120,5 +124,6 @@ An `EditException` has the reason as its `message`, which is the answer of `giul
 | Test | What it checks |
 | --- | --- |
 | [ProgramEditTest.jl](../../../test/ProgramEditTest.jl) | the names, the conflicts, the refused edits, the modified functions, and small rounds of the comparison below |
-| [ChangeChecks.gl](../../../test/ChangeChecks.gl) | the questions, the hook, a stop at each moment of an edit, and a stop after another agent built on the edit |
+| [QuestionChecks.gl](../../../test/QuestionChecks.gl) | the questions: each command that is refused, a question after an edit, no write into the store, and the two cases without a right check. [ProgramQuestionTest.jl](../../../test/ProgramQuestionTest.jl) runs them |
+| [ChangeChecks.gl](../../../test/ChangeChecks.gl) | the hook, a stop at each moment of an edit, and a stop after another agent built on the edit |
 | `own-edits` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 200 random edits give the definitions and the answers of the check that `giulia set` gives, and no edit goes away while other agents edit the same branch |

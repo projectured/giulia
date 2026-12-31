@@ -3,10 +3,9 @@
 #     ask_program(["show", "get_color(Circle)"])
 #     ask_program(["uses", "get_color(Circle)"])
 
-const OWN_VERSION_NAME = "the program"       # stands for the branch in a command, which a question does not name
-
 # Answer the command `show`, `uses`, `list`, `compare` or `versions`, whose words come without the branch. The answer is about the version of the program from which the next edit starts: that of the
 # last edit of this process, or that of the build. `version` is the number of another program, such as that of an edit before. A command that `giulia` refuses throws an exception with its reason.
+# A question writes nothing into the store, because its connection only reads.
 function ask_program(words::Vector{String}; version::Int = 0)::String
     command = get_parameter(words, 1, "")
     if !is_read_command(command)
@@ -26,7 +25,7 @@ function ask_program(words::Vector{String}; version::Int = 0)::String
     if version == 0
         version = own.program
     end
-    store = make_own_connection(own, open_store(combine_texts([own.folder, "/"])))
+    store = make_own_connection(own, open_database_for_reading(get_own_store_path(own)))
     try
         start_reading!(store)
         if !has_stored_program(store.database, version)

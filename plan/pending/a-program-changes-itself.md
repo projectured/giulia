@@ -514,8 +514,8 @@ the processor time for its own process. The variables stayed as before the reque
 
 `branches`, `instances` and `explain-fault` also change nothing. They stay refused, because an edit already gives the name of its branch, and a program has no instances.
 
-**A question changes no definition, no branch and no file of a person. But today it can write a check into the store.** A check is what the compiler found out about a program. This came up on 2026-12-31 from a read of the code, and no
-test ran for it.
+**A question changes no definition, no branch and no file of a person. But today it can write a check into the store.** A check is what the compiler found out about a program. This came up on 2026-12-31 from a read of the code, and a
+test showed it on 2027-01-01.
 
 - **The cause:** a question opens the store with a connection that can write (`open_store` in [ProgramQuestion.gl](../../parser/ProgramQuestion.gl)). The five commands open the program with `open_program`, and this function writes in
   two cases:
@@ -526,26 +526,28 @@ test ran for it.
   [OwnStore.gl](../../server/OwnStore.gl)). SQLite then refuses each write, so no later change of a command can bring one back.
 - **The answer is right, or it is a message.** In the two cases, the question makes no check and gives no old answer. It throws an exception with one of these texts:
 
-      the program 412 has no check of this version of Giulia, and a question makes none; the next edit_program makes it
-      the library libSDL2-2.0.so.0 is not the one of the last check of the program 412, and a question makes no new check; the next edit_program makes it
+      the program 412 has no check of the compiler in this process, and a question makes none; `edit_program` makes one for the program that it changes
+      the library libSDL2-2.0.so.0 changed after the last check of the program 412, and a question makes no new check; `edit_program` makes one for the program that it changes
 
-- **The next edit makes the check,** also an edit that is refused after it, because `edit_program` opens the program with a connection that writes.
+- **The next edit makes the check,** also an edit that is refused after it, because `edit_program` opens the program with a connection that writes. It makes the check only for the program that it changes. So a comparison with a
+  branch of another compiler stays refused.
 - **A new file of a library with the same content is no such case.** The compiler compares the content, so the answer is right. Only the note about the new file stays out of the store.
 - **Rejected: the answers of the check that the store has,** in the two cases. They can be wrong for this compiler or this library, and nobody sees it.
 
 **A question sees each edit of its own program at once.** `edit_program` ends its transaction before it returns. The new version can then still be in the log of SQLite and not in the file of the store, and a connection that only reads
 finds it there too. A refused edit leaves nothing, so a question after it reads the version from before.
 
-**The tests,** which come with the merge after the fifth join:
+**The tests** are in [QuestionChecks.gl](../../test/QuestionChecks.gl), and `ProgramQuestionTest` runs them. They have a file of their own, because the two complete checks of the program need too many instructions beside the other checks
+of `ProgramChangeTest`. The source of before failed in four of the six checks.
 
-- [ ] One test for each of the 28 refused commands: the message names the command. The test takes the names from the text of `giulia help`, so a new command can not stay without a test.
-- [ ] Each of the five commands, with each option, writes nothing. A second connection reads `PRAGMA data_version` before and after the question, and this number changes with each write of another connection. The files of the folder
+- [x] One test for each of the 28 refused commands: the message names the command. The test takes the names from the text of `giulia help`, so a new command can not stay without a test.
+- [x] Each of the five commands, with each option, writes nothing. A second connection reads `PRAGMA data_version` before and after the question, and this number changes with each write of another connection. The files of the folder
   stay the same too.
-- [ ] A program without a check of this compiler: each of the five commands gives the first text and writes nothing. After an edit, the same question gives its answer. This test fails before the repair.
-- [ ] The same for a library with another content, with the second text. This test fails before the repair. A library with a new date and the same content gives the answer.
-- [ ] An edit, then `show` and `uses` in the same run: both have the new text and the new callers, while the log of the store is not in its file yet. After a refused edit, both give the same as before it.
+- [x] A program without a check of this compiler: each of the five commands gives the first text and writes nothing. After an edit, the same question gives its answer. This test fails before the repair.
+- [x] The same for a library with another content, with the second text. This test fails before the repair. A library with a new date and the same content gives the answer. Before the repair, this question wrote too.
+- [x] An edit, then `show` and `uses` in the same run: both have the new text and the new callers, while the log of the store is not in its file yet. After a refused edit, both give the same as before it.
 
-**One text is also wrong.** `ask_program(["show", "get_color(Circle)", "--version", "9"])` without such a version answers with a command that nobody can type: `giulia versions the program get_color(Circle)`. The merge repairs this text.
+**One text was also wrong.** `ask_program(["show", "get_color(Circle)", "--version", "9"])` without such a version answered with a command that nobody can type: `giulia versions the program get_color(Circle)`. Now it names the call `ask_program(["versions", "get_color(Circle)"])`.
 
 ### 6.7 The complete way of the goal
 

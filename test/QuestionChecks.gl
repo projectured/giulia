@@ -1,0 +1,201 @@
+# Checks of a program that asks about itself with `ask_program`. The program is `ChangingProgram.gl`, and the helpers are those of `ChangeChecks.gl`. `ProgramQuestionTest.jl` builds the program, and
+# `run_question_checks` runs each check in a copy of the process.
+
+# An agent reads a definition, finds its callers, writes an edit and changes to the new version, only with new code. The texts of the program are those of the version from which the next edit starts.
+function check_questions()
+    first = get_first_version()
+    cells = Cell[]
+    program = combine_texts(["{\"program\": ", string(first), ", "])
+    shown = run_text("ask_program([\"show\", \"get_scale()\"])", cells, first)
+    check_parts(shown, [program, "return 2\\n"])
+    check_parts(run_text("ask_program([\"uses\", \"get_scale()\"])", cells, first), [program, "describe_shape(Circle)"])
+    check_parts(ask_program(["list", "get_scale"]), [program, "get_scale()"])
+    check_parts(ask_program(["versions", "get_scale()"]), [program, "\"versions\": [{"])
+    edit = edit_program(OTHER_SCALE)
+    second = combine_texts(["{\"program\": ", string(edit.version), ", "])
+    check_parts(ask_program(["show", "get_scale()"]), [second, "return 2.5\\n"])
+    change_and_check(edit.version)
+    check_parts(ask_program(["show", "get_scale()"]), [second, "return 2.5\\n"])
+    check_text(ask_program(["show", "get_scale()"]; version = first), shown)
+    check_parts(ask_program(["compare", edit.branch]; version = first), ["\"old_program\": ", "get_scale()"])
+    return check_text(draw_picture(), "circle 7.5, square 4, red, green, work 11")
+end
+
+# A question sees an edit of this process at once. The file of the store is then the same as before the edit, because the edit is only in the log of the store. A refused edit changes no answer.
+function check_questions_after_edit()
+    path = get_own_store_path(get_new_code().own)
+    questions = [["show", "get_scale()"], ["uses", "get_scale()"], ["list", "get_scale"]]
+    first = list_question_answers(questions)
+    state = describe_file_state(path)
+    edit = edit_program(combine_texts([OTHER_SCALE, "\nfunction get_double_scale()\n    return 2 * get_scale()\nend"]))
+    head = combine_texts(["{\"program\": ", string(edit.version), ", "])
+    second = list_question_answers(questions)
+    check_parts(second[1], [head, "return 2.5\\n", "get_double_scale()"])
+    check_parts(second[2], [head, "describe_shape(Circle)", "return 2 * get_scale()"])
+    check_parts(second[3], [head, "get_double_scale()"])
+    check_text(describe_file_state(path), state)
+    for text in ["function get_scale()\n    return missing_name\nend", "function get_scale()\n    return \"a\"\nend", "function get_scale("]
+        if get_problem(() -> edit_program(text)) == "no exception"
+            return check_text(text, "a refused edit")
+        end
+        check_text(join_texts(list_question_answers(questions), "\n"), join_texts(second, "\n"))
+    end
+    return first[1] != second[1] && first[2] != second[2] && first[3] != second[3]
+end
+
+# The size of a file and the time of its last change.
+@noinline function describe_file_state(path::String)::String
+    state = read_file_state(path)
+    return string(state[1], " ", state[2], " ", state[3])
+end
+
+@noinline function list_question_answers(questions::Vector{Vector{String}})::Vector{String}
+    answers = String[]
+    for words in questions
+        push!(answers, ask_program(words))
+    end
+    return answers
+end
+
+# A command that is no question: each one that `giulia help` lists, without the five that read. The page has a command at the start of each line with two spaces.
+@noinline function list_refused_commands()::Vector{String}
+    commands = String[]
+    for line in split_lines(write_usage("giulia"))
+        if starts_with(line, "  ") && !starts_with(line, "   ")
+            command = get_text_part(line, 3, find_byte(get_text_part(line, 3, ncodeunits(line)), 32) + 1)
+            if !has_text(["show", "uses", "list", "compare", "versions"], command) && !has_text(commands, command)
+                push!(commands, command)
+            end
+        end
+    end
+    return commands
+end
+
+# The questions with each option of their commands. The program has the branch of an edit, for `compare`.
+@noinline function list_option_questions(branch::String)::Vector{Vector{String}}
+    return [["show", "get_scale()"], ["show", "get_scale()", "make_marks()"], ["show", "get_scale()", "--numbers"], ["show", "test/ChangingProgram.gl"],
+            ["show", "get_scale()", "--version", "1"], ["versions", "get_scale()"], ["versions", "get_scale()", "--all"],
+            ["uses", "get_scale()"], ["uses", "get_scale()", "--all"], ["uses", "get_scale()", "--in", "test/ChangingProgram.gl"], ["uses", "get_scale()", "--reached-by", "draw_picture()"],
+            ["list"], ["list", "get_scale"], ["list", "get_scale", "--all"], ["list", "--in", "test/ChangingProgram.gl"], ["list", "--reached-by", "draw_picture()"],
+            ["compare", branch], ["compare", branch, "get_scale()"], ["compare", branch, "--names"], ["compare", branch, "--counts"], ["compare", branch, "--all"],
+            ["compare", branch, "--in", "test/ChangingProgram.gl"], ["compare", branch, "--reached-by", "draw_picture()"]]
+end
+
+# The names of the files in a folder.
+@noinline function describe_folder(path::String)::String
+    names = String[]
+    for entry in list_folder(path)
+        push!(names, entry.name)
+    end
+    return join_texts(names, " ")
+end
+
+# Ask each question. Another connection sees each write into the store: `PRAGMA data_version` then gives another number. Return the questions that wrote, or that gave another answer than `is_good` says.
+@noinline function list_wrong_questions(questions::Vector{Vector{String}}, version::Int, is_good::Any)::String
+    own = get_new_code().own
+    database = open_database_for_reading(get_own_store_path(own))
+    files = describe_folder(own.folder)
+    wrong = String[]
+    for words in questions
+        before = read_first_number(database, "PRAGMA data_version")
+        answer = get_question_refusal(words, version)
+        if read_first_number(database, "PRAGMA data_version") != before || describe_folder(own.folder) != files
+            push!(wrong, combine_texts([join_texts(words, " "), " writes into the store"]))
+        elseif !(is_good(answer)::Bool)
+            push!(wrong, combine_texts([join_texts(words, " "), " gives ", answer]))
+        end
+    end
+    close_database(database)
+    return join_texts(wrong, "\n")
+end
+
+@noinline function is_question_answer(answer::String)::Bool
+    return starts_with(answer, "the answer is ")
+end
+
+@noinline function count_in_own_store(query::String)::Int
+    database = open_database_for_reading(get_own_store_path(get_new_code().own))
+    count = read_first_number(database, query)
+    close_database(database)
+    return count
+end
+
+function check_questions_write_nothing()
+    edit = edit_program(OTHER_SCALE)
+    questions = list_option_questions(edit.branch)
+    check_text(list_wrong_questions(questions, get_first_version(), is_question_answer), "")
+    # A library with another date has the same content, so the answers are right. Only the note about the new file stays out of the store.
+    store_library_question()
+    check_text(string(count_in_own_store(combine_texts(["SELECT COUNT(*) FROM states WHERE question % ", string(KIND_ROOM), " = ", string(ASK_LIBRARY)]))), "1")
+    run_in_store("UPDATE libraries SET seconds = seconds - 1")
+    wrong = list_wrong_questions(questions, 0, is_question_answer)
+    run_in_store("UPDATE libraries SET seconds = seconds + 1")
+    return check_text(wrong, "")
+end
+
+# One question of each command. A question fails when it opens its program, so its options have no part in it.
+@noinline function list_short_questions(branch::String)::Vector{Vector{String}}
+    return [["show", "get_scale()"], ["versions", "get_scale()"], ["uses", "get_scale()"], ["list"], ["compare", branch]]
+end
+
+# Put the question about the version of the library `LIBC` into the check of the build, with the right answer. The server does this in the first check after it ran the code of a pure function of C.
+@noinline function store_library_question()
+    own = get_new_code().own
+    store = make_own_connection(own, open_store(combine_texts([own.folder, "/"])))
+    start_reading!(store)
+    start_writing!(store)
+    name = store_text!(store, LIBC)
+    add_to_list!(store, LIST_LIBRARIES, name)
+    run_commands!(store.database, combine_texts(["INSERT OR REPLACE INTO states SELECT ", string(name * KIND_ROOM + ASK_LIBRARY), ", checks.number, line, 0, version FROM checks, libraries WHERE program = ",
+                                                 string(get_first_version()), " AND path LIKE '%/", LIBC, "'"]))
+    end_writing!(store)
+    disconnect_store!(store)
+end
+
+# This check and the next one change the checks of the store for good, so they are the last ones of the list. The next edit makes the check that a question misses, and only for
+# its own program: a question about the branch `server` then still has no check.
+function check_questions_with_another_library()
+    store_library_question()
+    run_in_store("UPDATE libraries SET version = (SELECT MIN(number) FROM texts)")
+    check_text(list_wrong_questions(list_short_questions("server"), 0, answer -> has_text_in(answer, "the library ") && has_text_in(answer, " changed after the last check of the program ") &&
+                                                            has_text_in(answer, "; `edit_program` makes one for the program that it changes")), "")
+    edit = edit_program(OTHER_SCALE)
+    return check_text(list_wrong_questions(list_short_questions(edit.branch), 0, is_question_answer), "")
+end
+
+function check_questions_without_a_check()
+    run_in_store("INSERT INTO compilers VALUES (1000, 'another version', '')")
+    run_in_store("UPDATE checks SET compiler = 1000")
+    check_text(list_wrong_questions(list_short_questions("server"), 0, answer -> has_text_in(answer, " has no check of the compiler in this process, and a question makes none; `edit_program` makes one ")), "")
+    edit = edit_program(OTHER_SCALE)
+    return check_text(list_wrong_questions(list_short_questions(edit.branch), 0, is_question_answer), "")
+end
+
+function check_refused_questions()
+    check_parts(get_question_refusal(String[], 0), ["has the words of the command show"])
+    commands = list_refused_commands()
+    check_text(string(length(commands)), "28")
+    for command in commands
+        check_parts(get_question_refusal([command, "get_scale()"], 0), [combine_texts(["the words of the command show, uses, list, compare or versions, and not ", command])])
+    end
+    check_parts(get_question_refusal(["uses"], 0), ["without the branch"])
+    check_parts(get_question_refusal(["show", "get_scale()", "--version", "99"], 0), ["the store has no version 99 of get_scale(); `ask_program([\\\"versions\\\", \\\"get_scale()\\\"])` lists its versions"])
+    check_parts(get_question_refusal(["show", "get_size()"], 0), ["get_size()"])
+    check_parts(get_question_refusal(["show", "get_scale()"], 1000000), ["the store has no program 1000000"])
+    check_text(find_wrong_code(), "")
+    return check_text(draw_picture(), FIRST_PICTURE)
+end
+
+@noinline function get_question_refusal(words::Vector{String}, version::Int)::String
+    try
+        return combine_texts(["the answer is ", ask_program(words; version)])
+    catch exception
+        return describe_exception(exception)
+    end
+end
+
+const QUESTION_CHECKS = Any[check_questions, check_questions_after_edit, check_questions_write_nothing, check_refused_questions, check_questions_with_another_library, check_questions_without_a_check]
+
+function run_question_checks()
+    run_checks(QUESTION_CHECKS)
+end
