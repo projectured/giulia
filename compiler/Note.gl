@@ -457,13 +457,14 @@ function is_comparison_of_two(node::Node)
     return node.kind == NODE_CALL && get_rank(node.name) == RANK_COMPARISON && length(node.children) == 2
 end
 
-# Whether a sign that the printer does not write from the value, such as `\x41`, `\e` and `\'`, is in the quotes from `first` to `last`.
+# Whether a sign that the printer does not write from the value, such as `\x41`, `\e` and the `\'` of a text, is in the quotes from `first` to `last`.
 function has_special_letter(text::String, first::Int, last::Int)
     place = first
     while place < last
         if get_byte(text, place) == 92
             place = place + 1
-            if is_byte_in(get_byte(text, place), "xuUeabfv'")
+            byte = get_byte(text, place)
+            if is_byte_in(byte, "xuUeabfv") || byte == 39 && get_byte(text, first) != 39
                 return true
             end
         end

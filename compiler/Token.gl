@@ -552,8 +552,8 @@ end
 # Whether a token is a part of a literal such as `r"[a-z]+"i`: the name before the text, the text, or the flags. None of them is a name of the program.
 function is_in_literal(code::Lexer, index::Int)::Bool
     tokens = code.tokens
-    for start in max(1, index - 2):index
-        if start + 1 <= length(tokens) && tokens[start].kind == TOKEN_NAME && tokens[start + 1].kind == TOKEN_TEXT && tokens[start].last + 1 == tokens[start + 1].first &&
+    for start in (index - 2):index
+        if start >= 1 && start + 1 <= length(tokens) && tokens[start].kind == TOKEN_NAME && tokens[start + 1].kind == TOKEN_TEXT && tokens[start].last + 1 == tokens[start + 1].first &&
            get_byte(code.text, tokens[start + 1].first) == 34 &&
            (index < start + 2 || tokens[index].kind == TOKEN_NAME && tokens[start + 1].last + 1 == tokens[index].first)
             return true
