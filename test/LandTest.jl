@@ -477,6 +477,22 @@ end
     @test get_checks(first(compare(before, [before[1:3]; make_row("d", ""; class = "can not be cut")])).missing_rows) == ["d"]
 end
 
+@testset "a fault of the server is no refused check of Julia" begin
+    (; TestRow, read_result, print_report) = NightOfTests
+    make_answer(problems...; errors = [], passed = 0) = Dict("errors" => [Dict("message" => error) for error in errors], "tests" => Dict("passed" => passed, "problems" => collect(problems)))
+    problem = Dict("outcome" => "stopped", "exception" => "MethodError", "reason" => "no method fits")
+    @testset "$result" for (answer, result, message) in ((make_answer(; passed = 1), "passes", ""), (make_answer(), "refused", "the test does not run"), (make_answer(; errors = ["one", "two", "one"]), "refused", "one ⏎ two"),
+            (make_answer(problem), "differs", "stopped: MethodError no method fits"), (make_answer(Dict("outcome" => "failed")), "differs", "failed"), (Dict("error" => "a fault in the server: the stack is full"), "fault", "a fault in the server: the stack is full"),
+            (Dict("error" => "a fault in the server in the command set: killed"), "fault", "a fault in the server in the command set: killed"), (Dict("error" => "there is no branch a"), "refused", "the text"), (nothing, "refused", "the text"))
+        @test read_result(answer, "the text") == (result, message)
+    end
+    rows = [TestRow("core", line, "counts", "", 1, "@test $line", "f() = $line", result, message) for (line, (result, message)) in enumerate(["passes" => "", "refused" => "no `a`", "fault" => "the stack is full", "differs" => "failed"])]
+    report = sprint(output -> print_report(output, rows, "abc"))
+    @test contains(report, "\n1 checks are refused, because Giulia does not have a feature, 1 give another result than in Julia, and 1 stop the server with a fault.\n")
+    @test contains(report, "## Faults of the server: 1\n\n| Check | Code | Giulia |\n|---|---|---|\n| core.jl:3 | `` @test 3 `` | the stack is full |\n")
+    @test contains(report, "| `core.jl` | 4 | 1 | 1 | 1 | 1 | 25.0 % | 0 |\n") && contains(report, "## The reasons for a refused check: 1\n")
+end
+
 @testset "a round is not red when each of its differences has a known cause" begin
     known = [KnownDifference("one-number", 1, ["store", "forms"], r"^the answer has (.*) \d+\nand not \1 \d+$"m, Date(2026, 1, 1), "", ""),
              KnownDifference("lost-line", 2, ["store"], r"^no line for .*$"m, Date(2026, 1, 1), "", "")]

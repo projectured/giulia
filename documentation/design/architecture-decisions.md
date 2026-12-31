@@ -7315,6 +7315,12 @@ The type of a closure names the machine code that makes it, so the two calls giv
 - **Two closures that are not the same can have one `objectid` and one `hash`,** when only a closure in the type of a type parameter tells them apart. The number of such a type comes from the place of its closure alone, because one code can
   know a type of a variable that another code does not know. Two closures that are the same always have one number.
 - **`typeof(a) === typeof(b)`** has the two values, so it gives the answer of Julia. When a program compares only two types and a variable has an open type, no answer is right for each value. Then the run ends with a message, as `isbitstype` does. It never gives a wrong answer in silence.
+- **A closure can use the type of another closure,** as `() -> T[]` does in `make_typed(hold(1.5, 1))` with `hold(value, size::S) where {S} = () -> value`. Julia has another `T` for `hold(nothing, 1)`, and the type here is the same one. Then `===`, `==`, `isequal` and
+  `typeof(a) === typeof(b)` of two such closures end the run with the message too.
+  - **Price:** `f === f` ends the run for such a closure `f` without a variable, where Julia gives `true`. Each value of its type has one address, so nothing says that the two are one value. With a variable, a value of an open type at one address is
+    itself. A closure that does not use the type parameter is not concerned.
+- **A closure of a method without type parameters has no mark of its place,** because one machine code makes it. When a variable has an open type, Julia still gives two values two types. The type here is one, and `typeof(a) === typeof(b)` gives `true`
+  in silence (fault 452). `===` of two values of `struct Tag{F} end` with such a type for `F` does this too, because no field holds the closure. A mark for these closures gives the answer of Julia there, and it ends the run at each `S === T` and each `Dict` with such a type as a key. So it needs a count in the programs that people run first.
 - **Values that are no closures keep their way.** The new comparison starts only after two type numbers differ and both descriptions have the mark for such a closure.
 - **A method with one type parameter for two arguments still sees two types.** `f(a::F, b::F) where {F}` takes no two closures that two codes made, because the selection of a method reads the type numbers. `value isa F`, `S <: T` and the type of `[a, b]` read them too, so they give another answer than Julia
   ([language.md](../package/compiler/language.md#closures-and-functions-as-values)).
