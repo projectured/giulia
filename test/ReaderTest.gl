@@ -1066,6 +1066,8 @@ end
 function test_reader_refuses_a_bad_call_of_c()
     return are_refused([
         make_refused_return("ccall(:strlen, Int, (Ptr{UInt8},), a)", ""),
+        make_refused_body("ccall(: jl_set_task_tid, Cint, (Any, Cint), a, 1)\nreturn a", 2, "write a call of C as"),
+        make_refused_body("ccall(:#= c =#jl_set_task_tid, Cint, (Any, Cint), a, 1)\nreturn a", 2, "write a call of C as"),
         make_refused_return("ccall((:f, LIBC), Int, (Int,), a, a)", "number of values"),
         make_refused_return("ccall((:f, LIBC), Row, ())", "a struct only by its address"),
         make_refused_return("ccall((:f, LIBC), Int, (Row,), a)", "a struct only by its address"),

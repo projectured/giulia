@@ -109,6 +109,8 @@ end
 function make_written_value(printer::Printer, node::Node)::Node
     if node.kind == NODE_KEPT && length(node.children) == 1
         return make_written_value(printer, node.children[1])
+    elseif is_own_test(node)
+        return make_written_value(printer, get_written_test(node))
     end
     written = make_written_tree(printer, node)
     if find_mark(printer, node) == "" || prints_own_mark(node)
