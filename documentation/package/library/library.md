@@ -188,8 +188,11 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `unique`, `unique!` | a list, for `unique!` a `Vector`; `unique` also with a function before the list |
 | | `allunique`, `issubset` | one value with a loop, for `issubset` two of them |
 | | `isdisjoint` | [two collections](#the-sets) with a `length`: whether they have no common item |
-| | `union`, `union!`, `setdiff`, `setdiff!`, `symdiff`, `intersect`, `intersect!`, `filter`, `filter!` | one set and another one; `union!`, `union`, `setdiff!`, `setdiff` and `symdiff` also take an array |
+| | `union!`, `setdiff`, `setdiff!` | a set and a second value with a loop, such as another set, an array, a range or a tuple |
+| | `intersect!`, `symdiff!` | two sets |
+| | `filter`, `filter!` | a function and a set |
 | | `in!`, `sizehint!` | a key and a set, and a set with a count of keys |
+| [library/joinedset.gl](../../../library/library/joinedset.gl) | `union`, `intersect`, `intersect!`, `symdiff`, `symdiff!` | a set and a second value with a loop, as for `union!`; it needs `library/type.gl`, and `library/set.gl` does not |
 | [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `IdDict{K,V}()`, `IdDict(a => b, c => d)`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `getkey` of a `Dict`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
 | | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names |
 | | `get!(Type, dictionary, key)` | the type of the value that comes into the dictionary when the key has none |
@@ -997,7 +1000,9 @@ end
 - **Two sets are equal** when they have the same keys, in any order. The types of their keys can differ. `hash` gives two equal sets one number.
 - **A key can be a struct with a field of an open type,** such as `struct Opt a::Union{Nothing,Int} end`. The search compares it with `===`, and the run process compares these fields
   ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)).
-- **`intersect(items, others)`** takes two of a set, a list and a tuple. The items of a tuple must have one type, and it must have at least one item. With a set first, the result is a set. Else it is a `Vector` with the items of the first one that stand in the other one too, each one time and in the order of the first one.
+- **A new set from two collections can hold the items of both.** `union`, `symdiff` and `intersect` give it the type that `promote_type` finds for the two types: `union(Set([1, 2]), [2.5])` is a `Set{Float64}`, and with `["a"]` it is a `Set{Any}`.
+  The keys of an `IdSet` stay as they are, so its type is the nearest one above both: `IdSet{Real}` for `Int` and `Float64`. `setdiff` and the functions with a `!` keep the type of the first set.
+- **`intersect(items, others)`** gives a set when a set stands first. Its keys come from the first set when the second collection is a larger set, dictionary or range, and else from the second collection, as in Julia. Without a set first, it takes a list or a tuple first, and a set, a list or a tuple second. The items of a tuple must then have one type, and it must have at least one item. The result is a `Vector` with the items of the first one that stand in the other one too, each one time and in the order of the first one.
   Its items have the type that [`vcat`](#one-list-from-many-values) gives. Two values `1:9` and `3:12` give the range `3:9`. Two ranges with steps have no method yet, and the run stops. An empty tuple and a
   tuple with items of different types have no method either.
 - **The hash of an `IdSet` comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
@@ -1051,7 +1056,7 @@ end
   - **`get` is also necessary** for `dictionary[key]`, `haskey`, `key in keys(dictionary)`, `entry in dictionary` and `==`.
   - **It equals each other dictionary with the same entries,** also a `Dict`, and it has the same hash. `==` looks up each entry of the first dictionary with the `get` of the second one. `isequal` is `true` at once for two values that are `===`.
 - **An own set** is a struct below `AbstractSet{T}` with `length`, `iterate` and `in`. It has `isempty`, `collect`, `Set(set)`, `union`, `issubset`, `==` and `hash`.
-- **What an own dictionary and an own set do not have yet:** `copy`, `merge`, `first(dictionary)`, `intersect(set, own)`, `keytype` and `valtype`. The keys and the values of each dictionary have no `first`. The checker refuses each of these calls.
+- **What an own dictionary and an own set do not have yet:** `copy`, `merge`, `first(dictionary)`, `keytype` and `valtype`. The keys and the values of each dictionary have no `first`. The checker refuses each of these calls.
   An own dictionary prints as a struct, and Julia prints its entries.
 - **The code of a dictionary is exact** when the compiler knows its type. When only the run knows it, the general code works in the same way and needs more time.
   A key and a value can be tuples there too, as in `sizes[("a", 14)] = value` with `value::Any`. An own function such as `find_place(items::Vector{T}, item::T)` takes no tuple of an open type yet, because its
@@ -1677,7 +1682,7 @@ optimizations that change a result. When a result still differs, it asks PCRE2 a
 [ListLibraryTest.jl](../../../test/ListLibraryTest.jl) calls the functions for each list with four own list types and with arrays, with known and with open types, and compares each text with stock Julia.
 
 [SetLibraryTest.jl](../../../test/SetLibraryTest.jl) makes 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` with ten kinds of keys, and compares them with the `IdSet` of stock Julia. It has different keys with one hash,
-and searches of the memory at each new value. [SetUseTest.jl](../../../test/SetUseTest.jl) has the use of a set in the cells of ProjecturEd and the union of lists. It also compares the machine code of a program without a set, with and without the
+and searches of the memory at each new value. [JoinedSetTest.jl](../../../test/JoinedSetTest.jl) compares the type of the keys of a set from two collections with stock Julia. [SetUseTest.jl](../../../test/SetUseTest.jl) has the use of a set in the cells of ProjecturEd and the union of lists. It also compares the machine code of a program without a set, with and without the
 group in the program.
 
 [DictionaryTest.jl](../../../test/DictionaryTest.jl) makes 10,080 random series of edits, also in loops, with a `Dict`, an `IdDict`, a `Set` and an `IdSet` and with nine kinds of keys. It compares them with a model in stock Julia that keeps the

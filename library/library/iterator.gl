@@ -1005,10 +1005,6 @@ function push_common!₉₀₆₃(kept::Vector{T}, items::A, others::B)::Vector{
     return kept
 end
 
-function intersect₇₁₂₁(first::U, items::B) where {U<:IndexedSet, B<:Union{AbstractVector,Tuple}}
-    return intersect(first, union!(Set(make_empty_list(items)), items))
-end
-
 # The common places of two ranges are a range. A range and a list give the items in the order of the list, as in Julia.
 function intersect₇₁₂₁(places::UnitRange{Int}, others::UnitRange{Int})::UnitRange{Int}
     return max(places.start, others.start):min(places.stop, others.stop)

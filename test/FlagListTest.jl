@@ -3,7 +3,7 @@
 
 load_helpers("LibraryCalls")
 
-const FLAG_LIBRARY = CALL_LIBRARY * read_groups("flags.gl")
+const FLAG_LIBRARY = CALL_LIBRARY * read_groups("joinedset.gl", "flags.gl")
 const FLAG_CALLS = ["falses(3)", "trues(2)", "falses(0)", "length(falses(3))", "falses(2) == [false, false]", "sum(trues(3))", "count(trues(3))", "any(falses(3))", "all(trues(3))", "falses(2)[3]", "copy(trues(1))",
                     "typeof(copy(trues(1)))", "typeof(falses(1))", "findall(trues(2))", "hash(falses(2)) == hash([false, false])", "eltype(falses(1))", "findfirst([false, true])", "findfirst(Bool[])"]
 const END_CALLS = ["$name($list, $count)" for name in ("first", "last") for list in ("[1, 2, 3]", "1:5", "2:2:10", "Int[]") for count in (0, 2, 9, -1)]

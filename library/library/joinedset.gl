@@ -1,0 +1,89 @@
+# The functions that join a set with the items of any other collection. The type of the keys of a new set comes from both.
+
+# The type of the items of a collection. The parts of a tuple have the nearest type above them, and those of a pair have the union of both types, as in Julia.
+function get_key_type₅₅₄₀₄(items::I)::Type where {I}
+    return eltype(items)
+end
+
+function get_key_type₅₅₄₀₄(parts::P)::Type where {P<:Union{NamedTuple,Tuple}}
+    return eltype([part for part in parts])
+end
+
+function get_key_type₅₅₄₀₄(pair::Pair{A,B})::Type where {A, B}
+    return Union{A,B}
+end
+
+function get_key_type₅₅₄₀₄(parts::Tuple{})::Type
+    return Union{}
+end
+
+# The type of the keys of a new set that takes the keys of a set and the items of another collection. An `IdSet` keeps each key as it is, so its type is the nearest one above both.
+function find_joined_type₅₅₄₀₅(set::U, items::I)::Type where {T, U<:AbstractSet{T}, I}
+    return promote_type(T, get_key_type(items))
+end
+
+function find_joined_type₅₅₄₀₅(set::IdSet{T}, items::I)::Type where {T, I}
+    return find_nearest_type(T, get_key_type(items))
+end
+
+# The nearest type above two types, for keys that must stay as they are: `Real` for `Int` and `Float64`, where `promote_type` gives `Float64`.
+function find_nearest_type₅₅₄₀₆(::Type{S}, ::Type{T})::Type where {S, T}
+    joined = promote_type(S, T)
+    if S <: joined && T <: joined
+        return joined
+    elseif S <: Number && T <: Number
+        for type in (Signed, Unsigned, Integer, AbstractFloat, Real)
+            if S <: type && T <: type
+                return type
+            end
+        end
+        return Number
+    end
+    throw(ArgumentError(string("the nearest type above ", S, " and ", T,
+                               " is not in the library yet")))
+end
+
+function union₇₁₁₇(first::U, items::I) where {U<:AbstractSet, I}
+    return union!(make_similar_set(first, find_joined_type(first, items), first), items)
+end
+
+# The keys are those of the first set when it is the smaller one of two collections that find an item fast, as in Julia.
+function intersect₇₁₂₁(first::U, items::I) where {U<:AbstractSet, I}
+    found = make_similar_set(first, find_joined_type(first, items), ())
+    if items isa Union{AbstractDict,AbstractRange,AbstractSet} && length(first) < length(items)
+        return push_shared!(found, first, items)
+    end
+    return push_shared!(found, items, first)
+end
+
+# Put the items that the other collection has too into a set.
+function push_shared!₅₅₄₀₇(set::U, items::I, others::J)::U where {U<:StoredSet, I, J}
+    for item in items
+        if item in others
+            push!(set, item)
+        end
+    end
+    return set
+end
+
+function intersect!₇₁₂₀(set::U, items::I)::U where {U<:StoredSet, I}
+    return intersect!(set, make_similar_set(set, get_key_type(items), items))
+end
+
+# The keys that stand in only one of the two.
+function symdiff₅₅₄₀₈(first::U, items::I) where {U<:AbstractSet, I}
+    return symdiff!(make_similar_set(first, find_joined_type(first, items), first), items)
+end
+
+# An item can stand in the other collection two times, and a set has it one time.
+function symdiff!₅₅₄₀₂(set::U, items::I)::U where {U<:StoredSet, I}
+    return symdiff!(set, make_key_set(get_key_type(items), items))
+end
+
+function symdiff!₅₅₄₀₂(set::U, items::Tuple{})::U where {U<:StoredSet}
+    return set
+end
+
+function make_key_set₅₅₄₀₉(::Type{T}, items::I)::Set{T} where {T, I}
+    return Set{T}(items)
+end
