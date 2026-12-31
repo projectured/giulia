@@ -1969,7 +1969,8 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     if node.name == NAME_COLON
         for index in 1:(length(node.children) - 1)
             part = node.children[index]
-            print_value!(printer, part, takes_rest(part) || starts_with_comparison(printer, part) || index > 1 && starts_with_colon(part), measure_range_rest!(printer, node.children, index, rest))
+            is_enclosed = takes_rest(part) || starts_with_comparison(printer, part) || index > 1 && starts_with_colon(part) || index == 1 && has_own_lines(part)
+            print_value!(printer, part, is_enclosed, measure_range_rest!(printer, node.children, index, rest))
             print!(printer, ":")
         end
         # Julia reads `a::b` as a value with a type.
