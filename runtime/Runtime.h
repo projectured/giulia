@@ -40,6 +40,7 @@ typedef struct {
     size_t code_space;                  // the size of the range of addresses that is for the code
     char **table;
     int64_t slot_count;
+    char *missing_entry;                // what stands in the table for a slot without code, or NULL
     char *marks;                        // the first page of the marks
     size_t marks_size;
     struct Text **names;                // the names of some slots, which the server gives: the name that Julia prints of a type, and for a
@@ -91,7 +92,8 @@ enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TE
 enum { TYPE_PART_SIZE = -8 };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS, IDENTITY_FIELDS };
 typedef struct {
-    int64_t kind;
+    int32_t kind;
+    int32_t constructors;               // the number of the slot with the calls of the type itself, such as `calls Label`, or 0. The program has this block only when it can call the type
     int64_t size;                       // of a struct or a box, or of one element of an array
     int32_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0 for a value that no call takes; only the code reads the list
     int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0, and `PLACED_CLOSURE_MARK`
@@ -766,14 +768,13 @@ typedef struct Machine {
     // `slot` is the slot `field size` of the name. `take_called_field` gives the field as `enum CalledField` says. `write_called_field` writes a value of an
     // open type and gives NULL. For a value that has not the type of the field, it writes nothing and gives this type. With `types`, it does what `write_field` does.
     // `ask_fields` answers an `enum FieldQuestion` about the type `asked`, or about a value. `list_field_names` gives an open tuple with the names of all fields of a type, as
-    // symbols, or with the names of the properties of the value `asked`. The names of the parts of a tuple are their numbers, of the type `number_type`. It is 0 in a loop, which takes
-    // only symbols.
+    // symbols, or with the names of the properties of the value `asked`. The names of the parts of a tuple are their numbers, of the type `number_type`.
     char *(*take_called_field)(char **table, int64_t slot, char *value, const Text *name, int64_t form);
     const char *(*write_called_field)(char **table, int64_t slot, char *value, const Text *name, char *new_value, const int64_t *types);
     int64_t (*ask_fields)(char **table, int64_t slot, int64_t question, const char *asked, const Text *name);
     char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value, int64_t number_type);
     // `getfield(x, i)` and `isdefined(x, i)` with a number use the next one. It gives the field at this place, as `enum FieldUse` says: as a value of an open type, as
-    // its address, or NULL for a field that Julia calls undefined. `slot` is the slot `field ()`.
+    // its address, or NULL for a field that Julia calls undefined, or as the symbol of its name. `slot` is the slot `field ()`.
     char *(*take_field_at)(char **table, int64_t slot, char *value, int64_t number, int64_t use);
     // The code of a method with type parameters that compiles one time for each type uses the next six. `make_type` gives the number of the type of a form of
     // `MadeType.h`, in which the type parameters have the types at `types`. `make_struct` gives a struct of a type from the `count` values of its first fields, which are
@@ -840,6 +841,7 @@ typedef struct Machine {
     TakeOutput *take_error_output;      // the same for the text that a program writes to `stderr`
     Text **names;                       // those of the program that runs, which the print reads
     int64_t name_count;
+    char *missing_entry;                // as in its `Program`
     Text **field_names;
     char *region;
     void (*leave)(void);
@@ -897,7 +899,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //                                                      the value, whose print is the text of the fault
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 //   FAULT_NOT_YET                                      the address of the text of the reason
-//   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value
+//   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value. For a type, the negative address of its description
 //   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, an `exit`, or a C function that ended the process, and the machine has the text
 //   FAULT_CONSTANT                                     the slot of the method of a computed constant, and a number of `enum ConstantFault`. The fault has the sum: the number
 //                                                      times `CONDITION_PLACE_UNIT`, and the slot
@@ -1013,6 +1015,8 @@ void take_end_signal(void);
 void finish_end_signal(void);
 void end_at_signal(int number);
 _Noreturn void end_at_asked_signal(void);
+// The program of the last call.
+Program *get_called_program(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 int64_t call_end_functions(bool is_of_last_run);
 bool was_stack_full(void);

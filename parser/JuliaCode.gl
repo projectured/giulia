@@ -1,0 +1,307 @@
+# The code of the language for a tree of the parser of Julia, as `Meta.parse` of Julia and `parse_written_code` give it. `parse_code`, `write_code_text` and `run_code` know only the language.
+#
+# In Julia, a function gives the value of its last statement, and in the language it gives a value only with `return`. So each function gets its `return` here:
+#
+#     map(items) do item             map(function (item)
+#         size = item.size               size = item.size
+#         2 * size                       return 2 * size
+#     end                            end, items)
+#
+# The short forms of the tree of Julia get their long form: `f(x) = x`, `a += 1`, `a < b < c`, `a + b + c` as one call, `elseif`, `do`, `for i in a, j in b` and `(a = 1, b = 2)`. A comment and a
+# mark such as `@inbounds` are no part of the code.
+
+function convert_julia_code(code::Any)::Any
+    return parse_code(write_code_text(change_julia_code(make_names(), code)))
+end
+
+const JULIA_UPDATES = ["+=", "-=", "*=", "/=", "//=", "÷=", "%=", "^=", "|=", "&=", "⊻=", "<<=", ">>=", ">>>="]
+
+function change_julia_code(names::TextTable, value::Any)::Any
+    if !(value isa Code)
+        return value
+    elseif is_julia_mark(value)
+        return change_julia_code(names, value.args[length(value.args)])
+    end
+    head = string(value.head)
+    if length(value.args) == 2 && (head == "->" || head == "function" && has_code_head(value.args[1], "tuple"))
+        return Code(Symbol("->"), Any[change_closure_arguments(names, value.args[1]), add_last_return(names, change_julia_code(names, value.args[2]))])
+    end
+    parts = change_julia_codes(names, value.args)
+    count = length(parts)
+    if head == "tuple" && has_only_assignments(value)
+        return Code(:tuple, Any[Code(:parameters, make_keyword_parts(parts))])
+    elseif count == 2 && (head == "function" || head == "macro")
+        return Code(value.head, Any[parts[1], add_last_return(names, parts[2])])
+    elseif count == 2 && head == "=" && is_code_signature(parts[1])
+        return Code(Symbol("function"), Any[parts[1], add_last_return(names, parts[2])])
+    elseif count == 2 && has_julia_update(head)
+        return change_update(Symbol(get_text_part(head, 1, ncodeunits(head) - 1)), parts[1], parts[2])
+    elseif count == 2 && head == "do" && has_code_head(parts[1], "call")
+        call = (parts[1]::Code).args
+        return Code(:call, join_values(Any[call[1], parts[2]], get_last_parts(call, 2)))
+    elseif count == 2 && head == "for" && has_code_head(parts[1], "block")
+        return change_loops((parts[1]::Code).args, parts[2])
+    elseif count > 1 && head == "elseif"
+        # Its condition is a block with one statement.
+        return Code(:block, Any[Code(Symbol("if"), join_values(copy((parts[1]::Code).args), get_last_parts(parts, 2)))])
+    elseif count > 4 && count % 2 == 1 && head == "comparison"
+        return change_comparison(parts)
+    elseif count > 2 && head == "call"
+        return change_operation(parts)
+    elseif count == 2 && head == "macrocall" && parts[1] == Symbol("@async")
+        # A task has the value of its last statement too.
+        last_part = return_last_value(names, parts[2])
+        if !has_code_head(last_part, "return")
+            parts[2] = last_part
+        end
+    end
+    return Code(value.head, parts)
+end
+
+# The parts of a code without comments. The statements of a line such as `a; b` are a `:toplevel` of their own.
+function change_julia_codes(names::TextTable, values::Vector{Any})::Vector{Any}
+    codes = Any[]
+    for value in values
+        if has_code_head(value, "toplevel")
+            join_values(codes, change_julia_codes(names, (value::Code).args))
+        elseif !has_code_head(value, "comment") && !has_code_head(value, "long_comment")
+            push!(codes, change_julia_code(names, value))
+        end
+    end
+    return codes
+end
+
+function get_last_parts(parts::Vector{Any}, first::Int)::Vector{Any}
+    others = Any[]
+    for index in first:length(parts)
+        push!(others, parts[index])
+    end
+    return others
+end
+
+# Whether code is a mark such as `@inbounds`, which changes the speed and not the meaning.
+function is_julia_mark(code::Code)::Bool
+    if code.head != :macrocall || length(code.args) < 2 || !(code.args[1] isa Symbol)
+        return false
+    end
+    name = string(code.args[1])
+    return name == "@inline" || name == "@inbounds" || name == "@simd" || name == "@nospecialize"
+end
+
+function has_julia_update(head::String)::Bool
+    for sign in JULIA_UPDATES
+        if head == sign
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a tuple is `(a = 1, b = 2)`, which has names. The one part of `((a += 1),)` is another code.
+function has_only_assignments(tuple::Code)::Bool
+    for part in tuple.args
+        if !has_code_head(part, "=")
+            return false
+        end
+    end
+    return length(tuple.args) > 0
+end
+
+# Whether the left side of an `=` is the head of a function, as in `f(x)::Int = x`.
+function is_code_signature(value::Any)::Bool
+    if (has_code_head(value, "::") || has_code_head(value, "where")) && length((value::Code).args) > 1
+        return is_code_signature((value::Code).args[1])
+    end
+    return has_code_head(value, "call")
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------------- functions
+
+# The arguments of a closure as a tuple. `x -> x` has no list, and `(x; size = 2) -> x` has a block. A default value is an assignment in Julia.
+function change_closure_arguments(names::TextTable, value::Any)::Code
+    if has_code_head(value, "tuple")
+        return Code(:tuple, make_keyword_parts(change_julia_codes(names, (value::Code).args)))
+    elseif has_code_head(value, "block")
+        parts = make_keyword_parts(change_julia_codes(names, (value::Code).args))
+        return Code(:tuple, Any[parts[1], Code(:parameters, get_last_parts(parts, 2))])
+    end
+    return Code(:tuple, make_keyword_parts(Any[change_julia_code(names, value)]))
+end
+
+function make_keyword_parts(parts::Vector{Any})::Vector{Any}
+    keywords = Any[]
+    for part in parts
+        if has_code_head(part, "=")
+            push!(keywords, Code(:kw, (part::Code).args))
+        else
+            push!(keywords, part)
+        end
+    end
+    return keywords
+end
+
+# The block of a function with a `return` before its last value.
+function add_last_return(names::TextTable, body::Any)::Code
+    parts = Any[body]
+    if has_code_head(body, "block")
+        parts = copy((body::Code).args)
+    end
+    count = length(parts)
+    if count > 0
+        parts[count] = return_last_value(names, parts[count])
+    end
+    return Code(:block, parts)
+end
+
+# The last statement of a function with a `return` before its value, in each of its paths. A statement without a value, such as a loop, stays.
+function return_last_value(names::TextTable, value::Any)::Any
+    if value isa Code
+        head = string(value.head)
+        parts = copy(value.args)
+        count = length(parts)
+        if head == "block"
+            return add_last_return(names, value)
+        elseif head == "let" && count == 2
+            return Code(value.head, Any[parts[1], add_last_return(names, parts[2])])
+        elseif head == "if" && has_code_head(parts[2], "block") && (count == 2 || has_code_head(parts[3], "block"))
+            for index in 2:count
+                parts[index] = add_last_return(names, parts[index])
+            end
+            return Code(value.head, parts)
+        elseif head == "try" && count > 2
+            parts[1] = add_last_return(names, parts[1])
+            if parts[3] !== false
+                parts[3] = add_last_return(names, parts[3])
+            end
+            return Code(value.head, parts)
+        elseif is_only_statement(names, value)
+            return value
+        end
+    end
+    return Code(Symbol("return"), Any[value])
+end
+
+# Whether code can only stand as a statement: it ends the path, it is a loop, a definition or a condition, or it is a call of the language that gives no value.
+function is_only_statement(names::TextTable, value::Any)::Bool
+    if !(value isa Code)
+        return false
+    end
+    head = string(value.head)
+    if head == "&&" || head == "||"
+        return has_code_head(value.args[2], "=") || is_only_statement(names, value.args[2])
+    elseif head == "if" && length(value.args) == 3
+        return is_only_statement(names, value.args[2]) && is_only_statement(names, value.args[3])
+    elseif head == "call" && value.args[1] isa Symbol
+        name = find_number(names, string(value.args[1]))
+        return name == NAME_REQUIRES || name == NAME_PROVIDES || name != 0 && gives_no_value(make_node(NODE_CALL, name, Node[]))
+    end
+    for other in ["return", "break", "continue", "for", "while", "local", "function", "struct", "abstract", "const", "macro"]
+        if head == other
+            return true
+        end
+    end
+    return false
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------------- short forms
+
+# The first or the second use of a value that runs one time. A name and a literal can stand two times, but the `end` of `list[end]` is the call of a function.
+function make_use(value::Any, is_first::Bool)::Any
+    if value != Symbol("end") && !(value isa Code) || has_code_head(value, "quote")
+        return value
+    elseif value isa Code && value.head == Symbol("...")
+        return Code(value.head, Any[make_use(value.args[1], is_first)])
+    elseif is_first
+        return Code(:kept, Any[0, value])
+    end
+    return Code(:kept, Any[0])
+end
+
+# `list[f(x)] += 1` as `list[f(x)] = list[f(x)] + 1`, in which `f(x)` runs one time. The first use of the item in `item.size += 1` is on the left side.
+function change_update(operator::Symbol, place::Any, value::Any)::Code
+    if !(place isa Code && (place.head == :ref || place.head == Symbol(".")))
+        return Code(Symbol("="), Any[place, Code(:call, Any[operator, place, value])])
+    end
+    is_field = place.head == Symbol(".")
+    left = Any[]
+    right = Any[]
+    for part in place.args
+        push!(left, make_use(part, is_field))
+        push!(right, make_use(part, !is_field))
+    end
+    return Code(Symbol("="), Any[Code(place.head, left), Code(:call, Any[operator, Code(place.head, right), value])])
+end
+
+# `a < f(x) < b` as `a < f(x) && f(x) < b`, in which `f(x)` runs one time. The parts are the values with the signs between them.
+function change_comparison(parts::Vector{Any})::Code
+    count = length(parts)
+    code = make_comparison(make_use(parts[count - 2], false), parts[count - 1], parts[count])
+    for place in (count - 3):-2:2
+        first = parts[place - 1]
+        if place > 2
+            first = make_use(first, false)
+        end
+        code = Code(Symbol("&&"), Any[make_comparison(first, parts[place], make_use(parts[place + 1], true)), code])
+    end
+    return code
+end
+
+function make_comparison(first::Any, sign::Any, second::Any)::Code
+    if sign == Symbol("<:")
+        return Code(Symbol("<:"), Any[first, second])
+    end
+    return Code(:call, Any[change_letter_sign(sign), first, second])
+end
+
+# `a + b + c` as `(a + b) + c`, and `a ≤ b` as `a <= b`.
+function change_operation(parts::Vector{Any})::Code
+    sign = change_letter_sign(parts[1])
+    code = Code(:call, join_values(Any[sign], get_last_parts(parts, 2)))
+    if length(parts) < 4 || sign != Symbol("+") && sign != Symbol("*") || has_special_argument(code)
+        return code
+    end
+    code = Code(:call, Any[sign, parts[2], parts[3]])
+    for index in 4:length(parts)
+        code = Code(:call, Any[sign, code, parts[index]])
+    end
+    return code
+end
+
+function change_letter_sign(sign::Any)::Any
+    if sign == Symbol("≤")
+        return Symbol("<=")
+    elseif sign == Symbol("≥")
+        return Symbol(">=")
+    elseif sign == Symbol("≠")
+        return Symbol("!=")
+    end
+    return sign
+end
+
+# `for i in a, j in b` as a loop in a loop. A `break` ends both.
+function change_loops(places::Vector{Any}, block::Any)::Code
+    count = length(places)
+    code = Code(Symbol("for"), Any[places[count], change_breaks(block, count)])
+    for index in (count - 1):-1:1
+        code = Code(Symbol("for"), Any[places[index], Code(:block, Any[code])])
+    end
+    return code
+end
+
+# The body of `count` loops. A `break` in a loop or a function of the body belongs to this one.
+function change_breaks(value::Any, count::Int)::Any
+    if !(value isa Code)
+        return value
+    end
+    head = string(value.head)
+    if head == "break"
+        return Code(value.head, Any[count])
+    elseif head == "for" || head == "while" || head == "->" || head == "function" || head == "quote"
+        return value
+    end
+    parts = Any[]
+    for part in value.args
+        push!(parts, change_breaks(part, count))
+    end
+    return Code(value.head, parts)
+end

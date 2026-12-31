@@ -1744,9 +1744,10 @@ function is_side_statement(node::Node)
     return is_condition(node) || node.kind == NODE_DECLARES || node.kind == NODE_KEEPS
 end
 
-# Whether the right side of `value isa T` is a value, whose type only the run knows: a variable, a call, a field or an index. Each other form is a type in the text.
+# Whether the right side of `value isa T` is a value, whose type only the run knows: a variable, a call, a field, an index, or a type such as `kind{V}` with a variable `kind`. Each
+# other form is a type in the text.
 function stands_for_value(reader::PathReader, node::Node)
-    return node.kind == NODE_NAME && has_number(reader.variables, node.name) || node.kind == NODE_CALL || node.kind == NODE_FIELD || node.kind == NODE_INDEX
+    return node.kind == NODE_NAME && has_number(reader.variables, node.name) || node.kind == NODE_CALL || node.kind == NODE_FIELD || node.kind == NODE_INDEX || has_run_parts(reader, node)
 end
 
 const TYPE_OF_VARIABLE_FORM = "`typeof` of a variable is a type only in the braces of `new` and in the `Tuple{...}` of a `hasmethod` or an `invoke`; at each other place of a type it takes the name of a function"
@@ -2593,6 +2594,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
             node.name = get_c_meaning(node.name)
             read_sign!(reader, node)
         end
+    elseif has_run_parts(reader, node)
+        check_run_parts!(reader, node, assigned)
     elseif node.kind == NODE_PARAMETERS
         # A type is a value too.
         check_inner_type!(reader, node)
@@ -2842,7 +2845,7 @@ end
 function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     names = reader.reading.names
     node.children = list_given_values(node)
-    if node.name == 0 && node.children[1].kind == NODE_PARAMETERS
+    if node.name == 0 && node.children[1].kind == NODE_PARAMETERS && !has_run_parts(reader, node.children[1])
         type = node.children[1]
         check_made_type!(reader, type)
         node.name = type.name
@@ -2908,34 +2911,30 @@ end
 # The call of a value: a variable, a type parameter, a field, or another expression. The compiler does not know the keywords of the function. The
 # parser makes a node of this kind for `Ptr{T}(address)`, `Vector{T}(undef, count)` and `Box{Int}(3)` too, because a type in braces is no name there.
 function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
-    if has_computed_names(node.children[1])
+    type = node.children[1]
+    if type.kind != NODE_PARAMETERS || has_run_parts(reader, type)
+        read_call_keywords!(reader.reading, node)
+        for child in node.children
+            if child.kind != NODE_KEYWORD || child.name != 0
+                check_expression!(reader, get_argument(child), assigned)
+            end
+        end
+        return
+    elseif has_computed_names(type)
         check_computed_names!(reader, node, assigned)
         return
-    elseif node.children[1].kind == NODE_PARAMETERS && has_computed_type(reader, node.children[1])
+    elseif has_computed_type(reader, type)
         check_computed_new!(reader, node, assigned)
         return
-    elseif node.children[1].kind == NODE_PARAMETERS
-        type = node.children[1]
-        check_made_type!(reader, type)
-        values = Node[]
-        for index in 2:length(node.children)
-            push!(values, node.children[index])
-        end
-        node.kind = NODE_CALL
-        node.name = type.name
-        node.children = values
-        if is_vector_type(reader.reading.names, type.name)
-            check_new_array!(reader, node, assigned)
-        else
-            check_call!(reader, node, assigned)
-        end
-        return
     end
-    read_call_keywords!(reader.reading, node)
-    for child in node.children
-        if child.kind != NODE_KEYWORD || child.name != 0
-            check_expression!(reader, get_argument(child), assigned)
-        end
+    check_made_type!(reader, type)
+    node.kind = NODE_CALL
+    node.name = type.name
+    node.children = copy_nodes(node.children, 2, length(node.children))
+    if is_vector_type(reader.reading.names, type.name)
+        check_new_array!(reader, node, assigned)
+    else
+        check_call!(reader, node, assigned)
     end
 end
 

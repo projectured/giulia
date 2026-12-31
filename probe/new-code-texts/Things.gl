@@ -1,0 +1,28 @@
+# Definitions that mean the same in Giulia and in Julia. The random texts use them.
+
+struct Point{T}
+    x::T
+    y::T
+end
+
+struct Node
+    name::String
+    count::Int
+end
+
+function double(x)
+    return x * 2
+end
+
+function add_points(first::Point{Float64}, second::Point{Float64})
+    return Point{Float64}(first.x + second.x, first.y + second.y)
+end
+
+function get_name(node::Node)
+    return node.name
+end
+
+function get_count(node::Node)
+    return node.count
+end
+

@@ -234,6 +234,10 @@ calls that the program of now has. The first method of a struct that a variable 
 `MethodError`. The state of the instance says for each struct of its list whether the description in the process has calls. A struct that has none, there and in the
 program of now, brings nothing.
 
+**A type that a variable holds**, such as `types = [Label, Size]`, has the constructors of the program of now too. The code of the request that made the value names the type, or it takes the
+type of a value. So the server knows each type that can stay in a variable, and its list in the state of the instance has the blocks of the constructors of these types too. A later request
+brings these blocks only when its code calls a value that can be a type, and when one of its variables can hold a type.
+
 ## A closure in a request
 
 The code of a request can have closures and local functions, as the body of a function can:

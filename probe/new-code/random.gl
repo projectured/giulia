@@ -1,0 +1,140 @@
+# The random form of the trial: each round takes the steps that make a random type. In one half of the rounds the program makes a value of the type with its general code, and then new code names the
+# type. In the other half new code names the type first. The steps give the text of the type without a value, so each round knows its answers.
+
+mutable struct TrialRandom
+    state::UInt64
+end
+
+function take_random!(random::TrialRandom, count::Int)
+    state = random.state
+    state = xor(state, state << 13)
+    state = xor(state, state >>> 7)
+    state = xor(state, state << 17)
+    random.state = state
+    return Int((state >>> 1) % UInt64(count)) + 1
+end
+
+function trial_open(value::T) where {T}
+    return TrialBox{Union{Nothing,T}}(value)
+end
+
+# The first step is the type of the innermost value, and each other one puts a type around it.
+function make_random_steps!(random::TrialRandom)
+    steps = [take_random!(random, 4)]
+    for index in 1:take_random!(random, 5)
+        push!(steps, take_random!(random, 8))
+    end
+    return steps
+end
+
+function write_random_type(steps::Vector{Int})
+    type = ["TrialItem", "TrialLabel", "Int", "String"][steps[1]]
+    starts = ["TrialBox{", "TrialCell{", "Vector{", "TrialPair{", "TrialPair{String,", "TrialBox{Tuple{", "TrialCell{@NamedTuple{first::", "TrialBox{Union{Nothing,"]
+    ends = ["}", "}", "}", ",Int}", "}", ",Bool}}", ",longer_name::Float64}}", "}}"]
+    for index in 2:length(steps)
+        type = combine_texts([starts[steps[index]], type, ends[steps[index]]])
+    end
+    return type
+end
+
+function make_random_value(steps::Vector{Int})::Any
+    value::Any = TrialItem(7)
+    if steps[1] == 2
+        value = TrialLabel("label")
+    elseif steps[1] == 3
+        value = 7
+    elseif steps[1] == 4
+        value = "text"
+    end
+    for index in 2:length(steps)
+        step = steps[index]
+        if step == 1
+            value = trial_box(value)
+        elseif step == 2
+            value = trial_cell(value)
+        elseif step == 3
+            value = trial_list(value)
+        elseif step == 4
+            value = trial_pair(value, 1)
+        elseif step == 5
+            value = trial_pair("text", value)
+        elseif step == 6
+            value = trial_box((value, true))
+        elseif step == 7
+            value = trial_cell((; first = value, longer_name = 1.5))
+        else
+            value = trial_open(value)
+        end
+    end
+    return value
+end
+
+function ask_new_code!(new_code::NewCode, text::String)
+    get_new_code_values()[2] = nothing
+    run_new_code!(new_code, combine_texts(["get_new_code_values()[2] = (", text, ")\n"]))
+    return get_new_code_values()[2] === true
+end
+
+# Return what is wrong in a round, or "".
+function run_random_round!(new_code::NewCode, is_run_first::Bool, steps::Vector{Int}, other_steps::Vector{Int})
+    type = write_random_type(steps)
+    other = write_random_type(other_steps)
+    if is_run_first
+        get_new_code_values()[1] = make_random_value(steps)
+        get_new_code_values()[3] = make_random_value(other_steps)
+        if !ask_new_code!(new_code, combine_texts(["get_new_code_values()[1] isa ", type, " && typeof(get_new_code_values()[1]) == ", type]))
+            return "new code does not know the type"
+        elseif ask_new_code!(new_code, combine_texts(["get_new_code_values()[3] isa ", type])) != (type == other)
+            return combine_texts(["wrong answer for the other type ", other])
+        end
+    else
+        run_new_code!(new_code, combine_texts(["get_new_code_values()[4] = ", type, "[]\n"]))
+        get_new_code_values()[1] = trial_list(make_random_value(steps))
+        if !has_same_type(get_new_code_values()[1], get_new_code_values()[4])
+            return "the program makes another type"
+        end
+    end
+    return ""
+end
+
+function run_random_trial(arguments::Vector{String})
+    with(NEW_CODE_VALUES => make_new_code_values()) do
+        run_random_rounds(arguments)
+        return nothing
+    end
+    return
+end
+
+function run_random_rounds(arguments::Vector{String})
+    new_code = open_new_code(arguments[1], read_program_number(arguments[2]), arguments[3] == "run")
+    if has_word_in(arguments, "calls")
+        wait_for_calls!(new_code)
+    end
+    random = TrialRandom(UInt64(read_program_number(arguments[4])))
+    rounds = read_program_number(arguments[5])
+    wrong = 0
+    for round in 1:rounds
+        is_run_first = take_random!(random, 2) == 1
+        steps = make_random_steps!(random)
+        problem = ""
+        try
+            problem = run_random_round!(new_code, is_run_first, steps, make_random_steps!(random))
+        catch exception
+            problem = describe_new_code_fault(exception)
+        end
+        if round % 50 == 0
+            GC.gc()
+        end
+        if has_word_in(arguments, "forget")
+            forget_program!(new_code)
+        end
+        if problem != ""
+            wrong = wrong + 1
+            if wrong <= 8
+                println("WRONG in round ", round, ", the run first: ", is_run_first, ", ", write_random_type(steps), ": ", problem)
+            end
+        end
+    end
+    println(rounds, " rounds, ", wrong, " wrong; the run made ", ccall((:count_made_types, RUNTIME), Int, ()), " types; slots with the number of the run: ", new_code.from_run,
+            "; blocks from the store: ", new_code.from_store, ", compiled: ", new_code.compiled, ", of these again: ", new_code.compiled_again)
+end

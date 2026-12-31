@@ -1,0 +1,568 @@
+# New code in the process of a program: the compiler in the program makes the machine code, and the process gets it while it runs. `RunCode.gl` has the function for a program.
+#
+# The program reads the store that built it (`server/OwnStore.gl`) and writes nothing into it. A slot has the number of the store, as in the file. There are two exceptions:
+# - A type that the run made first (`runtime/MadeType.h`) has the number that the run gave it, so a type has one number in the process.
+# - A slot that the store did not have at the first new code gets a number of the process above `last_slot`, also when the store has it later under another number.
+#
+# The answers of the store hold only for the compiler that made them, so the program must have the same one. The server writes its hash into the constant `COMPILER_HASH` of the branch
+# `giulia-compiler` (`server/ParserBranch.gl`).
+#
+# A function of the store that the file does not have gets its machine code at its first call. So does a method that an open call of the file selects for a value that only new code can make.
+# `runtime/NewCode.h` has the functions of the run process.
+
+const MADE_TYPE_START = 16777216             # the types that the run made have larger numbers, as `SLOT_LIMIT` in `runtime/Runtime.h`
+const MADE_KEY_ROOM = 1024                   # the most words of the key of such a type
+
+# The first word of the key of a type, as in `runtime/MadeType.h`.
+const PROCESS_KEY_BRACES = 1
+const PROCESS_KEY_UNION = 2
+const PROCESS_KEY_TUPLE = 3
+const PROCESS_KEY_NAMED_TUPLE = 4
+const PROCESS_KEY_OPEN_TUPLE = 5
+
+# The compiler forgets the program when its names and its answers have more bytes than this. They are about three fifths of the memory that it holds, so the limit stands for 50 MB.
+const KEPT_TEXT_LIMIT = 30000000
+
+# The compiler of a program that runs.
+mutable struct NewCode
+    own::OwnStore
+    bound::BoundProgram                      # what the compiler read and computed; it can forget all of it
+    machine::CodeMachine
+    numbers::NumberMap                       # the number in the process of each slot, by its name in the memory of the compiler
+    own_slots::TextTable                     # the slots with a number of the process: the first one has the number `last_slot + 1`
+    waiting::NumberMap                       # the place in `waiting_names` of each function that waits for its first call, by its number in the process
+    waiting_names::TextTable
+    known_codes::TextTable                   # the new codes with the types of their values that the process has already
+    known_addresses::Vector{Int}
+    known_sizes::Vector{Int}                 # the size of the result of each one
+    is_reading::Bool                         # whether a read of the store is open
+    counted_names::Int                       # how many names and how many answers of the program `text_size` has
+    counted_answers::Int
+    text_size::Int                           # the bytes of these texts
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the open store
+
+# The compiler with the store that built this program. A program without its store throws an exception that names the reason.
+function open_new_code()
+    own = open_own_store()
+    reason = start_reading_own_store!(own)
+    if reason != ""
+        close_own_store!(own)
+        error(combine_texts(["new code can not run: ", reason]))
+    end
+    statement = prepare_statement(own.database, "SELECT hash FROM compilers WHERE number = ?")
+    bind_number!(statement, 1, own.compiler)
+    hash = take_text!(statement)
+    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+    end_reading_own_store!(own)
+    if hash != COMPILER_HASH
+        close_own_store!(own)
+        error("new code can not run: the program has the compiler of another version of Giulia than the server that built it")
+    end
+    open_llvm()
+    ccall((:add_missing_entries, RUNTIME), Cvoid, ())
+    new_code = NewCode(own, make_bound_program(make_program()), make_code_machine(find_processor()), make_number_map(), make_text_table(), make_number_map(), make_text_table(),
+                       make_text_table(), Int[], Int[], false, 0, 0, 0)
+    return new_code
+end
+
+# Begin to read the store. All reads until `end_reading_program!` see one state of it.
+function start_reading_program!(new_code::NewCode)
+    own = new_code.own
+    reason = start_reading_own_store!(own)
+    if reason != ""
+        error(combine_texts(["new code can not run: ", reason]))
+    end
+    new_code.is_reading = true
+    link = new_code.bound.program.store
+    # A `collect` deletes texts that no program uses, so the numbers of the names in the memory do not hold after it.
+    if link.store.database == 0 || link.collect_count != read_collect_count(link.store)
+        read_program_again!(new_code)
+    end
+end
+
+function end_reading_program!(new_code::NewCode)
+    if new_code.is_reading
+        new_code.is_reading = false
+        close_other_code_files!(new_code.bound.program.store.store, 0)
+        end_reading_own_store!(new_code.own)
+    end
+end
+
+# Start with a program of which the memory has nothing yet. Each question reads what it needs. The process keeps its machine code and the numbers of its own slots.
+function read_program_again!(new_code::NewCode)
+    own = new_code.own
+    store = make_store()
+    store.database = own.database
+    store.statements = make_zeros(QUERY_COUNT)
+    store.compiler = own.compiler
+    store.machine = own.machine
+    program = make_program()
+    link = program.store
+    link.store = store
+    set_program_number!(link, own.program)
+    link.collect_count = read_collect_count(store)
+    link.last_text = read_last_text_number(store)
+    set_check_number!(link, find_check(store, own.program))
+    set_new_program!(new_code, program)
+end
+
+# Forget what the compiler knows about the program. An exception or a stop can leave a query in the middle of its rows, and such a query takes no new values.
+function forget_program!(new_code::NewCode)
+    # A lock of the code file would keep `collect` from its work.
+    close_other_code_files!(new_code.bound.program.store.store, 0)
+    database = new_code.own.database
+    statement = ccall((:sqlite3_next_stmt, SQLITE), Int, (Int, Int), database, 0)
+    while statement != 0
+        ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+        statement = ccall((:sqlite3_next_stmt, SQLITE), Int, (Int, Int), database, 0)
+    end
+    set_new_program!(new_code, make_program())
+end
+
+function set_new_program!(new_code::NewCode, program::Program)
+    new_code.bound = make_bound_program(program)
+    new_code.numbers = make_number_map()
+    new_code.counted_names = 0
+    new_code.counted_answers = 0
+    new_code.text_size = 0
+end
+
+# Count the bytes of the texts that came since the last call, and give the sum.
+function count_kept_texts!(new_code::NewCode)
+    program = new_code.bound.program
+    texts = program.names.texts
+    for index in (new_code.counted_names + 1):length(texts)
+        new_code.text_size = new_code.text_size + ncodeunits(texts[index])
+    end
+    new_code.counted_names = length(texts)
+    texts = program.answers.texts
+    for index in (new_code.counted_answers + 1):length(texts)
+        new_code.text_size = new_code.text_size + ncodeunits(texts[index])
+    end
+    new_code.counted_answers = length(texts)
+    return new_code.text_size
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the numbers of the slots
+
+function has_process_slot(number::Int)
+    return ccall((:has_process_slot, RUNTIME), Int, (Int,), number) != 0
+end
+
+# The number of a slot in the store, or 0 when the store did not have it at the first new code.
+function find_stored_slot_number!(new_code::NewCode, slot::Int)
+    program = new_code.bound.program
+    name = find_name_number!(program, slot)
+    if name == 0
+        return 0
+    end
+    statement = prepare_shared_query!(program.store.store, QUERY_SLOT_NUMBER, "SELECT number FROM slots WHERE slot = ?")
+    bind_number!(statement, 1, name)
+    number = take_number!(statement)
+    if number > new_code.own.last_slot
+        return 0
+    end
+    return number
+end
+
+# The number of a slot in this process.
+function get_process_number!(new_code::NewCode, slot::Int)::Int
+    names = new_code.bound.program.names
+    number = find_value(new_code.numbers, slot)
+    if number != 0
+        return number
+    end
+    number = find_stored_slot_number!(new_code, slot)
+    # The process has each type of its file with the number of the store. Another type can be one that the run made.
+    if is_type_slot(names, slot) && (number == 0 || !has_process_slot(number))
+        words = list_type_words!(new_code, get_slot_type(names, slot))
+        if length(words) > 0
+            made = ccall((:find_process_type, RUNTIME), Int, (Ptr{UInt8}, Int), words, length(words))
+            if made != 0
+                number = made
+            end
+        end
+    end
+    if number == 0
+        number = new_code.own.last_slot + disable_sigint(() -> get_number!(new_code.own_slots, get_text(names, slot)))
+    end
+    set_value!(new_code.numbers, slot, number)
+    return number
+end
+
+function get_process_type_number!(new_code::NewCode, type::Int)::Int
+    return get_process_number!(new_code, get_type_slot(new_code.bound.program.names, type))
+end
+
+# What makes a type the same type, as `write_made_key` of `runtime/MadeType.h` writes it. A type without parts has no words.
+function list_type_words!(new_code::NewCode, type::Int)::Vector{Int}
+    program = new_code.bound.program
+    names = program.names
+    if is_vector_type(names, type)
+        return [PROCESS_KEY_BRACES, 0, 0, get_process_type_number!(new_code, get_element_type(names, type))]
+    elseif is_union_type(names, type)
+        words = [PROCESS_KEY_UNION]
+        for member in get_member_types(names, type)
+            push!(words, get_process_type_number!(new_code, member))
+        end
+        return words
+    elseif is_open_tuple_type(names, type)
+        words = [PROCESS_KEY_OPEN_TUPLE]
+        for part in list_tuple_types(names, type)
+            push!(words, get_process_type_number!(new_code, part))
+        end
+        return words
+    elseif is_named_tuple_type(names, type)
+        words = [PROCESS_KEY_NAMED_TUPLE, Int(has_parts_limit(names, type))]
+        append_packed_words!(words, join_part_names(names, type))
+        for part in get_part_types(names, type)
+            push!(words, 0)
+            push!(words, get_process_type_number!(new_code, part))
+        end
+        return words
+    elseif is_tuple_type(names, type)
+        words = [PROCESS_KEY_TUPLE]
+        for part in get_part_types(names, type)
+            push!(words, 0)
+            push!(words, get_process_type_number!(new_code, part))
+        end
+        return words
+    elseif !has_described_braces(program, type) || get_type_name(names, type) == type
+        # The run makes no type that leaves all its parts open.
+        return Int[]
+    end
+    name = get_type_name(names, type)
+    words = [PROCESS_KEY_BRACES, FAMILY_VECTOR]
+    if name == NAME_ABSTRACT_ARRAY
+        words[2] = FAMILY_ABSTRACT_ARRAY
+    elseif name != NAME_VECTOR
+        words[2] = get_process_type_number!(new_code, name)
+    end
+    for part in get_type_parts(names, fill_open_parts(program, type))
+        if is_type_value(names, part)
+            push!(words, 0)
+            push!(words, make_val_word(names, part))
+        else
+            push!(words, Int(is_filled_part(names, part)))
+            push!(words, get_process_type_number!(new_code, open_filled_type(names, part)))
+        end
+    end
+    return words
+end
+
+# Add the count of the bytes of a text and the bytes, 8 in each word.
+function append_packed_words!(words::Vector{Int}, text::String)
+    push!(words, ncodeunits(text))
+    word = 0
+    for place in 1:ncodeunits(text)
+        word = word | get_byte(text, place) << (8 * rem(place - 1, 8))
+        if rem(place, 8) == 0 || place == ncodeunits(text)
+            push!(words, word)
+            word = 0
+        end
+    end
+end
+
+# The type with a number in the process, or 0 when no text of the language can name it.
+function find_process_type!(new_code::NewCode, number::Int)::Int
+    program = new_code.bound.program
+    names = program.names
+    if number > MADE_TYPE_START
+        words = make_zeros(MADE_KEY_ROOM)
+        count = ccall((:read_process_type, RUNTIME), Int, (Int, Ptr{UInt8}, Int), number, words, length(words))
+        if count == 0
+            return 0
+        end
+        return make_process_type!(new_code, words, count)
+    elseif number > new_code.own.last_slot
+        return get_slot_type(names, get_number!(names, get_text(new_code.own_slots, number - new_code.own.last_slot)))
+    end
+    slot = load_stored_slot!(new_code, number)
+    if !is_type_slot(names, slot)
+        return 0
+    end
+    return get_slot_type(names, slot)
+end
+
+# The slot with a number of the store.
+function load_stored_slot!(new_code::NewCode, number::Int)::Int
+    program = new_code.bound.program
+    statement = prepare_shared_query!(program.store.store, QUERY_SLOT_NAME, "SELECT slot FROM slots WHERE number = ?")
+    bind_number!(statement, 1, number)
+    return load_name!(program, take_number!(statement))
+end
+
+# The type that the run made, from the words of its key.
+function make_process_type!(new_code::NewCode, words::Vector{Int}, count::Int)::Int
+    names = new_code.bound.program.names
+    kind = words[1]
+    place = 2
+    family = 0
+    is_limited = false
+    if kind == PROCESS_KEY_BRACES
+        if words[2] == FAMILY_VECTOR
+            family = NAME_VECTOR
+        elseif words[2] == FAMILY_ABSTRACT_ARRAY
+            family = NAME_ABSTRACT_ARRAY
+        else
+            family = find_process_type!(new_code, words[2])
+        end
+        place = 3
+    elseif kind == PROCESS_KEY_NAMED_TUPLE
+        is_limited = words[2] == 1
+        family = get_number!(names, combine_texts([read_packed_text(words, 4, words[3]), "}"]))
+        place = 4 + div(words[3] + 7, 8)
+    end
+    parts = Int[]
+    limits = Bool[]
+    while place <= count
+        is_limit = false
+        if kind != PROCESS_KEY_UNION && kind != PROCESS_KEY_OPEN_TUPLE
+            is_limit = words[place] == 1
+            place = place + 1
+        end
+        part = find_process_type!(new_code, words[place])
+        if part == 0
+            return 0
+        end
+        push!(parts, part)
+        push!(limits, is_limit)
+        place = place + 1
+    end
+    return make_read_type(names, kind, family, is_limited, parts, limits)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the machine code
+
+# Put a stored block, or a block that `compile_block` gave, into the process. Return its address. The two numbers before the code are the sizes of its parts.
+function add_process_code(block::Vector{UInt8})
+    size = read_number(block, 0, 4)
+    code = make_bytes(size)
+    for index in 1:size
+        code[index] = block[BLOCK_START_SIZE + index]
+    end
+    address = ccall((:add_new_code, RUNTIME), Int, (Ptr{UInt8}, Int), code, size)
+    if address == 0
+        error("new code can not run: the machine code of all new code of this program has more than 1 GB")
+    end
+    return address
+end
+
+# The block of a slot from the code file of the store, or no bytes when the store does not have it.
+function read_own_code!(new_code::NewCode, kind::Int, slot::Int)
+    program = new_code.bound.program
+    store = program.store.store
+    key = find_question_answer!(program, kind, slot)
+    if key == 0
+        return UInt8[]
+    end
+    place = find_code_place(store, key, store.machine)
+    if place < 0
+        return UInt8[]
+    end
+    number = read_code_file_number(store)
+    if !open_code_path!(store, number, combine_texts([new_code.own.folder, "/", make_code_path(number)]))
+        return UInt8[]
+    end
+    file = find_code_file(store, number)
+    size = read_number(read_at(file, place - BLOCK_START_SIZE, 4), 0, 4)
+    return read_at(file, place - BLOCK_START_SIZE, BLOCK_START_SIZE + size)
+end
+
+# Whether a slot has the code of a function, which can wait for its first call. The run reads each other slot as data.
+function is_called_slot(names::TextTable, slot::Int)
+    for start in [SELECT_SLOT_START, OPEN_SLOT_START, BOXED_SLOT_START, CALLED_SLOT_START, SPREAD_SLOT_START, NEW_SLOT_START, DEFAULT_SLOT_START, REST_SLOT_START]
+        if has_slot_start(names, slot, start)
+            return true
+        end
+    end
+    if has_slot_start(names, slot, VALUE_SLOT_START)
+        return false
+    end
+    text = get_text(names, slot)
+    for place in 1:ncodeunits(text)
+        byte = get_byte(text, place)
+        if byte == 32
+            return false
+        elseif byte == 40
+            return true
+        end
+    end
+    return false
+end
+
+# Give a function an entry that makes its machine code at the first call.
+function wait_for_call!(new_code::NewCode, number::Int, text::String)
+    set_value!(new_code.waiting, number, get_number!(new_code.waiting_names, text))
+    ccall((:set_waiting_entry, RUNTIME), Cvoid, (Int,), number)
+    return
+end
+
+# Give the process the entries and the names of some slots, all of them or none.
+function set_process_entries!(numbers::Vector{Int}, addresses::Vector{Int}, shown::SlotNames)
+    for index in 1:length(numbers)
+        ccall((:set_new_entry, RUNTIME), Cvoid, (Int, Int), numbers[index], addresses[index])
+    end
+    for index in 1:length(shown.numbers)
+        ccall((:set_new_name, RUNTIME), Cvoid, (Int, Ptr{UInt8}, Int), shown.numbers[index], shown.texts[index], ncodeunits(shown.texts[index]))
+    end
+    ccall((:forget_known_types, RUNTIME), Cvoid, ())
+    return
+end
+
+# Give the process the code and the descriptions that some slots need. What it has already needs no look, because it has all that this calls too. A function waits for its first call.
+# `called` is the slot of the function whose first call waits now, or 0.
+function add_process_slots!(new_code::NewCode, slots::Vector{Int}, called::Int)
+    bound = new_code.bound
+    program = bound.program
+    names = program.names
+    left = copy(slots)
+    seen = make_number_map()
+    added = Int[]
+    while length(left) > 0
+        slot = pop!(left)
+        if find_value(seen, slot) == 0
+            set_value!(seen, slot, 1)
+            number = get_process_number!(new_code, slot)
+            if slot != called && (has_process_slot(number) || find_value(new_code.waiting, number) != 0)
+                continue
+            elseif slot != called && is_called_slot(names, slot)
+                disable_sigint(() -> wait_for_call!(new_code, number, get_text(names, slot)))
+            else
+                push!(added, slot)
+                for used in read_code_slots(program, find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot))
+                    push!(left, used)
+                end
+            end
+        end
+    end
+    if length(added) == 0
+        return
+    end
+    addresses = Int[]
+    numbers = Int[]
+    for slot in added
+        push!(numbers, get_process_number!(new_code, slot))
+        push!(addresses, add_slot_code!(new_code, slot))
+    end
+    shown = make_added_names(bound, added, numbers)
+    disable_sigint(() -> set_process_entries!(numbers, addresses, shown))
+    return
+end
+
+# Put the machine code or the description of a slot into the process, and return its address. The code of the store holds the numbers of the store, so it does not fit when a slot that it uses
+# has another number here.
+function add_slot_code!(new_code::NewCode, slot::Int)::Int
+    program = new_code.bound.program
+    kind = get_slot_kind(program, ASK_DIRECT_CODE, slot)
+    code = read_code(program, find_question_text!(program, kind, slot))
+    if code.text == ""
+        error(combine_texts(["there is no code for ", show_names(new_code.bound, get_text(program.names, slot))]))
+    end
+    numbers = Int[]
+    has_other_number = false
+    for used in code.slots
+        number = get_process_number!(new_code, used)
+        push!(numbers, number)
+        if number != find_stored_slot_number!(new_code, used)
+            has_other_number = true
+        end
+    end
+    if !has_other_number
+        block = read_own_code!(new_code, kind, slot)
+        if length(block) > 0
+            return add_process_code(block)
+        end
+    end
+    return add_process_code(compile_block(fill_slot_numbers(code.text, numbers), new_code.machine))
+end
+
+# Make the machine code of the function whose first call waits. The run process calls this through the code that `make_waiting_answer!` gives it. Without a waiting call, it does nothing, so a
+# program can call it to have it in its file.
+function add_waiting_code!()
+    number = ccall((:get_asked_slot, RUNTIME), Int, ())
+    if number == 0
+        return
+    end
+    new_code = get_new_code()
+    place = find_value(new_code.waiting, number)
+    start_reading_program!(new_code)
+    is_done = false
+    try
+        if place == 0
+            # The build left this method out, so its number is that of the store.
+            slot = load_stored_slot!(new_code, number)
+        else
+            slot = get_number!(new_code.bound.program.names, get_text(new_code.waiting_names, place))
+        end
+        add_process_slots!(new_code, [slot], slot)
+        is_done = true
+    finally
+        if !is_done
+            forget_program!(new_code)
+        end
+        end_reading_program!(new_code)
+    end
+    return
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the new code
+
+# The errors of the compiler for a new code, with the names that the program shows.
+struct NewCodeFaults
+    lines::Vector{Int}
+    messages::Vector{String}
+end
+
+# Check and compile a text with some variables, and put its machine code into the process under `key`. The process then has all that the code uses, or an entry that waits for the first call.
+# The types are texts of the compiler.
+function add_new_code!(new_code::NewCode, key::String, variables::Vector{String}, types::Vector{String}, text::String)
+    bound = new_code.bound
+    program = bound.program
+    state = InstanceState(0, 0, new_code.own.program, 0, 0, false, 0, 0, "", "", "", variables, types, KeptType[], Int[])
+    bound.fault = ""
+    code = bind_request_code!(bound, state, text)
+    if bound.fault != ""
+        return NewCodeFaults([1], [show_names(bound, bound.fault)])
+    end
+    request = read_request_answer(program, find_question_text!(program, ASK_REQUEST, get_number!(program.names, make_boxed_request_text(variables, types, code))))
+    if length(request.error_lines) > 0
+        messages = String[]
+        for message in request.error_messages
+            push!(messages, show_names(bound, message))
+        end
+        return NewCodeFaults(request.error_lines, messages)
+    end
+    code_text = read_code(program, request.code)
+    # The first slot is the code itself, which gets no number, because nothing calls it.
+    used = Int[]
+    for index in 2:length(code_text.slots)
+        push!(used, code_text.slots[index])
+    end
+    add_process_slots!(new_code, used, 0)
+    numbers = [0]
+    for slot in used
+        push!(numbers, get_process_number!(new_code, slot))
+    end
+    address = add_process_code(compile_block(fill_slot_numbers(code_text.text, numbers), new_code.machine))
+    disable_sigint(() -> keep_known_code!(new_code, key, address, request.layout.result_size))
+    return NewCodeFaults(Int[], String[])
+end
+
+function keep_known_code!(new_code::NewCode, key::String, address::Int, size::Int)
+    get_number!(new_code.known_codes, key)
+    push!(new_code.known_addresses, address)
+    push!(new_code.known_sizes, size)
+    return
+end
+
+# Run the code with a number. Its variables get the values of a list.
+function run_known_code(new_code::NewCode, number::Int, given::Vector{Any})
+    with(GIVEN_VALUES => given) do
+        ccall((:run_new_code, RUNTIME), Cvoid, (Int, Int), new_code.known_addresses[number], new_code.known_sizes[number])
+        return nothing
+    end
+    return
+end

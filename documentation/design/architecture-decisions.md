@@ -875,9 +875,9 @@ mean it.
 - **The run gets the names, and no code has them.** `fieldnames(Label)` asks the run process too. So a new name of a field compiles nothing, and repeats the tests that looked for the name or asked for all names. **Rejected: the names of now in
   the code of `fieldnames(Label)`.** Each function with such a call then compiles after a new name.
 - **`hasfield(Label, :depth)` is `false`, and a deleted field is an error there.** The first one asks for a name that `Label` never had. The second one holds the number of a field that is gone, so the program means something that does not exist.
-- **`fieldnames(typeof(x))` has the type `Any` when only the run knows the type of `x`. The owner, 2026-12-23.** The value is the tuple of Julia, and a `for` over the call gets symbols. **Rejected: an array of symbols.** It is not equal to the
-  tuple of Julia. **Rejected: no such call.** Most loops of the editor over the fields of a value have this form.
-- **For a tuple, `fieldnames` gives the numbers of the parts,** as in Julia: `(1, 2)`. A `for` over the call itself still gets symbols, so it ends the run for a tuple with a part.
+- **`fieldnames(typeof(x))` gives the tuple of Julia when only the run knows the type of `x`. The owner, 2026-12-23.** **Rejected: an array of symbols.** It is not equal to the tuple of Julia. **Rejected: no such call.** Most loops of the editor
+  over the fields of a value have this form. [Decision 341](#341-a-name-of-a-field-in-a-loop-is-a-symbol-or-a-number) gives the type of a name in such a loop.
+- **For a tuple, `fieldnames` gives the numbers of the parts,** as in Julia: `(1, 2)`.
 - **`setfield!` changes no number,** as in Julia. **Rejected: the change of `x.size = 1.0`.** The program would then get another result than in Julia.
 - **Where Julia has other fields than the language, the functions refuse the type:** a `Task`, a `Base.Condition`, and for `fieldtype` an exception of the language.
 - **`getfield(x, 1)` and `isdefined(x, 1)` take the number of a field,** as in Julia. **The owner, 2026-12-25.** A number in the text beside its struct is the use of the field at this place. For another one, a wrong number throws the `BoundsError` of
@@ -3488,8 +3488,13 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
   all types and all values, so a program can not read them.
 - **A written tuple type** such as `Tuple{Any,Int}` selects itself, as a written `Any` does. A tuple as the value of `typeof(x)` follows
   [decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts).
-- **A type parameter gets its type from the value,** as in Julia. An exact written type is the type of each value that passes the test. So `invoke(f, Tuple{Tuple{Int,Int}}, (value, 2))` and `invoke(f, Tuple{Int}, value)` run `f(x::T) where {T}` with the right `T`. For another written type, as in
-  `invoke(f, Tuple{Any}, (value, 2))`, only the run knows `T`, and an `invoke` selects no general code yet. So the edit refuses it when the method needs `T`, and names a way out: `(value::Int, 2)`.
+- **A type parameter gets its type from the value,** as in Julia (the owner, 2026-12-30). An exact written type is the type of each value that passes the test, so the compiler knows the type parameter of
+  `invoke(f, Tuple{Int}, value)`, and the call is direct. For another written type, as in `invoke(f, Tuple{Any}, (value, 2))`, only the run knows it. Such a call goes to the slot `select f(::Any)`, and
+  takes the general code of the method. The way to the type parameters is a proposal of the assistant:
+  - *The compiler knows each written type:* it finds the method itself (`find_known_method`). The block of the call has only this method, so the types of the values select it and give its type parameters.
+  - *A type `typeof(x)` that only the run knows is beside a written type:* the call gives the run process the written types, and behind them the types of the values. `WRITTEN_MARK` in the block says so.
+    The first half selects the method, and the second half gives its type parameters.
+  - *Rejected:* two halves for each such call. A written type such as `Box` or `Tuple{Any,Any}` is no type of a value, so it does not fit `f(box::Box{T}) where {T}` in the comparison of the run process.
 - **A keyword** selects nothing, and goes to the method that the types select, as [decision 144](#144-a-call-with-keywords-selects-its-method-when-the-program-runs) says.
 - **Rejected:** the last argument types of `select` in memory, as for `hasmethod`. The slot of a call has the values already, so a second way for the types gives
   nothing more.
@@ -5273,8 +5278,8 @@ files. The limit of the jobs is **built** in step 2 ([share-work.jl](../../.gith
 - **One job builds the package and the server for all jobs of a run.** Each job made them again, which was a fifth of the machine time. Julia makes its files for the processor of the machine, so all jobs set
   `JULIA_CPU_TARGET` to `x86-64-v3`, which each machine of GitHub has. The machine code of Giulia has the processor in its key, so a job on another processor makes it again. **Rejected:** the prepared store in this build. Only one job uses it, and all others wait a minute more.
 - **The test files come first, and the first red job ends the land.** **The owner**, on 2026-12-30: "yes, test files first and stop at the first red job". In nine of 15 red runs the first red job had test files, and a land waited for the end of the run,
-  about 10 minutes after the first red job. The random comparisons wait for the test files, because GitHub starts the jobs of a run in an order of its own. The comparisons with stock Julia by commands use no build, so they run beside it. The price: a
-  run shows only its first fault. A round has 18 jobs, and not 20: with 20, one job waited for a machine that another repository used, and all jobs of the next round waited for this job. **Rejected:** the workflow stops its own run. It then needs the right to change all runs of the repository, and code of a test could use it. So [land.sh](../../.github/land.sh)
+  about 10 minutes after the first red job. The random comparisons wait for the test files, because GitHub starts the jobs of a run in an order of its own. The comparisons with stock Julia by commands use no build, so they run beside it. The price: the
+  run of an entry shows only its first fault. In the run of a branch `queue/test-<name>`, which never lands, a red job does not end the others of its group. A round has 18 jobs, and not 20: with 20, one job waited for a machine that another repository used, and all jobs of the next round waited for this job. **Rejected:** the workflow stops its own run. It then needs the right to change all runs of the repository, and code of a test could use it. So [land.sh](../../.github/land.sh)
   stops the run. It takes the login of the owner of the repository from `gh` for this one command. **The owner** allowed it on 2026-12-30. Without this login, the jobs that work go on to their end, and no job starts new work.
 - **The sum stays in the table of the check and in each finding,** so that a jump is seen, such as a file that costs two times more after one land.
 - **A finding names each comparison that makes fewer rounds before a land** than at the last finding. A smaller count is allowed, but it makes the check before a land weaker.
@@ -6565,6 +6570,8 @@ end
 - **A value of a `$` is a name with a number in the tree,** such as `$11`, and its code stands behind the code of the `quote`. So a `$` can stand in a type or in the head of a function, and no other kind of node changes.
 - **`parse_code` is the parser of the compiler, on a branch that a store makes when a merge asks for it**
   ([the parser as a function for a program](../package/parser/parser.md#why-it-works-in-this-way)). **Rejected: a second parser in the library.**
+- **Code as a value has the rules of the language.** `parse_code` gives the tree that the compiler has, so the code of `x -> x` is a function with `return x`. **The owner** decided this on 2026-12-30: "Giulia is one language with one set of rules". Only
+  `parse_written_code` and `convert_julia_code` know the form of Julia, each in a file of its own.
 - **A text with more than one statement has the head `:toplevel`,** as in Julia, and a text with one statement has the code of this statement. In Julia, `a; b` in one line is a `:toplevel` inside of the outer one. `parse_code` gives one list,
   because both texts have one meaning. **Rejected: a list `Vector{Any}`,** because the result of `parse_code` is then no code for some texts.
 - **`parse_written_code` gives the text as it was written,** for an editor: the tree of `Meta.parseall` without the numbers of the lines. **The owner** approved it on 2026-12-29 with
@@ -7542,7 +7549,7 @@ end
   `Reverse`. **Rejected:** the combined order as an open value. A sort then needs 3.8 times the instructions, and an executable with a sort is 174 kB larger.
 - **Cost:** an executable with a sort or a search is 13 kB larger (3.3 %), because an order of the program can be each order. One with `sortperm` of a list of an open type is 4.5 % larger. The owner accepted both. The load of the library needs 1.8 % more, with the five small functions of the same branch (2026-12-30).
 - **Rejected: wait for the namespaces.** The 219 methods would wait too, and the move of a name is a small step then.
-- **Shown by:** [OrderValueTest.jl](../../test/OrderValueTest.jl).
+- **Shown by:** [OrderValueTest.jl](../../test/OrderValueTest.jl) and [OrderKeywordTest.jl](../../test/OrderKeywordTest.jl).
 
 ## 330. A call that never comes back can stand in the place of a value
 
@@ -7584,6 +7591,31 @@ end
 - **Rejected: a special rule for a function of the language as a value,** as in `sort(items; lt = isless)`. It repairs only one form of the fault.
 - **Price:** a method can come that the test never calls, when the search reaches its types in another place. The answer lists it.
 - **Shown by:** [ReachedMethodMergeTest.jl](../../test/ReachedMethodMergeTest.jl), whose programs also have a method that must stay away.
+
+## 335. A type that only the run knows is a function
+
+Step 4.5 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-design-of-step-45-a-type-is-a-function). **The owner** agreed on 2026-12-30 that the run selects the constructor by the type and
+its arguments, as it selects a method, and approved the build on a branch on the same day. The points below are choices of the assistant.
+
+```julia
+function make_item(type::Type{<:Item}, value)::Item
+    return type(value)
+end
+make_item(Label, "a")
+```
+
+- **A type has the entries of a function with a name** ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)): one for each count of values that its own constructors and its default one take, one for `...`, and one for keywords
+  ([decision 287](#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). So the choice of the constructor, its exceptions and the change of a value have no rule of their own.
+- **The entries stand in a block of their own, `calls Label`,** and the run process finds it at the first call. **Rejected:** a list of calls in the description of the struct, as a function has it. Each program that holds a `Label` in an open place would then need all constructors of
+  `Label`, although few programs call a type that is a value.
+- **A program without such a call stays as it is.** With one, it has the constructors of the types that can come: the types in the text as values, and each type with a description in the file when a code
+  takes the type of a value that only the run knows, such as `typeof(x)`, or asks a question such as `supertype(T)`.
+- **The result has the type `Any`,** because a constructor of Julia can give each value. `type(value)::Item` makes it exact again. **Rejected:** a result from all constructors of all types below `Item`, because each new type below `Item` would check each such call again.
+- **A list, `type(values...)`, has a branch for each count of values up to 12.** The call of a function in a variable has the same branches. A longer list ends the run. **Rejected:** one entry that takes a list of each length. Each function that is a value would then need a second code
+  of its call, and no program of ours gives such a call more than 12 values.
+- **`kind{V}` with a type in the variable `kind` is a question to the run process,** as `typeof(x)` and `supertype(T)` are. The answer is a type, so `kind{V}(value)` and `value isa kind{V}` need no form of their own.
+- **Rejected: a function with one branch for each type, which the converter writes.** It is the text of the program that changes, and a new type changes this function too.
+- **Shown by:** `test/CalledTypeTest.jl`, whose calls have the results and the exceptions of stock Julia, `test/CalledTypeServerTest.jl` for the edit of a constructor, the programs with a called type in `test/ExecutableSlotsTest.jl`, and the random calls of `compare_called_types`.
 
 ## 336. A read of a field gives `Any` when a tuple can be the value
 
@@ -7640,6 +7672,22 @@ get_width(label) = label.widht                # a wrong name: a warning at the e
 - **Rejected: an error, but not when a tuple in the text of the program has the name.** The function is then refused until this text comes, and each edit has to keep a list of the names in all tuples.
 - **Rejected for now: the nearest name of a field in the warning.** The store has no list of all names of fields, and the server loads a thing of a program only when it needs it. No other message about a missing name has it.
 - **Shown by:** "a field that no struct has gets a warning, and a tuple can have it" in [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, and `test_checker_warns_about_a_field_that_no_struct_has` in [CheckerTest.gl](../../test/CheckerTest.gl).
+
+## 341. A name of a field in a loop is a symbol or a number
+
+**Built in [FieldName.gl](../../compiler/FieldName.gl), [FieldNumber.gl](../../compiler/FieldNumber.gl) and [OpenProperty.gl](../../compiler/OpenProperty.gl).** **The owner, 2026-12-30.** In `for name in fieldnames(typeof(item))` with an `item` of no known type,
+`name` has the type `Union{Int,Symbol}`, as in Julia. This changes a part of the answer of 2026-12-23 in [decision 54](#54-a-field-as-a-value-is-its-name), which gave the loop only symbols.
+
+- **Why:** `item` can be a tuple, whose names are numbers. The run ended there, and no `catch` took the end. A program had to give the names to a variable first, which no Julia program does.
+- **Each function that finds a field or a property takes such a name:** `getfield`, `setfield!`, `isdefined`, `hasfield`, `fieldtype`, `getproperty`, `setproperty!` and `hasproperty`. For another value than a name, the call throws the exception of Julia.
+  Four of them throw a `MethodError` there and no `TypeError`, because Julia writes the type `Symbol` at the argument.
+- **The call has the type `Tuple{Vararg{Union{Int,Symbol}}}`,** and the loop has no rule of its own. This is a choice of the assistant. Julia finds the union of a tuple of numbers and a tuple of symbols, which the language does not have.
+- **Where the compiler knows the type of `item`, nothing changes:** each name is a `Symbol` or an `Int`. So an exact code of a method has the time of before.
+- **The price:** a loop over the 3 fields of an open struct takes 3,466 instructions with an open name, and 2,606 with a name that is only a symbol. With the names in a variable before the loop, it was 3,817 and is 3,463.
+- **A place changes each part of a tuple,** as `convert` of Julia does: `push!(rows, (name = name, size = 1))` with such a `name` and with rows of the type `@NamedTuple{name::Symbol,size::Float64}`. This is a choice of the
+  assistant. Without it, no loop can put its `name` into such a row, because a `Union{Int,Symbol}` is no `Symbol`. The code does it part by part (`changes_parts` in
+  [Subtype.gl](../../compiler/Subtype.gl)). The rejected way is a method of the library for each count of parts: it can not take a tuple with names.
+- **Shown by:** [OpenNameTest.jl](../../test/OpenNameTest.jl) with stock Julia: each function with each kind of name and of value.
 
 ## 344. A test that makes types with very long names runs again
 

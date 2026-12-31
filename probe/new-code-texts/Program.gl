@@ -1,0 +1,49 @@
+# The program of `run.sh`: with the argument `new` it runs each text of its input as new code, with `written` it reads the text as one of Julia, whose code `convert_julia_code` gives, and with
+# `finished` it calls the finished functions.
+
+function print_value(value::Any)
+    print("= ", repr(value), "\x04")
+    return
+end
+
+function print_exception(exception::Any)
+    io = IOBuffer()
+    showerror(io, exception)
+    print("! ", nameof(typeof(exception)), " ", String(Base.take!(io)), "\x04")
+    return
+end
+
+function read_next_text()
+    bytes = UInt8[]
+    byte = compiler_make_bytes(1)
+    while compiler_read_bytes!(0, byte, 1, 1) == 1 && byte[1] != 4
+        push!(bytes, byte[1])
+    end
+    return compiler_make_text(bytes)
+end
+
+function run_random(arguments::Vector{String})
+    closure = x -> x + 3
+    half = x -> x * 0.5
+    a, b, zero, rate, low, flag, name, letter, list, numbers, point, pair, kind = 7, -3, 0, 0.8, -2.5, true, "pipe", 'k', [4, 1, 9], [1.5, 2.25, -0.5], Point{Float64}(1.5, 2.0), (5, "two"), :round
+    if arguments[1] == "finished"
+        run_finished(a, b, zero, rate, low, flag, name, letter, list, numbers, point, pair, kind, closure, half)
+        return
+    end
+    names = (; a, b, zero, rate, low, flag, name, letter, list, numbers, point, pair, kind, closure, half)
+    while true
+        text = read_next_text()
+        if text == ""
+            return
+        end
+        try
+            if arguments[1] == "written"
+                print_value(run_code(convert_julia_code(parse_written_code(text)), names))
+            else
+                print_value(run_code(parse_code(text), names))
+            end
+        catch exception
+            print_exception(exception)
+        end
+    end
+end
