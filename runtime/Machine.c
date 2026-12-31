@@ -575,6 +575,12 @@ static RARE void add_value_argument(char **table, const char *value) {
 // Starts the text for the call of a value. A text that ends with a `(` still needs the types of the values (`finish_method_text`).
 static RARE void start_call_text(char **table, const char *called) {
     int64_t type = get_type(called);
+    if (find_julia_part((const TypeDescription *)table[type])->kind == VALUE_DATA_TYPE) {
+        start_method_text("no method matching ");
+        add_name_mark(find_julia_part(*(const TypeDescription *const *)called)->type, NAME_WHOLE);
+        add_method_text(&method_text, "(");
+        return;
+    }
     if (!((const TypeDescription *)table[type])->calls_place) {
         start_method_text("objects of type ");
         add_value_type(table, called);
@@ -635,6 +641,29 @@ static int64_t write_output_reason(void) {
     return FAULT_LANGUAGE_LIMIT;
 }
 
+// Whether a called value is a type.
+static bool is_called_type(char **table, const char *called) { return find_julia_part((const TypeDescription *)table[get_type(called)])->kind == VALUE_DATA_TYPE; }
+
+// The block of a slot that the code of the run does not always have, such as `calls Label`, or NULL. The table can end before the slot. The mark says that a test read the block.
+static const int64_t *find_kept_block(char **table, int64_t slot) {
+    const Machine *run = (const Machine *)table[0];
+    if (slot < 1 || slot > run->name_count || !table[slot] || table[slot] == run->missing_entry) return NULL;
+    ((char *)table)[-slot] = 1;
+    return (const int64_t *)table[slot];
+}
+
+// The list of the calls of a value: their count, and for each one the count of its values, or a `CallMark`, and the slot of its entry. NULL when no call takes the value. The list of a
+// type as a value is a block of its own (`compiler/TypeCall.gl`).
+static const int64_t *find_call_list(char **table, const char *called) {
+    const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
+    if (is_called_type(table, called)) {
+        const TypeDescription *type = *(const TypeDescription *const *)called;
+        mark_type(table, find_julia_part(type)->type);
+        return find_kept_block(table, type->constructors);
+    }
+    return description->calls_place ? (const int64_t *)((const char *)description + description->calls_place) : NULL;
+}
+
 // Writes the reason of the call of a value that takes no such values, or not this count of them, and returns the kind of the fault.
 static int64_t write_call_reason(char **table, int64_t called, int64_t count, bool fits_count) {
     int64_t type = *(const int32_t *)((const char *)called - HEADER_SIZE);
@@ -645,8 +674,8 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count, bo
         return FAULT_LANGUAGE_LIMIT;
     }
     if (kind == VALUE_FUNCTION && !fits_count && strcmp(name, "typeof(print)") == 0) return write_output_reason();
-    if (kind == VALUE_DATA_TYPE) {
-        snprintf(fault_text, sizeof fault_text, "Giulia has no call of a type that only the run knows yet, and Julia has one");
+    if (kind == VALUE_DATA_TYPE && !find_call_list(table, (const char *)called)) {
+        snprintf(fault_text, sizeof fault_text, "Giulia has no call of this type that only the run knows yet, and Julia has one");
         return FAULT_LANGUAGE_LIMIT;
     }
     start_call_text(table, (const char *)called);
@@ -2205,16 +2234,19 @@ void write_task_failure(char **table, const Task *task) {
     free(text);
 }
 
+// The entry of a value for a count of values or for a `CallMark`, or NULL.
+static char *find_marked_entry(char **table, const char *called, int64_t count) {
+    const int64_t *calls = find_call_list(table, called);
+    for (int64_t index = 0; calls && index < calls[0]; index++)
+        if (calls[1 + 2 * index] == count) return table[calls[2 + 2 * index]];
+    return NULL;
+}
+
 // Calls a function that is a value, without other values, as the code of a program does (`write_find_entry_helper` of `compiler/LlvmHelper.gl`).
 char *call_function_value(char **table, char *function) {
-    int32_t type = get_type(function);
-    const TypeDescription *description = (const TypeDescription *)table[type];
-    if (description->calls_place) {
-        const int64_t *calls = (const int64_t *)((const char *)description + description->calls_place);
-        for (int64_t index = 0; index < calls[0]; index++)
-            if (calls[1 + 2 * index] == 0) return ((char *(*)(char **, char *))table[calls[2 + 2 * index]])(table, function);
-    }
-    ((char *)table)[-type] = 1;
+    char *entry = find_marked_entry(table, function, 0);
+    if (entry) return ((char *(*)(char **, char *))entry)(table, function);
+    ((char *)table)[-get_type(function)] = 1;
     if (write_call_reason(table, (int64_t)function, 0, true) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     refuse_values(table, 0, 0, NULL);
 }
@@ -2319,6 +2351,12 @@ static const int64_t MAP_MARK = (int64_t)1 << 38;
 // The bit there when the block has exact codes of its methods. The last word of the block is the count of the words before it that they need: for each code the place of its
 // method, its entry, and the type of each type parameter of the method.
 static const int64_t EXACT_CODES_MARK = (int64_t)1 << 39;
+// The bit for an `invoke` whose method can have type parameters. The first half of the types of the call are the written types, which select the method. The second half are the types of
+// the values, which give the type parameters.
+static const int64_t WRITTEN_MARK = (int64_t)1 << 40;
+
+// The number of the places of a call with `count` types.
+static int64_t count_places(const int64_t *methods, int64_t count) { return methods[0] & WRITTEN_MARK ? count / 2 : count; }
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
@@ -2856,16 +2894,6 @@ static char *call_list_entry(char **table, const char *called, ...) {
 
 __attribute__((visibility("hidden"))) extern __typeof__(call_list_entry) enter_call_list_entry;
 
-// The entry of a value with a mark in the place of its count, or NULL.
-static char *find_marked_entry(char **table, const char *called, enum CallMark mark) {
-    const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
-    if (!description->calls_place) return NULL;
-    const int64_t *calls = (const int64_t *)((const char *)description + description->calls_place);
-    for (int64_t index = 0; index < calls[0]; index++)
-        if (calls[1 + 2 * index] == mark) return table[calls[2 + 2 * index]];
-    return NULL;
-}
-
 // Whether a value has an entry for each other count of values, which the next call of `call_list_entry` then calls.
 static bool find_list_entry(char **table, const char *called, int64_t count) {
     char *entry = find_marked_entry(table, called, CALL_WITH_EACH_COUNT);
@@ -2907,6 +2935,11 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
     }
     bool fits_count = count >= 0;
     if (!fits_count) count = -1 - count;
+    if (kind == REFUSED_VALUE && fits_count && is_called_type(table, (const char *)first)) {
+        // The code looks only in the description of the value, which has no calls of the type itself.
+        char *entry = find_marked_entry(table, (const char *)first, count);
+        if (entry) return entry;
+    }
     if (kind == REFUSED_VALUE && fits_count && find_list_entry(table, (const char *)first, count)) return (char *)enter_call_list_entry;
     if (kind == REFUSED_VALUE && write_call_reason(table, first, count, fits_count) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     if (kind == REFUSED_TEXT || kind == REFUSED_CONVERSION) copy_reason((const Text *)first);
@@ -3614,6 +3647,17 @@ static const int64_t *keep_left_methods(const int64_t *methods, const ComparedMe
     return left;
 }
 
+// Whether the types of the values of an `invoke` give the type parameters of the method that its written types select. When only the types in a tuple give them, this method is the only one that
+// is left for the values.
+static bool find_value_types(char **table, const int64_t *methods, const int64_t *types, int64_t count, ComparedMethod *compared, int64_t winner) {
+    bool needs_parts;
+    bool fits = fits_method(table, compared[winner].word, types, count, NULL, is_program_fixed() ? NULL : &selection_reads, NULL, &needs_parts);
+    if (!fits && !needs_parts) stop_match(table, "an `invoke` whose values give a type parameter no type");
+    for (int64_t method = 0; needs_parts && method < (methods[0] & (LANGUAGE_MARK - 1)); method++)
+        if (method != winner) compared[method].fits = compared[method].needs_parts = false;
+    return fits;
+}
+
 // The row of a call, whose entry is that of the method that wins for the types, 0 when no method fits, `NO_WINNER`, or `PARTS_DECIDE` with the list of the methods that are left. A new row goes into the table and into the record of
 // a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)`, of
 // `has f(T)` or of `properties f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block, and nobody asks for its types.
@@ -3625,18 +3669,20 @@ static const Selection *select_row(char **table, int64_t select_slot, int64_t me
     if (known && !known->methods) known = NULL;
     if (known && known->entry != NO_WINNER) return known;
     const int64_t *selected = NULL;
-    int64_t found[count + 1];
+    int64_t found[count + 1], place_count = count_places(methods, count);
     read_type_values(table, methods, types, count, found);
     selection_reads.count = 0;
     // The search can end the run, and the result of the test depends on the methods then too.
-    if (selection_record && !known) add_to_record(table, select_slot, found, count);
+    if (selection_record && !known) add_to_record(table, select_slot, found, place_count);
     ComparedMethod compared[(methods[0] & (LANGUAGE_MARK - 1)) + 1];
-    const int64_t *rows = compare_methods(table, methods, found, count, compared);
-    int64_t place = choose_winner(table, methods_slot, found, count, compared, rows);
+    const int64_t *rows = compare_methods(table, methods, found, place_count, compared);
+    int64_t place = choose_winner(table, methods_slot, found, place_count, compared, rows);
+    const int64_t *given = found + count - place_count;
+    if (place >= 0 && given != found && !find_value_types(table, methods, given, place_count, compared, place)) place = PARTS_NEEDED;
     int64_t entry = place >= 0 ? compared[place].entry : place == TWO_FIT ? NO_WINNER : place == PARTS_NEEDED ? PARTS_DECIDE : 0;
     if (known) return known;            // each call without a winner needs the text of its reason
     if (place == PARTS_NEEDED) selected = keep_left_methods(methods, compared, rows);
-    if (keeps_types && place >= 0 && methods[0] & FORMS_MARK && compared[place].word[0] > 0) selected = keep_selected_types(table, compared[place].word, found, count, NULL);
+    if (keeps_types && place >= 0 && methods[0] & FORMS_MARK && compared[place].word[0] > 0) selected = keep_selected_types(table, compared[place].word, given, place_count, NULL);
     if (selected && place >= 0 && methods[0] & EXACT_CODES_MARK) entry = find_exact_entry(methods, place, selected, entry);
     return add_selection_row(methods, count, entry, selected, &selection_reads);
 }
@@ -3651,9 +3697,11 @@ typedef struct {
 // can have any number of types of tuples.
 static RARE FoundMethod select_left_method(char **table, int64_t methods_slot, const int64_t *left, const int64_t *types, int64_t count, const char *const *values, bool keeps_types) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
-    int64_t method_count = methods[0] & (LANGUAGE_MARK - 1), found[count + 1];
+    int64_t method_count = methods[0] & (LANGUAGE_MARK - 1), place_count = count_places(methods, count), found[count + 1];
     ComparedMethod compared[method_count];
     memset(compared, 0, sizeof compared);
+    types += count - place_count;
+    count = place_count;
     read_type_values(table, methods, types, count, found);
     for (int64_t index = 0; index < left[0]; index++) {
         const int64_t *word = methods + left[3 + 2 * index];
@@ -3676,6 +3724,7 @@ static RARE char *take_found_method(char **table, int64_t methods_slot, const in
     if (method.entry == PARTS_DECIDE) stop_match(table, "a call that selects a method by the types in a tuple");
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t marks = methods[0], found[count + 1];
+    count = count_places(methods, count);
     if (method.entry == 0 && marks & LANGUAGE_MARK) return NULL;
     read_type_values(table, methods, types, count, found);
     if (method.entry == 0) write_selection_reason(table, methods_slot, found, count, -1, -1);
@@ -6692,6 +6741,7 @@ void start_run(Program *program, const CallStack *stack) {
     program->table[0] = (char *)&machine;
     machine.names = program->names;
     machine.name_count = program->slot_count;
+    machine.missing_entry = program->missing_entry;
     machine.field_names = program->field_names;
     read_waiting_calls = program->add_waiting_calls;
     lists_each_fault = program->lists_each_fault;

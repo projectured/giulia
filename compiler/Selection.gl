@@ -339,7 +339,7 @@ end
 
 # Whether a node is a call such as `new{typeof(a), T}(a, b)`.
 function calls_computed_new(node::Node)
-    return node.kind == NODE_VALUE_CALL && node.children[1].kind == NODE_PARAMETERS
+    return node.kind == NODE_VALUE_CALL && node.children[1].kind == NODE_PARAMETERS && node.children[1].name != 0
 end
 
 # The least number of values that a call of `new` in a tree gives, or `count` when none gives fewer.
@@ -774,7 +774,8 @@ function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
         starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) || starts_with(text, REFUSED_SLOT_START) ||
-        starts_with(text, PROPERTIES_SLOT_START) || starts_with(text, FIELD_SLOT_START) || starts_with(text, FORMS_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT
+        starts_with(text, PROPERTIES_SLOT_START) || starts_with(text, FIELD_SLOT_START) || starts_with(text, FORMS_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT ||
+        starts_with(text, CALLS_SLOT_START)
 end
 
 # Whether the entry of a slot is a list of types, such as `below Item`. The record of a test has a row for each list that its run read, as for a description.
@@ -1039,6 +1040,10 @@ function list_possible_methods(program::Program, call::Int)::Vector{Int}
             push!(possible, method)
         end
     end
+    known = find_known_method(program, call)
+    if known != 0
+        return [known]
+    end
     constructor = find_general_constructor(program, call, possible)
     if constructor == 0 && (name == 0 || !names_unknown_type(names, name))
         return possible
@@ -1054,6 +1059,36 @@ function list_possible_methods(program::Program, call::Int)::Vector{Int}
         push!(kept, constructor)
     end
     return kept
+end
+
+# Whether the compiler knows each type that selects the method of an `invoke`, and one of them is no exact type, as in `invoke(f, Tuple{Any,Int}, x, 1)`. `written` has the places of its written types.
+# A `Val` and a type of a type select by the value.
+function has_known_types(program::Program, call::Int, written::Vector{Int})
+    types = get_selecting_types(program.names, call)
+    has_written = false
+    for place in 1:length(types)
+        if is_exact_type(program, types[place])
+            continue
+        elseif !has_number(written, place) || types[place] == NAME_VAL || is_type_of_types(types[place])
+            return false
+        end
+        has_written = true
+    end
+    return has_written
+end
+
+# The method of an `invoke` whose type parameters only the run knows, or 0 when the run selects it or when no method wins. The block of this call has only this method, so the types of the values
+# select it and give its type parameters.
+function find_known_method(program::Program, call::Int)
+    names = program.names
+    if !has_known_types(program, call, list_written_places(names, call))
+        return 0
+    end
+    best = list_best_methods(program, get_positional_slot(names, get_shown_call(names, call)))
+    if length(best) == 1
+        return best[1]
+    end
+    return 0
 end
 
 # The slots whose code a call with values of open types can run: for each method that can fit it, the method itself or its general code. The use of a property can also run the
@@ -1219,7 +1254,7 @@ function has_possible_method(program::Program, call::Int)::Bool
     return length(find_possible_methods(program, call)) > 0 || can_compute_open_call(program, call)
 end
 
-# In the slot of an `invoke` whose method the run process selects, a type after `::` selects itself, as the `Any` of `f(Shape, ::Any)`. At each other
+# In the slot of an `invoke` whose method or type parameters the run process finds, a type after `::` selects itself, as the `Any` of `f(Shape, ::Any)`. At each other
 # place, the type of the value selects.
 const WRITTEN_TYPE_START = "::"
 

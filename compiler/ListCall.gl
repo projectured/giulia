@@ -35,6 +35,9 @@ const SPREAD_SLOT_START = "spread "
 const SPREAD_NAME = "list call"
 const CERTAIN_SPREAD_NAME = "certain list call"
 
+# The most values of a list whose count only the run knows, in the call of a value such as `f(values...)`. Its code has a branch for each count.
+const OPEN_LIST_LIMIT = 12
+
 function find_list_call_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
@@ -44,8 +47,8 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     if node.name == 0 && values.children[1].kind == NODE_NAME
         first = values.children[1]
         find_value_type!(checker, first)     # it says whether the name is a type
-        is_unknown = is_named_type(first) && names_unknown_type(names, first.name)
-        if is_named_type(first) && !is_unknown
+        is_unknown = is_named_type(first) && names_unknown_type(names, first.name) && !is_run_type(checker, first.name)
+        if is_named_type(first) && !names_unknown_type(names, first.name)
             # An exact code has the type in the place of the type parameter, so `T(parts...)` is the call of a type with a name.
             node.name = first.name
             values.children = copy_nodes(values.children, 2, length(values.children))
@@ -61,10 +64,7 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     parts = read_tuple_parts(names, types[1])
-    if parts.repeated != 0 && node.name == 0 && can_be_function(names, parts.types[1])
-        add_check_error!(checker, node, "the call of a value with a list whose count only the run knows is not in the language yet")
-        return 0
-    elseif parts.repeated != 0 && node.name == 0 && !has_value_method(program, parts.types[1])
+    if parts.repeated != 0 && node.name == 0 && !finds_call_in_run(names, parts.types[1]) && !has_value_method(program, parts.types[1])
         add_sure_error!(checker, node, combine_texts(["a call needs a function, ", describe_value(checker, values.children[1]), " gives ", get_text(names, parts.types[1])]))
         return 0
     elseif parts.repeated != 0 && is_language_name(node.name) && node.name != NAME_ITERATE
@@ -91,6 +91,11 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     end
     slot = add_call_keywords(program, node, get_slot!(names, name, [make_tuple_type(names, parts.types)]), types)
     return find_method_result_type!(checker, node, make_selection_slot(names, SPREAD_SLOT_START, slot))
+end
+
+# Whether a value of a type can be a function or a type, so that only the run finds the code of its call.
+function finds_call_in_run(names::TextTable, type::Int)
+    return can_be_function(names, type) || holds_type_value(names, type)
 end
 
 # Whether the program has a method for the call of a value of a type, such as `function (limit::AtLeast)(value::Int)`.
@@ -435,11 +440,33 @@ function make_named_call(name::Int, values::Vector{Node})
     return make_node(NODE_CALL, name, values)
 end
 
+# The tree of the call of a value that can be a function or a type, with a count that only the run knows: `if length(t) == 2 return t[1](t[2]) end` for each count up to a limit.
+function make_open_value_tree(program::Program, call::Int, tuple_type::Int, first::Int)
+    names = program.names
+    statements = Node[]
+    if takes_open_names(names, call)
+        push!(statements, make_empty_names_test(names, make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, NAME_NOTHING, [make_plain_list_call(names, NAME_DECLARE)])])))
+    end
+    for count in first:first + OPEN_LIST_LIMIT
+        test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)]), make_node(NODE_INTEGER, count, Node[])])
+        # The name `nothing` of the `return` says that the call can give no value.
+        block = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, NAME_NOTHING, [make_part_call(program, call, count)])])
+        push!(statements, make_node(NODE_IF, 0, [test, block, make_node(NODE_BLOCK, 0, Node[])]))
+    end
+    stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the call of a value with a list of more than ", make_number_text(OPEN_LIST_LIMIT), " values is not in the language yet"])), Node[])
+    stop.target = STOP_NOT_YET
+    push!(statements, stop)
+    return make_function_tree(get_number!(names, SPREAD_NAME), make_spread_arguments(names, call, tuple_type), statements)
+end
+
 # The tree of a call whose count only the run knows.
 function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     names = program.names
     name = find_function_name(program, call)
     parts = read_tuple_parts(names, tuple_type)
+    if name == NAME_DECLARE && finds_call_in_run(names, parts.types[1])
+        return make_open_value_tree(program, call, tuple_type, length(parts.types))
+    end
     opened = open_known_names(names, call)
     counted = Node[]                         # the calls for the counts
     counts = Int[]
@@ -598,8 +625,11 @@ function find_count_limit(program::Program, name::Int)
     return limit
 end
 
-# Whether the text of the method in a slot has a result. The default constructor of a struct has one.
+# Whether the text of the method in a slot has a result. The default constructor of a struct has one, and its code for a list of keywords only throws.
 function has_method_result(program::Program, slot::Int)
+    if has_slot_start(program.names, slot, NEW_SLOT_START)
+        return true
+    end
     method = find_made_method(program, slot)
     if method == 0
         method = slot

@@ -218,8 +218,12 @@ end
 choose(generator::StructGenerator, values) = rand(generator.random, values)
 make_place!(generator::StructGenerator) = generator.place += 1
 
-"What a function does with a variable that holds an array: it gives the array to a method, and one of its steps can change the array."
+"""
+What a function does with a variable that holds an array: it gives the array to a method, and one of its steps can change the array. A variable of the type `Any` has the array of the open
+argument. The run selects the method of each call with it, also of `length`, so such a call counts as one that gives the array to a method.
+"""
 mutable struct ArrayUse
+    const has_open_type::Bool
     is_given::Bool
     is_changed::Bool
 end
@@ -235,21 +239,30 @@ copy_names(names::StructNames) = StructNames(copy(names.lists), copy(names.stack
 
 """
 The start of a use of an array of a value: its text, and what gives the array in the model. A method touches the value at the read of the array when one of its steps can change this array.
-`is_given` says whether the use gives the array to a method.
+`is_given` says whether the use gives an array of the type `Vector{Int}` to a method. The array of the open argument has the type `Any`, and each use gives it to a method.
 """
 function choose_array(generator, names::StructNames, changes::Bool, arrays::Dict{String,Vector{Int}}; is_given = true)
     (; is_open) = generator
     if !isempty(names.arrays) && choose(generator, 1:2) == 1
         name, use = choose(generator, names.arrays)
-        use.is_given |= is_given
+        use.is_given |= is_given || use.has_open_type
         use.is_changed |= changes
         return name, call -> arrays[name]
     end
     name = choose(generator, [names.lists; names.stacks])
+    is_given |= name == generator.open_name
     return "$name.items", function (call)
         value = call.variables[name]
         (changes || is_given && is_open[]) && touch_model_value!(call, value)
         return value.items
+    end
+end
+
+"Whether the conditions of some variables hold, as a line such as `a.count <= length(a.items) && …` asks. The call `length(b.items)` for the open argument touches its value."
+function are_good_arguments!(call::ModelCall, names, open_name)
+    return all(names) do name
+        name == open_name && touch_model_value!(call, call.variables[name])
+        is_good_model_value(call.variables[name])
     end
 end
 
@@ -294,7 +307,8 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
             text, get_array = choose_array(generator, names, false, arrays; is_given = name != "length")
             add!(call -> call.total[] += length(get_array(call)) + more, "total = total + $name($text)")
         elseif kind == 10
-            name, use, source = "items$(make_place!(generator))", ArrayUse(false, false), choose(generator, [names.lists; names.stacks])
+            name, source = "items$(make_place!(generator))", choose(generator, [names.lists; names.stacks])
+            use = ArrayUse(source == generator.open_name, false, false)
             (; is_open) = generator
             add!("$name = $source.items") do call
                 (use.is_changed || use.is_given && is_open[]) && touch_model_value!(call, call.variables[source])
@@ -324,10 +338,11 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
             generator.is_open[] |= called.is_open[] || generator.open_name in (list, second)
             # A call that gets a value with a broken condition ends the run, so most calls look at their values first, and the programs run longer.
             is_guarded, text = choose(generator, 1:4) > 1, "total = total + $(called.name)(log, $list, $second, $stack)"
+            (; open_name) = generator
             guard = "$list.count <= length($list.items) && $second.count <= length($second.items) && length($stack.items) > 0 && $stack.items[1] <= $stack.limit"
             add!(is_guarded ? "if $guard\n$indent    $text\n$(indent)end" : text) do call
                 given = [call.variables[name] for name in (list, second, stack)]
-                is_guarded && !all(is_good_model_value, given) && return
+                is_guarded && !are_good_arguments!(call, (list, second, stack), open_name) && return
                 check_given_values!(call, given)
                 call.total[] += run_model_function(called, call.run, call.depth + 1, given...)
             end
@@ -385,12 +400,14 @@ function make_struct_program(random)
     for index in 1:choose(generator, 1:5)
         generator.call_count = 2
         type = choose(generator, ("List", "Any"))
-        generator.is_open, generator.open_name = Ref(false), type == "Any" ? "b" : ""
+        # The first line of the function calls `length(b.items)`, and the run selects its method when the type of `b` is `Any`.
+        generator.is_open, generator.open_name = Ref(type == "Any"), type == "Any" ? "b" : ""
         lines, actions = make_struct_statements!(generator, StructNames(["a", "b"], ["s"], []), Dict{String,Vector{Int}}(), 1, true)
         # A run that gives a function a broken value has another reason than the check before the call. Only two calls can give one: that in a `finally`, for a value of a call which an
         # exception left, and that after a `catch`, for a value that the exception named.
         pushfirst!(lines, "    if !(a.count <= length(a.items) && b.count <= length(b.items) && length(s.items) > 0 && s.items[1] <= s.limit)\n        error(\"got\")\n    end\n")
-        pushfirst!(actions, call -> all(name -> is_good_model_value(call.variables[name]), ("a", "b", "s")) || throw(ModelFault("error", () -> "got")))
+        (; open_name) = generator
+        pushfirst!(actions, call -> are_good_arguments!(call, ("a", "b", "s"), open_name) || throw(ModelFault("error", () -> "got")))
         push!(generator.functions, ModelFunction("f$index", "Vector{String}, List, $type, Stack", actions, generator.is_open))
         push!(texts, "function f$index(log::Vector{String}, a::List, b::$type, s::Stack)::Int\n    total = 0\n$(join(lines))    return total\nend\n")
     end

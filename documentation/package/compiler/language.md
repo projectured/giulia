@@ -134,6 +134,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | `Box`, `Box{<:Item}`, `Vector`, `Vector{<:Item}`, `AbstractVector{T}` | an open type: each value of a type below it |
 | `Box{Int}(3)`, `T(value)`, `T[]`, `x isa Box{T}` | a type with braces, and a type parameter, in the body of a method |
 | `Box(3)` | a call without braces. The values give the types of the type parameters, so it makes a `Box{Int}`. |
+| `kind{V}`, `Box{typeof(value)}`, `type(value)` | a type with a part that only the run knows, and a type in a variable as a function ([below](#a-type-as-a-function)) |
 | `new{T}(value)` | the call that makes the object in an inner method of a struct with type parameters |
 | `new{typeof(a), T}(a, b)` | the same with the type of a variable. For a variable of an open type, such as `a::Any`, the run finds the type, and the value has an open type such as `Pair2` for the checker. |
 | `function Box{T}(size::Int) where {T}` … `end` | a method of a type in braces. `Box{Int}(3)` can call it, and `Box(3)` can not. `new(value)` means `new{T}(value)` there. |
@@ -167,7 +168,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **A call with values of open types** selects a method with type parameters when the program runs, with the rules of a call with exact types. The method then runs its
   [general code](machine-code.md#the-exact-codes-and-the-general-code-of-a-method). A type parameter can stand there as the type of an array, of a struct, of a test and of
   the result, as in `T[]`, `Box{T}(value)` and `value isa T`. It can be the type of a keyword and stand in the body of a closure, and `T` is a value, as in `type = T`, also when it is the type of a function. The [questions about a type](#the-questions-about-a-type) take it too, as in `T <: Number` and `T isa DataType`. This code does not have each form
-  of the language yet: the run stops with "not in the language yet" at each other use of a type parameter, as in `T(value)`, `string(T)` and `(other::T) -> other`, and where a form needs a value of an
+  of the language yet: the run stops with "not in the language yet" at each other use of a type parameter, as in `string(T)` and `(other::T) -> other`, and where a form needs a value of an
   exact type.
 - **The operations of an exact code** are those of its types. `total + value` with `T = Any` selects its method when the program runs, as in each other method.
 - **The measure and the depth of `declares(ends, …)`, and the bytes of `declares(makes, …)`,** count for each exact code on its own. So `sum_parts(pair::Pair{T})` can call itself for the parts of a pair of pairs without one: the parts have another type,
@@ -1596,9 +1597,37 @@ type of a closure: `Held(value -> value < limit)` holds the variables of the clo
 | the call gives a keyword a value of another type | `TypeError` |
 | the program uses the result, and the function gave none | none: the run ends, and no `catch` takes it. In Julia the result is `nothing` or the value of the last statement |
 
-**Not in the language yet:** a type as a function, as in `map(Label, texts)`, for which a program writes `text -> Label(text)`; and as a value, `getindex`,
+**Not in the language yet:** as a value, `getindex`,
 `setindex!` and each function of the language that takes no own method, such as `string`, for which it writes `item::Int -> string(item)`. A call of `+` as a value with three numbers ends the
 run, and Julia adds them.
+
+## A type as a function
+
+A type in a variable is a function, as in Julia. The run selects the constructor by the type and the values, as the call by the name does
+([decision 335](../../design/architecture-decisions.md#335-a-type-that-only-the-run-knows-is-a-function)):
+
+```julia
+function make_item(type::Type{<:Item}, value)::Item
+    return type(value)
+end
+make_item(Label, "a")                               # Label("a")
+make_item(Size, 3.0)                                # Size(3)
+map(Label, ("a", "b"))                              # (Label("a"), Label("b")), with the library
+
+function wrap(kind, value)
+    return kind{typeof(value)}(value)
+end
+wrap(Box, 1)                                        # Box{Int64}(1)
+```
+
+- **Each form of a call works:** `type(value)`, `type(; size = 3)`, `type(values...)`, and `T(value)` with a type parameter `T`. The result has the type `Any`, because a constructor can give each value. `type(value)::Item` makes it exact again.
+- **The constructors and the exceptions are those of the call by the name:** an own constructor, the default one with its change of a value into the type of the field, the `MethodError` and the `InexactError`.
+- **A type is no `Function`.** An argument `action::Function` refuses it, as in Julia, and an argument without a type takes it.
+- **`kind{V}` is a type whose parts only the run knows.** Before the braces stands a variable, a type parameter or a type of the program. In them stand types, variables and other expressions, such as `typeof(value)`. It is a value, so
+  `kind{V}(value)`, `value isa kind{V}` and `type = kind{V}` work. The type before the braces needs all its types there.
+- **Not in the language yet:** the call of an array type, of a union and of a tuple type, such as `type(undef, 3)` with `type = Vector{Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;
+  a list `values...` with more than 12 values in the call of a type or a function that only the run knows; and each constructor that the call by the
+  name does not have, such as `Bool(2)`. The run stops there with a message.
 
 ## A struct that is a function
 
@@ -1682,6 +1711,8 @@ A tuple is a list of values that can not change, and each part has its own type.
   another value decides too, as in `same(first::T, second::T) where {T}`. Two methods without a winner, such as `use(::Tuple{Int,Any})` and `use(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.
 - **`grid[(value, 1)]` and `grid[1] = (value, 1)` select so too,** with an own `getindex` or `setindex!`. Only `hasmethod` and `invoke` with `typeof(pair)` take no such tuple yet: for `pair = (value, 1)`, the edit refuses them. They take
   an argument `pair::Any`, whose value can be the same tuple.
+- **The values of an `invoke` give the type parameters of its method,** and the written types select this method, as in Julia ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
+  With `describe(value::T) where {T}`, `invoke(describe, Tuple{Any}, (value, 2))` runs it with `T` as `Tuple{Int,Int}` when `value` is an `Int`, also when only the run knows this.
 - **A keyword and a written type of an `invoke` take a tuple.** `add(1; pair = value)` with `pair::Tuple{Int,Int}`, and `invoke(use, Tuple{Tuple{Int,Int}}, value)`, test the count and each part when the
   program runs, and throw a `TypeError` for another value. A type parameter of the method gets the written type when this one is exact, as `Tuple{Int,Int}`.
 - **A loop over `()` runs zero times.** The compiler knows this from the type, so the body gets no check and no code, as each other [code that never runs](#the-types).
@@ -1832,8 +1863,8 @@ end
 - **An array with a list takes each element as an array without one does.** `Cell[cell, row...]` changes each value into a `Cell`, or throws the `MethodError` of Julia. Without a written type, the elements give the type: `[1, row...]` is a
   `Vector{Int}` for a `row::Vector{Int}`. When a list can be empty and no other element is there, the array has the open type `Vector`, because `[row...]` is `Any[]` for an empty list, as in Julia. A run that meets elements of two
   types, which are not both numbers, ends with a message, because the common type of Julia is not in the language.
-- **Not in the language yet:** `items[places...]`, `(items...) -> value`, `new(items...)`, `items::Cell... = ()`, and `Vararg{Cell,3}`. A list whose count only the run knows can not go to a function of the language, except to `iterate`, or to a function that is a
-  value. It also can not go to a method with `where` or with an argument `::Type{Int}`. `f(a::T, b::T, items::Vector{T}...)` is refused, because a call without `items` has no `Vector{T}`.
+- **Not in the language yet:** `items[places...]`, `(items...) -> value`, `new(items...)`, `items::Cell... = ()`, and `Vararg{Cell,3}`. A list whose count only the run knows can not go to a function of the language, except to `iterate`. A function or a type in a
+  variable takes such a list with 12 values or fewer, as in `action(items...)`. The list can not go to a method with `where` or with an argument `::Type{Int}`. `f(a::T, b::T, items::Vector{T}...)` is refused, because a call without `items` has no `Vector{T}`.
 
 ## Keywords from a value
 
@@ -2986,7 +3017,6 @@ end
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
 | ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val{:dark}` or `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Type`, `Val`, or a type with a limit in its braces as a value. The definition is right, and the checker does not know it yet. |
 | ``the selection of f(Tuple{#1,#1}) for a value of the type Any is not in the language yet: a later part of …``, and the same for an `invoke` | a value of an open type in a call that can reach a constructor of a struct with type parameters or a method of a type in braces, or a method that needs the types of the parts of a tuple for its type parameters |
-| ``the `invoke` of f(Any) with a value of an open type is not in the language yet: a later part of …; write a type that the compiler knows, as in `value::Int` or `(value::Int, 2)` `` | an `invoke` with a value of an open type, or with a tuple such as `(value, 2)`, whose written type is not exact, when the method needs the type of the value for a type parameter |
 | ``the `invoke` of f(Type), for a `Val` without its value or for the type of a type, such as `DataType`, is not in the language yet: a later part of …`` | an `invoke` whose `Tuple` has `Val` itself, when `f` has a method with `Val{…}`; and one with `typeof(x)` of a value of an open type, when `f` has a method with `Type{…}` and a value can be a type |
 | ``a `new` that leaves a field of Row{T} without a value, in a code whose types only the run knows, is not in the language yet: a later part of …`` | `new{T}(1)` with fewer values than fields for a `struct` that can not change, in a method that a call with a value of an open type reaches |
 | ``write a method of a type in braces as `function Box{T}(value) where {T}` or as `Box{T}(value) where {T} = …` `` | other braces behind the name of a method, such as `function Box{}(value)` |

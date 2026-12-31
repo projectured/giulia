@@ -2950,8 +2950,11 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         return add_joined_text_steps!(facts, checker, node)
     elseif name == NAME_SHOWN || name == NAME_TYPE_NAME || name == NAME_CALL_NAME || name == NAME_PART_NAME || name == NAME_ASK || name == NAME_PART || name == NAME_PART_TYPE
         return add_shown_steps!(facts, checker, node)
-    elseif name == NAME_NEEDED_TYPE
+    elseif name == NAME_NEEDED_TYPE || name == NAME_BRACES
         add_shown_steps!(facts, checker, node)
+        if name == NAME_BRACES
+            add_type_side_steps!(facts, checker, node.children[1], node)
+        end
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
     elseif name == NAME_CHANGE

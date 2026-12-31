@@ -6,7 +6,7 @@
 enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QUESTION_SUPERTYPE, TYPE_QUESTION_BELOW, TYPE_QUESTION_ABSTRACT, TYPE_QUESTION_CONCRETE,
                     TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS, TYPE_QUESTION_DATA_TYPE, TYPE_QUESTION_HOLDS,
                     TYPE_QUESTION_WITHOUT_BRACES, TYPE_QUESTION_NUMBER, TYPE_QUESTION_NEEDED, TYPE_QUESTION_OF_VALUE, TYPE_QUESTION_SELECTED, TYPE_QUESTION_SAME,
-                    TYPE_QUESTION_SAME_OF_VALUES };
+                    TYPE_QUESTION_SAME_OF_VALUES, TYPE_QUESTION_VECTOR, TYPE_QUESTION_BRACES };
 
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
 static const int64_t *get_type_list(const TypeDescription *description) { return description->places + description->place_count; }
@@ -171,6 +171,58 @@ static int64_t find_type_without_nothing(char **table, int64_t type) {
     return needed;
 }
 
+// The number of `Vector{T}` for a type, which the selection of a constructor of a made type gets.
+static int64_t find_vector_type(char **table, int64_t type) {
+    FormTypes parts = {0};
+    add_form_type(&parts, false, type);
+    int64_t found = find_braces_type(table, FAMILY_VECTOR, 0, &parts, false).type;
+    if (ready_count < made_count) complete_new_types(table);
+    return found;
+}
+
+// What stands in braces for a value of an open type: the number of a type, or the word of a number or of a `Bool`.
+static int64_t read_braces_value(char **table, const char *value) {
+    int64_t type = get_type(value), kind = find_julia_part((const TypeDescription *)table[type])->kind;
+    if (kind == VALUE_DATA_TYPE) {
+        type = find_julia_part(*(const TypeDescription *const *)value)->type;
+        mark_type(table, type);
+        return type;
+    }
+    if (kind == VALUE_BOOL) return make_val_word(VAL_BOOL, *(const uint8_t *)value);
+    int64_t number = kind == VALUE_INT ? *(const int64_t *)value : 0;
+    if (kind != VALUE_INT || get_val_word(make_val_word(VAL_NUMBER, number)) != number)
+        stop_field(table, "a value of the type %s in the braces of a type that only the run knows is not in the language yet", name_type(table, type));
+    return make_val_word(VAL_NUMBER, number);
+}
+
+// The address of the description of `Box{V}` for the type `Box` and the values in the braces. The block with the calls of the type `Box` itself ends with the slot of the block `forms Box`.
+static int64_t fill_braces(char **table, int64_t family, const Array *values) {
+    const TypeDescription *description = (const TypeDescription *)table[family];
+    const JuliaPart *part = find_julia_part(description);
+    const BracesPart *braces = find_braces_part(description);
+    bool is_array = braces && braces->family == FAMILY_VECTOR && part->kind != VALUE_ARRAY;
+    int64_t forms_slot = 0, count = 1;
+    const int64_t *calls = find_kept_block(table, description->constructors);
+    if (!is_array && calls) {
+        forms_slot = calls[1 + 2 * calls[0]];
+        if (!forms_slot) stop_field(table, "the type %s takes no types in braces, as in Julia", name_type(table, family));
+        const int64_t *forms = find_kept_block(table, forms_slot);
+        if (!forms) fail("a type in braces does not have the block of the type before them");
+        // The kind and the slot of the calls, and then the list of the calls of a value.
+        count = forms[3 + 2 * forms[2]];
+    } else if (!is_array) {
+        stop_field(table, "types in the braces of %s, when only the run knows this name, are not in the language yet", name_type(table, family));
+    }
+    if (values->count > count) stop_field(table, "too many parameters for type `%s`: expected %" PRId64 ", got %" PRId64, name_type(table, family), count, values->count);
+    if (values->count < count) stop_field(table, "%s with fewer types in its braces than it takes, when only the run knows them, is not in the language yet", name_type(table, family));
+    FormTypes parts = {0};
+    for (int64_t index = 0; index < count; index++) add_form_type(&parts, false, read_braces_value(table, ((const char *const *)values->elements)[index]));
+    if (is_array && is_part_value(parts.items[0].type)) stop_value_as_type(table, parts.items[0].type);
+    int64_t type = find_braces_type(table, is_array ? FAMILY_VECTOR : family, forms_slot, &parts, false).type;
+    if (ready_count < made_count) complete_new_types(table);
+    return (int64_t)table[type];
+}
+
 // `asked` and `other` are the addresses of two descriptions. `other` is the right side of `<:`, `Any` for `supertype`, `Vector` for the type without its braces, `Type` for the type as a value, and NULL for each other question.
 // For `value isa T`, `asked` is `T`, and `other` is a value of an open type.
 static int64_t ask_type(char **table, int64_t question, const char *asked, const char *other) {
@@ -180,7 +232,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     if (question == TYPE_QUESTION_SELECTED) return (int64_t)complete_selected_types(table, (const int64_t *)asked, (const char *const *)other);
     const TypeDescription *description = (const TypeDescription *)asked;
     const JuliaPart *part = find_julia_part(description);
-    int64_t other_type = other && question != TYPE_QUESTION_HOLDS ? find_julia_part((const TypeDescription *)other)->type : 0;
+    int64_t other_type = other && question != TYPE_QUESTION_HOLDS && question != TYPE_QUESTION_BRACES ? find_julia_part((const TypeDescription *)other)->type : 0;
     mark_type(table, part->type);
     switch ((enum TypeQuestion)question) {
     case TYPE_QUESTION_NAME: return find_type_name(table, part->type);
@@ -203,6 +255,8 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
         return (int64_t)asked;
     case TYPE_QUESTION_WITHOUT_BRACES: return find_type_without_braces(table, part->type, other_type);
     case TYPE_QUESTION_NUMBER: return part->type;
+    case TYPE_QUESTION_VECTOR: return find_vector_type(table, part->type);
+    case TYPE_QUESTION_BRACES: return fill_braces(table, part->type, (const Array *)other);
     case TYPE_QUESTION_SAME: return is_same_type(table, part->type, other_type);
     case TYPE_QUESTION_NEEDED: return (int64_t)table[find_type_without_nothing(table, part->type)];
     default: fail("the code asks an unknown question about a type");
