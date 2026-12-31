@@ -651,7 +651,35 @@ function get_new_variables(node::Node)
     return node.children
 end
 
-# Whether the first new variable of a `let` has a value. Julia computes this value in the scope around the `let`, and the other ones in the `let`.
+# A node for the check at the place of another one in the text.
+function make_place_node(node::Node, kind::Int, name::Int, children::Vector{Node})
+    return Node(kind, name, children, node.first, node.last, node.line, node.number, 0, 0)
+end
+
+# A `let` with one new variable and the others in a `let` of their own, as Julia reads it: `let size = 1, width = size … end` is
+#
+#     let size = 1
+#         let width = size … end
+#     end
+#
+# So a value sees the variables before it, and none that only the block or a later value assigns. A `let` with at most one new variable stays. The new nodes hold the nodes of the text, and
+# each inner `let` has the number of its variable. A local function has the number of its own scope, so its inner `let` takes the number of the list of its arguments.
+function make_nested_let(node::Node)
+    variables = get_new_variables(node)
+    if length(variables) < 2
+        return node
+    end
+    inner_variables = Node[]
+    for place in 2:length(variables)
+        push!(inner_variables, variables[place])
+    end
+    source = variables[2].kind == NODE_CLOSURE ? variables[2].children[1] : variables[2]
+    inner = make_place_node(source, NODE_LET, node.name, [make_place_node(source, NODE_LIST, 0, inner_variables), node.children[2]])
+    block = make_place_node(source, NODE_BLOCK, 0, [inner])
+    return make_place_node(node, NODE_LET, node.name, [make_place_node(node, NODE_LIST, 0, [variables[1]]), block])
+end
+
+# Whether the first new variable of a `let` has a value. Julia computes this value in the scope around the `let`.
 function has_first_value(node::Node)
     variables = get_new_variables(node)
     return length(variables) > 0 && variables[1].kind == NODE_ASSIGNMENT

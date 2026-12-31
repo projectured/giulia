@@ -2584,31 +2584,25 @@ end
 
 # Check a `let`. Its new variables hide the older ones with their names, and each of their values sees the new variables before it. A variable that only the `let` assigns belongs to it too, and
 # one of the scopes around it gets its value there, because the block runs one time.
-function check_let!(reader::PathReader, node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
+function check_let!(reader::PathReader, text_node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
+    node = make_nested_let(text_node)
+    block = node.children[2]
     count = length(reader.variables)
     inner = copy(assigned)
-    variables = get_new_variables(node)
-    own_count = count
-    for (place, variable) in enumerate(variables)
+    for variable in get_new_variables(node)
         if variable.kind == NODE_ASSIGNMENT
             check_whole_value!(reader, variable.children[2], inner)
-        end
-        if place == 1
-            # The first value is computed around the `let`. What the other ones assign belongs to it.
-            for other in 2:length(variables)
-                if variables[other].kind == NODE_ASSIGNMENT
-                    add_scope_variables!(reader, inner, variables[other].children[2], count)
-                end
-            end
-            own_count = length(reader.variables)
         end
         for name in list_new_names(reader.reading.names, variable)
             add_path_variable!(reader, inner, name, false)
         end
+        if variable.kind == NODE_CLOSURE
+            # A local function is a part of the block, so it sees the variables that the block assigns.
+            add_scope_variables!(reader, inner, block, count)
+        end
         check_new_variable!(reader, variable, inner)
     end
-    block = node.children[2]
-    add_scope_variables!(reader, inner, block, own_count)
+    add_scope_variables!(reader, inner, block, count)
     continues = check_block!(reader, block, inner, gives_value)
     remove_path_variables!(reader, count)
     for index in 1:count

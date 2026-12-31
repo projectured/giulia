@@ -70,20 +70,24 @@ function make_plain_statement(names::TextTable, node::Node)
     return node
 end
 
-# The block for a `let`. It is a scope with variables of its own: `let count = count + 1` is
+# The block for a `let`. It is a scope with variables of its own: `let count = 3` is
 #
-#     W = count + 1; LOCAL count; count = W
+#     LOCAL count; count = 3
 #
-# where `W` is a hidden variable, because the value sees the older `count`. The block of the text stands at the end, so it gives the value.
+# The block of the text stands at the end, so it gives the value.
 #
-# Julia computes the first value in the scope around the `let`. When this can make a difference, a block that is no scope has the first `W` before the block of the `let`:
-# the `n` of `let count = (n = 3)` is a variable of the scope around it.
-function make_let_block(names::TextTable, node::Node)
+# Julia computes the value in the scope around the `let`. When this can make a difference, a block that is no scope has the value before the block of the `let`: `let count = count + 1` is
+#
+#     W = count + 1; { LOCAL count; count = W }
+#
+# where `W` is a hidden variable. The `n` of `let count = (n = 3)` is a variable of the scope around the `let` too. A second variable stands in a `let` of its own (`make_nested_let`).
+function make_let_block(names::TextTable, text_node::Node)
+    node = make_nested_let(text_node)
     steps = Node[]
     outer_steps = Node[]
     has_outer = has_outer_value(names, node)
     for variable in get_new_variables(node)
-        if has_outer && length(outer_steps) == 0
+        if has_outer
             variable = keep_new_value!(outer_steps, names, variable)
         end
         add_variable_steps!(steps, names, variable)
@@ -97,22 +101,20 @@ function make_let_block(names::TextTable, node::Node)
     return make_place_node(node, NODE_BLOCK, 0, outer_steps)
 end
 
-# Whether the first value of a `let` assigns a variable of the scope around it, or has a name that the `let` assigns later, which is another variable.
+# Whether the value of a `let` with one new variable assigns a variable of the scope around it, or has a name that the `let` makes or its block assigns, which is another variable.
 function has_outer_value(names::TextTable, node::Node)
     if !has_first_value(node)
         return false
     end
-    variables = get_new_variables(node)
-    value = variables[1].children[2]
+    variable = get_new_variables(node)[1]
+    value = variable.children[2]
     assigned = Int[]
     collect_names!(assigned, names, value, SCOPE_NAMES)
     if length(assigned) > 0
         return true
     end
-    for place in 2:length(variables)
-        if variables[place].kind == NODE_ASSIGNMENT
-            collect_names!(assigned, names, variables[place].children[2], SCOPE_NAMES)
-        end
+    for name in list_new_names(names, variable)
+        push!(assigned, name)
     end
     collect_names!(assigned, names, node.children[2], SCOPE_NAMES)
     return has_one_name(value, assigned)
@@ -245,11 +247,6 @@ end
 # Whether a name is that of the hidden variable of some steps.
 function is_hidden_name(names::TextTable, name::Int)
     return starts_with(get_text(names, name), HIDDEN_NAME_START)
-end
-
-# A node for the check at the place of another one in the text.
-function make_place_node(node::Node, kind::Int, name::Int, children::Vector{Node})
-    return Node(kind, name, children, node.first, node.last, node.line, node.number, 0, 0)
 end
 
 function make_nothing(node::Node)

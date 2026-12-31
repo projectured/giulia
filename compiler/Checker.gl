@@ -74,6 +74,7 @@ mutable struct FunctionChecker
     struct_reads::Vector{Node}               # the reads of a field that a condition reads, whose arrays the search for these steps followed
     shared_reads::Vector{Int}                # and the places of those whose arrays more than one variable can hold
     can_have_steps::Bool                     # whether a `NODE_STEPS` can be in the tree; else no value assigns a variable
+    waiting_variables::Vector{Int}           # the places of the variables that stand in the check before their first value, in the order of the text
 end
 
 # The text for LLVM of a function, in the parts that `compute_code` puts together.
@@ -700,7 +701,7 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Bool[], Int[], Int[], Layout[], Int[], Int[],
                            String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], Bool[], Bool[], Bool[], Node[], 0,
-                           CheckedClosure[], Int[], has_unknown_types, has_unknown_types, 0, Node[], false, StructStep[], Node[], Int[], true)
+                           CheckedClosure[], Int[], has_unknown_types, has_unknown_types, 0, Node[], false, StructStep[], Node[], Int[], true, Int[])
 end
 
 # A function is checked again while the whole type of a variable grew after a read of it, so that a read in a loop sees the values of all its
@@ -1035,6 +1036,9 @@ function remove_variables!(checker::FunctionChecker, count::Int)
     while length(checker.named_variables) > 0 && checker.named_variables[end] > count
         pop!(checker.named_variables)
     end
+    while length(checker.waiting_variables) > 0 && checker.waiting_variables[end] > count
+        pop!(checker.waiting_variables)
+    end
     while length(checker.variables) > count
         pop!(checker.variables)
         pop!(checker.variable_depths)
@@ -1077,6 +1081,7 @@ function add_early_variables!(checker::FunctionChecker, scope::Int)
     for index in 1:length(checker.shared_names)
         if checker.shared_early[index] && checker.shared_scopes[index] == scope
             variable = add_variable!(checker, checker.shared_names[index], 0)
+            push!(checker.waiting_variables, variable)
             set_box!(checker, variable, scope)
             declare_variable!(checker, variable, checker.shared_types[index])
         end
@@ -1125,6 +1130,17 @@ function add_given_variable!(checker::FunctionChecker, name::Int, given_type::In
         set_now_type!(checker, variable, type)
     end
     return variable
+end
+
+# A variable that stands in the check already gets its first value.
+function end_wait!(checker::FunctionChecker, variable::Int)
+    waiting = Int[]
+    for other in checker.waiting_variables
+        if other != variable
+            push!(waiting, other)
+        end
+    end
+    checker.waiting_variables = waiting
 end
 
 # The type of a variable now. A read of the whole type is kept, so that the check runs again when the type grows later.
@@ -1894,6 +1910,7 @@ function check_result_conditions!(checker::FunctionChecker)
             box_scopes = checker.box_scopes
             late_boxes = checker.late_boxes
             flag_scopes = checker.flag_scopes
+            waiting_variables = checker.waiting_variables
             checker.variables = Int[]
             checker.variable_depths = Int[]
             checker.variable_types = Int[]
@@ -1903,6 +1920,7 @@ function check_result_conditions!(checker::FunctionChecker)
             checker.box_scopes = Int[]
             checker.late_boxes = Bool[]
             checker.flag_scopes = Int[]
+            checker.waiting_variables = Int[]
             for index in 1:argument_count
                 push!(checker.variables, variables[index])
                 push!(checker.variable_depths, 0)
@@ -1944,6 +1962,7 @@ function check_result_conditions!(checker::FunctionChecker)
             checker.box_scopes = box_scopes
             checker.late_boxes = late_boxes
             checker.flag_scopes = flag_scopes
+            checker.waiting_variables = waiting_variables
         end
     end
     if next_node != 0
@@ -2031,6 +2050,7 @@ end
 # Add the new variable of a `let` or of a `local` to the innermost scope. It hides an older one with its name up to the end of this scope.
 function add_local_variable!(checker::FunctionChecker, node::Node)
     variable = add_variable!(checker, node.name, 0)
+    push!(checker.waiting_variables, variable)
     depth = length(checker.open_scopes)
     if depth == 0
         set_box!(checker, variable, checker.base_scope)
@@ -2193,6 +2213,7 @@ function check_try!(checker::FunctionChecker, node::Node)::Bool
                 checker.variable_types[variable] = join_value_types(checker, checker.variable_types[variable], NAME_ANY)
             end
             node.target = variable
+            end_wait!(checker, variable)
             set_now_type!(checker, variable, NAME_ANY)
         end
         catch_continues = check_statements!(checker, catch_block)
@@ -2773,6 +2794,8 @@ function assign_variable!(checker::FunctionChecker, node::Node, name::Int, type:
     is_new = variable == 0
     if is_new
         variable = add_assigned_variable!(checker, name, 0)
+    elseif length(checker.waiting_variables) > 0
+        end_wait!(checker, variable)
     end
     if has_written_type(node) && !has_early_type(checker, name, node.children[3])
         set_written_type!(checker, node, variable, is_new)
@@ -3393,7 +3416,8 @@ function set_value_type!(checker::FunctionChecker, node::Node, type::Int)::Int
 end
 
 # Whether the check knows the flag that says whether the variable of the late read `name` has a value (`is_late_read`). The first pass that finds such a read finds the variables with a flag, and
-# the next one knows them. `node` gets the error of a pass that does not. A variable that gets no value in code that can run has the type `Any`.
+# the next one knows them. `node` gets the error of a pass that does not. A variable that gets no value in code that can run has the type `Any`. The run tests the flag here, so a later read
+# of the variable has a value or a test of its own.
 function has_known_flag!(checker::FunctionChecker, node::Node, name::Node)
     if name.target == 0 || !checker.late_boxes[name.target]
         find_closures!(checker)
@@ -3401,6 +3425,9 @@ function has_known_flag!(checker::FunctionChecker, node::Node, name::Node)
         return false
     elseif checker.variable_types[name.target] == 0
         checker.whole_reads[name.target] = WITHOUT_TYPE
+    end
+    if length(checker.waiting_variables) > 0
+        end_wait!(checker, name.target)
     end
     return true
 end
@@ -3454,6 +3481,10 @@ function find_name_type!(checker::FunctionChecker, node::Node)
             add_late_warning!(checker, node)
         end
         return get_variable_type!(checker, node.target)
+    elseif node.target != 0 && has_number(checker.waiting_variables, node.target)
+        # The reader marks each read that a path can reach without a value, and only such a read has a test in the code.
+        add_sure_error!(checker, node, combine_texts(["a path reads ", get_text(program.names, node.name), " before it has a value"]))
+        return 0
     elseif node.target != 0
         return get_variable_type!(checker, node.target)
     elseif node.name == NAME_NOTHING
