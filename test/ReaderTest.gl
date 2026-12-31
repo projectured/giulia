@@ -1148,6 +1148,14 @@ function test_reader_takes_a_joined_list()
                      make_refused_return("promote_type()", "`promote_type` needs a type")])
 end
 
+# A joined list is no place for a value, as in Julia. A local function can have the name of the function that joins.
+function test_reader_gives_no_value_to_a_joined_list()
+    place = "only a variable, a field or an element can get a value"
+    return are_refused([make_refused_body("a[b;] = c", 2, place), make_refused_body("a[b; c] = 1", 2, place), make_refused_body("[a; b] = c", 2, place), make_refused_body("[a; b]::Int = c", 2, place),
+                        make_refused_body("a[b;] += 1", 2, place), make_refused_return("(a[b;] = 1; a)", place)]) &&
+        is_read(wrap_in_function("vcat(a, b) = a\nreturn vcat(a, b)"))
+end
+
 function test_reader_takes_numbers_and_operators()
     return are_read(wrap_each_in_function([
         "return -a",
