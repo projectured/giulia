@@ -214,7 +214,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **`f(::DataType)` wins against `f(::Type{T}) where {T}`,** as in Julia, because the second one also takes a `UnionAll` and a `Union`.
 - **A `T` that only the run knows can stand for a type such as `Box`, `Type` or `Val`, or for a union.** As a value it then has the type `UnionAll` or `Union`, as in Julia, so `make_cell(T, value)` selects a method for `Type{Box}` and `T isa DataType` is
   `false`. `Tuple` and `NamedTuple` can be such a `T` too, but not the type of a tuple that is a value of the call ([below](#tuples-of-each-length)).
-- **`Type{…}` stands only as the type of an argument,** and as a member of a union there, as in `f(theme::Union{Theme,Type{<:Theme}})`. The checker refuses it as the type of a field, of an element, of a variable, of a keyword and of a
+- **`Type{…}` stands only as the type of an argument,** as a member of a union there, as in `f(theme::Union{Theme,Type{<:Theme}})`, and in the `Tuple{…}` of `hasmethod` and `invoke`. The checker refuses it as the type of a field, of an element, of a variable, of a keyword and of a
   result, behind `isa`, in the limit of a type parameter, behind the `=` of a `const`, and in a method of a function of the language, such as `Base.show`.
 
 ### A function that selects a method
@@ -509,7 +509,8 @@ end
 - **A value of the type `Type` is a value of an open type:** the write into the place makes a box. A field with the type `DataType`, `UnionAll` or `Union` needs none.
 - **What a program can do with it:** `===`, `==`, `isa`, the print, a call that selects its method, and [the functions that find the fields](#the-functions-that-find-a-field-by-its-name).
 - **A type with only its first types in braces is a `UnionAll` too,** such as `Pair{Int}` for a `Pair{T,S}`. It is no value when the limit of an open type parameter names one of these types, as in `struct Row{S,T<:Vector{S}}`.
-- **`Type` itself is no value,** and neither is a type with a limit in its braces, such as `Box{<:Item}`.
+- **`Type`, `AbstractVector` and `AbstractMatrix` are `UnionAll` values too,** as in Julia: `hide([1]) isa kind` is `true` when `kind` holds `AbstractVector`.
+- **A type with a limit in its braces is no value,** such as `Box{<:Item}`, and neither is `Type{Label}`.
 - **A type in braces that does not exist is an error,** such as `Label{Int}` when `Label` has no type parameters, also when the program has a constructor `Label{P}(size::P) where {P}`. Julia throws a `TypeError` there.
 - **Nothing of a program stands below `Type`,** and no own method of `show` takes it.
 
@@ -2538,7 +2539,7 @@ end
   - `nameof` and `supertype` of a union, which throw a `MethodError` in Julia, and `get_type_without_braces` of a union;
   - `get_type_without_braces` of a type such as `Tuple{Vararg{Int}}` that only the run knows, of a `Ptr{T}`, of the type of a `catch_backtrace()`, and of an abstract type of the arrays that only the run knows;
   - `subtypes` of a type of the language, such as `Real`, because Julia has other types below it;
-  - `subtypes(T)` and `list_argument_types(f, place)` with a type in the list that is no value of the language: `Type`, a type with a limit in its braces, or a type parameter of a method;
+  - `subtypes(T)` and `list_argument_types(f, place)` with a type in the list that is no value of the language: a type with a limit in its braces, or a type parameter of a method;
   - `list_argument_types(f, place)` with a `UnionAll` or a `Union` in the list, such as `NamedTuple`, `Box` or `Union{Label,Sheet}`, because it is no `DataType`.
 
 ## The functions that find a field by its name
@@ -2591,7 +2592,7 @@ end
 - **`getfield`, `isdefined` and `fieldtype` also take [the number of a field](#a-field-by-its-number).** So does `setfield!`, when the number has an open type.
 - **A `Task`, a `Base.Condition`, an `IOBuffer` and an `IOContext` are refused,** because Julia has other fields there: `task.state` calls a method, and `hasfield(Task, :state)` is `false`.
 - **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field, because this type can be `NamedTuple` or a union.
-- **`fieldtype` gives no `Type`,** because `Type` is no value in the language. It takes no exception of the language, because some of their fields have another type in Julia: `msg` of an `ArgumentError` is an `AbstractString` there.
+- **`fieldtype` takes no exception of the language,** because some of their fields have another type in Julia: `msg` of an `ArgumentError` is an `AbstractString` there.
 - **The condition of a struct** takes `list.count` and `isdefined(list, :count)`, and no `getfield(list, :count)`.
 
 ### The variables of a closure as its fields
@@ -3076,6 +3077,7 @@ end
 | ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'`, `'\e'` or `'\ud800'` |
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
 | ``write `Vector{T}(undef, count)` for an array with `count` elements, …`` | another form of a new array, and `undef` in another place |
+| ``a value in the braces of a new array is not in the language yet; write a function such as …`` | `Vector{typeof(a)}(undef, count)` and `kind{T}(undef, count)` with a variable `kind` |
 | `` `end` is the last index of the array or of the text right before the `[`, and …`` | an `end` in a closure in an index, or in `T[…]` |
 | ``this array needs Int, "a" gives String`` | a value in `T[…]` that no number change and no [method of `convert`](#an-own-method-of-convert) brings to `T` |
 | ``there is no method convert(Type{Label}, Int); the language changes only numbers, characters and values that have the type, …`` | a written call of `convert` that no method takes |
@@ -3142,9 +3144,9 @@ end
 | ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro `` | another construct at the top level |
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
-| ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val{:dark}` or `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Type`, `Val`, or a type with a limit in its braces as a value. The definition is right, and the checker does not know it yet. |
+| ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val{:dark}` or `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Val`, or a type with a limit in its braces as a value. The definition is right, and the checker does not know it yet. |
 | ``the selection of f(Tuple{#1,#1}) for a value of the type Any is not in the language yet: a later part of …``, and the same for an `invoke` | a value of an open type in a call that can reach a constructor of a struct with type parameters or a method of a type in braces, or a method that needs the types of the parts of a tuple for its type parameters |
-| ``the `invoke` of f(Type), for a `Val` without its value or for the type of a type, such as `DataType`, is not in the language yet: a later part of …`` | an `invoke` whose `Tuple` has `Val` itself, when `f` has a method with `Val{…}`; and one with `typeof(x)` of a value of an open type, when `f` has a method with `Type{…}` and a value can be a type |
+| ``the `invoke` of f(Type), for a `Val` without its value or for the type of a type, such as `DataType`, is not in the language yet: a later part of …`` | an `invoke` whose `Tuple` has `Val` itself, when a method of `f` has a `Val{…}` at the same place; and one with `typeof(x)` of a value of an open type, when a method of `f` has a `Type{…}` at the same place and the value can be a type |
 | ``a `new` that leaves a field of Row{T} without a value, in a code whose types only the run knows, is not in the language yet: a later part of …`` | `new{T}(1)` with fewer values than fields for a `struct` that can not change, in a method that a call with a value of an open type reaches |
 | ``write a method of a type in braces as `function Box{T}(value) where {T}` or as `Box{T}(value) where {T} = …` `` | other braces behind the name of a method, such as `function Box{}(value)` |
 | ``Box takes 1 type in its braces, and not 2`` | `Box{Int,Int}` for `struct Box{T}` |
@@ -3539,7 +3541,6 @@ Each of them has a plan:
   method then has one code.
 - For some pairs of methods where neither accepts fewer types, Julia finds a winner, such as for some pairs of two unions, for `Type{<:Item}` beside `DataType` or `UnionAll`, and for `Union{DataType,Type{<:Item}}` beside `Type{<:Union{Item,String}}`. A known call is then an error that names both methods and the method to write. An open call ends the run, and no `catch` takes this end.
 - `hasmethod` and `invoke` take no type in braces as the function.
-- `hasmethod` and `invoke` take no `Type{Label}` in their `Tuple{…}`. `hasmethod(f, Tuple{DataType})` gives the answer of Julia: it is `true` for a method `f(::Type{T}) where {T}`, and `false` when `f` has only `f(::Type{Label})`.
 - `list_argument_types` takes no function [that is no value](#closures-and-functions-as-values).
 - Some values that Julia changes in a place do not change here: those that are no number, no `Bool` and no `Char`, and for which neither the program nor [the library](../library/library.md#the-methods-of-convert) has a method of `convert`. When only the
   run knows that the value is a tuple, `(1,)` for a field `Tuple{Float64}` ends the run, and no `catch` takes this end. A tuple with a part that needs a method of `convert`, such as `(a = [1],)` for a field
@@ -3635,7 +3636,8 @@ Each of them has a plan:
 - `hasmethod` ends the run for two methods without a winner where Julia can have one. For other pairs, it gives `false` as in Julia. With written types, the compiler refuses each question
   that two methods fit without a winner.
 - `hasmethod` of a struct with the default constructor is refused. Julia gives `true` for each type that the default constructor converts.
-- A `hasmethod` or an `invoke` with `typeof` of a value of an open type takes no union at another place.
+- A `hasmethod` or an `invoke` with `typeof` of a value of an open type takes no union and no `Type{<:Item}` at another place.
+- An `invoke` with `Type{Label}` in its `Tuple{…}` throws a `TypeError` for another value, and the exception names `Type` without the braces.
 - `invoke` of a struct with the default constructor is refused.
 - In an `invoke`, the value at the place of `typeof(x)` is `x` itself, when `x` has an open type.
 - A warning for two methods without a winner comes from the meets of the call and two methods. It can name meets where a third method wins

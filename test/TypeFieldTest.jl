@@ -303,11 +303,8 @@ end
 
 const NOT_A_VALUE_YET = " is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
 
-# In Julia, `Type` is no `DataType`, so the language has no value for it, as for `Vector`. `Type{Int}` selects a method by the type, and it is the type of no field and of no element.
+# `Type{Int}` selects a method by the type, and it is the type of no field and of no element.
 const WRONG_TYPE_USES = [
-    "function f()\n    return hide(Type)\nend" => "the type Type as a value$NOT_A_VALUE_YET",
-    "function f()\n    return Slip(Type)\nend" => "the type Type as a value$NOT_A_VALUE_YET",
-    "function f()\n    return fieldtype(Slip, :kind)\nend" => "the field kind of Slip has the type Type, and the type Type as a value$NOT_A_VALUE_YET",
     "function f()::Type{Int}\n    return Int\nend" => "the type Type{Int}$NOT_A_VALUE_YET",
     "struct Other\n    kinds::Vector{Type{Int}}\nend" => "the type Type{Int}$NOT_A_VALUE_YET",
     # The refused type of a test gives `x` no type, so the use of a field behind the test has no error of its own.
@@ -323,7 +320,19 @@ const WRONG_TYPE_USES = [
     @test [text => found for (text, expected) in WRONG_TYPE_USES for found in [find_type_errors(text)] if found != [expected]] == []
 end
 
-@testset "the run stops for the type of a field that is no value" begin
-    text = "struct Slip\n    kind::Type\nend\nfunction hide(value)\n    return value\nend\nfunction find_kind(text::String)::String\n    return string(fieldtype(typeof(hide(Slip(Int))), :kind))\nend\n"
-    @test only(run_calls(compile_program(text), ["find_kind" => ""])).text == "the field kind of Slip has the type `Type`, which is no value in the language"
+@testset "the type of a field with the type `Type` is `Type`" begin
+    text = """
+        struct Slip
+            kind::Type
+        end
+        function hide(value)::Any
+            return value
+        end
+        function find_kind(text::String)::String
+            known = fieldtype(Slip, :kind)
+            found = fieldtype(typeof(hide(Slip(Int))), :kind)
+            return string(known, " ", found, known === found, found === Type, typeof(found), hide(Int) isa found, hide(1) isa found, Slip(Type).kind, hide(Slip(found)))
+        end
+        """
+    @test find_differences(text, ["find_kind" => ""]) == []
 end
