@@ -3237,7 +3237,7 @@ new type too, without a rule of its own. Only these parts know the difference:
 | `julia-forms` (fault 456, and the elements of `String[part for part in parts]`) | 62ebece8b | Giulia bootstrap | merged; fault 456 was repaired here already with fault 424 |
 | `version-number` | 9fd593912 | Giulia compatibility | merged and saved in the library here; green |
 | `zip-values`, `Iterators.product` | | Giulia bootstrap | not green yet |
-| `iterators-for-the-parser`: ranges of each type of whole numbers, `reverse_iterator`, `truncate` of a buffer | d65910049 | Giulia update struct | merged; its library groups wait for their save here |
+| `iterators-for-the-parser`: ranges of each type of whole numbers, `reverse_iterator`, `truncate` of a buffer | d65910049 | Giulia update struct | merged and saved in the library here; its tests run |
 | `questions-on-joined-4`, faults 460 and 462 | 50195a0a4 | Giulia operation functions | not green yet |
 | `read-a-character`: `read(io, Char)`, `peek(io, Char)` | f30a4d960 | Giulia text and number | merged and saved in the library here; green |
 | `random-number-of-a-type`: `rand(T)` | eb72f7bde | Giulia text and number | merged; `rand(random, T)`, `rand(T, n)` and the matrix forms go into the next join |
