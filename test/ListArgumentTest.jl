@@ -159,7 +159,7 @@ end
 
 # In Julia, `texts::Vararg{String,N}` takes the same values as `texts::String...`, and `N` is their count.
 const COUNTED_METHODS = """
-    stop_inside(texts::Vararg{String,N}) where {N} = error("Internal error: " * texts[1])
+    stop_inside(texts::Vararg{String,N}) where {N} = error(string("Internal error: ", texts[1]))
     count_texts(texts::Vararg{String,N}) where {N} = N
     function name_count(first::Int, texts::Vararg{String,N}; size = 1) where {N}
         find = other -> N + other
