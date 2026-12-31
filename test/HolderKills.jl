@@ -220,7 +220,8 @@ function wait_for_holder(server)
     file_count, equal_looks = 0, 0
     while equal_looks < 10
         names = [process.name for process in list_server_processes(server) if process.state != 'Z']
-        is_ready = count(==("holder"), names) == 1 && !("request" in names)
+        # The process of a request that no holder answers has the name `giulia`, as the keeper of the store has it.
+        is_ready = sort(names) == ["giulia", "holder"]
         before, file_count = file_count, count_server_files(server)
         equal_looks = is_ready && file_count == before ? equal_looks + 1 : 0
         sleep(0.02)
