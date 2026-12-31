@@ -312,6 +312,8 @@ error in Julia too: "Tuple field type cannot be Union{}". So the result type is 
 | `return 3` and `return missing` in a function without a written result type | works | an error of the edit; `::Union{Missing,Int}` is correct |
 | `min(missing, 1)`, and other functions of the library with `missing` | `missing` | no method |
 | `skipmissing` of a tuple, a set or a dictionary, and `sum` of a `skipmissing` | works | no method |
+| `g(Dot(1), Union{})` with `g(x, ::Type{Union{}}) = 1` and `g(x::Dot, y) = 6` | 1 | the error "is ambiguous" |
+| `h(Ring)` with `h(x::Type{T}) where {T} = g(T)` and only `g(x::Type{Dot}) = 1` | a `MethodError` | the end of the run, which a `catch` does not take: "there is no g(Type{Ring})" |
 
 **What the question gives beside the rules:**
 
@@ -370,6 +372,10 @@ error in Julia too: "Tuple field type cannot be Union{}". So the result type is 
 
   The written type `change::typeof(double)` is right. The reader makes a computed constant of the value of `Change`, because it can not tell this from `const Change = typeof(SIZE)`, which is the type of the value of another constant and works as a value now. So the text
   alone does not decide it: the constant is a name for a type when `double` is a function, and an edit of `double` can change that.
+- *An empty list from a rule has the type `Any[]` where only the call knows the type of the items (fault 568), open; it waits for a decision of the owner:* with `twice(l) = [x * 2 for x in l]`, `twice(Int[])` is an `Any[]`, and Julia gives an `Int[]`. It follows from decision 288. The question is on the local branch `empty-list-question`.
+- *The attack of 2026-12-31 on the final code of the fourth join (8a637ea76) found no wrong value without a message:* 270 calls for 554 and 561, 261 heads of a `let` for 563, 2,111 calls for 564 (8 differ, all of them fault 567), 112 random edits with 6,022 tests, and 400 random sessions with 1,592 texts.
+  It found the two differences with a message that the table above has. Random merges did not run on this code. The last 65 of them ran before the repairs 561 to 564, which change the compiler and not the merge.
+- *The rename of a field with 1000 open uses costs 5.9 % more instructions than on `main`:* 80.7 M on `main`, 78.4 M in the third join and 85.4 M in the fourth. The repair of 554 is the cause: it reads what is inside of a union for each type of an argument. A short test before this read comes with the fifth join.
 - *A gap that `main` has too:* an open call of `view`, `deleteat!`, `checkbounds`, `splice!` or `permute!` with places in a list of another whole type, such as `UInt8[1]`, throws a `MethodError`, and Julia has a method. The call with known types is an error of the edit. It belongs to the plan of fault 510.
 - *A risk:* `CloneTest` used 94 % of its limit on 2026-12-28, and 94 to 95 % on 2026-12-30 on other branches. Its number after the merge with `main` comes first of all. When the lands before this one use the rest, the test does not pass, and only the owner changes the limit.
 - *The place:* after `six-gaps` and `simple-spellings`, because the executable of ProjecturEd needs those first.
@@ -378,3 +384,38 @@ The land needs a word of the owner of its own.
 
 **The next merge with `main`** comes after the lands of `memory-joined` and `ten-repairs`, so the branch needs only one seed. The local branch `union-merge-trial` has a trial of 2026-12-30 with `main` ed4a9c97b, where all conflicts but the numbers of the library are solved. The rule of `main` for a list from a rule
 keeps `Missing` beside the nearest type there, as `Nothing`, and eight test files of `main` use the name `Absent` in place of `Missing`.
+
+## 8. The state of the third and the fourth join on 2026-12-31
+
+Both joins are finished, and nothing of them is on `main`. The land of each one needs the word of the owner. The third join goes first, then the fourth.
+
+| | Third join | Fourth join |
+| --- | --- | --- |
+| Branch | `joined-language-3-next` | `joined-language-4-next` |
+| Commit with the tested code | 2e6213676 | bd46b0ca9, with the seed of 8a637ea76 |
+| Complete run at GitHub, with 69 comparisons | 53032249412, all 39 jobs green | 53045885464, all 39 jobs green |
+| `main` in it | ea2179d93 | ea2179d93 |
+
+The runs tested a merge with `main`, and its content is equal to the content of the commit in the table. The commit of this section changes only this plan.
+
+**The rows of the exact measures that are more than 5 % worse than on `main`.** The words of the owner on 2026-12-31 are "I accept 5% changes", so these 26 rows need an answer of their own. In the third join, 22 of them are above 5 %. The third join was measured on 2e6213676 and the fourth on 8a637ea76. The commits after 8a637ea76 change only tests, a helper of the tests and this plan.
+
+| Row | Third join | Fourth join |
+| --- | --- | --- |
+| the size of `giulia` | +11.7 % | +14.1 % |
+| the small run process in `giulia` | +10.1 % | +15.1 % |
+| the files of the programs (15 rows; `DictionaryCopies` has its own row) | +9.1 to +10.7 % | +13.6 to +15.5 % |
+| the file of `DictionaryCopies` | +6.9 % | +10.6 % |
+| the compiler as a file (2 rows) | +7.1 % | +11.8 % |
+| the machine code of the compiler as a file | +6.7 % | +11.5 % |
+| the seed in git | +6.8 % | +10.9 % |
+| functions that the first build of the compiler compiles | +4.8 % | +9.6 % |
+| a build without an edit, instructions | +4.3 % | +9.0 % |
+| a build after an edit of one function, instructions | +3.1 % | +6.5 % |
+| a rename of a field with 1000 open uses, instructions | -2.8 % | +5.9 % |
+
+**What is left for the lands:**
+
+1. The third join: when `memory-joined` is on `main`, merge `main` once and keep the seed of the join, if the merge changes no source of the compiler, the server or the parser. If it changes one, the join needs a new seed. Then write the records.
+2. The fourth join: merge the new `main`, which then has the last four commits of the third join (606ca3670, b61c64c8b, 2a1c75b90 and 2e6213676). Two of them have a seed; the seed of the fourth join stays under the same condition. Then write the records.
+3. The records of both joins come only at the land, with `--owner` and one reason for each group of rows.
