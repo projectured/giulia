@@ -847,6 +847,9 @@ const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!=
 "The operators that are a value of the language, as in `reduce(+, items)`."
 const VALUE_OPERATORS = [filter(!=(:(:)), OPERATORS); :(<:)]
 
+"The operators that take no method of a program. A call of one of them by its name takes no list."
+const FIXED_OPERATORS = [:(===), :!==, :isa, :(<:)]
+
 "The operators that are another name of a function. The tree of the language has the name of the function."
 const SIGN_FUNCTIONS = Dict(:÷ => :div, :% => :rem)
 get_sign_function(name) = get(SIGN_FUNCTIONS, name, name)
@@ -1220,7 +1223,7 @@ describe_call_value(value) = Meta.isexpr(value, :..., 1) ? join_parts("...", des
 
 "`f(title, row...)`, `(+)(pair...)` or `+(pair...)`."
 function describe_list_call(args)
-    is_operator = args[1] in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, args[1])
+    is_operator = args[1] in VALUE_OPERATORS && !(args[1] in FIXED_OPERATORS) || haskey(SIGN_FUNCTIONS, args[1])
     check(is_operator || is_name(args[1]) && !(args[1] in OPERATORS))
     return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = !is_operator)
 end
