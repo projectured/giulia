@@ -17,15 +17,24 @@ struct SmallMerge
     source_uses::KnownUses
 end
 
-# What the definitions of the source use, each list from the first question about its definition. The source does not change while the merge reads it. A merge needs the uses of one definition for what
-# is missing, for what comes with the missing things and for the report, and a definition can use much code.
+# What the definitions of a program use, each list from the first question about its definition. The program does not change while a merge reads it. A merge needs the uses of one definition for what
+# is missing, for what comes with the missing things and for the report. Through one open call, such as `==(x::Any, y::Any)`, most definitions reach the same codes, so each code has a list too.
 struct KnownUses
+    bound::BoundProgram
     places::NumberMap                        # the place in `lists` of the list of a definition
     lists::Vector{Vector{Int}}
+    code_places::NumberMap                   # the place in `codes` of the uses of a code
+    codes::Vector{CodeUses}
 end
 
-function make_known_uses()
-    return KnownUses(make_number_map(), Vector{Int}[])
+# What a code uses and the method that it is made from does not.
+struct CodeUses
+    things::Vector{Int}
+    called_codes::Vector{Int}
+end
+
+function make_known_uses(bound::BoundProgram)
+    return KnownUses(bound, make_number_map(), Vector{Int}[], make_number_map(), CodeUses[])
 end
 
 # Whether a program has a thing with a number in the store.
@@ -93,35 +102,61 @@ end
 # subtypes it lists. A function is in the list only when the definition calls no method of it by its name, such as a function that is an argument. The code that the compiler
 # makes from another method for the types of a call can use more than this method itself, and that belongs to the caller. So a test with `is_same(Own(1), Own(2))` uses the own
 # `==(Own, Own)`, which `is_same(x::T, y::T) where {T}` calls for these types only. A value of an open type brings what a call of it uses.
-function list_used_things(bound::BoundProgram, index::Int)
+function list_used_things!(known::KnownUses, index::Int)
+    known_place = find_value(known.places, index)
+    if known_place != 0
+        return known.lists[known_place]
+    end
     codes = make_distinct_numbers()
     found = make_distinct_numbers()
-    for used in list_direct_uses!(codes, bound, index)
+    for used in list_direct_uses!(codes, known.bound, index)
         add_number!(found, used)
     end
     place = 1
     while place <= length(codes.numbers)
-        code = codes.numbers[place]
-        method = find_code_method(bound, code)
-        method_codes = make_distinct_numbers()
-        method_uses = Int[]
-        if method != 0
-            method_uses = list_direct_uses!(method_codes, bound, method)
-        end
-        called_codes = make_distinct_numbers()
-        for used in list_called_things!(called_codes, bound, code)
-            if !has_number(method_uses, used) && !is_own_part(bound, index, used)
+        uses = list_code_uses!(known, codes.numbers[place])
+        for used in uses.things
+            if !is_own_part(known.bound, index, used)
                 add_number!(found, used)
             end
         end
-        for called in called_codes.numbers
-            if find_value(method_codes.is_listed, called) == 0
-                add_number!(codes, called)
-            end
+        for called in uses.called_codes
+            add_number!(codes, called)
         end
         place = place + 1
     end
+    push!(known.lists, found.numbers)
+    set_value!(known.places, index, length(known.lists))
     return found.numbers
+end
+
+# What a code uses and the method that it is made from does not. This is the same for each definition that reaches the code.
+function list_code_uses!(known::KnownUses, code::Int)
+    known_place = find_value(known.code_places, code)
+    if known_place != 0
+        return known.codes[known_place]
+    end
+    method = find_code_method(known.bound, code)
+    method_codes = make_distinct_numbers()
+    method_uses = Int[]
+    if method != 0
+        method_uses = list_direct_uses!(method_codes, known.bound, method)
+    end
+    uses = CodeUses(Int[], Int[])
+    called_codes = make_distinct_numbers()
+    for used in list_called_things!(called_codes, known.bound, code)
+        if !has_number(method_uses, used)
+            push!(uses.things, used)
+        end
+    end
+    for called in called_codes.numbers
+        if find_value(method_codes.is_listed, called) == 0
+            push!(uses.called_codes, called)
+        end
+    end
+    push!(known.codes, uses)
+    set_value!(known.code_places, code, length(known.codes))
+    return uses
 end
 
 # The method that the compiler makes a code from, or 0 for the slot of a type.
@@ -288,18 +323,6 @@ function has_same_definition(source_bound::BoundProgram, source::Int, bound::Bou
     return true
 end
 
-# What `list_used_things` gives for a definition of the source of a merge.
-function list_source_uses!(merge::SmallMerge, index::Int)
-    known = merge.source_uses
-    place = find_value(known.places, index)
-    if place == 0
-        push!(known.lists, list_used_things(merge.source_bound, index))
-        place = length(known.lists)
-        set_value!(known.places, index, place)
-    end
-    return known.lists[place]
-end
-
 # The numbers in the store of some things that a definition of a program uses. A thing that the text of the request defined has no number yet. Only the target
 # has it, so it is not in the list.
 function list_used_numbers(bound::BoundProgram, things::Vector{Int})
@@ -315,15 +338,16 @@ end
 
 # Add what a merged definition of the target uses and the target does not have, and what both programs have in two versions. The definition can be one of the
 # source, one of the target, or a mix of both. Only for the one of the source does the source know which methods it calls.
-function add_needs!(missing_things::UsedThings, other_things::UsedThings, merge::SmallMerge, bound::BoundProgram, number::Int)
+function add_needs!(missing_things::UsedThings, other_things::UsedThings, merge::SmallMerge, target_uses::KnownUses, number::Int)
+    bound = target_uses.bound
     source_bound = merge.source_bound
     source = find_stored_thing!(source_bound, number)
     target = find_stored_thing!(bound, number)
     numbers = Int[]
     if has_same_definition(source_bound, source, bound, target)
-        numbers = list_used_numbers(source_bound, list_source_uses!(merge, source))
+        numbers = list_used_numbers(source_bound, list_used_things!(merge.source_uses, source))
     else
-        numbers = list_used_numbers(bound, list_used_things(bound, target))
+        numbers = list_used_numbers(bound, list_used_things!(target_uses, target))
     end
     name = show_slot(bound, target)
     add_missing_things!(missing_things, bound, source_bound, numbers, name)
@@ -492,7 +516,7 @@ function list_needed_things(merge::SmallMerge, bound::BoundProgram, missing_thin
     place = 1
     while place <= length(found.numbers)
         index = found.numbers[place]
-        for used in list_source_uses!(merge, index)
+        for used in list_used_things!(merge.source_uses, index)
             if is_live(load_thing!(source_bound, used)) && !is_live(load_thing!(bound, find_same_thing!(source_bound, bound, get_stored_number!(source_bound, used))))
                 add_needed_thing!(found, source_bound, used)
             end
@@ -607,7 +631,7 @@ end
 
 # The tests of a list that reach one of the merged definitions, by a call or through the definitions between them. The search goes from the merged definitions
 # to their users, and it ends when it found each test.
-function find_reaching_tests(source_bound::BoundProgram, tests::Vector{Int}, merged::Vector{Int})
+function find_reaching_tests(source_uses::KnownUses, tests::Vector{Int}, merged::Vector{Int})
     is_test = make_number_map()
     for test in tests
         set_value!(is_test, test, 1)
@@ -623,7 +647,7 @@ function find_reaching_tests(source_bound::BoundProgram, tests::Vector{Int}, mer
         if find_value(is_test, index) != 0
             push!(found, index)
         end
-        add_users!(reached, source_bound, index)
+        add_users!(reached, source_uses, index)
         place = place + 1
     end
     return found
@@ -631,7 +655,8 @@ end
 
 # Add the definitions that use a definition. The text of a user has the name of the thing or of its function, and what the user calls says if it uses this
 # method. The user of a field also names the struct, or it uses a definition that does. The users of the call of a macro are those of what it defines.
-function add_users!(reached::DistinctNumbers, bound::BoundProgram, index::Int)
+function add_users!(reached::DistinctNumbers, known::KnownUses, index::Int)
+    bound = known.bound
     thing = load_thing!(bound, index)
     users = copy(load_users!(bound, index))
     if thing.kind == NODE_FUNCTION && is_language_thing(load_thing!(bound, thing.owner))
@@ -642,12 +667,12 @@ function add_users!(reached::DistinctNumbers, bound::BoundProgram, index::Int)
         end
     end
     for user in users
-        if find_value(reached.is_listed, user) == 0 && has_number(list_used_things(bound, user), index)
+        if find_value(reached.is_listed, user) == 0 && has_number(list_used_things!(known, user), index)
             add_number!(reached, user)
         end
     end
     for defined in list_defined_things(bound, index)
-        add_users!(reached, bound, defined)
+        add_users!(reached, known, defined)
     end
 end
 
@@ -701,15 +726,16 @@ function make_merge_report(merge::SmallMerge, bound::BoundProgram, given::Vector
     missing_things = make_used_things()
     other_things = make_used_things()
     merged_sources = Int[]
+    target_uses = make_known_uses(bound)
     for number in merged
-        add_needs!(missing_things, other_things, merge, bound, number)
+        add_needs!(missing_things, other_things, merge, target_uses, number)
         push!(merged_sources, find_stored_thing!(source_bound, number))
     end
     add_reached_definitions!(missing_things, merge, bound, list_reached_after_merge(merge, bound))
     open_edits = find_open_edits(merge, bound)
     push!(lists, list_shown_uses("missing", source_bound, missing_things, room))
     push!(lists, list_shown_uses("differ", source_bound, other_things, room))
-    push!(lists, list_shown_names("source_tests", source_bound, find_reaching_tests(source_bound, open_edits.tests, merged_sources), room))
+    push!(lists, list_shown_names("source_tests", source_bound, find_reaching_tests(merge.source_uses, open_edits.tests, merged_sources), room))
     if merge.is_known
         push!(lists, list_shown_names("new_methods", source_bound, open_edits.new_methods, room))
         push!(lists, list_shown_names("deleted", bound, open_edits.deleted, room))
