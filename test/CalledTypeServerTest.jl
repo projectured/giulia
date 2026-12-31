@@ -86,16 +86,21 @@ count_run_tests(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
         end
 
         """
-    values = ["Symbol, \"a\", 1", "Symbol, :a, \"b\", 'c'", "Symbol", "Dict, 1 => 2, \"a\" => 4.5", "Dict, 5", "Set, \"aba\"", "Set, 1",
+    values = ["Symbol, \"a\", 1", "Symbol, :a, \"b\", 'c'", "Symbol", "Dict, 5",
         "UnitRange, 1, 2.5", "UnitRange, 1.5, 3.5", "UnitRange{Int}, 2.5, 3", "BoundsError", "BoundsError, [1]", "DomainError, 1", "SystemError, \"ab\"", "DimensionMismatch", "StepRange, 1:3", "StepRange{Int,Int}, 1:3", "StepRangeLen, 1:3",
         "OneTo, 1:3", "Array, [1]", "BitVector", "BitVector, 1", "BitVector, \"12\"", "BitVector, (1, 2)", "BitMatrix, 1", "SkipMissing, 1", "CodeUnits, \"ab\"", "Date, 'a'", "DateTime, 'a'", "IdDict, [1 => 2]", "Ref, [1], 1", "Regex, \"ab\", 1, 1", "Semaphore, 2.5", "ReverseOrdering, 1", "IOStream, \"ab\"",
         "Task, nothing", "WeakRef", "SubString{String}, \"ab\"", "Channel, true", "Timer, true", "SimpleLogger, true", "Day, \"12\"", "Millisecond, \"12\""]
-    ends = [["make_list($(is_hidden ? replace(list, r"^\w+(\{[\w,]+\})?" => s"open_value(\0)") : list))" for list in values for is_hidden in (false, true)]; "make(Set, \"aba\")"; "make(open_value(Dict), 5)"; "Set(open_value(\"aba\"))"]
+    ends = [["make_list($(is_hidden ? replace(list, r"^\w+(\{[\w,]+\})?" => s"open_value(\0)") : list))" for list in values for is_hidden in (false, true)]; "make(open_value(Dict), 5)"]
     others = ["make_list(Label, 1, 2)", "make_list(RawFD, 1.0)", "make_list(EachStringIndex, 5)", "make(Label, 1)", "make(open_value(Label), 'a')"]        # Julia has no method for these either
+    # The library has these constructors, and each call gives the value of stock Julia.
+    pairs, letters = "Dict{Any,Real}(1 => 2, \"a\" => 4.5)", "Set(['a', 'b'])"
+    given = ["make_list(Dict, 1 => 2, \"a\" => 4.5) == $pairs", "make_list(open_value(Dict), 1 => 2, \"a\" => 4.5) == $pairs", "make_list(Set, \"aba\") == $letters", "make_list(open_value(Set), \"aba\") == $letters",
+        "make_list(Set, 1) == Set([1])", "make_list(open_value(Set), 1) == Set([1])", "make(Set, \"aba\") == $letters", "Set(open_value(\"aba\")) == $letters"]
+    write_given_test(index, call) = "function test_given_$index()\n    return $call\nend\n"
     write_test(index, call) = "function test_$index()\n    try\n        $call\n    catch exception\n        return exception isa MethodError\n    end\n    return false\nend\n"
     with_library_case("CallsOfJulia") do send, _
-        answer = read_json_answer(send("set", "main", "--all"; input = callers * join(write_test(index, call) for (index, call) in enumerate([ends; others])), limit = 120))
-        @test haskey(answer, "tests") && answer["tests"]["blocked"] == [] && answer["tests"]["passed"] == length(others)
+        answer = read_json_answer(send("set", "main", "--all"; input = callers * join(write_test(index, call) for (index, call) in enumerate([ends; others])) * join(write_given_test(index, call) for (index, call) in enumerate(given)), limit = 120))
+        @test haskey(answer, "tests") && answer["tests"]["blocked"] == [] && answer["tests"]["passed"] == length(others) + length(given)
         found = Dict(hide_numbers(item["test"]) => string(item["outcome"], ": ", get(item, "reason", "")) for item in answer["tests"]["problems"])
         is_end(text) = contains(text, r"^stopped: .*Giulia has no call of this type (that only the run knows yet, and Julia has one|with these values yet, and Julia can have one)")
         @test [call => get(found, "test_$index()", "passed") for (index, call) in enumerate(ends) if !is_end(get(found, "test_$index()", "passed"))] == []
