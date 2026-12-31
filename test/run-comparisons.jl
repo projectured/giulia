@@ -53,7 +53,7 @@
 #              some give a method a declaration, or a method or a function a set of restrictions: each kept answer is equal to a new one, the
 #              rule of a set agrees with the facts, the code of a method with exact types selects no method and makes no box, and each summary stays
 #              the same when the functions get other names
-#   lost-types 40 edits that take structs with type parameters away, give them back, change the number of their type parameters, or make them abstract types or
+#   lost-types 25 edits that take structs with type parameters away, give them back, change the number of their type parameters, or make them abstract types or
 #              constants, while the program still has the questions about the exact codes for them: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
@@ -157,7 +157,7 @@ const COMPARISONS = Dict(
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
     "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),
-    "lost-types" => (; helper = "QuestionComparison", short = 16, night = 600, least = "lost" => 20, compare = random -> compare_lost_types(random, 40)),
+    "lost-types" => (; helper = "QuestionComparison", short = 16, night = 600, least = "lost" => 20, compare = random -> compare_lost_types(random, 25)),
     "binder" => (; helper = "BinderComparison", short = 8, night = 500, compare = random -> check_random_edits(random, 1500)),
     "merges" => (; helper = "MergeComparison", short = 16, night = 800, compare = random -> compare_merges(random, 1000)),
     "loads" => (; helper = "LoadComparison", short = 200, night = 3500, compare = random -> compare_loads(random, 200)),

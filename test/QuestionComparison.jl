@@ -776,7 +776,7 @@ program. Return how many answers were compared, how many edits gave a difference
 """
 function compare_lost_types(random, edit_count)
     forms = map(first, LOST_TYPE_FORMS)
-    make_known() = Giulia.Program(Dict(get_slot(definition) => definition for definition in read_definitions(join(forms, '\n'))))
+    make_known() = Giulia.Program(Dict{String,Giulia.Definition}(get_slot(definition) => definition for definition in read_definitions(join(forms, '\n'))))
     questions, answers, different, lost = Giulia.Questions(), 0, 0, 0
     set_copy_limit!(questions, "")
     Giulia.set_program!(questions, make_known())
