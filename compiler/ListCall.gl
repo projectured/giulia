@@ -450,10 +450,7 @@ function make_open_value_tree(program::Program, call::Int, tuple_type::Int, firs
         push!(statements, make_empty_names_test(names, make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, NAME_NOTHING, [make_plain_list_call(names, NAME_DECLARE)])])))
     end
     for count in first:first + OPEN_LIST_LIMIT
-        test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)]), make_node(NODE_INTEGER, count, Node[])])
-        # The name `nothing` of the `return` says that the call can give no value.
-        block = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, NAME_NOTHING, [make_part_call(program, call, count)])])
-        push!(statements, make_node(NODE_IF, 0, [test, block, make_node(NODE_BLOCK, 0, Node[])]))
+        push!(statements, make_count_branch(program, call, count))
     end
     stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the call of a value with a list of more than ", make_number_text(OPEN_LIST_LIMIT), " values is not in the language yet"])), Node[])
     stop.target = STOP_NOT_YET
@@ -461,12 +458,45 @@ function make_open_value_tree(program::Program, call::Int, tuple_type::Int, firs
     return make_function_tree(get_number!(names, SPREAD_NAME), make_spread_arguments(names, call, tuple_type), statements)
 end
 
+# The tree of the call of a value that is a known function: `return f((t[2:end]...,)...)`, the call with the list by the name. A function of the language, such as `===`, has the calls of its counts.
+function make_named_function_tree(program::Program, call::Int, tuple_type::Int, name::Int)
+    names = program.names
+    arguments = make_spread_arguments(names, call, tuple_type)
+    if !is_language_name(name)
+        values = [make_node(NODE_SPLAT_TUPLE, 0, [make_node(NODE_SPLAT, 1, [make_tuple_name(names)])])]
+        add_given_keywords!(names, values, call)
+        # The name `nothing` of the `return` says that the call can give no value.
+        return make_function_tree(get_number!(names, SPREAD_NAME), arguments, [make_node(NODE_RETURN, NAME_NOTHING, [make_node(NODE_LIST_CALL, name, values)])])
+    end
+    first = length(read_tuple_parts(names, tuple_type).types)
+    statements = Node[]
+    for count in list_call_counts(program, name, Int[])
+        if count + 1 >= first
+            push!(statements, make_count_branch(program, call, count + 1))
+        end
+    end
+    stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the call of `", get_text(names, name), "` as a value with this count of values is not in the language yet"])), Node[])
+    stop.target = STOP_NOT_YET
+    push!(statements, stop)
+    return make_function_tree(get_number!(names, SPREAD_NAME), arguments, statements)
+end
+
+# The branch of a made tree for one count of parts: `if length(t) == 3 return t[1](t[2], t[3]) end`.
+function make_count_branch(program::Program, call::Int, count::Int)
+    test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(program.names)]), make_node(NODE_INTEGER, count, Node[])])
+    # The name `nothing` of the `return` says that the call can give no value.
+    block = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, NAME_NOTHING, [make_part_call(program, call, count)])])
+    return make_node(NODE_IF, 0, [test, block, make_node(NODE_BLOCK, 0, Node[])])
+end
+
 # The tree of a call whose count only the run knows.
 function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     names = program.names
     name = find_function_name(program, call)
     parts = read_tuple_parts(names, tuple_type)
-    if name == NAME_DECLARE && finds_call_in_run(names, parts.types[1])
+    if name == NAME_DECLARE && is_function_type(names, parts.types[1]) && !is_closure_type(names, parts.types[1])
+        return make_named_function_tree(program, call, tuple_type, get_named_function(names, parts.types[1]))
+    elseif name == NAME_DECLARE && finds_call_in_run(names, parts.types[1])
         return make_open_value_tree(program, call, tuple_type, length(parts.types))
     end
     opened = open_known_names(names, call)
