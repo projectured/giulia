@@ -321,6 +321,12 @@ error in Julia too: "Tuple field type cannot be Union{}".
 - *Lists from collections without an element, repaired there:* `collect`, `unique` and `Set` of a rule, a `take`, an `enumerate` or a `zip` have the type of the items in Julia, also when they are empty. A list from a rule over a `Union{}[]` is a `Union{}[]`, as in Julia.
 - *Differences that stay, from 1,280 calls with the iterators:* `collect(x for x in Union{}[])` is an `Any[]`; `pairs("ab")` gives a `Pair{Int,Char}` in place of a `Pair{<:Any,Char}`; the item type of `partition` is `Any`; a tuple gives the types of the items that it has; and `collect(enumerate(matrix))` is a
   list, where Julia makes a matrix. The last one gives another shape with no message, so it needs a check or the matrix.
+- *Three faults that the test run of 2026-12-31 at GitHub and more seeds of the comparisons found, repaired there:* the comparison `printer`, seed 4000 (fault 530), `operations`, seeds 1004 and 1009 (fault 531), and `printer`, seed 41036.
+  1. The parser took `items[a;] = 1` and `[a; b] = c`, which Julia refuses. A joined list has the form of a call since this branch, so the parser read the left side as the name of a new function. It refuses both forms now.
+  2. A text with a `Union{}[]` as its places, as in `text[places]`, gave a `MethodError` that a `catch` takes. Julia gives the text `""`. The run ends there, as for the other lists of places that an open call of a text does not have, and also for a
+     `SubString` and a type of the program below `AbstractString`.
+  3. The printer wrote `-((b, a)[1;])` without the outer parentheses, and `-(b, a)[1;]` is another program.
+- *A gap that `main` has too:* an open call of `view`, `deleteat!`, `checkbounds`, `splice!` or `permute!` with places in a list of another whole type, such as `UInt8[1]`, throws a `MethodError`, and Julia has a method. The call with known types is an error of the edit. It belongs to the plan of fault 510.
 - *A risk:* `CloneTest` used 94 % of its limit on 2026-12-28, and 94 to 95 % on 2026-12-30 on other branches. Its number after the merge with `main` comes first of all. When the lands before this one use the rest, the test does not pass, and only the owner changes the limit.
 - *The place:* after `six-gaps` and `simple-spellings`, because the executable of ProjecturEd needs those first.
 
