@@ -10,9 +10,9 @@ end
 @testset "the command of the faults" begin
     @testset "random faults of the functions for texts" begin
         # A fault can make a loop without an end, and then `RequestTest` runs until its limit: 14 s need 350 G instructions, and `RequestTest` needs about 1 s.
-        # So the limit is short. `WorkersTest` tests what a process says that reaches its limit.
+        # So the limit is short. Each process of the command needs 1.8 GB, and it counts for this test file, so only one runs. `WorkersTest` tests what a process says that reaches its limit.
         # `RequestTest` finds about 4 of 10 faults in `Text.gl`. So one of these 10 is nearly always found, also when a change of the file gives other faults.
-        answer, exit_code = run_faults("random", 10, "--seed", 12, "--limit", 8, "--in", "Text", "--processes", 2, "--", "RequestTest")
+        answer, exit_code = run_faults("random", 10, "--seed", 12, "--limit", 8, "--in", "Text", "--processes", 1, "--", "RequestTest")
         summary = match(r"^(\d+) different faults: (\d+) found, (\d+) missed, "m, answer)
         summary === nothing && error("the command has no line about its faults: $answer")
         fault_count, found_count, missed_count = parse.(Int, summary.captures)

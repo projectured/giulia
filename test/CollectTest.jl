@@ -241,6 +241,8 @@ end
         mktempdir() do folder
             with_new_server(folder; seed = 1) do send
                 read_readers() = Set(Tuple.(run_store_query(folder, "SELECT question, reader FROM readers")))
+                # The versions of the compiler, of the kinds 3 and 8, and the possible slots of a call, of the kind 52, have no rows.
+                read_records() = Set((Int(read), reader) for (reader, reads) in run_store_query(folder, "SELECT question, reads FROM records") for read in reinterpret(Int32, Vector{UInt8}(reads))[1:2:end] if !(read % KIND_ROOM in (3, 8, 52)))
                 # The third program has so many rows that the check sorts them before it writes them.
                 many = join("function work_$index(x::Int)\n    return wrap(x) + $index\nend\n" for index in 1:3200)
                 for (input, least) in (EXAMPLE => 100, "function wrap(x::Int)\n    return x - 40\nend" => 0, many => 50_000)
@@ -248,9 +250,10 @@ end
                     @test first(send("set", "main"; input)) == 0
                     written = read_readers()
                     @test length(setdiff(written, before)) >= least
+                    @test written == read_records()
                     # `collect` makes the table again from the reads of each record that stays.
                     @test first(send("collect")) == 0
-                    @test length(read_readers()) > 100 && issubset(read_readers(), written)
+                    @test length(read_readers()) > 100 && issubset(read_readers(), written) && read_readers() == read_records()
                 end
             end
         end

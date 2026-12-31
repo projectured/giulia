@@ -7737,7 +7737,7 @@ end
 - **Rejected: the whole search of `--reached-by`.** It is right for a question, where one definition too many makes the answer longer. A merge would bring definitions that the test never uses.
 - **Rejected: a special rule for a function of the language as a value,** as in `sort(items; lt = isless)`. It repairs only one form of the fault.
 - **Price:** a method can come that the test never calls, when the search reaches its types in another place. The answer lists it.
-- **Shown by:** [ReachedMethodMergeTest.jl](../../test/ReachedMethodMergeTest.jl), whose programs also have a method that must stay away.
+- **Shown by:** [ReachedMethodMergeTest.jl](../../test/ReachedMethodMergeTest.jl), whose programs also have a method that must stay away, and the comparison `small-merges`, whose model follows the uses in the same way.
 
 ## 335. A type that only the run knows is a function
 
