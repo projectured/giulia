@@ -145,7 +145,7 @@ eight differences come from the rules of the language, and the last two from the
 
 | Case | The REPL of Julia | An instance |
 | --- | --- | --- |
-| the last statement is a call that gives no value, as `push!(a, 1)`, a call of a function without `return`, or a call `cell.compute(1)` whose function the run finds and which gives none | shows the value of the call | gives no value |
+| the last statement is a call that gives no value, as `push!(a, 1)`, a call of a function without `return`, also with a list as in `draw(points...)`, or a call `cell.compute(1)` whose function the run finds and which gives none | shows the value of the call | gives no value |
 | the request assigns a variable in a loop, and at its top level only in a branch of an `if` that did not run, before or after the loop | makes the variable of the loop local to the loop, because no global of the name exists when the loop starts, so the variable does not stay | keeps the variable, because the request is a function and the variable belongs to it, as in a function of Julia |
 | a closure uses a variable of the instance, as `add = x::Int -> x + limit` | reads the variable again in each call, because it is a global | keeps the value that the variable has when the request makes the closure, as in a function of Julia |
 | a closure assigns a variable of the instance, as `total = total + value` in a `do` block | makes a variable of the closure, and stops at the read of it | changes the variable, as in a function of Julia |
