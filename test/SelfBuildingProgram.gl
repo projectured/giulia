@@ -31,6 +31,15 @@ function run_step(arguments::Vector{String})
             exception isa EditException || rethrow()
             println("refused")
         end
+    elseif step == "hook"
+        # The new code waits until the hook made a build.
+        results = String[]
+        hook = () -> begin
+            if length(results) == 0
+                push!(results, describe_build(arguments[3], arguments[4], path))
+            end
+        end
+        println(run_code(parse_code("begin\n    while length(results) == 0\n    end\n    results[1]\nend"), (; results); hook))
     elseif step == "use"
         println(run_code(parse_code("20 + 22")))
         edit = edit_program(make_number_edit(70))

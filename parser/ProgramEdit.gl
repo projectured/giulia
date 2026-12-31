@@ -311,8 +311,10 @@ function add_own_branch!(store::Store, own::OwnStore, name::String)::String
         add_branch!(store, name, own.program)
         return name
     end
-    statement = prepare_statement(store.database, "SELECT path FROM builds WHERE build = ?")
+    # Files with the same bytes have the same number of the build. The path of the file that runs is not there when another file took its place, and then the newest file counts.
+    statement = prepare_statement(store.database, "SELECT path FROM builds WHERE build = ? ORDER BY path = ? DESC, number DESC")
     bind_number!(statement, 1, own.build)
+    bind_text!(statement, 2, read_link(OWN_FILE))
     path = take_text!(statement)
     ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
     file = get_text_part(path, find_last_byte(path, 47) + 1, ncodeunits(path))

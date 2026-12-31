@@ -40,7 +40,8 @@ no more, or the file can not be written.
 | File | Change |
 | --- | --- |
 | `parser/ProgramBuild.gl` (new) | `build_program` and `BuildException`, with a connection to the store as in `edit_program` |
-| `server/Build.gl` | `write_build!`, the common part of `answer_build` and `build_program`; the folder of the store; a lock of the unfinished file |
+| `server/Build.gl` | `try_write_build!`, the common part of `answer_build` and `build_program`; the folder of the store |
+| `server/System.gl` | `try_replace_file`: a file that is written in one step, with a lock of the unfinished file |
 | `server/OwnStoreBuild.gl` | the run process of an executable ends where its program starts |
 | `server/ParserBranch.gl`, `parser/compiler-groups` | the two names, and the new file |
 | `documentation/` | a document beside `program-edit.md`, the names in `run-code.md`, and one decision |
@@ -51,6 +52,11 @@ no more, or the file can not be written.
 - **The build makes copies of the process** for the machine code that the store does not have. An exception in such a copy, also that of Ctrl-C, would go to a `catch` of the program, and the copy would go on as a second program.
   So `build_program` ends a copy with an exception itself.
 - **Two processes can write one path at the same time.** Both wrote into `<path>.new` before, also two requests of `giulia build`, so a file could get the bytes of both. Now a build takes a lock of this file. The lock ends with the process, so the next build takes the file that a process with a signal 9 left.
+- **A build makes its unfinished file itself.** It takes the file that a killed build of the same user left, and each other thing with this name ends the build. `write-seed` uses the same function,
+  `try_replace_file` in `server/System.gl`. The name of a file in the store's own folder has no such check, because a person who can write there can also change the database.
+- **A build that waits for another one stops at a Ctrl-C.** It tries the lock without a wait, and 10 ms later again. Between two tries it holds nothing.
+- **Each failure with a reason is a `BuildException`,** also when the store is not at its place at the first call of a process, and in a hook of `edit_program`.
+- **A new branch gets the name of the file that runs.** Two files with the same bytes have one number of the build, so the path of the process decides.
 - **A build from inside does not keep its parts** for the next build (`keep_build_parts!`), because they hold only for the server that made them.
 - **The path in the store is whole,** because `collect` looks from the folder of the store whether the file is there.
 

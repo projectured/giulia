@@ -36,9 +36,10 @@ A `BuildException` has the reason as its `message`, which is the answer of `giul
 | the function takes or gives another type | give a function with one of the four forms |
 | the function reaches an error | repair the program with an edit |
 | the file can not be written | give another path |
+| the store is not at its place | give its folder the old name again |
 | the store does not have the build of this program any more | build the program again with `giulia build` |
 
-An edit with an error does not come so far: `edit_program` throws an `EditException`, and the branch keeps its program. A hook of `run_code` or of `edit_program` can not call `build_program`.
+An edit with an error does not come so far: `edit_program` throws an `EditException`, and the branch keeps its program. A hook of `run_code` can call `build_program`. In a hook of `edit_program`, there is no new file: `a hook can not build a program while the compiler works`.
 
 ## How it works
 
@@ -46,11 +47,13 @@ An edit with an error does not come so far: `edit_program` throws an `EditExcept
 2. It asks the compiler for the code of each function that the start function reaches. The store has the machine code of most of them. Copies of the process make the rest, one for each processor, and the store gets it
    ([Build.gl](../../../server/Build.gl)).
 3. It writes the new file as `<path>.new` beside the old one, with a lock, and then gives it the name in one step. So the process keeps its old file, a start in this moment runs the old file or the new one, and two builds to one path do not mix their bytes.
+   A build waits while another one writes the same path. It makes `<path>.new` itself, or takes the one that a killed build of the same user left, and each other thing with this name ends it with a `BuildException`.
+   A link at the path itself goes away, and its target stays.
 4. It writes [the row of the build](../runtime/executable.md#the-own-store-of-a-program) into the store, so that the new program can use `run_code`, `edit_program` and `build_program` too.
 
 - **The part of `giulia` in the new file is that of the old one.** An executable has it at its start, and the program behind it. The last 16 bytes of the file say where it ends, so a file does not grow from build to build.
 - **The new file names the store of the old one,** and not the working folder of the process.
-- **Ctrl-C stops a build,** but not between step 3 and step 4. A file without its row could not edit itself.
+- **Ctrl-C stops a build,** also while it waits for another one, but not between the write in step 3 and step 4. A file without its row could not edit itself.
 - **An exception in a copy of the process ends the copy.** Without this rule, a `catch` around the call would let the copy go on as a second program.
 - **The build of a program does not use the parts of the last build.** A server keeps them for its own next build ([executable.md](../runtime/executable.md)), and they hold only for the server that made them.
 

@@ -80,7 +80,9 @@ function answer_build(store::Store, branch::String, function_text::String, path:
         refuse_request(store, executable.fault)
     end
     has_readers = keep_build_answers!(bound, executable.parts, executable.build != 0)
-    write_build!(bound, executable, path, number, has_readers)
+    while !try_write_build!(bound, executable, path, number, has_readers)
+        wait_some_time(REPLACE_PAUSE)
+    end
     keep_build_parts!(bound, branch, executable.start, executable.parts)
     writer = make_json_writer()
     open_object!(writer)
@@ -100,13 +102,15 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     return make_answer(true, writer)
 end
 
-# Write the file of a build, and the row of the store that lets a program with the compiler use this store.
-function write_build!(bound::BoundProgram, executable::Executable, path::String, number::Int, has_readers::Bool)
-    write_executable(path, executable.bytes)
+# Write the file of a build, and the row of the store that lets a program with the compiler use this store. Return false when another build writes the same path now.
+function try_write_build!(bound::BoundProgram, executable::Executable, path::String, number::Int, has_readers::Bool)
+    if !try_replace_file(path, executable.bytes, true)
+        return false
+    end
     if executable.build != 0
         keep_build!(bound, executable.build, path, number, has_readers)
     end
-    return
+    return true
 end
 
 # Write the answers that a build made into the store as records, so that the next build makes only those that changed. No check asks for them, so an edit has no work with them. An edit inside of a
@@ -578,33 +582,5 @@ end
 function append_part!(bytes::Vector{UInt8}, others::Vector{UInt8}, offset::Int, size::Int)
     for index in 1:size
         push!(bytes, others[offset + index])
-    end
-end
-
-# Write an executable in one step, so a process that runs the old file keeps the old file. Two builds can write to the same path at the same time, so each one has a lock of the unfinished file. When a
-# process ends in the middle, the next build of the path takes its file.
-function write_executable(path::String, bytes::Vector{UInt8})
-    new_path = combine_texts([path, ".new"])
-    lock = open_file_alone(new_path)
-    if lock < 0
-        error(combine_texts(["can not write ", path, ": ", describe_error()]))
-    end
-    is_done = false
-    try
-        # The system starts no file that is open for writing, so this file is closed before it gets its name.
-        file = check_call(open_file(new_path, OPEN_WRITE | OPEN_EMPTY), combine_texts(["write ", new_path]))
-        try
-            write_bytes(file, bytes)
-        finally
-            close_file(file)
-        end
-        allow_running(new_path)
-        rename_file(new_path, path)
-        is_done = true
-    finally
-        if !is_done
-            delete_file(new_path)
-        end
-        close_file(lock)
     end
 end

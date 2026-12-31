@@ -2,6 +2,18 @@
 
 load_helpers("ProgramEditUse")
 
+"Whether a process ends in some seconds after one Ctrl-C. The signal comes when the process used no time of a processor for 0.3 s, so it waits then."
+function ends_with_stop(process, seconds)
+    read_time() = (words = split(last(split(read("/proc/$(getpid(process))/stat", String), ") ")), " "); parse(Int, words[12]) + parse(Int, words[13]))
+    time = -10
+    while process_running(process) && read_time() > time + 1
+        time = read_time()
+        sleep(0.3)
+    end
+    kill(process, Base.SIGINT)
+    return timedwait(() -> process_exited(process), seconds; pollint = 0.05) == :ok
+end
+
 @testset "a program writes its own executable" begin
     mktempdir() do folder
         store, home = joinpath(folder, "store"), mkpath(joinpath(folder, "home"))
@@ -35,6 +47,32 @@ load_helpers("ProgramEditUse")
         # The next build takes the file that a killed one left.
         write(path * ".new", zeros(UInt8, 2 * length(bytes)))
         @test run_step("build", branch, start) == ["built"] && read(path) == bytes && readdir(home) == ["counter"]
+
+        # A build makes its unfinished file itself, so another thing with this name ends the build and stays as it is.
+        other, new_path = joinpath(folder, "other"), path * ".new"
+        refusal = "{\"error\": \"can not write $path: $new_path is not a plain file of this user with one name\"}"
+        write(other, "text")
+        symlink(other, new_path)
+        @test run_step("build", branch, start) == [refusal, ""] && read(other, String) == "text"
+        rm(new_path; force = true)
+        @test read(path) == bytes && readdir(home) == ["counter"]
+
+        # One Ctrl-C stops a build that waits for another one.
+        open(new_path, "w") do lock
+            ccall(:flock, Cint, (Cint, Cint), fd(lock), 2)
+            process = run(pipeline(Cmd(`$path build counter $branch $start`; dir = home); stdout = devnull, stderr = devnull); wait = false)
+            has_ended = ends_with_stop(process, 20)
+            has_ended || kill(process, Base.SIGKILL)
+            @test has_ended
+        end
+        rm(new_path; force = true)
+        @test run_step("hook", branch, start) == ["built"] && read(path) == bytes && readdir(home) == ["counter"]
+
+        # The store is not at its place. The first call of a process says so too.
+        mv(store, store * "-moved")
+        reason = "{\"error\": \"new code can not run: there is no store in $store, which built this program\"}"
+        @test run_step("build", branch, start) == [reason, ""] && read(path) == bytes
+        mv(store * "-moved", store)
 
         with_new_server(store) do send
             @test first(send("build", branch, start, path * "-of-server"; limit = 120)) == 0
@@ -75,5 +113,14 @@ load_helpers("ProgramEditUse")
         with_new_server(send -> (@test first(send("delete-branch", "counter-2")) == 0), store)
         @test run_step("next") == ["72"] && run_step("next") == ["73"]
         @test setdiff(keys(read_branches()), names) == Set(["counter-1", "counter-2"])
+
+        # Of two files with the same bytes, the one that runs gives its name to the branch.
+        with_new_server(store) do send
+            for name in ("first", "second", "third")
+                @test first(send("build", "main", start, joinpath(home, name); limit = 120)) == 0
+            end
+        end
+        @test readlines(Cmd(`$(joinpath(home, "second")) next second`; dir = home)) == ["70"]
+        @test setdiff(keys(read_branches()), names) == Set(["counter-1", "counter-2", "second-1"])
     end
 end

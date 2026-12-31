@@ -8132,7 +8132,7 @@ build_program(edit.branch, "main()", "/home/me/counter")
 - **The new file takes the part of `giulia` from the file that runs.** This part stands before the program in the file. **Rejected:** the program `giulia` of the store. It can have another version than the compiler of the program.
 - **The new file names the store of the old one.** So the next version can edit itself too, and the working folder of the process does not count.
 - **One build at a time writes an unfinished file,** also in `giulia build`, because it takes a lock of `<path>.new`. Two processes of one program can write the same path at the same time, and without the lock, a start could find a file with
-  the bytes of both. **Rejected:** the number of the process in the name of this file. A process that signal 9 ends would leave a file that no later build uses.
+  the bytes of both. A build makes this file itself, or takes the one that a killed build of the same user left. **Rejected:** the number of the process in the name of this file. A process that signal 9 ends would leave a file that no later build uses.
 - **Rejected: the options of `giulia build`** for the size, the safety level and the processor. No program needs them now, and they can come later as keywords.
 - **Rejected: the number of a version in place of the branch.** `giulia build` takes a branch, and one form for both is enough.
 - **Cost:** a build from inside does not use the parts that the last build of a server kept, so it looks at each function of the program again.
