@@ -183,10 +183,13 @@ function write_long_form(expression::Expr)
         return write_long_form(args[3])
     end
     head === :macrocall && args[1] === Symbol("@simd") && return write_long_form(find_simd_loop(args))
-    head in (:(=), keys(UPDATES)...) && check(!is_marked_value(args[1]))
+    is_atomic_use(expression) && return write_atomic_form(expression)
+    head in (:(=), keys(UPDATES)...) && check(!is_marked_value(args[1]) && !is_atomic_use(args[1]))
     (head in (:->, :function) || is_short_method(expression)) && check(!has_marked_argument(args[1]))
     # Behind a mark, `x = 1` is an assignment, and no value of a call or of a tuple.
-    head in (:call, :tuple, :parameters) && check(!any(part -> is_marked_value(part) && Meta.isexpr(part.args[3], (:(=), keys(UPDATES)...)), args))
+    # An atomic one can be a part of an operation, because a call of an operator by its name is seldom.
+    is_operation = head === :call && args[1] isa Symbol && Base.isoperator(args[1])
+    head in (:call, :tuple, :parameters) && check(!any(part -> (is_marked_value(part) || !is_operation && is_atomic_use(part)) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...)), args))
     head === :comparison && return write_long_chain(args)
     # `let x += 1` and `local x += 1` make no variable.
     head in (:let, :local) && check(!any(part -> Meta.isexpr(part, keys(UPDATES)), Meta.isexpr(args[1], :block) ? args[1].args : args))
@@ -195,7 +198,8 @@ function write_long_form(expression::Expr)
     head === :quote && return write_long_quote(expression)
     # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` is a value.
     is_call = head in (:call, :tuple, :parameters)
-    changed = map_parts(part -> is_call && Meta.isexpr(part, keys(UPDATES)) ? Expr(:enclosed, write_long_form(part)) : write_long_form(part), expression)
+    is_value(part) = Meta.isexpr(part, keys(UPDATES)) || is_atomic_use(part) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...))
+    changed = map_parts(part -> is_call && is_value(part) ? Expr(:enclosed, write_long_form(part)) : write_long_form(part), expression)
     haskey(UPDATES, head) || return changed
     place, value = changed.args
     check(!Meta.isexpr(place, VALUE_HEAD))
@@ -209,6 +213,36 @@ function write_long_form(expression::Expr)
     return Expr(:(=), new_place, Expr(:call, UPDATES[head], old_value, value))
 end
 
+is_atomic_use(value) = (Meta.isexpr(value, :macrocall, 3) || Meta.isexpr(value, :macrocall, 4) && value.args[3] isa QuoteNode) && value.args[1] in (Symbol("@atomic"), Symbol("@atomicswap"))
+
+const READ_ORDERS = (:unordered, :monotonic, :acquire, :sequentially_consistent)
+const WRITE_ORDERS = (:unordered, :monotonic, :release, :sequentially_consistent)
+const UPDATE_ORDERS = (:monotonic, :acquire, :release, :acquire_release, :sequentially_consistent)
+
+"""
+The field, its read or its write behind an `@atomic`. `Expr(:atomic_field, field)` is a field of a struct, `Expr(:atomic, place)` is a use, whose second part is an order other than the usual
+one, `Expr(:swapped, place)` is the place of an `@atomicswap`, and `Expr(:updated, place)` is the old value of an update. The new value of an update is a variable or a literal.
+"""
+function write_atomic_form(expression)
+    use = last(expression.args)
+    is_swap = expression.args[1] === Symbol("@atomicswap")
+    has_order = length(expression.args) == 4
+    !is_swap && !has_order && (use isa Symbol || Meta.isexpr(use, :(::), 2)) && return Expr(:atomic_field, write_long_form(use))
+    is_update = Meta.isexpr(use, keys(UPDATES))
+    is_write = is_update || Meta.isexpr(use, :(=))
+    check(!is_swap || Meta.isexpr(use, :(=)))
+    order = has_order ? expression.args[3].value : :sequentially_consistent
+    check(order in (is_swap || is_update ? UPDATE_ORDERS : is_write ? WRITE_ORDERS : READ_ORDERS))
+    orders = order === :sequentially_consistent ? () : (order,)
+    place = is_update || Meta.isexpr(use, :(=)) ? use.args[1] : use
+    check(Meta.isexpr(place, :., 2) && place.args[2] isa QuoteNode && (!is_update || use.args[2] isa Symbol && use.args[2] !== :end || is_literal(use.args[2]) || use.args[2] isa Unsigned))
+    long = write_long_form(use)
+    use === place && return Expr(:atomic, long, orders...)
+    place, value = long.args
+    is_update && (value = Expr(:call, value.args[1], Expr(:updated, value.args[2]), value.args[3]))
+    return Expr(:(=), Expr(is_swap ? :swapped : :atomic, place, orders...), value)
+end
+
 """
 The parts of an expression after a change of each one, in the order of the text. In the tree of Julia, the parts behind a `;` stand before the others, and a list from a rule has its last
 loop first and each `if` before its loop.
@@ -219,6 +253,7 @@ function map_parts(change, expression)
         types = map(change, args[1:end-1])
         return Expr(head, types..., map_rule(change, args[end]))
     end
+    head in (:generator, :flatten) && return map_rule(change, expression)
     if head === :do && Meta.isexpr(args[1], :call)
         # The closure of a `do` block is the first value of its call.
         called, closure = map(change, (args[1].args[1], args[2]))
@@ -322,8 +357,41 @@ has_count(expression, name) = expression isa Expr && (Meta.isexpr(expression, :c
 remove_count(expression, name) = !(expression isa Expr) ? expression : Meta.isexpr(expression, :curly, 3) && expression.args[1:2] == [:NTuple, name] ?
                                  Expr(:curly, :Tuple, Expr(:curly, :Vararg, expression.args[3])) : Expr(expression.head, map(part -> remove_count(part, name), expression.args)...)
 
+"The call in the head of a method, without its `where` and its result type."
+get_head_call(head) = (signature = first(split_where(head)); Meta.isexpr(signature, :(::), 2) ? signature.args[1] : signature)
+
+is_repeated_argument(part, count) = Meta.isexpr(part, :(::)) && Meta.isexpr(part.args[end], :curly, count + 2) && part.args[end].args[1] === :Vararg
+names_in_braces(expression, name) = expression isa Expr && (expression.head === :curly && name in expression.args || any(part -> names_in_braces(part, name), expression.args))
+
 """
-The two parts of a method and its type parameters, without each one that only says how many parts a tuple has: `f(x::NTuple{N,Int}) where {N}` is `f(x::Tuple{Vararg{Int}})`.
+The two parts of a method with the argument `x::Int...` in the place of `x::Vararg{Int,N}`, or `nothing`. A body with the value `N` starts with `N = length(x)` behind its conditions.
+"""
+function write_counted_argument(args, name)
+    Meta.isexpr(get_head_call(args[1]), :call) || return nothing
+    head, body = deepcopy(args[1]), deepcopy(args[2])
+    call = get_head_call(head)
+    place = findfirst(part -> is_repeated_argument(part, 1) && part.args[end].args[3] === name, call.args)
+    (place === nothing || count_name(head, name) != 2 || names_in_braces(body, name)) && return nothing
+    argument = call.args[place]
+    call.args[place] = Expr(:..., Expr(:(::), argument.args[1:(end - 1)]..., argument.args[end].args[2]))
+    if count_name(body, name) > 0
+        length(argument.args) == 2 || return nothing
+        first_statement = something(findfirst(part -> !(part isa LineNumberNode || is_condition(part)), body.args), length(body.args) + 1)
+        count_name(Expr(:block, body.args[1:(first_statement - 1)]...), name) == 0 || return nothing
+        insert!(body.args, first_statement, :($name = length($(argument.args[1]))))
+    end
+    return [head, body]
+end
+
+"The arguments of a method with `x::Int...` in the place of `x::Vararg{Int}`, and `x::Any...` in the place of `x::Vararg`."
+write_repeated_arguments(arguments) = map(arguments) do part
+    is_repeated_argument(part, 0) && return Expr(:..., Expr(:(::), part.args[1:(end - 1)]..., part.args[end].args[2]))
+    return Meta.isexpr(part, :(::)) && part.args[end] === :Vararg ? Expr(:..., Expr(:(::), part.args[1:(end - 1)]..., :Any)) : part
+end
+
+"""
+The two parts of a method and its type parameters, without each one that only says how many parts a tuple has: `f(x::NTuple{N,Int}) where {N}` is `f(x::Tuple{Vararg{Int}})`. The count of the values
+of an argument leaves the method too.
 """
 function remove_counts(args)
     parameters = last(split_where(args[1]))
@@ -332,7 +400,9 @@ function remove_counts(args)
         name = Meta.isexpr(parameter, :(<:), 2) && parameter.args[2] === :Any ? parameter.args[1] : parameter
         is_count = name isa Symbol && sum(part -> count_name(part, name), args) == 2 && any(part -> has_count(part, name), args)
         is_count && (args = map(part -> remove_count(part, name), args))
-        return !is_count
+        counted = is_count || !(name isa Symbol) ? nothing : write_counted_argument(args, name)
+        counted === nothing || (args = counted)
+        return !is_count && counted === nothing
     end
     return args, isempty(left) && !isempty(parameters) ? nothing : left
 end
@@ -367,6 +437,7 @@ function describe_definition(expression; has_values = false)
     (; head, args) = expression
     if head === :struct
         name, parameters = describe_head(args[2])
+        check(args[1] || !any(part -> Meta.isexpr(part, :atomic_field), get_parts(args[3])))
         return join_parts(args[1] ? "mutable" : "struct", name..., map(describe_struct_part, get_parts(args[3]))..., parameters...)
     elseif head === :abstract
         name, parameters = describe_head(only(args))
@@ -410,6 +481,7 @@ function describe_definition(expression; has_values = false)
         signature, result_type = Meta.isexpr(signature, :(::), 2) ? signature.args : (signature, nothing)
         check(Meta.isexpr(signature, :call))
         positional, keywords = split_keywords(signature.args[2:end])
+        positional = write_repeated_arguments(positional)
         first_default = findfirst(argument -> Meta.isexpr(argument, :kw), positional)
         # An argument with `...` is the last one, also behind the default values.
         repeated = findfirst(argument -> Meta.isexpr(argument, :...), positional)
@@ -482,6 +554,8 @@ end
 "The name of a type with its supertype, where `<: Any` says nothing, and its type parameters."
 function describe_head(head)
     head, supertype = Meta.isexpr(head, :(<:), 2) ? head.args : (head, :Any)
+    # The definition of a type below `Vector{T} where T` throws in Julia.
+    check(!Meta.isexpr(supertype, :where))
     name, parameters = split_braces(head)
     names = supertype === :Any ? [describe_name(name)] : [describe_name(name), string("<:", describe_type(supertype))]
     return names, describe_type_parameters(parameters)
@@ -632,6 +706,7 @@ end
 
 "An argument is a variable, so its name is no part of a type. An argument with a default value is `(name type value)`."
 function describe_argument(expression)
+    expression = only(write_repeated_arguments([expression]))
     if Meta.isexpr(expression, :kw, 2)
         typed, value = expression.args
         check(typed isa Symbol || Meta.isexpr(typed, :(::), 2))
@@ -662,7 +737,11 @@ function describe_keyword_argument(expression)
 end
 
 "A field with its type. Julia refuses a field without a name."
-describe_field(expression) = (check(!Meta.isexpr(expression, :(::), 1)); describe_typed_name(expression))
+function describe_field(expression)
+    Meta.isexpr(expression, :atomic_field) && return join_parts(describe_typed_parts(only(expression.args))..., "@atomic")
+    check(!Meta.isexpr(expression, :(::), 1))
+    return describe_typed_name(expression)
+end
 
 "A name with its type. An argument without a name has the name `-`, and a name without a type has the type `Any`."
 describe_typed_name(expression) = join_parts(describe_typed_parts(expression)...)
@@ -869,7 +948,7 @@ function describe_statement(statement)
             check(!all(==('_'), string(name)))
             return join_parts("=", describe_variable(name), describe_value(args[2]), describe_type(type))
         end
-        place = args[1] isa Symbol && is_unused_name(args[1]) ? string(args[1]) : describe_place(args[1])
+        place = args[1] isa Symbol && is_unused_name(args[1]) ? string(args[1]) : Meta.isexpr(args[1], (:atomic, :swapped)) ? describe_value(args[1]) : describe_place(args[1])
         return join_parts("=", place, describe_value(args[2]))
     elseif head === :block
         return describe_block(statement)
@@ -914,7 +993,9 @@ end
 is_tuple_call(args) = args == [:NamedTuple] || Meta.isexpr(args[1], :curly) && args[1].args[1] === :NamedTuple ||
                       args[1] === :Tuple && !any(argument -> Meta.isexpr(argument, :...), args)
 
-is_async(value) = Meta.isexpr(value, :macrocall) && value.args[1] === Symbol("@async")
+"A form that starts a task: `@async value`, `@spawn value` or `Threads.@spawn value`."
+is_async(value) = Meta.isexpr(value, :macrocall) && (value.args[1] === Symbol("@async") || is_spawn(value.args[1]))
+is_spawn(name) = name === Symbol("@spawn") || name == Expr(:., :Threads, QuoteNode(Symbol("@spawn")))
 
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
@@ -1195,6 +1276,12 @@ function describe_value(value)
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && is_name(args[2].value))
         return join_parts(".", describe_value(args[1]), args[2].value)
+    elseif head in (:atomic, :updated, :swapped)
+        # The order stands behind the object. The old value of an update has none, because its read is a part of the write.
+        object, name = first(args).args
+        order = ":$(length(args) == 2 ? args[2] : :sequentially_consistent)"
+        check(is_name(name.value))
+        return join_parts(".", describe_value(object), (head === :atomic ? [order] : head === :swapped ? [order, "@atomic"] : ["@atomic"])..., name.value)
     elseif head === :ref
         # Only the program says whether the name in `name[]` is a type or a variable.
         length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_type(args[1]))
@@ -1243,9 +1330,12 @@ function describe_value(value)
     elseif is_pattern(value)
         return describe_pattern(args[1], args[3:end]...)
     elseif is_async(value)
-        # `@async value` holds the function `() -> value`.
-        check(length(args) == 3)
-        return join_parts("@async", describe_closure("-", [], nothing, Meta.isexpr(args[3], :block) ? args[3] : Expr(:block, args[3])))
+        # `@async value` holds the function `() -> value`. A `@spawn` can have a pool before its value.
+        has_pool = is_spawn(args[1]) && length(args) == 4 && args[3] in map(QuoteNode, (:default, :interactive, :samepool))
+        check(length(args) == 3 || has_pool)
+        pool = has_pool ? [describe_value(args[3])] : String[]
+        body = args[end]
+        return join_parts(is_spawn(args[1]) ? "@spawn" : "@async", describe_closure("-", [], nothing, Meta.isexpr(body, :block) ? body : Expr(:block, body)), pool...)
     end
     check(head === :call)
     args = [get_sign_function(args[1]); args[2:end]]
@@ -1259,7 +1349,7 @@ function describe_value(value)
         family === :ScopedValue && return describe_typed_scoped_value(args)
         if family === :Vector && !(HAS_RUN_BRACES[] && can_be_run_type(args[1]))
             check(length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], :kw) && !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
-            return join_parts(describe_type(args[1]), describe_value(args[3]))
+            return join_parts(describe_type(args[1]), "undef", describe_value(args[3]))
         end
         family === :NamedTuple && return describe_computed_names(args)
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
@@ -1281,6 +1371,10 @@ function describe_value(value)
     args[1] === :rand && return describe_random(args)
     any(argument -> Meta.isexpr(argument, :...), args) && return describe_list_call(args)
     args[1] === :which && length(args) != 2 && return describe_signature_question(args)
+    args[1] === :run_in_arena && check(is_arena_call(args[2:end]))
+    args[1] in (:make_beside, :place_beside) && check(length(args) == 3 && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
+    args[1] === :search_arena && check(length(args) == 1)
+    args[1] === :set_search_limit! && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     if args[1] === :isa
         check(length(args) == 3)
         # A type that only the run knows is a value, as in `x isa typeof(y)`.
@@ -1354,6 +1448,13 @@ end
 function describe_typed_scoped_value(args)
     check(length(args) == 2 && length(args[1].args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     return join_parts("ScopedValue", join_parts("::", describe_value(args[2]), describe_type(args[1].args[2])))
+end
+
+"Whether `run_in_arena` has one function, and no other keyword than `search_after`."
+function is_arena_call(values)
+    is_named(value) = Meta.isexpr(value, (:kw, :parameters))
+    keywords = [keyword for value in filter(is_named, values) for keyword in (value.head === :kw ? [value] : value.args)]
+    return count(!is_named, values) == 1 && all(keyword -> keyword === :search_after || Meta.isexpr(keyword, :kw, 2) && keyword.args[1] === :search_after, keywords)
 end
 
 "`with(f, NAME => value)` with one pair or more. Only a `with` has pairs."
@@ -1471,6 +1572,8 @@ function describe_invoke(args)
     has_parameters = length(args) > 1 && Meta.isexpr(args[2], :parameters)
     parts = has_parameters ? [args[1]; args[3:end]] : args
     check(length(parts) >= 3)
+    # The method of `hash` for each value.
+    parts[2:3] == [:hash, :(Tuple{Any,UInt64})] && length(parts) == 5 && !has_parameters && return describe_value(:(hash(objectid($(parts[4])), $(parts[5]))))
     types = describe_question_types(parts)
     return join_parts("invoke", describe_value(Expr(:call, parts[2], (has_parameters ? args[2:2] : [])..., parts[4:end]...)), types)
 end
@@ -1482,6 +1585,11 @@ function describe_question_types(args)
 end
 
 function describe_c_call(args)
+    if args[2] == QuoteNode(:jl_set_task_tid)
+        # The choice of a thread for a task is the one C function of Julia itself.
+        check(length(args) == 6 && args[3] in (:Cint, :Int32) && args[4] in (:((Any, Cint)), :((Any, Int32))))
+        return join_parts("%jl_set_task_tid", describe_value(args[5]), describe_value(args[6]))
+    end
     check(length(args) >= 4 && Meta.isexpr(args[2], :tuple, 2) && args[2].args[1] isa QuoteNode && args[2].args[2] isa Symbol)
     check(args[2].args[1].value isa Symbol && Meta.isexpr(args[4], :tuple))
     return join_parts("ccall", args[2].args[1].value, args[2].args[2], args[3] === :Cvoid ? "Cvoid" : describe_type(args[3]), join_parts(map(describe_type, args[4].args)...),
@@ -1538,6 +1646,7 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_FUNCTION && return join_parts("function", Compiler.get_method_name(names, node.name), parts...)
     kind == Compiler.NODE_NOINLINE && return "@noinline"
     kind == Compiler.NODE_MACRO && return "@"
+    kind == Compiler.NODE_ATOMIC && return "@atomic"
     kind == Compiler.NODE_MACRO_CALL && return join_parts(name, parts...)
     if kind == Compiler.NODE_QUOTE
         # The names of the values are `$11`, `$12` and so on, and `$210` for the tenth one.
@@ -1576,6 +1685,8 @@ function describe_node(names, node; has_value = false)
         # The types of a question that the run process answers.
         parts[2] = join_parts("curly", "Tuple", (describe_asked_type(names, type) for type in children[2].children[2:end])...)
     end
+    # A new array whose type the compiler knows has no `undef` in its tree. One whose type only the run knows has it as a value.
+    kind == Compiler.NODE_CALL && startswith(name, "Vector{") && return join_parts(name, "undef", parts...)
     kind in (Compiler.NODE_CALL, Compiler.NODE_PAIR) && return join_parts(name, parts...)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)

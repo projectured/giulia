@@ -106,7 +106,7 @@ function Base.show(io::IO, opposite::OppositeFunction{F})::Nothing where {F}
 end
 
 # One side of a `∘`, or what stands behind a `!`. An operator has parentheses, as in `(-) ∘ sin`, and so has a function from two functions.
-function show_composed_part₂₀₉₆₆(io::IO, part::F)::Nothing where {F}
+function show_composed_part₂₀₉₃₆(io::IO, part::F)::Nothing where {F}
     if part isa ComposedFunction
         has_parentheses = !(part.outer isa typeof(!))
     else

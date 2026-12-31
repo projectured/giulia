@@ -66,7 +66,9 @@ const ASK_PROPERTY_METHODS = 53              # an input: the own methods of the 
                                              # one in each line; `Any` has those that no such name finds (`find_property_list`)
 const ASK_POSSIBLE_METHODS = 54              # the methods of a function that can fit a call with values of open types, one in each line
 const ASK_LINE_CALLS = 55                    # the calls that the lines `precompile` of the program name for a method with type parameters, such as `peek(Cell{Int})`, one in each line
-const KIND_COUNT = 55
+const ASK_ARENA_USES = 56                    # an input: under `NAME_MODULE` the slots whose definition calls `run_in_arena`, one in each line, and under
+                                             # `NAME_RUN_IN_ARENA` whether there is one: "1", or "" for no
+const KIND_COUNT = 56
 const KIND_ROOM = 64                         # a kind beside a number fits into one number: the number times this, and the kind
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
@@ -189,7 +191,7 @@ end
 
 function is_input(kind::Int)
     return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS || kind == ASK_FIELD_STRUCTS || kind == ASK_TYPE_NAMES || kind == ASK_SCOPED_VALUES ||
-           kind == ASK_SHARED_FIELDS || kind == ASK_SUBTYPES || kind == ASK_PROPERTY_METHODS
+           kind == ASK_SHARED_FIELDS || kind == ASK_SUBTYPES || kind == ASK_PROPERTY_METHODS || kind == ASK_ARENA_USES
 end
 
 function get_question_state(program::Program, number::Int)
@@ -222,7 +224,7 @@ function get_question!(program::Program, kind::Int, name::Int)
         while length(program.newest_questions) < name
             push!(program.newest_questions, 0)
         end
-        push!(program.questions, Question(kind, name, 0, Int[], Int[], Record[], false))
+        push!(program.questions, place_beside(program, Question(kind, name, 0, Int[], Int[], Record[], false)))
         push!(program.worker.open_questions, false)
         push!(program.worker.question_marks, 0)
         push!(program.states, UInt8(STATE_NEW))
@@ -410,7 +412,7 @@ function search_answer!(program::Program, number::Int)::Bool
         # The server asks for thousands of answers that are there, such as the codes of all functions that a test reaches.
         return true
     end
-    open = [make_open_question(number)]
+    open = place_beside(program, [make_open_question(number)])
     program.worker.open_questions[number] = true
     while length(open) > 0
         top = open[length(open)]
@@ -422,10 +424,12 @@ function search_answer!(program::Program, number::Int)::Bool
                 needed = 0
             end
         elseif get_question_state(program, top.number) != STATE_VALID
-            program.worker.also_needed = Int[]
+            clear_also_needed!(program)
             needed = continue_answer!(program, top)
-            top.named = program.worker.also_needed
-            program.worker.also_needed = Int[]
+            if length(program.worker.also_needed) > 0
+                top.named = program.worker.also_needed
+                clear_also_needed!(program)
+            end
             is_answered = needed == 0
         else
             is_answered = true
@@ -446,15 +450,21 @@ function search_answer!(program::Program, number::Int)::Bool
                 program.worker.handed = open
                 return false
             end
-            program.worker.handed = OpenQuestion[]
+            program.worker.handed = place_beside(program, OpenQuestion[])
             program.worker.outer_circle = 0
             answer_circle!(program, open, circle)
         elseif needed != 0
             program.worker.open_questions[needed] = true
-            push!(open, make_open_question(needed))
+            push!(open, place_beside(program, make_open_question(needed)))
         end
     end
     return true
+end
+
+function clear_also_needed!(program::Program)
+    if length(program.worker.also_needed) > 0
+        program.worker.also_needed = place_beside(program, Int[])
+    end
 end
 
 # Whether a step outside of a question had each answer that it needs. When one was missing, the step must start again, and the program has this answer then. The check of a definition
@@ -488,7 +498,7 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
     number = open.number
     question = program.questions[number]
     if is_input(question.kind)
-        set_answer!(program, number, Int[], get_answer_number!(program, find_input(program, question.kind, question.name)), false)
+        set_answer!(program, number, place_beside(program, Int[]), get_answer_number!(program, find_input(program, question.kind, question.name)), false)
         return 0
     end
     if get_question_state(program, number) == STATE_MARKED && !question.is_in_circle
@@ -587,7 +597,7 @@ function compute_answer!(program::Program, number::Int)::Int
     if needed == 0
         if length(question.records) == 0
             # Most questions get one record, and this list has room for no other one.
-            question.records = [computation]
+            question.records = place_beside(program, [computation])
         else
             push!(question.records, computation)
         end
@@ -597,15 +607,30 @@ function compute_answer!(program::Program, number::Int)::Int
     return needed
 end
 
+# While a block is open, each write of a reference runs the whole check. A request with few answers never fills the memory, so it gains nothing from a block. Its first answers
+# run without one.
+const ANSWERS_WITHOUT_ARENA = 1000
+
+# Whether the computations of a kind make most of the values that become free at the end of a computation. Each of these computations has a memory of its own, whose values become free
+# together. Only its text stays, and what it stores in the tables of the program: that lies beside them.
+function makes_much_garbage(kind::Int)
+    return kind == ASK_TREE || kind == ASK_RESULT_TYPE || kind == ASK_BODY || kind == ASK_COPY || kind == ASK_CODE
+end
+
 # Compute an answer with its record. The record also holds the functions of the compiler that ran.
 function compute_record!(program::Program, number::Int)::Record
     question = program.questions[number]
     searches_inside = program.worker.searches_inside
     program.worker.searches_inside = can_search_inside(program, question.kind)
-    push!(program.worker.open_reads, Int[])
+    push!(program.worker.open_reads, place_beside(program, Int[]))
     push!(program.worker.open_marks, start_mark!(program))
     clear_marks!(program)
-    text = compute_text(program, question.kind, question.name)
+    text = ""
+    if makes_much_garbage(question.kind) && length(program.computed) >= ANSWERS_WITHOUT_ARENA
+        text = run_in_arena(() -> compute_text(program, question.kind, question.name))
+    else
+        text = compute_text(program, question.kind, question.name)
+    end
     program.worker.searches_inside = searches_inside
     if length(program.part_names) > 0 && question.kind != ASK_COMPILER_PARTS
         ask(program, ASK_COMPILER_PARTS, find_marked_parts!(program, question.kind))
@@ -613,7 +638,7 @@ function compute_record!(program::Program, number::Int)::Record
     pop!(program.worker.open_marks)
     # A record lives as long as its question, so it has no room for other reads.
     open_reads = pop!(program.worker.open_reads)
-    reads = Vector{Int}(undef, 2 * length(open_reads))
+    reads = place_beside(program, Vector{Int}(undef, 2 * length(open_reads)))
     for index in 1:length(open_reads)
         read = open_reads[index]
         reads[2 * index - 1] = read
@@ -721,7 +746,7 @@ function answer_circle!(program::Program, open::Vector{OpenQuestion}, needed::In
     computations = Record[]
     start = 1                                # the place in `slots` of the function of a question
     for index in first:length(open)
-        program.worker.circle = Int[]
+        program.worker.circle = place_beside(program, Int[])
         for distance in 0:(length(slots) - 1)
             push!(program.worker.circle, slots[rem(start + distance - 1, length(slots)) + 1])
         end
@@ -731,9 +756,9 @@ function answer_circle!(program::Program, open::Vector{OpenQuestion}, needed::In
         program.worker.needed = 0
         push!(computations, compute_circle_record!(program, open[index].number))
     end
-    program.worker.circle = Int[]
+    program.worker.circle = place_beside(program, Int[])
     program.worker.needed = 0
-    program.worker.also_needed = Int[]
+    clear_also_needed!(program)
     while length(open) >= first
         number = pop!(open).number
         computation = pop!(computations)
@@ -765,7 +790,7 @@ function answer_property_circle!(program::Program, open::Vector{OpenQuestion}, f
         return false
     end
     program.worker.needed = 0
-    program.worker.also_needed = Int[]
+    clear_also_needed!(program)
     while length(open) >= place
         program.worker.open_questions[pop!(open).number] = false
     end
@@ -806,6 +831,15 @@ function set_definition!(program::Program, slot::Int, text::String)
     end
     if is_property_function(name)
         set_listed_slot!(program, ASK_PROPERTY_METHODS, find_property_list(program.names, slot), slot, text != "")
+    end
+    uses_arena = opens_arena(program, text)
+    if uses_arena || opens_arena(program, old_text)
+        set_listed_slot!(program, ASK_ARENA_USES, NAME_MODULE, slot, uses_arena)
+        uses = "1"
+        if get_input_text!(program, ASK_ARENA_USES, NAME_MODULE) == ""
+            uses = ""
+        end
+        set_input!(program, ASK_ARENA_USES, NAME_RUN_IN_ARENA, uses)
     end
     name = get_list_name(program.names, name)
     if name != 0 && had_definition != (text != "")

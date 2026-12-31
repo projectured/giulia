@@ -8,6 +8,8 @@ struct KeptWork
     answers::NumberMap
     runs::Vector{Int}
     codes::Vector{Vector{Int32}}
+    records::Vector{Int}                     # those of the answers without a state that the builds in the table `builds` need
+    readers::Vector{ReaderPair}              # what these answers read
 end
 
 # The rows of a program or of a check in the order of their numbers: the parent, the line, and the origins of each one.
@@ -37,7 +39,7 @@ function answer_collect(store::Store)
     add_to_list!(store, LIST_COLLECTS, read_collect_count(store) + 1)
     before = count_collected_rows(store)
     collect_programs!(store, work.instances.programs)
-    collect_checks!(store)
+    collect_checks!(store, work.records)
     statement = prepare_query!(store, QUERY_DELETE_CONTENTS, "DELETE FROM contents WHERE content NOT IN (SELECT version FROM changes WHERE part = ?)
         OR requires != 0 AND requires NOT IN (SELECT version FROM changes WHERE part = ?) OR provides != 0 AND provides NOT IN (SELECT version FROM changes WHERE part = ?)
         OR declares != 0 AND declares NOT IN (SELECT version FROM changes WHERE part = ?) OR keeps != 0 AND keeps NOT IN (SELECT version FROM changes WHERE part = ?)")
@@ -50,7 +52,7 @@ function answer_collect(store::Store)
     collect_users!(store)
     collect_field_users!(store)
     collect_places!(store)
-    collect_readers!(store)
+    collect_readers!(store, work.readers)
     collect_code!(store, work)
     collect_results!(store, work)
     # A program that stays can have the changes of a program that is gone, so the texts of a kept build do not belong to its program any more.
@@ -136,7 +138,11 @@ end
 # The code and the results that the programs of the branches, their candidates, the kept builds, and the programs of the instances use: the code of each function and of each C function and
 # type that it needs, the code that calls the tests or the start function of an executable, and the results of the tests with this code.
 function find_kept_work(store::Store, instances::InstanceWork)
-    work = KeptWork(instances, make_number_map(), Int[], Vector{Int32}[])
+    work = KeptWork(instances, make_number_map(), Int[], Vector{Int32}[], Int[], ReaderPair[])
+    # Only these programs can change themselves, with the rows of `build_readers`.
+    changing_statement = prepare_statement(store.database, "SELECT DISTINCT program FROM builds WHERE has_readers = 1")
+    changing = take_numbers!(changing_statement)
+    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), changing_statement)
     statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT program FROM branches UNION SELECT program FROM builds UNION SELECT program FROM kept WHERE reason LIKE 'candidate %'")
     for number in add_new_numbers!(take_numbers!(statement), instances.programs)
         bound = open_program(store, number)
@@ -181,9 +187,50 @@ function find_kept_work(store::Store, instances::InstanceWork)
                 release_type_blocks!(blocks, program.names, made_slots, waiting)
             end
         end
+        if has_number(changing, number)
+            add_kept_readers!(work, program)
+        end
         add_kept_results!(work, program)
     end
     return work
+end
+
+# Keep the records of the answers without a state that the search for the code of a program asked, what each one read, which closures each code holds, and which codes each constant can reach. The search
+# asks each code of the file. An answer that the store does not have belongs to no build.
+function add_kept_readers!(work::KeptWork, program::Program)
+    for number in list_build_answers!(program)
+        question = program.questions[number]
+        record = find_known_record(question)
+        name = find_name_number!(program, question.name)
+        if name != 0 && (record != 0 || question.is_in_circle)
+            if record != 0
+                push!(work.records, record)
+            end
+            for read_number in list_stored_reads(program, number)
+                read = program.questions[read_number]
+                read_name = find_name_number!(program, read.name)
+                if read_name != 0
+                    push!(work.readers, ReaderPair(read_name * KIND_ROOM + read.kind, name * KIND_ROOM + question.kind))
+                end
+            end
+        end
+    end
+    known = make_closure_names()
+    reached = make_reached_codes()
+    for number in 1:length(program.questions)
+        question = program.questions[number]
+        if (question.kind == ASK_CODE || question.kind == ASK_DIRECT_CODE) && get_question_state(program, number) == STATE_VALID
+            name = find_name_number!(program, question.name)
+            if name != 0
+                for pair in list_closure_pairs!(known, program.store.store, get_answer_text!(program, question.answer), name * KIND_ROOM + question.kind)
+                    push!(work.readers, pair)
+                end
+                for pair in list_constant_pairs!(reached, program, question.name)
+                    push!(work.readers, pair)
+                end
+            end
+        end
+    end
 end
 
 # Add each slot without a definition that the code of a slot needs, and that `made_slots` does not have yet. `kind` is `ASK_CODE` or `ASK_DIRECT_CODE`. A block with the constructors of a type
@@ -327,9 +374,11 @@ function collect_places!(store::Store)
     end
 end
 
-# Make the table `readers` again from the records that stay: a question read each stored question in the list of its record.
-function collect_readers!(store::Store)
-    statement = prepare_query!(store, QUERY_ALL_RECORDS, "SELECT question, reads FROM records")
+# Make the table `readers` again from the records of the states that stay: a question read each stored question in the list of its record. The table `build_readers` gets the pairs of the builds.
+function collect_readers!(store::Store, pairs::Vector{ReaderPair})
+    run_commands!(store.database, "DELETE FROM build_readers")
+    write_pairs!(StateWrite(0, 0, false, make_number_map(), pairs, ReaderPair[], length(pairs)), store)
+    statement = prepare_query!(store, QUERY_ALL_RECORDS, combine_texts(["SELECT question, reads FROM records WHERE number NOT IN (SELECT number FROM kept_records) OR number IN (", STATE_RECORDS, ")"]))
     questions = Int[]
     lists = Vector{Int}[]
     while next_row!(statement)
@@ -716,9 +765,12 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------------- checks
 
+# The numbers of the records of all states. That of an answer from a circle has a `-` there.
+const STATE_RECORDS = "SELECT record FROM states UNION SELECT 0 - record FROM states"
+
 # Delete the checks of the programs that went away. A check whose parent went away gets all states of its questions, as the first check of a store has,
-# and no parent. The records that no state names go away.
-function collect_checks!(store::Store)
+# and no parent. The records that no state names go away, but not those in `records`, which a build needs.
+function collect_checks!(store::Store, records::Vector{Int})
     stored = read_stored_lines(store, "SELECT number, parent, line FROM checks ORDER BY number")
     kept = Bool[]
     statement = prepare_query!(store, QUERY_CHECK_IS_KEPT, "SELECT COUNT(*) FROM checks WHERE number = ? AND program IN (SELECT number FROM programs)")
@@ -771,8 +823,14 @@ function collect_checks!(store::Store)
             run_statement!(statement)
         end
     end
-    # The record of an answer from a circle has a `-` in its state.
-    run_commands!(store.database, "DELETE FROM records WHERE number NOT IN (SELECT record FROM states UNION SELECT 0 - record FROM states)")
+    run_commands!(store.database, "CREATE TEMP TABLE IF NOT EXISTS kept_records (number INTEGER PRIMARY KEY); DELETE FROM kept_records")
+    statement = prepare_statement(store.database, "INSERT OR IGNORE INTO kept_records VALUES (?)")
+    for number in records
+        bind_number!(statement, 1, number)
+        run_statement!(statement)
+    end
+    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+    run_commands!(store.database, combine_texts(["DELETE FROM records WHERE number NOT IN (SELECT number FROM kept_records) AND number NOT IN (", STATE_RECORDS, ")"]))
 end
 
 # The newest record and answer of each question in a check.

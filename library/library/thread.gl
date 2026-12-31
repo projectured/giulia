@@ -1,0 +1,131 @@
+# The threads of a program and the values that many tasks write, with the names of Julia. All tasks of a program share one thread, so the answers are those of Julia with
+# `--threads=1,0`: the thread 1 in the pool `:default`. Another task runs only at a call that waits. No function here waits, so each one is one step for the other tasks.
+
+# The number of the thread that runs this task.
+function threadid₁₀₂₆₅()::Int
+    return 1
+end
+
+# The largest number that `threadid()` gives.
+function maxthreadid₁₀₂₆₆()::Int
+    return 1
+end
+
+# The pool of the thread that runs this task.
+function threadpool₁₀₂₆₇()::Symbol
+    return :default
+end
+
+function nthreads₁₀₂₆₈()::Int
+    return 1
+end
+
+function nthreads₁₀₂₆₈(pool::Symbol)::Int
+    return length(threadpooltids(pool))
+end
+
+# The numbers of the threads of a pool.
+function threadpooltids₁₀₂₆₉(pool::Symbol)::Vector{Int}
+    if pool === :default
+        return [1]
+    elseif pool === :interactive
+        return Int[]
+    end
+    error("invalid threadpool specified")
+end
+
+# Choose the pool of a task that did not start. A pool without a thread gives the task to `:default`, and this is the only pool with one.
+function _spawn_set_thrpool₁₀₂₇₀(task::Task, pool::Symbol)
+    if pool !== :default && pool !== :interactive && pool !== :foreign
+        throw(ArgumentError(string("Unrecognized threadpool name `", pool, "`")))
+    end
+    return nothing
+end
+
+# A value that many tasks read and write, each time in one step. Each function gives the value from before its change.
+mutable struct Atomic₁₀₂₇₁{T}
+    value₁₀₂₈₂::T
+
+    function Atomic₁₀₂₇₁{T}() where {T}
+        return new(convert(T, 0))
+    end
+
+    function Atomic₁₀₂₇₁{T}(value) where {T}
+        return new(convert(T, value))
+    end
+end
+
+function Atomic₁₀₂₇₁()
+    return Atomic{Int}()
+end
+
+function Base.getindex(atomic::Atomic{T})::T where {T}
+    return atomic.value
+end
+
+function Base.setindex!(atomic::Atomic{T}, value) where {T}
+    atomic.value = convert(T, value)
+    return atomic
+end
+
+function atomic_xchg!₁₀₂₇₂(atomic::Atomic{T}, value)::T where {T}
+    before = atomic.value
+    atomic.value = convert(T, value)
+    return before
+end
+
+# Write `value` only when the value of now is `expected`.
+function atomic_cas!₁₀₂₇₃(atomic::Atomic{T}, expected, value)::T where {T}
+    before = atomic.value
+    if before === expected
+        atomic.value = convert(T, value)
+    end
+    return before
+end
+
+function atomic_add!₁₀₂₇₄(atomic::Atomic{T}, value)::T where {T}
+    before = atomic.value
+    atomic.value = (before + value)::T
+    return before
+end
+
+function atomic_sub!₁₀₂₇₅(atomic::Atomic{T}, value)::T where {T}
+    before = atomic.value
+    atomic.value = (before - value)::T
+    return before
+end
+
+function atomic_and!₁₀₂₇₆(atomic::Atomic{T}, value)::T where {T}
+    before = atomic.value
+    atomic.value = (before & value)::T
+    return before
+end
+
+function atomic_or!₁₀₂₇₇(atomic::Atomic{T}, value)::T where {T}
+    before = atomic.value
+    atomic.value = (before | value)::T
+    return before
+end
+
+function atomic_xor!₁₀₂₇₈(atomic::Atomic{T}, value)::T where {T}
+    before = atomic.value
+    atomic.value = xor(before, value)::T
+    return before
+end
+
+function atomic_max!₁₀₂₇₉(atomic::Atomic{T}, value)::T where {T}
+    before = atomic.value
+    atomic.value = max(before, value)::T
+    return before
+end
+
+function atomic_min!₁₀₂₈₀(atomic::Atomic{T}, value)::T where {T}
+    before = atomic.value
+    atomic.value = min(before, value)::T
+    return before
+end
+
+# The writes of a task before this call come before its later ones for each other task.
+function atomic_fence₁₀₂₈₁()
+    return nothing
+end

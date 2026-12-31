@@ -1185,6 +1185,9 @@ function check_struct_fields!(reading::Reading, node::Node)
         else
             push!(fields, child)
         end
+        if is_atomic(child) && node.kind == NODE_STRUCT
+            add_code_error!(reading, child, ATOMIC_FIELD_FORM)
+        end
     end
     check_typed_names!(reading, fields, "field")
     children = Node[]
@@ -1316,6 +1319,9 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
     has_default = false
     for index in 1:length(nodes)
         node = nodes[index]
+        if role == "argument" && has_repeated_form(reading.names, node)
+            node = read_repeated_argument(reading, node)
+        end
         is_repeated = role == "argument" && node.kind == NODE_SPLAT
         if is_repeated
             node = node.children[1]
@@ -1378,6 +1384,26 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
             repeated.name = make_repeated_part(reading.names, repeated.name)
         end
     end
+end
+
+# Whether an argument is `texts::Vararg{String}`, which is `texts::String...`.
+function has_repeated_form(names::TextTable, node::Node)
+    return node.kind == NODE_TYPED_NAME && length(node.children) == 1 && is_repeated_form(names, node.children[1])
+end
+
+const COUNTED_ARGUMENT_FORM = "the count in the type of an argument `items::Vararg{Int,N}` is a type parameter that no other type and no condition names; write each other argument as `items::Int...`, whose count is `length(items)`"
+
+function read_repeated_argument(reading::Reading, node::Node)
+    type = node.children[1]
+    parts = type.children
+    if type.kind == NODE_NAME
+        parts = [Node(NODE_NAME, NAME_ANY, Node[], type.first, type.last, type.line, 0, 0, 0)]
+    elseif length(parts) != 1
+        add_code_error!(reading, type, COUNTED_ARGUMENT_FORM)
+        parts = [Node(NODE_NAME, NAME_ANY, Node[], type.first, type.last, type.line, 0, 0, 0)]
+    end
+    typed = Node(NODE_TYPED_NAME, node.name, [parts[1]], node.first, node.last, node.line, 0, 0, 0)
+    return Node(NODE_SPLAT, 0, [typed], node.first, node.last, node.line, 0, 0, 0)
 end
 
 # An argument of a definition as a typed name: `b = 2` is `b::Any` with the default value 2, and a keyword holds its typed name.
@@ -1466,7 +1492,7 @@ end
 function get_form_message(reading::Reading, node::Node, message::String)
     if node.kind == NODE_OTHER
         text = get_text(reading.names, node.name)
-        if text == WHERE_OF_TYPE || text == BRACES_OF_METHOD || text == DESCRIPTION_FORM || text == MARK_FORM || text == NOSPECIALIZE_FORM
+        if text == WHERE_OF_TYPE || text == BRACES_OF_METHOD || text == DESCRIPTION_FORM || text == MARK_FORM || text == NOSPECIALIZE_FORM || text == ATOMIC_FIELD_FORM
             return text
         end
     end
@@ -1548,8 +1574,9 @@ function remove_count_parameters!(names::TextTable, node::Node)
     parameters = node.children[place].children
     left_parameters = Node[]
     for parameter in parameters
-        is_count = parameter.kind == NODE_TYPED_NAME && parameter.children[1].name == NAME_ANY && count_named_nodes(node, parameter.name) == 2
-        if !is_count || !write_count_as_repeated!(names, node, parameter.name)
+        is_free = parameter.kind == NODE_TYPED_NAME && parameter.children[1].name == NAME_ANY
+        is_count = is_free && count_named_nodes(node, parameter.name) == 2
+        if !(is_count && write_count_as_repeated!(names, node, parameter.name)) && !(is_free && write_counted_argument!(names, node, parameter.name))
             push!(left_parameters, parameter)
         end
     end
@@ -1586,6 +1613,67 @@ function write_count_as_repeated!(names::TextTable, node::Node, count::Int)::Boo
     end
     for child in node.children
         if write_count_as_repeated!(names, child, count)
+            return true
+        end
+    end
+    return false
+end
+
+# Write `texts::Vararg{String}` in the place of the last argument `texts::Vararg{String,N}` when no other type names the type parameter `N`, which then leaves the method. When the body uses the
+# value `N`, it starts with `N = length(texts)`. Return whether the method has such an argument.
+function write_counted_argument!(names::TextTable, node::Node, count::Int)::Bool
+    argument = find_counted_argument(names, node.children[1].children, count)
+    block = node.children[3]
+    # The type parameter itself and the argument name it, and each other place is in the body.
+    if argument.kind == NODE_NONE || count_named_nodes(node, count) != count_named_nodes(block, count) + 2 || names_in_type(block, count)
+        return false
+    end
+    if count_named_nodes(block, count) > 0
+        statements = Node[]
+        place = 1
+        while place <= length(block.children) && is_side_statement(block.children[place])
+            if count_named_nodes(block.children[place], count) > 0
+                return false
+            end
+            push!(statements, block.children[place])
+            place = place + 1
+        end
+        if argument.name == 0
+            return false
+        end
+        first = argument.first
+        last = argument.last
+        line = argument.line
+        length_call = Node(NODE_CALL, NAME_LENGTH, [Node(NODE_NAME, argument.name, Node[], first, last, line, 0, 0, 0)], first, last, line, 0, 0, 0)
+        push!(statements, Node(NODE_ASSIGNMENT, 0, [Node(NODE_NAME, count, Node[], first, last, line, 0, 0, 0), length_call], first, last, line, 0, 0, 0))
+        while place <= length(block.children)
+            push!(statements, block.children[place])
+            place = place + 1
+        end
+        block.children = statements
+    end
+    type = argument.children[1]
+    type.children = [type.children[1]]
+    return true
+end
+
+# The last argument with the type `Vararg{String,N}`, or a node without a kind.
+function find_counted_argument(names::TextTable, arguments::Vector{Node}, count::Int)::Node
+    for argument in arguments
+        if argument.kind == NODE_TYPED_NAME && length(argument.children) == 1
+            type = argument.children[1]
+            if type.kind == NODE_PARAMETERS && is_repeated_form(names, type) && length(type.children) == 2 && type.children[2].kind == NODE_NAME && type.children[2].name == count
+                return argument
+            end
+        end
+    end
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+# Whether a type in braces names a type parameter: `N` in `NTuple{N,Int}`.
+function names_in_type(node::Node, name::Int)::Bool
+    for child in node.children
+        if node.kind == NODE_PARAMETERS && child.kind == NODE_NAME && child.name == name || names_in_type(child, name)
             return true
         end
     end
@@ -2170,7 +2258,9 @@ function check_part_place!(reader::PathReader, place::Node, assigned::Vector{Boo
     if place.kind == NODE_EMPTY_ARRAY
         read_index!(reader, place)
     end
-    if place.kind == NODE_FIELD || place.kind == NODE_INDEX
+    if is_atomic(place)
+        add_code_error!(reader.reading, place, ATOMIC_FORM)
+    elseif place.kind == NODE_FIELD || place.kind == NODE_INDEX
         check_expression!(reader, place, assigned)
     else
         add_code_error!(reader.reading, place, "each part of a tuple goes to a variable, a field or an element, as `name, other = value`")
@@ -2820,7 +2910,7 @@ function read_call_keywords!(reading::Reading, node::Node)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
             elseif is_list_of_names(child) && is_language_name(node.name)
                 add_code_error!(reading, child, combine_texts(["the call of `", get_text(reading.names, node.name), "` with keywords from a value is not in the language yet; write each keyword"]))
-            elseif takes_no_keyword(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && node.name != NAME_STRING_CALL || is_name_of_new(reading.names, node.name)
+            elseif takes_no_keyword(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_RUN_IN_ARENA && node.name != NAME_REPR && node.name != NAME_STRING_CALL || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -2894,6 +2984,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         return
     elseif node.name == NAME_DISABLE_SIGINT
         check_disable_sigint!(reader, node, assigned)
+        return
+    elseif is_arena_name(node.name)
+        check_arena_call!(reader, node, assigned)
         return
     elseif node.name == NAME_IO_CONTEXT
         mark_pairs!(node)
@@ -3161,9 +3254,31 @@ end
 # `NODE_INVOKE`, which holds this call as a node of its own.
 const INVOKE_FORM = "write `invoke(f, Tuple{T...}, values...)` with the name of a function and with types or `typeof(x)` of a variable"
 
+# Whether a node is `invoke(hash, Tuple{Any,UInt64}, value, seed)`. The method of Julia for each value is `hash(objectid(value), seed)`, and no method of a program can take its place, so the node
+# becomes this call. An own `hash` of a struct uses it for a field that two equal values share as one object.
+function invokes_hash_of_each_value(reader::PathReader, node::Node)
+    called = node.children[1]
+    if length(node.children) != 4 || called.kind != NODE_NAME || called.name != NAME_HASH || find_variable(reader, NAME_HASH) != 0 || !is_written_tuple(reader.reading.names, node.children[2])
+        return false
+    end
+    types = node.children[2].children
+    return length(types) == 2 && types[1].kind == NODE_NAME && types[1].name == NAME_ANY && types[2].kind == NODE_NAME && types[2].name == NAME_UINT64 &&
+           !is_keyword_or_list(node.children[3]) && !is_keyword_or_list(node.children[4])
+end
+
+function is_keyword_or_list(node::Node)
+    return node.kind == NODE_KEYWORD || node.kind == NODE_SPLAT
+end
+
 function check_invoke!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if length(node.children) < 2
         add_code_error!(reader.reading, node, INVOKE_FORM)
+    elseif invokes_hash_of_each_value(reader, node)
+        value, seed = node.children[3], node.children[4]
+        number = Node(NODE_CALL, NAME_OBJECTID, [value], value.first, value.last, value.line, 0, 0, 0)
+        node.name = NAME_HASH
+        node.children = [number, seed]
+        check_call!(reader, node, assigned)
     elseif check_question_types!(reader, node, INVOKE_FORM, assigned)
         values = Node[]
         for index in 3:length(node.children)

@@ -6,7 +6,6 @@ load_helpers("LanguageRun", "LanguageText", "OpenStep", "RandomEdit", "RandomLan
 # the answer that its machine code comes from.
 const PART_CODES = Dict{String,Ptr{UInt8}}()
 const PART_ANSWERS = zeros(Int, length(Compiler.PART_NAMES))
-const PART_NUMBERS = Dict(name => length(Compiler.PART_NAMES) + 1 - index for (index, name) in enumerate(Compiler.PART_NAMES))
 find_part(name) = findfirst(==(name), Compiler.PART_NAMES)
 
 "Give each function of the compiler whose code has another answer now to `action`: its number and its text for LLVM."
@@ -18,7 +17,7 @@ function update_parts!(action, program = COMPILER_PROGRAM)
         (; answer) = program.questions[number]
         answer == PART_ANSWERS[index] && continue
         PART_ANSWERS[index] = answer
-        action(index, Giulia.compute_llvm_text(Compiler, program, name, PART_NUMBERS))
+        action(index, Giulia.compute_llvm_text(Compiler, program, name, Compiler.SLOT_NUMBERS))
     end
 end
 

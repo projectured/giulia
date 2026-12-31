@@ -139,7 +139,9 @@ function explain_random_faults(show_report, server, ask, random, count)
     names = make_shown_slots(state.checked, keys(state.checked.checks))
     slots = Dict(name => slot for (slot, name) in names)
     is_of_test(slot) = !occursin(definitions[slot].text, CompilerInJulia.SOURCE)
-    used_slots = sort!(filter!(!is_of_test, [names[slot] for slot in union((result.used_slots for result in values(state.results))...)]))
+    # The slot of a closure has no text of its own. Its text is a part of its method, which the test also used.
+    has_fault_place(slot) = haskey(definitions, slot) && !is_of_test(slot)
+    used_slots = sort!(filter!(has_fault_place, [names[slot] for slot in union((result.used_slots for result in values(state.results))...)]))
     while length(reports) < count
         slot = rand(random, used_slots)
         (; text) = definitions[slot]

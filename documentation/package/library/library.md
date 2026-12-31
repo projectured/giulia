@@ -58,6 +58,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `operator_precedence` | a `Symbol`: 1 to 17 for an operator between two values, from `=` to `.`, and 0 for each other name |
 | [library/version.gl](../../../library/library/version.gl) | `VersionNumber` | [the version of a program or of a package](#the-versions) from one, two or three numbers, from three numbers and the parts of a pre-release and of a build, from a tuple with these values, or from a text |
 | | `==`, `isless`, `<`, `cmp`, `hash`, `print`, `show`, `typemin`, `typemax` | a version, with the fields `major`, `minor`, `patch`, `prerelease` and `build` |
+| [library/method.gl](../../../library/library/method.gl) | `which` | a function and the types of the arguments of a call, as `which(f, Tuple{Int})`: [the method that the call selects](../compiler/language.md#the-questions-about-the-methods-of-a-function), as a `Method` |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two values of any types, in the order of `isless`, or three values of the type `Int` or of the type `Float64` |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
@@ -207,6 +208,10 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `Semaphore(limit)`, `acquire`, `release` | the `Base.Semaphore` of Julia; `acquire(action, semaphore)` calls a function while the task has [a permit](#permits) |
 | | `Timer(delay; interval)`, `Timer(callback, delay; interval)`, `isopen`, `close` | a timer, with `wait` |
 | | `timedwait(test, timeout; pollint)` | a wait for a function that gives `true` |
+| [library/storage.gl](../../../library/library/storage.gl) | `task_local_storage()`, `task_local_storage(key)`, `task_local_storage(key, value)`, `task_local_storage(body, key, value)` | [values that belong to one task](#the-storage-of-a-task) |
+| [library/thread.gl](../../../library/library/thread.gl) | `threadid()`, `maxthreadid()`, `nthreads()`, `nthreads(pool)`, `threadpool()`, `threadpooltids(pool)` | [the threads of the program](#the-threads) |
+| | `_spawn_set_thrpool(task, pool)` | the pool of a task that did not start |
+| | `Atomic{T}(value)`, `atomic_add!`, `atomic_sub!`, `atomic_xchg!`, `atomic_cas!`, `atomic_max!`, `atomic_min!`, `atomic_and!`, `atomic_or!`, `atomic_xor!`, `atomic_fence()` | the `Threads.Atomic` of Julia, with `atomic[]` |
 | [library/channel.gl](../../../library/library/channel.gl) | `Channel(size)`, `Channel()` | a line of values from task to task, the `Channel{Any}` of Julia, with `wait` and `fetch` |
 | | `put!`, `take!`, `isready`, `isempty`, `isopen`, `close`, `bind` | a `Channel` |
 | [library/asyncmap.gl](../../../library/library/asyncmap.gl) | `asyncmap(f, items; ntasks)` | [a function and a list](#a-list-in-many-tasks) |
@@ -1129,6 +1134,29 @@ end
 - **The function must not change the length of the list.** Otherwise the call ends with an `ArgumentError`. Julia throws a `DimensionMismatch`, which the library does not have.
 - **What is missing:** more than one list, a tuple, a text or a set as the items, a function for `ntasks`, `batch_size`, and `asyncmap!`.
 
+### The storage of a task
+
+`task_local_storage()` gives a dictionary that belongs to the task that runs. It has the meaning of Julia:
+
+```julia
+task_local_storage(:depth, 1)
+fetch(@async haskey(task_local_storage(), :depth))     # false
+```
+
+- **A new task starts without a value,** also when its maker has some. A [scoped value](../compiler/language.md#scoped-values) is the other way: a new task gets it.
+- **`task_local_storage(body, key, value)`** calls `body` while the key has the value. After it, the key has the value from before, or none.
+- **The dictionary is an `IdDict{Any,Any}`** in the field `storage` of the `Task`. The first use makes it, and it goes away with the task.
+- **The first task starts with an empty storage.** In Julia, a script has the entry `:SOURCE_PATH` there.
+
+### The threads
+
+A program has one thread. Its answers are those of Julia with `--threads=1,0`: `threadid()` is 1, `nthreads()` is 1, `threadpooltids(:default)` is `[1]`, and `threadpooltids(:interactive)` is empty.
+
+- **The names have no `Threads.` before them,** because a definition has no module: `threadid()` is `Threads.threadid()`, and `Atomic{Int}(0)` is `Threads.Atomic{Int}(0)`. Only `Threads.@spawn` of [the language](../compiler/language.md#tasks) keeps it.
+- **Each `atomic_…!` gives the value from before,** as in Julia. `atomic_cas!(atomic, expected, value)` writes only when the value is `expected`, and `===` compares them.
+- **What is missing:** `atomic_nand!`, because the language has no `~`.
+- **`Atomic{T}` takes each type `T`,** as in Julia. A struct of the program can also have [a field with `@atomic`](../compiler/language.md#atomic-fields).
+
 ## Files
 
 The groups `library/path.gl` and `library/file.gl` have the functions of Julia for the names of files and for files. Each one that reaches a file is ordinary code on [`call_system`](../compiler/language.md#a-call-of-the-system):
@@ -1617,8 +1645,9 @@ optimizations that change a result. When a result still differs, it asks PCRE2 a
 
 [ListLibraryTest.jl](../../../test/ListLibraryTest.jl) calls the functions for each list with four own list types and with arrays, with known and with open types, and compares each text with stock Julia.
 
-[SetLibraryTest.jl](../../../test/SetLibraryTest.jl) makes 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` with ten kinds of keys, and compares them with the `IdSet` of stock Julia. It has different keys with one hash, the use of the
-cells, and searches of the memory at each new value. It also compares the machine code of a program without a set, with and without the group in the program.
+[SetLibraryTest.jl](../../../test/SetLibraryTest.jl) makes 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` with ten kinds of keys, and compares them with the `IdSet` of stock Julia. It has different keys with one hash,
+and searches of the memory at each new value. [SetUseTest.jl](../../../test/SetUseTest.jl) has the use of a set in the cells of ProjecturEd and the union of lists. It also compares the machine code of a program without a set, with and without the
+group in the program.
 
 [DictionaryTest.jl](../../../test/DictionaryTest.jl) makes 10,080 random series of edits, also in loops, with a `Dict`, an `IdDict`, a `Set` and an `IdSet` and with nine kinds of keys. It compares them with a model in stock Julia that keeps the
 order of the new keys. [DictionaryUseTest.jl](../../../test/DictionaryUseTest.jl) compares small programs with the dictionaries of stock Julia: each function, the prints, and own methods of `hash` that
@@ -1642,7 +1671,7 @@ an `IdDict`, in another dictionary, as a key, with a NaN and with open values. I
 [LibraryOutsideTest.jl](../../../test/LibraryOutsideTest.jl) compares the standard streams and the environment with those of stock Julia. An executable and a script of Julia get the same input, from a file or from a pipe that waits in the middle.
 
 [TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares the groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels, or it calls `asyncmap` with a function that yields, throws, and calls `asyncmap` itself. Each task takes its next action from one list, so a task that
-runs too early changes each action after it. The three ways of the table above must give one log. A program with timers looks at the clock before each wait, and tries again with longer pauses when the machine was too slow for its order.
+runs too early changes each action after it. The three ways of the table above must give one log. [ThreadTest.jl](../../../test/ThreadTest.jl) compares the storage of a task with random programs, and also the names of the threads and the atomic fields. A program with timers looks at the clock before each wait, and tries again with longer pauses when the machine was too slow for its order.
 
 ## Limits of today
 

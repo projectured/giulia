@@ -1041,6 +1041,10 @@ const STOP_BODIES = [
     "count = with(() -> DEPTH[], DEPTH => V)", "count = with(() -> DEPTH[], DEPTH => V, OTHER => N)", "count = with(() -> DEPTH[], DEPTH => N, OTHER => V)",
     "count = with(() -> DEPTH[], DEPTH => N, OTHER => values[1])", "count = with(() -> V, DEPTH => N)", "count = with(values[1], DEPTH => N)", "count = N + with(read_depth, DEPTH => V)",
     "count = with(() -> with(() -> DEPTH[], DEPTH => V), DEPTH => N)", "count = disable_sigint(() -> V)", "count = disable_sigint(values[1])",
+    # The function of a block runs after the other values of the call.
+    "count = run_in_arena(() -> V)", "count = run_in_arena(values[1])", "count = run_in_arena(() -> N; search_after = V)", "count = run_in_arena(() -> V; search_after = N)", "count = run_in_arena(values[1]; search_after = N)",
+    "count = make_beside(() -> V, values)", "count = make_beside(() -> N, V)", "count = make_beside(() -> V, N)", "count = make_beside(values[1], N)", "count = place_beside(N, V)", "count = place_beside(V, N)",
+    "search_arena()\n count = V", "set_search_limit!(V)",
     # The name of a field in the text is no value.
     "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
     "count = getproperty(V, :size)", "slot = Slot(1, Int[])\n setproperty!(slot, :value, V)", "setproperty!(Slot(N, Int[]), :value, V)", "test = hasproperty(V, :size)", "names = propertynames(V)",
@@ -1050,7 +1054,7 @@ const STOP_BODIES = [
     "context = IOContext(IOBuffer(), :compact => V == 1)", "context = IOContext(IOBuffer(), :compact => N == 1, :limit => V == 1)", "context = IOContext(V, :compact => true)",
     "output = IOBuffer()\n write(output, string(V))", "output = IOBuffer()\n show(output, V)", "output = IOBuffer()\n showerror(output, ArgumentError(string(V)))", "text = repr(V)",
     "output = IOBuffer()\n test = Base.get(output, :limit, V == 1)", "bytes = Base.take!(IOContext(IOBuffer(), :limit => V == 1))",
-    "test = Base.isempty(V)", "Base._wait2(V, current_task())", "task = @async V", "task = errormonitor(V)", "schedule(V)", "count = fetch(V)", "wait(V)", "sleep(V)", "condition = Base.Condition()\n notify(condition, V)",
+    "test = Base.isempty(V)", "Base._wait2(V, current_task())", "task = @async V", "task = Threads.@spawn V", "task = Threads.@spawn :default V", "answer = ccall(:jl_set_task_tid, Cint, (Any, Cint), current_task(), V)", "task = errormonitor(V)", "schedule(V)", "count = fetch(V)", "wait(V)", "sleep(V)", "condition = Base.Condition()\n notify(condition, V)",
     "count = rand(1:V)", "Random.seed!(V)", "GC.gc(V == 1)", "count = parse(Int, string(V))", "count = tryparse(Int, string(V))", "number = sqrt(V)", "count = round(Int, 1.5 * V)", "number = round(1.5 + V)",
     "number = reinterpret(UInt64, V)", "number = Float64(V)", "type = typeof(V)", "number = objectid([V])", "count = length([N, V])", "push!(numbers, V)", "count = pop!([V])", "count = popfirst!([N, V])", "items = copy([V])",
     "items = Vector{Int}(undef, V)", "byte = codeunit(\"abc\", V)", "count = ncodeunits(string(V))", "count = div(N, V)", "count = rem(V, 2)", "count = xor(N, V)", "test = isless(N, V)",
@@ -1078,14 +1082,14 @@ const STOP_BODIES = [
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler or its printer makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
-const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_END, :NODE_FUNCTION_NAME,
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_ATOMIC, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_END, :NODE_FUNCTION_NAME,
                             :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL, :NODE_MARK, :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PATTERN, :NODE_PRODUCT, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STEPS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
 # `(f(x) for x in items)`, its test and its second loop need the methods of the library. `ListRuleTest` and the kind `list-rules` have them.
 const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_APPLICABLE, :NAME_ASK, :NAME_BRACES, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_CHANGE, :NAME_CMD_GEN, :NAME_CONVERTED, :NAME_DROP, :NAME_END_TEXT, :NAME_FILTER, :NAME_FIX_ADDRESS,
                             :NAME_FLATTEN, :NAME_FREE_ADDRESS, :NAME_GENERATOR, :NAME_GETINDEX, :NAME_HASMETHOD, :NAME_HAS_METHOD, :NAME_IS_APPLICABLE, :NAME_LIST_ARGUMENT_TYPES, :NAME_NEEDED_TYPE, :NAME_NEW, :NAME_NEW_STRUCT,
                             :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_PLACED, :NAME_RETHROW, :NAME_R_STR, :NAME_SCOPED_VALUE, :NAME_SETINDEX, :NAME_SHORT, :NAME_SHOWN, :NAME_SIGNATURE, :NAME_S_STR, :NAME_TEXT, :NAME_TIME, :NAME_TIME_NS,
-                            :NAME_TYPE_NAME, :NAME_UNIONTYPES, :NAME_WHICH, :NAME_YIELD]
+                            :NAME_TYPE_NAME, :NAME_TYPE_PARAMETERS, :NAME_UNIONTYPES, :NAME_WHICH, :NAME_YIELD]
 
 fill_body(body) = replace(body, r"\bV\b" => STOPPED, r"\bN\b" => NOTED)
 

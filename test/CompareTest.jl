@@ -366,6 +366,8 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
         ("a new type in the list of the types below a type", "length(subtypes(Mark)) == 1", "struct Dot <: Mark\nend", "Dot"),
         ("a new method in the list of the types of an argument", "length(list_argument_types(double, 1)) == 1", "function double(other::Other)\n    return 2\nend", "double(Other)"),
         ("a new method that a `hasmethod` asks for beside a call of another one", "double(1) == 2 && !hasmethod(double, Tuple{Other})", "function double(other::Other)\n    return 2\nend", "double(Other)"),
+        ("a new method that an `applicable` asks for with a value that only the run knows", "!applicable(double, open_it(Other(1)))", "function double(other::Other)\n    return 2\nend", "double(Other)"),
+        ("a new method that a `hasmethod` of a value asks for", "!hasmethod(open_it(double), Tuple{Other})", "function double(other::Other)\n    return 2\nend", "double(Other)"),
         # A method with type parameters stands between these definitions and the test, so only its code for the types of the call has them.
         ("a method of `==` for a type parameter", "is_same(Label(1), Label(1))", "function Base.:(==)(first::Label, second::Label)\n    return false\nend", "==(Label, Label)"),
         ("such a method for the elements of an array", "is_same([Label(1)], [Label(1)])", "function Base.:(==)(first::Label, second::Label)\n    return false\nend", "==(Label, Label)"),

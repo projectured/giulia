@@ -810,13 +810,13 @@ function check_function_once!(checker::FunctionChecker)
     slot = checker.slot
     tree = checker.tree
     name = get_text(program.names, tree.name)
-    # The default constructor has the types of the fields, and an inner method takes its place. The code of the default constructor for a list of keywords only throws. A method that takes each
-    # number of values does not take its place, as in Julia.
+    # The default constructor has the types of the fields, and an inner method takes its place. The code that the compiler makes for a method, such as that for a list of keywords which the method
+    # does not take, only throws or calls the method. A method that takes each number of values does not take its place, as in Julia.
     if !check_name_braces!(checker, tree)
         # The braces behind the name have the error.
     elseif has_layout(program, tree.name) && !calls_new(program.names, tree) && !has_slot_start(program.names, slot, NEW_SLOT_START) &&
        !has_slot_start(program.names, slot, REST_SLOT_START) && !is_primitive_layout(program.names, ask_stored_layout(program, tree.name)) &&
-       has_same_numbers(get_method_types(program, get_positional_slot(program.names, slot)), ask_stored_layout(program, tree.name).field_types)
+       has_same_numbers(get_method_types(program, get_positional_slot(program.names, slot)), ask_stored_layout(program, tree.name).field_types) && find_code_definition(program, slot) != 0
         add_check_error!(checker, tree, combine_texts([get_method_text(checker), " has the types of the fields of ", name,
             "; this method makes the value with `new`"]))
     end
@@ -2812,7 +2812,9 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
         place.target = 0
         object_type = get_checked_type(checker, place.children[1], find_value_type!(checker, place.children[1]))
         found = -1
-        if has_own_property(checker, NAME_SETPROPERTY, object_type)
+        if is_atomic(place)
+            find_value_type!(checker, place.children[2])
+        elseif has_own_property(checker, NAME_SETPROPERTY, object_type)
             found = find_given_type!(checker, node, type, part)
             if takes_new_value(checker, object_type, found)
                 if place.kind == NODE_FIELD
@@ -2847,8 +2849,11 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
         # The run process checks an open use.
         if struct_type != 0 && !get_layout!(checker, struct_type).is_mutable
             add_sure_error!(checker, node, combine_texts([get_text(names, struct_type), " is no `mutable struct`, so its fields can not change"]))
-        elseif field_type != 0 && struct_type == NAME_TASK
-            add_check_error!(checker, node, "a program can only read the fields of a Task; `schedule(task, exception; error = true)` ends its wait with an exception")
+        elseif field_type != 0 && struct_type == NAME_TASK && !is_written_task_field(get_text(names, place.name))
+            add_check_error!(checker, node, combine_texts(["a program can only read the field ", get_text(names, place.name),
+                " of a Task; `schedule(task, exception; error = true)` ends its wait with an exception"]))
+        else
+            check_atomic_use!(checker, node, place, true)
         end
         if found == -1
             found = find_given_type!(checker, node, type, part)
@@ -3111,7 +3116,7 @@ function make_short_text(names::TextTable, node::Node)::String
         text = get_text(names, node.name)
     elseif node.kind == NODE_INTEGER
         text = make_number_text(node.name)
-    elseif node.kind == NODE_FIELD
+    elseif node.kind == NODE_FIELD && !is_atomic_use(node)
         object = make_short_text(names, node.children[1])
         if object != ""
             text = combine_texts([object, ".", get_text(names, node.name)])
@@ -4454,9 +4459,23 @@ function can_compare_identity(checker::FunctionChecker, type::Int)::Bool
 end
 
 function find_field_type!(checker::FunctionChecker, node::Node)
+    if make_val_parameters!(checker, node)
+        return find_tuple_type!(checker, node)
+    end
     object = node.children[1]
     type = get_checked_type(checker, object, find_value_type!(checker, object))
-    if has_own_property(checker, NAME_GETPROPERTY, type)
+    if is_atomic_use(node)
+        # As in Julia, an own method of `getproperty` for the name of a field takes no order, so this use reads the field itself.
+        if is_atomic(node)
+            find_value_type!(checker, node.children[2])
+        end
+        field_type = find_field_of_type!(checker, node, type)
+        check_atomic_use!(checker, node, node, false)
+        return field_type
+    end
+    if make_parameters_tuple!(checker, node, type)
+        return find_splat_tuple_type!(checker, node)
+    elseif has_own_property(checker, NAME_GETPROPERTY, type)
         change_to_property_call!(node, NAME_GETPROPERTY)
         return find_property_type!(checker, node, type, 0)
     elseif selects_property(checker, NAME_GETPROPERTY, type)
@@ -4464,6 +4483,25 @@ function find_field_type!(checker::FunctionChecker, node::Node)
         return find_open_property_type!(checker, node, type, 0)
     end
     return get_field_read_type(checker.program, type, find_field_of_type!(checker, node, type))
+end
+
+# A field with an `@atomic` in its struct has one at each write, and another field has none at a read and at a write. A plain read of an atomic field is allowed, as in Julia. `place` is
+# the use of the field with its number in the struct. No check looks at an open use, whose struct only the run knows.
+function check_atomic_use!(checker::FunctionChecker, node::Node, place::Node, is_write::Bool)
+    if place.target == 0 || place.children[1].type == 0 || !is_write && length(place.children) == 3
+        return
+    end
+    type = find_field_struct(checker.program, place.children[1].type)
+    if type == 0 || is_atomic(place) == has_number(get_layout!(checker, type).atomic_fields, place.target)
+        return
+    end
+    names = checker.program.names
+    field = get_text(names, place.name)
+    if is_atomic(place)
+        add_check_error!(checker, node, combine_texts(["the field ", field, " of ", get_text(names, type), " has no `@atomic` in its struct, so no use of it has one"]))
+    elseif is_write
+        add_check_error!(checker, node, combine_texts(["the field ", field, " of ", get_text(names, type), " has an `@atomic` in its struct; write it as `@atomic object.", field, " = value`"]))
+    end
 end
 
 # The type of the field that a node names in a value of a type, which is 0 when the value has an error. An open use has only a name: the number of a field says
@@ -5258,8 +5296,12 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         find_value_type!(checker, node.children[1])
         node.target = add_slot!(checker, make_selection_slot(checker.program.names, SIGNATURE_SLOT_START, node.children[2].name))
         return NAME_TYPE_TYPE
-    elseif calls_first_value(node.name)
+    elseif node.name == NAME_WITH
         return find_with_type!(checker, node)
+    elseif node.name == NAME_DISABLE_SIGINT
+        return find_first_call_type!(checker, node)
+    elseif is_arena_name(node.name)
+        return find_arena_call_type!(checker, node, user)
     elseif node.name == NAME_RETHROW
         return NAME_NOTHING
     elseif node.name == NAME_STRING_CALL && count_keywords(node) > 0
@@ -5552,8 +5594,11 @@ function find_rounded_type!(checker::FunctionChecker, node::Node, types::Vector{
     if can_take_unknown_call(checker, node)
         return 0
     end
-    keyword = get_text(names, node.children[2].name)
-    if length(types) != 2 || keyword != "digits" && keyword != "sigdigits"
+    keyword = ""
+    if length(types) == 2
+        keyword = get_text(names, node.children[2].name)
+    end
+    if keyword != "digits" && keyword != "sigdigits"
         add_check_error!(checker, node, "`round` takes only the keyword `digits` or `sigdigits` with one number, as in `round(x; digits = 2)`")
         return 0
     end

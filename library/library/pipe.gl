@@ -191,14 +191,14 @@ end
 # because the time to fill a new large array with zeros is that of many short reads.
 function read_part!₉₁₁₅(state::StreamState)::Int
     if length(state.room) == 0
-        state.room = Vector{UInt8}(undef, STREAM_PART_SIZE)
+        state.room = place_beside(state, Vector{UInt8}(undef, STREAM_PART_SIZE))
     end
     place = find_error_place()
     count = ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(state.file), state.room,
                   STREAM_PART_SIZE)
     result = get_c_result(Int32(count), unsafe_load(place))
     if result > 0
-        part = Vector{UInt8}(undef, result)
+        part = place_beside(state, Vector{UInt8}(undef, result))
         ccall((:memcpy, LIBC), Ptr{Nothing}, (Ptr{UInt8}, Ptr{UInt8}, Int), part, state.room,
               result)
         state.part = part
@@ -382,7 +382,7 @@ function readavailable₈₄₃₁(stream::T)::Vector{UInt8} where {T<:LibuvStre
     if has_byte!(state)
         if state.next == 1
             bytes = state.part
-            state.part = UInt8[]
+            state.part = place_beside(state, UInt8[])
         else
             move_bytes!(bytes, state, bytesavailable(state))
         end

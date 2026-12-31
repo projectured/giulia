@@ -1,6 +1,6 @@
-# The reads and the writes of many places of a matrix, with `:`, ranges and lists of places as an index. Each one gives in Giulia what it gives in stock Julia.
+# The reads and the writes of many places of a matrix, with `:`, ranges and lists of places as an index. Each one gives in Giulia what it gives in stock Julia. The last part reads in an instance.
 
-load_helpers("LanguageRun", "LanguageText", "MatrixPrograms")
+load_helpers("LanguageRun", "LanguageText", "MatrixPrograms", "NewServerUse")
 
 "Calls with `:`, with a range and with a list of places as an index. `matrix` is `make_matrix(2, 3)`."
 const PLACE_READS = split_calls("""
@@ -218,4 +218,43 @@ write_place_write(statement) = "matrix = make_matrix(2, 3)\nlist = [1, 2, 3]\nfl
 
 @testset "the reads and the writes of many places give what those of stock Julia give" begin
     @test compare_matrix_bodies([map(write_place_read, PLACE_READS); map(write_place_write, PLACE_WRITES)]) == []
+end
+
+# The program of an instance can change, so a run there makes no type of its own. It has the types that the code before names, so each read runs in a new instance. Only the run knows the type
+# of the matrix and of the range. `read_open` writes the elements one by one: the print of a matrix with an open type needs `Vector{Vector{Int}}`, which no code names (fault 479).
+const OPEN_READS = ["count_items(hide(1:3))" => "3", "count_items(hide(1:2:5))" => "3", "count_items(make_places(4))" => "4", "read_open(hide(1:2), hide(3))" => "5 6 ", "read_open(hide(2), hide(1:2:3))" => "2 6 ",
+                    "read_open(hide(1:2), hide(2:3))" => "3 4 5 6 ", "read_open(hide(:), hide(1))" => "1 2 ", "read_open(hide([2, 1]), hide(:))" => "2 1 4 3 6 5 "]
+
+@testset "a new instance reads a matrix and a range whose types only the run knows" begin
+    program = string(MATRIX_LIBRARY, "\n", MATRIX_TYPES, """
+        function count_items(items)::String
+            count = 0
+            for item in items
+                count = count + 1
+            end
+            return string(count)
+        end
+        function read_open(rows, columns)::String
+            matrix = hide(make_matrix(2, 3))
+            text = ""
+            for item in matrix[rows, columns]
+                text = string(text, item, " ")
+            end
+            return text
+        end
+        function make_places(count::Int)::Any
+            return Base.OneTo(count)
+        end
+        function main()
+            return nothing
+        end
+        """)
+    with_new_server(mktempdir()) do send
+        @test first(send("set", "main"; input = program)) == 0
+        for (index, (call, text)) in enumerate(OPEN_READS)
+            @test first(send("start", "main", "work-$index")) == 0
+            @test contains(last(send("evaluate", "work-$index", call)), "\"outcome\": \"passed\", \"value\": \"\\\"$text\\\"\"")
+            @test first(send("stop", "work-$index")) == 0
+        end
+    end
 end

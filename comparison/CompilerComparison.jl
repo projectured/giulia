@@ -8,6 +8,8 @@ const JULIA_OUTPUT = IOBuffer()
 const get_julia_compiler = OncePerProcess{Tuple{Module,Ref{Any}}}() do
     compiler = Module(:CompilerInJulia)
     Core.eval(compiler, :(const print = (values...) -> Base.print($JULIA_OUTPUT, values...)))
+    # Stock Julia has no arenas, so a value there has its place as each other one.
+    Core.eval(compiler, :(run_in_arena(f; search_after = 0) = f(); place_beside(owner, value) = value))
     for file in [list_compiler_files(); DRIVER_GROUP]
         path = joinpath(ROOT_FOLDER, file)
         foreach(expression -> Core.eval(compiler, add_condition_checks(expression)), Meta.parseall(read(path, String); filename = path).args)

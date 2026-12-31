@@ -1,7 +1,7 @@
 # Random bodies of functions that call the library and the language with collections and texts of many types. Stock Julia runs the same bodies, and `compare_bodies` of `LibraryCalls` compares
 # the texts that they give, also of an exception.
 
-const COLLECTION_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl", "pattern.gl", "replacement.gl")
+const COLLECTION_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl", "eachsplit.gl", "pattern.gl", "match.gl", "replacement.gl")
 
 "The functions that the bodies call."
 const BODY_FUNCTIONS = """
@@ -189,7 +189,7 @@ function make_set_body(random)
                                                               "count(!in($items), $others)", "filter(test, collect($others))"]))
 end
 
-const CONTEXTS = ["nothing", ":a => 1", ":b => \"x\"", "(:a => 1, :b => nothing)", "(:a => 1, :a => 2)", "()", "IOContext(stdout, :a => 3)", "(:c => [1],)"]
+const CONTEXTS = ["nothing", ":a => 1", ":b => \"x\"", "(:a => 1, :b => nothing)", "(:a => 1, :a => 2)", "()", "IOContext(IOBuffer(), :a => 3)", "(:c => [1],)"]
 
 "The text of a function with a `context`."
 make_context_body(random) = write_value_body("sprint(write_keys, $(join(rand(random, [":a", ":b", ":c"], rand(random, 1:3)), ", ")); context = $(rand(random, CONTEXTS)))")
@@ -225,6 +225,9 @@ make_sort_body(random) = write_value_body("$(rand(random, ["sort", "sortperm"]))
 const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_zip_body, make_map_body, make_names_body, make_names_body, make_pattern_body, make_repeated_body, make_dictionary_body, make_set_body, make_context_body,
                      make_product_body, make_pairs_body, make_sort_body]
 
+"The functions that stock Julia has only in the module `Base.Iterators`."
+const ITERATOR_FUNCTIONS = (functions = Module(:IteratorFunctions); Core.eval(functions, :(const product = Base.Iterators.product)); functions)
+
 """
 Compare the texts that `count` random bodies give in Giulia with those of stock Julia. Return how many bodies there are, and how many of them have another text. They run in an executable: an
 instance stops a call that needs a type which no code of its run names, and the items of an open collection give such types.
@@ -232,7 +235,7 @@ instance stops a call that needs a type which no code of its run names, and the 
 function compare_random_collections(random, count)
     bodies = unique([rand(random, BODY_MAKERS)(random) for _ in 1:count])
     program, calls = BODY_FUNCTIONS * write_runs(bodies), ["run_$index" => "" for index in eachindex(bodies)]
-    differences = find_differences(compile_program(COLLECTION_LIBRARY * program; is_direct = true), "using Base.Iterators: product\n" * program, calls)
+    differences = find_differences(program, calls; known_text = COLLECTION_LIBRARY, known = ITERATOR_FUNCTIONS, is_direct = true)
     for ((name, _), expected, result) in first(differences, 3)
         println("$(bodies[parse(Int, chopprefix(name, "run_"))]) gives $(repr(result.text)) in Giulia, and $(repr(expected[2])) in Julia")
     end

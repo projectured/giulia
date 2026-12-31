@@ -184,6 +184,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 276 | the reader refuses `program. .. , slot` | |
 | 326 | a method of an operator such as `+` waits for another method of it that never fits, when that one has a type that is not in the language yet. With a plain name in place of the operator, it does not wait. | `OperatorBesideMissingType.jl` |
 | 395 | in code, so in `parse_code`, in a `quote` and in the parts of a macro call, a `begin` block takes `h(y) = y` and refuses `function h(y) … end`: `f(x) = begin; function h(y) return y end; return h(x) end`. A program takes both. It holds for the `begin` of a function with `=`, also of a local one and of one in the head of a `let`, and for a `begin` that stands alone in a `quote` block. For `y = begin` in a function, the message speaks about the call of a macro. A `begin` behind an `->` is right. | 8 forms at 7 places from "Giulia executable" |
+| 447, 479 | an instance and `giulia run` stop at a type that no code of the run named before, as `Pair{Symbol,Int}` in a loop over a `Dict` whose variable has no type, and as in `sum(x + 1 for x in items)` with an open `items`. A test and an executable pass. The open question is in the plan [an instance asks the server for a type](../../plan/pending/an-instance-asks-the-server-for-a-type.md). | the table in the plan |
 | 404 | in code for a macro, the call of a function before a later `local` with the same name is refused | a program from "Giulia adversarial" |
 
 **A message, a report or an order that is not right.** The program itself is right.
@@ -196,6 +197,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 167 | two messages do not say what to write | |
 | 168 | `giulia profile --all` reports `unknown` for a function that only prints | |
 | 294 | `explain` says that no changed function made the difference, when a changed function took another count of random numbers or gave `Random.seed!` another number | a program of 10 lines from "Giulia CI"; `tasks` with the seeds 290062 and 290448 |
+| 469 | the print of a union has another order than in Julia: `Vector{Union{Int,Box}}` prints as `Vector{Union{Box, Int64}}`, and Julia writes `Vector{Union{Int64, Box}}` when `Box` holds an address. Giulia sorts by the text only. Julia puts the types with one value first, then those that are plain bits, then all others, and sorts by the name in each of these groups. | a program of 3 lines from "Giulia compatibility" |
 | 175 | a warning that does not come | `WarningForMethodsWithTypeParameter.jl` |
 | 51 | the warnings of an exact code after an edit are not those of a new branch with the same text | `WarningAfterEdit.jl` |
 | 58 | one text gives two different answers in new branches. The plan [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md) repairs it. | `SameAnswerForOneText.jl` |
