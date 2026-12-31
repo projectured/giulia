@@ -146,20 +146,25 @@ jobs:
       - *libraries
       # One runner can be two times slower than another one, so a file has more time than on the machine of an agent.
       # A round of a comparison has 600 s, because a round of `executables` or `proof` needs more than 360 s on a slow runner.
-      # The first work that does not pass ends the job.
+      # The first work that does not pass ends the job. Only in the run of a branch `queue/test-<name>`, the other works run too, and the job is red at its end.
       - &tests
         name: The tests
         shell: bash
         run: |
+          code=0
           for work in $WORK; do
             IFS=: read -r kind part <<< "$work"
             if [ "$kind" = test-files ]; then command=(--project test/runtests.jl --part "${part:-1/1}" --limit 360)
             elif grep -q "^    $kind = (; file" comparison/compare.jl; then command=(--project=comparison comparison/compare.jl "$kind" --land --time 600 --processes 3)
             else command=(--project test/run-comparisons.jl "$kind" --part "${part:-1/1}" --limit 600); fi
             start=$SECONDS
-            julia "${command[@]}" 2>&1 | tee -a tests.txt
+            if ! julia "${command[@]}" 2>&1 | tee -a tests.txt; then
+              code=1
+              if [[ "$GITHUB_REF" != refs/heads/queue/test-* ]]; then break; fi
+            fi
             printf '%s\t%s\n' "$kind" $((SECONDS - start)) >> times.tsv
           done
+          exit $code
       - &times
         uses: actions/upload-artifact@v7
         with:

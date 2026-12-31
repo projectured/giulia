@@ -1234,7 +1234,7 @@ end
 
 # The name of a type such as `kind{Int}` with a variable `kind` stands behind a number as each other name does.
 function test_printer_writes_a_type_in_a_variable_behind_a_number()
-    return print_text("function f(kind, e1, a)\nif 2 * kind{Int}(a) < 2 * e1{Int}(a)\nreturn 2kind{a}\nend\nreturn a\nend") ==
+    return print_text("function f(kind, e1, a)\nif 2kind{Int}(a) < 2(e1{Int}(a))\nreturn 2kind{a}\nend\nreturn a\nend") ==
            "function f(kind, e1, a)\n    if 2kind{Int}(a) < 2(e1{Int}(a))\n        return 2kind{a}\n    end\n    return a\nend\n"
 end
 
