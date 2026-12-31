@@ -1042,6 +1042,14 @@ function test_printer_keeps_the_form_of_a_text()
     return print_text(make_written_forms()) == make_printed_forms() && print_text(make_printed_forms()) == make_printed_forms()
 end
 
+# The spaces in the code of a value are no spaces of a line, and a long text whose lines must stand in one line gets the form of a short one.
+function test_printer_keeps_the_values_of_a_long_text()
+    text = wrap_statement("x = \"\"\"\n  a \$(f(1,\n2)) \"b\"\n    \$x\n  \"\"\"")
+    in_a_value = wrap_statement("x = \"\$(f(\"\"\"\n  a\n    \$x\n  \"\"\"))\"")
+    return print_text(text) == combine_texts([wrap_statement("x = \"\"\"\n        a \$(f(1, 2)) \"b\"\n          \$x\n        \"\"\""), "\n"]) &&
+           print_text(in_a_value) == combine_texts([wrap_statement("x = \"\$(f(\"a\\n  \$x\\n\"))\""), "\n"])
+end
+
 function test_printer_keeps_each_form_of_a_closure()
     return print_text(make_closure_program()) == make_closure_program()
 end

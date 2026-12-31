@@ -946,6 +946,21 @@ function test_language_run_text_in_text()
     return run_text_in_text("") == "<[0(1)]>)\"a)3\$0\\0\n1\n"
 end
 
+# The lines of a long text lose their common spaces, and the lines of a value keep theirs.
+function test_language_run_values_in_long_text()
+    name = "a\n    b"
+    count = 3
+    lines = """
+        <$name>
+          "$(count + 1)" \$
+
+        $count$(join_texts(["x", "y"],
+            "\n "))"""
+    return lines == "<a\n    b>\n  \"4\" \$\n\n3x\n y" && """$count: $(count)""" == "3: 3" && """
+        $count
+      """ == "  3\n"
+end
+
 function test_language_run_order_in_text()
     return run_order_in_text("") == "971 982-993 1004|1015102611037|abcdefg"
 end

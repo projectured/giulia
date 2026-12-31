@@ -256,6 +256,17 @@ function compare_printed(texts)
     return (; accepted, different)
 end
 
+# The starts of the lines of a random `"""…"""`, and what its lines hold.
+const LONG_TEXT_STARTS = ["", "  ", "    ", "      ", "\t"]
+const LONG_TEXT_PARTS = ["", " ", "a", "b c", "\"", "\"\"", "\\n", "\\\"", "\\\$", "\\x41", "é", "\\\\", "\$x", "\$(x)", "\$(f(x))", "\$(f(x,\n    2))", "\$(\"q \$x\")", "\$(\"\"\"\n   w\n  \$x\"\"\")", "\$x!=", "'", "#", "\$(x)é"]
+
+"A method with a random `\"\"\"…\"\"\"` in it, which can hold values and end inside of a line."
+function make_long_text_method(random)
+    lines = [string(rand(random, LONG_TEXT_STARTS), join(rand(random, LONG_TEXT_PARTS, rand(random, 0:4)))) for _ in 1:rand(random, 1:6)]
+    value = string("\"\"\"", join(lines, '\n'), "\"\"\"")
+    return string("function f(x)\n", replace(rand(random, [" return @", " y = @", " f(1, @)", " if x\n  y = @\n end"]), "@" => value), "\nend")
+end
+
 # Each piece comes between two tokens. `cN` is a word of its own.
 const LAYOUT_PIECES = [" ", "  ", "\n", "\n\n", "\n\n\n", " # cN\n", "# cN\n", "#cN\n", "\n# cN\n", "\n\n# cN\n\n", "\n  # cN\n  #   cN\n", "\n# cN\n\n# cN\n",
     " #= cN =# ", "#=cN=#", "\n#= cN\n     cN\n=#\n", " #= cN\n\n cN =#", ";", " ; # cN\n", "\n#\n", " #\n", "# cN  \n", "\n# cN\n#\n# cN\n", " #= cN #= cN =# =# # cN\n"]
@@ -276,7 +287,7 @@ end
 
 """
 Print `count` random programs, these programs with another layout, twenty times as many definitions of the compiler with another layout, and ten times as many programs with macros,
-each one with and without another layout. The reader must accept each random program without macros.
+each one with and without another layout. The reader must accept each random program without macros. Then read and print ten times as many random `\"\"\"…\"\"\"`.
 """
 function compare_random_prints(random, count)
     programs = [first(make_language_program(random)) for _ in 1:count]
@@ -285,7 +296,10 @@ function compare_random_prints(random, count)
     changed_texts = [[change_layout(random, program) for program in programs]; [change_layout(random, rand(random, definitions)) for _ in 1:20count]]
     printed, changed = compare_printed(programs), compare_printed(changed_texts)
     printed_macros = compare_printed([macros; [change_layout(random, text) for text in macros]])
-    return (; changed.accepted, different = printed.different + changed.different + count - printed.accepted + printed_macros.different, macros = printed_macros.accepted)
+    long_texts = [make_long_text_method(random) for _ in 1:10count]
+    read_texts, printed_texts = compare_readers(long_texts), compare_printed(long_texts)
+    different = printed.different + changed.different + count - printed.accepted + printed_macros.different + read_texts.different + printed_texts.different
+    return (; changed.accepted, different, macros = printed_macros.accepted, long_texts = printed_texts.accepted)
 end
 
 const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)

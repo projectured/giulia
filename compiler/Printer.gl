@@ -1959,15 +1959,18 @@ function print_c_call!(printer::Printer, node::Node, rest::Int)
     print!(printer, ")")
 end
 
-# Print a text as it is written (`get_written_text`). The lines of `"""…"""` get the spaces of their place. A line with no byte gets them only when all
-# other lines start with a space, because then the reader must count this line.
+# Print a text as it is written (`get_written_text`). The lines of `"""…"""` get the spaces of their place.
 function print_written_text!(printer::Printer, written::String, indent::Int)
-    size = 0
-    is_filled = false
     if is_long_text(written, 1, ncodeunits(written))
-        size = indent
-        is_filled = count_common_spaces(written, 1, ncodeunits(written)) > 0
+        print_shifted_text!(printer, written, indent, count_common_spaces(written, 1, ncodeunits(written)) > 0)
+    else
+        print_shifted_text!(printer, written, 0, false)
     end
+end
+
+# Print a text or a part of it, with `size` spaces before each line after the first one. A line with no byte gets them only with `is_filled`: when all
+# other lines start with a space, because then the reader must count this line.
+function print_shifted_text!(printer::Printer, written::String, size::Int, is_filled::Bool)
     for index in 1:ncodeunits(written)
         byte = get_byte(written, index)
         if byte != 10
@@ -1984,15 +1987,54 @@ end
 # Print a text with values in it. Each value stays in its line, because a value has no other place for a new line than the text itself.
 function print_joined_text!(printer::Printer, node::Node)
     first_place = printer.first_place
-    append_byte!(printer.bytes, 34)
-    print_text_part!(printer, node.children[1])
-    for index in 1:div(length(node.children), 2)
-        part = node.children[2 * index + 1]
-        print_text_value!(printer, node.children[2 * index], peek_byte(get_text(printer.names, part.name), 1))
-        print_text_part!(printer, part)
+    if find_note(printer, node, NOTE_TEXT) != ""
+        print_long_text!(printer, node)
+    else
+        append_byte!(printer.bytes, 34)
+        for index in 1:length(node.children)
+            if index % 2 == 0
+                print_joined_value!(printer, node, index)
+            else
+                print_text_part!(printer, node.children[index])
+            end
+        end
+        append_byte!(printer.bytes, 34)
     end
-    append_byte!(printer.bytes, 34)
     printer.first_place = first_place
+end
+
+# Print a `"""…"""` with values in it. When it must stay in one line and has more, it has the form `"…"`.
+function print_long_text!(printer::Printer, node::Node)
+    texts = String[]
+    has_lines = false
+    for index in 1:2:length(node.children)
+        text = find_note(printer, node.children[index], NOTE_TEXT)
+        push!(texts, text)
+        has_lines = has_lines || has_new_line(text, 1, ncodeunits(text))
+    end
+    is_short = printer.is_flat && has_lines
+    quotes = "\"\"\""
+    if is_short
+        quotes = "\""
+    end
+    indent = get_line_indent(printer) + 4
+    is_filled = count_part_spaces(texts) > 0
+    print!(printer, quotes)
+    for index in 1:length(node.children)
+        if index % 2 == 0
+            print_joined_value!(printer, node, index)
+        elseif is_short
+            print_quoted_bytes!(printer, get_text(printer.names, node.children[index].name))
+        else
+            print_shifted_text!(printer, texts[div(index + 1, 2)], indent, is_filled)
+        end
+    end
+    print!(printer, quotes)
+end
+
+# Print the value at a place of a text with values in it, which stands before a part of the text.
+function print_joined_value!(printer::Printer, node::Node, index::Int)
+    print_text_value!(printer, node.children[index], peek_byte(get_text(printer.names, node.children[index + 1].name), 1))
 end
 
 # Print a value in a text or in a command: a name as `$name`, and each other value in parentheses. `next` is the byte behind it.

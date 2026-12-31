@@ -2932,8 +2932,8 @@ One difference stayed: the reader took `x,` with `= value` in the next line, whi
 **The merge with the text from values and `popfirst!`, 2026-12-23.** The decisions are of the assistant:
 
 - **One function reads each text in quotes.** It knows the letters by their numbers and stops at a `$`. So `"\x41$name\u00e9"` has both forms, and `show` gives back each part with such a letter as it is written.
-- **A `"""…"""` holds no value yet.** The common spaces of its lines need a rule for a new line in `$(…)`, and the printer needs the lines of each part. The message says what to write. Julia reads such a text, so this
-  is a row under "Limits of today" in [language.md](../../documentation/package/compiler/language.md#limits-of-today).
+- **A `"""…"""` holds values too** (built on 2026-12-31). A new line in the code of a value starts no line of the text, so its spaces do not count for the common spaces. The printer has a note for the quotes and one for each
+  part, and it writes a value in one line. 1,355 random texts have the tree that the parser of Julia gives.
 - **`end` in a `$(…)` in an index is the last index,** as in Julia: `values[ncodeunits("$(end)")]`.
 - **`popfirst!` checks its element as `pop!` does.** An element without a value throws an `UndefRefError`, and the array keeps it.
 
