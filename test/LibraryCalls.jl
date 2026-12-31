@@ -33,16 +33,17 @@ function compare_bodies(library, text, bodies; julia_head = "", forget = identit
     differences = []
     for is_direct in (false, true)
         append!(differences, compare_compiled_bodies(library, text, bodies, is_direct, julia_head, forget))
-        # A program with the library needs more than 1 GB, and the next one can take this memory.
-        GC.gc()
     end
     return differences
 end
 
-"The same for one way of the compile. It is a function of its own, so nothing holds the program after it."
-@noinline function compare_compiled_bodies(library, text, bodies, is_direct, julia_head, forget)
+"The same for one way of the compile. A program with the library needs more than 1 GB, so it gives its memory back for the next one."
+function compare_compiled_bodies(library, text, bodies, is_direct, julia_head, forget)
     program = text * write_runs(bodies)
-    found = find_differences(compile_program(library * "\n" * program; is_direct, starts = RUN_FUNCTIONS), julia_head * program, ["run_$index" => "" for index in eachindex(bodies)])
+    compiled = compile_program(library * "\n" * program; is_direct, starts = RUN_FUNCTIONS)
+    found = find_differences(compiled, julia_head * program, ["run_$index" => "" for index in eachindex(bodies)])
+    free_program!(compiled.questions)
+    GC.gc()
     return [bodies[parse(Int, chopprefix(call.first, "run_"))] => (expected, result.outcome, result.text) for (call, expected, result) in found
             if first(expected) != result.outcome || forget(expected[2]) != forget(result.text)]
 end
