@@ -195,6 +195,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 167 | two messages do not say what to write | |
 | 168 | `giulia profile --all` reports `unknown` for a function that only prints | |
 | 294 | `explain` says that no changed function made the difference, when a changed function took another count of random numbers or gave `Random.seed!` another number | a program of 10 lines from "Giulia CI"; `tasks` with the seeds 290062 and 290448 |
+| 469 | the print of a union has another order than in Julia: `Vector{Union{Int,Box}}` prints as `Vector{Union{Box, Int64}}`, and Julia writes `Vector{Union{Int64, Box}}` when `Box` holds an address. Giulia sorts by the text only. Julia puts the types with one value first, then those that are plain bits, then all others, and sorts by the name in each of these groups. | a program of 3 lines from "Giulia compatibility" |
 | 175 | a warning that does not come | `WarningForMethodsWithTypeParameter.jl` |
 | 51 | the warnings of an exact code after an edit are not those of a new branch with the same text | `WarningAfterEdit.jl` |
 | 58 | one text gives two different answers in new branches. The plan [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md) repairs it. | `SameAnswerForOneText.jl` |
