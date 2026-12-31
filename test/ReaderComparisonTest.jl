@@ -226,6 +226,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_statements(["x = Union", "x = a[Union].b", "x = f(Union, a)", "x = a isa Union", "x = b::Union", "x = Union[]", "x = Union[a, b]", "x = Vector{Union}(undef, 1)", "x = (Union,)"]) ==
           (; accepted = 9, rejected = 0, stricter = 0, different = 0)
     @test compare_statements(["Union = a", "x = Union(a)", "x = Union -> a", "for Union in a\n end", "(Union, x) = a", "x = f(; Union = a)", "x = Union.a"]).different == 0
+    # In a new array whose type only the run knows, `undef` is a value of the call.
+    new_arrays = ["return $type(undef, 1)" for type in ("Vector{typeof(x)}", "Vector{Vector{typeof(x)}}", "Vector{x}", "Vector{f(x)}")]
+    @test compare_readers("function f(x)\n $statement\nend" for statement in new_arrays) == (; accepted = length(new_arrays), rejected = 0, stricter = 0, different = 0)
     # `Union{}` is a type and a value, and it adds nothing to another union. No argument, no field and no result of a function can have it as its type.
     empty_unions = ["x = Union{}", "x = f(Union{}, a)", "x = a isa Union{}", "x = b::Union{}", "x = 1::Union{}", "x = Union{}[]", "x = Vector{Union{}}(undef, 0)", "x = Union{Union{},Int}", "x = Union{Union{},Missing,Nothing,Int}"]
     @test compare_statements(empty_unions) == (; accepted = length(empty_unions), rejected = 0, stricter = 0, different = 0)
