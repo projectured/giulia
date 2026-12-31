@@ -568,23 +568,25 @@ end
 # version, and the call throws an exception. The edit goes on, and a later call is right.
 function check_first_call_in_hook()
     cells = Cell[]
-    check_text(run_text("push!(cells, Cell(() -> describe_hidden(2))); push!(cells, Cell(() -> measure_hidden(3).fifth)); length(cells)", cells, 0), "2")
+    check_text(run_text("push!(cells, Cell(() -> length(cells) == 1 ? 0 : measure_hidden(3).fifth)); length(cells)", cells, 0), "1")
+    check_text(call_cell(cells[1]), "0")
+    check_text(run_text("push!(cells, Cell(() -> describe_hidden(2))); length(cells)", cells, 0), "2")
     calls = HookCalls(0, 0, false, 0, String[])
     edit = edit_program(MANY_FUNCTIONS; hook = () -> note_first_calls(calls, cells))
     if calls.count != 2
         return check_text(string("the hook made ", calls.count, " first calls"), "")
     end
     check_text(calls.messages[1], "Hidden(2)")
-    check_parts(calls.messages[2], ["the function measure_hidden(Int) needs its machine code while the compiler works"])
+    check_parts(calls.messages[2], ["a function needs its machine code while the compiler works"])
     change_and_check(edit.version)
-    check_text(call_cell(cells[2]), "15")
+    check_text(call_cell(cells[1]), "15")
     return check_text(draw_picture(), MANY_PICTURE)
 end
 
 @noinline function note_first_calls(calls::HookCalls, cells::Vector{Cell})
     if calls.count == 0 && !get_new_code().is_reading || calls.count == 1 && get_new_code().is_reading
+        push!(calls.messages, call_cell(cells[2 - calls.count]))
         calls.count = calls.count + 1
-        push!(calls.messages, call_cell(cells[calls.count]))
     end
     return
 end
