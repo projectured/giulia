@@ -4726,7 +4726,7 @@ and that a `rename` runs the tests when the program finds fields by their names.
 ## 185. The signs of `div` and `rem` are other names of these functions
 
 **Built** in step 1 of [the language gets four more signs](../../plan/done/the-language-gets-four-more-signs.md) ([FixedNames.gl](../../compiler/FixedNames.gl), [Reader.gl](../../compiler/Reader.gl),
-[Printer.gl](../../compiler/Printer.gl)). **The owner** approved the design on 2026-12-23: the store shows `a ÷ b` for `div(a, b)` and `a % b` for `rem(a, b)`, and `x % UInt8` stays out of the plan. The other points are
+[Printer.gl](../../compiler/Printer.gl)). **The owner** approved the design on 2026-12-23: the store shows `a ÷ b` for `div(a, b)` and `a % b` for `rem(a, b)`, and `x % UInt8` stays out of the plan. It came with [decision 358](#358-the-low-bits-of-a-number-the-members-of-a-union-and-map-with-names-that-only-the-run-knows). The other points are
 proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#the-signs-of-div-and-rem) has the forms.
 
 - **The tree has only the function,** because `(÷) === div` and `(%) === rem` in Julia. So the checker, the code, the summaries and the own methods of a program need no rule for the signs, and one meaning has one text.
@@ -5809,7 +5809,8 @@ The constructor of a document of the editor checks each field against its declar
   When such a union, or a tuple type with such a part, becomes a value in the run, or when it stands in the braces of a type that the run makes, the run ends. So no program gets a type that Julia does not have. The run also makes such unions
   for `isa`, for `<:` and for the type of a field. The member changes no answer there, so the run goes on.
 - **`nameof` and `supertype` of a union** are an error of the edit, or end the run. In Julia, they throw a `MethodError`.
-- **Not here:** the parts `type.a` and `type.b` of a union, `Base.uniontypes(type)`, and a union of two types that only the run knows. One method of the editor uses the first and the last one.
+- **Not here:** the parts `type.a` and `type.b` of a union, and a union of two types that only the run knows. One method of the editor uses both. `uniontypes(type)` came with
+  [decision 358](#358-the-low-bits-of-a-number-the-members-of-a-union-and-map-with-names-that-only-the-run-knows).
 - **Rejected:** a union as a value with the type `DataType`. A method for a `DataType` would then take it, and Julia selects another one.
 - **Shown by:** [UnionValueTest.jl](../../test/UnionValueTest.jl), which compares each use with stock Julia.
 
@@ -7820,3 +7821,20 @@ Before, only an own `show` could read the key, and `print(IOContext(io, :compact
 - **Rejected: the result of Julia.** The compiler then makes a copy of each changed variable, for the element and for each test. The estimate is 60 to 100 lines, for forms that no program has.
 - **Shown by:** `test_reader_refuses_a_new_value_for_a_variable_of_a_list_in_another_place` and the test before it in [ReaderTest.gl](../../test/ReaderTest.gl), and beside stock Julia `run_changes` in [ListRuleTest.jl](../../test/ListRuleTest.jl) and six
   calls in [GeneratorUse.jl](../../test/GeneratorUse.jl).
+
+## 358. The low bits of a number, the members of a union, and `map` with names that only the run knows
+
+**Built** on 2026-12-31 for the conversion of ProjecturEd and of the package JuliaSyntax ([Checker.gl](../../compiler/Checker.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl),
+[TypeQuestion.h](../../runtime/TypeQuestion.h), [OpenOperation.h](../../runtime/OpenOperation.h)). The user gave the conversion the first place on 2026-12-31. The points below are proposals of the assistant.
+
+- **`x % T` is an operation of the compiler,** with the type `T` for its value. It cuts or widens the bits of the number, so it needs one instruction. A character gives the bits of its code point, and a character without one throws an `InvalidCharError`.
+- **An own method counts first.** `Base.rem(number::Int, ::Type{Level})` of a program takes `5 % Level`, and for two values of open types the run asks the methods of the program before it takes the bits.
+- **`uniontypes(T)` is a question about a type,** beside `subtypes`. The members of a union are in its description, so the run process makes the list, and the code of the program names no type.
+- **The order of the members is the one of Julia,** which sorts them when it makes the union: the types with one value, those whose values are only bits, the other ones, and last the types with a type parameter. The names decide in each group.
+  The description keeps its own order, so the text of a union can still have another order than in Julia.
+- **`map(f, options)` with `options::NamedTuple`** is a method of the language with a text of its own. It calls the function for each value and makes the tuple from the names of the old one.
+- **The other functions stand in the library:** `issingletontype`, `nonnothingtype`, `category_code`, `is_id_start_char`, `is_id_char` and `unsafe_wrap` of a text. A program writes them without `Base`, as each name of the library.
+- **`unsafe_wrap(Vector{UInt8}, text)` is a copy.** The array of Julia has the memory of the text. Nobody can write into it there, so a right program sees no difference. **Rejected:** an array over the memory of a text. The search for free memory would then need
+  an array whose elements belong to another value.
+- **Rejected: `x & 255` in the converter** in place of `x % UInt8`. It needs the type of `x` and another text for each type, and the program would lose the form that a reader of Julia knows.
+- **Shown by:** [LowBitsTest.jl](../../test/LowBitsTest.jl), [UnionMemberTest.jl](../../test/UnionMemberTest.jl), [CharacterCategoryTest.jl](../../test/CharacterCategoryTest.jl) and [NamedTupleMapTest.jl](../../test/NamedTupleMapTest.jl), each one beside stock Julia.
