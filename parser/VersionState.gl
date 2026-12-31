@@ -1,0 +1,405 @@
+# The states of the closures and of the constants in the versions of a program that changes itself.
+#
+# **Closures.** The type of a closure names its function and its number there, and a value of an older version keeps the variables of the old code. So a closure that an edit changed gets another
+# number in the process, with each slot that has its type in the name. The code that holds such a number is compiled again.
+#
+# **Constants.** A constant whose computation can reach another code is another one, and gets a value of its own at its first use.
+#
+# **A state stands for one content of such a thing:** the codes of a closure, its variables and the states of the closures among them, or the codes that the computation of a constant can reach. The
+# first state is that of the file, or it starts in the version where the process got the thing. A version that changes a part gives the thing another state. When an edit gives back an old text, the
+# thing has its old state again: the old closures run the code of now, and the constant has the value that it had.
+#
+# **A thing that the file does not have** can come at each time, with new code or with a first call. Nobody compared it with the versions that the process knew before. So it gets a new state in each of
+# them.
+
+# One content of a closure or of a constant. A state after a change has the difference to the first state as one number, so two states with the same content have the same number.
+struct ThingState
+    thing::Int                               # by its number in `VersionStates`
+    place::Int                               # the version where it came, or 1 for the file
+    first::Int                               # the number of the first state of the thing before all its changes
+    difference::Int
+    parts::NumberMap                         # of a first state: the hash of each part that some version changed
+end
+
+# All states that the process knows. A state has its place in the list as its number.
+struct VersionStates
+    things::TextTable                        # the types of the closures and the slots of the constants
+    parts::TextTable                         # the names of the slots, `LAYOUT_PART_START` and the type of a closure, or `STATE_PART_START` and the type of a closure among the variables
+    list::Vector{ThingState}
+    newest::NumberMap                        # the last state of each thing
+    older::Vector{Int}                       # for each state the one before it of the same thing, or 0
+end
+
+const LAYOUT_PART_START = "variables of "
+const STATE_PART_START = "state of "
+
+# The parts of a thing that a version changes, with their hashes in the version before and in this one.
+struct PartChanges
+    parts::Vector{Int}
+    old_hashes::Vector{Int}
+    hashes::Vector{Int}
+end
+
+function make_version_states()
+    return VersionStates(make_text_table(), make_text_table(), ThingState[], make_number_map(), Int[])
+end
+
+function make_part_changes()
+    return PartChanges(Int[], Int[], Int[])
+end
+
+function add_part_change!(changes::PartChanges, part::Int, old_hash::Int, hash::Int)
+    push!(changes.parts, part)
+    push!(changes.old_hashes, old_hash)
+    push!(changes.hashes, hash)
+end
+
+# The hash of a text in a map, where 0 stands for no value.
+function compute_part_hash(text::String)
+    hash = compute_stored_hash(text)
+    if hash == 0
+        return 1
+    end
+    return hash
+end
+
+# What a part with another hash than in the first state adds to the difference. The sum does not depend on the order of the parts.
+function compute_part_difference(part::Int, hash::Int)
+    return compute_stored_hash(combine_texts([make_number_text(part), " ", make_number_text(hash)]))
+end
+
+function add_state!(states::VersionStates, thing::Int, place::Int, first::Int, difference::Int)
+    number = length(states.list) + 1
+    if number >= CONSTANT_VERSION_LIMIT
+        error("this process has too many versions of its closures and its constants")
+    end
+    if first == 0
+        first = number
+    end
+    push!(states.list, ThingState(thing, place, first, difference, make_number_map()))
+    push!(states.older, find_value(states.newest, thing))
+    set_value!(states.newest, thing, number)
+    return number
+end
+
+# The mark of a state in the names of the slots and in the table before the first use of a constant: 0 for that of the file.
+function get_state_mark(states::VersionStates, state::Int)
+    if state == 0 || states.list[state].place == 1
+        return 0
+    end
+    return state
+end
+
+# The state of a thing in a version. `is_in_file` says whether the file has the thing: then each version that has no state for it did not change it.
+function find_state!(new_code::NewCode, place::Int, name::String, is_in_file::Bool)::Int
+    states = new_code.states
+    thing = get_number!(states.things, name)
+    state = find_value(new_code.versions[place].states, thing)
+    if state != 0
+        return state
+    elseif is_in_file && place != 1
+        state = find_state!(new_code, 1, name, true)
+    else
+        state = add_state!(states, thing, place, 0, 0)
+    end
+    set_value!(new_code.versions[place].states, thing, state)
+    return state
+end
+
+# Give a thing its state in a version that changes some parts of it.
+function change_state!(new_code::NewCode, place::Int, name::String, is_in_file::Bool, changes::PartChanges)::Int
+    states = new_code.states
+    old = states.list[find_state!(new_code, new_code.versions[place].base, name, is_in_file)]
+    parts = states.list[old.first].parts
+    difference = old.difference
+    for index in 1:length(changes.parts)
+        part = changes.parts[index]
+        if find_value(parts, part) == 0
+            # No version changed this part before.
+            set_value!(parts, part, changes.old_hashes[index])
+        end
+        first_hash = find_value(parts, part)
+        if changes.old_hashes[index] != first_hash
+            difference = difference - compute_part_difference(part, changes.old_hashes[index])
+        end
+        if changes.hashes[index] != first_hash
+            difference = difference + compute_part_difference(part, changes.hashes[index])
+        end
+    end
+    thing = get_number!(states.things, name)
+    state = find_value(states.newest, thing)
+    while state != 0 && (states.list[state].first != old.first || states.list[state].difference != difference)
+        state = states.older[state]
+    end
+    if state == 0
+        state = add_state!(states, thing, place, old.first, difference)
+    end
+    set_value!(new_code.versions[place].states, thing, state)
+    return state
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the closures in a name
+
+const CLOSURE_STATE_START = " in the states "
+
+# The types of closures in the name of a slot, also those inside of another type.
+function list_name_closures(text::String)
+    found = String[]
+    for first in 1:ncodeunits(text)
+        last = find_closure_end(text, first)
+        if last != 0
+            push!(found, get_text_part(text, first, last))
+        end
+    end
+    return found
+end
+
+# The marks of the closures in the name of a slot in the version that the compiler works on, or "" when each one is that of the file.
+function find_closure_marks!(new_code::NewCode, text::String)
+    marks = String[]
+    has_mark = false
+    for type in list_name_closures(text)
+        mark = get_state_mark(new_code.states, find_closure_state!(new_code, new_code.open.place, type))
+        has_mark = has_mark || mark != 0
+        push!(marks, make_number_text(mark))
+    end
+    if !has_mark
+        return ""
+    end
+    return join_texts(marks, " ")
+end
+
+function find_closure_state!(new_code::NewCode, place::Int, type::String)::Int
+    state = find_value(new_code.versions[place].states, find_number(new_code.states.things, type))
+    if state != 0
+        return state
+    end
+    return find_state!(new_code, place, type, is_file_closure(new_code.open.bound.program, type))
+end
+
+# Whether the file has a value of a closure. `build_readers` has a row for each code of the file that holds the number of its type.
+function is_file_closure(program::Program, type::String)
+    if is_request_closure(type)
+        return false
+    end
+    return has_build_readers(program, make_memory_question(ASK_CLOSURE, get_number!(program.names, type)))
+end
+
+# Whether a closure comes from the text of new code.
+function is_request_closure(type::String)
+    return has_text_at(type, find_byte(type, 44) + 2, REQUEST_METHOD_START)
+end
+
+# The name of a slot without the marks behind it.
+function drop_closure_marks(text::String)
+    for place in ncodeunits(text):(0 - 1):1
+        if get_byte(text, place) == get_byte(CLOSURE_STATE_START, 1) && has_text_at(text, place, CLOSURE_STATE_START)
+            return get_text_part(text, 1, place - 1)
+        end
+    end
+    return text
+end
+
+# The closure whose code, entry or type is in a slot, such as `called Closure {1, f(Int)}(Any)`, or "".
+function find_slot_closure(text::String)
+    spaces = 0
+    for first in 1:ncodeunits(text)
+        last = find_closure_end(text, first)
+        byte = get_byte(text, first)
+        if last != 0
+            if last == ncodeunits(text) || get_byte(text, last + 1) == 40
+                return get_text_part(text, first, last)
+            end
+            return ""
+        elseif byte == 32
+            spaces = spaces + 1
+        end
+        if spaces > 1 || byte == 40 || byte == 44 || byte == 123
+            return ""
+        end
+    end
+    return ""
+end
+
+# --------------------------------------------------------------------------------------------------------------- the states of a new version
+
+# The states of the version before, but for the closures of new code. No edit looks at their code, so each version has its own ones.
+function copy_states(new_code::NewCode, base::Int)
+    states = new_code.versions[base].states
+    copied = make_number_map()
+    for thing in states.keys
+        if thing != 0
+            name = get_text(new_code.states.things, thing)
+            if !starts_with(name, CLOSURE_TYPE_START) || !is_request_closure(name)
+                set_value!(copied, thing, find_value(states, thing))
+            end
+        end
+    end
+    return copied
+end
+
+# The changed codes of a version as the parts of the things that have them.
+function list_code_changes(new_code::NewCode, walk::CodeWalk)
+    changes = make_part_changes()
+    for slot in walk.codes
+        text = get_text(walk.new.names, slot)
+        old_code = find_slot_code!(walk.old, get_number!(walk.old.names, text))
+        add_part_change!(changes, get_number!(new_code.states.parts, text), compute_part_hash(old_code), compute_part_hash(find_slot_code!(walk.new, slot)))
+    end
+    return changes
+end
+
+# A closure that can be another one in a version.
+struct ClosureChange
+    type::Int                                # in the memory of the compiler
+    name::String
+    parts::PartChanges
+    readers::Vector{Int}                     # the slots whose code holds it
+    inner::Vector{Int}                       # the places in the list of the closures among its variables
+end
+
+function get_closure_change!(found::Vector{ClosureChange}, places::NumberMap, names::TextTable, type::Int)::Int
+    if find_value(places, type) == 0
+        push!(found, ClosureChange(type, get_text(names, type), make_part_changes(), Int[], Int[]))
+        set_value!(places, type, length(found))
+    end
+    return find_value(places, type)
+end
+
+# The closures with another code or with other variables, and those with one of them among their variables.
+function list_closure_changes(new_code::NewCode, walk::CodeWalk, codes::PartChanges)
+    program = walk.new
+    names = program.names
+    found = ClosureChange[]
+    places = make_number_map()
+    for index in 1:length(walk.codes)
+        type = find_slot_closure(get_text(names, walk.codes[index]))
+        if type != ""
+            change = found[get_closure_change!(found, places, names, get_number!(names, type))]
+            add_part_change!(change.parts, codes.parts[index], codes.old_hashes[index], codes.hashes[index])
+        end
+    end
+    for type in walk.closures
+        change = found[get_closure_change!(found, places, names, type)]
+        old_layout = find_question_text!(walk.old, ASK_CLOSURE, get_number!(walk.old.names, change.name))
+        part = get_number!(new_code.states.parts, combine_texts([LAYOUT_PART_START, change.name]))
+        add_part_change!(change.parts, part, compute_part_hash(old_layout), compute_part_hash(find_question_text!(program, ASK_CLOSURE, type)))
+    end
+    next = 1
+    while next <= length(found)
+        for reader in list_code_readers(new_code.readers, program, make_memory_question(ASK_CLOSURE, found[next].type))
+            slot = div(reader, KIND_ROOM)
+            push!(found[next].readers, slot)
+            if is_type_slot(names, slot)
+                owner = find_slot_closure(get_text(names, slot))
+                # The description of a closure names its own variables, too.
+                if owner != "" && owner != found[next].name
+                    push!(found[get_closure_change!(found, places, names, get_number!(names, owner))].inner, next)
+                end
+            end
+        end
+        next = next + 1
+    end
+    return found
+end
+
+# Give each closure that can be another one in a version its state, and return the slots whose codes hold one with another state than in the version before.
+function change_closure_states!(new_code::NewCode, place::Int, walk::CodeWalk, codes::PartChanges)
+    base = new_code.versions[place].base
+    changes = list_closure_changes(new_code, walk, codes)
+    holders = Int[]
+    is_holder = make_number_map()
+    old_states = Int[]
+    for change in changes
+        push!(old_states, find_closure_state!(new_code, base, change.name))
+    end
+    states = make_number_map()               # by the places in the list
+    # No closure is among its own variables, so each round finds the state of one of them.
+    while states.count < length(changes)
+        count = states.count
+        for index in 1:length(changes)
+            change = changes[index]
+            if find_value(states, index) == 0 && has_each_number(states, change.inner)
+                for inner in change.inner
+                    part = get_number!(new_code.states.parts, combine_texts([STATE_PART_START, changes[inner].name]))
+                    add_part_change!(change.parts, part, old_states[inner], find_value(states, inner))
+                end
+                state = change_state!(new_code, place, change.name, is_file_closure(walk.new, change.name), change.parts)
+                set_value!(states, index, state)
+                if state != old_states[index]
+                    for slot in change.readers
+                        add_unknown_number!(holders, is_holder, slot)
+                    end
+                end
+            end
+        end
+        if states.count == count
+            error("a closure is among its own variables")
+        end
+    end
+    return holders
+end
+
+function has_each_number(map::NumberMap, numbers::Vector{Int})
+    for number in numbers
+        if find_value(map, number) == 0
+            return false
+        end
+    end
+    return true
+end
+
+# Give each constant whose computation can reach a changed code its state. The constants that can reach too many codes share one state, which changes with each code.
+function change_constant_states!(new_code::NewCode, place::Int, walk::CodeWalk, codes::PartChanges)
+    program = walk.new
+    version = new_code.versions[place]
+    shared_state = change_state!(new_code, place, EACH_CODE_NAME, true, codes)
+    constants = Int[]
+    changes = PartChanges[]
+    places = make_number_map()
+    for index in 1:length(walk.codes)
+        for constant in list_reaching_constants(new_code, walk.codes[index])
+            if find_value(places, constant) == 0
+                push!(constants, constant)
+                push!(changes, make_part_changes())
+                set_value!(places, constant, length(constants))
+            end
+            add_part_change!(changes[find_value(places, constant)], codes.parts[index], codes.old_hashes[index], codes.hashes[index])
+        end
+    end
+    for index in 1:length(constants)
+        # The new codes can reach others.
+        note_own_constant!(new_code.readers, program, constants[index])
+        change_state!(new_code, place, get_text(program.names, constants[index]), is_file_constant!(new_code, constants[index]), changes[index])
+    end
+    for reader in list_open_constants(new_code.readers, program)
+        slot = div(reader, KIND_ROOM)
+        name = get_text(program.names, slot)
+        if is_file_constant!(new_code, slot)
+            find_state!(new_code, version.base, name, true)
+            set_value!(version.states, get_number!(new_code.states.things, name), shared_state)
+        else
+            change_state!(new_code, place, name, false, codes)
+        end
+    end
+end
+
+function is_file_constant!(new_code::NewCode, slot::Int)
+    return has_file_slot(new_code.process, get_process_number!(new_code, slot))
+end
+
+# The constants whose computations can reach a code, but for those that can reach too many codes.
+function list_reaching_constants(new_code::NewCode, code::Int)
+    program = new_code.open.bound.program
+    found = Int[]
+    if has_slot_start(program.names, code, CONSTANT_SLOT_START)
+        push!(found, code)
+    end
+    for reader in list_code_readers(new_code.readers, program, make_memory_question(get_slot_kind(program, ASK_DIRECT_CODE, code), code))
+        slot = div(reader, KIND_ROOM)
+        if slot != code && has_slot_start(program.names, slot, CONSTANT_SLOT_START)
+            push!(found, slot)
+        end
+    end
+    return found
+end

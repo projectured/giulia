@@ -422,20 +422,20 @@ function add_part!₂₀₉₂₈(joined::J, part::X)::Nothing where {J, X}
 end
 
 # `T[first; second]`: the items of lists and other values, one after the other, in a new list with the given type of the items.
-function typed_vcat₂₀₉₂₉(::Type{T}, first::A) where {T, A}
+function Base.typed_vcat(::Type{T}, first::A) where {T, A}
     joined = start_joined_list(T, first)
     add_part!(joined, first)
     return joined
 end
 
-function typed_vcat₂₀₉₂₉(::Type{T}, first::A, second::B) where {T, A, B}
+function Base.typed_vcat(::Type{T}, first::A, second::B) where {T, A, B}
     joined = start_joined_list(T, first)
     add_part!(joined, first)
     add_part!(joined, second)
     return joined
 end
 
-function typed_vcat₂₀₉₂₉(::Type{T}, first::A, second::B, third::C) where {T, A, B, C}
+function Base.typed_vcat(::Type{T}, first::A, second::B, third::C) where {T, A, B, C}
     joined = start_joined_list(T, first)
     add_part!(joined, first)
     add_part!(joined, second)
@@ -443,7 +443,7 @@ function typed_vcat₂₀₉₂₉(::Type{T}, first::A, second::B, third::C) whe
     return joined
 end
 
-function typed_vcat₂₀₉₂₉(::Type{T}, first::A, second::B, third::C, fourth::D) where {T, A, B, C, D}
+function Base.typed_vcat(::Type{T}, first::A, second::B, third::C, fourth::D) where {T, A, B, C, D}
     joined = start_joined_list(T, first)
     add_part!(joined, first)
     add_part!(joined, second)
@@ -452,17 +452,17 @@ function typed_vcat₂₀₉₂₉(::Type{T}, first::A, second::B, third::C, fou
     return joined
 end
 
-function typed_vcat₂₀₉₂₉(::Type{T}, first::A, second::B, third::C, fourth::D, parts...) where {T, A,
+function Base.typed_vcat(::Type{T}, first::A, second::B, third::C, fourth::D, parts...) where {T, A,
         B, C, D}
     return join_typed_parts(T, (first, second, third, fourth, parts...))
 end
 
 # `[first; second]`: the same with the type that the items of all parts have in `[a, b]`. For at most four parts, the compiler knows this type when it knows those of the parts.
-function vcat₈₂₉₂()::Vector{Any}
+function Base.vcat()::Vector{Any}
     return Any[]
 end
 
-function vcat₈₂₉₂(first::A) where {A}
+function Base.vcat(first::A) where {A}
     return join_one(find_item_type(first), first)
 end
 
@@ -470,7 +470,7 @@ function join_one₂₀₉₃₀(::ItemType{Q}, first::A) where {Q, A}
     return typed_vcat(Q, first)
 end
 
-function vcat₈₂₉₂(first::A, second::B) where {A, B}
+function Base.vcat(first::A, second::B) where {A, B}
     return join_two(find_item_type(first), find_item_type(second), first, second)
 end
 
@@ -478,7 +478,7 @@ function join_two₂₀₉₃₁(::ItemType{Q}, ::ItemType{R}, first::A, second:
     return typed_vcat(promote_type(Q, R), first, second)
 end
 
-function vcat₈₂₉₂(first::A, second::B, third::C) where {A, B, C}
+function Base.vcat(first::A, second::B, third::C) where {A, B, C}
     return join_three(find_item_type(first), find_item_type(second), find_item_type(third), first,
                       second, third)
 end
@@ -488,7 +488,7 @@ function join_three₂₀₉₃₂(::ItemType{Q}, ::ItemType{R}, ::ItemType{S}, 
     return typed_vcat(promote_type(Q, R, S), first, second, third)
 end
 
-function vcat₈₂₉₂(first::A, second::B, third::C, fourth::D) where {A, B, C, D}
+function Base.vcat(first::A, second::B, third::C, fourth::D) where {A, B, C, D}
     return join_four(find_item_type(first), find_item_type(second), find_item_type(third),
                      find_item_type(fourth), first, second, third, fourth)
 end
@@ -498,7 +498,7 @@ function join_four₂₀₉₃₃(::ItemType{Q}, ::ItemType{R}, ::ItemType{S}, :
     return typed_vcat(promote_type(Q, R, S, T), first, second, third, fourth)
 end
 
-function vcat₈₂₉₂(first::A, second::B, third::C, fourth::D, parts...) where {A, B, C, D}
+function Base.vcat(first::A, second::B, third::C, fourth::D, parts...) where {A, B, C, D}
     return join_list_parts((first, second, third, fourth, parts...))
 end
 
@@ -614,36 +614,4 @@ function fill_last_place!₉₄₄₉(items::Vector{T}) where {T}
     end
     items[length(items)] = items[place]
     return nothing
-end
-
-# An array with the items of another list, each one changed into the type `T`. `Vector{T}(undef, count)` is a form of the language.
-function Base.Vector{T}(items::A) where {T, A<:AbstractVector}
-    result = Vector{T}(undef, length(items)::Int)
-    place = 0
-    for item in items
-        place = place + 1
-        result[place] = item
-    end
-    return result
-end
-
-function Base.Vector{T}(items::Vector{T}) where {T}
-    return copy(items)
-end
-
-function Base.Vector{T}() where {T}
-    return T[]
-end
-
-function Base.Vector(items::A) where {T, A<:AbstractVector{T}}
-    return Vector{T}(items)
-end
-
-# An array with `nothing` or `missing` in each place.
-function Base.Vector{T}(filler::F, count::Int) where {T, F<:Union{Missing,Nothing}}
-    return fill!(Vector{T}(undef, count), filler)
-end
-
-function Base.Vector()
-    return Any[]
 end

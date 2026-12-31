@@ -22,6 +22,8 @@ compiler/ClosureCheck.gl
 compiler/Val.gl
 compiler/OpenOperation.gl
 compiler/TypeCall.gl
+compiler/MethodQuestion.gl
+compiler/Signature.gl
 compiler/Stop.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
@@ -33,6 +35,7 @@ compiler/Place.gl
 compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
+compiler/Arena.gl
 compiler/JoinedLoop.gl
 compiler/Task.gl
 compiler/Random.gl

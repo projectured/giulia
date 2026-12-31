@@ -147,8 +147,16 @@
 #   145    seed_numbers(table, seed)                     starts the numbers of the task again
 # `call_system` uses the next one:
 #   146    call_system(table, call, first, second, number, other)   calls a function of Linux for files, whose number is the place in `list_system_calls`
-# `write` into an `IOBuffer` uses the next one. The entries 148 to 152, 154 and 158 are empty, and `PlacedValue.gl` has 142 and 147.
+# The open arenas of `Arena.gl` use the next five and the entries 154, 158 and 186. While no block of `run_in_arena` or `make_beside` is open, the entry 158 is null:
+#   148    keep_reference(table, owner, value)           gives what a write puts into the value `owner`: the value, its copy, or the value after its arena joined
+#   149    start_arena_block(table, limit)               starts a block with an arena. `limit` is the number of `search_after`, or 0
+#   150    start_beside_block(table, owner)              starts a block whose new values lie in the memory of `owner`
+#   151    end_block(table, result, type)                ends the innermost block. `result` is the address of its result: of a value of the type with this number, of a
+#                                                        reference with the number -1, and of nothing with 0
+#   152    search_arena(table)                           searches the innermost arena now
+# `write` into an `IOBuffer` uses the next one. `PlacedValue.gl` has the entries 142 and 147.
 #   153    append_text(table, array, text)               adds the bytes of a text to the end of an array of bytes
+#   154    region_size                                   the bytes of all pages; the entry 197 has their address
 # The print of a value of an open type uses the next three. `runtime/ShownValue.h` has the questions.
 #   155    read_part(table, value, index)                gives the field of a struct at a place, as a value of an open type
 #   156    describe_value(table, question, value, index)   answers a question about a value, such as its kind and the count of its fields
@@ -191,7 +199,7 @@
 #   185    has_method_by_parts(table, select, methods, types, count)   gives the same as `has_method`
 # `new{typeof(a), typeof(b)}(a, b)` uses this one:
 #   187    make_computed_type(table, form, types, count)   gives the same as `make_type` for `count` type parameters
-# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 186, 188 and 189 are empty.
+# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 188 and 189 are empty.
 #   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
 #   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot, or for the slot 0 that of `uniontypes(T)`
 # The use of a computed constant uses the next one, and the method that computes the value the two others:
@@ -473,7 +481,13 @@ const HELPER_ASK_TYPE = 140                  # the answer to a question about a 
 const HELPER_LIST_TYPES = 141
 const HELPER_START_CONSTANT = 142
 const HELPER_KEEP_CONSTANT = 143
-const HELPER_COUNT = 143
+const HELPER_KEEP_REFERENCE = 144            # the check of a write in a program with arenas
+const HELPER_START_ARENA = 145               # the functions for the arenas, in the order of the machine
+const HELPER_START_BESIDE = 146
+const HELPER_END_BLOCK = 147
+const HELPER_SEARCH_ARENA = 148
+const HELPER_SET_SEARCH_LIMIT = 149
+const HELPER_COUNT = 149
 # The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
 const MAKE_TYPE_PLACE = 164
 const SELECTED_TYPES_PLACE = 168
@@ -502,7 +516,8 @@ function get_helper_name(helper::Int)
              "@append_text", "@read_part", "@describe_value", "@get_part_type", "@take_field_at", "@take_property", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
              "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "@count_characters", "", "@compute_open_hash", "@select_by_parts", "@has_method_by_parts", "", "", "", "@collect_tuple", "@refuse_call",
              "@collect_list", "@collect_names", "@name_values", "@make_computed_type", "@make_val_key", "@is_same_type", "@have_same_type", "@ask_type", "@list_types",
-             "@start_constant", "@keep_constant"]
+             "@start_constant", "@keep_constant",
+             "@keep_reference", "@start_arena_block", "@start_beside_block", "@end_block", "@search_arena", "@set_search_limit"]
     return names[helper]
 end
 
@@ -682,6 +697,10 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_MAKE_BACKTRACE
         return combine_texts(["define internal ptr @make_backtrace(ptr %table, ptr %calls, i64 %type, i64 %array_type) alwaysinline #0 {\n", read_machine(105),
             "  %backtrace = call ptr %f(ptr %table, ptr %calls, i64 %type, i64 %array_type)\n  ret ptr %backtrace\n}\n"])
+    elseif helper == HELPER_KEEP_REFERENCE
+        return write_keep_reference_helper()
+    elseif helper >= HELPER_START_ARENA && helper <= HELPER_SET_SEARCH_LIMIT
+        return write_block_helper(helper)
     elseif helper == HELPER_READ_SCOPED_VALUE
         return write_read_scoped_value_helper()
     elseif helper == HELPER_SET_SCOPED_VALUE

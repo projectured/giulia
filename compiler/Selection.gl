@@ -802,7 +802,7 @@ function is_selection_slot(names::TextTable, slot::Int)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
         starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) || starts_with(text, REFUSED_SLOT_START) ||
         starts_with(text, PROPERTIES_SLOT_START) || starts_with(text, FIELD_SLOT_START) || starts_with(text, FORMS_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT ||
-        starts_with(text, CALLS_SLOT_START)
+        starts_with(text, CALLS_SLOT_START) || starts_with(text, ASKS_SLOT_START) || starts_with(text, SIGNATURE_SLOT_START)
 end
 
 # Whether the entry of a slot is a list of types, such as `below Item`. The record of a test has a row for each list that its run read, as for a description.

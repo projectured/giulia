@@ -3,6 +3,101 @@
 # A collection that holds no items: each loop computes them again. In Julia, the types below it have no common type but `Any`.
 abstract type ComputedItems₉₄₅₀ end
 
+# What a collection says about its items before a loop, with the names of Julia. A program can write a method of `IteratorSize` and of `IteratorEltype` for the type of its own collection. The first one says if
+# `length` gives the count of the items, and the second one if `eltype` gives their type.
+abstract type IteratorSize₂₀₉₄₀ end
+
+struct SizeUnknown₂₀₉₄₁ <: IteratorSize
+end
+
+struct HasLength₂₀₉₄₂ <: IteratorSize
+end
+
+struct HasShape₂₀₉₄₃{N} <: IteratorSize
+end
+
+struct IsInfinite₂₀₉₄₄ <: IteratorSize
+end
+
+abstract type IteratorEltype₂₀₉₄₅ end
+
+struct HasEltype₂₀₉₄₆ <: IteratorEltype
+end
+
+struct EltypeUnknown₂₀₉₄₇ <: IteratorEltype
+end
+
+function IteratorSize₂₀₉₄₀(items::C)::IteratorSize where {C}
+    return IteratorSize(C)
+end
+
+# A collection has a `length`, when no other method says something else.
+function IteratorSize₂₀₉₄₀(::Type{C}) where {C}
+    return HasLength()
+end
+
+function IteratorSize₂₀₉₄₀(::Type{Any})
+    return SizeUnknown()
+end
+
+function IteratorSize₂₀₉₄₀(::Type{A}) where {T, N, A<:AbstractArray{T,N}}
+    return HasShape{N}()
+end
+
+# A number and a character are the only item of themselves.
+function IteratorSize₂₀₉₄₀(::Type{V}) where {V<:Union{Char,Number}}
+    return HasShape{0}()
+end
+
+function IteratorEltype₂₀₉₄₅(items::C)::IteratorEltype where {C}
+    return IteratorEltype(C)
+end
+
+function IteratorEltype₂₀₉₄₅(::Type{C}) where {C}
+    return HasEltype()
+end
+
+function IteratorEltype₂₀₉₄₅(::Type{Any})
+    return EltypeUnknown()
+end
+
+# In Julia, `eltype` gives the nearest type above the parts. The library has no such `eltype` yet.
+function IteratorEltype₂₀₉₄₅(::Type{T}) where {T<:Union{NamedTuple,Tuple}}
+    return EltypeUnknown()
+end
+
+# The items of another collection, such as one of the program, in an array. The type of the collection says the type of the array, and if the collection has a `length`. Else, the type of the array is the nearest
+# one above the items.
+function collect₇₁₂₅(items::C)::Vector where {C}
+    count = count_known_items(items, IteratorSize(C))
+    result = IteratorEltype(C) isa HasEltype ? make_list_of(eltype(C), items) :
+             [item for item in items]
+    if count !== nothing && length(result) > count
+        throw(ArgumentError("destination has fewer elements than required"))
+    end
+    return result
+end
+
+function count_known_items₂₀₉₄₈(items::C, size::SizeUnknown)::Nothing where {C}
+    return nothing
+end
+
+function count_known_items₂₀₉₄₈(items::C, size::Union{HasLength,HasShape{1}})::Int where {C}
+    return length(items)
+end
+
+function count_known_items₂₀₉₄₈(items::C, size::IteratorSize)::Int where {C}
+    throw(ArgumentError("a collection without an end, or with no dimension or more than one, has no list of its items here"))
+end
+
+function make_list_of₂₀₉₄₉(::Type{T}, items::C)::Vector{T} where {T, C}
+    result = T[]
+    for item in items
+        push!(result, item)
+    end
+    return result
+end
+
 function start_loop₈₈₂₄ end
 
 # The first step of a loop over a collection. A collection of another type can be one of this group, whose loop then calls itself, so the type of its result is written.
@@ -170,27 +265,27 @@ function collect₇₁₂₅(items::Enumerate{I})::Vector{Tuple{Int,T}} where {T
 end
 
 # The items of a collection from the last one to the first one, without a new list. In Julia it is `Iterators.Reverse`. A program can write `iterate` for the `ReverseIterator` of its own type.
-struct ReverseIterator₅₅₃₆₁{I} <: ComputedItems
-    itr₅₅₃₆₅::I
+struct ReverseIterator₂₀₉₅₀{I} <: ComputedItems
+    itr₂₀₉₆₆::I
 end
 
-function reverse_iterator₅₅₃₆₀ end
+function reverse_iterator₂₀₉₅₁ end
 
 # The value for a loop from the last item to the first one, which Julia writes `Iterators.reverse(items)`.
-function reverse_iterator₅₅₃₆₀(items::I)::ReverseIterator{I} where {I}
+function reverse_iterator₂₀₉₅₁(items::I)::ReverseIterator{I} where {I}
     return ReverseIterator{I}(items)
 end
 
-function reverse_iterator₅₅₃₆₀(items::ReverseIterator{I})::I where {I}
+function reverse_iterator₂₀₉₅₁(items::ReverseIterator{I})::I where {I}
     return items.itr
 end
 
-function reverse_iterator₅₅₃₆₀(range::R) where {R<:AbstractRange}
+function reverse_iterator₂₀₉₅₁(range::R) where {R<:AbstractRange}
     return reverse(range)
 end
 
 # A range from the last number to the first one needs a step below 0, which only a range of `Int` has.
-function reverse_iterator₅₅₃₆₀(range::R)::ReverseIterator{R} where {T<:Union{Bool,OtherInteger},
+function reverse_iterator₂₀₉₅₁(range::R)::ReverseIterator{R} where {T<:Union{Bool,OtherInteger},
         R<:AbstractUnitRange{T}}
     return ReverseIterator{R}(range)
 end
@@ -212,35 +307,35 @@ function Base.iterate(items::ReverseIterator{R},
     return (item - T(1), item - T(1))
 end
 
-function reverse_iterator₅₅₃₆₀(value::V)::V where {V<:Union{Char,Number}}
+function reverse_iterator₂₀₉₅₁(value::V)::V where {V<:Union{Char,Number}}
     return value
 end
 
 # The last items of two collections stand at one place only when the collections have equal lengths.
-function reverse_iterator₅₅₃₆₀(items::Zip{Tuple{A,B}})::Zip where {A, B}
+function reverse_iterator₂₀₉₅₁(items::Zip{Tuple{A,B}})::Zip where {A, B}
     check_equal_lengths(length(items.is[1]), length(items.is[2]))
     return make_zip(reverse_iterator(items.is[1]), reverse_iterator(items.is[2]))
 end
 
-function reverse_iterator₅₅₃₆₀(items::Zip{Tuple{A,B,C}})::Zip where {A, B, C}
+function reverse_iterator₂₀₉₅₁(items::Zip{Tuple{A,B,C}})::Zip where {A, B, C}
     check_equal_lengths(length(items.is[1]), length(items.is[2]))
     check_equal_lengths(length(items.is[1]), length(items.is[3]))
     return make_zip(reverse_iterator(items.is[1]), reverse_iterator(items.is[2]),
                     reverse_iterator(items.is[3]))
 end
 
-function check_equal_lengths₅₅₃₆₂(count::Int, other::Int)::Nothing
+function check_equal_lengths₂₀₉₅₂(count::Int, other::Int)::Nothing
     if count != other
         throw(ArgumentError("Cannot reverse zipped iterators of unknown, infinite, or unequal lengths"))
     end
     return nothing
 end
 
-function make_zip₅₅₃₆₃(items::A, others::B)::Zip{Tuple{A,B}} where {A, B}
+function make_zip₂₀₉₅₃(items::A, others::B)::Zip{Tuple{A,B}} where {A, B}
     return Zip{Tuple{A,B}}((items, others))
 end
 
-function make_zip₅₅₃₆₃(items::A, others::B, more::C)::Zip{Tuple{A,B,C}} where {A, B, C}
+function make_zip₂₀₉₅₃(items::A, others::B, more::C)::Zip{Tuple{A,B,C}} where {A, B, C}
     return Zip{Tuple{A,B,C}}((items, others, more))
 end
 
@@ -307,7 +402,7 @@ function Base.iterate(items::ReverseIterator{Enumerate{I}}, state::S)::Any where
     return find_counted_item(state[1], continue_loop(reverse_iterator(items.itr.itr), state[2]))
 end
 
-function find_counted_item₅₅₃₆₄(count::Int, found::F)::Any where {F}
+function find_counted_item₂₀₉₅₄(count::Int, found::F)::Any where {F}
     if found === nothing
         return nothing
     end
@@ -422,16 +517,16 @@ function Base.iterate(items::Zip{Tuple{A,B,C}}, state::S) where {A, B, C, S}
 end
 
 # Each choice of one item of each collection, as a tuple. The first collection changes the fastest.
-struct ProductIterator₂₀₉₅₉{T<:Tuple} <: ComputedItems
-    iterators₂₀₉₆₉::T
+struct ProductIterator₂₀₉₅₅{T<:Tuple} <: ComputedItems
+    iterators₂₀₉₆₇::T
 end
 
 # Two collections keep their types, so the loop is fast. For each other count, the type says only that there is a tuple.
-function product₂₀₉₆₀(items::A, others::B)::ProductIterator{Tuple{A,B}} where {A, B}
+function product₂₀₉₅₆(items::A, others::B)::ProductIterator{Tuple{A,B}} where {A, B}
     return ProductIterator{Tuple{A,B}}((items, others))
 end
 
-function product₂₀₉₆₀(collections...)::ProductIterator{Tuple}
+function product₂₀₉₅₆(collections...)::ProductIterator{Tuple}
     return ProductIterator{Tuple}(collections)
 end
 
@@ -465,7 +560,7 @@ function Base.iterate(items::ProductIterator{Tuple}, state::Vector{Any})
     return nothing
 end
 
-function make_choice₂₀₉₆₁(parts::Vector{Any})::Tuple
+function make_choice₂₀₉₅₇(parts::Vector{Any})::Tuple
     return ([part[1] for part in parts]...,)
 end
 
@@ -529,7 +624,7 @@ function collect₇₁₂₅(items::ProductIterator)::Vector
     return [item for item in items if true]
 end
 
-function check_dimensions₂₀₉₇₃(items::ProductIterator)::Nothing
+function check_dimensions₂₀₉₅₈(items::ProductIterator)::Nothing
     if length(items.iterators) != 1
         throw(ArgumentError("an array with the items of `product` has a dimension for each collection, and the library has no such array yet; use `[item for item in items if true]` for a list"))
     end
@@ -695,11 +790,11 @@ function eltype₇₁₉₃(::Type{ProductIterator{Tuple{A,B}}})::Type where {A,
     return make_pair_type(eltype(A), eltype(B))
 end
 
-function make_pair_type₂₀₉₆₂(::Type{A}, ::Type{B})::Type where {A, B}
+function make_pair_type₂₀₉₅₉(::Type{A}, ::Type{B})::Type where {A, B}
     return Tuple{A,B}
 end
 
-function make_triple_type₂₀₉₆₃(::Type{A}, ::Type{B}, ::Type{C})::Type where {A, B, C}
+function make_triple_type₂₀₉₆₀(::Type{A}, ::Type{B}, ::Type{C})::Type where {A, B, C}
     return Tuple{A,B,C}
 end
 
@@ -712,6 +807,14 @@ function eltype₇₁₉₃(::Type{Flatten{I}})::Type where {I}
     return eltype(eltype(I))
 end
 
+function eltype₇₁₉₃(::Type{PartitionIterator{Vector{T}}})::Type where {T}
+    return SubArray{T,Vector{T},UnitRange{Int}}
+end
+
+function eltype₇₁₉₃(::Type{PartitionIterator{R}})::Type where {R<:Union{StepRange,UnitRange}}
+    return R
+end
+
 function eltype₇₁₉₃(::Type{Count})::Type
     return Int
 end
@@ -720,47 +823,123 @@ function eltype₇₁₉₃(items::R)::Type where {R<:ComputedItems}
     return eltype(R)
 end
 
-function has_item_type₉₄₅₁ end
+# Whether a collection of this file has a `length` or an end comes from the collection that it takes its items from.
+function IteratorSize₂₀₉₄₀(::Type{Take{I}})::IteratorSize where {I}
+    return IteratorSize(I) isa SizeUnknown ? SizeUnknown() : HasLength()
+end
+
+function IteratorSize₂₀₉₄₀(::Type{Drop{I}})::IteratorSize where {I}
+    size = IteratorSize(I)
+    return size isa Union{IsInfinite,SizeUnknown} ? size : HasLength()
+end
+
+function IteratorSize₂₀₉₄₀(::Type{ReverseIterator{I}})::IteratorSize where {I}
+    return IteratorSize(I)
+end
+
+function IteratorSize₂₀₉₄₀(::Type{Enumerate{I}})::IteratorSize where {I}
+    return IteratorSize(I)
+end
+
+function IteratorSize₂₀₉₄₀(::Type{Zip{Tuple{A,B}}})::IteratorSize where {A, B}
+    return join_sizes(IteratorSize(A), IteratorSize(B))
+end
+
+function IteratorSize₂₀₉₄₀(::Type{Zip{Tuple{A,B,C}}})::IteratorSize where {A, B, C}
+    return join_sizes(IteratorSize(A), join_sizes(IteratorSize(B), IteratorSize(C)))
+end
+
+# The shortest collection ends the loop, so a collection without an end does not count.
+function join_sizes₂₀₉₆₁(size::IteratorSize, other::IteratorSize)::IteratorSize
+    if size isa SizeUnknown || other isa SizeUnknown
+        return SizeUnknown()
+    elseif size === other
+        return size
+    end
+    return HasLength()
+end
+
+# In Julia, the items have a dimension for each collection. The type of a `product` of three or more collections does not say them here.
+function IteratorSize₂₀₉₄₀(::Type{ProductIterator{T}})::IteratorSize where {T<:Tuple}
+    return SizeUnknown()
+end
+
+function IteratorSize₂₀₉₄₀(::Type{ProductIterator{Tuple{A,B}}})::IteratorSize where {A, B}
+    size = IteratorSize(A)
+    other = IteratorSize(B)
+    if size isa IsInfinite || other isa IsInfinite
+        return IsInfinite()
+    elseif size isa Union{HasLength,HasShape{1}} && other isa Union{HasLength,HasShape{1}}
+        return HasShape{2}()
+    end
+    return SizeUnknown()
+end
+
+function IteratorSize₂₀₉₄₀(::Type{Flatten{I}})::IteratorSize where {I}
+    return SizeUnknown()
+end
+
+function IteratorSize₂₀₉₄₀(::Type{Count})::IteratorSize
+    return IsInfinite()
+end
+
+function Base.length(items::Take{I})::Int where {I}
+    return IteratorSize(I) isa IsInfinite ? items.n : min(length(items.xs), items.n)
+end
+
+function Base.length(items::Drop{I})::Int where {I}
+    return max(length(items.xs) - items.n, 0)
+end
 
 # Whether `eltype` knows the type of the items. As in Julia, a value of a rule and an item of an `Any` have no known type.
-function has_item_type₉₄₅₁(::Type{T})::Bool where {T}
-    return T !== Any
+function IteratorEltype₂₀₉₄₅(::Type{Take{I}})::IteratorEltype where {I}
+    return IteratorEltype(I)
 end
 
-function has_item_type₉₄₅₁(::Type{Take{I}})::Bool where {I}
-    return has_item_type(I)
+function IteratorEltype₂₀₉₄₅(::Type{Drop{I}})::IteratorEltype where {I}
+    return IteratorEltype(I)
 end
 
-function has_item_type₉₄₅₁(::Type{Drop{I}})::Bool where {I}
-    return has_item_type(I)
+function IteratorEltype₂₀₉₄₅(::Type{ReverseIterator{I}})::IteratorEltype where {I}
+    return IteratorEltype(I)
 end
 
-function has_item_type₉₄₅₁(::Type{ReverseIterator{I}})::Bool where {I}
-    return has_item_type(I)
+function IteratorEltype₂₀₉₄₅(::Type{Enumerate{I}})::IteratorEltype where {I}
+    return IteratorEltype(I)
 end
 
-function has_item_type₉₄₅₁(::Type{Enumerate{I}})::Bool where {I}
-    return has_item_type(I)
+function IteratorEltype₂₀₉₄₅(::Type{Zip{Tuple{A,B}}})::IteratorEltype where {A, B}
+    return IteratorEltype(A) isa HasEltype ? IteratorEltype(B) : EltypeUnknown()
 end
 
-function has_item_type₉₄₅₁(::Type{Zip{Tuple{A,B}}})::Bool where {A, B}
-    return has_item_type(A) && has_item_type(B)
+function IteratorEltype₂₀₉₄₅(::Type{Zip{Tuple{A,B,C}}})::IteratorEltype where {A, B, C}
+    return IteratorEltype(A) isa HasEltype && IteratorEltype(B) isa HasEltype ? IteratorEltype(C) :
+           EltypeUnknown()
 end
 
-function has_item_type₉₄₅₁(::Type{Zip{Tuple{A,B,C}}})::Bool where {A, B, C}
-    return has_item_type(A) && has_item_type(B) && has_item_type(C)
+function IteratorEltype₂₀₉₄₅(::Type{ProductIterator{T}})::IteratorEltype where {T<:Tuple}
+    return EltypeUnknown()
 end
 
-function has_item_type₉₄₅₁(::Type{ProductIterator{T}})::Bool where {T<:Tuple}
-    return false
+function IteratorEltype₂₀₉₄₅(::Type{ProductIterator{Tuple{A,B}}})::IteratorEltype where {A, B}
+    return IteratorEltype(A) isa HasEltype ? IteratorEltype(B) : EltypeUnknown()
 end
 
-function has_item_type₉₄₅₁(::Type{ProductIterator{Tuple{A,B}}})::Bool where {A, B}
-    return has_item_type(A) && has_item_type(B)
+function IteratorEltype₂₀₉₄₅(::Type{Flatten{I}})::IteratorEltype where {I}
+    return IteratorEltype(I) isa HasEltype ? IteratorEltype(eltype(I)) : EltypeUnknown()
 end
 
-function has_item_type₉₄₅₁(::Type{Flatten{I}})::Bool where {I}
-    return has_item_type(I) && has_item_type(eltype(I))
+# The parts of a `Vector` are views of it, and those of a range are ranges. For another list, the type of the parts has no name here.
+function IteratorEltype₂₀₉₄₅(::Type{PartitionIterator{A}})::IteratorEltype where {A}
+    return EltypeUnknown()
+end
+
+function IteratorEltype₂₀₉₄₅(::Type{PartitionIterator{Vector{T}}})::IteratorEltype where {T}
+    return HasEltype()
+end
+
+function IteratorEltype₂₀₉₄₅(::Type{PartitionIterator{R}})::IteratorEltype where {R<:Union{StepRange,UnitRange}}
+    return HasEltype()
 end
 
 # ------------------------------------------------------------------------------------------------------------------------ the common items of two collections
@@ -853,14 +1032,14 @@ function Set₇₁₀₇(pair::Pair{A,B})::Set where {A, B}
     return Set([part for part in pair])
 end
 
-function collect_set₅₅₃₅₁(::Type{T}, items::I)::Set{T} where {T, I}
+function collect_set₂₀₉₆₂(::Type{T}, items::I)::Set{T} where {T, I}
     return Set{T}(items)
 end
 
 # The items of a list, of a tuple or of a tuple with names, as the entries of a dictionary. It reads the collection, and it keeps no copy. `itr` is `nothing` for the names of a tuple.
-struct Pairs₅₅₃₅₂{K, V, I, A} <: AbstractDict{K,V}
-    data₅₅₃₅₅::A
-    itr₅₅₃₅₆::I
+struct Pairs₂₀₉₆₃{K, V, I, A} <: AbstractDict{K,V}
+    data₂₀₉₆₈::A
+    itr₂₀₉₆₉::I
 end
 
 function pairs₈₇₉₄(items::A)::Pairs{Int,T,OneTo{Int},A} where {T, A<:AbstractVector{T}}
@@ -876,12 +1055,12 @@ function pairs₈₇₉₄(options::O)::Pairs where {O<:NamedTuple}
 end
 
 # The array has the nearest type above the parts, which is the type of the values.
-function make_place_pairs₅₅₃₅₃(values::Vector{V}, parts::P)::Pairs{Int,V,OneTo{Int},P} where {V,
+function make_place_pairs₂₀₉₆₄(values::Vector{V}, parts::P)::Pairs{Int,V,OneTo{Int},P} where {V,
         P<:Tuple}
     return Pairs{Int,V,OneTo{Int},P}(parts, OneTo(length(parts)))
 end
 
-function make_name_pairs₅₅₃₅₄(values::Vector{V}, options::O)::Pairs{Symbol,V,Nothing,O} where {V,
+function make_name_pairs₂₀₉₆₅(values::Vector{V}, options::O)::Pairs{Symbol,V,Nothing,O} where {V,
         O<:NamedTuple}
     return Pairs{Symbol,V,Nothing,O}(options, nothing)
 end

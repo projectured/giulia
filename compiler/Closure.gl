@@ -656,7 +656,8 @@ function scan_node!(scan::ClosureScan, node::Node)
             scan_node!(scan, node.children[2])
         end
         return
-    elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD
+    elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD && length(node.children) == 2 && node.children[2].name != 0
+        # The function is a name of the program.
         for member in node.children[2].children
             if member.kind == NODE_CALL
                 scan_node!(scan, member)

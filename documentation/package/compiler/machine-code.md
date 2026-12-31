@@ -91,6 +91,13 @@ machine. So a block has the same bytes in each process, and its key can be the h
   ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)).
   `hasmethod(width, Tuple{typeof(item)})` gives the run process the type at each place in memory at the start of the function, and the block
   `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+- **Questions about a function value.** `applicable(f, value)` is the call `%applicable(Any[f, value])`, and `hasmethod(f, Tuple{T}, names)` is `%has_method(Any[f, names, T])`. The array has the function first. The run process
+  answers from the block of this function: `asks typeof(width)` for a function, a closure and a struct with a call, and `asks type Label` for the constructors of a type. The description of a function and the block `calls Label` have
+  the number of this block. For each count of values, the block names a slot `has width(Any)` and says which values the language takes without a method of the program. A code that does not know its function names the slot
+  `calls of questions`, and only then a run process or an executable gets the blocks of all functions
+  ([decision 361](../../design/architecture-decisions.md#361-a-question-about-the-methods-of-a-function-takes-each-function-that-is-a-value)).
+- **`which(width, Tuple{T})`** is `Base.which(%signature(Any[T]), nothing)`, a method of the library that makes the `Method`. The run process selects the method with the block `signature width(Any)`, which has the slot `has width(Any)`
+  and for each method the type of its signature.
 - **Operations with open types.** `a + b` with `a::Any` and `b::Int` calls the slot `select +(Any, Int)`. Its code goes through these ways in order:
   1. Two values of the type `Int` have their instructions in the slot.
   2. The run process computes the operation with `compute_operation` or `test_operation`, when no value has a type of the program. It gives a value of an open type, or a `Bool`.
@@ -228,6 +235,7 @@ The body of a general code can use a type parameter as a type. The code holds th
 | `Box(value)` with a value of an open type | selects the default constructor, whose general code makes the struct |
 | `Held{T}(value)` with an own method of the type in braces | selects the method, with the type `Held{T}` beside those of the values. The last one of these methods is `new Held{#1}(Any)`, the default constructor for each type in the braces. Its general code runs `return new{T}(value)` |
 | `hasmethod(f, Tuple{T})` | asks whether a method fits the type |
+| `applicable(f, value)`, `which(f, Tuple{T})` | asks the run process, with the type at the place of `T` |
 | a written type of the result, as in `f(value::T)::T` | changes the value of each `return` |
 
 For the checker, each such value has its open type: a `T[]` with `T<:Item` is a `Vector{<:Item}`.
@@ -983,6 +991,39 @@ program by itself, so each call that can make a task brings the constant.
 A switch between two tasks occurs only inside a function of the machine. So the code of a program keeps no value in a register over a switch but in the six registers that each call keeps, and it needs no
 instruction for the tasks where no task is used. [tasks.md](../runtime/tasks.md) has the switch and the stacks.
 
+## Open arenas
+
+A block is a call of its function between two calls of the run process ([Arena.gl](../../../compiler/Arena.gl)):
+
+```text
+run_in_arena(f; search_after = n)     start_arena_block(table, n), the call of f, end_block(table, address of the result, its type)
+make_beside(f, owner)                 start_beside_block(table, owner), the call of f, end_block(table, null, 0)
+place_beside(owner, value)            the same, with the code of the value in the place of the call
+```
+
+While no block is open, `make_beside` opens none: all new values lie in the common memory. So the code calls `start_beside_block` and `end_block` only when the entry `page_memories` is not null
+(`write_block_helper`).
+
+The end of a block copies the result out, so the code writes the result into its frame, gives the address there, and reads the result again. `type` is the number of the type of a struct with references, -1 for one reference, and 0 for a result without any.
+
+**Each write of a reference into a value that exists has a check.** It gives the value that the write puts there: the value itself, or its copy.
+
+| The write | The function of the compiler |
+| --- | --- |
+| an element, `push!` | `write_place!`, `write_push!` |
+| a field, also with `setfield!` | `write_field_store!`, `write_setfield!` |
+| a variable that functions share | `write_store_variable!` |
+| a value of an open type, a value for another task | `write_kept_value` and the functions of [Task.c](../../../runtime/Task.c), in the run process |
+
+`write_kept!` writes the check for each reference in the value, so a struct with two references has two. The first test of the check is a part of the code of the function (`@keep_reference`): it reads the entry `page_memories` of the machine, which is null while no
+block is open. The rest exists only one time, in the run process: the entry `keep_reference` compares the numbers of the memories of the two values first, and does more only when they differ and that of the value is not the common memory.
+
+**The first values of a new value have no check,** because no other value is younger. In a `make_beside`, the new value lies in an older memory. So the end of this block looks at each of its new values
+([memory.md](../runtime/memory.md#the-open-arenas)), and the code stays without a check there too.
+
+**Only a program with the word `run_in_arena` has the blocks and the checks** (`has_arenas!`), but then in each function. The functions that a block can reach change with most edits, and each change would give many functions another code. Whether a program has the word changes almost never. In each
+other program, a block is the plain call, and `place_beside(owner, value)` is the code of its two values. A request of an instance whose program does not have the word runs its own blocks as plain calls.
+
 ## The table of the calls
 
 The last part of a block in the code file is a table. With it, the run process can walk from a call over the calls that wait for it, and name the expression that each one is.
@@ -1065,11 +1106,13 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
 | [OpenOperation.gl](../../../compiler/OpenOperation.gl) | the operations with open types: the types that a value can have, the type of the result, and the ways of the slot |
 | [LlvmTuple.gl](../../../compiler/LlvmTuple.gl) | the code of tuples: their parts, the open tuple, `isa` and `===`, a loop over the parts, and a value that is taken apart |
+| [Arena.gl](../../../compiler/Arena.gl) | the code of the blocks with an arena, and the check of a write of a reference |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |
 | [CMemory.gl](../../../compiler/CMemory.gl) | the check and the code of `unsafe_load`, `unsafe_store!` and `unsafe_string`, and their slots |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
 | [TypeCall.gl](../../../compiler/TypeCall.gl) | the call of a type that only the run knows: the block `calls Label`, its entries, and the type `kind{V}` |
+| [MethodQuestion.gl](../../../compiler/MethodQuestion.gl), [Signature.gl](../../../compiler/Signature.gl) | the questions about the methods of a function that only the run knows: the blocks `asks typeof(f)` and `signature f(Any)` |
 | [MadeType.gl](../../../compiler/MadeType.gl) | the types that a general code asks the run process for: the block `forms Box`, the form of a type, and the code that makes and tests a value of such a type |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |
 | [Runtime.h](../../../runtime/Runtime.h), [Machine.c](../../../runtime/Machine.c), [OpenOperation.h](../../../runtime/OpenOperation.h) | the same layout of a value and the same machine, as the run process sees them |

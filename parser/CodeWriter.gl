@@ -124,7 +124,9 @@ function write_code_value!(writer::CodeWriter, value::Any)
     add_code_text!(writer, "(")
     if has_code_head(value, "macrocall") && ends_with_loop_task(value)
         task = value::Code
-        write_code_form!(writer, Code(task.head, Any[task.args[1], Code(:block, Any[task.args[2]])]))
+        parts = copy(task.args)
+        parts[length(parts)] = Code(:block, Any[parts[length(parts)]])
+        write_code_form!(writer, Code(task.head, parts))
     elseif value isa Code && is_plain_update(writer, value)
         write_code_plain_update!(writer, value)
     else
@@ -180,14 +182,15 @@ function can_stand_in_line(statements::Vector{Any})::Bool
     return length(statements) > 0
 end
 
-# Whether a statement ends with `@async for …`, as in `task = @async for i in 1:2 … end`. Between brackets, the text `(@async for i in 1:2 …)` is a rule for a list and no loop.
+# Whether a statement ends with `@async for …` or `Threads.@spawn for …`, as in `task = @async for i in 1:2 … end`. Between brackets, the text `(@async for i in 1:2 …)` is a rule for a list and no loop.
 function ends_with_loop_task(statement::Any)::Bool
     if !(statement isa Code) || length(statement.args) == 0
         return false
     end
     last_part = statement.args[length(statement.args)]
     if statement.head == :macrocall
-        return length(statement.args) == 2 && statement.args[1] == Symbol("@async") && has_code_head(last_part, "for")
+        is_task = statement.args[1] == Symbol("@async") && length(statement.args) == 2 || is_spawn_name(statement.args[1])
+        return is_task && has_code_head(last_part, "for")
     end
     return (statement.head == Symbol("=") || statement.head == Symbol("return")) && ends_with_loop_task(last_part)
 end
@@ -439,7 +442,17 @@ end
 
 function write_code_macro_call!(writer::CodeWriter, code::Code)
     name = code.args[1]
-    if !(name isa Symbol)
+    if is_spawn_name(name)
+        add_code_text!(writer, "Threads.@spawn ")
+        if length(code.args) == 3 && is_code_symbol(code.args[2])
+            write_code_form!(writer, code.args[2])
+            add_code_text!(writer, " ")
+        elseif length(code.args) != 2
+            refuse_code_head(code)
+        end
+        write_code_task!(writer, code.args[length(code.args)])
+        return
+    elseif !(name isa Symbol)
         refuse_code_head(code)
     end
     text = string(name)
@@ -463,6 +476,8 @@ function write_code_macro_call!(writer::CodeWriter, code::Code)
     elseif text == "@async" && length(code.args) == 2
         add_code_text!(writer, " ")
         write_code_task!(writer, code.args[2])
+    elseif is_atomic_name(name) && length(code.args) > 1
+        write_code_atomic!(writer, code)
     else
         add_code_text!(writer, "(")
         for index in 2:length(code.args)
@@ -474,6 +489,58 @@ function write_code_macro_call!(writer::CodeWriter, code::Code)
         add_code_text!(writer, ")")
     end
     return
+end
+
+# Whether the name of a macro is `Threads.@spawn`, or `@spawn` alone.
+function is_spawn_name(name::Any)::Bool
+    if name == Symbol("@spawn")
+        return true
+    elseif !has_code_head(name, ".") || length((name::Code).args) != 2
+        return false
+    end
+    parts = (name::Code).args
+    return parts[1] == :Threads && is_code_symbol(parts[2]) && (parts[2]::Code).args[1] == Symbol("@spawn")
+end
+
+function is_atomic_name(name::Any)::Bool
+    return name == Symbol("@atomic") || name == Symbol("@atomicswap")
+end
+
+# Whether code is a symbol such as `:acquire`.
+function is_code_symbol(value::Any)::Bool
+    return value isa Code && value.head == :quote && length(value.args) == 1 && value.args[1] isa Symbol
+end
+
+# The rest of `@atomic :release a.b = c`: an order, which can be missing, and the read, the write or the update of a field, or a field of a struct.
+function write_code_atomic!(writer::CodeWriter, code::Code)
+    count = length(code.args)
+    add_code_text!(writer, " ")
+    if count == 3 && is_code_symbol(code.args[2])
+        write_code_form!(writer, code.args[2])
+        add_code_text!(writer, " ")
+    elseif count != 2
+        refuse_code_head(code)
+    end
+    use = code.args[count]
+    if is_short_update(writer, use)
+        update = use::Code
+        write_code_argument!(writer, update.args[1])
+        add_code_text!(writer, combine_texts([" ", string(update.head), " "]))
+        write_code_operand!(writer, update.args[2])
+    else
+        write_code_form!(writer, use)
+    end
+    return
+end
+
+# Whether code has the head of `a += b`. Only the update of an atomic field has this short form in the tree.
+function is_short_update(writer::CodeWriter, code::Any)::Bool
+    if !(code isa Code) || length(code.args) != 2
+        return false
+    end
+    head = string(code.head)
+    size = ncodeunits(head)
+    return size > 1 && get_byte(head, size) == 61 && has_operator_rank(writer, get_text_part(head, 1, size - 1), RANK_SUM, RANK_POWER)
 end
 
 # The part of a task. In a `begin` block, a value needs its `return`, so `(size = 2; size * 3)` stays in parentheses.

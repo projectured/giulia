@@ -1,0 +1,36 @@
+# What a program keeps for one task, with the names of Julia. The dictionary stands in the field `storage` of the `Task`, so it goes away with the task.
+
+# The dictionary of the task that runs. It is empty at first, also when the maker of the task has one.
+function task_local_storage₁₀₂₆₃()::IdDict{Any,Any}
+    task = current_task()
+    if task.storage === nothing
+        task.storage = place_beside(task, IdDict{Any,Any}())
+    end
+    return task.storage::IdDict{Any,Any}
+end
+
+function task_local_storage₁₀₂₆₃(key)
+    return task_local_storage()[key]
+end
+
+function task_local_storage₁₀₂₆₃(key, value)
+    task_local_storage()[key] = value
+    return value
+end
+
+# Call a function while the task has a value for a key. After it, the key has its value from before, or none.
+function task_local_storage₁₀₂₆₃(body::Function, key, value)
+    storage = task_local_storage()
+    has_key = haskey(storage, key)
+    before = get(storage, key, nothing)
+    storage[key] = value
+    try
+        return body()
+    finally
+        if has_key
+            storage[key] = before
+        else
+            delete!(storage, key)
+        end
+    end
+end

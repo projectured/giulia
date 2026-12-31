@@ -302,10 +302,10 @@ function expanduser₈₉₄₂(path::S)::String where {S<:AbstractString}
 end
 
 # The number of the newest method of the program, and the one of the newest method that the task can call. Both are always 1, because no code of a program adds a method, also not `run_code`.
-function get_world_counter₂₀₉₃₆()::UInt64
+function get_world_counter₂₀₉₇₃()::UInt64
     return UInt64(1)
 end
 
-function tls_world_age₂₀₉₃₇()::UInt64
+function tls_world_age₂₀₉₇₄()::UInt64
     return get_world_counter()
 end

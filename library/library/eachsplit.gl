@@ -116,6 +116,10 @@ function pairs₈₇₉₄(text::S)::IterableStatePairs{S} where {S<:AbstractStr
     return IterableStatePairs{S}(text)
 end
 
+function Base.length(characters::IterableStatePairs{S})::Int where {S}
+    return length(characters.itr)
+end
+
 function Base.iterate(characters::IterableStatePairs{S})::Union{Nothing,Tuple{Pair{Int,Char},Int}} where {S}
     return iterate(characters, 1)
 end

@@ -37,7 +37,7 @@ make_deep_test(depth) = """
 @testset "the names of the types for the print need only their slots" begin
     # An explanation names the types of old data too, so a struct can be gone from the program.
     slots = ["type Box", "type Union{Box,Nothing}", "type Vector{Union{Box,Int}}", "f(Int)"]
-    @test Giulia.find_type_names(Compiler.make_program(), slots) == Dict(slots[1] => "Box", slots[2] => "Union{Box, Nothing}", slots[3] => "Vector{Union{Box, Int64}}")
+    @test Giulia.find_type_names(Compiler.make_program(), slots) == Dict(slots[1] => "Box", slots[2] => "Union{Nothing, Box}", slots[3] => "Vector{Union{Box, Int64}}")
 end
 
 @testset "run process" begin
@@ -96,6 +96,22 @@ end
             @test read(path) != read(get_runtime_path())
             open(file -> println(file, "// another version"), joinpath(sources, "Main.c"), "a")
             @test find_version() != Giulia.compute_runtime_version()
+        end
+    end
+
+    @testset "each large table of the run process lies behind all small variables, so a process touches few pages for these" begin
+        if Sys.which("objdump") === nothing
+            @test_skip "objdump is not on this machine"
+        else
+            # A line of a variable has its place, its flags, its section, its size and its name.
+            lines = [match(r"^[0-9a-f]+ .{7} (\S+)\t([0-9a-f]+) +(?:\.hidden )?(\S+)$", line) for line in eachline(`objdump -t $(get_runtime_path())`)]
+            variables = [(; name = line[3], section = line[1], size = parse(Int, line[2]; base = 16)) for line in lines if line !== nothing]
+            @test count(variable -> variable.section == ".bss", variables) > 100 && count(variable -> variable.section == ".lbss", variables) > 20
+            unmarked = [variable.name for variable in variables if variable.section in (".data", ".bss") && variable.size >= 2000]
+            isempty(unmarked) || @info "give each of these tables the mark LARGE_TABLE of runtime/Runtime.h" unmarked
+            @test isempty(unmarked)
+            # The section of the large tables has a place in memory and no bytes in the file.
+            @test contains(read(`objdump -h $(get_runtime_path())`, String), r" \.lbss .*\n +ALLOC\n")
         end
     end
 

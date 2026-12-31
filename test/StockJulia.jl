@@ -76,6 +76,13 @@ function call_system(name::Symbol, values...)
     return result == C_NULL ? -Int(Libc.errno()) : give_system_bytes(values[2], pattern[1:end-1])
 end
 
+# The functions of the arenas: a block is the call of its function, and no search depends on them.
+run_in_arena(f; search_after::Int = 0) = f()
+make_beside(f, owner) = f()
+place_beside(owner, value) = value
+search_arena() = nothing
+set_search_limit!(size::Int) = size < 0 ? throw(ArgumentError("a count of bytes below 0")) : nothing
+
 print_in_memory(values...) = print(PRINTED, values...)
 print_in_memory(io::IO, values...) = print(io, values...)
 print_line_in_memory(values...) = println(PRINTED, values...)
@@ -125,6 +132,7 @@ function add_language_functions!(julia_module::Module)
     Core.eval(julia_module, :(const call_system = $call_system))
     Core.eval(julia_module, :(const println = $print_line_in_memory))
     Core.eval(julia_module, :(const ConditionError = $ConditionError))
+    foreach(f -> Core.eval(julia_module, :(const $(nameof(f)) = $f)), (run_in_arena, make_beside, place_beside, search_arena, set_search_limit!))
     Core.eval(julia_module, :(using Base.ScopedValues: ScopedValue, with))
     Core.eval(julia_module, :(import Random))
     return julia_module

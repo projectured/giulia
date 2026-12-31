@@ -239,7 +239,9 @@ const OLD_VALUE_PROGRAM = """
         @test find_labels("holder = make_holder(1)\nholder.compute = make_reader(Label(\"a\"))") == [("Label", 1, ["holder.compute.label"])]
         # The variable that the closure changes lies in a box, which has no name of its own.
         @test find_labels("set = make_counter(Label(\"a\"))") == [("Label", 1, ["set.label"])]
+        # The field `sticky` has no pointer. It stands behind `storage` and before `code`.
         @test find_labels("task = Task(make_reader(Label(\"a\")))") == [("Label", 1, ["task.code.label"])]
+        @test find_labels("task = Task(() -> 1)\ntask.storage = Label(\"a\")") == [("Label", 1, ["task.storage"])]
         @test find_labels("sorted = Sorted{Label}(Label(\"a\"), Label(\"b\"))") == [("Label", 2, ["sorted.item", "sorted.label"])]
         @test find_labels("kept = nothing\ntry\n    throw(ArgumentError(\"a\"))\ncatch exception\n    kept = (exception, Label(\"b\"))\nend") == [("Label", 1, ["kept[2]"])]
         @test find_labels("chain = make_chain(100)") == [("Label", 1, ["chain" * ".next" ^ 20 * " ⋯ 61 parts ⋯ " * ".next" ^ 19 * ".label"])]

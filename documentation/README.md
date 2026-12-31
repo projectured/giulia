@@ -75,6 +75,8 @@ The folder [design/diagrams/](design/diagrams/) holds the pictures of these docu
 | [compiler/machine-code.md](package/compiler/machine-code.md) | design | What does the code of a function look like, and what does it need from its process? |
 | [parser/parser.md](package/parser/parser.md) | design | How does a program read code of Giulia when it runs, and what does it get? |
 | [parser/run-code.md](package/parser/run-code.md) | design | How does a program run new code in its own process, and what does it need for this? |
+| [parser/program-edit.md](package/parser/program-edit.md) | design | How does a program write a new version of itself, and what happens when others edit it too? |
+| [parser/program-change.md](package/parser/program-change.md) | design | How does a program that runs change to another version of itself, and what stays in the old one? |
 | [runtime/runtime.md](package/runtime/runtime.md) | design | What are the forms of the program `giulia`, and how do a test and a program run? |
 | [runtime/memory.md](package/runtime/memory.md) | design | Where do the values of a run lie, and how does the run get memory back? |
 | [runtime/tasks.md](package/runtime/tasks.md) | design | How do many tasks share the thread of a run, and what keeps a task alive? |
