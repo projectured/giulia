@@ -95,6 +95,45 @@ count_run_tests(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
     end
 end
 
+@testset "an edit of a constructor runs the tests that call a type with only its first types in braces" begin
+    with_both_servers() do ask
+        set(input) = ask("set"; input)
+        test(result) = "function test_grid()\n    return describe_grid(Grid{Int}, 2) == \"$result\"\nend\n"
+        answer = set("""
+            struct Grid{T,C}
+                value::T
+                kind::C
+            end
+            function make_grid(type, value)
+                return type(value)
+            end
+            function describe_grid(type, value)
+                try
+                    return repr(make_grid(type, value))
+                catch exception
+                    return exception isa MethodError ? "no method" : "another"
+                end
+            end
+            function test_number()
+                return 1 + 1 == 2
+            end
+            """ * test("no method"))
+        @test contains(answer, "\"passed\": 2")
+        answer = set("function Grid{T}(value) where {T}\n    return Grid{T,Int}(value, 0)\nend\n")
+        @test count_run_tests(answer) == 1 && list_failed_tests(answer) == ["test_grid()"]
+        @test contains(set(test("Grid{Int64, Int64}(2, 0)")), "\"passed\": 2")
+        answer = set("function Grid{Int}(value::Int)\n    return Grid{Int,Int}(value, 1)\nend\n")
+        @test count_run_tests(answer) == 1 && list_failed_tests(answer) == ["test_grid()"]
+        ask("delete", "Grid{Int}(Int)", "--all")
+        @test list_failed_tests(ask("test", "--all")) == []
+        # The struct has one type parameter now, so `Grid{Int}` leaves none open.
+        ask("delete", "Grid{#1}(Any)", "--all")
+        ask("set", "--all"; input = "struct Grid{T}\n    value::T\nend\n")
+        @test list_failed_tests(ask("test", "--all")) == ["test_grid()"]
+        @test contains(set(test("Grid{Int64}(2)")), "\"passed\": 2")
+    end
+end
+
 # A program can have many types as values that it never calls. Their constructors are no part of the program before it calls a type that only the run knows.
 @testset "an error in a constructor counts for a type as a value only when the program calls such a type, in both servers" begin
     with_both_servers() do ask
