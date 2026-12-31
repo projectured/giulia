@@ -41,6 +41,10 @@ function thisind₈(text::S, index::Int)::Int where {S<:AbstractString}
     return index
 end
 
+function thisind₈(text::S, index::I)::Int where {S<:AbstractString, I<:Integer}
+    return thisind(text, Int(index))
+end
+
 # Whether the byte at a place continues a character.
 function is_continuation₉(text::S, index::Int)::Bool where {S<:AbstractString}
     byte = Int(codeunit(text, index))
@@ -62,6 +66,10 @@ function nextind₁₀(text::S, index::Int)::Int where {S<:AbstractString}
         next = next + 1
     end
     return next
+end
+
+function nextind₁₀(text::S, index::I)::Int where {S<:AbstractString, I<:Integer}
+    return nextind(text, Int(index))
 end
 
 # The same `count` characters further. Behind the end of the text, each one counts as a byte.
@@ -101,6 +109,10 @@ function prevind₁₂(text::S, index::Int)::Int where {S<:AbstractString}
         return 0
     end
     return thisind(text, index - 1)
+end
+
+function prevind₁₂(text::S, index::I)::Int where {S<:AbstractString, I<:Integer}
+    return prevind(text, Int(index))
 end
 
 function startswith₁₃ end
