@@ -224,9 +224,14 @@ struct ErrorDefinitions
 end
 
 function list_error_definitions(bound::BoundProgram)
+    return select_error_definitions(bound, list_faults(bound))
+end
+
+# Those of some faults that are errors of their own.
+function select_error_definitions(bound::BoundProgram, faults::Vector{Fault})
     names = bound.program.names
     errors = ErrorDefinitions(Int[], String[])
-    for fault in list_faults(bound)
+    for fault in faults
         if fault.has_errors
             number = fault.slot
             index = find_slot_thing(bound, fault.slot)

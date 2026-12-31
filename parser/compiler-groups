@@ -165,4 +165,5 @@ parser/RunCode.gl
 parser/VersionState.gl
 parser/ProgramVersion.gl
 parser/ProgramChange.gl
+parser/EditErrors.gl
 parser/ProgramEdit.gl

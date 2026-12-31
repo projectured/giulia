@@ -1,0 +1,180 @@
+# The errors that an edit of a program brings. They are those that the setting `tests=no-worse` of a branch finds (`server/BranchRule.gl`): a definition that the program needs and that has an error of
+# its own, when it had none before or when the program before did not need it.
+#
+# Whether a program needs a slot that the compiler made is a question about the whole program, because only a walk from each of its functions can say that nothing leads to the slot. In a program with
+# 200,000 functions this walk takes seconds. So the rule asks it only when the answer can be another one than before the edit. A slot that the program did not need before gets a need only through an
+# answer that the edit changed, so a walk from the changed answers finds it, and these are few.
+
+# The definitions and the made slots with an error of their own in a program, also those that it does not need, with their names in the store.
+struct KnownErrors
+    program::Int                             # the program that had them, or 0 for the program of an edit
+    faults::Vector{Fault}
+    numbers::Vector{String}
+end
+
+function list_known_errors(bound::BoundProgram, program::Int)::KnownErrors
+    faults = Fault[]
+    for fault in list_known_faults(bound)
+        if fault.has_errors
+            push!(faults, fault)
+        end
+    end
+    return KnownErrors(program, faults, select_error_definitions(bound, faults).numbers)
+end
+
+# What a walk from the changed answers of an edit found: the slots without a definition that the program can need now and did not need before, and also slots that it needed before.
+struct EditReach
+    slots::NumberMap
+    is_complete::Bool                        # or the edit can have given a need to other slots too, which only a walk over the whole program finds
+end
+
+# The errors that a program has because of the edit, which `store_program!` wrote. `before` has the errors from before the edit, in the memory of the same program.
+function list_new_errors(store::Store, bound::BoundProgram, before::KnownErrors)::Vector{Fault}
+    now = list_known_errors(bound, 0)
+    found = Fault[]
+    old_bound = BoundProgram[]
+    reach = EditReach[]
+    for index in 1:length(now.faults)
+        fault = now.faults[index]
+        same = Fault[]
+        for place in 1:length(before.faults)
+            if before.numbers[place] == now.numbers[index]
+                push!(same, before.faults[place])
+            end
+        end
+        if length(same) == 0
+            if !needs_walk(bound, fault) || is_needed_slot(bound, fault.slot)
+                push!(found, fault)
+            end
+            continue
+        end
+        if needs_walk(bound, fault) && has_fault_slot(same, fault.slot)
+            if length(reach) == 0
+                push!(reach, find_edit_reach!(bound))
+            end
+            if reach[1].is_complete && find_value(reach[1].slots, fault.slot) == 0
+                continue
+            end
+        end
+        if length(old_bound) == 0
+            push!(old_bound, open_program(store, before.program))
+        end
+        if was_needed(bound, old_bound[1], same) || needs_walk(bound, fault) && !is_needed_slot(bound, fault.slot)
+            continue
+        end
+        push!(found, fault)
+    end
+    return found
+end
+
+# Whether only a walk says that a program needs the slot of an error. A program needs each of its definitions.
+function needs_walk(bound::BoundProgram, fault::Fault)
+    return fault.is_function && is_made_slot(bound.program.names, fault.slot)
+end
+
+function has_fault_slot(faults::Vector{Fault}, slot::Int)
+    for fault in faults
+        if fault.slot == slot
+            return true
+        end
+    end
+    return false
+end
+
+# Whether the program before the edit needed one of some slots.
+function was_needed(bound::BoundProgram, old_bound::BoundProgram, faults::Vector{Fault})
+    for fault in faults
+        if !needs_walk(bound, fault) || is_needed_slot(old_bound, move_name(bound, old_bound, fault.slot))
+            return true
+        end
+    end
+    return false
+end
+
+# Walk from the answers that an edit changed. A slot that the program needs now and did not need before is behind one of them. The walk goes into the blocks of types at once.
+function find_edit_reach!(bound::BoundProgram)::EditReach
+    program = bound.program
+    names = program.names
+    reached = make_number_map()
+    waiting = Int[]
+    changed = Int[]
+    is_changed = make_number_map()
+    states = program.store.written_states
+    place = 1
+    while place <= length(states)
+        question = program.questions[states[place]]
+        if question.kind == ASK_GROUP_METHODS
+            # The program needs each of its methods, also one that gives the value of a constant.
+            add_new_slots!(list_new_methods!(program, states[place]), reached, waiting)
+        elseif question.kind == ASK_FUNCTION || question.kind == ASK_CODE || question.kind == ASK_RESULT_TYPE
+            add_new_slots!([question.name], is_changed, changed)
+        elseif leads_to_unknown_codes(program, question)
+            return EditReach(reached, false)
+        end
+        place = place + 4
+    end
+    for slot in changed
+        add_new_slots!(list_needed_made_slots(program, slot), reached, waiting)
+    end
+    while length(waiting) > 0
+        slot = pop!(waiting)
+        if !is_c_slot(names, slot)
+            add_new_slots!(list_needed_made_slots(program, slot), reached, waiting)
+        end
+    end
+    marks = list_type_marks(names)
+    for index in 1:length(marks)
+        # The first call of a type that only the run knows needs the blocks of all types, and answers that did not change name them.
+        if find_value(reached, marks[index]) != 0 && !had_type_mark!(bound, marks, index)
+            return EditReach(reached, false)
+        end
+    end
+    return EditReach(reached, true)
+end
+
+# The methods that an edit brought into a group.
+function list_new_methods!(program::Program, number::Int)
+    old_methods = make_number_map()
+    old_answer = program.store.questions[number].answer
+    if old_answer != 0
+        for slot in read_lines(program, get_answer_text!(program, old_answer))
+            set_value!(old_methods, slot, 1)
+        end
+    end
+    methods = Int[]
+    for slot in read_lines(program, get_answer_text!(program, program.questions[number].answer))
+        if find_value(old_methods, slot) == 0
+            push!(methods, slot)
+        end
+    end
+    return methods
+end
+
+# Whether a changed answer can bring a code to a call whose own answers stay the same. An open use of a property, such as `item.title`, finds its codes in the run and names none of them, and so does the
+# change of a value for a place in an array of an open type.
+function leads_to_unknown_codes(program::Program, question::Question)
+    return question.kind == ASK_PROPERTY_METHODS || question.kind == ASK_FIELD_STRUCTS || question.kind == ASK_LAYOUT || question.kind == ASK_SUBTYPES || question.kind == ASK_TYPE_NAMES ||
+           question.kind == ASK_POSSIBLE_METHODS && has_slot_start(program.names, question.name, "convert(Type, ")
+end
+
+# Whether the program before the edit certainly needed a mark of `list_type_marks`: a definition whose answer the edit did not change names it.
+function had_type_mark!(bound::BoundProgram, marks::Vector{Int}, index::Int)
+    program = bound.program
+    link = program.store
+    for item in read_list(link.store, LIST_TYPE_MARKS + index - 1)
+        number = load_stored_question!(program, item)
+        question = program.questions[number]
+        old_answer = link.questions[number].answer
+        if question.kind == ASK_FUNCTION && old_answer != 0 && question.answer == old_answer && get_question_state(program, number) == STATE_VALID && !is_made_slot(program.names, question.name) &&
+           has_number(read_reached_slots(program, get_answer_text!(program, old_answer)), marks[index]) && had_method!(program, question.name) && has_method_source!(program, question.name)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether the program before the edit had the method in a slot.
+function had_method!(program::Program, slot::Int)
+    old_answer = program.store.questions[get_question!(program, ASK_SOURCE, slot)].answer
+    return old_answer != 0 && get_answer_text!(program, old_answer) != ""
+end

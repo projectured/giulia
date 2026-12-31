@@ -114,14 +114,14 @@ struct MadeEdit
     chance::UInt64                           # the numbers that `start_edit!` got
     last_number::Int
     edited::BoundProgram
-    errors::ErrorDefinitions                 # the definitions with an error before
+    errors::KnownErrors                      # the errors before
 end
 
 # The program that an edit makes from another one, and what had an error there.
 struct EditTarget
     program::Int
     bound::BoundProgram
-    errors::ErrorDefinitions
+    errors::KnownErrors
 end
 
 function write_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, name::String, from::Int, command::EditCommand)::ProgramEdit
@@ -139,7 +139,7 @@ function write_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, 
     chance = draw_edit_seed(store)
     last_number = find_last_short_number(store)
     edited = open_program(store, from)
-    errors = list_error_definitions(edited)
+    errors = list_known_errors(edited, from)
     start_edit!(edited, chance, last_number)
     make_edit!(edited, command)
     finish_edit!(edited)
@@ -170,7 +170,7 @@ function open_edit_target!(store::Store, edit::MadeEdit, number::Int)::EditTarge
         return EditTarget(number, edit.edited, edit.errors)
     end
     bound = open_program(store, number)
-    errors = list_error_definitions(bound)
+    errors = list_known_errors(bound, number)
     refusal = merge_edit!(bound, edit.edited, edit.from, edit.chance)
     if !refusal.is_good
         end_request(store, refusal)
@@ -308,28 +308,21 @@ function check_branch_settings(store::Store, branch::String, state::BranchState)
 end
 
 # Refuse an edit that gives an error in a definition that had none before. The program is in the store now, so the transaction must not end.
-function check_new_errors(store::Store, bound::BoundProgram, before::ErrorDefinitions)
-    errors = list_error_definitions(bound)
-    if length(errors.slots) == 0
-        return
-    end
-    broken = Int[]
-    divide_definitions!(broken, Int[], errors, before)
-    if length(broken) == 0
+function check_new_errors(store::Store, bound::BoundProgram, before::KnownErrors)
+    faults = list_new_errors(store, bound, before)
+    if length(faults) == 0
         return
     end
     writer = make_json_writer()
     open_object!(writer)
     write_key!(writer, "errors")
     open_list!(writer)
-    for fault in list_faults(bound)
-        if fault.has_errors && has_number(broken, fault.slot)
-            for shown in list_errors(bound, fault.slot, fault.is_function)
-                start_value!(writer)
-                open_object!(writer)
-                write_error!(writer, shown)
-                close_object!(writer)
-            end
+    for fault in faults
+        for shown in list_errors(bound, fault.slot, fault.is_function)
+            start_value!(writer)
+            open_object!(writer)
+            write_error!(writer, shown)
+            close_object!(writer)
         end
     end
     close_list!(writer)

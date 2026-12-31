@@ -657,6 +657,17 @@ struct Fault
 end
 
 function list_faults(bound::BoundProgram)
+    faults = Fault[]
+    for fault in list_known_faults(bound)
+        if !fault.is_function || is_needed_slot(bound, fault.slot)
+            push!(faults, fault)
+        end
+    end
+    return faults
+end
+
+# The same definitions, and also the code that the compiler made and that no definition of now needs. This list costs little, because it comes from a list in the store.
+function list_known_faults(bound::BoundProgram)
     program = bound.program
     link = program.store
     faults = Fault[]
@@ -673,9 +684,7 @@ function list_faults(bound::BoundProgram)
                 # definition that it makes the slot from, when they are not its own.
                 if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
                     has_own = has_errors && (find_made_definition(program, slot) == 0 || has_own_errors(program, slot) || has_slot_start(program.names, slot, CONSTANT_SLOT_START))
-                    if !is_function || is_needed_slot(bound, slot)
-                        push!(faults, Fault(slot, is_function, has_own))
-                    end
+                    push!(faults, Fault(slot, is_function, has_own))
                 end
             end
         end
