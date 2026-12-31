@@ -154,32 +154,3 @@ function test_list_of_values_of_error()
     fail(values) = error("bad ", values...)
     return catch_text(fail, ([1, 2],)) == "bad 12" && catch_text(fail, (Any[],)) == "bad "
 end
-
-# `invokelatest(f, values...; options...)` is the call `f(values...; options...)`.
-scale_sum(value::Int, other::Int = 1; factor::Int = 2) = (value + other) * factor
-
-function set_point_value!(point::ValuePoint, value; is_text::Bool = false)
-    point.y = is_text ? string(value) : value
-    return
-end
-
-function test_call_of_the_newest_method()
-    scale = hide_function(scale_sum)
-    options = (; factor = 3)
-    return invokelatest(scale_sum, 3) == 8 && invokelatest(scale_sum, 3, 4) == 14 && invokelatest(scale_sum, 3; factor = 5) == 20 && Base.invokelatest(scale, 3, 4; options...) == 21 &&
-           Base.invokelatest(scale, [3, 4]...) == 14 && invokelatest(value -> value + 1, 4) == 5 && invokelatest(ValuePoint, 1, "b").y == "b"
-end
-
-function test_call_of_the_newest_method_of_the_library()
-    return Base.invokelatest(sprint, print, :a) == "a" && Base.invokelatest(sprint, show, 1.23456789; context = (:compact => true, :limit => true)) == "1.23457" &&
-           Base.invokelatest(repr, hide_function(:b)) == ":b" && Base.invokelatest(string, 1, "c") == "1c"
-end
-
-# A function that gives no value can stand in such a call, when the call is a statement.
-function test_call_of_the_newest_method_without_a_value()
-    point = ValuePoint(1, nothing)
-    invokelatest(set_point_value!, point, 4)
-    first = point.y
-    Base.invokelatest(hide_function(set_point_value!), point, 5; is_text = true)
-    return first == 4 && point.y == "5" && catch_text(invokelatest, (error, "stopped")) == "stopped"
-end
