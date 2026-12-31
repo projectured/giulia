@@ -94,7 +94,6 @@ function compare_matrix_bodies(bodies; library = MATRIX_LIBRARY, text = MATRIX_T
     parts = [[(part, false) for part in Iterators.partition(bodies, size)]; [(part, true) for part in Iterators.partition(open_bodies, open_size)]]
     for (part, is_direct) in parts
         append!(differences, compare_part(part, is_direct))
-        GC.gc()
     end
     return differences
 end
