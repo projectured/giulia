@@ -85,11 +85,12 @@ Status on 2026-12-31: **written on the local branch `questions-about-methods`,**
   a function, of a closure and of a struct with a call. The constructors of a type have the block `asks type Label`, and its number stands in the block `calls Label`.
 - **The block enters a program only with a question.** A code that asks a function value names a fourth mark, `calls of questions`, beside the three marks of the calls of types. So a program without such a question keeps its size.
 - **A signature is a value.** `Tuple{typeof(make),Type{Label}}` is a type of its own that stands only as a value. A type parameter at one place gives the same type as its limit: `Tuple{typeof(make),Type}` for `make(::Type{T}) where {T}`.
+- **A `where` stands behind a type** when each type parameter stands one time and directly in the braces: `Tuple{typeof(make),Type{T}} where {T}` is `Tuple{typeof(make),Type}`, and `Vector{T} where {T<:Item}` is `Vector{<:Item}`.
+  The third row of the table needs it. A parameter at two places, or deeper in the braces, is an error.
 - **`which` gives a `Method`,** a struct of the library with the field `sig`, which can not change. So two values of the same method are `===`. `Sys.which(name)` is the method `Base.which(name)` of the same function.
 - **`applicable` asks with the values and `hasmethod` with the types,** as in Julia: a value `Label` counts as `Type{Label}` in `applicable`, and `typeof(Label)` is `DataType` in `hasmethod`.
 - **`hasmethod(f, types, names)`** gives `true` when the method that wins has each name as a keyword or has `keywords...`, as in Julia.
 - **What stays open:**
-  - `Tuple{typeof(make), Type{T}} where {T}` as a value. The third row of the table needs it. The parser refuses a `where` behind a type.
   - A `which` of a type, of a method of the language itself, of a method with a `Val{:dark}`, and of one with a type parameter at two places.
   - `applicable(getindex, document, position)`: `getindex` is no value in the language.
   - `typeintersect(a, b)`. Both functions of the editor that call it need other things first: `_is_part_taken` needs `methods(f)`, and `_compute_subtypes` needs the names of all modules. So no work on it starts before these.
