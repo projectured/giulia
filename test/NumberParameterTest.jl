@@ -100,6 +100,10 @@ const NUMBER_TYPES_PROGRAM = """
     function copy_tag(tag::Tag{K}) where {K}
         return Tag{K}(tag.value + 1)
     end
+    # The braces of this call hold a value that only the run knows.
+    function raise_key(tag::Tag{K}) where {K}
+        return Tag{K + 1}(tag.value)
+    end
     function sort_key(tag::Tag{K}) where {K}
         if K === Int
             return "Int"
@@ -160,6 +164,7 @@ const NUMBER_TYPE_CALLS = [
     ["$name($value)" for name in ("get_size", "describe", "name_point", "rebuild", "collect_like") for value in POINT_VALUES];
     ["is_like($value, $other)" for value in POINT_VALUES for other in POINT_VALUES[1:3]];
     ["$name($value)" for name in ("get_key", "name_tag", "copy_tag", "sort_key") for value in TAG_VALUES];
+    "raise_key(Tag{3}(1))"; "get_key(raise_key(Tag{-1}(1)))"; "name_tag(raise_key(Tag{2}(1)))";
     ["$name($value)" for name in ("get_dimension", "is_flat") for value in SHAPE_VALUES];
     ["add_parts(Point((1, 2, 3)))", "add_parts(Point{0,Int}(()))", "count_both(Point((1, 2)), Point((3, 4)))", "count_both(Point((1, 2)), Point((3,)))", "count_both(Point((1, 2)), Point((1.5, 2.5)))",
      "get_counts(Two((1,), (2, 3)))", "get_counts(Two((), (2, 3)))"]]
@@ -495,7 +500,7 @@ end
     @test only(find_messages("function f(x::Vector{3})\n    return 1\nend\n")) |> contains("no other type takes a value there")
     @test only(find_messages("function f(x::Tag{288230376151711744})\n    return 1\nend\n")) |> contains("a whole number in the braces of a type is from ")
     @test only(find_messages("function f(x::Tag{1.5})\n    return 1\nend\n")) |> contains("a type is `Int`, ")
-    @test only(find_messages("function f(x::Tag{K}) where {K}\n    return Tag{K + 1}(1)\nend\n")) |> contains(": a computed part of a type, as in `Point{N + 1}`, is not in the language yet; ")
+    @test only(find_messages("function f(x::Tag{K}, y::Tag{K + 1}) where {K}\n    return 1\nend\n")) |> contains(": a computed part of a type, as in `Point{N + 1}`, is not in the language yet; ")
     @test find_messages("function f(x::Tag{-3}, y::Tag{true})\n    return Tag{288230376151711743}(1)\nend\n") == []
 end
 
