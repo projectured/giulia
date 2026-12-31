@@ -1257,12 +1257,6 @@ static bool holds_places(char **table, const Operand *operand) {
     return description && (is_whole_kind(find_julia_part(description)->kind) || is_empty_union(description));
 }
 
-// Whether Julia reads characters of a text at the places of a list. For a text of the program, it calls a method of the program for each place, so only an array without a place needs none.
-static bool reads_characters(char **table, const Operand *object, const Operand *index, const int64_t *types) {
-    if (!holds_places(table, index)) return false;
-    return object->kind == VALUE_TEXT || (is_julia_text(table, object, types) && index->kind == VALUE_ARRAY && ((const Array *)index->value)->count == 0);
-}
-
 // The part of a tuple. Julia changes each number into an `Int` for it, and a symbol finds the part of a tuple with names.
 static char *read_tuple_part(char **table, bool has_method, const Operand *tuple, const Operand *index) {
     const Tuple *parts = (const Tuple *)tuple->value;
@@ -1288,7 +1282,8 @@ static char *compute_read(char **table, bool has_method, const Operand *object, 
     if (object->kind == VALUE_TEXT && is_index_kind(index->kind))
         return box_character(table, types[TYPE_CHAR], read_text_character(table, (const Text *)object->value, read_operand_number(index).whole));
     if (has_method) return NULL;
-    bool is_taken = object->kind == VALUE_DATA_TYPE || is_julia_array(table, object) || reads_characters(table, object, index, types) ||
+    bool is_string = object->kind == VALUE_TEXT || is_struct_below(table, object, types[TYPE_ABSTRACT_STRING]);
+    bool is_taken = object->kind == VALUE_DATA_TYPE || is_julia_array(table, object) || (is_string && holds_places(table, index)) ||
                       (is_number_kind(index->kind) && is_struct_kind(object->kind) && is_entry_type(table, object->type, object->part, record_type_name)) ||
                       (is_julia_whole(table, index, types) && (is_julia_text(table, object, types) || is_julia_number(table, object, types)));
     if (is_taken) stop_operation(table, OPERATION_READ, object, index);

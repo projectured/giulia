@@ -1144,7 +1144,7 @@ function measure_range_rest!(printer::Printer, parts::Vector{Node}, index::Int, 
         return rest
     end
     part = parts[index + 1]
-    return 1 + measure_start!(printer, part, takes_rest(part) || starts_with_comparison(part), measure_range_rest!(printer, parts, index + 1, rest))
+    return 1 + measure_start!(printer, part, takes_rest(part) || starts_with_comparison(printer, part), measure_range_rest!(printer, parts, index + 1, rest))
 end
 
 # The spaces before the next lines of a list or of an operation that starts here.
@@ -1573,13 +1573,13 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         # `-1` is a number, and `-(1)` is the minus before a number.
         value = node.children[1]
         print!(printer, "-")
-        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(value) || starts_with_list(value), rest)
+        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
     elseif node.name == NAME_NOT
         print!(printer, "!")
         value = node.children[1]
-        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || starts_with_comparison(value) || starts_with_list(value), rest)
+        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
     elseif starts_task(node.name)
         print_task!(printer, node, rest)
     elseif node.name == NAME_SET_TASK_THREAD
@@ -1969,12 +1969,12 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     if node.name == NAME_COLON
         for index in 1:(length(node.children) - 1)
             part = node.children[index]
-            print_value!(printer, part, takes_rest(part) || starts_with_comparison(part) || index > 1 && starts_with_colon(part), measure_range_rest!(printer, node.children, index, rest))
+            print_value!(printer, part, takes_rest(part) || starts_with_comparison(printer, part) || index > 1 && starts_with_colon(part), measure_range_rest!(printer, node.children, index, rest))
             print!(printer, ":")
         end
         # Julia reads `a::b` as a value with a type.
         last = node.children[length(node.children)]
-        print_value!(printer, last, takes_rest(last) || starts_with_comparison(last) || starts_with_colon(last), rest)
+        print_value!(printer, last, takes_rest(last) || starts_with_comparison(printer, last) || starts_with_colon(last), rest)
         return
     end
     print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), width)
@@ -2018,7 +2018,7 @@ end
 # `2e1` and `0x1`.
 function can_follow_number(printer::Printer, number::String, value::Node)
     start = value
-    while start.kind == NODE_FIELD || start.kind == NODE_INDEX || start.kind == NODE_VALUE_CALL || start.kind == NODE_CALL && start.name == NAME_POWER
+    while start.kind != NODE_TYPED_VALUE && starts_with_child(printer, start) || start.kind == NODE_CALL && start.name == NAME_POWER
         start = start.children[1]
     end
     if start.kind == NODE_TUPLE || start.kind == NODE_SPLAT_TUPLE || start.kind == NODE_NAMED_TUPLE || start.kind == NODE_LAST_INDEX
@@ -2317,10 +2317,16 @@ function is_test_call(node::Node)
     return node.kind == NODE_CALL && length(node.children) == 1 && is_comparison_name(node.name)
 end
 
+# Whether the text of a value starts with the text of its first child, as `items[1]`, `items.size` and `items[1; 2]`.
+function starts_with_child(printer::Printer, node::Node)
+    return node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_VALUE_CALL || node.kind == NODE_TYPED_VALUE ||
+           (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL) && node.name == NAME_JOIN_TYPED_LISTS && find_note(printer, node, NOTE_FORM) == ";"
+end
+
 # Whether the text of a value starts with the sign of a comparison, as `==(x)` and `==(x).f`. Directly behind another sign, the two would be one sign.
-function starts_with_comparison(node::Node)::Bool
-    if node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_VALUE_CALL || node.kind == NODE_LIST_CALL && node.name == 0 || node.kind == NODE_TYPED_VALUE
-        return starts_with_comparison(node.children[1])
+function starts_with_comparison(printer::Printer, node::Node)::Bool
+    if starts_with_child(printer, node) || node.kind == NODE_LIST_CALL && node.name == 0
+        return starts_with_comparison(printer, node.children[1])
     end
     return is_test_call(node)
 end
@@ -2331,13 +2337,13 @@ function starts_with_colon(node::Node)
 end
 
 # Whether the text of a value starts with the `(` of a tuple or of statements. Directly behind a `-` or a `!`, Julia reads the parts as the values of a call.
-function starts_with_list(node::Node)
+function starts_with_list(printer::Printer, node::Node)
     if is_enclosed_assignment(node)
         # The reader takes `-(name = value)`, and no second parentheses around it.
         return false
     end
     start = node
-    while start.kind == NODE_FIELD || start.kind == NODE_INDEX || start.kind == NODE_VALUE_CALL || start.kind == NODE_TYPED_VALUE
+    while starts_with_child(printer, start)
         start = start.children[1]
     end
     return start.kind == NODE_TUPLE || start.kind == NODE_SPLAT_TUPLE && start.name == 0 || start.kind == NODE_NAMED_TUPLE && length(start.children) > 0 ||

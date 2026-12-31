@@ -286,10 +286,10 @@ end
     ends = ["nameof(hide(Union{})::Type)" => "`nameof` takes no union, as in Julia",
             "supertype(hide(Union{})::Type)" => "`supertype` takes no union, as in Julia",
             "get_pair_type(hide(Union{}))" => "a type of a tuple with a part `Union{}`, which Julia refuses with an `ErrorException`, is not in the language yet",
-            # Julia gives an empty text for an array of places that has no item, also for a text of the program without a method.
+            # In Julia, each text takes an array of whole numbers as its places, also a text of the program, and `Union{}` is below each type.
             "hide(\"ab\")[hide(Union{}[])]" => "Giulia has no `getindex` of `String` and `Vector{Union{}}` yet, and Julia has one",
             "hide(Word(3))[hide(Union{}[])]" => "Giulia has no `getindex` of `Word` and `Vector{Union{}}` yet, and Julia has one",
-            "hide(Word(3))[hide(Int[])]" => "Giulia has no `getindex` of `Word` and `Vector{Int64}` yet, and Julia has one"]
+            "hide(Word(3))[hide([1])]" => "Giulia has no `getindex` of `Word` and `Vector{Int64}` yet, and Julia has one"]
     text, runs = make_call_program(EMPTY_UNION * methods, ["string($(first(pair)))" for pair in ends])
     results = run_calls(compile_program(text), runs)
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
