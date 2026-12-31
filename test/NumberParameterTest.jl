@@ -195,6 +195,73 @@ hide_values(calls) = [replace(call, (value => "hide($value)" for value in [POINT
     end
 end
 
+# Methods of one struct with some of its type parameters in the braces, or with other known parts, which call each other. Each one is a method of its own. A call of `Grid{T,2}` never goes to a
+# method of `Grid{T}` or of `Grid{T,1}`, also in the general code, where `T` is unknown.
+const PARTS_PROGRAM = """
+    struct Rows
+        items::Vector{Float64}
+    end
+    struct Grid{T,N}
+        items::Vector{T}
+        name::String
+    end
+    Grid{T,2}(rows::Rows) where {T} = Grid{T,2}(T[], "two")
+    Grid{T}(rows::Rows) where {T} = Grid{T,2}(rows)
+    Grid{T,2}(rows::Rows, first::Int, second::Int) where {T} = Grid{T,2}(T[], string("two ", first, second))
+    Grid{T}(rows::Rows, others::Tuple{Int,Int}) where {T} = Grid{T,2}(rows, others...)
+    struct Board{T,N}
+        items::Vector{T}
+    end
+    Board{T}(rows::Rows) where {T} = Board{T,3}(T[])
+    Board{T,3}(rows::Rows) where {T} = Board{T}(rows)
+    struct Table{T,S,B}
+        items::Vector{T}
+        others::Vector{S}
+    end
+    Table{T,S,true}(rows::Rows) where {T, S} = Table{T,S,true}(T[], S[])
+    Table{T,S}(rows::Rows) where {T, S} = Table{T,S,true}(rows)
+    Table{T}(rows::Rows) where {T} = Table{T,Vector{T}}(rows)
+    struct Plain{T,N}
+        items::Vector{T}
+    end
+    Plain{T}(rows::Rows) where {T} = Plain{T,2}(T[])
+    make_plain(value::T, rows::Rows) where {T} = Plain{T,2}(rows)
+    struct Sheet{T,N}
+        items::Vector{T}
+        name::String
+    end
+    Sheet{T,2}(rows::Rows) where {T} = Sheet{T,2}(T[], "two")
+    Sheet{T,1}(rows::Rows) where {T} = Sheet{T,2}(rows)
+    Sheet{T,true}(rows::Rows) where {T} = Sheet{T,true}(T[], "true")
+    Sheet{T,false}(rows::Rows) where {T} = Sheet{T,true}(rows)
+    struct Column{T,N}
+        items::Vector{T}
+        name::String
+    end
+    Column{Float64,N}(rows::Rows) where {N} = Column{Float64,N}(rows.items, "float")
+    Column{Int,N}(rows::Rows) where {N} = Column{Float64,N}(rows)
+    Column{Vector{Any},N}(rows::Rows) where {N} = Column{Vector{Any},N}([Any[1]], "any")
+    Column{Vector{Int},N}(rows::Rows) where {N} = Column{Vector{Any},N}(rows)
+    make_grid(value::T, rows::Rows) where {T} = Grid{T}(rows)
+    hide(value::Any)::Any = value
+    """
+const PARTS_CALLS = [string("repr(", replace(call, "ROWS" => rows), ")") for rows in ("Rows([1.0])", "hide(Rows([1.0]))") for call in
+                     ["Grid{Int}(ROWS)", "Grid{Int,2}(ROWS)", "Board{Int}(ROWS)", "Board{Int,3}(ROWS)", "Table{Int}(ROWS)", "Table{Int,Bool}(ROWS)", "Table{Int,Bool,true}(ROWS)", "make_grid(1, ROWS)",
+                      "make_grid(hide(1.5), ROWS)", "make_plain(hide(1), ROWS)", "Sheet{Int,1}(ROWS)", "Sheet{Int,2}(ROWS)", "Sheet{Int,false}(ROWS)", "Column{Int,3}(ROWS)", "Column{Float64,3}(ROWS)",
+                      "Column{Vector{Int},3}(ROWS)"]]
+# The general code has no call with the values of a tuple yet.
+append!(PARTS_CALLS, ["repr(Grid{String}(Rows([1.0]), (1, 2)))", "repr(Grid{Int}(Rows([1.0]), (3, 4)))"])
+
+@testset "a call of a type in braces goes only to a method whose parts in the braces fit" begin
+    @test find_call_differences(PARTS_PROGRAM, PARTS_CALLS) == []
+    start = "struct Rows\n    items::Vector{Float64}\nend\nstruct Grid{T,N}\n    items::Vector{T}\nend\nhide(value::Any)::Any = value\n"
+    for (call, methods) in ("Grid{Int}" => "Grid{T}(rows::Rows) where {T} = Grid{T}(rows)",
+                            "Grid{Int}" => "Grid{T}(rows::Rows) where {T} = Grid{T,2}(rows)\nGrid{T,2}(rows::Rows) where {T} = Grid{T}(rows)",
+                            "Grid{Int,1}" => "Grid{T,N}(rows::Rows) where {T, N} = Grid{T,2}(rows)")
+        @test_throws "calls itself" compile_program(string(start, methods, "\nrun(text::String)::String = repr($call(hide(Rows([1.0]))))\n"))
+    end
+end
+
 # A method with a value below a type parameter: the 3 of `Tag{3}` for `Tag{<:T}`. Only `Any` is above it and above a type. Stock Julia ends with a fault when such a method reads its `T`,
 # so each method here gives only its name.
 const LIMIT_PROGRAM = """

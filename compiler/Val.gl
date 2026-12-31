@@ -52,7 +52,7 @@ function find_meaning(program::Program, type::Int, name::Int, visited::Vector{In
             meaning = find_meaning(program, parts[index], name, visited)
         elseif family == NAME_VAL
             meaning = MEANING_VALUE
-        elseif index == 2 && (family == NAME_ABSTRACT_ARRAY || is_repeated_part(names, type))
+        elseif index == 2 && (family == NAME_ABSTRACT_ARRAY || family == NAME_ARRAY || is_repeated_part(names, type))
             meaning = MEANING_COUNT
         elseif is_language_name(family) || is_repeated_part(names, type)
             meaning = MEANING_TYPE

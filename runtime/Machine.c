@@ -5,6 +5,7 @@
 // gives back the memory of the values that the run can not reach. The other runs, the traced runs and the compiler in the process of
 // Julia, put them one after the other, and nothing becomes free before the end of the run.
 
+#include "DigitText.h"
 #include "Runtime.h"
 #include <ctype.h>
 #include <dlfcn.h>
@@ -797,13 +798,13 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_FLOAT: {
         char number[40];
         bool is_single = second % 2;
-        number[write_float_text(number, read_float(first), is_single, true, is_single ? 'f' : 'e')] = 0;
+        number[write_float_text(number, read_float(first), is_single, true, is_single ? 'f' : 'e', false)] = 0;
         set_fault(sprintf(fault_text, "the number %s does not fit into the type", number));
         break;
     }
     case FAULT_SQRT: {
         char number[40];
-        number[write_float_text(number, read_float(first), second, true, second ? 'f' : 'e')] = 0;
+        number[write_float_text(number, read_float(first), second, true, second ? 'f' : 'e', false)] = 0;
         set_fault(sprintf(fault_text, "`sqrt` of the negative number %s", number));
         break;
     }
@@ -1397,39 +1398,6 @@ static void append_text(char **table, Array *array, const Text *text) {
     array->count += text->count;
 }
 
-static void write_pair(char *bytes, uint32_t pair) {
-    static const char pairs[] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869"
-                                "707172737475767778798081828384858687888990919293949596979899";
-    memcpy(bytes, pairs + 2 * pair, 2);
-}
-
-// Writes a number with decimal digits and returns their count. Each step takes eight digits, and the processor computes the four pairs of a step side by side.
-static int64_t write_digits(char *bytes, uint64_t value) {
-    static const uint64_t powers[20] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000, 100000000000, 1000000000000,
-        10000000000000, 100000000000000, 1000000000000000, 10000000000000000, 100000000000000000, 1000000000000000000, 10000000000000000000u};
-    // 1233 / 4096 is a little more than the logarithm of 2 for the base 10. So this is the number of digits, or one less.
-    int64_t count = ((64 - __builtin_clzll(value | 1)) * 1233) >> 12;
-    count += (value | 1) >= powers[count];
-    char *end = bytes + count;
-    while (value >= 100000000) {
-        uint32_t part = (uint32_t)(value % 100000000), high = part / 10000, low = part % 10000;
-        value /= 100000000;
-        end -= 8;
-        write_pair(end, high / 100);
-        write_pair(end + 2, high % 100);
-        write_pair(end + 4, low / 100);
-        write_pair(end + 6, low % 100);
-    }
-    uint32_t rest = (uint32_t)value;
-    for (; rest >= 100; rest /= 100) write_pair(end -= 2, rest % 100);
-    if (rest >= 10) {
-        write_pair(end - 2, rest);
-    } else {
-        end[-1] = (char)('0' + rest);
-    }
-    return count;
-}
-
 // Writes the text of a value that is no text, as `string` of Julia gives it, and returns its size. The text has at most `PART_SIZE` bytes.
 enum { PART_SIZE = 32, SMALL_PART_COUNT = 16, SMALL_LINE_SIZE = 512 };
 static int64_t write_part(char *bytes, const TextPart *part) {
@@ -1437,11 +1405,15 @@ static int64_t write_part(char *bytes, const TextPart *part) {
     if (part->kind == PART_FLOAT64 || part->kind == PART_FLOAT32) {
         double value;
         memcpy(&value, &part->word, sizeof value);
-        return write_float_text(bytes, value, part->kind == PART_FLOAT32, false, 'e');
+        return write_float_text(bytes, value, part->kind == PART_FLOAT32, false, 'e', false);
     } else if (part->kind == PART_SHOWN_FLOAT32 || part->kind == PART_KNOWN_FLOAT32) {
         double value;
         memcpy(&value, &part->word, sizeof value);
-        return write_float_text(bytes, value, true, part->kind == PART_SHOWN_FLOAT32, 'f');
+        return write_float_text(bytes, value, true, part->kind == PART_SHOWN_FLOAT32, 'f', false);
+    } else if (part->kind >= PART_SHORT_FLOAT64 && part->kind <= PART_SHORT_SHOWN_FLOAT32) {
+        double value;
+        memcpy(&value, &part->word, sizeof value);
+        return write_float_text(bytes, value, part->kind != PART_SHORT_FLOAT64, false, part->kind == PART_SHORT_SHOWN_FLOAT32 ? 'f' : 'e', true);
     } else if (part->kind == PART_SHOWN_CHARACTER) {
         return write_character_text(bytes, (uint32_t)part->word);
     } else if (part->kind >= PART_HEXADECIMAL_2 && part->kind <= PART_HEXADECIMAL_16) {
@@ -2564,9 +2536,10 @@ static bool fits_braces(char **table, const BracesPart *braces, const BracesPart
     return true;
 }
 
-// The same for all types in the braces of an array type with elements of a type, or of a type below it. `Vector{Int}` is `Vector` and below `AbstractArray{Int,1}`.
-static bool fits_array_braces(char **table, bool is_limit, int64_t element, const BracesPart *other, TypeReads *reads) {
-    if (other->family != FAMILY_VECTOR && other->family != FAMILY_ABSTRACT_ARRAY) return false;
+// The same for all types in the braces of a `Vector` type with elements of a type, or of a type below it. `Vector{Int}` is `Array{Int,1}` and below `AbstractArray{Int,1}`.
+static bool fits_array_braces(char **table, bool is_limit, int64_t element, const TypeDescription *other_description, TypeReads *reads) {
+    const BracesPart *other = find_braces_part(other_description);
+    if (other->family != FAMILY_VECTOR && other->family != FAMILY_ABSTRACT_ARRAY && !is_array_struct(other_description)) return false;
     if (!fits_part(table, is_limit, element, other->parts[0].is_limit, other->parts[0].type, reads)) return false;
     return other->count == 1 || fits_part(table, false, PART_VALUE_NUMBER_START + 1, other->parts[1].is_limit, other->parts[1].type, reads);
 }
@@ -2610,9 +2583,9 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
     if (part->kind == VALUE_NAMED_TUPLE && other_part->kind == VALUE_NAMED_TUPLE) return is_named_tuple_below(table, part, other_part, reads);
     const BracesPart *other_braces = find_braces_part(other_description);
     if (!other_braces) return false;
-    if (description->kind == DESCRIPTION_ARRAY) return fits_array_braces(table, false, part->count, other_braces, reads);
+    if (description->kind == DESCRIPTION_ARRAY) return fits_array_braces(table, false, part->count, other_description, reads);
     const BracesPart *braces = find_braces_part(description);
-    if (braces && braces->family == FAMILY_VECTOR) return fits_array_braces(table, braces->parts[0].is_limit, braces->parts[0].type, other_braces, reads);
+    if (braces && braces->family == FAMILY_VECTOR) return fits_array_braces(table, braces->parts[0].is_limit, braces->parts[0].type, other_description, reads);
     if (braces && braces->family == other_braces->family) return fits_braces(table, braces, other_braces, reads);
     for (int64_t index = 1; index <= above[0]; index++) {
         // The name alone, such as `AbstractBox`, stands behind the type with its braces.
@@ -4415,7 +4388,8 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
         if (is_tuple(table, asked)) return false;               // its parts have numbers and no names
         type = get_type(asked);
         // Julia hides the fields of an array.
-        if (question == FIELD_QUESTION_PROPERTY && ((const TypeDescription *)table[type])->kind == DESCRIPTION_ARRAY) return false;
+        const TypeDescription *value_description = (const TypeDescription *)table[type];
+        if (question == FIELD_QUESTION_PROPERTY && (value_description->kind == DESCRIPTION_ARRAY || is_array_struct(value_description))) return false;
     } else {
         type = find_julia_part(description)->type;
         if (lacks_fields(description)) {
@@ -4479,7 +4453,7 @@ static char *list_field_names(char **table, int64_t slot, const char *asked, int
         return list_part_numbers(table, part_count, tuple_type, number_type);
     }
     const TypeDescription *description = (const TypeDescription *)(takes_value ? table[get_type(asked)] : asked);
-    if (takes_value && description->kind == DESCRIPTION_ARRAY) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);
+    if (takes_value && (description->kind == DESCRIPTION_ARRAY || is_array_struct(description))) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);
     const JuliaPart *part = find_julia_part(description);
     if (lacks_fields(description)) stop(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
     if (part->kind == VALUE_TUPLE) {

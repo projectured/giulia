@@ -11,7 +11,8 @@ enum ValueQuestion {
     ASK_IS_INSTANCE,                    // whether the type whose description is at the address `index` is that of the tuple, or above it
     ASK_HAS_IDENTITY,                   // `ismutable(value)`
     ASK_IS_BITS,                        // `isbits(value)`
-    ASK_KNOWS_ITEMS                     // whether the type whose description is at the address `index` is one above that of the list, and says the type of its items
+    ASK_KNOWS_ITEMS,                    // whether the type whose description is at the address `index` is one above that of the list, and says the type of its items
+    ASK_SIZE                            // the size of a `Matrix` in the dimension `index`, or the number of its dimensions at 0, which is 0 for each other value
 };
 enum ValueForm {
     FORM_PLAIN = 1,                     // `shown(value)` is its whole print
@@ -94,9 +95,11 @@ static bool is_tuple_instance(char **table, const TypeDescription *description, 
     return (description->kind == DESCRIPTION_REPEATED || is_inline_tuple_kind(type->kind)) && can_hold_value(table, type->type, value);
 }
 
-// `ismutable` of Julia for a value of a type.
-static bool has_identity(const JuliaPart *part) {
+// `ismutable` of Julia for a value of a type. An array with a size can change in Julia, and it is a struct here, whose fields never change.
+static bool has_identity(const TypeDescription *description) {
+    const JuliaPart *part = find_julia_part(description);
     if (part->kind == VALUE_MUTABLE_STRUCT) return !part->seed;
+    if (count_dimensions(description)) return true;
     return part->kind == VALUE_TEXT || part->kind == VALUE_ARRAY || part->kind == VALUE_SYMBOL || (part->kind == VALUE_DATA_TYPE && !part->count);
 }
 
@@ -190,9 +193,10 @@ static int64_t describe_value(char **table, int64_t question, const char *value,
         return is_assigned(table, part->count, ((const Array *)value)->elements + (index - 1) * description->size);
     case ASK_IS_IMPLICIT: return is_implicit_type(table, find_item_type(table, description), record_type_name);
     case ASK_IS_INSTANCE: return is_tuple_instance(table, (const TypeDescription *)index, value);
-    case ASK_HAS_IDENTITY: return has_identity(part);
+    case ASK_HAS_IDENTITY: return has_identity(description);
     case ASK_IS_BITS: return is_bits_value(table, value);
     case ASK_KNOWS_ITEMS: return knows_items(table, (const TypeDescription *)index, description);
+    case ASK_SIZE: return index == 0 ? count_dimensions(description) : get_array_size(part, value)[index - 1];
     default: fail("the code asks an unknown question about a value");
     }
 }
@@ -304,13 +308,14 @@ static void name_call_part(char **table, TextPart *part, int64_t text_type) {
     *part = (TextPart){PART_TEXT, (int64_t)copy_to_text(table, text_type, opened->bytes, (int64_t)opened->size)};
 }
 
-// Makes a part a text: the name of a function, which is a part of the name `typeof(width)` of its type.
-static void name_function_part(char **table, TextPart *part, int64_t text_type, int64_t type) {
+// Makes a part a text: the name of a function, which is a part of the name `typeof(width)` of its type. The function `:` is `Colon()` in a text, as in Julia.
+static RARE void name_function_part(char **table, TextPart *part, int64_t text_type, int64_t type) {
     static const char START[] = "typeof(";
     name_part(table, part, type);
     const Text *name = (const Text *)part->word;
     if (strncmp(name->bytes, START, sizeof START - 1) == 0)
         part->word = (int64_t)copy_to_text(table, text_type, name->bytes + sizeof START - 1, name->count - (int64_t)sizeof START);
+    else if (strcmp(name->bytes, "Colon") == 0) part->word = (int64_t)copy_to_text(table, text_type, "Colon()", 7);
 }
 
 // Makes a part a text: the name of the type of a value of an open type, or the name of a function.

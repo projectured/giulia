@@ -60,7 +60,7 @@ static int64_t find_supertype(char **table, int64_t type, int64_t any_type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     const int64_t *supertypes = get_type_list(description);
-    const char *missing = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "a `DenseVector`" : part->kind == VALUE_POINTER ? "a `Ref`" : NULL;
+    const char *missing = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "a `DenseVector`" : is_array_struct(description) ? "a `DenseArray`" : part->kind == VALUE_POINTER ? "a `Ref`" : NULL;
     // An `IOContext` can change only in this language, and it is the only one of them with a type above it.
     if (part->kind == VALUE_MUTABLE_STRUCT && part->seed && supertypes[0]) missing = "`Base.AbstractPipe`";
     if (missing)
@@ -99,7 +99,7 @@ static int64_t find_type_without_braces(char **table, int64_t type, int64_t arra
     return (int64_t)table[family ? family : type];
 }
 
-static int64_t find_name_symbol(char **table, const char *name, int64_t count) {
+static RARE int64_t find_name_symbol(char **table, const char *name, int64_t count) {
     _Alignas(Text) char room[sizeof(Text) + count + 1];
     Text *text = (Text *)room;
     text->count = count;
@@ -113,7 +113,7 @@ static const char *read_type_name(char **table, int64_t type) {
     return name_type(table, type);
 }
 
-// `nameof(f)` for the type of a function: the name in `typeof(f)`. And `nameof(typeof(f))`, which has a `#` before this name, as in Julia. The type of a closure has a made name with numbers in Julia,
+// `nameof(f)` for the type of a function: the name in `typeof(f)`. And `nameof(typeof(f))`, which has a `#` before this name, as in Julia. Both are `:Colon` for the function `:`. The type of a closure has a made name with numbers in Julia,
 // which can change with each session. Here it is `#closure 2 of make_page` for `closure 2 of make_page(Int)`, and `#closure 1 of (::Label)` for a closure of the method of a value.
 static RARE int64_t find_function_name(char **table, int64_t type, bool is_type) {
     static const char START[] = "typeof(", METHOD_START[] = " of ";
@@ -122,6 +122,8 @@ static RARE int64_t find_function_name(char **table, int64_t type, bool is_type)
     if (strncmp(name, START, sizeof START - 1) == 0) {
         name += sizeof START - 1;
         size = strlen(name) - 1;
+    } else if (strcmp(name, "Colon") == 0) {
+        return find_name_symbol(table, name, (int64_t)strlen(name));
     } else {
         if (!is_type) stop_field(table, "`nameof` has no name for a closure; it takes a type or a function with a definition");
         // The first byte of the method can be the parenthesis of `(::Label)(Int)`.
@@ -193,7 +195,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_STRUCT:
         // The kinds up to that of a character are those of the primitive types and that of a text, which is a struct in Julia.
         return part->kind == VALUE_TEXT || is_open_struct(part) || (part->kind > VALUE_CHAR && description->kind != DESCRIPTION_ABSTRACT && description->kind != DESCRIPTION_UNION);
-    case TYPE_QUESTION_MUTABLE: return is_open_struct(part) ? part->count == OPEN_MUTABLE_STRUCT : has_identity(part);
+    case TYPE_QUESTION_MUTABLE: return is_open_struct(part) ? part->count == OPEN_MUTABLE_STRUCT : has_identity(description);
     case TYPE_QUESTION_VALUE: return make_type_value(table, part->type, other_type);
     case TYPE_QUESTION_BITS:
         if (has_open_variable(table, part->type)) stop_field(table, "`isbitstype` takes no type of a closure that uses a variable of an open type, because Julia has another type for each value; ask the value with `isbits`");

@@ -303,6 +303,7 @@ end
 | `Union{A,B}` | each value of one of the types |
 | `Vector{T}` | an array, where `T` is a type of the rows above or an array. An array of one type is no array of another one, as in Julia. |
 | `AbstractVector{T}`, `AbstractMatrix{T}`, `AbstractArray{T,N}` | the abstract types of the arrays ([below](#the-abstract-types-of-the-arrays)) |
+| `Matrix{T}`, `Array{T,N}` | an array with two dimensions, and one with `N` dimensions ([below](#an-array-with-two-dimensions)) |
 | `Box{Int}` | a struct or an abstract type of the program with types for its [type parameters](#type-parameters) |
 | `Box`, `Box{<:Item}`, `Vector`, `Vector{<:Item}` | each value of a type with this name whose types in braces are below the limits |
 | `Type{T}` | a type of an argument that takes a type as its value ([above](#a-type-that-selects-a-method)). `Type` without braces is a type of each place. |
@@ -399,9 +400,32 @@ end
 - **The number of the dimensions is a whole number in the text,** from 0 on, or a type parameter, as in `count_dimensions(items::AbstractArray{T,N}) where {T,N} = N`. `AbstractArray{Int}` has each number of dimensions.
   `AbstractArray{Int,0x01}` is refused, because it is another type than `AbstractArray{Int,1}` in Julia.
 - **The program shows the name:** `AbstractArray{Int,1}` prints as `AbstractVector{Int64}`, as in Julia.
-- **The language has no array with two dimensions.** A program can have an own type below `AbstractMatrix{T}`.
+- **A program can have an own type below `AbstractMatrix{T}`,** beside the type `Matrix{T}` of the [arrays with two dimensions](#an-array-with-two-dimensions).
 - **An own array type needs methods of the program.** [The library](../library/library.md#the-functions-for-each-list) has them for each type below `AbstractVector` that has a `size` and a `getindex`. Without the library, a program writes its own ones. Julia computes `length`, `==`, `isequal`, `hash`, `copy` and an index from the `size` and the `getindex` of the program. The language refuses `==`, `isequal` and `hash`
   of an own array type without a method, and the run ends when only it knows the type. No `catch` takes this end.
+
+### An array with two dimensions
+
+`Matrix{T}` is `Array{T,2}`, as in Julia. The language has the struct, and [the library](../library/library.md#the-matrices) has each function for it
+([decision 327](../../design/architecture-decisions.md#327-arraytn-is-a-struct-that-the-compiler-defines-and-all-its-functions-are-in-the-library)):
+
+```julia
+matrix = Matrix{Int}(undef, 2, 3)        # 2 rows and 3 columns, without values
+matrix[1, 2] = 5
+matrix[:, 1] = [7, 8]                    # the first column
+sizes = [sum(matrix[row, :]) for row in axes(matrix, 1)]
+```
+
+- **`Vector{Int}` is `Array{Int,1}`.** So `items isa Array`, `items isa Array{Int}` and a method with `items::Array{T,N}` take a list and a matrix.
+- **The fields are `items` and `size`,** the elements column after column and the numbers of the rows and the columns. A program can read them, and only the library makes a matrix from them.
+  `fieldcount(Matrix{Int})` is 2, and `propertynames(matrix)` is empty, as in Julia. `fieldnames` has no answer, because Julia has the elements in a field `ref`.
+- **A program can say how a value of its own becomes a matrix,** as in Julia. `Base.Matrix{T}(rows::Rows) where {T}` is the method for `Matrix{Int}(rows)`, and `Base.Matrix(rows::Rows)` the one for `Matrix(rows)`.
+  `Base.Array{T,2}(rows::Rows)` is another text for the first method, and the program shows it as `Base.Matrix{T}`. `Base.Array(rows::Rows)` and `Base.Array{T}(rows::Rows)` are methods of their own.
+- **`undef` is a value of the library.** `Vector{T}(undef, count)` is a form of the language and needs no library.
+- **A list with two arrays** follows the rule of two vectors: a list with a `Vector{Int}` and a `Matrix{Int}` is a `Vector{Array{Int}}`. For a `Matrix{Int}` and a `Matrix{Float64}`, Julia changes the first one, and the language refuses the list, as it does for two vectors.
+- **A list from a rule over a matrix** is a matrix in Julia, and the language does not have it yet. So `[x + 1 for x in matrix]` is an error, and it ends the run when only the run knows that the values are a matrix. `collect(x + 1 for x in matrix)` of the library gives the matrix.
+  A rule with an `if` or with two loops gives a list, as in Julia.
+- **`Array{Int,3}` is a type,** and no function makes an array with three dimensions yet. The form `[1 2; 3 4]` is not in the language yet.
 
 ### The last index of a value of the program
 
@@ -1020,7 +1044,8 @@ end
 - **The names in a text are the names of now.** A rename of `Label` changes `repr` of a value without an own `show`. The tests that wrote this name into a text run again, and no other one.
 - **An answer never uses an own `show`.** The value in the answer of `evaluate`, of `explain` and of a broken condition is [the print of the run process](../runtime/runtime.md), which shows each field. An agent then sees what the
   value holds, and no code of the program runs for the answer.
-- **A value that holds itself** shows `#= circular reference @-1 =#` in the inner place, as in Julia.
+- **A value that holds itself** shows `#= circular reference @-1 =#` in the inner place, as in Julia. The number says how many values are around it. The print of a set, a dictionary or a matrix of the library counts only
+  such values, so with a list between them the number is smaller than in Julia.
 - **An own list prints as an array:** a value of a type below `AbstractVector` without an own `show` gives `[4, 5]`, with the items that its own `length` and `getindex` give
   ([decision 234](../../design/architecture-decisions.md#234-a-method-can-take-an-abstract-type-of-the-arrays-and-the-language-keeps-its-own-arrays)). An item whose read throws a `BoundsError` or an `UndefRefError` shows
   `#undef`, as in Julia. In an answer, such a value has the print of a struct, because no code of the program runs there.
@@ -1063,9 +1088,11 @@ end
 
 - **An output can have an open type,** as the `io` of `sprint(io -> show(IOContext(io, :limit => true), value))`. A value that is no `IO` then throws the `MethodError` of Julia, after the call computed the value of each key. The `args` of
   this exception have each key and its value, where Julia has the pair.
-- **Two keys have a meaning for the print of the language,** as in Julia. With `:limit => true`, an array shows only its first and its last elements. `:typeinfo` is the type that the reader of the text knows already, so
+- **Three keys have a meaning for the print of the language,** as in Julia. With `:limit => true`, an array shows only its first and its last elements. `:typeinfo` is the type that the reader of the text knows already, so
   `[1.5f0]` prints as `Float32[1.5]`. The print of an array sets it for its elements.
-- **`:compact` changes nothing** in the print of the language. In Julia, a float then has fewer digits. An own `show` can read it, as each other key.
+- **With `:compact => true`, a float has at most 6 digits,** as in Julia: `1.23456789` prints as `1.23457`, `1234567.0` as `1.23457e6`, and `1.0e10` stays as it is. `show` of a `Float32` then has no `f0`, so `1.5f0` shows as `1.5`.
+  Each array, tuple, struct, dictionary, set and pair gives the key to its parts, and none sets it. A pair shows as `1=>2`. A text with `$`, `string(…)` and `repr(value)` have no output, so their floats always have all their digits.
+  An own `show` can read the key, as each other key.
 - **`get`, `take!` and `sprint` without the `Base.`** are functions of the [library](../library/library.md#what-it-has).
 
 ## The text of an exception
@@ -1522,7 +1549,7 @@ get_name(_, name) = name
 | --- | --- |
 | a closure | `x -> value`, `(x, y::Int) -> value`, `() -> value`, `function (x)` … `end`, `x -> begin` … `end` |
 | a closure as the first value of a call | `each(items) do item` … `end` |
-| a function as a value | `width`, where no variable has this name. A function of the language with own methods is one too: `length` in `map(length, items)`, and `+` in `reduce(+, items)`. |
+| a function as a value | `width`, where no variable has this name. A function of the language with own methods is one too: `length` in `map(length, items)`, and `+` in `reduce(+, items)`. A `:` alone is the function `:`, as in `matrix[:, 1]` and `view(matrix, :, 1)`. Its type is `Colon`, and `(:)(1, 3)` is `1:3`. |
 | a call of a value | `action(x)` where `action` is a variable, `cell.compute(x)`, `make(1)(2)` |
 | the type of a value | `value::Type` |
 | a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
@@ -3140,7 +3167,7 @@ end
 | ``` `map` needs a tuple whose names the compiler knows, …``` | `map(f, options)` with `options::NamedTuple`. A run ends with the same text when only the run knows that the value has names |
 | `` `nameof` needs a type, label gives Label`` | a value in the place of a type, also for the other [questions about a type](#the-questions-about-a-type) and for `label <: Item` |
 | `` `nameof` has no name for a closure; …`` | `nameof(x -> x)` |
-| `` `supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, …`` | `supertype(Vector{Int})`, `supertype(DataType)` |
+| `` `supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, …`` | `supertype(Vector{Int})`, `supertype(Matrix{Int})`, `supertype(DataType)` |
 | `` `subtypes` needs an abstract type of the program, and Real is a type of the language, …`` | `subtypes(Real)`, `subtypes(Label)` |
 | `` `list_argument_types` needs a function that the compiler knows, …`` | a variable of the type `Function` or `Any` |
 | `` `list_argument_types` needs the place of an argument as a number in the text, …`` | `list_argument_types(width, place)` |
@@ -3293,6 +3320,9 @@ difference, and "no decision yet" stands where nobody accepted it.
 | The message of an exception that the library throws can be another one. | [library.md, what it has](../library/library.md#what-it-has) | no decision yet |
 | A type of the library has no module before its name, such as `TwicePrecision{Float64}`. Julia writes `Base.TwicePrecision{Float64}`. | [library.md, the bytes of a text](../library/library.md#the-bytes-of-a-text) | no decision yet |
 | The type of a `view` has three types in its braces, and not five. | [library.md, a part of a list without a copy](../library/library.md#a-part-of-a-list-without-a-copy) | no decision yet |
+| A view of rows and columns has the type `SubMatrix`. Julia writes `SubArray`. | [library.md, the matrices](../library/library.md#the-matrices) | no decision yet |
+| The text of a `BoundsError` has no size for a `BitMatrix`, for a view of a matrix and for an own type below `AbstractMatrix`: `attempt to access BitMatrix at index [3, 1]`. | [library.md, the matrices](../library/library.md#the-matrices) | no decision yet |
+| A set, a dictionary or a matrix that holds itself inside of a list has a smaller number in `#= circular reference @-1 =#`. | [The print of a value](#the-print-of-a-value) | no decision yet |
 | The print of a connection says `open`, where Julia can say `active` or `paused`. | [library.md, connections](../library/library.md#connections) | no decision yet |
 | A line of the log has a list, a dictionary, a `Char` and a function as `show` prints them, whole and without colors. | [library.md, the log](../library/library.md#the-log) | no decision yet |
 | The print of an array of days, moments or periods has the type before its bracket, such as `Date[Date("2026-11-24")]`. Julia leaves it out. | [library.md, days and moments](../library/library.md#days-and-moments) | no decision yet |
@@ -3335,6 +3365,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | a form that is "not in the language yet" for a type that only the run knows, and a type with more than 8 types inside each other | [Limits of today](#limits-of-today) | [174](../../design/architecture-decisions.md#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them) |
 | a value that Julia changes for its place, such as `(1,)` for a field of the type `Tuple{Float64}` | [Limits of today](#limits-of-today) | no decision yet |
 | `1:count` when only the run knows that `count` is a `Float64` | [Limits of today](#limits-of-today) | no decision yet |
+| a list from a rule over a matrix, when only the run knows that the values are a matrix | [An array with two dimensions](#an-array-with-two-dimensions) | [327](../../design/architecture-decisions.md#327-arraytn-is-a-struct-that-the-compiler-defines-and-all-its-functions-are-in-the-library) |
 | a write into the value of a constant | [Constants](#constants) | [266](../../design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it) |
 | a run in which each task waits. Julia hangs there. | [Tasks](#tasks) | [169](../../design/architecture-decisions.md#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia) |
 | a full memory, and an array or a text that is larger than the memory of the run. Julia throws an `OutOfMemoryError`. | [Limits of today](#limits-of-today) | [50](../../design/architecture-decisions.md#50-a-fault-is-an-exception) |

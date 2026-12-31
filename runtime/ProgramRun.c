@@ -82,7 +82,7 @@ enum StateType { TYPE_INT = 1, TYPE_BOOL, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, T
 // A float in the form of `string` of Julia, which is a number of JSON. JSON has no number for `NaN`, `Inf` and `-Inf`, so they are texts.
 static void print_float(double value, bool is_single) {
     char bytes[40];
-    size_t size = write_float_text(bytes, value, is_single, false, 'e');
+    size_t size = write_float_text(bytes, value, is_single, false, 'e', false);
     bool is_number = isfinite(value);
     if (!is_number) putchar('"');
     fwrite(bytes, 1, size, stdout);

@@ -1482,7 +1482,7 @@ function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeM
             # A type can leave its last type parameters open, and the run process needs each part.
             parts = get_type_arguments(names, fill_open_parts(checker.program, type))
         end
-        if is_made && !is_family_name(family)
+        if is_made && (!is_family_name(family) || family == NAME_ARRAY)
             words_of_family[2] = combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, FORMS_SLOT_START, family)))])
         end
         if is_made

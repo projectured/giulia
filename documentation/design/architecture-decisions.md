@@ -275,8 +275,9 @@ other calls go through the table, also those in the copy.
   compiled nearly all of them again, and the server used more than 3 GB of memory.
 - **Rejected for now:** two kinds of code, a quick one after an edit and a fast one later. It keeps each edit
   local, but the proof must then cover both.
-- **One exception, approved by the owner on 2026-12-25:** a caller also copies the small functions that the code of an own `getproperty` or `setproperty!` for one name calls ([decision 55](#55-a-struct-can-say-what-its-fields-give)).
+- **Two exceptions.** The first one, approved by the owner on 2026-12-25: a caller also copies the small functions that the code of an own `getproperty` or `setproperty!` for one name calls ([decision 55](#55-a-struct-can-say-what-its-fields-give)).
   Without it, each `document.title` has a call of the `getindex` of its cell.
+  The second one, approved by the owner on 2026-12-30: the limit is 64 nodes for the read and the write of one item of an array ([decision 343](#343-a-loop-over-an-array-holds-a-copy-of-the-read-and-of-the-write-of-an-item)).
 - **`@noinline` before a method** says that no caller holds a copy of it, as in Julia. It is a part of the content of the method, so an agent sees it, and a new one gives the
   callers new code. The owner approved it with the design of the weak references on 2026-12-22. A test needs it: it makes values in a function that ends, and
   a copy of this function in the test could keep their addresses in the frame of the test.
@@ -7511,6 +7512,21 @@ end
 - **Shown by:** [BinderTest.gl](../../test/BinderTest.gl), which gives the binder a tree that no text can give; and the kinds `reader` and `printer` of [comparison/](../../comparison/compare.jl), whose random texts
   ([RandomMacro.jl](../../test/RandomMacro.jl)) hold a macro call, a block and a short form directly beside a bracket, a comma and an operator.
 
+## 327. `Array{T,N}` is a struct that the compiler defines, and all its functions are in the library
+
+**Built** on the branch `matrix-of-the-library`. **The owner** chose a matrix as a struct of the library on 2026-12-27, and approved the start of this step on 2026-12-30. The definition in the compiler is a proposal of the assistant, and it differs from the text that the owner approved on 2026-12-27. The design is in
+[the plan](../../plan/pending/a-matrix-is-a-type-of-the-library.md#the-design-of-step-2).
+
+- **What it says:** `struct Array{T,N} <: AbstractArray{T,N}` has the fields `items::Vector{T}`, column after column, and `size::NTuple{N,Int}`. `Matrix{T}` is a name for `Array{T,2}`, and `Array{T,1}` is `Vector{T}`. The compiler makes the definition of the struct, as it makes those of `IOBuffer` and of the exceptions.
+  [library/matrix.gl](../../library/library/matrix.gl) has each function, also `Matrix{T}(undef, height, width)`.
+- **Why the compiler has the struct:** `Vector{Int}` is `Array{Int,1}` in Julia, and `Vector` is a type of the language. So the compiler must know that a `Vector{Int}` is an `Array`, for `value isa Array`, for a method with `items::Array{T,N}` and for the type of a list with a vector and a matrix.
+- **Rejected: the struct in the library, and only its name in the compiler.** The struct has four lines in both ways. But each rule for `Array` in the compiler and in the run process would first look for the thing of the library that has this name. And `value isa Array` would have no meaning in a program without the library.
+- **Only the library makes an array from its fields,** with `new{T,2}(items, size)` in its methods of `Base.Array`. So `Matrix{Int}([1, 2], (1, 2))` is an error, as in Julia, and the count of the items fits the size. The struct has no default constructor, also in a program without the library.
+- **`undef` is a value of the library,** `UndefInitializer()`, as in Julia. `Vector{T}(undef, count)` stays a form of the language.
+- **`:` alone is the function `:`,** with the type `Colon`. So `matrix[:, 1]` is `getindex(matrix, :, 1)`, and a program can write a method with `rows::Colon`.
+- **Not in this step:** a function that makes an array with three or more dimensions, and a list from a rule over a matrix, as `[x + 1 for x in matrix]`. The type `Array{Int,3}` is known. The list would be a `Vector` where Julia makes a matrix, so the compiler refuses it, and the run stops there when it alone knows the type.
+- **Shown by:** the comparison of the calls with stock Julia in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl), [MatrixPlaceTest.jl](../../test/MatrixPlaceTest.jl) and [MatrixRandomTest.jl](../../test/MatrixRandomTest.jl).
+
 ## 328. A function in code for a macro keeps its written form
 
 **Built** in [Note.gl](../../compiler/Note.gl) and [Printer.gl](../../compiler/Printer.gl). **The owner** decided on 2026-12-30 that code for a macro keeps the form that the person wrote: `->`, `function` or `do`. The rest is a proposal of the assistant.
@@ -7641,6 +7657,26 @@ get_width(label) = label.widht                # a wrong name: a warning at the e
 - **Rejected for now: the nearest name of a field in the warning.** The store has no list of all names of fields, and the server loads a thing of a program only when it needs it. No other message about a missing name has it.
 - **Shown by:** "a field that no struct has gets a warning, and a tuple can have it" in [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, and `test_checker_warns_about_a_field_that_no_struct_has` in [CheckerTest.gl](../../test/CheckerTest.gl).
 
+## 343. A loop over an array holds a copy of the read and of the write of an item
+
+**Built** on the branch `matrix-of-the-library`. **The owner** approved it on 2026-12-30, as the second exception to [decision 18](#18-a-small-function-is-copied-into-its-callers).
+
+- **What it says:** a caller copies a `getindex` or a `setindex!` with at most 64 nodes when its first argument is an array and each index is an `Int`, as in `matrix[row, column]`, `flags[index]` and `view[index] = item`. An array is a value of a type below `AbstractArray`, also of an own type. The limit is 20 nodes for each other function.
+- **Why:** such a method tests each index before it reads the item, so it has more than 20 nodes: the read of a `Matrix` has 51. Without the copy, each item of a loop needs a call through the table, and LLVM can not take the tests out of the loop. The time for one item, on a computer with other work:
+
+  | Loop | Limit 20 | Limit 64 | Stock Julia |
+  | --- | --- | --- | --- |
+  | the sum of a `Matrix{Float64}` | 4.4 ns | 0.5 to 1.0 ns | 0.41 ns |
+  | the write into a `Matrix{Float64}` | 5.1 ns | 0.4 to 1.1 ns | 0.07 ns |
+  | the read of a `BitVector` | 1.4 to 1.6 ns | 0.3 ns | 0.24 ns |
+
+- **Cost:** an executable with one loop over a matrix has 653,409 bytes, 7,104 more than without the copy (1.1 %). Each more loop adds about 250 bytes to this difference, so an executable with 100 loops is 4.5 % larger. The compiler has few such methods: its file has 448 bytes more, and a round has 0.04 % more instructions.
+- **Rejected: a higher limit for each function.** Decision 18 has the measure: with 40 nodes, the code of the reader is 1.5 times as large.
+- **Rejected: a copy that also holds the small functions that it calls.** It gave almost no more speed. In place of this, the write has two methods: one takes an item of the type of the array and calls nothing, and the other one takes each other item.
+- **An own array** gets the copy too. So a new body of its `getindex` compiles each function that reads an item with an `Int` for each index, when the body has at most 64 nodes. `@noinline` before the method stops this.
+- **The setting `copy limit`** of the compiler replaces both numbers.
+- **Shown by:** the test of the copies in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl).
+
 ## 344. A test that makes types with very long names runs again
 
 **Built** ([MadeType.h](../../runtime/MadeType.h), [TestRun.c](../../runtime/TestRun.c)). **The owner** said on 2026-12-30 "I agree with way A", to the question whether the server keeps no result when the run of a test made type names of more than 256 KB in total.
@@ -7658,3 +7694,18 @@ the result still holds. For this test, the first edit needed 52 s, and each late
 - **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
 - **Rejected: only the guide names the reasons.** An agent then sees a test in `ran` at each request, and nothing in the answer says why.
 - **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.
+
+## 348. The key `:compact` makes the text of a float short
+
+**Built** ([FloatText.c](../../runtime/FloatText.c), [LanguagePrint.gl](../../compiler/LanguagePrint.gl), [Checker.gl](../../compiler/Checker.gl)). **The owner** said on 2026-12-30 "Yes", to the question whether a float has at most 6 digits when the output asks for `:compact`, as in Julia.
+The design is a proposal of the assistant.
+
+Before, only an own `show` could read the key, and `print(IOContext(io, :compact => true), 1.23456789)` wrote all the digits. A table of DataFrames asks for the key in each cell.
+
+- **The text is that of Julia:** at most 6 digits for a `Float64` and a `Float32` in `print` and in `show`, and no `f0` in the `show` of a `Float32`. Each kind of value gives the key to its parts, and none sets it.
+- **Only an output that can have keys is asked.** A float that goes to an `IOBuffer`, to the standard output or into a text has the same code as without this decision. A `print` with many values asks one time.
+- **The runtime makes the digits short,** between the search for the shortest digits and their text. One function writes each float, so the print of an exception and the comparison of the tests also use it.
+- **Rejected: a rule in the library,** as `show(io, value)` with `round(value; sigdigits = 6)`. The digits of Julia come from the shortest digits and not from the value, so some texts would differ in the last digit.
+- **Rejected: a refusal of the key.** A package that sets it would then need a change.
+- **Not a part of it:** the key also decides in Julia whether the name of a function has its module, and Julia throws a `TypeError` for a key whose value is no `Bool`.
+- **Shown by:** [CompactPrintTest.jl](../../test/CompactPrintTest.jl) with each kind of value and with random floats, and the random comparison `prints`, both beside stock Julia.

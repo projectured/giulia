@@ -2,7 +2,7 @@
 # ways: in Giulia with the code of the library, in stock Julia with the same code, and in stock Julia with its own functions. The three results
 # must be equal, also the type of an exception. Random programs of the whole language also call the functions of the library.
 
-load_helpers("DateComparison", "LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguageProgram")
+load_helpers("DateComparison", "LanguageComparison", "LanguageRun", "LanguageText", "MatrixComparison", "RandomLanguageProgram")
 
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
@@ -11,9 +11,9 @@ const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 # `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `OrderFunctionTest` has `foldl`, `sort` and `isuppercase`, `CollectionFunctionTest` has the functions for values of any type, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
 # `PowerTest` has `^`, `log10` and `exp10`, and `AngleFunctionTest` has the angles, `log` and `cbrt`: these are functions of Julia that the comparison would replace. `TextFunctionTest`, `ListPartTest`, `FlagListTest`, `IteratorFunctionTest`,
 # `DeepCopyTest`, `EncodingFunctionTest`, `ClockTest`, `FloatRangeTest` and `LogTest` have the groups that their names say.
-# `PatternTest` has the regular expressions. `DateComparison` has the days and the moments, and a round of this comparison runs its random calls.
+# `PatternTest` has the regular expressions. `DateComparison` has the days and the moments, and a round of this comparison runs its random calls. The same holds for `MatrixComparison` with the matrices.
 const OTHER_GROUPS = ("library/generator.gl", "library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/pipe.gl", "library/process.gl", "library/address.gl", "library/socket.gl", "library/monitor.gl", "library/channel.gl", "library/asyncmap.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/floatrange.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl", "library/pattern.gl", "library/match.gl", "library/replacement.gl",
-                      "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl", "library/exception.gl", "library/clock.gl", "library/date.gl", "library/encoding.gl", "library/operator.gl", "library/write.gl", "library/log.gl")
+                      "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl", "library/exception.gl", "library/clock.gl", "library/date.gl", "library/encoding.gl", "library/operator.gl", "library/write.gl", "library/log.gl", "library/matrix.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -507,6 +507,7 @@ end
 "A round of the comparison `library`."
 function compare_library(random, call_count, program_count)
     direct, dates, programs = compare_library_calls(random, call_count), compare_random_dates(random, 4 * call_count), compare_library_programs(random, program_count)
-    return (; calls = direct.calls + dates.calls, direct.thrown, direct.other_nan_bits, program_calls = programs.calls, programs.no_winner, programs.limited,
-            different = direct.different + dates.different + programs.different)
+    matrices = compare_random_matrices(random, 4 * call_count)
+    return (; calls = direct.calls + dates.calls + matrices.calls, direct.thrown, direct.other_nan_bits, program_calls = programs.calls, programs.no_winner, programs.limited,
+            different = direct.different + dates.different + matrices.different + programs.different)
 end

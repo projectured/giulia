@@ -668,7 +668,7 @@ static void add_value(Description *description, const SideInput *input, int64_t 
     case TYPE_FLOAT64: case TYPE_FLOAT32: {
         char number[40];
         double float_value = type->kind == TYPE_FLOAT64 ? *(double *)value : *(float *)value;
-        number[write_float_text(number, float_value, type->kind == TYPE_FLOAT32, true, type->kind == TYPE_FLOAT32 ? 'f' : 'e')] = 0;
+        number[write_float_text(number, float_value, type->kind == TYPE_FLOAT32, true, type->kind == TYPE_FLOAT32 ? 'f' : 'e', false)] = 0;
         add_format(description, "%s", number);
         break;
     }

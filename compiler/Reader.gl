@@ -529,7 +529,7 @@ function check_definition_parts!(reading::Reading, node::Node)
         check_maintained_type!(reading, node)
     elseif node.kind == NODE_FUNCTION && takes_methods(node.name)
         check_language_method!(reading, node)
-    elseif node.name >= FIRST_TYPE && node.name <= LAST_C_TYPE || node.name >= FIRST_DEFINED_TYPE && node.name <= LAST_DEFINED_TYPE
+    elseif node.name >= FIRST_TYPE && node.name <= NAME_COLON_TYPE || node.name >= FIRST_DEFINED_TYPE && node.name <= LAST_DEFINED_TYPE
         add_error!(reading, node.line, describe_language_name(reading.names, node.name))
     elseif node.name >= FIRST_VALUE && node.name <= LAST_VALUE
         add_error!(reading, node.line, combine_texts([name, " is a value of the language"]))
@@ -600,7 +600,7 @@ function get_method_name(names::TextTable, name::Int)
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `eachindex`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `convert`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `eachindex`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `convert`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol`, `String`, `Array` and `Matrix`"
 
 # A condition names a struct of the program. Only the checker knows whether the name is one.
 function check_maintained_type!(reading::Reading, node::Node)
@@ -828,13 +828,13 @@ function is_written_own_type(names::TextTable, type::Node, parameters::Vector{No
                 return is_written_own_type(names, parameter.children[1], parameters, accepted)
             end
         end
-        return is_own_type(names, type.name) || has_number(accepted, get_type_name(names, type.name))
+        return has_own_values(names, type.name) || has_number(accepted, get_type_name(names, type.name))
     elseif is_type_of_name(type)
         return has_number(accepted, NAME_FUNCTION_TYPE)
     elseif type.kind != NODE_PARAMETERS
         return false
     elseif type.name != NAME_UNION
-        return is_own_type(names, type.name) || has_number(accepted, get_type_name(names, type.name))
+        return has_own_values(names, type.name) || has_number(accepted, get_type_name(names, type.name))
     end
     for member in type.children
         if !is_written_own_type(names, member, parameters, accepted)
@@ -844,9 +844,12 @@ function is_written_own_type(names::TextTable, type::Node, parameters::Vector{No
     return length(type.children) > 0
 end
 
-# Whether each value of a type has a type that the program defines.
+# Whether each value of a type has a type that the program defines. A `Matrix{Int}` counts as one: it is a struct whose functions are those of the library. An `Array{Int}` can also be a
+# `Vector{Int}`, which is a type of the language.
 function is_own_type(names::TextTable, type::Int)::Bool
-    if type >= FIRST_TYPE && type <= LAST_DEFINED_TYPE
+    if get_type_name(names, type) == NAME_ARRAY
+        return !is_abstract_array_type(names, type)
+    elseif type >= FIRST_TYPE && type <= LAST_DEFINED_TYPE
         return false
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
@@ -857,6 +860,16 @@ function is_own_type(names::TextTable, type::Int)::Bool
         return true
     end
     return !is_address_type(names, type) && !is_vector_type(names, type) && (!has_braces(names, type) || is_own_type(names, get_type_family(names, type)))
+end
+
+# Whether each value of a type in a signature is a struct. An `AbstractMatrix` has only structs below it, because the one array of the language is `Vector`.
+function has_own_values(names::TextTable, type::Int)
+    if is_own_type(names, type)
+        return true
+    elseif get_type_name(names, type) != NAME_ABSTRACT_ARRAY || has_open_dimensions(names, type)
+        return false
+    end
+    return get_text(names, get_type_arguments(names, type)[2]) != "1"
 end
 
 # Whether an operator takes a number of values. With one value, a comparison is a call of a method of the program, such as the `==(x)` that gives a test.
@@ -967,7 +980,7 @@ function add_written_types!(types::Vector{Int}, names::TextTable, type::Node, pa
         add_exact_types!(types, names, NAME_ANY)
     elseif type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && length(type.children) == 1 && type.children[1].kind == NODE_NAME && is_basic_type(type.children[1].name)
         push!(types, get_vector_type(names, type.children[1].name))
-    elseif !is_own_type(names, type.name) && get_type_name(names, type.name) != NAME_FUNCTION_TYPE
+    elseif !has_own_values(names, type.name) && get_type_name(names, type.name) != NAME_FUNCTION_TYPE
         add_exact_types!(types, names, type.name)
     end
 end
@@ -1032,7 +1045,12 @@ function takes_methods(name::Int)
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
            name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_CONVERT || is_wait_name(name) || name == NAME_MAINTAINS || name == NAME_PRECOMPILE ||
-           name == NAME_WRITE || name == NAME_IO_BUFFER || name == NAME_EACHINDEX || name == NAME_CMD_GEN || is_rule_name(name) || is_shown_name(name) || is_property_name(name) || lists_properties(name)
+           name == NAME_WRITE || name == NAME_IO_BUFFER || is_array_name(name) || name == NAME_EACHINDEX || name == NAME_CMD_GEN || is_rule_name(name) || is_shown_name(name) || is_property_name(name) || lists_properties(name)
+end
+
+# Whether a name is that of the struct of an array, whose methods make an array from another value: `Array`, or `Matrix` for the one with two dimensions.
+function is_array_name(name::Int)
+    return name == NAME_ARRAY || name == NAME_MATRIX
 end
 
 # Whether a name is `getproperty` or `setproperty!`, whose own methods say what `x.name` and `x.name = value` mean for a struct.
@@ -1086,7 +1104,7 @@ function check_supertype!(reading::Reading, node::Node)
             push!(children, node.children[index])
         end
         node.children = children
-    elseif supertype >= FIRST_TYPE && supertype <= LAST_C_TYPE && supertype != NAME_ANY || supertype == NAME_NAMED_TUPLE || has_number(reading.type_parameters, supertype)
+    elseif supertype >= FIRST_TYPE && supertype <= NAME_COLON_TYPE && supertype != NAME_ANY || supertype == NAME_NAMED_TUPLE || has_number(reading.type_parameters, supertype)
         message = combine_texts([get_text(reading.names, supertype), " is no abstract type, so it can not be a supertype"])
         add_error!(reading, type.line, message)
     elseif length(type.children) > 0
@@ -1221,8 +1239,8 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
         add_error!(reading, line, combine_texts(["`", text, "` is the name of a thing, so it can not be a variable"]))
     elseif name >= NAME_VECTOR && name <= LAST_TYPE && name != NAME_NOTHING || name == NAME_UNION
         add_error!(reading, line, combine_texts(["`", text, "` is a part of a type, so it can not be a variable"]))
-    elseif name >= FIRST_C_TYPE && name <= LAST_C_TYPE || name == NAME_CONDITION
-        # The reader puts the type into the place of the name of a type of C, so a variable with the name would have no use.
+    elseif name >= FIRST_C_TYPE && name <= NAME_COLON_TYPE || name == NAME_CONDITION
+        # The reader puts the type into the place of the name of a type of C and of `Colon`, so a variable with the name would have no use.
         add_error!(reading, line, combine_texts(["`", text, "` is a type of the language, so it can not be a variable"]))
     elseif name >= FIRST_VALUE && name <= LAST_VALUE
         add_error!(reading, line, combine_texts(["`", text, "` is a value of the language, so it can not be a variable"]))
@@ -1334,6 +1352,10 @@ end
 # Check a type. One in braces becomes one name, which is the same for each way to write it, and so does the type of a function.
 function check_type!(reading::Reading, node::Node)
     node.name = get_c_meaning(node.name)
+    if node.kind == NODE_NAME && node.name == NAME_COLON_TYPE
+        node.name = make_named_function_type(reading.names, NAME_COLON)
+        return
+    end
     if node.kind == NODE_NAME && can_be_type_name(node.name) && !is_repeated_form(reading.names, node)
         check_name!(reading, node.name, node.line)
         if is_value_parameter(reading, node.name)
@@ -1598,16 +1620,29 @@ function check_other_keywords!(reading::Reading, node::Node, name::Int)
     end
 end
 
+const ARRAY_BRACES_ARE = "the braces behind `Base.Array` hold the type of the elements and the number of the dimensions, as in `Base.Array{T,2}`, and the braces behind `Base.Matrix` hold only the type, as in `Base.Matrix{T}`"
+
 # Check the types in the braces behind the name of a method, and make one name of each.
 function check_method_braces!(reading::Reading, method::Node, braces::Node)
     if has_number(reading.type_parameters, method.name)
         add_code_error!(reading, method, combine_texts([get_text(reading.names, method.name), " is a type parameter, so nothing stands in braces behind it"]))
     end
     check_whole_type!(reading, braces)
-    for part in braces.children
-        type = read_type_part!(reading, part, method.name)
-        if type != 0
-            part.name = type
+    if method.name == NAME_ARRAY && length(braces.children) > 2
+        add_code_error!(reading, braces, ARRAY_BRACES_ARE)
+        return
+    end
+    types = Int[]
+    if method.name == NAME_ARRAY
+        types = read_array_parts!(reading, braces.children)
+    else
+        types = read_type_parts!(reading, method.name, braces.children)
+    end
+    # A part with an error has no type.
+    for index in 1:length(types)
+        if types[index] != 0
+            part = braces.children[index]
+            part.name = types[index]
             part.kind = NODE_NAME
             part.children = Node[]
         end
@@ -2561,8 +2596,11 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
             add_error!(reader.reading, node.line, combine_texts(["a path reads ", name, " before it has a value"]))
         elseif variable == 0 && !can_be_type_name(node.name) && node.name != NAME_NOTHING
             add_code_error!(reader.reading, node, TYPES_ARE)
-        elseif node.name == NAME_UNDEF
-            add_code_error!(reader.reading, node, NEW_ARRAY_FORM)
+        elseif node.name == NAME_COLON_TYPE
+            # The type `Colon` as a value is `typeof(:)`.
+            node.kind = NODE_CALL
+            node.name = NAME_TYPEOF
+            node.children = [Node(NODE_NAME, NAME_COLON, Node[], node.first, node.last, node.line, 0, 0, 0)]
         elseif variable == 0
             node.name = get_c_meaning(node.name)
             read_sign!(reader, node)
@@ -2637,7 +2675,7 @@ end
 # `Vector{T}(undef, count)`, an array with `count` elements. The node keeps only the count.
 function check_new_array!(reader::PathReader, node::Node, assigned::Vector{Bool})
     values = node.children
-    if length(values) != 2 || values[1].kind != NODE_NAME || values[1].name != NAME_UNDEF || values[2].kind == NODE_KEYWORD || values[2].kind == NODE_ASSIGNMENT
+    if length(values) != 2 || values[1].kind != NODE_NAME || get_text(reader.reading.names, values[1].name) != "undef" || values[2].kind == NODE_KEYWORD || values[2].kind == NODE_ASSIGNMENT
         add_code_error!(reader.reading, node, NEW_ARRAY_FORM)
         return
     end

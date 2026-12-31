@@ -1326,6 +1326,19 @@ function test_reader_refuses_a_bad_method_of_a_type_in_braces()
         RefusedText("function length{T}(x) where {T}\n return x\nend", 1, "length is a function of the language")])
 end
 
+# The braces of a method of an array follow the rules of the type `Array{T,N}`.
+function test_reader_refuses_bad_braces_of_a_method_of_an_array()
+    parts = "the braces behind `Base.Array` hold the type of the elements and the number of the dimensions"
+    dimensions = "the number of the dimensions of an array is a whole number in the text"
+    return are_refused([
+        make_refused_signature("Base.Array{T,2,3}(x::Row) where {T}", parts), make_refused_signature("Base.Matrix{T,2}(x::Row) where {T}", parts),
+        make_refused_signature("Base.Array{T,Int}(x::Row) where {T}", dimensions), make_refused_signature("Base.Array{T,true}(x::Row) where {T}", dimensions),
+        make_refused_signature("Base.Matrix{2}(x::Row)", "`Val` takes a symbol"), make_refused_signature("Base.Matrix{}(x::Row)", "a method of a type in braces"),
+        make_refused_signature("Base.Matrix{<:Row}(x::Row)", "write each type in the braces here"),
+        make_refused_signature("Base.Matrix(x::Int)", "the method of `Base.Matrix` needs an argument that takes only structs"),
+        make_refused_signature("Matrix{T}(x::Row) where {T}", "a method of it for a struct has the name `Base.Matrix`")])
+end
+
 function test_reader_refuses_a_type_parameter_with_a_bad_name_or_use()
     return are_refused([
         RefusedText("struct Box{Int}\nend", 1, "Int has a meaning here"),
@@ -1417,7 +1430,9 @@ function test_reader_gives_the_slot_of_a_method_of_a_type_in_braces()
             SlotCase("Box{T,S}(x::S) where {S, T}", "Box{#1,#2}(#2)"), SlotCase("Box{Int}(x)", "Box{Int}(Any)"),
             SlotCase("Box{Vector{T}}() where {T}", "Box{Vector{#1}}()"), SlotCase("Box{T}(x::S) where {T, S<:T}", "Box{#1}(#1)"),
             SlotCase("Box{T}(x::S, y::S) where {T, S<:T}", "Box{#1}(#2<:#1, #2)"), SlotCase("Box{T}(x; k::T = 1) where {T}", "Box{#1}(Any)"),
-            SlotCase("Box{T,Int}(x::Vector{T}) where {T}", "Box{#1,Int}(Vector{#1})")]
+            SlotCase("Box{T,Int}(x::Vector{T}) where {T}", "Box{#1,Int}(Vector{#1})"), SlotCase("Base.Matrix{T}(x::Row) where {T}", "Matrix{#1}(Row)"),
+            SlotCase("Base.Array{T,2}(x::Row) where {T}", "Matrix{#1}(Row)"), SlotCase("Base.Matrix(x::Row)", "Matrix(Row)"),
+            SlotCase("Base.Array{T,N}(x::Row) where {T, N}", "Array{#1,#2}(Row)"), SlotCase("Base.Array{T}(x::Row) where {T}", "Array{#1}(Row)")]
         if read_slot_lines(make_signature_text(case.signature)) != case.slot
             return false
         end
@@ -1429,6 +1444,7 @@ end
 function test_reader_refuses_two_methods_with_one_slot()
     return are_one_method([
         SignaturePair("f(x::Item)", "f(x::T) where {T<:Item}"),
+        SignaturePair("Base.Matrix{T}(x::Item) where {T}", "Base.Array{T,2}(x::Item) where {T}"),
         SignaturePair("f(x::A, y::Vector{A}) where {A}", "f(x::B, z::Vector{B}) where {B}"),
         SignaturePair("f(x::Vector)", "f(x::Vector{T}) where {T}"),
         SignaturePair("f(x::Union{A,Vector{B}}, y::Box{A,B}) where {A, B}", "f(x::Union{Vector{A},B}, y::Box{B,A}) where {A, B}")])
