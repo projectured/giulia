@@ -409,7 +409,7 @@ function test_reader_refuses_a_bad_update()
     place = "only a variable, a field or an element can get a value"
     return are_refused([
         make_refused_body("g(a) += 1", 2, place), make_refused_body("1 += 1", 2, place), make_refused_body("a + 1 += 1", 2, place), make_refused_body("(a, b) += (1, 2)", 2, place),
-        make_refused_body("a::Int += 1", 2, place), make_refused_body("a .+= 1", 2, "this is not in the language"), make_refused_body("a := 1", 2, "this is not in the language"),
+        make_refused_body("a::Int += 1", 2, place), make_refused_body("a .+= 1", 2, "this is not in the language"), make_refused_body("a .= 1", 2, "this is not in the language"), make_refused_body("a := 1", 2, "this is not in the language"),
         make_refused_body("g(a += 1)", 2, value),
         make_refused_body("g(; a += 1)", 2, "write a keyword of a call as"), make_refused_return("(a += 1,)", value), make_refused_return("(; a += 1)", value), make_refused_return("[a += 1]", value),
         make_refused_body("c += 1", 2, "a path reads c before it has a value"), make_refused_body("a +=", 3, "a value is missing"),
@@ -994,7 +994,7 @@ end
 
 function test_reader_refuses_a_bad_form_of_a_value()
     return are_refused([
-        make_refused_return("a .+ a", ""), make_refused_return("- 2a", "write `*`"), make_refused_return("!2a", "write `*`"), make_refused_return("2(a)a", "write `*`"),
+        make_refused_return("- 2a", "write `*`"), make_refused_return("!2a", "write `*`"), make_refused_return("2(a)a", "write `*`"),
         make_refused_return("2 a", "is missing between two statements"),
         make_refused_return("f{}(a)", ""), make_refused_return("true(1)", "write `*`"), make_refused_return("2true", "write `*`"),
         make_refused_return("0true", "write `*`"),
@@ -1007,7 +1007,7 @@ function test_reader_refuses_a_bad_form_of_a_value()
         make_refused_return(":≤", "a symbol has the form"), make_refused_return(":(≤)", "a symbol has the form"), make_refused_return(":->", "a symbol has the form"),
         make_refused_return("-:+a", "write `*`"), make_refused_return("getfield(a, :end)", "the name of a field is no keyword"), make_refused_return("getfield(a, :(===))", "the name of a field is no keyword"),
         make_refused_return("≤(a, 1)", "stand only between two values"), make_refused_return("f(≥, a)", "stand only between two values"), make_refused_return("≠", "stand only between two values"),
-        make_refused_return("a .≤ 1", ""), make_refused_body("return a ≤", 3, "a value is missing before `end`"), make_refused_return("a ≤= 1", ""),
+        make_refused_body("return a ≤", 3, "a value is missing before `end`"), make_refused_return("a ≤= 1", ""),
         make_refused_return(":(=)", "a symbol has the form"),
         make_refused_return(":(.=)", "a symbol has the form"), make_refused_return(":(::)", "a symbol has the form")])
 end
@@ -1142,6 +1142,17 @@ function test_reader_takes_a_joined_list()
         are_refused([make_refused_return("[a;; b]", form), make_refused_return("[a b; b a]", form), make_refused_return("[a, b; a]", form), make_refused_return("[a; b, a]", form), make_refused_return("[a; x for x in b]", form),
                      make_refused_return("[;]", "a value is missing before `;`"), make_refused_return("[a; b = 1]", assignment), make_refused_return("Int[b = 1; a]", assignment),
                      make_refused_return("promote_type()", "`promote_type` needs a type")])
+end
+
+# A dot behind the name of a function, or before an operator, makes a call for each element.
+function test_reader_takes_a_call_with_a_dot()
+    form = "a call with a dot takes no `...`, no `do` block and no function that the language reads by its text"
+    chain = "a chain of comparisons with dots is not in the language yet"
+    test = "`.&&` and `.||` are not in the language yet"
+    return are_read(wrap_each_in_function(["return f.(a)", "return f.(a, 1; k = b)", "return f.()", "return Box{Int}.(a)", "return a.f.(b)", "return (x -> x + 1).(a)", "return f.(a)[1].b", "return f(g.(a) .+ 1)",
+                                           "return a .+ b .* 2 .- .-a", "return .!(a .== b) .| (a .≤ 1)", "return 2f.(a) .^ 2", "return [a .+ 1; b]", "f.(a)\nreturn 1", "return a .+\n b"])) &&
+        are_refused([make_refused_return("f.(a...)", form), make_refused_return("Vector{Int}.(a)", "write `Vector{T}(undef, count)`"), make_refused_return("a .&& b", test), make_refused_return("a .|| b", test),
+                     make_refused_return("1 .< a .< 3", chain), make_refused_return("1 .< a < 3", chain), make_refused_return("f(.+)", "an operator with a dot is no value in the language yet")])
 end
 
 function test_reader_takes_numbers_and_operators()
