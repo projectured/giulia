@@ -392,6 +392,29 @@ The workflow of the night, [night.yml](../../.github/workflows/night.yml), has o
 - **The run ends itself after 60 minutes,** says how many checks it did not ask, and writes no report and no record. The step has 70 minutes and the job 80, so a run that hangs still gives its issue. A check that passes needs
   more time than a refused one, and more checks pass now than in step 2: on 2026-12-30, the 236 checks of `some.jl` and `keywordargs.jl` needed 130 s with 2 cores on a busy machine, and 94 of them pass.
 
+### 5.4 The first night with a report
+
+**The number of the night of 2026-12-31: 699 of 4,867 checks pass, which is 14.4 %,** with Giulia ff4b2870d. On 2026-12-25 it was 2.2 %. 4,138 checks have no answer of Giulia, 1 has a known difference, and 29 differ without a known cause. Two of the 4,138 stop the server with a
+fault, `core.jl:8282` and `namedtuple.jl:12`. The report of that night counted them as refused, and it has a row for each such check now.
+
+Three of these 31 faults and differences are gone on the branch `new-code-land` dfdcd8fc3, so its land closes them: `core.jl:1226`, `namedtuple.jl:12` (fault 443) and `some.jl:85` (fault 444). The other 28 stay there. The causes come from the
+source of that branch, by reading.
+
+| Fault | Checks | The smallest program | Giulia | Julia | Cause |
+|---|---|---|---|---|---|
+| 435 | `core` 1902 | `eltype(C_NULL)` | `Any` | `Nothing` | `library/library/type.gl` has no method of `eltype` for `Ptr{T}`, so the one for each type answers. |
+| 436 | `core` 6604, 6605 | `isdefined(Int, 5)` | `true` | `false` | Giulia knows how many fields a `DataType` has in Julia, and not which of them have a value. The field 5, `instance`, has none for `Int`. `write_defined_number!` and `take_field_at` answer from the count. |
+| 437 | `core` 7207 | `A = [1, 2]; popfirst!(A); resize!(A, typemax(Int))` | an exception of another type | an `OverflowError` | `resize!` in `library/library/array.gl` tests only for a count below 0. Without `popfirst!`, Julia throws an `ArgumentError`. |
+| 438 | `core` 9391, 9392, 9394 | `Union{Tuple{},Tuple{Any,Vararg}}` | a union of two types | `Tuple` | `make_union_type` keeps each member. Julia joins tuple types that differ only in their count, when one of them has a `Vararg`. |
+| 439 | `operators` 195, 196, 223, 224, 226 | `repr(uppercase ∘ first)`, `repr(!isnan)` | the print of a struct | `"uppercase ∘ first"`, `"!isnan"` | `ComposedFunction` and `OppositeFunction` have no `show` in `library/library/function.gl`. |
+| 440 | `core` 2838, 2839; `tuple` 28, 35, 36, 37, 41 | `convert(Tuple{Int,Vararg{Int}}, (1.0, 2, 0x3))` | the run stops | `(1, 2, 3)` | `convert_value` in `runtime/OpenOperation.h` has no change into a tuple type with a `Vararg`, and the checker reads `Vararg` there as the name of a type. |
+| 441 | `core` 8683 to 8686, 8689, 8690 | a `struct Holds{T}` with a field `a::Pair{Symbol,T}` and `new{T}()` | the run stops | a value without `a` | `check_empty_fields!`: a struct that can not change needs a value in each field with an address, because the address 0 there also says that an element of an array has no value. |
+| 442 | `core` 8282 | `struct A{N} children::NTuple{N,A{N}} end` with `fieldtype(A{2}, 1)` | the stack of the server is full | `Tuple{A{2},A{2}}` | `holds_itself` does not see that `A{2}` holds itself, so the layout has no end. |
+| none | `core` 2162 | `Free(value::T, args...) where {T} = Free{T}(value, args...)`, called with a value of an open type | the run stops | a `Free{Int}` | The type parameter of a method with `args...` in a call that the run selects. The message names its plan: step 4 of [a call selects its method when the program runs](a-call-selects-its-method-when-the-program-runs.md). |
+
+**`functional.jl:173` is no wrong answer.** It assigns to the variable of the outer loop in a list with two loops, `[(t = (i, j); i = nothing; t) for i in 1:3 for j in 1:i]`. Giulia gave another list there without a word. The owner decided to refuse the form
+(decision 350), and the branch `joined-language-3` does it. The check then counts as refused.
+
 ## 6. Risks
 
 - **A test in Giulia hides a fault of Giulia.** When the code for `==` is wrong, a check can pass for the wrong reason. The random comparisons look from outside, and they stay.
