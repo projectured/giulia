@@ -152,13 +152,17 @@ last: a row without it is empty.
 
 ### The near rows
 
-Before the table of selections, a search looks at one place of a small table, the near rows ([decision 296](../../design/architecture-decisions.md#296-a-call-that-a-run-repeats-finds-its-row-with-numbers)). The key of a near row is two
+Before the table of selections, a search looks at two places of a small table, the near rows ([decision 296](../../design/architecture-decisions.md#296-a-call-that-a-run-repeats-finds-its-row-with-numbers)). The key of a near row is two
 words of numbers. The first word has the use (a call, a field, a called field or a property), the slot and the number of the first type. The second word has the numbers of the other types, or the address of the
 name. So a call that finds its row there reads no description, no name and no block of methods.
 
 - **The second search of a call writes its near row,** from the row of the table of selections. A call that runs one time writes nothing here. A call without a method, a property that is written and can reach an own
   method, and a call with more numbers than the key can hold always ask the table of selections.
-- **Each key has one place,** and a new row takes the place of the old one. There are 64 places of 32 bytes first, and at most 1,024: their count doubles when the table of selections doubles. They lie
+- **Each key has two places,** which its hash gives. A new row takes its first place, and the old row there moves to its other one. A new row moves at most four others (`NEAR_MOVES`), and the last one is lost. With one
+  place for each key, two calls of a loop could take it from each other in each round. The code of a call looks only at the first place. The rare functions that ask the table of selections look at the other one before.
+- **No search sees a row in the middle of a move.** Only the thread of the run reads and writes its near rows, and a search copies its answer before other code runs. The time limit can end a move, but the next run
+  empties all near rows first. A program with more threads gives each thread its own near rows.
+- **The room grows.** There are 64 places of 32 bytes first, and at most 1,024: their count doubles when the table of selections doubles. They lie
   behind this table in the same memory, so a program with few calls writes into no more pages.
 - **A type keeps its number when its description changes.** So each event that can change an answer empties all near rows: the start of a run, a new code file, a new name of a field, and the end of the types that a run
   made (`clear_near_rows` in [Machine.c](../../../runtime/Machine.c)).

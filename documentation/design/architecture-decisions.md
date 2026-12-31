@@ -7113,10 +7113,15 @@ descriptions of the types, to make the hash of their addresses and to compare th
 - **Rejected: the key in the row of the table of selections.** It saves the read of the second array, but the hash and the descriptions stay.
 - **Rejected: the last row at the place of the call.** It needs other code for each call, so each executable gets larger.
 - **Rejected: one counter for the changes of all types.** No search of an executable checks a type, so nothing can go away there.
+- **Each key has two places, and a new row moves up to four others** (fault 489). This is a proposal of the assistant. With one place, a loop can have two calls whose rows take it from each other in each round. The numbers of the
+  types decide this, and they come from the order in which the program got its types. So one program, `DictionaryCopies`, needed 13 % more instructions in 7 of 26 orders. Now these 7 orders need 1.6 % more than the other 19, which did not change. *Rejected:* the place beside
+  the first one as the second one, because three calls then share two places in one of the 26 orders. *Rejected:* to look at both places in the code of each call,
+  because each call then pays six instructions. *Rejected:* more moves, because a program with more calls than places pays for them at each new row.
 - **Rejected: 2,048 places.** The three sets need 0.4 % fewer instructions, for two times the memory.
 - **A program with more than one thread** must give each thread its own near rows, because a row has more than one word.
 - **Shown by:** "a row that a process used often ends with the program that gave it" in [NearRowTest.jl](../../test/NearRowTest.jl), for a new method, a deleted method, a merge, another supertype, an own property and
   fields at other places. A second test compares 1,728 calls with stock Julia, more than the near rows have places.
+  [SelectionEnds.c](../../test/SelectionEnds.c) compares 200,000 random searches with a model, and asks whether 200 loops with 12 random calls keep all their rows.
 - **An end of a run at any instruction leaves the rows in order** (fault 282). The time limit can end C code, and the process of a program goes on. Each write that makes a row or a room valid comes after what it needs. Rejected: to hold the
   time limit for each new row, because that needs two calls of the system. Shown by "a run that ends at any instruction leaves the rows in order" in the same file.
 

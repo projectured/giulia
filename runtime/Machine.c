@@ -2448,7 +2448,8 @@ static Selection *find_selection_row(char **table, const int64_t *methods, const
 }
 
 // The near rows: a small table before the table of selections, with the rows that the run used last. The key of a near row has the numbers of the slot and of the types, and not the
-// addresses behind them, so a call that finds its row there reads no name, no description and no block of methods. Each row has one place, and a new row takes the place of an old one.
+// addresses behind them, so a call that finds its row there reads no name, no description and no block of methods. A row stands at one of two places, which its hash gives. A new row takes its
+// first place, and the old row there moves to its other one. With only one place for each key, two calls of a loop could take it from each other in each round.
 // Such a row says nothing about the descriptions that its selection read. So the near rows hold only for the program table of the run, and each new run, entry and name empties them.
 // A traced run has two tables with other code for the same slots, and none of them is that of the run, so it uses only the table of selections.
 typedef struct {
@@ -2464,6 +2465,7 @@ enum { NEAR_NUMBER_BITS = 25 };         // the bits of the number of a slot or o
 _Static_assert(SLOT_LIMIT + MADE_TYPE_LIMIT < 1 << NEAR_NUMBER_BITS, "a number needs more bits in a near row");
 // The near rows lie behind the table of selections in the same memory and grow with it, so a program with few rows writes into few pages.
 enum { FIRST_ROOM_BITS = 6, LAST_NEAR_BITS = 10 };      // the first room of the table of selections and the largest number of near rows are 2 to these powers
+enum { NEAR_MOVES = 4 };                // the most rows that a new near row moves. In a program with more calls than places, most new rows move so many
 static NearRow no_near_rows[2];         // of a process whose table of selections is empty
 static NearRow *near_rows = no_near_rows;
 static int near_shift = 63;             // only the highest bits of a hash depend on each bit of the key, so they give the place
@@ -2483,22 +2485,42 @@ static NearKey make_near_select_key(int64_t methods_slot, const int64_t *types, 
     return (NearKey){0, 0};
 }
 
-static inline NearRow *get_near_place(NearKey key) {
-    uint64_t hash = (key.place ^ (key.others << 32 | key.others >> 32)) * 0x9E3779B97F4A7C15u;
-    return &near_rows[hash >> near_shift];
+// The first place of a key is `hash >> near_shift`.
+static inline uint64_t hash_near_key(NearKey key) { return (key.place ^ (key.others << 32 | key.others >> 32)) * 0x9E3779B97F4A7C15u; }
+
+// Of the two places of a key, the one that is not `place`.
+static inline uint64_t get_other_place(uint64_t hash, uint64_t place) { return place ^ ((hash << LAST_NEAR_BITS) >> near_shift | 1); }
+
+static inline bool is_near_row(const NearRow *row, NearKey key) { return row->key.place == key.place && row->key.others == key.others; }
+
+// The near row at the first place of a key, or NULL. Most rows stand there, so each call begins with this search.
+static inline const NearRow *find_near_row(char **table, NearKey key) {
+    const NearRow *row = &near_rows[hash_near_key(key) >> near_shift];
+    return is_near_row(row, key) && table == near_table ? row : NULL;
 }
 
-static inline const NearRow *find_near_row(char **table, NearKey key) {
-    const NearRow *row = get_near_place(key);
-    return row->key.place == key.place && row->key.others == key.others && table == near_table ? row : NULL;
+// The near row at the other place of a key, or NULL. Each function that asks the table of selections looks there first, so a call whose row stands at its first place pays nothing for this search.
+static RARE const NearRow *find_moved_row(char **table, NearKey key) {
+    uint64_t hash = hash_near_key(key);
+    const NearRow *row = &near_rows[get_other_place(hash, hash >> near_shift)];
+    return key.place && is_near_row(row, key) && table == near_table ? row : NULL;
 }
 
 // The time limit can end the run at each instruction here, and the process of a program continues with the next step. So the mark that there are rows comes first.
+// No search sees a row in the middle of a move: only the thread of the run reads and writes the rows, each search copies its answer before other code runs, and a new run empties them.
 static RARE void write_near_row(char **table, NearKey key, int64_t entry, const int64_t *selected) {
     if (!key.place || table != near_table) return;
     has_near_rows = true;
     __atomic_signal_fence(__ATOMIC_SEQ_CST);
-    *get_near_place(key) = (NearRow){key, entry, selected};
+    NearRow row = {key, entry, selected};
+    uint64_t place = hash_near_key(key) >> near_shift;
+    for (int moves = 0;; moves++) {
+        NearRow old = near_rows[place];
+        near_rows[place] = row;
+        if (!old.key.place || moves == NEAR_MOVES) return;
+        row = old;
+        place = get_other_place(hash_near_key(row.key), place);
+    }
 }
 
 RARE void clear_near_rows(void) {
@@ -3801,6 +3823,11 @@ static RARE char *take_found_method(char **table, int64_t methods_slot, const in
 
 // Selects the method of `select_method` with the table of selections.
 static RARE char *select_other_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count, NearKey key) {
+    const NearRow *near = find_moved_row(table, key);
+    if (near) {
+        get_machine(table)->selected_types = near->selected;
+        return table[near->entry];
+    }
     const Selection *row = select_row(table, select_slot, methods_slot, types, count, true);
     if (row->entry > 0) write_near_row(table, key, row->entry, row->selected);
     return take_found_method(table, methods_slot, types, count, (FoundMethod){row->entry, row->selected});
@@ -3821,6 +3848,7 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
 static char *select_by_parts(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     NearKey key = make_near_select_key(methods_slot, types, count);
     const NearRow *near = key.place ? find_near_row(table, key) : NULL;
+    if (!near) near = find_moved_row(table, key);
     FoundMethod method = {0};
     if (near) {
         method = (FoundMethod){near->entry, near->selected};
@@ -3953,6 +3981,8 @@ _Noreturn static RARE void stop_search(char **table, const char *value, int64_t 
 
 // Looks for the field of `find_used_entry` in the table of selections, and adds a row for a new one.
 static RARE int64_t find_used_row(char **table, int64_t slot, int64_t type, NearKey near_key) {
+    const NearRow *near = find_moved_row(table, near_key);
+    if (near) return near->entry;
     const Machine *machine = get_machine(table);
     const Text *name = machine->names[slot], *fields = machine->field_names ? machine->field_names[type] : NULL;
     if (!name || !fields) fail("the process does not have the names of the fields");
@@ -4232,6 +4262,8 @@ static void record_field_name(char **table, int64_t slot, int64_t type, const Te
 
 // Looks for the name of `find_called_entry` in the table of selections, and adds a row for a new one.
 static RARE int64_t find_called_row(char **table, int64_t slot, int64_t type, const Text *symbol, NearKey near_key) {
+    const NearRow *near = find_moved_row(table, near_key);
+    if (near) return near->entry;
     const Text *name = symbol ? symbol : get_machine(table)->names[slot], *fields = get_field_names(table, type);
     if (!name) fail("the process does not have the name of a field");
     int64_t *key = make_key_room(3);
@@ -4377,6 +4409,8 @@ static RARE FoundProperty find_property(char **table, int64_t list_slot, const i
 // Looks for the property of a struct in the table of selections, and adds a row for a new one. A write that can reach an own method depends on the type of the new value too, so it gets
 // no near row.
 static RARE FoundProperty find_property_row(char **table, int64_t list_slot, int64_t type, const Text *symbol, const Text *field_name, const char *new_value, NearKey near_key) {
+    const NearRow *near = find_moved_row(table, near_key);
+    if (near) return (FoundProperty){near->entry, near->selected, false};
     const int64_t *list = (const int64_t *)table[list_slot];
     int64_t types[3] = {type, list[PROPERTY_SYMBOL], 0}, key[5], size = 0;
     const Text *fields = get_field_names(table, type);
