@@ -381,6 +381,9 @@ end
 `entry::Entry`, `pair::Tuple{Int,Entry}` and `box::Box{Entry}` with `struct Box{T} value::T end` are the error "Entry holds itself", because each value needs another one first. Two structs whose definitions name each other are the same error,
 because Julia needs each of them before the other one: `struct A items::Vector{B} end` and `struct B items::Vector{A} end`. `Union{Nothing,B}` does not count there.
 
+A number in the braces can decide it: with `struct Tree{N} trees::NTuple{N,Tree{N}} end`, `Tree{0}(())` is a value, and `Tree{2}` is the error "Tree{2} has no value: Tree{2} holds itself". In Julia the type `Tree{2}` exists,
+but a value of it needs two other ones first.
+
 ### The abstract types of the arrays
 
 `AbstractArray{T,N}` stands above each array with elements of the type `T` and `N` dimensions. `AbstractVector{T}` is a name for `AbstractArray{T,1}`, and `AbstractMatrix{T}` for `AbstractArray{T,2}`
