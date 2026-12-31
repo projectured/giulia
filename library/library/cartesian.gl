@@ -1,0 +1,284 @@
+# The places of the elements of a matrix. `CartesianIndex(row, column)` is one place, and `CartesianIndices(matrix)` has all of them, column after column. As in Julia, both types have the
+# number of the dimensions in their braces. The language has arrays with one and with two dimensions, and a place can have three parts too.
+
+abstract type AbstractCartesianIndex₅₅₃₉₃{N} end
+
+struct CartesianIndex₅₅₃₉₄{N} <: AbstractCartesianIndex{N}
+    I₅₅₃₉₈::NTuple{N,Int}
+end
+
+function CartesianIndex₅₅₃₉₄(place::Int)::CartesianIndex{1}
+    return CartesianIndex{1}((place,))
+end
+
+function CartesianIndex₅₅₃₉₄(row::Int, column::Int)::CartesianIndex{2}
+    return CartesianIndex{2}((row, column))
+end
+
+function CartesianIndex₅₅₃₉₄(row::Int, column::Int, page::Int)::CartesianIndex{3}
+    return CartesianIndex{3}((row, column, page))
+end
+
+# `Tuple(place)` takes the parts one after the other, as from each other value. Julia has a method for it, and throws an exception for a loop over a place.
+function Base.iterate(place::CartesianIndex{N},
+                      dimension::Int = 1)::Union{Nothing,Tuple{Int,Int}} where {N}
+    if dimension > N
+        return nothing
+    end
+    return (place.I[dimension], dimension + 1)
+end
+
+function Base.length(place::CartesianIndex{N})::Int where {N}
+    return N
+end
+
+function Base.getindex(place::CartesianIndex{N}, dimension::Int)::Int where {N}
+    return place.I[dimension]
+end
+
+function Base.show(io::IO, place::CartesianIndex{N})::Nothing where {N}
+    print(io, "CartesianIndex")
+    if N == 1
+        print(io, "(", place.I[1], ")")
+    else
+        show(io, place.I)
+    end
+    return nothing
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the arithmetic
+function join_places₅₅₃₉₅(join::F, place::Tuple{Int}, other::Tuple{Int})::Tuple{Int} where {F}
+    return (join(place[1], other[1]),)
+end
+
+function join_places₅₅₃₉₅(join::F, place::Tuple{Int,Int},
+                          other::Tuple{Int,Int})::Tuple{Int,Int} where {F}
+    return (join(place[1], other[1]), join(place[2], other[2]))
+end
+
+function join_places₅₅₃₉₅(join::F, place::Tuple{Int,Int,Int},
+                          other::Tuple{Int,Int,Int})::Tuple{Int,Int,Int} where {F}
+    return (join(place[1], other[1]), join(place[2], other[2]), join(place[3], other[3]))
+end
+
+function Base.:(+)(place::CartesianIndex{N}, other::CartesianIndex{N})::CartesianIndex{N} where {N}
+    return CartesianIndex{N}(join_places(+, place.I, other.I))
+end
+
+function Base.:(-)(place::CartesianIndex{N}, other::CartesianIndex{N})::CartesianIndex{N} where {N}
+    return CartesianIndex{N}(join_places(-, place.I, other.I))
+end
+
+# The smaller one of the parts in each dimension, so the result can be a third place.
+function min₂₄(place::CartesianIndex{N}, other::CartesianIndex{N})::CartesianIndex{N} where {N}
+    return CartesianIndex{N}(join_places(min, place.I, other.I))
+end
+
+function max₂₃(place::CartesianIndex{N}, other::CartesianIndex{N})::CartesianIndex{N} where {N}
+    return CartesianIndex{N}(join_places(max, place.I, other.I))
+end
+
+# The order in which a loop comes to the places: the last dimension decides first.
+function Base.isless(place::CartesianIndex{N}, other::CartesianIndex{N})::Bool where {N}
+    for number in 1:N
+        dimension = N + 1 - number
+        if place.I[dimension] != other.I[dimension]
+            return place.I[dimension] < other.I[dimension]
+        end
+    end
+    return false
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ all places
+struct CartesianIndices₅₅₃₉₆{N, R<:NTuple{N,AbstractUnitRange{Int}}} <: AbstractArray{CartesianIndex{N},N}
+    indices₅₅₃₉₉::R
+end
+
+function CartesianIndices₅₅₃₉₆(ranges::Tuple{A})::CartesianIndices{1,Tuple{A}} where {A<:AbstractUnitRange{Int}}
+    return CartesianIndices{1,Tuple{A}}(ranges)
+end
+
+function CartesianIndices₅₅₃₉₆(ranges::Tuple{A,B})::CartesianIndices{2,Tuple{A,B}} where {A<:AbstractUnitRange{Int},
+        B<:AbstractUnitRange{Int}}
+    return CartesianIndices{2,Tuple{A,B}}(ranges)
+end
+
+function CartesianIndices₅₅₃₉₆(size::Tuple{Int})::CartesianIndices{1,Tuple{OneTo{Int}}}
+    return CartesianIndices((OneTo(size[1]),))
+end
+
+function CartesianIndices₅₅₃₉₆(size::Tuple{Int,Int})::CartesianIndices{2,Tuple{OneTo{Int},OneTo{Int}}}
+    return CartesianIndices((OneTo(size[1]), OneTo(size[2])))
+end
+
+function CartesianIndices₅₅₃₉₆(items::A)::CartesianIndices{1,Tuple{OneTo{Int}}} where {A<:AbstractVector}
+    return CartesianIndices((length(items),))
+end
+
+function CartesianIndices₅₅₃₉₆(matrix::A)::CartesianIndices{2,Tuple{OneTo{Int},OneTo{Int}}} where {A<:AbstractMatrix}
+    return CartesianIndices(size(matrix))
+end
+
+# The places from one corner to the other one.
+function Base.:(:)(first::CartesianIndex{1},
+                   last::CartesianIndex{1})::CartesianIndices{1,Tuple{UnitRange{Int}}}
+    return CartesianIndices((first.I[1]:last.I[1],))
+end
+
+function Base.:(:)(first::CartesianIndex{2},
+                   last::CartesianIndex{2})::CartesianIndices{2,Tuple{UnitRange{Int},UnitRange{Int}}}
+    return CartesianIndices((first.I[1]:last.I[1], first.I[2]:last.I[2]))
+end
+
+function size₇₁₇₂(places::CartesianIndices{1,R})::Tuple{Int} where {R}
+    return (length(places.indices[1]),)
+end
+
+function size₇₁₇₂(places::CartesianIndices{2,R})::Tuple{Int,Int} where {R}
+    return (length(places.indices[1]), length(places.indices[2]))
+end
+
+function Base.getindex(places::CartesianIndices{1,R}, place::Int)::CartesianIndex{1} where {R}
+    if place < 1 || place > length(places.indices[1])
+        throw(BoundsError(places, (place,)))
+    end
+    return CartesianIndex(places.indices[1][place])
+end
+
+function Base.getindex(places::CartesianIndices{2,R}, row::Int,
+                       column::Int)::CartesianIndex{2} where {R}
+    rows, columns = places.indices
+    if row < 1 || row > length(rows) || column < 1 || column > length(columns)
+        throw(BoundsError(places, (row, column)))
+    end
+    return CartesianIndex(first(rows) + row - 1, first(columns) + column - 1)
+end
+
+function Base.iterate(places::CartesianIndices{2,R})::Union{Nothing,Tuple{CartesianIndex{2},CartesianIndex{2}}} where {R}
+    rows, columns = places.indices
+    if length(rows) == 0 || length(columns) == 0
+        return nothing
+    end
+    place = CartesianIndex(first(rows), first(columns))
+    return (place, place)
+end
+
+function Base.iterate(places::CartesianIndices{2,R},
+                      place::CartesianIndex{2})::Union{Nothing,Tuple{CartesianIndex{2},CartesianIndex{2}}} where {R}
+    rows, columns = places.indices
+    row, column = place.I
+    if row < last(rows)
+        next = CartesianIndex(row + 1, column)
+        return (next, next)
+    elseif column < last(columns)
+        next = CartesianIndex(first(rows), column + 1)
+        return (next, next)
+    end
+    return nothing
+end
+
+function Base.in(place::CartesianIndex{2}, places::CartesianIndices{2,R})::Bool where {R}
+    return place.I[1] in places.indices[1] && place.I[2] in places.indices[2]
+end
+
+function Base.show(io::IO, places::CartesianIndices{1,R})::Nothing where {R}
+    print(io, "CartesianIndices((", describe_places(places.indices[1]), ",))")
+    return nothing
+end
+
+function Base.show(io::IO, places::CartesianIndices{2,R})::Nothing where {R}
+    print(io, "CartesianIndices((", describe_places(places.indices[1]), ", ",
+          describe_places(places.indices[2]), "))")
+    return nothing
+end
+
+# The places of one dimension: a count for those from 1 to this count.
+function describe_places₅₅₃₉₇(places::OneTo{Int})::String
+    return string(length(places))
+end
+
+function describe_places₅₅₃₉₇(places::R)::String where {R<:AbstractUnitRange{Int}}
+    return string(first(places), ":", last(places))
+end
+
+# --------------------------------------------------------------------------------------------------------------------- the elements at places
+function Base.getindex(items::A, place::CartesianIndex{1})::T where {T, A<:AbstractVector{T}}
+    return items[place.I[1]]
+end
+
+function Base.getindex(matrix::A, place::CartesianIndex{2})::T where {T, A<:AbstractMatrix{T}}
+    return matrix[place.I[1], place.I[2]]
+end
+
+function Base.setindex!(items::A, item::S, place::CartesianIndex{1})::A where {A<:AbstractVector, S}
+    items[place.I[1]] = item
+    return items
+end
+
+function Base.setindex!(matrix::A, item::S, place::CartesianIndex{2})::A where {A<:AbstractMatrix,
+        S}
+    matrix[place.I[1], place.I[2]] = item
+    return matrix
+end
+
+# The elements at each place of a list, as a list.
+function Base.getindex(matrix::A, places::P)::Vector{T} where {T, A<:AbstractMatrix{T},
+        P<:AbstractVector{CartesianIndex{2}}}
+    return T[matrix[place] for place in places]
+end
+
+function Base.getindex(matrix::A, places::CartesianIndices{2,R})::Matrix{T} where {T,
+        A<:AbstractMatrix{T}, R}
+    return matrix[places.indices[1], places.indices[2]]
+end
+
+function view₈₈₉₇(matrix::A, places::CartesianIndices{2,R}) where {T, A<:AbstractMatrix{T}, R}
+    return view(matrix, places.indices[1], places.indices[2])
+end
+
+function checkbounds₈₃₂₈(::Type{Bool}, matrix::A, row::Int,
+                         column::Int)::Bool where {A<:AbstractMatrix}
+    height, width = size(matrix)
+    return 1 <= row <= height && 1 <= column <= width
+end
+
+function checkbounds₈₃₂₈(::Type{Bool}, matrix::A, place::Int)::Bool where {A<:AbstractMatrix}
+    return 1 <= place <= length(matrix)
+end
+
+function checkbounds₈₃₂₈(::Type{Bool}, matrix::A,
+                         place::CartesianIndex{2})::Bool where {A<:AbstractMatrix}
+    return checkbounds(Bool, matrix, place.I[1], place.I[2])
+end
+
+function checkbounds₈₃₂₈(matrix::A, place::P)::Nothing where {A<:AbstractMatrix,
+        P<:Union{CartesianIndex{2},Int}}
+    if !checkbounds(Bool, matrix, place)
+        throw(BoundsError(matrix, (place,)))
+    end
+    return nothing
+end
+
+function checkbounds₈₃₂₈(matrix::A, row::Int, column::Int)::Nothing where {A<:AbstractMatrix}
+    if !checkbounds(Bool, matrix, row, column)
+        throw(BoundsError(matrix, (row, column)))
+    end
+    return nothing
+end
+
+function first₇₁₇₅(matrix::A)::T where {T, A<:AbstractMatrix{T}}
+    return matrix[1]
+end
+
+function last₇₁₇₆(matrix::A)::T where {T, A<:AbstractMatrix{T}}
+    return matrix[length(matrix)]
+end
+
+function keys₇₁₅₃(matrix::A)::CartesianIndices{2,Tuple{OneTo{Int},OneTo{Int}}} where {A<:AbstractMatrix}
+    return CartesianIndices(matrix)
+end
+
+# The matrix with the values of a function for each element.
+function map₇₂₀₃(change::F, matrix::A)::Matrix where {F, A<:AbstractMatrix}
+    return shape_items([change(matrix[place]) for place in 1:length(matrix)], size(matrix))
+end

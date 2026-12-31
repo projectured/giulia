@@ -217,6 +217,8 @@ function check_not_empty₇₂₀₂(count::Int)
     return nothing
 end
 
+function map₇₂₀₃ end
+
 # The results of a function for the items of a collection, in the order of the items. The type of the array is the nearest one above the results.
 function map₇₂₀₃(change::F, items::I)::Vector where {F, I}
     return [change(item) for item in items]

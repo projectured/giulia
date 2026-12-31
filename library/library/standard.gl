@@ -284,3 +284,8 @@ function exit₉₀₆₆(code::I = 0) where {I<:Integer}
     call_system(:exit, Int(Int32(code)))
     error("the program did not end")
 end
+
+# A list from a rule with a `,` between two loops asks for the count, which only a loop over the items finds.
+function find_item_shape₅₅₃₆₉(items::EachLine{T})::Nothing where {T<:InputStream}
+    return nothing
+end
