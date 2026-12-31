@@ -39,6 +39,7 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "print(count)", "sleep(count) + 1", "length + 1", "begin\n    print(name)\n    length\nend", "(; length)", "((x; size) -> x + size)(1; size = length)", "((x; size = length) -> x + size)(1)", "((x, y = count; size = y + count) -> x + size)(1)", "((x; count = 2, size = count) -> x + size)(1) + count", "\"\$length\"", "sum_with(sleep, 3)", "sum_with(x -> sleep(x) + length, 3)",
     "tools.double(rho)", "tools.greet(name)", "begin\n    length = 7\n    length + 1\nend",
     "0x1f + byte", "1 < 0x02 < count", "begin\n    total = 0\n    for i in 1:2:9\n        total += i\n    end\n    total\nend", "\"\$(\"a\")b\$count\"",
+    "invoke(greet, Tuple{String}, name)", "flag ? invoke(greet, Tuple{String}, name) : 2",
     # A task: its value, its one statement, or its block.
     "fetch(@async(mixed[1]::Int))", "fetch(@async(double(count)::Int))", "fetch(@async(fetch(@async(1 + 2))::Int))", "fetch(@async(flag ? count : 5))", "fetch(@async(2 < count < 10))", "fetch(@async(x -> x + count))(3)", "fetch(@async(flag && count > 1))",
     "fetch(@async begin\n    x = mixed[1]::Int\n    return x::Int\nend)", "fetch(Threads.@spawn begin\n    x = mixed[1]::Int\n    return x::Int\nend)", "fetch(@async (x = 3; x * count))", "wait(@async begin\n    flag && println(count)\nend)", "begin\n    task = @async for i in 1:2\n        println(i)\n    end\n    wait(task)\nend", "fetch(@async if flag\n    return 1\nelse\n    return 2\nend)",
