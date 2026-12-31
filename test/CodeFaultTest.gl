@@ -150,6 +150,51 @@ function test_function_without_machine_code()
     return !refused.is_good
 end
 
+# `test_name` has the type `Box` as a value, and `test_call` calls a type that only the run knows. Only together do they reach the constructor of `Box`.
+const TYPE_PROGRAM = """
+    struct Box
+        size::Int
+        function Box(size::Int)
+            return new(size + 77001)
+        end
+    end
+    struct Row
+        size::Int
+    end
+    function make_any(type, values...)
+        return type(values...)
+    end
+    function test_name()
+        return string(Box) == "Box"
+    end
+    function test_call()
+        return string(make_any(Row, 1)) == "Row(1)"
+    end
+    function test_made()
+        return Box(1).size == 77002
+    end
+    function test_failed()
+        return string(make_any(Row, 2)) == "Row(1)"
+    end
+    """
+
+# Tests that reach a function without machine code only together have their results, because none of them needs it. The test that reaches it alone has none.
+function test_function_without_machine_code_that_tests_reach_together()
+    declares(outside_effect)
+    server = make_server_without_copies()
+    check_parts(set_main(server, TYPE_PROGRAM), ["\"passed\": 3, \"problems\": [{\"test\": \"test_failed()\""])
+    change_code_texts("77001", "7700x")
+    server = start_process_again(server)
+    answer = send_request(server, ["test", "main", "--again"], "")
+    check_parts(answer.text, ["{\"error\": \"a fault in the server: the machine code of Box(Int): ", "\"passed\": 2, ", "\"blocked\": [{\"test\": \"test_made()\", \"error_in\": \"Box(Int)\"}]"])
+    # Without the test that needs the function, no code of the program is missing.
+    change_branch(server, "main", "delete", ["test_made"], "")
+    others = send_request(server, ["test", "main", "--again"], "")
+    check_parts(others.text, ["{\"passed\": 2, ", "\"problems\": [{\"test\": \"test_failed()\"", "\"blocked\": []"])
+    end_test_server(server)
+    return !answer.is_good && !has_text_part(others.text, "machine code")
+end
+
 # A constant that the code can change needs memory that is no part of the code. This is a limit of Giulia, so the answer names no fault in the server.
 function test_function_that_can_have_no_machine_code()
     declares(outside_effect)

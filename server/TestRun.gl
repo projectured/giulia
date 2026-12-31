@@ -271,9 +271,11 @@ function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vec
         if has_number(use.failed, 0)
             error(use.fault)
         end
-        push!(report.faults, use.fault)
-        # Each slot without code is one that a test reaches, so fewer tests wait.
         others = block_unmade_tests!(program, waiting, report, use.failed)
+        if length(others) == length(waiting)
+            return run_halves!(program, waiting, report, is_again, late_limit)
+        end
+        push!(report.faults, use.fault)
         return run_waiting_tests!(program, others, find_reached_slots(program, ASK_CODE, others), report, is_again, late_limit)
     end
     late_end = make_late_end()
@@ -295,6 +297,22 @@ function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vec
         push!(report.faults, late_end.fault)
     end
     keep_results!(program, results, is_again)
+    return results
+end
+
+# Run some tests in two halves, when none of them alone reaches a function without machine code. Tests together can reach more than each one alone: one has a type as a value, and another one calls a type that
+# only the run knows, so together they reach the constructors of the first type. One test reaches the same slots as its run, so this ends.
+function run_halves!(program::Program, waiting::Vector{Int}, report::TestReport, is_again::Bool, late_limit::Int)::Vector{TestResult}
+    halves = [Int[], Int[]]
+    for index in 1:length(waiting)
+        push!(halves[1 + div(2 * (index - 1), length(waiting))], waiting[index])
+    end
+    results = TestResult[]
+    for half in halves
+        for result in run_waiting_tests!(program, half, find_reached_slots(program, ASK_CODE, half), report, is_again, late_limit)
+            push!(results, result)
+        end
+    end
     return results
 end
 
