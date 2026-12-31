@@ -22,8 +22,8 @@ const MAINTAINS_FORM = "write what each value of a struct keeps as `maintains(Li
 const PRECOMPILE_FORM = "write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: the function, and the types in parentheses with a `,` after a single one"
 const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets"
 const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`"
-const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
-const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(==)`, or `Symbol(text)` for each other text"
+const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
+const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(=)`, or `Symbol(text)` for each other text"
 const DESCRIPTION_FORM = "a text stands only above a function, a struct, a type, a constant or a field, and it holds no value: write `\\\$` for the sign"
 const MARK_FORM = "write `@inline` or `@inbounds` right before a method, a statement, a call or another operation, in the same line, and only one of them"
 const SIMD_FORM = "`@simd` stands only right before a `for` with one name, without a `break` or a `continue` in it"
@@ -39,7 +39,7 @@ const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(wi
 const NAME_FROM_VALUE_FORM = "`=>` in a tuple with names is not in the language yet; write each part, as in `(width = 3, height = 4)`"
 const LIST_OF_NAMES_FORM = "write a list of names behind a `;`, as in `(; width = 3, options...)`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
-const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"`, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
+const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
 const TEXT_VALUE_FORM = "write `\\\$` for the sign, or `\$name` or `\$(value)` for a value"
 const TEXT_NAME_FORM = "write `\$(name)` when another letter, a digit, a `!` or a sign such as `→` follows the name directly"
 const TEXT_CODE_FORM = "`\$(…)` holds one value"
@@ -390,14 +390,7 @@ end
 
 # Whether the token before a place ends a value.
 function is_behind_value(parser::Parser, place::Int)
-    if place == 1
-        return false
-    end
-    token = parser.tokens[place - 1]
-    if token.kind == TOKEN_KEYWORD
-        return token.name == NAME_END || token.name == NAME_TRUE || token.name == NAME_FALSE || token.name == NAME_NOTHING || place > 2 && is_sign(parser.tokens[place - 2], NAME_DOT)
-    end
-    return token.kind == TOKEN_NAME || token.kind == TOKEN_INTEGER || token.kind == TOKEN_OTHER_NUMBER || token.kind == TOKEN_TEXT || token.kind == TOKEN_FAULT || get_bracket_step(token) == -1
+    return ends_value(parser.tokens, place - 1)
 end
 
 # Whether the next token is a new line in a statement: behind a `,`, a `:` or an operator with its first value. The operator of `import Base: +` has none.
@@ -418,8 +411,7 @@ function has_open_line(parser::Parser)
     elseif token.kind == TOKEN_DOTTED_SIGN
         return true
     end
-    is_operator = token.kind == TOKEN_SIGN && (token.name == NAME_ARROW || get_rank(token.name) > 0) ||
-                  token.kind == TOKEN_NAME && (token.name == NAME_IN || token.name == NAME_ISA || token.name == NAME_WHERE)
+    is_operator = token.kind == TOKEN_SIGN && (token.name == NAME_ARROW || token.name == NAME_WHERE || get_rank(token.name) > 0)
     return is_operator && is_behind_value(parser, place)
 end
 
@@ -774,7 +766,7 @@ function make_guard(node::Node)::Node
     statement = make_guard(open_assignment(node.children[2]))
     is_value = !has_paths(statement) && statement.kind != NODE_RETURN && statement.kind != NODE_BREAK && statement.kind != NODE_CONTINUE &&
                statement.kind != NODE_ASSIGNMENT && statement.kind != NODE_C_CALL && statement.kind != NODE_VALUE_CALL && statement.kind != NODE_MACRO_CALL && !is_guard(statement) &&
-               statement.kind != NODE_LIST_CALL &&
+               statement.kind != NODE_LIST_CALL && statement.kind != NODE_INDEX && statement.kind != NODE_EMPTY_ARRAY &&
                (statement.kind != NODE_CALL || is_value_operator(get_sign_function(statement.name)))
     if is_value
         return node
@@ -818,7 +810,8 @@ function make_typed_assignment(node::Node)
     return Node(NODE_ASSIGNMENT, 0, [target, node.children[2], type], node.first, node.last, node.line, 0, 0, 0)
 end
 
-# The block of a closure from what stands after its `->` or its `=`: a `begin` block, a statement, or a value that the closure returns. A `let`, and a `begin` block with a mark, are statements there.
+# The block of a closure from what stands after its `->` or its `=`: a `begin` block, a statement, or a value that the closure returns, such as `x + 1` and `cell.count = x`. A `let`, and a `begin` block with
+# a mark, are statements there.
 function make_value_block(text::String, value::Node)::Node
     if value.kind == NODE_BLOCK && value.name == 0 && !has_mark(text, value)
         return value
@@ -829,8 +822,9 @@ function make_value_block(text::String, value::Node)::Node
         statement = make_local_function(text, body)
     elseif is_guard_without_value(body)
         statement = make_guard(body)
-    elseif !is_statement(body) && !is_block_of_lines(body)
-        statement = Node(NODE_RETURN, 0, [body], body.first, body.last, body.line, 0, 0, 0)
+    end
+    if statement.kind == NODE_ASSIGNMENT || statement === body && !is_statement(body) && !is_block_of_lines(body)
+        statement = Node(NODE_RETURN, 0, [statement], body.first, body.last, body.line, 0, 0, 0)
     end
     return Node(NODE_BLOCK, 0, [statement], body.first, body.last, body.line, 0, 0, 0)
 end
@@ -1023,7 +1017,11 @@ function parse_return!(parser::Parser)::Node
     token = get_token(parser)
     is_end = is_alone || is_sign(token, NAME_RIGHT_PARENTHESIS) || is_sign(token, NAME_RIGHT_BRACKET) || is_sign(token, NAME_RIGHT_BRACE) || is_sign(token, NAME_COMMA)
     if !is_statement_end(token) && !is_end
-        push!(values, parse_line_value!(parser))
+        value = parse_line_value!(parser)
+        if value.kind == NODE_ASSIGNMENT && value.children[1].kind == NODE_TYPED_NAME && value.children[1].name != 0
+            value = make_typed_assignment(value)
+        end
+        push!(values, value)
     end
     return finish_node(parser, start, NODE_RETURN, 0, values)
 end
@@ -1197,13 +1195,13 @@ function parse_try!(parser::Parser)::Node
     return finish_node(parser, start, NODE_TRY, variable, [body, catch_block, finally_block])
 end
 
-# Whether a node is a tuple of one name or more, which a loop or an argument of a closure can take apart.
-function has_only_names(node::Node)
+# Whether a node is a tuple of one name or more, which a loop or an argument of a closure can take apart. A part can be such a tuple itself, as in `(index, (name, value))`.
+function has_only_names(node::Node)::Bool
     if node.kind != NODE_TUPLE || length(node.children) == 0
         return false
     end
     for part in node.children
-        if part.kind != NODE_NAME
+        if part.kind != NODE_NAME && !has_only_names(part)
             return false
         end
     end
@@ -1334,7 +1332,7 @@ function get_loop_names(loop::Node)::Vector{Int}
         return [loop.name]
     end
     names = Int[]
-    for variable in loop.children[3].children
+    for variable in list_given_places(loop)
         push!(names, variable.name)
     end
     return names
@@ -1388,13 +1386,13 @@ end
 # Whether an assignment gives a value to a variable, also as one of two or more.
 function changes_variable(assignment::Node, variable::Int)
     place = assignment.children[1]
-    return place.kind == NODE_NAME && place.name == variable || has_only_names(place) && has_name(place.children, variable)
+    return place.kind == NODE_NAME && place.name == variable || has_only_names(place) && has_name(list_tuple_places(place), variable)
 end
 
 # Whether a loop, a closure, a `let` or a block with a `local` has a variable of its own with a name. A `catch` has none: it gives the variable around the `try` its value.
 function has_own_variable(names::TextTable, node::Node, name::Int)
     if node.kind == NODE_FOR && node.name == 0
-        return has_name(node.children[3].children, name)
+        return has_name(list_given_places(node), name)
     elseif node.kind == NODE_FOR
         return node.name == name
     elseif node.kind == NODE_LET
@@ -2090,6 +2088,8 @@ function parse_suffixes!(parser::Parser, start::Token, value::Node)::Node
         token = get_token(parser)
         if !is_adjacent(parser)
             return node
+        elseif token.kind == TOKEN_TEXT && get_byte(parser.text, token.first) == 34 && node.kind == NODE_NAME && node.first == start.first && is_literal_word(get_text(parser.names, node.name))
+            node = parse_pattern!(parser, start)
         elseif token.kind == TOKEN_TEXT && (node.kind == NODE_NAME || node.kind == NODE_FIELD)
             take_token!(parser)
             node = finish_other(parser, start, NOT_IN_LANGUAGE)
@@ -2140,7 +2140,7 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     end
     if called.kind == NODE_INTEGER || called.kind == NODE_FLOAT || called.kind == NODE_BOOL || is_based_number(parser.text, called)
         return finish_other(parser, start, PRODUCT_FORM)
-    elseif name == NAME_SCOPED_VALUE && length(arguments) == 1 && arguments[1].kind == NODE_TYPED_VALUE
+    elseif name == NAME_SCOPED_VALUE && length(arguments) == 1 && (arguments[1].kind == NODE_TYPED_VALUE || arguments[1].kind == NODE_TYPED_NAME)
         # In the tree, a value with a type is the first value of `ScopedValue{Int}(0)`, so `ScopedValue(0::Int)` can not have the same tree.
         return finish_other(parser, start, SCOPED_VALUE_FORM)
     elseif called.kind == NODE_PARAMETERS && called.name == NAME_SCOPED_VALUE && length(arguments) == 1 && arguments[1].kind == NODE_KEYWORD
@@ -2410,14 +2410,23 @@ end
 function make_loop_closure(loop::Node, value::Node)::Node
     argument = make_name_node(loop, loop.name)
     if loop.name == 0
-        names = Node[]
-        for part in loop.children[3].children
-            push!(names, make_name_node(part, part.name))
-        end
-        argument = make_inner_statement(loop.children[3], NODE_TUPLE, names)
+        argument = copy_part_names(loop.children[3])
     end
     result = make_inner_statement(value, NODE_RETURN, [value])
     return make_inner_statement(value, NODE_CLOSURE, [make_inner_statement(argument, NODE_LIST, [argument]), make_node(NODE_NONE, 0, Node[]), make_inner_statement(value, NODE_BLOCK, [result])])
+end
+
+# The tuple of the names of a loop again, for a closure of its own.
+function copy_part_names(tuple::Node)::Node
+    names = Node[]
+    for part in tuple.children
+        if part.kind == NODE_TUPLE
+            push!(names, copy_part_names(part))
+        else
+            push!(names, make_name_node(part, part.name))
+        end
+    end
+    return make_inner_statement(tuple, NODE_TUPLE, names)
 end
 
 function make_name_node(place::Node, name::Int)
@@ -3015,9 +3024,9 @@ function parse_symbol!(parser::Parser, start::Token)::Node
     return finish_other(parser, start, SYMBOL_FORM)
 end
 
-# Whether a sign is one that `:` makes a symbol of: an operator between two values, `!`, or a word such as `in`.
+# Whether a sign is one that `:` makes a symbol of, as in Julia: an operator such as `+` or `in`, or another sign such as `=`, `.`, `->` or `...`.
 function is_symbol_sign(name::Int)
-    return is_operator(name) || name == NAME_NOT || name == NAME_WHERE
+    return name >= FIRST_SIGN && name <= NAME_NOT && name != NAME_OR_ASSIGN && name != NAME_AND_ASSIGN && name != NAME_QUESTION
 end
 
 # Whether a token is such a sign. `≤` is another symbol than `<=`.
@@ -3467,7 +3476,7 @@ function parse_text_value!(parser::Parser, lexer::Lexer)::Node
     last = find_name_end(parser.text, first + 1)
     lexer.place = last + 1
     name = get_number!(parser.names, get_text_part(parser.text, first + 1, last))
-    if name <= LAST_KEYWORD || name == NAME_IN || name == NAME_ISA || name == NAME_WHERE
+    if name <= LAST_KEYWORD || name == NAME_IN || name == NAME_ISA
         return Node(NODE_OTHER, get_number!(parser.names, TEXT_VALUE_FORM), Node[], first, last, line, 0, 0, 0)
     elseif continues_name(peek(lexer, 0)) && !(peek(lexer, 0) == 33 && peek(lexer, 1) == 61)
         return Node(NODE_OTHER, get_number!(parser.names, TEXT_NAME_FORM), Node[], first, last, line, 0, 0, 0)
@@ -3653,9 +3662,6 @@ function read_quoted_character(text::String, first::Int, last::Int)
     elseif byte == 92
         letter = get_byte(text, place + 1)
         byte = find_escaped_byte(letter)
-        if letter == 39
-            byte = 39
-        end
         digits = count_number_digits(text, place + 1)
         if byte == 0 && digits > 0 && place + 2 + digits == last
             return read_numbered_character(letter, read_hex_text(text, place + 2, place + 1 + digits))
@@ -3759,7 +3765,7 @@ function read_numbered_character(letter::Int, number::Int)
     return bits
 end
 
-# The byte that a letter after a `\` means, or 0.
+# The byte that a letter after a `\` means, or 0. As in Julia, `\e` is the byte 27, which starts a command to a terminal.
 function find_escaped_byte(letter::Int)
     requires(letter >= 0 && letter <= 255)
     provides(result -> result >= 0 && result <= 127)
@@ -3769,7 +3775,17 @@ function find_escaped_byte(letter::Int)
         return 9
     elseif letter == 114
         return 13
-    elseif letter == 92 || letter == 34 || letter == 36
+    elseif letter == 101
+        return 27
+    elseif letter == 97
+        return 7
+    elseif letter == 98
+        return 8
+    elseif letter == 118
+        return 11
+    elseif letter == 102
+        return 12
+    elseif letter == 92 || letter == 34 || letter == 36 || letter == 39
         return letter
     end
     return 0

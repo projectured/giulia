@@ -46,10 +46,11 @@ mutable struct PathReader
     catches::Int                             # how many `catch` blocks are around a statement
     finally_loops::Int                       # in a `finally` block, the loops around the innermost one, else -1
     is_in_list::Bool                         # whether a list from a rule is around a statement, and no closure is between them
+    drops_results::Bool                      # whether the values of the `return` of the function go away, as in an own `show`
 end
 
 function make_path_reader(reading::Reading, gives_value::Bool)
-    return PathReader(reading, Int[], Int[], gives_value, 0, 0, -1, false)
+    return PathReader(reading, Int[], Int[], gives_value, 0, 0, -1, false, false)
 end
 
 # Add a variable with its flag in `assigned`.
@@ -693,8 +694,10 @@ function check_language_method!(reading::Reading, node::Node)
         end
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has a struct or an abstract type of the program first, as in ", example,
             "; in Julia, each other form is ambiguous with its own method, or never runs"]))
-    elseif node.name == NAME_ENUMERATE && !has_one_open_argument(node, parameters)
+    elseif node.name == NAME_ENUMERATE && (length(node.children[1].children) != 1 || !has_open_arguments(node, parameters))
         add_error!(reading, node.line, "a method of `Base.enumerate` has one argument for each value, as in `Base.enumerate(items::I) where {I}` of the library, because a `for` over `enumerate(items)` calls no method")
+    elseif node.name == NAME_ZIP && !has_open_arguments(node, parameters)
+        add_error!(reading, node.line, "a method of `Base.zip` takes each value at each place, as in `Base.zip(items::I, others::J) where {I, J}` of the library, because a `for` over `zip(items, others)` calls no method")
     elseif is_shown_name(node.name) && (count != 2 || count != length(node.children[1].children))
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has two arguments, as in `", name, "(io::IO, label::Label)`"]))
     elseif is_shown_name(node.name)
@@ -713,15 +716,21 @@ function keeps_method_of_arrays(name::Int)
            name == NAME_EACHINDEX
 end
 
-# Whether a method has one argument, which takes each value: `items`, `items::Any`, or `items::I` with `where {I}`.
-function has_one_open_argument(node::Node, parameters::Vector{Node})
-    arguments = node.children[1].children
-    if length(arguments) != 1 || arguments[1].kind == NODE_NAME
-        return length(arguments) == 1
-    elseif arguments[1].kind != NODE_TYPED_NAME || length(arguments[1].children) != 1
-        return false
+# Whether each argument of a method takes each value: `items`, `items::Any`, or `items::I` with `where {I}`.
+function has_open_arguments(node::Node, parameters::Vector{Node})
+    for argument in node.children[1].children
+        if !is_open_argument(argument, parameters)
+            return false
+        end
     end
-    type = arguments[1].children[1]
+    return true
+end
+
+function is_open_argument(argument::Node, parameters::Vector{Node})
+    if argument.kind != NODE_TYPED_NAME || length(argument.children) != 1
+        return argument.kind == NODE_NAME
+    end
+    type = argument.children[1]
     for parameter in parameters
         if type.kind == NODE_NAME && parameter.name == type.name
             type = parameter.children[1]
@@ -890,21 +899,21 @@ function has_own_values(names::TextTable, type::Int)
     return get_text(names, get_type_arguments(names, type)[2]) != "1"
 end
 
-# Whether an operator takes a number of values. With one value, a comparison is a call of a method of the program, such as the `==(x)` that gives a test.
+# Whether an operator takes a number of values. With one value, a comparison and `in` are calls of a method of the program, such as the `==(x)` that gives a test.
 function is_operator_count(name::Int, count::Int)
     if name == NAME_NOT
         return count == 1
     end
-    return count == 2 || count == 1 && (name == NAME_MINUS || is_comparison_name(name)) || count == 3 && name == NAME_COLON
+    return count == 2 || count == 1 && (name == NAME_MINUS || is_comparison_name(name) || name == NAME_IN) || count == 3 && name == NAME_COLON
 end
 
 # Whether the language gives the call of an operator with `count` values no meaning, so that only a method of the program can take it: `==(x)`, `isequal(x)`,
-# `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last`, `eachindex(items)`, `enumerate(items)`, `which(name)`, the `cmd_gen` of a command and the calls of
-# `(f(x) for x in items)`. An `end` in an index of an array, of a text or of a tuple needs no such call, and neither does a `for` over `enumerate(items)`, or over `first:last` or
-# `eachindex(items)` when it only counts (`is_counted`).
+# `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last`, `eachindex(items)`, `enumerate(items)`, `zip(items, others)`, `which(name)`, the
+# function of a literal such as a command and the calls of `(f(x) for x in items)`. An `end` in an index of an array, of a text or of a tuple needs no such call, and neither does a `for` over `enumerate(items)` or `zip(items, others)`,
+# or over `first:last` or `eachindex(items)` when it only counts (`is_counted`).
 function needs_program_method(name::Int, count::Int)
     return name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_LASTINDEX || name == NAME_COLON || name == NAME_EACHINDEX ||
-           name == NAME_ENUMERATE || name == NAME_CMD_GEN || name == NAME_WHICH || is_rule_name(name) || count == 1 && compares_with_one(name)
+           name == NAME_ENUMERATE || name == NAME_ZIP || is_literal_function(name) || name == NAME_WHICH || is_rule_name(name) || count == 1 && compares_with_one(name)
 end
 
 # Whether the language writes a value into an output with one of its own methods (`WRITE_METHODS`): a text, a byte or an array of bytes into an `IO`. `firsts` and `seconds` have the types
@@ -1064,12 +1073,17 @@ function takes_methods(name::Int)
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
            name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_CONVERT || is_wait_name(name) || name == NAME_MAINTAINS || name == NAME_PRECOMPILE ||
-           name == NAME_WRITE || name == NAME_IO_BUFFER || is_array_name(name) || name == NAME_EACHINDEX || name == NAME_ENUMERATE || name == NAME_CMD_GEN || name == NAME_WHICH || is_rule_name(name) || is_shown_name(name) || is_property_name(name) || lists_properties(name)
+           name == NAME_WRITE || name == NAME_IO_BUFFER || is_array_name(name) || name == NAME_EACHINDEX || name == NAME_ENUMERATE || name == NAME_ZIP || is_literal_function(name) || name == NAME_WHICH || is_rule_name(name) || is_shown_name(name) || is_property_name(name) || lists_properties(name)
 end
 
 # Whether a name is that of the struct of an array, whose methods make an array from another value: `Array`, or `Matrix` for the one with two dimensions.
 function is_array_name(name::Int)
     return name == NAME_ARRAY || name == NAME_MATRIX
+end
+
+# Whether a function gives the value of a literal: of a command, of a pattern, or of the text of a change. Only the literal calls it.
+function is_literal_function(name::Int)
+    return name == NAME_CMD_GEN || name == NAME_R_STR || name == NAME_S_STR
 end
 
 # Whether a name is `getproperty` or `setproperty!`, whose own methods say what `x.name` and `x.name = value` mean for a struct.
@@ -1117,7 +1131,7 @@ end
 # call of `getindex`, as `limit(5)` is of `::` and a command is of `cmd_gen`. `iterate` and the functions of the tasks need the exact type of their value, so they are no values.
 function is_value_function(name::Int)
     return is_fixed_operator(name) || name >= FIRST_FUNCTION && takes_methods(name) && name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_DECLARE &&
-           name != NAME_ITERATE && name != NAME_CMD_GEN && !is_wait_name(name) && !is_property_name(name) && !lists_properties(name)
+           name != NAME_ITERATE && !is_literal_function(name) && !is_wait_name(name) && !is_property_name(name) && !lists_properties(name)
 end
 
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
@@ -1599,7 +1613,8 @@ function check_function_definition!(reading::Reading, node::Node)
     end
     arguments = node.children[1].children
     check_typed_names!(reading, arguments, "argument")
-    reader = make_path_reader(reading, has_result(node.children[3]))
+    reader = make_path_reader(reading, has_result(node.children[3]) && !drops_results(node))
+    reader.drops_results = drops_results(node)
     assigned = Bool[]
     for argument in arguments
         typed = get_argument(argument)
@@ -1936,6 +1951,18 @@ function check_whole_value!(reader::PathReader, node::Node, assigned::Vector{Boo
     end
 end
 
+# Check a value that nobody gets, as that of a `return` in an own `show`. The call behind an `||` or an `&&` can give none, as in `return part === nothing || show(io, part)`.
+function check_dropped_value!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if node.kind == NODE_CALL && (node.name == NAME_OR || node.name == NAME_AND) && length(node.children) == 2
+        check_expression!(reader, node.children[1], assigned)
+        check_dropped_value!(reader, node.children[2], copy(assigned))
+    elseif gives_no_value(node)
+        check_call!(reader, node, assigned)
+    else
+        check_whole_value!(reader, node, assigned)
+    end
+end
+
 const NEVER_RUNS = "this can never run, because no path before it continues"
 const UNUSED_VALUE = "nothing uses this value; write `return` before it, or give it to a variable"
 
@@ -1977,6 +2004,8 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
     elseif node.kind == NODE_RETURN
         if length(node.children) > 0 && returns_nothing(node)
             check_returned_print!(reader, node, assigned)
+        elseif length(node.children) > 0 && reader.drops_results
+            check_dropped_value!(reader, node.children[1], assigned)
         elseif length(node.children) > 0
             check_whole_value!(reader, node.children[1], assigned)
         elseif reader.gives_value && !reader.reading.is_in_code
@@ -2026,7 +2055,8 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         add_code_error!(reader.reading, node, UNUSED_VALUE)
     elseif node.kind == NODE_LIST_CALL
         check_list_call!(reader, node, assigned)
-    elseif node.kind == NODE_C_CALL || node.kind == NODE_MACRO_CALL
+    elseif node.kind == NODE_C_CALL || node.kind == NODE_MACRO_CALL || node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY && !is_untyped_list(reader.reading.text, node)
+        # Only the checker knows whether an index calls a method of the program, and refuses each other one.
         check_expression!(reader, node, assigned)
     elseif node.kind == NODE_CALL && !is_value_operator(get_sign_function(node.name)) && !is_based_number(reader.reading.text, node) && !is_generator(node)
         check_call!(reader, node, assigned)
@@ -2050,6 +2080,11 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         add_code_error!(reader.reading, node, UNUSED_VALUE)
     end
     return true
+end
+
+# Whether an empty array has no type in the text, as `[]`. The place of its type is then that of the bracket.
+function is_untyped_list(text::String, node::Node)::Bool
+    return node.children[1].first > 0 && get_byte(text, node.children[1].first) == 91
 end
 
 # A statement such as `NamedTuple{names}(values)` or `Tuple(items)` makes a tuple that nobody uses. The run still checks the names and walks over the items, so the statement is `_ = Tuple(items)`.
@@ -2091,18 +2126,20 @@ function check_assignment_paths!(reader::PathReader, node::Node, assigned::Vecto
         for index in 1:length(assigned)
             assigned[index] = assigned[index] || before[index]
         end
+    elseif target.kind == NODE_TUPLE && has_inner_tuple(target) && !has_only_names(target)
+        add_code_error!(reader.reading, node, "a tuple in the places before a `=` needs a name in each place, as in `first, (second, third) = value`")
     elseif target.kind == NODE_TUPLE && length(target.children) > 0
         # The places get their values in the order that `check_taken_apart!` describes. So `i, x[i] = 2, 9` writes the element 2.
         check_whole_value!(reader, node.children[2], assigned)
         has_values = node.children[2].kind == NODE_TUPLE
-        for place in target.children
+        for place in list_tuple_places(target)
             if place.kind == NODE_NAME
                 check_part_name!(reader, place, assigned)
             elseif has_values
                 check_part_place!(reader, place, assigned)
             end
         end
-        for place in target.children
+        for place in list_tuple_places(target)
             if place.kind != NODE_NAME && !has_values
                 check_part_place!(reader, place, assigned)
             end
@@ -2156,7 +2193,7 @@ function give_value!(reader::PathReader, name::Int, node::Node)
     return variable
 end
 
-# Check the values that a `for` goes through. Only there, `enumerate(items)` and `zip(items, others)` can stand.
+# Check the values that a `for` goes through. Only there, `enumerate(items)` and `zip(items, others)` call no method.
 function check_loop_values!(reader::PathReader, values::Node, assigned::Vector{Bool})
     if !is_joined_call(values)
         check_expression!(reader, values, assigned)
@@ -2303,7 +2340,7 @@ function check_given_names!(reader::PathReader, node::Node, assigned::Vector{Boo
         end
         assigned[give_value!(reader, target.name, target)] = true
     elseif target.kind != NODE_NAME
-        for place in target.children
+        for place in list_tuple_places(target)
             check_part_name!(reader, place, assigned)
         end
     end
@@ -2393,7 +2430,7 @@ end
 # Add the names of an argument that a closure takes apart. The arguments of the closure stand after the first `outer_count` variables.
 function add_part_variables!(reader::PathReader, assigned::Vector{Bool}, names::Node, outer_count::Int)
     reading = reader.reading
-    for part in names.children
+    for part in list_tuple_places(names)
         if !is_unused_name(reading.names, part.name)
             check_name!(reading, part.name, part.line)
             check_variable_name!(reading, part.name, part.line)
@@ -2492,12 +2529,13 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool}, 
     if result_type.kind != NODE_NONE
         check_inner_type!(reader, result_type)
     end
-    outer = PathReader(reading, reader.variables, reader.given, reader.gives_value, reader.loops, reader.catches, reader.finally_loops, reader.is_in_list)
+    outer = PathReader(reading, reader.variables, reader.given, reader.gives_value, reader.loops, reader.catches, reader.finally_loops, reader.is_in_list, reader.drops_results)
     reader.gives_value = result_type.kind != NODE_NONE || has_result(block)
     reader.loops = 0
     reader.catches = 0
     reader.finally_loops = -1
     reader.is_in_list = is_from_rule
+    reader.drops_results = false
     if is_from_rule
         check_expression!(reader, get_loop_value(node), inner)
     elseif check_block!(reader, block, inner, false) && reader.gives_value && !reading.is_in_code
@@ -2513,6 +2551,7 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool}, 
     reader.catches = outer.catches
     reader.finally_loops = outer.finally_loops
     reader.is_in_list = outer.is_in_list
+    reader.drops_results = outer.drops_results
     remove_path_variables!(reader, outer_count)
 end
 
@@ -2551,7 +2590,7 @@ function check_default_value!(reader::PathReader, arguments::Vector{Node}, index
             push!(hidden, get_argument(arguments[place]).name)
         end
         if has_part_names(arguments[place])
-            for part in arguments[place].children[3].children
+            for part in list_tuple_places(arguments[place].children[3])
                 push!(hidden, part.name)
             end
         end
@@ -2679,7 +2718,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
             check_expression!(reader, part.children[1], assigned)
         end
     elseif node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_SPLAT ||
-           node.kind == NODE_JOINED_TEXT || node.kind == NODE_COMMAND || node.kind == NODE_KEPT
+           node.kind == NODE_JOINED_TEXT || node.kind == NODE_COMMAND || node.kind == NODE_PATTERN || node.kind == NODE_KEPT
         for value in node.children
             check_expression!(reader, value, assigned)
         end
@@ -3207,8 +3246,6 @@ function is_operator(name::Int)
            name >= NAME_SHIFT_LEFT && name <= NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_COLON
 end
 
-const ZIP_FORM = "`zip(items, others)` with two values or more stands only behind the `in` of a `for`, as in `for (item, other) in zip(items, others)`; it is no value yet"
-
 const TUPLE_CALL_FORM = "`Tuple` needs one value whose elements it takes, as in `Tuple(items)`; write a tuple of some values as `(a, b)`"
 
 function check_called_name!(reader::PathReader, node::Node, name::String)
@@ -3231,8 +3268,10 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         check_applicable!(reader, node)
     elseif node.name == NAME_CMD_GEN
         add_code_error!(reader.reading, node, "write a command in backticks, as `git log \$name`, for `cmd_gen`")
-    elseif node.name == NAME_ZIP
-        add_code_error!(reader.reading, node, ZIP_FORM)
+    elseif node.name == NAME_R_STR
+        add_code_error!(reader.reading, node, "write a pattern as `r\"[a-z]+\"i` for `r_str`")
+    elseif node.name == NAME_S_STR
+        add_code_error!(reader.reading, node, "write the text of a change as `s\"\\1\"` for `s_str`")
     elseif node.name == NAME_SCOPED_VALUE
         add_code_error!(reader.reading, node, SCOPED_VALUE_FORM)
     elseif node.name == NAME_NAMED_TUPLE && length(node.children) == 0

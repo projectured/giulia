@@ -3,7 +3,7 @@
 
 # The types of whole numbers beside `Int`. A range of `Int` has methods of its own, because the code for an open call knows no type of the items. A range of `Bool` has them too, because a sum
 # of two values of this type is an `Int`.
-const OtherInteger₂₀₉₅₆ = Union{Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}
+const OtherInteger₅₅₃₅₇ = Union{Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}
 
 abstract type AbstractRange₇₂₀₅{T} <: AbstractVector{T} end
 
@@ -106,7 +106,7 @@ function Base.:(:)(start::A, stop::B) where {A<:Integer, B<:Integer}
     return make_range_like(xor(start, start) + xor(stop, stop), start, stop)
 end
 
-function make_range_like₂₀₉₅₇(zero::T, start::A, stop::B)::UnitRange{T} where {T<:Integer, A, B}
+function make_range_like₅₅₃₅₈(zero::T, start::A, stop::B)::UnitRange{T} where {T<:Integer, A, B}
     return UnitRange{T}(T(start), T(stop))
 end
 
@@ -479,7 +479,7 @@ function Base.getindex(range::A, places::B)::UnitRange{T} where {T<:OtherInteger
 end
 
 # An empty range ends right before its start, so the smallest number of the type starts none.
-function make_empty_range₂₀₉₅₈(start::T)::UnitRange{T} where {T<:OtherInteger}
+function make_empty_range₅₅₃₅₉(start::T)::UnitRange{T} where {T<:OtherInteger}
     stop = start - T(1)
     if stop > start
         throw(OverflowError(string("cannot represent an empty range starting at ", start)))

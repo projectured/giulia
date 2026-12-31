@@ -675,7 +675,7 @@ end
         function name_all(text::String)
             move = Move(1)
             return string(Table{Int,String}(move).kind, ", ", Table{Int,String}(text).kind, ", ", Table{Int,String}().kind, ", ", Table{Int,String}(move, move).kind, ", ",
-                          Table{Int,String}(hide(move)).kind, ", ", Table{Int,String}(hide(text)).kind, ", ", Table{Int,String}(hide(move), move).kind, ", ", Table{Int,String}([move, move]...).kind)
+                          Table{Int,String}(hide(move)).kind, ", ", Table{Int,String}(hide(text)).kind, ", ", Table{Int,String}(hide(move), move).kind)
         end
         """
     answer = only(run_calls(compile_program(text), ["name_all" => "a"]))

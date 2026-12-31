@@ -1548,6 +1548,35 @@ end
     end
 end
 
+# A method with an error leaves the open call without a code, and the general code of its other method keeps its error. An edit that takes the last call of another code with an error away starts the
+# search for the codes that the program needs.
+@testset "the error of a general code stays beside a method with an error, in both servers" begin
+    types = "struct Row{T}\n    items::Vector{T}\nend\nstruct Point\n    items::Int\nend\n"
+    make_pair(name) = """
+        function $name(value::T) where {T}
+            keeps(ends)
+            while value == value
+            end
+            return true
+        end
+        function use_$name(value)
+            return $name(value.items)
+        end
+        """
+    lists_error(answer, name) = contains(answer, "{\"slot\": \"$name(Any)\", \"line\": 3, \"message\": \"for a call that selects in the run: ")
+    with_both_servers() do ask
+        answer = ask("set"; input = types * make_pair("compare_first") * make_pair("compare_last"))
+        @test lists_error(answer, "compare_first") && lists_error(answer, "compare_last")
+        answer = ask("set"; input = "function compare_last(row::Row)\n    return find_nothing(row)\nend\n")
+        @test contains(answer, "there is no function or struct find_nothing") && lists_error(answer, "compare_first") && lists_error(answer, "compare_last")
+        answer = ask("delete", "use_compare_first(Any)")
+        @test contains(answer, "there is no function or struct find_nothing") && !lists_error(answer, "compare_first") && lists_error(answer, "compare_last")
+        answer = ask("delete", "compare_last(Row)")
+        @test !contains(answer, "find_nothing") && lists_error(answer, "compare_last")
+        @test contains(ask("delete", "use_compare_last(Any)"), "\"errors\": []")
+    end
+end
+
 # No answer about a function says where it puts a value of a struct into the place of an open type, so the check walks through the descriptions of the types that the code names.
 @testset "an error in a general code that only the call of a struct reaches stands in the method, in both servers" begin
     start = """

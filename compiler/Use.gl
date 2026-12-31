@@ -70,7 +70,7 @@ function collect_closure_variables(names::TextTable, node::Node, outer::Vector{I
         if get_argument(argument).name != 0
             push!(variables, get_argument(argument).name)
         elseif has_part_names(argument)
-            for part in argument.children[3].children
+            for part in list_tuple_places(argument.children[3])
                 push!(variables, part.name)
             end
         end

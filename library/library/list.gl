@@ -82,6 +82,10 @@ function collect₇₁₂₅(items::A)::Vector{T} where {T, A<:AbstractVector{T}
     return result
 end
 
+function collect₇₁₂₅(parts::P)::Vector where {P<:Union{NamedTuple,Tuple}}
+    return [part for part in parts]
+end
+
 function collect₇₁₂₅(text::S)::Vector{Char} where {S<:AbstractString}
     result = Char[]
     for character in text

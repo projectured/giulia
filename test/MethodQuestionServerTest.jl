@@ -51,7 +51,7 @@ const QUESTION_PROGRAM = """
     end
 
     function test_constructor()
-        return !takes_shape(Box, "a") || takes_shape(Box, 1)
+        return takes_shape(Box, "a") && takes_shape(Box, 1)
     end
 
     function test_name()
@@ -97,12 +97,13 @@ end
             show_value(code) = (answer = ask("evaluate", "a", code); (answer["code"], get(answer, "value", get(answer, "reason", ""))))
             @test first(show_value("actions = Any[corner, Box, x -> x]")) == 0
             answers() = [last(show_value("takes_shape(actions[$index], $value)")) for index in 1:3 for value in ("Circle(1)", "Box(1)", "1")]
-            @test answers() == ["true", "false", "false", "false", "false", "true", "true", "true", "true"]
+            # The default constructor `Box(size)` converts its value, so it takes each one.
+            @test answers() == ["true", "false", "false", "true", "true", "true", "true", "true", "true"]
             @test show_value("applicable(corner, Box(1))") == (0, "false")
             @test show_value("hasmethod(corner, Tuple{Circle})") == (0, "true")
             @test ask("set", "main"; input = "function corner(box::Box)\n    return 4\nend\n")["code"] == 0
             @test ask("update", "a")["code"] == 0
-            @test answers() == ["true", "true", "false", "false", "false", "true", "true", "true", "true"]
+            @test answers() == ["true", "true", "false", "true", "true", "true", "true", "true", "true"]
             @test show_value("applicable(corner, Box(1))") == (0, "true")
             # The first method for two values.
             @test show_value("applicable(corner, Box(1), 2)") == (0, "false")

@@ -600,7 +600,8 @@ function describe_new_variable(variable)
     is_named_function(variable) && return describe_statement(variable)
     check(Meta.isexpr(variable, :(=), 2))
     place = variable.args[1]
-    check(!Meta.isexpr(place, (:ref, :.)) && !(Meta.isexpr(place, :tuple) && !all(part -> part isa Symbol, place.args)))
+    check(!Meta.isexpr(place, (:ref, :.)))
+    Meta.isexpr(place, :tuple) && describe_part_names(place)
     return describe_statement(variable)
 end
 
@@ -613,14 +614,14 @@ function describe_closure_argument(argument)
     return join_parts("-", describe_type(type), "-", describe_part_names(names))
 end
 
-"One name or more in parentheses, each for a part of a tuple."
+"One name or more in parentheses, each for a part of a tuple. A part can be such a tuple itself."
 function describe_part_names(names)
-    check(!isempty(names.args) && all(name -> name isa Symbol, names.args))
+    check(!isempty(names.args) && all(name -> name isa Symbol || Meta.isexpr(name, :tuple), names.args))
     return join_parts("tuple", map(describe_part_name, names.args)...)
 end
 
 "A name with only the letter `_` stands for a part that nobody uses."
-describe_part_name(name) = is_unused_name(name) ? string(name) : describe_variable(name)
+describe_part_name(name) = Meta.isexpr(name, :tuple) ? describe_part_names(name) : is_unused_name(name) ? string(name) : describe_variable(name)
 is_unused_name(name) = all(==('_'), string(name))
 
 "A place that an assignment gives a value."
@@ -859,6 +860,8 @@ function describe_statement(statement)
     elseif head === :(=)
         if Meta.isexpr(args[1], :tuple)
             check(!isempty(args[1].args))
+            # A tuple in the tuple has a name in each place.
+            any(place -> Meta.isexpr(place, :tuple), args[1].args) && return join_parts("=", describe_part_names(args[1]), describe_value(args[2]))
             places = [place isa Symbol ? describe_part_name(place) : describe_place(place) for place in args[1].args]
             return join_parts("=", join_parts("tuple", places...), describe_value(args[2]))
         elseif Meta.isexpr(args[1], :(::), 2) && args[1].args[1] isa Symbol
@@ -900,7 +903,8 @@ function describe_statement(statement)
         block = join_parts("block", describe_statement(guarded))
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
-    check(head in (:call, :do) || is_async(statement) || is_macro_call(statement))
+    # Only the program says whether an index calls a method.
+    check(head in (:call, :do, :ref) || is_async(statement) || is_macro_call(statement))
     value = describe_value(statement)
     # A tuple that nobody uses is the value of `_`. In code for a macro, the call stays a call.
     return !IS_IN_CODE[] && head === :call && is_tuple_call(args) ? join_parts("=", "_", value) : value
@@ -932,6 +936,15 @@ const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :els
                :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa, :where)
 
 is_command(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] == GlobalRef(Core, Symbol("@cmd")) && value.args[3] isa String
+
+# The text of a pattern has one line, and its flags are small letters. The text of a change has no flags.
+is_pattern(value) = Meta.isexpr(value, :macrocall) && value.args[1] in (Symbol("@r_str"), Symbol("@s_str")) && all(part -> part isa String, value.args[3:end])
+
+"A pattern such as `r\"[a-z]+\"i`, or the text of a change such as `s\"\\1\"`, with the text that the macro of Julia gets."
+function describe_pattern(name, text, flags...)
+    check(!occursin(r"[\0\n\r]", text) && all(flag -> occursin(r"^[a-z]+$", flag), flags) && (name === Symbol("@r_str") ? length(flags) < 2 : isempty(flags)))
+    return join_parts(name, repr(text), map(repr, flags)...)
+end
 
 """
 The words of a command as `@cmd` of Julia takes them apart: a tuple with the texts and the values of each word. A text beside another text belongs to it.
@@ -1018,7 +1031,7 @@ function ends_with_action(value)
     value isa Unsigned && return true
     Meta.isexpr(value, (:&&, :||)) && return ends_with_action(value.args[2])
     Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|> || any(is_list, value.args)
-    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :block, :if, :try, :let)) || is_async(value) || is_macro_call(value)
+    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :ref, :block, :if, :try, :let)) || is_async(value) || is_macro_call(value)
 end
 
 "The functions of the language whose calls give no value."
@@ -1227,6 +1240,8 @@ function describe_value(value)
         return join_parts("<:", map(describe_value, args)...)
     elseif is_command(value)
         return describe_command(args[3])
+    elseif is_pattern(value)
+        return describe_pattern(args[1], args[3:end]...)
     elseif is_async(value)
         # `@async value` holds the function `() -> value`.
         check(length(args) == 3)
@@ -1250,7 +1265,7 @@ function describe_value(value)
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
         value_count = sum(argument -> Meta.isexpr(argument, :parameters) ? length(argument.args) : 1, args[2:end]; init = 0)
         check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || value_count == 1) && (family !== :Val || length(args) == 1))
-        check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
+        check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:), 1), args[1].args))
         return describe_call(describe_value_type(args[1]), args[2:end]; has_keywords = family !== :new)
     elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
         check(!is_named_tuple_type(args[1]))
@@ -1548,7 +1563,10 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
     kind == Compiler.NODE_COMMAND && return join_parts("command", (describe_node(names, word) for word in Compiler.read_command_words(names, name, children).words)...)
-    if kind == Compiler.NODE_JOINED_TEXT
+    if kind == Compiler.NODE_PATTERN
+        flags = Compiler.get_pattern_flags(name)
+        return join_parts("@$(first(name))_str", repr(Compiler.read_pattern_text(name)), (isempty(flags) ? () : (repr(flags),))...)
+    elseif kind == Compiler.NODE_JOINED_TEXT
         # The first part and each second one after it are fixed texts, which can be empty.
         written = [isodd(index) ? part : join_parts("\$", part) for (index, part) in enumerate(parts) if part != "\"\"" || iseven(index)]
         return join_parts("text", written...)

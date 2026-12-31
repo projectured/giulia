@@ -220,7 +220,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_readers(forms) == (; accepted = 0, rejected = length(forms), stricter = 0, different = 0)
     @test compare_readers(["const A = begin\n 1\nend", "const A = b ? 1 : 2", "const A = B = 1"]) == (; accepted = 2, rejected = 0, stricter = 1, different = 0)
     rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function f(x)\n declares(g(x))\n return x\nend", "@document struct\n Box\n make(x) = 1\n value::Int = 1\nend"]
-    @test compare_readers(rules) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    @test compare_readers(rules) == (; accepted = 1, rejected = 0, stricter = 3, different = 0)
     # The type behind an `isa` can have a part that only the run knows.
     @test compare_statements("c = a isa $type" for type in ("Box{f(x)}", "Box{Int<:Real}", "Point{Int,push!(x, 1)}")) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
     # A variable with a type, which stands only behind a name.
@@ -270,14 +270,14 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     rules = ["g(z -> $made)", "g([$made for z in a])", "g([1 for z in a if $made])", "g($made for z in a)", "g(1 for z in a if $made)", "g(1 for z in a for w in $made)"]
     @test compare_statements("for x in a, y in b\n $rule\n end" for rule in rules) == (; accepted = length(rules), rejected = 0, stricter = 0, different = 0)
     @test compare_statements("for x in a, y in b\n $rule\n end" for rule in ("g($made)", "g(z for z in $made)", "g(1 for w in a for z in $made if w)", "g(z for z in $made if z)")).different == 0
-    # A symbol can have the name of a keyword or of an operator, and Julia also has `:...`, which the language does not have.
+    # A symbol can have the name of a keyword or of an operator.
     texts = ["function f(x)\n return g(x, $symbol($value))\nend" for symbol in (":for", ":struct", ":+", ":÷", ":&&", ":...") for value in ("", "x, 1")]
-    @test compare_readers(texts) == (; accepted = 10, rejected = 0, stricter = 2, different = 0)
+    @test compare_readers(texts) == (; accepted = 12, rejected = 0, stricter = 0, different = 0)
     # Julia reads a sign in parentheses behind a `:` as a symbol. The language takes the operators, with no space in the parentheses. The rest of the text must be right.
     write_symbols(signs, places...) = [replace(place, "@" => sign) for sign in signs for place in places]
-    operators = write_symbols(["&&", "||", ":", "=>", "<:", "===", "+", "<", "!"], "x = :(@)", "x = [:(@)]")
+    operators = write_symbols(["&&", "||", ":", "=>", "<:", "===", "+", "<", "!", "=", "+=", "//=", "::", "->", "...", "~"], "x = :(@)", "x = [:(@)]")
     @test compare_statements(operators) == (; accepted = length(operators), rejected = 0, stricter = 0, different = 0)
-    others = [write_symbols(["=", "+=", "//=", ".=", "::", "->", "...", "~"], "x = :(@)", "x = [:(@)]"); write_symbols(["=", "&&", ":", "+", "<"], "return f(x, :( @ ), 1)")]
+    others = [write_symbols([".="], "x = :(@)", "x = [:(@)]"); write_symbols(["=", "&&", ":", "+", "<"], "return f(x, :( @ ), 1)")]
     @test compare_statements(others) == (; accepted = 0, rejected = 0, stricter = length(others), different = 0)
     @test compare_statements(["x = (=)", "x = :(=) +", "x = :(=", "x = f(:(=), = a)"]) == (; accepted = 0, rejected = 4, stricter = 0, different = 0)
     # An inner method can have the type of its result.
