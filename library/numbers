@@ -63,10 +63,15 @@
 =>(Any, Any) qu26qmzw51
 >(Any) qe3yefioyj
 >=(Any) e52hryssl9
+Array{#1}() z3tt9tm8qp
+Array{#1}(9900, Int) ubpyzrecru
 Array{#1}(9900, Int, Int) sao0o09w13
 Array{#1}(9900, Tuple{Int,Int}) pgeirkl0m9
 Array{#1}(9902{#1}, Tuple{Int,Int}) mfwpvaqjg2
 Array{#1}(AbstractMatrix) vkx1djtj5i
+Array{#1}(AbstractVector) fjo6dw52uh
+Array{#1}(Union{Missing,Nothing}, Int) llq150jg23
+Array{#1}(Vector{#1}) i62jfwfpel
 Base.Filter(Any, Any) iyarogdu69
 Base.Flatten(Any) vhxm70694n
 Base.Generator(Any, Any) c4mblkjwi0
@@ -77,6 +82,9 @@ String(8912) ba2r5ohehr
 String(Symbol) ns73tzhb80
 String(Vector{Char}) rdpdyh5dg5
 Symbol(7195{String}) g1lasikg9d
+Vector() uw9w5huowf
+Vector(9900, Int) e93h2gat6j
+Vector(AbstractVector) k2cvb2y5op
 ^(AbstractString, Integer) lg4pj5v3w8
 ^(Char, Integer) g86kwuw1ia
 ^(Float32, Float64) zs9ncg9fym

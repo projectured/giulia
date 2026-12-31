@@ -2855,7 +2855,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             end
         end
         return 0
-    elseif is_vector_type(program.names, name)
+    elseif node.target == 0 && names_new_array(program.names, name)
         # `Vector{T}(undef, count)`
         add_value_steps!(facts, checker, node.children[1])
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)

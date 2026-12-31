@@ -263,7 +263,7 @@ function compute_description(program::Program, slot::Int)
     end
     constructors = "0"
     if has_constructor_calls(program, type)
-        push!(slots, get_type_call_block(names, type))
+        push!(slots, get_described_call_block(names, type))
         constructors = combine_texts(["\$", make_number_text(length(slots) - 1)])
     end
     if program.worker.needed != 0
@@ -767,6 +767,8 @@ function get_call_head(program::Program, slot::Int)
     name = get_number!(names, head)
     if is_plain_type(name) || is_vector_type(names, name) || has_braces(names, name) && find_byte(head, UNKNOWN_TYPE_START) == 0
         return get_julia_type_name(program, name)        # `Int64()` and `Box{Int64}(::String)`
+    elseif name == NAME_VECTOR || name == NAME_MATRIX
+        return combine_texts(["(", head, ")"])           # Julia writes a name for a type of `Array` without its parts so
     end
     return head
 end

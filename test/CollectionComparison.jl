@@ -265,8 +265,28 @@ function make_function_body(random)
     return write_value_body("items = $items", "change = $(rand(random, Bool) ? change : "open_value($change)")", rand(random, uses))
 end
 
+const ARRAY_TYPES = ["Vector{Int}", "Vector{Any}", "Vector{Float64}", "Vector{String}", "Vector{Union{Nothing,Int}}", "Vector"]
+const ARRAY_VALUES = [["[1, 2]"], ["Any[3, 4]"], ["[1.0, 2.5]"], ["Int[]"], ["Any[]"], ["1:3"], ["[\"a\"]"], ["Any[1, \"a\"]"], ["Union{Nothing,Int}[nothing, 1]"], ["view([1, 2, 3], 2:3)"], String[]]
+# Only some types take these values, or none.
+const OTHER_VALUES = [["nothing", "2"], ["missing", "1"], ["nothing", "0"], ["nothing", "(-1)"], ["7"], ["\"ab\""], ["[1]", "2"], [":a"], ["2", "nothing"]]
+const ARRAY_USES = ["made", "typeof(made)", "(push!(made, first(made)); made)", "append!(made, made)", "[made, made]", "length(made)", "join(map(typeof, made), \" \")"]
+
+"""
+A call of an array type such as `Vector{Int}(items)`, by its name or as a value that the compiler does not know. Behind the first line of a `MethodError`, stock Julia names the methods that it has.
+"""
+function make_vector_body(random)
+    type, is_open, use = rand(random, ARRAY_TYPES), rand(random, Bool), rand(random, ARRAY_USES)
+    values = rand(random, is_open ? [ARRAY_VALUES; OTHER_VALUES] : ARRAY_VALUES)
+    given = join(is_open ? ["open_value($value)" for value in values] : values, ", ")
+    forms = ["$type($given)", "open_value($type)($given)"]
+    length(values) == 1 && push!(forms, "map($type, [$given])[1]")
+    isempty(values) || push!(forms, "$type(($given,)...)")
+    lines = ["made = $(rand(random, forms))", "result = $use", "return string(typeof(result), \" \", repr(result))"]
+    return "try\n    $(join(lines, "\n    "))\ncatch exception\n    return String(first(split(sprint(showerror, exception), '\\n')))\nend"
+end
+
 const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_zip_body, make_map_body, make_names_body, make_names_body, make_pattern_body, make_repeated_body, make_dictionary_body, make_set_body, make_context_body,
-                     make_product_body, make_pairs_body, make_sort_body, make_late_body, make_function_body]
+                     make_product_body, make_pairs_body, make_sort_body, make_late_body, make_function_body, make_vector_body]
 
 """
 Compare the texts that `count` random bodies give in Giulia with those of stock Julia. Return how many bodies there are, and how many of them have another text. They run in an executable: an

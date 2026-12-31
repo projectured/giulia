@@ -1322,7 +1322,7 @@ function write_type_value!(writer::LlvmWriter, type::Int)::String
     if names_unknown_type(writer.checker.program.names, type)
         note_each_type!(writer.checker)
     elseif has_constructor_calls(writer.checker.program, type)
-        add_slot!(writer.checker, get_type_call_block(writer.checker.program.names, type))
+        add_slot!(writer.checker, get_described_call_block(writer.checker.program.names, type))
     end
     entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_type_number!(writer, type)])
     return add_value!(writer, ["load ptr, ptr ", entry])
@@ -2455,7 +2455,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_new_text!(writer, node)
     elseif is_val_call(writer.checker.program.names, node)
         return write_val!(writer, node)
-    elseif is_vector_type(writer.checker.program.names, node.name)
+    elseif node.target == 0 && names_new_array(writer.checker.program.names, node.name)
         return write_undefined_array!(writer, node)
     end
     return write_call!(writer, node)

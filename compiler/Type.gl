@@ -899,9 +899,9 @@ function get_type_arguments(names::TextTable, type::Int)
     return parts
 end
 
-# The number of the dimensions that a name such as `AbstractVector`, `AbstractMatrix` or `Matrix` says.
+# The number of the dimensions that a name such as `AbstractVector`, `AbstractMatrix`, `Vector` or `Matrix` says.
 function get_dimension_count(name::Int)
-    if name == NAME_ABSTRACT_VECTOR
+    if name == NAME_ABSTRACT_VECTOR || name == NAME_VECTOR
         return 1
     end
     return 2

@@ -57,8 +57,6 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     types = find_argument_types!(checker, node)
     if is_unknown
         return 0
-    elseif node.name != 0 && is_vector_type(names, node.name)
-        return find_array_type_call!(checker, node)
     end
     if has_number(types, 0) && !checker.hides_types || !check_listed_name!(checker, node) || has_number(types, 0)
         return 0
@@ -488,13 +486,16 @@ function make_part_call(program::Program, call::Int, count::Int)
     names = program.names
     values = make_part_values(names, count)
     add_given_keywords!(names, values, call)
-    return make_named_call(find_function_name(program, call), values)
+    return make_named_call(names, find_function_name(program, call), values)
 end
 
-# The call of a function with some values and keywords, or the call of the first value for the function `::`.
-function make_named_call(name::Int, values::Vector{Node})
+# The call of a function with some values and keywords, or the call of the first value for the function `::`. The call of an array type is that of a type as a value, because
+# `Vector{T}(undef, count)` has the other form.
+function make_named_call(names::TextTable, name::Int, values::Vector{Node})
     if name == NAME_DECLARE
         return make_node(NODE_VALUE_CALL, 0, values)
+    elseif is_vector_type(names, name)
+        return make_node(NODE_VALUE_CALL, 0, join_nodes([make_name_node(name)], values))
     end
     return make_node(NODE_CALL, name, values)
 end
@@ -619,7 +620,7 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     end
     for index in 1:length(counts)
         if can_fit && throwing[index]
-            counted[index] = make_named_call(name, join_nodes(make_part_values(names, counts[index]), [make_given_list(names, call)]))
+            counted[index] = make_named_call(names, name, join_nodes(make_part_values(names, counts[index]), [make_given_list(names, call)]))
         end
         test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)]), make_node(NODE_INTEGER, counts[index], Node[])])
         push!(statements, make_node(NODE_IF, 0, [test, make_last_block(counted[index], gives_value), make_node(NODE_BLOCK, 0, Node[])]))

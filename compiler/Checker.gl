@@ -4775,8 +4775,9 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_val_type!(checker, node)
     elseif is_name_of_new(checker.program.names, node.name)
         return find_new_type!(checker, node)
-    elseif is_vector_type(checker.program.names, node.name)
-        # `Vector{T}(undef, count)`
+    elseif node.name == NAME_VECTOR
+        return find_method_call_type!(checker, node)
+    elseif names_new_array(checker.program.names, node.name)
         check_type_of!(checker, node.children[1], NAME_INT, "the count of a new array")
         type = find_type!(checker, node.name, node)
         if type == 0
@@ -4788,6 +4789,11 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
     elseif find_slot_byte(get_text(checker.program.names, node.name), 40) != 0
         return find_slot_call_type!(checker, node)
     end
+    return find_method_call_type!(checker, node)
+end
+
+# The type of a call that selects a method of the program, or the default constructor of a struct.
+function find_method_call_type!(checker::FunctionChecker, node::Node)::Int
     program = checker.program
     if calls_constant(program, node)
         # The parser knows no constants, as it knows no variables.
@@ -6473,6 +6479,16 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
         methods = list_methods(checker.program, get_type_family(checker.program.names, node.name))
     elseif length(methods) == 0 && ask_tree_kind(checker.program, node.name) != NODE_NONE
         methods = ask_methods(checker.program, get_braces_list_name(checker.program.names, node.name))
+    end
+    if get_method_owner(checker.program.names, node.name) == NAME_ARRAY
+        # The list of `Array` has the methods of `Vector{T}` and of `Matrix{T}`.
+        fitting = Int[]
+        for other in methods
+            if fits_called_type(checker.program, node.name, other)
+                push!(fitting, other)
+            end
+        end
+        methods = fitting
     end
     if length(methods) == 0 && ask_tree_kind(checker.program, node.name) == NODE_MACRO_CALL
         add_check_error!(checker, node, describe_missing_thing(checker.program, node.name, "there is no function or struct ", "function"))

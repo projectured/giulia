@@ -49,6 +49,15 @@ function get_type_call_block(names::TextTable, type::Int)
     return make_selection_slot(names, CALLS_SLOT_START, type)
 end
 
+# The block that the description of a type names. All array types have the block `calls Vector{#T {Any}}`, whose entries take the type from the called value: with a block for each type, a program would
+# have a code for each of its array types with each of its lists.
+function get_described_call_block(names::TextTable, type::Int)
+    if is_vector_type(names, type)
+        return get_type_call_block(names, make_braces_type(names, NAME_VECTOR, list_unknown_types(names, make_family_parameters(names, NAME_VECTOR))))
+    end
+    return get_type_call_block(names, type)
+end
+
 # Whether the call behind an entry `called Label(Any)` is that of a type.
 function calls_type(program::Program, call::Int)
     return !is_closure_slot(program.names, call) && has_constructor_calls(program, find_function_name(program, call))
@@ -66,9 +75,11 @@ function has_constructor_calls(program::Program, type::Int)
     names = program.names
     if makes_language_value(type)
         return true
-    elseif is_function_type(names, type) || is_union_type(names, type) || holds_tuples(names, type) || type == NAME_VECTOR || is_vector_type(names, type) || names_unknown_type(names, type) ||
+    elseif is_function_type(names, type) || is_union_type(names, type) || holds_tuples(names, type) || names_unknown_type(names, type) ||
            has_braces(names, type) && is_open_type(program, type)
         return false
+    elseif type == NAME_VECTOR || is_vector_type(names, type)
+        return length(ask_methods(program, type)) > 0
     end
     kind = get_definition_kind(program, type)
     if type <= LAST_SIGN

@@ -476,6 +476,9 @@ sizes = [sum(matrix[row, :]) for row in axes(matrix, 1)]
   `fieldcount(Matrix{Int})` is 2, and `propertynames(matrix)` is empty, as in Julia. `fieldnames` has no answer, because Julia has the elements in a field `ref`.
 - **A program can say how a value of its own becomes a matrix,** as in Julia. `Base.Matrix{T}(rows::Rows) where {T}` is the method for `Matrix{Int}(rows)`, and `Base.Matrix(rows::Rows)` the one for `Matrix(rows)`.
   `Base.Array{T,2}(rows::Rows)` is another text for the first method, and the program shows it as `Base.Matrix{T}`. `Base.Array(rows::Rows)` and `Base.Array{T}(rows::Rows)` are methods of their own.
+- **A call such as `Vector{Any}(items)` selects a method too.** `Base.Vector{T}(row::Row) where {T}` is the method of a program for `Vector{Int}(row)`, and `Base.Vector(row::Row)` the one for `Vector(row)`. The program shows
+  `Base.Array{T,1}(row::Row)` as `Base.Vector{T}`. [The library](../library/library.md#the-functions-for-arrays) has the methods for a list, for no value, and for `nothing` or `missing` with a count.
+- **An array type is a value that a program can call:** `map(Vector{Any}, lists)`, and `make(::Type{V}, items) where {V} = V(items)`. A type that the program makes in the run, as `Vector{typeof(value)}` in place of a name in the text, can not be called yet.
 - **`undef` is a value of the library.** `Vector{T}(undef, count)` is a form of the language and needs no library.
 - **A list with two arrays** follows the rule of two vectors: a list with a `Vector{Int}` and a `Matrix{Int}` is a `Vector{Array{Int}}`. For a `Matrix{Int}` and a `Matrix{Float64}`, Julia changes the first one, and the language refuses the list, as it does for two vectors.
 - **A list from a rule over a matrix** is a matrix in Julia, and the language does not have it yet. So `[x + 1 for x in matrix]` is an error, and it ends the run when only the run knows that the values are a matrix. `collect(x + 1 for x in matrix)` of the library gives the matrix.
@@ -623,7 +626,7 @@ end
 | a list from a rule | `[f(x) for x in items if test]` and `T[f(x) for x in items]`, with one `for` or more, one after the other ([below](#a-list-from-a-rule)) |
 | a rule without a list | `sum(f(x) for x in items if test)` and `rule = (f(x) for x in items)` ([below](#a-rule-without-brackets)) |
 | the last index | `end` in an index, as in `values[end]` and `values[end - 1]`: the count of the elements of an array, the first byte of the last character of a text, and the count of the parts of a tuple. For a value of the program, it is a call of [`lastindex`](#the-last-index-of-a-value-of-the-program) |
-| a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)) |
+| a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)). `Vector{T}(items)` and `Vector{T}()` call a [method](#an-array-with-two-dimensions) of the library |
 | a text | `length`, which counts the characters and so reads the whole text, `codeunit`, `ncodeunits`, which gives the count of the bytes at once, `==`, `String(bytes)`, which takes the bytes out of the array, `String(copy(bytes))`, `String(text)`, which is the text itself, `String(value)` of another value ([below](#the-methods-of-string)), `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | a text from values | `"$name of $(count + 1)"` and `string(a, b, …)` ([below](#a-text-from-values)); `string(number; base = 16, pad = 2)` ([below](#a-number-with-a-base-and-a-count-of-digits)) |
 | a print | `print(a, b, …)` and `println(a, b, …)`, which give no value ([below](#a-print)) |
@@ -3194,7 +3197,6 @@ end
 | `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Char`, a variable or a value as the first value of `parse` or `tryparse` |
 | ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'` or `'\ud800'` |
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
-| ``write `Vector{T}(undef, count)` for an array with `count` elements, …`` | another form of a new array, and `undef` in another place |
 | `` `end` is the last index of the array or of the text right before the `[`, and …`` | an `end` in a closure in an index, or in `T[…]` |
 | ``this array needs Int, "a" gives String`` | a value in `T[…]` that no number change and no [method of `convert`](#an-own-method-of-convert) brings to `T` |
 | ``there is no method convert(Type{Label}, Int); the language changes only numbers, characters and values that have the type, …`` | a written call of `convert` that no method takes |

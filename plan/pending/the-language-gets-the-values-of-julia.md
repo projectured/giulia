@@ -1828,6 +1828,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     `UndefRefError`, and Julia throws an `UndefVarError`.
   - [x] A function of the language as a value, as in `map(string, items)`, for the functions whose calls take a value of an open type (18 places), and `string(parts...)` with a list whose count only the run knows,
     [decision 366](../../documentation/design/architecture-decisions.md#366-a-function-that-takes-no-own-method-is-a-value-such-as-string).
+  - [x] `Vector{T}(items)`, `Vector{T}()`, `Vector(items)` and `Vector{T}(nothing, count)`, also with the type as a value,
+    [decision 367](../../documentation/design/architecture-decisions.md#367-vectortitems-selects-a-method-of-the-library-and-vectortundef-count-stays-a-form-of-the-language).
   - [ ] The functions that need a value of an exact type, such as `wait` in `foreach(wait, tasks)` (1 place). Each one first needs a call with a value of the type `Any`.
 
 **Step 5: the library**

@@ -1343,7 +1343,10 @@ function test_printer_keeps_a_method_of_the_type_array()
     if text != "function Base.Matrix{T}(matrix::A) where {T, A<:AbstractMatrix}\n    return Matrix{T}(undef, size(matrix))\nend\n" || print_text(text) != text
         return false
     end
-    for start in ["Base.Matrix{Int}(grid::Grid)", "Base.Matrix(grid::Grid)", "Base.Array{T,1}(grid::Grid) where {T}", "Base.Array{T,N}(grid::Grid{T,N}) where {T, N}", "Base.Array(grid::Grid)"]
+    if print_text("function Base.Array{T,1}(grid::Grid) where {T}\n    return T[]\nend\n") != "function Base.Vector{T}(grid::Grid) where {T}\n    return T[]\nend\n"
+        return false
+    end
+    for start in ["Base.Matrix{Int}(grid::Grid)", "Base.Matrix(grid::Grid)", "Base.Vector{T}(grid::Grid) where {T}", "Base.Vector(grid::Grid)", "Base.Array{T,N}(grid::Grid{T,N}) where {T, N}", "Base.Array(grid::Grid)"]
         kept = combine_texts(["function ", start, "\n    return grid.items\nend\n"])
         if print_text(kept) != kept
             return false

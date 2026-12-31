@@ -1228,8 +1228,11 @@ function describe_value(value)
         # `ScopedValue{T}(value)` is the call with a value that has a type.
         family === :ScopedValue && return describe_typed_scoped_value(args)
         if family === :Vector && !(HAS_RUN_BRACES[] && can_be_run_type(args[1]))
-            check(length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], :kw) && !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
-            return join_parts(describe_type(args[1]), describe_value(args[3]))
+            check(!any(part -> Meta.isexpr(part, :(<:)), args[1].args))
+            if length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], (:kw, :parameters, :...))
+                return join_parts(describe_type(args[1]), describe_value(args[3]))
+            end
+            return describe_call("call", args; has_keywords = true)
         end
         family === :NamedTuple && return describe_computed_names(args)
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
@@ -1262,7 +1265,7 @@ function describe_value(value)
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
-    check(args[1] in OPERATORS || is_name(args[1]) && !(args[1] in (:Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
+    check(args[1] in OPERATORS || is_name(args[1]) && !(args[1] in (:Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
 end

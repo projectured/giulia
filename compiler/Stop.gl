@@ -418,7 +418,7 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
     elseif node.kind == NODE_NAME
         return parent.kind == NODE_RETURN || parent.kind == NODE_VALUE_CALL || parent.kind == NODE_SPLAT_TUPLE && parent.children[1] === node
     end
-    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
+    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || names_new_array(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
 end
 
 # Whether the symbol of a `hasfield` or a `fieldtype` can hold the number of a field, as in `fieldtype(Box{T}, :value)`. The run process finds a field only by its name. The struct of

@@ -807,6 +807,24 @@ function test_checker_finds_the_errors_of_a_call_of_a_type_in_braces()
         make_call_in_braces_case("Box{Int}(3, 4; count = 1)", "Box{#1}(#1, #1) has no keyword count")]) == ""
 end
 
+# A call of an array type selects a method of the program, except `Vector{T}(undef, count)`.
+function test_checker_checks_a_call_of_an_array_type()
+    definitions = combine_texts(["struct UndefInitializer\nend\nconst undef = UndefInitializer()\nstruct Grid{T}\n cells::Vector{T}\nend\nfunction Base.Vector{T}(grid::Grid) where {T}\n return T[]\nend\n",
+        "function Base.Vector(grid::Grid)\n return grid.cells\nend\n"])
+    exists = "; Vector{Int} exists as Vector{#1}(Grid)"
+    return find_first_wrong_body(definitions, [
+        make_body_valid_case("Int", "return Vector{Int}(Grid([k]))"), make_body_valid_case("Int", "return Vector(Grid([k]))"),
+        make_body_valid_case("Int", "return Vector{String}(undef, k)"), make_body_valid_case("Int", "return Vector{Any}((Grid([k]),)...)"),
+        make_body_error_case("Int", "return Vector{Int}(undef)", 2, combine_texts(["there is no Vector{Int}(UndefInitializer)", exists])),
+        make_body_error_case("Int", "return Vector{Int}(k, undef)", 2, combine_texts(["there is no Vector{Int}(Int, UndefInitializer)", exists])),
+        make_body_error_case("Int", "return Vector{Int}(undef, k, k)", 2, combine_texts(["there is no Vector{Int}(UndefInitializer, Int, Int)", exists])),
+        make_body_error_case("Int", "return Vector{Int}(undef, \"a\")", 2, "the count of a new array needs Int, the value gives String"),
+        make_body_error_case("Int", "return Vector{Int}()", 2, combine_texts(["there is no Vector{Int}()", exists])),
+        make_body_error_case("Int", "return Vector(k)", 2, "there is no Vector(Int); Vector exists as Vector(Grid)"),
+        make_body_error_case("Int", "return Vector()", 2, "there is no Vector(); Vector exists as Vector(Grid)")]) == "" &&
+           find_first_wrong_body("", [make_body_error_case("Int", "return Vector{Int}(k)", 2, "there is no function or struct Vector{Int}")]) == ""
+end
+
 # The default constructor changes a number to the type of the field also beside a method of the type in braces, and also when another value has an open type.
 function test_checker_changes_a_number_to_the_type_of_a_field_beside_a_method_of_the_type_in_braces()
     cases = ErrorTextCase[]
