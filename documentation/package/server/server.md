@@ -165,7 +165,8 @@ this program, and reads from the store only what the holder does not have.
   last test, it writes the blocks into the code file, in its own order ([LateCode.gl](../../../server/LateCode.gl)).
 - **A function without machine code.** When LLVM refuses the code of a function, or the process of a copy ends in it, the copy ends. It wrote the place of
   each function before it compiled it, so the request knows the function with the fault. A new copy continues with the list. The good blocks stay in the store. A test that reaches the function is in `blocked`, the
-  other tests run, and the first field of the answer about the tests is `error` with the name of the function. Each other request that needs the function ends with this fault
+  other tests run, and the first field of the answer about the tests is `error` with the name of the function. When the tests reach the function only together and none of them reaches it alone, they run
+  in two halves (`run_halves!` in [TestRun.gl](../../../server/TestRun.gl)), and no test is in `blocked`. Each other request that needs the function ends with this fault
   ([decision 210](../../design/architecture-decisions.md#210-one-function-without-machine-code-takes-the-result-only-from-the-tests-that-reach-it)).
 - **The tests.** A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit
   says why under `tests`. The request itself finds which tests must run and what they reach, before it makes the copy (`keep_test_plan!`), and which own methods for properties
