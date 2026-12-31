@@ -89,7 +89,7 @@ function make_unfinished_texts(text)
     return unique!([starts; close_text.(starts); without])
 end
 
-"What Julia gives for a text, or `nothing` for an error."
+"What Julia gives for a text, or `nothing` for an error. `x -> x` has the block of a function with `return x`, as in `parse_code`."
 function read_in_julia(text)
     tree = try
         Meta.parse(text)
@@ -97,7 +97,7 @@ function read_in_julia(text)
         exception isa Meta.ParseError || rethrow()
         return nothing
     end
-    return Meta.isexpr(tree, (:incomplete, :error)) || tree === nothing ? nothing : Some(tree)
+    return Meta.isexpr(tree, (:incomplete, :error)) || tree === nothing ? nothing : Some(Meta.parse(add_returns(text)))
 end
 
 @testset "an unfinished text gives the tree of Julia or a CodeException" begin

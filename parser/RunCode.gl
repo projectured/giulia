@@ -62,6 +62,7 @@ end
 
 function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
     refuse_new_definitions(given_code)
+    refuse_value_returns(given_code, true)
     writer = make_code_writer()
     code = given_code
     used_names = Symbol[]
@@ -86,6 +87,10 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
         code = rename_given_names(code, language_names, variable)
     end
     write_kept_value!(writer, variable, code)
+    if has_own_return(code)
+        # Each path of a text ends without a value, or none does.
+        add_code_text!(writer, "\nreturn")
+    end
     text = make_text(writer.bytes)
     new_code = get_new_code()
     if new_code.is_reading
@@ -432,7 +437,7 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
                 write_kept_value!(writer, variable, code.args[index])
                 add_code_text!(writer, combine_texts(["\n", variable, "[1] = nothing\n"]))
             else
-                write_code_form!(writer, code.args[index])
+                write_kept_return!(writer, variable, code.args[index])
                 add_code_text!(writer, "\n")
             end
         end
@@ -450,7 +455,7 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
     elseif is_kept_chain(writer, code)
         write_kept_place!(writer, variable)
         write_code_value!(writer, code)
-    elseif (head == "&&" || head == "||") && count == 2 && !is_path_end(code.args[2])
+    elseif (head == "&&" || head == "||") && count == 2 && (!is_path_end(code.args[2]) || has_code_head(code.args[2], "return"))
         # The right side can have a value of each type, or none, as in `is_good || error("no")`.
         add_code_text!(writer, "if ")
         write_code_value!(writer, code.args[1])
@@ -467,7 +472,7 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
             write_kept_body!(writer, variable, "", code.args[3])
         end
         if count == 4
-            write_code_body!(writer, "finally", code.args[4])
+            write_code_body!(writer, "finally", keep_returned_values(code.args[4], variable))
         end
         add_code_text!(writer, "end")
     elseif head == "=" && count == 2
@@ -506,10 +511,101 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
         write_kept_place!(writer, variable)
         write_code_value!(writer, get_signature_call(code.args[1]).args[1])
     elseif head == "for" || head == "while" || head == "local" || head == "&&" || head == "||" || is_path_end(code)
-        write_code_form!(writer, code)
+        write_kept_return!(writer, variable, code)
     else
         write_kept_place!(writer, variable)
         write_code_value!(writer, code)
+    end
+    return
+end
+
+# Write a statement whose value nothing uses. A `return` in it ends the code, so its value is the value of the code.
+function write_kept_return!(writer::CodeWriter, variable::String, statement::Any)
+    write_code_lines!(writer, keep_returned_parts(Any[statement], variable))
+    return
+end
+
+# The statements with two lines for each `return value` that ends the code: `given_values[1] = value` and `return`.
+function keep_returned_parts(statements::Vector{Any}, variable::String)::Vector{Any}
+    parts = Any[]
+    for statement in statements
+        if has_code_head(statement, "return")
+            push!(parts, Code(Symbol("="), Any[Code(:ref, Any[Symbol(variable), 1]), (statement::Code).args[1]]))
+            push!(parts, Code(Symbol("return"), Any[nothing]))
+        else
+            push!(parts, keep_returned_values(statement, variable))
+        end
+    end
+    return parts
+end
+
+function keep_returned_values(code::Any, variable::String)::Any
+    if !(code isa Code && has_own_return(code))
+        return code
+    end
+    head = string(code.head)
+    count = length(code.args)
+    if head == "block" || head == "toplevel"
+        return Code(code.head, keep_returned_parts(code.args, variable))
+    elseif head == "&&" && count == 2
+        return Code(Symbol("if"), Any[code.args[1], make_kept_block(code.args[2], variable)])
+    elseif head == "||" && count == 2
+        return Code(Symbol("if"), Any[code.args[1], Code(:block, Any[]), make_kept_block(code.args[2], variable)])
+    end
+    parts = Any[]
+    for index in 1:count
+        part = code.args[index]
+        if head == "if" && index > 1
+            part = make_kept_block(part, variable)
+        else
+            part = keep_returned_values(part, variable)
+        end
+        push!(parts, part)
+    end
+    return Code(code.head, parts)
+end
+
+# The part of a condition as a block.
+function make_kept_block(code::Any, variable::String)::Any
+    if has_code_head(code, "block")
+        return keep_returned_values(code, variable)
+    end
+    return Code(:block, keep_returned_parts(Any[code], variable))
+end
+
+# Whether the code has a `return` that ends the code itself, and not a function or a task in it.
+function has_own_return(code::Any)::Bool
+    if !(code isa Code) || has_own_end(code)
+        return false
+    elseif code.head == Symbol("return")
+        return true
+    end
+    for part in code.args
+        if has_own_return(part)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a `return` in the code ends only this part: a closure, a function or a task. A `quote` does not run its code.
+function has_own_end(code::Code)::Bool
+    head = string(code.head)
+    return head == "->" || head == "function" || head == "quote" || head == "macrocall" && length(code.args) > 0 && code.args[1] == Symbol("@async")
+end
+
+# Refuse a `return` in the middle of a value, such as `count = find(name) || return 5`, because its value has no line of its own.
+function refuse_value_returns(code::Any, is_statement::Bool)
+    if !(code isa Code) || has_own_end(code)
+        return
+    end
+    head = string(code.head)
+    if head == "return" && !is_statement
+        refuse_code("`run_code` can not run a `return` in the middle of a value; write it as a statement, such as `x > 3 && return x`")
+    end
+    for index in 1:length(code.args)
+        is_part = head == "block" || head == "toplevel" || head == "try" || index > 1 && (head == "if" || head == "for" || head == "while" || head == "let" || head == "&&" || head == "||")
+        refuse_value_returns(code.args[index], is_statement && is_part)
     end
     return
 end
