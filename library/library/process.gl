@@ -454,6 +454,24 @@ function isexecutable₈₉₀₈(path::S)::Bool where {S<:AbstractString}
     return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), name, Int32(1)) == Int32(0)
 end
 
+# The whole path of a program, or `nothing`. A name without a `/` stands in a folder of `PATH`. Julia has this function as `Sys.which`.
+function which₈₉₀₉(name::S)::Union{Nothing,String} where {S<:AbstractString}
+    if ncodeunits(name) == 0
+        return nothing
+    end
+    folders = [dirname(name)]
+    if folders[1] == ""
+        folders = list_search_folders(get(ENV, "PATH", ""))
+    end
+    for folder in folders
+        path = joinpath(abspath(folder), basename(name))
+        if is_program(path)
+            return path
+        end
+    end
+    return nothing
+end
+
 # Whether a path names a file that this process can start. A folder that the process can not read has none.
 function is_program₈₉₁₀(path::String)::Bool
     try
@@ -1075,22 +1093,4 @@ end
 
 function eachline₆₈₄₀(chain::ProcessChain; keep::Bool = false)::EachLine{ProcessChain}
     return EachLine(chain, () -> nothing, keep)
-end
-
-# The whole path of a program, or `nothing`. A name without a `/` stands in a folder of `PATH`. Julia has this function as `Sys.which`.
-function Base.which(name::S)::Union{Nothing,String} where {S<:AbstractString}
-    if ncodeunits(name) == 0
-        return nothing
-    end
-    folders = [dirname(name)]
-    if folders[1] == ""
-        folders = list_search_folders(get(ENV, "PATH", ""))
-    end
-    for folder in folders
-        path = joinpath(abspath(folder), basename(name))
-        if is_program(path)
-            return path
-        end
-    end
-    return nothing
 end

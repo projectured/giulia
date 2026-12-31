@@ -1282,6 +1282,13 @@ function test_printer_keeps_a_mark_at_the_start_of_a_part()
            print_text("const SIZE = @inline f(1)") == "const SIZE = @inline f(1)\n"
 end
 
+# A test of a list that makes a variable stands in a `let` that the text does not have. The mark is that of the test.
+function test_printer_keeps_the_mark_of_a_test_with_a_variable()
+    return print_text("f(a) = [x for x in a if @inline((y = x; y > 1))]") == "f(a) = [x for x in a if @inline((y = x; y > 1))]\n" &&
+           find_printer_fault("f(a) = [x for x in a if @inbounds(begin\ny = a[x]\ny > 1\nend) for z in a if (@inline g(x)) && (y = z; y > 1)]") == "" &&
+           find_printer_fault("@log [x for x in a if @inline((begin\ny += 1\n'x'\nend))]") == ""
+end
+
 # The name of a type such as `kind{Int}` with a variable `kind` stands behind a number as each other name does.
 function test_printer_writes_a_type_in_a_variable_behind_a_number()
     return print_text("function f(kind, e1, a)\nif 2kind{Int}(a) < 2(e1{Int}(a))\nreturn 2kind{a}\nend\nreturn a\nend") ==

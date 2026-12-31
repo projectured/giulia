@@ -8,14 +8,6 @@ const LIBC_memmem_is_pure₅ = true
 
 function isempty₆ end
 
-# A loop over a value of the program calls its method of `iterate`.
-function isempty₆(items::I)::Bool where {I}
-    for item in items
-        return false
-    end
-    return true
-end
-
 function isempty₆(text::S)::Bool where {S<:AbstractString}
     return ncodeunits(text) == 0
 end
@@ -49,10 +41,6 @@ function thisind₈(text::S, index::Int)::Int where {S<:AbstractString}
     return index
 end
 
-function thisind₈(text::S, index::I)::Int where {S<:AbstractString, I<:Integer}
-    return thisind(text, Int(index))
-end
-
 # Whether the byte at a place continues a character.
 function is_continuation₉(text::S, index::Int)::Bool where {S<:AbstractString}
     byte = Int(codeunit(text, index))
@@ -60,8 +48,6 @@ function is_continuation₉(text::S, index::Int)::Bool where {S<:AbstractString}
 end
 
 const LARGEST_INT₃₆ = 9223372036854775807
-
-function nextind₁₀ end
 
 # The place of the first byte of the next character.
 function nextind₁₀(text::S, index::Int)::Int where {S<:AbstractString}
@@ -76,10 +62,6 @@ function nextind₁₀(text::S, index::Int)::Int where {S<:AbstractString}
         next = next + 1
     end
     return next
-end
-
-function nextind₁₀(text::S, index::I)::Int where {S<:AbstractString, I<:Integer}
-    return nextind(text, Int(index))
 end
 
 # The same `count` characters further. Behind the end of the text, each one counts as a byte.
@@ -111,8 +93,6 @@ function check_character_start₃₈(text::S, index::Int)::Int where {S<:Abstrac
     return index
 end
 
-function prevind₁₂ end
-
 # The place of the first byte of the character before a place.
 function prevind₁₂(text::S, index::Int)::Int where {S<:AbstractString}
     if index < 1 || index > ncodeunits(text) + 1
@@ -121,10 +101,6 @@ function prevind₁₂(text::S, index::Int)::Int where {S<:AbstractString}
         return 0
     end
     return thisind(text, index - 1)
-end
-
-function prevind₁₂(text::S, index::I)::Int where {S<:AbstractString, I<:Integer}
-    return prevind(text, Int(index))
 end
 
 function startswith₁₃ end
@@ -222,10 +198,6 @@ function Base.in(character::Char, text::S)::Bool where {S<:AbstractString}
     return occursin(character, text)
 end
 
-function Base.in(text::S, other::T)::Bool where {S<:AbstractString, T<:AbstractString}
-    error("use occursin(needle, haystack) for string containment")
-end
-
 function Base.in(character::Char, other::Char)::Bool
     return character == other
 end
@@ -296,7 +268,7 @@ end
 
 function repeat₂₀(text::S, count::Int)::String where {S<:AbstractString}
     if count < 0
-        throw(ArgumentError("can't repeat a string $count times"))
+        throw(ArgumentError("the number of copies of a text is negative"))
     end
     bytes = UInt8[]
     if ncodeunits(text) > 0
@@ -308,9 +280,6 @@ function repeat₂₀(text::S, count::Int)::String where {S<:AbstractString}
 end
 
 function repeat₂₀(character::Char, count::Int)
-    if count < 0
-        throw(ArgumentError("can't repeat a character $count times"))
-    end
     return repeat(get_character_text(character), count)
 end
 
@@ -648,15 +617,6 @@ end
 
 function Base.:(*)(first::Char, second::Char)::String
     return string(first, second)
-end
-
-# `' '^3` has three spaces.
-function Base.:(^)(text::S, count::N)::String where {S<:AbstractString, N<:Integer}
-    return repeat(text, count)
-end
-
-function Base.:(^)(character::Char, count::N)::String where {N<:Integer}
-    return repeat(character, count)
 end
 
 function repeat₂₀(text::S, count::N)::String where {S<:AbstractString, N<:Integer}

@@ -62,15 +62,6 @@ function Base.iterate(items::A, state::S) where {A<:AbstractVector, S<:Tuple}
     return (items[place], (last, place + 1))
 end
 
-# The places next to a place. As in Julia, the list does not need to have them.
-function nextind₁₀(items::A, place::I)::Int where {A<:AbstractArray, I<:Integer}
-    return Int(place) + 1
-end
-
-function prevind₁₂(items::A, place::I)::Int where {A<:AbstractArray, I<:Integer}
-    return Int(place) - 1
-end
-
 # A new array with the items of a list, in the order of a loop over the list.
 function collect₇₁₂₅(items::A)::Vector{T} where {T, A<:AbstractVector{T}}
     result = Vector{T}(undef, length(items)::Int)
@@ -80,10 +71,6 @@ function collect₇₁₂₅(items::A)::Vector{T} where {T, A<:AbstractVector{T}
         result[place] = item
     end
     return result
-end
-
-function collect₇₁₂₅(parts::P)::Vector where {P<:Union{NamedTuple,Tuple}}
-    return [part for part in parts]
 end
 
 function collect₇₁₂₅(text::S)::Vector{Char} where {S<:AbstractString}

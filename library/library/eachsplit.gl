@@ -89,14 +89,6 @@ function first₇₁₇₅(parts::SplitIterator{S,F})::SubString{String} where {
     return found[1]
 end
 
-function eltype₇₁₉₃(::Type{SplitIterator{S,F}})::Type where {S, F}
-    return SubString{String}
-end
-
-function eltype₇₁₉₃(parts::SplitIterator{S,F})::Type where {S, F}
-    return SubString{String}
-end
-
 function collect₇₁₂₅(parts::SplitIterator{S,F})::Vector{SubString{String}} where {S, F}
     result = SubString{String}[]
     for part in parts

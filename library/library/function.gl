@@ -131,11 +131,6 @@ function Base.:(>=)(x::T) where {T}
     return Fix2(>=, x)
 end
 
-# `in(items)` is the function that tells whether a value is in `items`, as in `any(in(names), words)`.
-function Base.in(items::T)::Fix2{typeof(in),T} where {T}
-    return Fix2(in, items)
-end
-
 function Base.isequal(x::T) where {T}
     return Fix2(isequal, x)
 end

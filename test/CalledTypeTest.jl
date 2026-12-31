@@ -74,6 +74,12 @@ const PLAIN_TYPES = TYPE_CALLERS * """
     function Keyed(text::Symbol; size)
         return Keyed(string(text), size)
     end
+    struct Refused
+        size::Int
+        function Refused()
+            error("no Refused")
+        end
+    end
     function make_keyed(type, values...; options...)
         return type(values...; options...)
     end
@@ -111,7 +117,7 @@ end
 @testset "the exceptions of a type as a function" begin
     # The text of a `MethodError` is shorter in Giulia, so only the other exceptions stand here.
     calls = ["make(Size, 3.5)", "make(Int, 2.5)", "make(UInt8, 300)", "make(Entry, \"a\", 2.5)", "make_item(Size, 1.5)", "make_same(Size(1), 0.5)",
-             "make(Keyed)", "make(Keyed, :a)", "make_keyed(Keyed)", "make_keyed(Keyed; size = 2)", "make_keyed(Keyed, :a)"]
+             "make(Keyed)", "make(Keyed, :a)", "make_keyed(Keyed)", "make_keyed(Keyed; size = 2)", "make_keyed(Keyed, :a)", "make(Refused)"]
     @test compare_type_bodies(PLAIN_TYPES, calls) == []
 end
 
@@ -160,6 +166,12 @@ const INNER_CALLS = [
 
 @testset "a type with a constructor in the struct, beside a method with keywords" begin
     @test compare_type_calls(INNER_TYPES, INNER_CALLS) == []
+end
+
+@testset "an error in the only constructor for a count of values is that of the constructor" begin
+    find_messages(result) = find_errors(ask_about("struct Wrong\nsize::Int\nfunction Wrong()\nreturn $result\nend\nend\nfunction give(; size)\nreturn size\nend\n$(TYPE_CALLERS)function run(text::String)\nreturn make(Wrong)\nend\n"))
+    @test find_messages("new(\"a\")") == [("Wrong()", 2, "field size needs Int, the value gives String")]
+    @test find_messages("new(give())") == [("Wrong()", 2, "give() needs the keyword size")]
 end
 
 const PARAMETER_TYPES = TYPE_CALLERS * """

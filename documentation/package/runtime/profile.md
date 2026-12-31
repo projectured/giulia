@@ -51,7 +51,47 @@ With `--memory`, the shares count the bytes of the values that the program makes
 | `unknown` | the share of the bytes without a list of calls |
 | `calls` | as in a profile of the time, but the innermost call has its expression too: the one that makes the value |
 
-The answer says who makes the values, and not who keeps them alive. `runs`, `processor_ms`, `waiting_ms` and `where` are not there. Two runs of the command give the same answer, because no clock has a part in it, unless the time is over.
+The answer says who makes the values, and not who keeps them alive: that is [the next section](#the-values-that-stay-alive). `runs`, `processor_ms`, `waiting_ms` and `where` are not there. Two runs of the command give the same answer, because no clock has a part in it, unless the time is over.
+
+## The values that stay alive
+
+A program that needs much memory can make many values that it drops soon, or it can hold values that it does not need. A search for free memory helps only in the first case. With `--live`, the answer says what lives at the moment with the most living bytes,
+and what holds it ([decision 304](../../design/architecture-decisions.md#304-the-list-of-the-living-values-has-one-way-to-each-value)):
+
+```json
+{"program": 2, "function": "test_table()", "taken_bytes": 1681728, "living_bytes": 417072,
+ "moment": {"taken_bytes": 1408584, "calls": [{"method": "make_line(Int)", "expression": "push!(bytes, UInt8(97 + (index + number) % 7))"}, …]},
+ "types": [{"type": "String", "count": 4000, "bytes": 288000, "share": 69}, {"type": "Row", "count": 4000, "bytes": 96000, "share": 23}, …],
+ "holders": [{"share": 69, "count": 4000, "type": "String", "way": "Vector{Row}[…].text", "start": "a value of test_table()"}, …]}
+```
+
+| Field | What it says |
+| --- | --- |
+| `living_bytes` | the bytes of all values that live at the moment. The sum of `types` is this number. |
+| `moment` | the bytes that the run took until then, and the calls that waited |
+| `types` | how many values of each type live, and their bytes. The block of the elements of an array counts for the array. |
+| `holders` | the values with the same way from the same start. `[…]` stands for each element of an array. `…` at the end of steps stands for any number of these steps, as in `Link.next….text` for the texts of a list. |
+| `start` | what holds the first value of the way: a value of a call that waits, a constant, a scoped value, a task, or an address that C keeps |
+
+`giulia profile <instance> --live` gives the values that an instance has between two requests. There, `start` is a variable and the way begins with its name, as in `table.rows[…].text`. The answer has `instance` in place of `function`, and no `moment`.
+
+- **Each value counts one time,** for the shortest way to it. When two things hold a value, the answer names the nearer one, and the value still lives when only this one goes away.
+- **Two runs give the same answer,** when the function takes the same values each time.
+
+## How the list of the living values comes
+
+```text
+first run:   search ─── search ─── search ───── search ──── … ─── end        each search counts the living bytes; the largest count gives the moment
+second run:  ──────────────────────────────── search at the moment ──> the walk from the starts to each living value ──> the list; the run ends here
+instance:    a copy of its process makes the search and the list; the instance takes its next request
+```
+
+- **The next search of the first run** comes when 1/8 more bytes than the most until now can live. Until then no moment can be much larger. So the bytes at the moment are at least 8/9 of the true maximum, or at most 1/256 of the taken bytes less than it.
+- **The cost.** The searches of a program whose living bytes grow all the time cost together about nine times the last one. A run of 0.4 s with 4 million living values needs 6 s, and most programs need less than two times their time. The list needs 16 bytes for each living value.
+- **The walk goes to the nearest values first,** and gives each value the group of its way. An index of an array makes no other way. A value whose type is on its way already belongs to the group of the first value of this type, so a list has one group and not one for each member.
+- **A value on the stack belongs to a call.** The run process reads the stack from the outermost call to the innermost one. A function saves a register of its caller in its own frame, and the walk gives this value to the call that uses the register.
+  The C code of the machine changes the registers too. So the process that makes the list writes 23 bytes of code before each entry of the machine, and this code notes the registers of the call.
+- **A run with `--live` opens no arenas.** A block of `run_in_arena` is then the plain call of its function, because the two runs must take the same bytes. So `taken_bytes` has no copies of the results of blocks. An instance has no open arena between two requests, and its list has the values that came out of one.
 
 ## How it works
 
@@ -131,20 +171,25 @@ only two registers that each call can change. No page is open for a write and fo
 
 | File | What it does |
 | --- | --- |
-| [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h) | the timer, a sample, the sum of equal lists, the entries of the C functions, the samples of the memory, and the files of the processes of a server |
+| [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h) | the timer, a sample, the sum of equal lists, the entries of the C functions, the notes of the registers for `--live`, the samples of the memory, and the files of the processes of a server |
 | [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the runs of the function, each in a new copy of the process |
+| [LiveValue.h](../../../runtime/LiveValue.h) | the moment with the most living bytes, and the list of the living values of a run or of an instance |
 | [Server.c](../../../runtime/Server.c) | `start_profile`: the two settings of a server |
 | [Seed.gl](../../../server/Seed.gl) | `write-seed --profile`: the code of a server with the tables of its calls, and the file `slots` |
 | [Profile.gl](../../../server/Profile.gl) | the command: the names, the shares, and the answer |
+| [LiveProfile.gl](../../../server/LiveProfile.gl) | the option `--live`: the types, the ways and the starts with the names of the program |
 
 ## The tests
 
 [ProfileTest.jl](../../../test/ProfileTest.jl) checks the answers. It also runs small programs with a process that stops after each instruction ([StepSamples.c](../../../test/StepSamples.c)). At each stop, this process compares the list of a sample
 with the calls and the returns that ran. [SeedTest.jl](../../../test/SeedTest.jl) checks the profile of a small server, and that its code has the same bytes with and without the tables. `probe/profile.jl step` does the same with each function of the language program, and its other cases compare the shares with `perf` and measure the cost.
+[LiveProfileTest.jl](../../../test/LiveProfileTest.jl) checks `--live` with thirteen functions that each keep one kind of value too long.
 
 ## Limits of today
 
-- An executable and a request of an instance have no profile. The
+- A word on the stack can look like an address, or can have a value that the program does not use any more. So a call can hold a value that no variable of the program names, as in each search for free memory.
+- The code does not know the names of the variables of a function. So a start names the call and the type of the value.
+- An executable and a request of an instance have no profile of their time. A server has no list of its living values. The
   [plan](../../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) has these steps.
 - `methods` names no expression, so the loop inside of a long function that needs the time is not in the answer.
 - A copy of a small function counts for the function that has the copy, when the sample comes at no call.

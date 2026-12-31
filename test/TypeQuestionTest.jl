@@ -804,6 +804,36 @@ const WRONG_COUNTS = [
     @test [body => found for (body, expected) in WRONG_COUNTS for found in [read_errors(body)] if found != [expected]] == []
 end
 
+# The type of a value is not known where the method, the struct or a type in the text has an error, and a condition can still ask about this value. The condition then gives no
+# error of its own, but one that calls a function that prints keeps its error.
+const ASKED_CONDITIONS = ["kind == kind{Int}()", "kind{Int} == kind", "kind{kind} == 1", "ismutable(kind)", "isbits(kind)", "objectid(kind) == 1", "subtypes(kind) == kind", "kind <: Int", "kind[] == 1", "kind[1, 2] == 1",
+                          "kind[end] == 1", "[kind...] == 1", "[kind] == 1", "kind::Int == 1", "copy(kind) == 1", "0 < kind < 2"]
+const ASKED_PROGRAMS = [
+    condition -> "struct Crate\n    size::Int\nend\nfunction use(crate::Crate)\n    provides(kind -> $condition)\n    return crate.kind\nend\n",
+    condition -> "function use(kind::Missed)\n    requires($condition)\n    return 1\nend\n",
+    condition -> "struct Crate\n    kind::Missed\nend\nmaintains(Crate, crate -> $(replace(condition, "kind" => "crate.kind")))\n"]
+
+@testset "a condition can ask about a value whose type has an error" begin
+    print_text = "function print_text()\n    println(\"a\")\n    return true\nend\n"
+    find_messages(program, condition) = last.(find_errors(ask_about(print_text * program(condition))))
+    for program in ASKED_PROGRAMS
+        # The braces behind the read of a field are not in the language.
+        conditions = filter(condition -> !contains(program(condition), ".kind{"), ASKED_CONDITIONS)
+        expected = find_messages(program, "1 == 1")
+        @test length(expected) == 1
+        @test [condition => found for condition in conditions for found in [find_messages(program, condition)] if found != expected] == []
+        printed = find_messages(program, "kind == 1 && print_text()")
+        @test length(printed) == 2
+        @test [condition => found for condition in conditions for found in [find_messages(program, "$condition && print_text()")] if found != printed] == []
+    end
+    # A type with an error can stand before the braces.
+    crate = "struct Crate{T}\n    kind::Missed\nend\n"
+    @test unique(last.(find_errors(ask_about(crate * "function use(kind::Missed)\n    requires(Crate{kind} == 1)\n    return 1\nend\n")))) == ["there is no type Missed"]
+    # A value of the operation that changes an array keeps its error.
+    find_changes(condition) = filter(contains("a `requires` keeps"), last.(find_errors(ask_about("function use(sizes::Vector{Int}, kind::Missed)\n    requires($condition)\n    return 1\nend\n"))))
+    @test [length(find_changes(condition)) for condition in ("pop!(sizes) == kind", "sizes[1] == kind")] == [1, 0]
+end
+
 # The use that breaks the fact "exact types", for each body with one. The compiler has the answer in the other bodies.
 const OPEN_BODIES = [
     "return nameof(type)" => "nameof",

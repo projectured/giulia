@@ -107,7 +107,9 @@ function make_narrower_method(random, program)
     definition, place, narrower = rand(random, places)
     # A definition has the type of a tuple with names as the compiler has it.
     write_type = Compiler.show_function_types
-    arguments = join(("$(argument.name)::$(write_type(index == place ? narrower : argument.type))" for (index, argument) in enumerate(definition.arguments)), ", ")
+    # An argument `values::Any...` has the type `Vararg{Any}`, and no text has this type behind the name of an argument.
+    write_argument(name, type) = startswith(type, "Vararg{") ? "$name::$(write_type(chop(type; head = 7, tail = 1)))..." : "$name::$(write_type(type))"
+    arguments = join((write_argument(argument.name, index == place ? narrower : argument.type) for (index, argument) in enumerate(definition.arguments)), ", ")
     written = definition.result_type === nothing ? "" : "::$(write_type(definition.result_type))"
     body = replace(definition.text, r"^function [^\n]*\n" => ""; count = 1)
     # The conditions stay as they are, because a number there can be the level of the condition.

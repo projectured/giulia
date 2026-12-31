@@ -183,10 +183,13 @@ function write_long_form(expression::Expr)
         return write_long_form(args[3])
     end
     head === :macrocall && args[1] === Symbol("@simd") && return write_long_form(find_simd_loop(args))
-    head in (:(=), keys(UPDATES)...) && check(!is_marked_value(args[1]))
+    is_atomic_use(expression) && return write_atomic_form(expression)
+    head in (:(=), keys(UPDATES)...) && check(!is_marked_value(args[1]) && !is_atomic_use(args[1]))
     (head in (:->, :function) || is_short_method(expression)) && check(!has_marked_argument(args[1]))
     # Behind a mark, `x = 1` is an assignment, and no value of a call or of a tuple.
-    head in (:call, :tuple, :parameters) && check(!any(part -> is_marked_value(part) && Meta.isexpr(part.args[3], (:(=), keys(UPDATES)...)), args))
+    # An atomic one can be a part of an operation, because a call of an operator by its name is seldom.
+    is_operation = head === :call && args[1] isa Symbol && Base.isoperator(args[1])
+    head in (:call, :tuple, :parameters) && check(!any(part -> (is_marked_value(part) || !is_operation && is_atomic_use(part)) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...)), args))
     head === :comparison && return write_long_chain(args)
     # `let x += 1` and `local x += 1` make no variable.
     head in (:let, :local) && check(!any(part -> Meta.isexpr(part, keys(UPDATES)), Meta.isexpr(args[1], :block) ? args[1].args : args))
@@ -195,7 +198,8 @@ function write_long_form(expression::Expr)
     head === :quote && return write_long_quote(expression)
     # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` is a value.
     is_call = head in (:call, :tuple, :parameters)
-    changed = map_parts(part -> is_call && Meta.isexpr(part, keys(UPDATES)) ? Expr(:enclosed, write_long_form(part)) : write_long_form(part), expression)
+    is_value(part) = Meta.isexpr(part, keys(UPDATES)) || is_atomic_use(part) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...))
+    changed = map_parts(part -> is_call && is_value(part) ? Expr(:enclosed, write_long_form(part)) : write_long_form(part), expression)
     haskey(UPDATES, head) || return changed
     place, value = changed.args
     check(!Meta.isexpr(place, VALUE_HEAD))
@@ -209,6 +213,36 @@ function write_long_form(expression::Expr)
     return Expr(:(=), new_place, Expr(:call, UPDATES[head], old_value, value))
 end
 
+is_atomic_use(value) = (Meta.isexpr(value, :macrocall, 3) || Meta.isexpr(value, :macrocall, 4) && value.args[3] isa QuoteNode) && value.args[1] in (Symbol("@atomic"), Symbol("@atomicswap"))
+
+const READ_ORDERS = (:unordered, :monotonic, :acquire, :sequentially_consistent)
+const WRITE_ORDERS = (:unordered, :monotonic, :release, :sequentially_consistent)
+const UPDATE_ORDERS = (:monotonic, :acquire, :release, :acquire_release, :sequentially_consistent)
+
+"""
+The field, its read or its write behind an `@atomic`. `Expr(:atomic_field, field)` is a field of a struct, `Expr(:atomic, place)` is a use, whose second part is an order other than the usual
+one, `Expr(:swapped, place)` is the place of an `@atomicswap`, and `Expr(:updated, place)` is the old value of an update. The new value of an update is a variable or a literal.
+"""
+function write_atomic_form(expression)
+    use = last(expression.args)
+    is_swap = expression.args[1] === Symbol("@atomicswap")
+    has_order = length(expression.args) == 4
+    !is_swap && !has_order && (use isa Symbol || Meta.isexpr(use, :(::), 2)) && return Expr(:atomic_field, write_long_form(use))
+    is_update = Meta.isexpr(use, keys(UPDATES))
+    is_write = is_update || Meta.isexpr(use, :(=))
+    check(!is_swap || Meta.isexpr(use, :(=)))
+    order = has_order ? expression.args[3].value : :sequentially_consistent
+    check(order in (is_swap || is_update ? UPDATE_ORDERS : is_write ? WRITE_ORDERS : READ_ORDERS))
+    orders = order === :sequentially_consistent ? () : (order,)
+    place = is_update || Meta.isexpr(use, :(=)) ? use.args[1] : use
+    check(Meta.isexpr(place, :., 2) && place.args[2] isa QuoteNode && (!is_update || use.args[2] isa Symbol && use.args[2] !== :end || is_literal(use.args[2]) || use.args[2] isa Unsigned))
+    long = write_long_form(use)
+    use === place && return Expr(:atomic, long, orders...)
+    place, value = long.args
+    is_update && (value = Expr(:call, value.args[1], Expr(:updated, value.args[2]), value.args[3]))
+    return Expr(:(=), Expr(is_swap ? :swapped : :atomic, place, orders...), value)
+end
+
 """
 The parts of an expression after a change of each one, in the order of the text. In the tree of Julia, the parts behind a `;` stand before the others, and a list from a rule has its last
 loop first and each `if` before its loop.
@@ -219,6 +253,7 @@ function map_parts(change, expression)
         types = map(change, args[1:end-1])
         return Expr(head, types..., map_rule(change, args[end]))
     end
+    head in (:generator, :flatten) && return map_rule(change, expression)
     if head === :do && Meta.isexpr(args[1], :call)
         # The closure of a `do` block is the first value of its call.
         called, closure = map(change, (args[1].args[1], args[2]))
@@ -367,6 +402,7 @@ function describe_definition(expression; has_values = false)
     (; head, args) = expression
     if head === :struct
         name, parameters = describe_head(args[2])
+        check(args[1] || !any(part -> Meta.isexpr(part, :atomic_field), get_parts(args[3])))
         return join_parts(args[1] ? "mutable" : "struct", name..., map(describe_struct_part, get_parts(args[3]))..., parameters...)
     elseif head === :abstract
         name, parameters = describe_head(only(args))
@@ -664,7 +700,11 @@ function describe_keyword_argument(expression)
 end
 
 "A field with its type. Julia refuses a field without a name."
-describe_field(expression) = (check(!Meta.isexpr(expression, :(::), 1)); describe_typed_name(expression))
+function describe_field(expression)
+    Meta.isexpr(expression, :atomic_field) && return join_parts(describe_typed_parts(only(expression.args))..., "@atomic")
+    check(!Meta.isexpr(expression, :(::), 1))
+    return describe_typed_name(expression)
+end
 
 "A name with its type. An argument without a name has the name `-`, and a name without a type has the type `Any`."
 describe_typed_name(expression) = join_parts(describe_typed_parts(expression)...)
@@ -871,7 +911,7 @@ function describe_statement(statement)
             check(!all(==('_'), string(name)))
             return join_parts("=", describe_variable(name), describe_value(args[2]), describe_type(type))
         end
-        place = args[1] isa Symbol && is_unused_name(args[1]) ? string(args[1]) : describe_place(args[1])
+        place = args[1] isa Symbol && is_unused_name(args[1]) ? string(args[1]) : Meta.isexpr(args[1], (:atomic, :swapped)) ? describe_value(args[1]) : describe_place(args[1])
         return join_parts("=", place, describe_value(args[2]))
     elseif head === :block
         return describe_block(statement)
@@ -916,7 +956,9 @@ end
 is_tuple_call(args) = args == [:NamedTuple] || Meta.isexpr(args[1], :curly) && args[1].args[1] === :NamedTuple ||
                       args[1] === :Tuple && !any(argument -> Meta.isexpr(argument, :...), args)
 
-is_async(value) = Meta.isexpr(value, :macrocall) && value.args[1] === Symbol("@async")
+"A form that starts a task: `@async value`, `@spawn value` or `Threads.@spawn value`."
+is_async(value) = Meta.isexpr(value, :macrocall) && (value.args[1] === Symbol("@async") || is_spawn(value.args[1]))
+is_spawn(name) = name === Symbol("@spawn") || name == Expr(:., :Threads, QuoteNode(Symbol("@spawn")))
 
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
@@ -1197,6 +1239,12 @@ function describe_value(value)
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && is_name(args[2].value))
         return join_parts(".", describe_value(args[1]), args[2].value)
+    elseif head in (:atomic, :updated, :swapped)
+        # The order stands behind the object. The old value of an update has none, because its read is a part of the write.
+        object, name = first(args).args
+        order = ":$(length(args) == 2 ? args[2] : :sequentially_consistent)"
+        check(is_name(name.value))
+        return join_parts(".", describe_value(object), (head === :atomic ? [order] : head === :swapped ? [order, "@atomic"] : ["@atomic"])..., name.value)
     elseif head === :ref
         # Only the program says whether the name in `name[]` is a type or a variable.
         length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_type(args[1]))
@@ -1245,9 +1293,12 @@ function describe_value(value)
     elseif is_pattern(value)
         return describe_pattern(args[1], args[3:end]...)
     elseif is_async(value)
-        # `@async value` holds the function `() -> value`.
-        check(length(args) == 3)
-        return join_parts("@async", describe_closure("-", [], nothing, Meta.isexpr(args[3], :block) ? args[3] : Expr(:block, args[3])))
+        # `@async value` holds the function `() -> value`. A `@spawn` can have a pool before its value.
+        has_pool = is_spawn(args[1]) && length(args) == 4 && args[3] in map(QuoteNode, (:default, :interactive, :samepool))
+        check(length(args) == 3 || has_pool)
+        pool = has_pool ? [describe_value(args[3])] : String[]
+        body = args[end]
+        return join_parts(is_spawn(args[1]) ? "@spawn" : "@async", describe_closure("-", [], nothing, Meta.isexpr(body, :block) ? body : Expr(:block, body)), pool...)
     end
     check(head === :call)
     args = [get_sign_function(args[1]); args[2:end]]
@@ -1261,7 +1312,7 @@ function describe_value(value)
         family === :ScopedValue && return describe_typed_scoped_value(args)
         if family === :Vector && !(HAS_RUN_BRACES[] && can_be_run_type(args[1]))
             check(length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], :kw) && !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
-            return join_parts(describe_type(args[1]), describe_value(args[3]))
+            return join_parts(describe_type(args[1]), "undef", describe_value(args[3]))
         end
         family === :NamedTuple && return describe_computed_names(args)
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
@@ -1283,6 +1334,10 @@ function describe_value(value)
     args[1] === :rand && return describe_random(args)
     any(argument -> Meta.isexpr(argument, :...), args) && return describe_list_call(args)
     args[1] === :which && length(args) != 2 && return describe_signature_question(args)
+    args[1] === :run_in_arena && check(is_arena_call(args[2:end]))
+    args[1] in (:make_beside, :place_beside) && check(length(args) == 3 && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
+    args[1] === :search_arena && check(length(args) == 1)
+    args[1] === :set_search_limit! && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     if args[1] === :isa
         check(length(args) == 3)
         # A type that only the run knows is a value, as in `x isa typeof(y)`.
@@ -1356,6 +1411,13 @@ end
 function describe_typed_scoped_value(args)
     check(length(args) == 2 && length(args[1].args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     return join_parts("ScopedValue", join_parts("::", describe_value(args[2]), describe_type(args[1].args[2])))
+end
+
+"Whether `run_in_arena` has one function, and no other keyword than `search_after`."
+function is_arena_call(values)
+    is_named(value) = Meta.isexpr(value, (:kw, :parameters))
+    keywords = [keyword for value in filter(is_named, values) for keyword in (value.head === :kw ? [value] : value.args)]
+    return count(!is_named, values) == 1 && all(keyword -> keyword === :search_after || Meta.isexpr(keyword, :kw, 2) && keyword.args[1] === :search_after, keywords)
 end
 
 "`with(f, NAME => value)` with one pair or more. Only a `with` has pairs."
@@ -1484,6 +1546,11 @@ function describe_question_types(args)
 end
 
 function describe_c_call(args)
+    if args[2] == QuoteNode(:jl_set_task_tid)
+        # The choice of a thread for a task is the one C function of Julia itself.
+        check(length(args) == 6 && args[3] in (:Cint, :Int32) && args[4] in (:((Any, Cint)), :((Any, Int32))))
+        return join_parts("%jl_set_task_tid", describe_value(args[5]), describe_value(args[6]))
+    end
     check(length(args) >= 4 && Meta.isexpr(args[2], :tuple, 2) && args[2].args[1] isa QuoteNode && args[2].args[2] isa Symbol)
     check(args[2].args[1].value isa Symbol && Meta.isexpr(args[4], :tuple))
     return join_parts("ccall", args[2].args[1].value, args[2].args[2], args[3] === :Cvoid ? "Cvoid" : describe_type(args[3]), join_parts(map(describe_type, args[4].args)...),
@@ -1540,6 +1607,7 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_FUNCTION && return join_parts("function", Compiler.get_method_name(names, node.name), parts...)
     kind == Compiler.NODE_NOINLINE && return "@noinline"
     kind == Compiler.NODE_MACRO && return "@"
+    kind == Compiler.NODE_ATOMIC && return "@atomic"
     kind == Compiler.NODE_MACRO_CALL && return join_parts(name, parts...)
     if kind == Compiler.NODE_QUOTE
         # The names of the values are `$11`, `$12` and so on, and `$210` for the tenth one.
@@ -1578,6 +1646,8 @@ function describe_node(names, node; has_value = false)
         # The types of a question that the run process answers.
         parts[2] = join_parts("curly", "Tuple", (describe_asked_type(names, type) for type in children[2].children[2:end])...)
     end
+    # A new array whose type the compiler knows has no `undef` in its tree. One whose type only the run knows has it as a value.
+    kind == Compiler.NODE_CALL && startswith(name, "Vector{") && return join_parts(name, "undef", parts...)
     kind in (Compiler.NODE_CALL, Compiler.NODE_PAIR) && return join_parts(name, parts...)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
