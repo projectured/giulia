@@ -29,19 +29,19 @@ const CATEGORIES_OF_CHARACTERS = """
         return String(kinds)
     end
     function describe_character(character::Char)::String
-        return string(try_call(() -> category_code(character)), try_call(() -> is_id_start_char(character)), try_call(() -> is_id_char(character)), try_call(() -> category_code(open_value(character))))
+        return string(try_call(() -> category_code(character)), try_call(() -> is_id_start_char(character)), try_call(() -> is_id_char(character)), try_call(() -> category_code(open_value(character))), isvalid(character), isidentifier(string("a", character)))
     end
     function sum_bytes(bytes::Vector{UInt8})::Int
         return sum(bytes; init = 0) + length(bytes)
     end
     """
-const NAMES_OF_JULIA = "const category_code, is_id_start_char, is_id_char = Base.Unicode.category_code, Base.is_id_start_char, Base.is_id_char\n"
+const NAMES_OF_JULIA = "const category_code, is_id_start_char, is_id_char, isidentifier = Base.Unicode.category_code, Base.is_id_start_char, Base.is_id_char, Base.isidentifier\n"
 
 @testset "the category of each character and the bytes of a text are those of stock Julia" begin
     ranges = ["return describe_characters($first, $(min(first + 0x7fff, 0x10ffff)))" for first in 0:0x8000:0x10ffff]
     # The bytes of these characters give no code point, or are too many for it.
-    broken = ["return describe_character(\"$text\"[1])" for text in ("\\xff", "\\xc3", "\\x80", "\\xed\\xa0\\x80", "\\xc0\\x80", "\\xf4\\x90\\x80\\x80", "\\xe2\\x82")]
-    codes = ["return try_call(() -> category_code($code))" for code in ("0x110000", "typemax(Int)", "-1", "UInt8(65)", "open_value(65)", "open_value(1.5)", "true")]
+    broken = ["return describe_character(\"$text\"[1])" for text in ("\\xff", "\\xc3", "\\x80", "\\xed\\xa0\\x80", "\\xc0\\x80", "\\xf4\\x90\\x80\\x80", "\\xe2\\x82", "\\xc1\\xbf", "\\xe0\\x80\\x80", "a", "\\x7f", "é", "\\xed\\x9f\\xbf", "\\xf4\\x8f\\xbf\\xbf")]
+    codes = ["return try_call(() -> category_code($code))" for code in ("0x110000", "typemax(Int)", "-1", "0x10ffff", "Int8(-3)", "UInt8(65)", "open_value(65)", "open_value(1.5)", "true")]
     bytes = ["return string(sum_bytes(unsafe_wrap(Vector{UInt8}, $text)), unsafe_wrap(Vector{UInt8}, $text), typeof(unsafe_wrap(Vector{UInt8}, open_value($text))))" for text in ("\"\"", "\"abc\"", "\"é€\"", "\"\\xff\"")]
     push!(bytes, "return try_call(() -> unsafe_wrap(Vector{UInt8}, open_value(SubString(\"abc\", 2))))")
     @test compare_bodies(CALL_LIBRARY * "\n" * read_groups("codeunits.gl"), CATEGORIES_OF_CHARACTERS, [ranges; broken; codes; bytes]; julia_head = NAMES_OF_JULIA) == []

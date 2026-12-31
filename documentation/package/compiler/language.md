@@ -1969,7 +1969,9 @@ end
 - **A list is what `(items...,)` takes:** each value that a `for` loop takes, such as a tuple, an array, a text, a [rule](#a-rule-without-brackets) or a value with an own [`iterate`](#a-loop-over-a-value-of-the-program-iterate). All values come from left to right, and then the code reads the lists.
 - **When the compiler knows the count of each list,** the call is the call with the values, with the same errors. Else the call selects its method when the program runs, and a call that no method takes throws a `MethodError`.
   A function that the program does not have is an error of the edit in both cases.
-- **`push!(list, values...)` adds each value, one after the other,** as in Julia. An own method such as `Base.push!(book::Book, pages...)` takes the whole list. The call gives no value, unless an own method surely takes the list. Of a list that no method takes whole, Julia gives
+- **`push!(list, values...)` adds each value, one after the other,** as in Julia. An own method such as `Base.push!(book::Book, pages...)` takes the whole list. When its body calls `push!` for a value of an open type, it
+  needs a written result type, because this call can select the method again. The call gives no value, unless an own method surely takes the list. A list without a value changes no array, and
+  for another first value it throws a `MethodError`. A `Vector{Int}` gets no value when one of them is no `Int`. When only the run knows the type of the array, it gets the values before the wrong one. Of a list that no method takes whole, Julia gives
   the first two values to one `push!`. So a list of three values or more ends the run when its first value has an own `push!` for two values, or one whose types do not take each value.
 - **A function with `...` can be a value,** and each call of the value can have another number of values. [A closure and a local function](#closures-and-functions-as-values) can have an argument with `...` too.
 - **An array with a list takes each element as an array without one does.** `Cell[cell, row...]` changes each value into a `Cell`, or throws the `MethodError` of Julia. Without a written type, the elements give the type: `[1, row...]` is a
@@ -2486,7 +2488,7 @@ end
   short one. When a union with a type parameter gets such a member in the run, as `Union{Item,T}` with `Label` for `T`, the run ends, and no `catch` takes this end. The braces of a type and
   a part of a tuple type as a value have the same rule. Behind `isa` and `<:` and as the type of a field, such a union has the answers of Julia, because the member changes no answer there.
 - **A union can print its members in another order than Julia:** `Nothing` is the first one here, and the others have the order of their names. A tuple with names has its place at `NamedTuple`, and each other tuple at `Tuple`. A new name of a struct can change this order. `Union{Box{Int},Float64}` is `Union{Float64, Box{Int64}}` in Julia.
-  `uniontypes(T)` has the order of Julia, because a program can depend on it: first the types with one value, then those whose values are only bits, then the other ones, and last the types with a type parameter. In each group, the names decide.
+  `uniontypes(T)` has the order of Julia, because a program can depend on it: first the types with one value, then those whose values are only bits, then the other ones, and last the types with a type parameter. In each group, `Missing` stands first, then the other types of the language, and last those of the library and of the program, and then the names decide.
 - **In a method with type parameters,** `T` can also be the type of a function, and `T <: Number` has its answer in each exact code. The branch for the other types is no code there. In the general code, the run gives the answer.
 - **`nameof(T)` gives the name of now.** After a new name of `Label`, a test that asked for this name runs again, and no function compiles.
 - **`nameof(typeof(f))` has a `#` before the name of the function,** as in Julia: `Symbol("#width")` for `width`. For a closure, it has the number of the closure in its method and the name of the function that holds it.
@@ -3174,7 +3176,6 @@ end
 | ``a type has no `where` of its own: …`` | `Vector{Point{T}} where {T}` in the place of a type |
 | `` `new{T}` takes no keyword`` and `` `new` takes no keyword`` | `new{T}(value; size = 1)` and `new{typeof(value)}(value; size = 1)` |
 | ``write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)` `` | `new{typeof(1)}(1)`, `new{string(value)}(value)` |
-| ``only `new` takes `typeof` of a variable in its braces, as in `new{typeof(value)}(value)` `` | `Box{typeof(value)}(value)` |
 | `` `typeof` of a variable is a type only in the braces of `new` and in the `Tuple{...}` of a `hasmethod` or an `invoke`; …`` | `other::typeof(value)` in a body, with a variable `value` |
 | ``T is a type parameter, and `typeof(T)` as a type names a function`` | `f(a::T, ::typeof(T)) where {T}` |
 | `` `typeof` at the place of a type takes the name of a function, and Point is a type; …``, ``… LIMIT is another value; …``, ``… string is a function of the language that is no value`` | `::typeof(Point)`, `::typeof(LIMIT)`, `::typeof(string)` |
@@ -3477,6 +3478,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | `Tuple(items)` takes a value with an own `iterate` and no `length`. Julia throws a `MethodError`. | [Tuples of each length](#tuples-of-each-length) | no decision yet |
 | `last` of a rule over a `take` or a `drop` gives the last item. Julia throws a `MethodError`. | [library.md, the rules without brackets](../library/library.md#the-rules-without-brackets) | no decision yet |
 | A tuple in a place of the type `NamedTuple` throws a `MethodError`. Julia throws a `BoundsError` or a `TypeError`. | [Tuples of each length](#tuples-of-each-length) | no decision yet |
+| `push!(list, values...)` for an array whose type only the run knows adds the values before one of a wrong type, and then throws. Julia adds none. | [The elements of a list](#a-method-with-any-number-of-values-and-the-elements-of-a-list) | no decision yet |
 | `append!` of an array that has a place without a value throws an `UndefRefError`. Julia copies the place. | [library.md, the functions for collections, and `something`](../library/library.md#the-functions-for-collections-and-something) | no decision yet |
 | `summary` of a function throws an `ArgumentError`. | [library.md, texts from other values](../library/library.md#texts-from-other-values) | no decision yet |
 | `wait` of the task that runs throws an `ErrorException`. | [Tasks](#tasks) | no decision yet |

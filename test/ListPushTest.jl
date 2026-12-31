@@ -15,7 +15,7 @@ const LIST_PUSH_HEAD = TEXT_FUNCTIONS * """
         push!(chain.items, (value, length(chain.items)))
         return chain
     end
-    # One with a method for all values, as `push!(::ReferencedDocument, values...)` of the editor.
+    # One with a method for all values. It can call itself, because the type of the pages is open, so it has a written result type.
     struct Book
         pages::Any
     end
@@ -28,7 +28,10 @@ const LIST_PUSH_HEAD = TEXT_FUNCTIONS * """
         end
         return pages
     end
-    Base.push!(book::Book, values...) = (push!(get_pages(book), get_all_pages(values)...); book)
+    function Base.push!(book::Book, values...)::Book
+        push!(get_pages(book), get_all_pages(values)...)
+        return book
+    end
     # One with a method for one value, one for two and one for all others, which need a type.
     mutable struct Stack
         text::String
@@ -100,7 +103,9 @@ const LIST_PUSHES = [
     "known_count" => "list = [1]\npair = (size, 5)\npush!(list, pair...)\npush!(list, pair..., 6)\npush!(list, ()...)\npush!(list, 9, ()...)\nother = hide(Any[])\npush!(other, pair..., text)\nreturn string(list, other)",
     "open" => "list = hide(Any[1])\npush!(list, hide((2, text))...)\npush!(list, [3, 4]..., hide([5])..., 6)\nreturn repr(list)",
     "itself" => "list = [1, 2]\npush!(list, list...)\npush!(list, list..., size)\nreturn repr(list)",
-    "wrong_type" => "return string(try_all!([1, 2], (3, text, 4)), try_all!([1], (2.5,)), try_all!(String[], (text, size)), try_all!([1], (2.0, 3)))",
+    "wrong_type" => "return string(try_all!([1, 2], (text, 3, 4)), try_all!([1], (2.5,)), try_all!(String[], (size, text)), try_all!([1], (2.0, 3)))",
+    "known_wrong_type" => "numbers = [1, 2]\ntry\n    push!(numbers, hide((3, text, 4))...)\ncatch exception\nend\ntry\n    push!(numbers, 5, hide(Any[6, 2.5])...)\ncatch exception\nend\npush!(numbers, hide((7.0, 8))...)\nfloats = Float64[]\npush!(floats, (size, 2.5, 3)...)\nreturn string(numbers, floats)",
+    "no_value" => "return string(try_all!([1], ()), try_all!(Any[], Any[]), try_all!(size, ()), try_all!(text, Int[]), try_all!(nothing, ()))",
     "no_list" => "return string(try_all!(size, (3, 4)), try_all!(text, (3,)), try_all!(nothing, (1, 2, 3)))",
     "own_one" => "chain = Chain(Any[])\npush!(chain, (size, 2, text)...)\npush!(chain, hide([4, 5])...)\npush!(hide(chain), 6, hide((7, 8))...)\nreturn repr(chain.items)",
     "own_one_counts" => "return add_counts!(() -> Chain(Any[]))",
@@ -140,6 +145,12 @@ end
     @test find_memory_differences(program) == []
 end
 
+# In stock Julia, the array gets none of the values.
+@testset "an array of an open type gets the values before one of a wrong type" begin
+    program = compile_program(LIST_PUSH_HEAD * "function use(text::String)\n    return try_all!([1, 2], (3, text, 4))\nend\n")
+    @test only(run_calls(program, ["use" => "ab"])).text == "MethodError [1, 2, 3]"
+end
+
 @testset "a method of the program that can take a part of a list for push!" begin
     program = compile_program(LIST_PUSH_HEAD * "function use(text::String)\n    push!(Stack(text), hide((1, 2, 3))...)\n    return text\nend\n")
     result = only(run_calls(program, ["use" => "ab"]))
@@ -152,8 +163,8 @@ end
     for (statement, message) in (
             ("push!(items...)", "write the list before the values and no keyword, as in `push!(list, values...)`"),
             ("push!(items, items...; at = 1)", "write the list before the values and no keyword, as in `push!(list, values...)`"),
-            ("push!(pile, items...)", "the call of Base.push!(Pile{#1}, Vararg{#1}) with a list is not in the language yet: the method has a type parameter or an argument for one type"))
-        @test find_messages(statement) == [("use(Vector{Any},Pile{Int})", 2, message)]
+            ("push!(pile, items...)", "the call of push!(Pile{#1}, Vararg{#1}) with a list is not in the language yet: the method has a type parameter or an argument for one type"))
+        @test find_messages(statement) == [("use(Vector{Any}, Pile{Int})", 2, message)]
     end
     @test any(((_, _, message),) -> contains(message, "gives no value"), find_messages("return push!(items, items...)"))
 end

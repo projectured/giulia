@@ -611,11 +611,15 @@ end
 #         push!(t[1], (t[2:end]...,))
 #         return
 #     end
+#     if length(t) == 1 && !(t[1] isa AbstractVector)
+#         throw(MethodError(push!, t))
+#     end
 #     for value in (t[2:end]...,)
 #         push!(t[1], value)
 #     end
 #
-# When no method of the program can take the list, only the loop is left. The call gives a value only when a method of the program surely takes the list. Of a list with more than two values that no method
+# When no method of the program can take the list, only the last two parts are left. For a `Vector{Int}` and values of other types, the loop goes over `Int[t[2:end]...]`: as in Julia, a value that
+# is no `Int` throws before the list changes. The call gives a value only when a method of the program surely takes the list. Of a list with more than two values that no method
 # takes whole, Julia gives the first two to one `push!`, and then the others. So a method for two values can take a part of the list, and the run ends for such a type of the list.
 function make_push_tree(program::Program, call::Int, tuple_type::Int)
     names = program.names
@@ -678,16 +682,43 @@ function make_push_tree(program::Program, call::Int, tuple_type::Int)
             push!(statements, make_node(NODE_IF, 0, [test, make_node(NODE_BLOCK, 0, [stop]), make_node(NODE_BLOCK, 0, Node[])]))
         end
     end
-    if parts.repeated == 0
+    if length(parts.types) == 1 && !is_subtype(program, parts.types[1], NAME_ABSTRACT_VECTOR)
+        # In Julia, only an array takes no value.
+        length_test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)]), make_node(NODE_INTEGER, 1, Node[])])
+        type_test = make_node(NODE_CALL, NAME_NOT, [make_node(NODE_CALL, NAME_ISA, [copy_tree(list), make_name_node(NAME_ABSTRACT_VECTOR)])])
+        block = make_refused_block(names, get_slot!(names, NAME_PUSH, [NAME_ANY]))
+        thrown = make_throw(make_node(NODE_CALL, block, [make_node(NODE_SPLAT, 0, [make_tuple_name(names)])]))
+        push!(statements, make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_AND, [length_test, type_test]), make_node(NODE_BLOCK, 0, [thrown]), make_node(NODE_BLOCK, 0, Node[])]))
+    end
+    is_changed = has_changed_value(program, parts)
+    if parts.repeated == 0 && !is_changed
         for value in copy_nodes(make_part_values(names, length(parts.types)), 2, length(parts.types))
             push!(statements, make_node(NODE_CALL, NAME_PUSH, [copy_tree(list), value]))
         end
     else
         value = make_name_node(get_number!(names, combine_texts([ARGUMENT_NAME_START, "2"])))
-        values = make_node(NODE_SPLAT_TUPLE, 0, [make_node(NODE_SPLAT, 1, [make_tuple_name(names)])])
+        rest = make_node(NODE_SPLAT, 1, [make_tuple_name(names)])
+        values = make_node(NODE_SPLAT_TUPLE, 0, [rest])
+        if is_changed
+            values = make_node(NODE_INDEX, 0, [make_name_node(get_element_type(names, parts.types[1])), rest])
+        end
         push!(statements, make_node(NODE_FOR, value.name, [values, make_node(NODE_BLOCK, 0, [make_node(NODE_CALL, NAME_PUSH, [list, value])])]))
     end
     return make_list_call_tree(names, false, arguments, statements)
+end
+
+# Whether one of many values for `push!` can have another type than the elements of its list, a `Vector` whose element type the compiler knows.
+function has_changed_value(program::Program, parts::TupleParts)::Bool
+    if !is_vector_type(program.names, parts.types[1]) || parts.repeated == 0 && length(parts.types) == 2
+        return false
+    end
+    element = get_element_type(program.names, parts.types[1])
+    for index in 2:length(parts.types)
+        if !is_subtype(program, parts.types[index], element)
+            return true
+        end
+    end
+    return parts.repeated != 0 && !is_subtype(program, parts.repeated, element)
 end
 
 # The ends of the run for the methods that take the same list as the method at a place, where none wins.

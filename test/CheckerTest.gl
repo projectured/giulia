@@ -2174,14 +2174,13 @@ function test_checker_finds_the_types_of_arrays_texts_and_numbers()
         "function join(bytes::Vector{UInt8})\n    return String(copy(bytes))\nend\n",
         "function get_address()\n    return ccall((:malloc, LIBC), Ptr{UInt8}, (Int,), 3)\nend\n",
         "function get_number()\n    return xor(UInt64(Int32(5)), UInt64(get_address()))\nend\n"])
-    return find_wrong_result_types(text, [
+    # The type `String` brings the calls of its constructors too, so the text has more slots without a definition than these.
+    made_slots = ["ccall((:malloc, LIBC))", "type String", "type AbstractString", "type Number", "type Real", "type Integer", "type Unsigned", "type Tree", "type UInt32", "type Vector{Tree}",
+                  "type Vector{UInt32}", "type Vector{Vector{UInt32}}", "calls String"]
+    return find_wrong_defined_result_types(text, [
         SlotType("make_tree()", "Tree"), SlotType("get_children()", "Vector{Tree}"), SlotType("get_child(Int)", "Tree"), SlotType("get_byte()", "UInt8"),
         SlotType("find_lists()", "Vector{Vector{UInt32}}"), SlotType("take(Vector{Bool})", "Bool"), SlotType("join(Vector{UInt8})", "String"),
-        SlotType("get_address()", "Ptr{UInt8}"), SlotType("get_number()", "UInt64"), SlotType("ccall((:malloc, LIBC))", "none"), SlotType("type String", "none"),
-        SlotType("type AbstractString", "none"), SlotType("type Number", "none"), SlotType("type Real", "none"), SlotType("type Integer", "none"),
-        SlotType("type Unsigned", "none"),
-        SlotType("type Tree", "none"), SlotType("type UInt32", "none"), SlotType("type Vector{Tree}", "none"), SlotType("type Vector{UInt32}", "none"),
-        SlotType("type Vector{Vector{UInt32}}", "none"), SlotType("calls String", "none")]) == ""
+        SlotType("get_address()", "Ptr{UInt8}"), SlotType("get_number()", "UInt64")]) == "" && find_missing_made_slot(text, made_slots) == ""
 end
 
 # A function that gives no value
