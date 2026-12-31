@@ -114,6 +114,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
+| | `enumerate` | [a collection with a loop](#loops-over-another-collection). The loop `for (place, item) in enumerate(items)` needs no library. |
+| | `map` | [a function and two or three collections](#a-function-for-each-item) |
 | | `union`, `intersect` | [two lists](#the-sets), or a list and a set; `union` also one list, and three or more lists |
 | | `isempty` | a tuple, a number and a character |
 | | `intersect` | two of [a set, a list and a tuple](#the-sets) |
@@ -136,7 +138,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `ifelse` | a `Bool` and two values of any types. A call computes both values. |
 | | `ntuple` | a function and the count of the parts |
 
-| | `map` | a function and a tuple without names. A type is no function here: write `map(item -> Int(item), items)`. |
+| | `map` | [a function and a collection](#a-function-for-each-item), also with a second and a third tuple. A type is no function here: write `map(item -> Int(item), items)`. |
 | | `==(x)`, `!=(x)`, `<(x)`, `<=(x)`, `>(x)`, `>=(x)`, `isequal(x)` | a value, with which the function that it gives compares each other value |
 | | `!test`, `f ∘ g` | [functions](#a-function-from-functions) |
 | | `identity` | each value |
@@ -392,10 +394,37 @@ into the list is an error. Two such lists are `===` when their texts are. Julia 
 
 `falses(count)` and `trues(count)` give a `BitVector`. In Julia it needs one bit for each item. Here it holds a `Vector{Bool}` with a byte for each one. The prints, the results and `eltype` are those of Julia.
 
+## A function for each item
+
+`map(change, items)` calls a function for each item of a collection, and gives an array with the results in their order. With two or three collections, it calls the function with the items at one place, and the shortest collection ends the
+array:
+
+```julia
+sizes = map(length, ["a", "bc"])                       # [1, 2]
+sums = map((first, second) -> first + second, [1, 2], [3, 4, 5])      # [4, 6]
+```
+
+- **The type of the array** is the nearest one above the results, as for [a list from a rule](../compiler/language.md#a-list-from-a-rule). For a list without items, the compiler gives the type only when it knows what the function returns. So
+  `map(x -> x + 1, Int[])` is `Any[]` here and `Int64[]` in Julia.
+- **A tuple gives a tuple,** and so do two or three tuples. A tuple with names keeps its names, which is [a form of the language](../compiler/language.md#tuples-with-names). A text gives a text, so the function must return a character. A number gives
+  the result of the function.
+- **A set and a dictionary throw** the error of Julia, `map is not defined on sets`.
+- **What is missing:** more than three collections, a character, which gives an array without a dimension in Julia, and `map!`.
+
 ## Loops over another collection
 
 `take`, `drop`, `flatten`, `countfrom` and `partition` give a value with a loop. A program writes them without a module: `take(items, 3)` and not `Iterators.take(items, 3)`. `partition` of a list gives views, and of a range it gives ranges.
-`collect` and `length` do not take the first four values.
+`length` does not take the first four values.
+
+`enumerate(items)` gives an `Enumerate` with the field `itr`. Its loop gives a tuple with the count and the item, and `map`, `collect`, `Dict`, `first` and the other functions for a loop take it:
+
+```julia
+names = map(((place, name),) -> string(place, ". ", name), enumerate(["a", "b"]))      # ["1. a", "2. b"]
+```
+
+- **A `for` over `enumerate(items)` makes no such value.** It is [a form of the language](../compiler/language.md#the-count-and-the-element-and-two-lists-together), and it is faster.
+- **What differs from Julia:** `eltype(enumerate((1, "a")))` throws, as `eltype` of each tuple does. `collect(enumerate(5))` is an array with one item, which has no dimension in Julia. For another collection than an array, `collect` gives
+  the nearest type above the items, and Julia takes the type of the collection.
 
 ## A value without a place
 
@@ -586,7 +615,7 @@ end
 - **`sum`, `in`, `==`, `reverse`, `step`, `first`, `last` and `items[2:5]`** have the results of Julia too. `sum` of such a range is the exact sum, and not the sum of its items one after the other.
 - **An item needs a call:** 13 ns in a loop and 11 ns for `items[place]`, where Julia needs 3 ns, because Julia puts the code of the item into the loop. `collect(items)` makes an array for a loop that runs many times.
 - **`sort`, `unique` and `view` of such a range** give an array or a list with the same items. Julia gives a range for each of the three.
-- **What is missing:** `Float32` and `Float16`, `LinRange`, `logrange`, `range + range`, `map` and `extrema` of such a range, and the item type that `StepRangeLen{Float32}(…)` gives.
+- **What is missing:** `Float32` and `Float16`, `LinRange`, `logrange`, `range + range`, `extrema` of such a range, and the item type that `StepRangeLen{Float32}(…)` gives.
 
 ## The sum, the smallest item and the places
 
@@ -801,7 +830,7 @@ end
 - **`union` of lists** is a `Vector` with each item one time, in the order of the lists. Its items have the type that `vcat` gives, so `union([1], [2.5])` has no method yet. `union` of two `Base.OneTo` is a `Vector`, where Julia gives a `Base.OneTo`.
 - **`sizehint!(set, count)`** gives the set back and changes nothing, because its lists grow by two times when they are full. For an `IdSet` it gives `nothing`, as in Julia.
 - **`isdisjoint(first, second)`** takes each collection with a `length` and an `in`. The `in` of each collection must take the items of the other one: the number in `isdisjoint("ab", [1])` is [a form that Giulia does not have yet](../compiler/language.md#a-form-that-giulia-does-not-have-yet), and Julia gives `true` there.
-- **What is missing:** `union` of three values with a set among them, `first(set)`, and `map` over a set.
+- **What is missing:** `union` of three values with a set among them, and `first(set)`.
 
 ## The dictionaries
 

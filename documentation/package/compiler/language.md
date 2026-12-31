@@ -1786,7 +1786,8 @@ The parts of a tuple can have names. The type has the names and the types of the
 - **With `options::NamedTuple`, the run finds the part by its name:** `options.width` and `getfield(options, name)` give a value of the type `Any`. `getfield(size, name)` of a tuple whose type the
   compiler knows has the type that all parts have, or `Any`. With a symbol in the text, `getfield(size, :width)` is `size.width`.
 - **`map(f, size)` calls the function for each part from left to right,** and each new part has the type of its result, as in Julia. The compiler writes the new tuple, so it must know the names: from the text, or from the
-  result type of a function. The types of the parts can be open. A method of `map` in the program that takes the tuple goes before this rule. With a closure, as in `map(part -> part + 1, size)`, the compiler knows
+  result type of a function. The types of the parts can be open. A method of `map` that takes only tuples with names, such as `map(change, size::NamedTuple)`, goes before this rule, and
+  a method that also takes other values, such as `map(change, items)`, does not. With a closure, as in `map(part -> part + 1, size)`, the compiler knows
   only the names of the new parts: `map(part -> part + 1, size).width` has the type `Any`, and `typeof` in the run gives the type of its value. With a function that has a name, it knows the type of each part.
   An argument without a type and the parameter of a closure are open, so `map(f, size)` of such a variable ends the run, also when its value has names. An error in the call of the function, such as a closure that takes
   two values, is an error of the call of `map`.
@@ -3394,6 +3395,8 @@ Each of them has a plan:
   throws an `ArgumentError` there.
 - A struct whose loop has a first method of `iterate` and no second one is an error of the edit. Julia ends the run only after the first pass.
 - `hasmethod` and `invoke` take no function of the language: `hasmethod(length, Tuple{Stack})` and `invoke(length, Tuple{Stack}, stack)` are refused.
+- The rule for `map(f, size)` with a tuple with names is no method, so `hasmethod(map, Tuple{Any, NamedTuple})` is `false`. An own method `map(change, items)` does not take such a tuple. In Julia, an own
+  function `map` without the word `Base` is another function than the `map` of `Base`, so it takes the tuple.
 - A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.
 - A default value that does not fit the type of its argument is an error, also when another method of the function takes it. Julia
   then calls the other method.

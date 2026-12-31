@@ -25,7 +25,6 @@ const MISSING_FORMS = [
     ("A `for` over such a rule needs the brackets", ["for y in (x + 1 for x in items)\n    println(y)\nend"],
      "for y in [x + 1 for x in items]\n    println(y)\nend\nreturn sum(size * 2 for size in items)::Int + length(Dict(item => 1 for item in items if item > 1)) + length(Any[size for size in items])"),
     ("There are no broadcasts, no matrices and no modules, and no `using`", ["return items .+ 1", "return [1 2; 3 4]", "module Tools\nend", "using Random"], "return [item + 1 for item in items]"),
-    ("There is no `map` for arrays", ["return map(item -> item + 1, items)"], "return items"),
     ("but no `base`", ["return parse(Int, text; base = 16)", "return tryparse(Int, text; base = 16)"], "return parse(Int, text)"),
     ("must be a statement of its own", ["result = println(count)\nreturn result"], "println(count)\nprintln(stderr, text)"),
     ("there is no `r\"…\"` yet", ["return match(r\"[a-z]+\", text)"], "return match(Regex(\"[a-z]+\"), text)"),

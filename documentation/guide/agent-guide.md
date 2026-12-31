@@ -144,7 +144,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - `[size * 2 for size in sizes if size > 1]` makes an array as in Julia, also with a type before the brackets, as in `Any[…]`. `sum(size * 2 for size in sizes)` and `Dict(name => 1 for name in names)` work as in Julia. A `for` over such a rule needs the brackets, as in `for y in [x + 1 for x in items]`. There are no broadcasts, no matrices and no modules, and no `using`.
   A program can define macros and hold calls of them, but no macro runs yet, so a function that depends on one is blocked.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`. With the library, `values[2:end]` makes a new array. The loops are `for value in values`,
-  `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` and `while`. There is no `map` for arrays.
+  `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` and `while`. With the library, `map(value -> value + 1, values)` makes a new array.
 - Build texts with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`. `*` joins texts and characters, as in Julia. `ncodeunits(text)` is the number of bytes, and `length(text)` the number of characters.
   `String(name)` for a symbol comes from the library.
 - To read a number from a text, use `parse(Int, text)`, which throws an exception if the text is wrong, or `tryparse(Int, text)`, which returns `nothing`. Both also accept the other number types, but no `base`.

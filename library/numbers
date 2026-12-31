@@ -1502,9 +1502,15 @@ write(String, Vector{UInt8}) bppop5584i
 7203 p0tt6xxsrf
 7203(Any, 7070) bxwz1r7d36
 7203(Any, 7139) nwkmdqfk8r
+7203(Any, AbstractString) ngg1ab0ddc
+7203(Any, Any) bzubmlq1pl
 7203(Any, Any, Any) w9ihtotpow
 7203(Any, Any, Any, Any) kl2m7onebm
+7203(Any, Char) y0gxekt4gv
+7203(Any, Number) iaftt75xnj
 7203(Any, Tuple) z0yza66sx6
+7203(Any, Tuple, Tuple) afcd0617sx
+7203(Any, Tuple, Tuple, Tuple) mqz9e2345z
 7204 wrbt9u2wj2 library/range.gl
 7205 eisdeeo4qs
 7206 vzwgm74p0u
