@@ -1331,6 +1331,17 @@ function compute_methods_block(program::Program, slot::Int)
             start = BOXED_SLOT_START
         end
     end
+    codes = Int[]
+    if !is_question
+        for method in methods
+            push!(codes, find_call_code(program, method, call))
+        end
+        # Each missing answer starts the work on the block again. So the block asks for those about its methods together, and before it compares the methods, which costs most.
+        ask_each(program, ASK_LINE_CALLS, list_line_methods(program, codes))
+        if program.worker.needed != 0
+            return ""
+        end
+    end
     types = get_selecting_types(names, call)
     has_key = !is_refused_block(names, slot) && has_type_key(program, call)
     if has_key
@@ -1368,13 +1379,11 @@ function compute_methods_block(program::Program, slot::Int)
         end
         push!(words, add_type_word!(checker, NAME_VAL))
     end
-    codes = Int[]
     for index in 1:length(methods)
         method = methods[index]
         if is_question
             push!(words, make_number_text(index))
         else
-            push!(codes, find_call_code(program, method, call))
             push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, codes[index])))]))
         end
         if has_forms
