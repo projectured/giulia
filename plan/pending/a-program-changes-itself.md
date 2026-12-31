@@ -4,7 +4,8 @@
 > points are proposals of the assistant, which the owner approved with the plan. The session "Giulia live program copy" has the plan. The start of each later step and each land of code need a word of the owner.
 > **Step 1 has its results** ([section 6.1](#61-the-results-of-step-1)). Its code is a probe on the local branch `program-changes-probe`, and nothing of it is on `main`.
 > **Step 2 has its results too** ([section 6.3](#63-the-results-of-step-2)). It started on 2026-12-30 with a word of the owner, and it lands after the branch with `run_code`.
-> **The steps 3 and 4 started on 2026-12-31** with the word of the owner for this night, on a branch.
+> **The steps 3 and 4 started on 2026-12-31** with the word of the owner for that night, on a branch. Step 3 has its results, and step 4 has all but the code tool of the editor ([section 6.5](#65-the-results-of-the-steps-3-and-4)).
+> An edit in the complete editor is too slow now (fault 481).
 
 ## 1. The goal
 
@@ -244,10 +245,11 @@ Each step needs a word of the owner. The steps 1 to 4 have it.
   - **An old closure reads the first value of a scoped value of its own version,** as it does with a constant.
   - **A function as a value has one type after a change,** so `typeof(f) === typeof(f)` holds between two versions.
   - **Two closures of one place with other code are not equal with `===`,** also when the function that makes them has more than one code.
-- [ ] **Step 3: ProjecturEd changes a function that draws.** The window computes its picture again. *Done when* a changed color in the function that draws a circle is in the picture after the change and gone after the
+- [x] **Step 3: ProjecturEd changes a function that draws** (2026-12-31, [the results](#65-the-results-of-the-steps-3-and-4)). The window computes its picture again. *Done when* a changed color in the function that draws a circle is in the picture after the change and gone after the
   change back, and a document with edits that are not saved is the same before and after. *Needs* step 2.
 - [ ] **Step 4: the tools of the agent:** read a definition, find its callers, write an edit, and change to a version. *Done when* a test agent that follows a fixed script makes the edit of step 3 through the tools.
-  *Needs* step 3, and the tool server of the assistant.
+  *Needs* step 3, and the tool server of the assistant. The functions for the agent work, and a script used them in the complete editor. The code tool of the editor, which lets a real agent call them, is a part of the plan of
+  the assistant and is not built yet.
 - [ ] **Step 5: the first goal.** One prompt of a person adds the gradient, and a page shows it. The functions that need a new version are those that draw an element, find its bounds, find the element under the
   pointer, and find what an element covers. The library SDL can draw the gradient with thin rectangles, which the program uses already. *Done when* the owner sees the gradient after one prompt, and the plan
   has the time from the edit to the picture.
@@ -440,6 +442,33 @@ These points came up while step 2 was built. None of them is decided, and none o
 - **An edit can not delete a definition.** `edit_program` takes only the text of definitions, as `giulia set` does.
 - **A comparison takes the name of a branch.** `ask_program(["compare", …])` can not take the number of a program, but an agent knows its versions by these numbers.
 - **A text with a definition in it needs marks.** The language has no `raw"…"`, so an agent must write `\"` and `\$` in a definition that it sends as a text. A file avoids this.
+
+### 6.5 The results of the steps 3 and 4
+
+**The complete editor,** measured on 2026-12-31 with 184,361 functions in a file of 104 MB, a window of SDL on a screen that nobody sees, and two processors. A script is the agent. It sends new code to the window, as the code tool will do.
+
+| Step of the script | Code | Result |
+|---|---|---|
+| read a definition | `ask_program(["show", "_render_circle!"])` | the text, in 15 ms |
+| find its callers | `ask_program(["uses", "_render_circle!"])` | `_dispatch_render_elem!`, in 26 ms |
+| write an edit | `edit_program(text)` | version 9 with one changed function, in 5.7 s |
+| change to it | `change_editor_program!(editor, version)` | 33,844 blue pixels are red, and no other pixel is different |
+| change back | the same with the first version | the picture is equal byte for byte, 0.17 s with the picture |
+
+- **A document with edits that are not saved** is the same before the change, after it, and after the change back.
+- **One function belongs to the editor:** `change_editor_program!` calls `change_program`, and then the editor draws all again, because a part of the window keeps what the version before made.
+- **The program must name the functions for the agent in its own code,** so that its file has them. A function that waits for its first call can not get its machine code during an edit.
+- **A new function whose argument has no written type** works for values of different types, also when only the run knows them.
+- **Each refused edit or change** gives a message, and the window goes on: a call with the wrong count of values, a text with an error, an unknown name, a function that waits, and a version that does not exist.
+- **The first call of a function with a large result crashed.** The entry of a function that waits took the address of the result as its table. The repair and its check are with step 2.
+
+**An edit is too slow (fault 481).** It needs 4.5 to 8.5 s in this program, and step 2 measured 45 to 103 ms. The window stands still in this time, and each edit pays it, also one with an error in its text.
+
+- The edit itself needs about 0.3 s. The list of the definitions with an error needs 3.9 s before the edit and 1.1 s after it.
+- The program has 8 errors in functions that the compiler made for the constructors of five types. The program has these types only as values. It needs the constructors only when it calls a type that only the run knows, and
+  `is_needed_slot` walks over the whole program to find that out. Without such an error, no edit walks.
+- The idea of the repair: such an error counts only when the edit makes the function needed, and each new way to it goes over a call that the edit adds. So a walk from the added calls is enough, and only when it meets an error or a
+  call of a type that only the run knows, the full walk decides.
 
 ## 7. Not in this plan
 
