@@ -86,4 +86,4 @@ The first difference of each kind between a program of the language and stock Ju
 methods itself, as in an executable. `more_library` has groups of the library beside those of `SMALL_LIBRARY`.
 """
 compare_small_program(text, calls; is_direct, more_library = "") =
-    find_result_differences(find_differences(compile_program(string(SMALL_LIBRARY, more_library, TEXT_FUNCTIONS, SMALL_HELPERS, text); is_direct), string(TEXT_FUNCTIONS, SMALL_HELPERS, text), calls))
+    find_result_differences(find_differences(compile_program(string(SMALL_LIBRARY, more_library, TEXT_FUNCTIONS, SMALL_HELPERS, text); is_direct, starts = RUN_FUNCTIONS), string(TEXT_FUNCTIONS, SMALL_HELPERS, text), calls))
