@@ -426,7 +426,9 @@ the owner.
   - [ ] **2.4** decision C: an error when a type parameter can get two types.
   - [ ] **2.5** decision D: the type above all results.
   - [ ] **2.6** decision F: the cause of a fact.
-  - [x] **2.7** decision E: the text of a union. It is on `main` as the repair of fault 157.
+  - [x] **2.7** decision E: the text of a union. The print of a run has this order since the repair of fault 157. The messages, the slots of an answer and the explanations have it since the repair
+    of fault 552 (`NameWriter` in [ShownText.gl](../../compiler/ShownText.gl)), and the text of a stop in an executable has it by the same writer (`put_shown_names`). The part for the text of a stop
+    has no test of its own yet.
 
   *Done when* the 20 stores of step 1 give equal answers for each text, each place of section 3.1 has a test that fails without its change, and the report of the converter has
   the same numbers with three seeds. The measures of section 5 are in this plan.
