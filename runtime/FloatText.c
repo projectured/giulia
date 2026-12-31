@@ -14,7 +14,7 @@ enum { DOUBLE_INVERSE_COUNT = 1 - LEAST_POWER_OF_FIVE, DOUBLE_POWER_COUNT = 326,
 enum { DOUBLE_POWER_BITS = 121, DOUBLE_INVERSE_BITS = 122, SINGLE_POWER_BITS = 61, SINGLE_INVERSE_BITS = 59 };
 
 // `floor(2^k / 5^i) + 1` with `k = pow5bits(i) - 1 + inverse bits`, and `floor(5^i / 2^k)` with `k = pow5bits(i) - power bits`.
-static uint128 double_inverses[DOUBLE_INVERSE_COUNT], double_powers[DOUBLE_POWER_COUNT];
+static LARGE_TABLE(double_inverses) uint128 double_inverses[DOUBLE_INVERSE_COUNT], double_powers[DOUBLE_POWER_COUNT];
 static uint64_t single_inverses[SINGLE_INVERSE_COUNT], single_powers[SINGLE_POWER_COUNT];
 static pthread_once_t tables_once = PTHREAD_ONCE_INIT;
 
@@ -136,12 +136,9 @@ static bool is_multiple_of_power_of_five(uint64_t x, int64_t p) {
 static bool is_multiple_of_power_of_two(uint64_t x, int64_t p) { return (x & (((uint64_t)1 << p) - 1)) == 0; }
 
 // What the search for the shortest digits leaves beside them: their exponent of ten, and what a text with fewer digits must know about the digits that went away. `round_up`
-// says that they rounded the result up, and `is_exact` that all of them are zero, without a look at the highest one. Where the lower end of the interval is exact, `lower`
-// holds its digits, else zero, and `last_digit` is the highest digit that went away.
+// says that they rounded the result up, and `is_exact` that all of them are zero.
 typedef struct {
     int64_t exponent10;
-    uint64_t lower;
-    uint8_t last_digit;
     bool round_up, is_exact;
 } DigitSearch;
 
@@ -177,8 +174,7 @@ static uint64_t reduce_double(double f, DigitSearch *search) {
         b = multiply_and_shift_double(v, double_inverses[q], i);
         c = multiply_and_shift_double(w, double_inverses[q], i);
         if (q <= 21) {
-            // Julia computes this test in 64 bits after it takes the lowest 32 bits of `v`.
-            if ((uint64_t)(uint32_t)v - 5 * (v / 5) == 0) b_allzero = is_multiple_of_power_of_five(v, q);
+            if (v % 5 == 0) b_allzero = is_multiple_of_power_of_five(v, q);
             else if (mf_iseven) a_allzero = is_multiple_of_power_of_five(u, q);
             else c -= is_multiple_of_power_of_five(w, q);
         }
@@ -217,8 +213,6 @@ static uint64_t reduce_double(double f, DigitSearch *search) {
                 c /= 10;
                 e10++;
             }
-            search->lower = a;
-            search->last_digit = b_lastdigit;
         }
         if (b_allzero && b_lastdigit == 5 && b % 2 == 0) b_lastdigit = 4;
         roundup = (b == a && (!mf_iseven || !a_allzero)) || b_lastdigit >= 5;
@@ -242,7 +236,7 @@ static uint64_t reduce_double(double f, DigitSearch *search) {
     }
     search->exponent10 = e10;
     search->round_up = roundup;
-    search->is_exact = b_allzero;
+    search->is_exact = b_allzero && b_lastdigit == 0;
     return b + roundup;
 }
 
@@ -325,8 +319,6 @@ static uint32_t reduce_single(float f, DigitSearch *search) {
                 c /= 10;
                 e10++;
             }
-            search->lower = a;
-            search->last_digit = b_lastdigit;
         }
         if (b_allzero && b_lastdigit == 5 && b % 2 == 0) b_lastdigit = 4;
         roundup = (b == a && (!mf_iseven || !a_allzero)) || b_lastdigit >= 5;
@@ -350,7 +342,7 @@ static uint32_t reduce_single(float f, DigitSearch *search) {
     }
     search->exponent10 = e10;
     search->round_up = roundup;
-    search->is_exact = b_allzero;
+    search->is_exact = b_allzero && b_lastdigit == 0;
     return b + roundup;
 }
 
@@ -364,19 +356,9 @@ typedef struct {
 // in registers.
 enum { LARGEST_SHORT_DIGITS = 999999 };
 static RARE FloatDigits shorten_digits(uint64_t digits, DigitSearch search) {
-    if (digits - search.round_up <= LARGEST_SHORT_DIGITS - (search.lower != 0)) return (FloatDigits){digits, search.exponent10};
+    if (digits - search.round_up <= LARGEST_SHORT_DIGITS) return (FloatDigits){digits, search.exponent10};
     digits -= search.round_up;
     bool round_up = false, is_exact = search.is_exact;
-    if (search.lower != 0) {
-        uint64_t digit = search.last_digit;
-        for (uint64_t lower = search.lower; lower % 10 == 0 || digits >= LARGEST_SHORT_DIGITS; lower /= 10) {
-            is_exact &= digit == 0;
-            digit = digits % 10;
-            digits /= 10;
-            search.exponent10++;
-        }
-        return (FloatDigits){digits + (is_exact && digits % 2 == 0 ? digit > 5 : digit >= 5), search.exponent10};
-    }
     while (digits > LARGEST_SHORT_DIGITS) {
         uint64_t digit = digits % 10;
         digits /= 10;

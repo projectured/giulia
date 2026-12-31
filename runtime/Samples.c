@@ -34,7 +34,7 @@ static volatile bool is_sampled;
 static int64_t start_time;              // the processor time after the last sample, or at the start of the run
 static int64_t next_time;               // no sample comes before this processor time
 static int64_t run_start_time, run_start_clock;
-static SampledCalls calls;
+static LARGE_TABLE(calls) SampledCalls calls;
 
 static int64_t read_clock_time(clockid_t clock) {
     struct timespec now;
@@ -42,17 +42,61 @@ static int64_t read_clock_time(clockid_t clock) {
     return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
 }
 
-// ---------------------------------------------------------------------------------------------------------------- the entries of the C functions
+// --------------------------------------------------------------------------------------------------------------------------------- the entries
 
-// The code asks `find_c_entry` for the address of a C function before each call. It gets the address of an entry, which this process writes at the first call
-// of the function:
+// Writes code that goes to `first`, which is one of the two parts below, and from there to a function:
 //
 //     movabs $<the function>, %r11
-//     movabs $enter_c_function, %r10
+//     movabs $<first>, %r10
 //     jmp *%r10
 //
-// `enter_c_function` keeps the stack pointer and the place of the call, and goes on with the function. Each call can change `r10` and `r11`, so nobody sees it.
-enum { C_ENTRY_SIZE = 32, C_ENTRY_ROOM = 1 << 24, C_ENTRY_PAGE = 4096 };
+// Each call can change `r10` and `r11`, so nobody sees it.
+enum { ENTRY_SIZE = 32 };
+static void write_entry(unsigned char *entry, const void *function, const char *first) {
+    memcpy(entry, (unsigned char[]){0x49, 0xbb}, 2);
+    memcpy(entry + 2, &function, sizeof function);
+    memcpy(entry + 10, (unsigned char[]){0x49, 0xba}, 2);
+    memcpy(entry + 12, &first, sizeof first);
+    memcpy(entry + 20, (unsigned char[]){0x41, 0xff, 0xe2}, 3);
+}
+
+// Before an entry of the machine, in a process that lists its living values: the C code of the machine uses the registers of the code too, so `note_registers` notes them first.
+__attribute__((used)) NotedRegisters noted_registers;
+__attribute__((visibility("hidden"))) extern const char note_registers[];
+__asm__(".pushsection .text\n"
+        "note_registers:\n"
+        "\tmovq %rbx, noted_registers(%rip)\n"
+        "\tmovq %rbp, noted_registers+8(%rip)\n"
+        "\tmovq %r12, noted_registers+16(%rip)\n"
+        "\tmovq %r13, noted_registers+24(%rip)\n"
+        "\tmovq %r14, noted_registers+32(%rip)\n"
+        "\tmovq %r15, noted_registers+40(%rip)\n"
+        "\tmovq %rsp, noted_registers+48(%rip)\n"
+        "\tjmp *%r11\n"
+        ".popsection\n");
+
+// Whether an address lies in an entry of the machine.
+static bool is_machine_entry(const char *address) {
+    extern const char __start_giulia_entries[], __stop_giulia_entries[];
+    return address >= __start_giulia_entries && address < __stop_giulia_entries;
+}
+
+// Lets each call of the machine from now on note the registers.
+void start_register_notes(Machine *run) {
+    const char **words = (const char **)run;
+    const int64_t count = sizeof *run / sizeof *words;
+    unsigned char *entries = map_memory(count * ENTRY_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE);
+    for (int64_t index = 0; index < count; index++) {
+        if (!is_machine_entry(words[index])) continue;
+        write_entry(entries + index * ENTRY_SIZE, words[index], note_registers);
+        words[index] = (const char *)entries + index * ENTRY_SIZE;
+    }
+    if (mprotect(entries, count * ENTRY_SIZE, PROT_READ | PROT_EXEC) < 0) fail("this system lets no process write the code that notes the registers of a call");
+}
+
+// Before a C function, in a process with a profile: `enter_c_function` keeps the stack pointer and the place of the call. The code asks `find_c_entry` for the address of a C function before each call.
+// It gets the address of an entry, which this process writes at the first call of the function.
+enum { C_ENTRY_ROOM = 1 << 24, C_ENTRY_PAGE = 4096 };
 static unsigned char *c_entries;
 static int64_t c_entry_size;            // the bytes of all entries
 static unsigned char **slot_entries;    // the entry of the C function of each slot, or NULL
@@ -96,16 +140,11 @@ static void *find_c_entry(char **table, int64_t slot, const char *library, const
     if (c_entry_size == C_ENTRY_ROOM) fail("the program calls too many C functions for a profile");
     entry = c_entries + c_entry_size;
     unsigned char *page = c_entries + c_entry_size / C_ENTRY_PAGE * C_ENTRY_PAGE;
-    const char *next = enter_c_function;
     // No page is open for a write and for code at the same time.
     if (mprotect(page, C_ENTRY_PAGE, PROT_READ | PROT_WRITE) < 0) fail("cannot write the entry of a C function");
-    memcpy(entry, (unsigned char[]){0x49, 0xbb}, 2);
-    memcpy(entry + 2, &address, sizeof address);
-    memcpy(entry + 10, (unsigned char[]){0x49, 0xba}, 2);
-    memcpy(entry + 12, &next, sizeof next);
-    memcpy(entry + 20, (unsigned char[]){0x41, 0xff, 0xe2}, 3);
+    write_entry(entry, address, enter_c_function);
     if (mprotect(page, C_ENTRY_PAGE, PROT_READ | PROT_EXEC) < 0) fail("this system lets no process write the entry of a C function, which a profile needs");
-    c_entry_size += C_ENTRY_SIZE;
+    c_entry_size += ENTRY_SIZE;
     return slot_entries[slot] = entry;
 }
 
@@ -117,8 +156,7 @@ static void make_c_entries(void) {
 
 // Whether an instruction lies in an entry of the machine or of a C function.
 static bool is_in_entry(const char *instruction) {
-    extern const char __start_giulia_entries[], __stop_giulia_entries[];
-    return (instruction >= __start_giulia_entries && instruction < __stop_giulia_entries) ||
+    return is_machine_entry(instruction) ||
            (instruction >= (const char *)c_entries && instruction < (const char *)c_entries + c_entry_size);
 }
 

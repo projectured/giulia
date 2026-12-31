@@ -30,6 +30,7 @@ parse_written_code("total += 1")      # Code(:toplevel, Any[Code(:+=, Any[:total
 | a number, a text without `$`, a character, `true` or `false` | `1.5`, `"a"`, `'a'` | the value itself |
 | a symbol | `:size` | `Code(:quote, Any[:size])` |
 | a command | `` `git log $name` `` | `Code(:macrocall, Any[Symbol("@cmd"), "git log $name"])`, with one space between two words |
+| a pattern, or the text of a change | `r"[a-z]+"i`, `s"\1"` | `Code(:macrocall, Any[Symbol("@r_str"), "[a-z]+", "i"])`, `Code(:macrocall, Any[Symbol("@s_str"), "\\1"])` |
 
 **The text** has expressions, statements and definitions. For more than one of them, the value is a `Code` with the head `:toplevel`, and each of them is a part. For one, it is the code of this one:
 
@@ -63,11 +64,15 @@ parse_code("x -> begin f(x) end")             # Code(:->, Any[Code(:tuple, Any[:
 | `f(; size)`, `(size = 1,)`, `(; size = 1)` | a part `Code(:parameters, …)` with a `Code(:kw, Any[:size, …])` for each name |
 | `requires(x > 0, 1)` | `requires(x > 0)`, because 1 is the level of each `requires` without a number |
 | a short form, such as `total += 1`, `a < b < c`, `2x`, `a ≤ b` and `for i in a, j in b` | its long form: `total = total + 1`, `a < b && b < c`, `2 * x`, `a <= b` and a loop in a loop |
+| `@spawn x` and `Threads.@spawn x` | `Threads.@spawn x` |
 | `@inline`, `@inbounds`, `@simd` and `@nospecialize` | the code without the mark, because Giulia does not use it |
 
 **A value that a long form has two times, and that runs one time,** has the head `:kept`. The first use has a number and the value, and the second one has only the number. So `1 < f(x) < 3` is
 `Code(:&&, Any[Code(:call, Any[:<, 1, Code(:kept, Any[1, Code(:call, Any[:f, :x])])]), Code(:call, Any[:<, Code(:kept, Any[1]), 3])])`. The numbers start at 1 in each text and in each `quote`. A name, a type and a literal
 stand two times in the tree. A `break` that ends more than one loop has their count, as `Code(:break, Any[2])`.
+
+**An update of a field with `@atomic` keeps its short form.** `@atomic item.count += 1` is `Code(:macrocall, Any[Symbol("@atomic"), Code(:+=, …)])`. Its read and its write are one step for the other tasks, and in
+`@atomic item.count = @atomic(item.count) + 1` they are two. An order stands before the use, as in Julia: `Code(:macrocall, Any[Symbol("@atomic"), Code(:quote, …), …])`. `parse_code` leaves `:sequentially_consistent` out, because it is the usual one.
 
 **Two values of the type `Code` are not equal with `==`,** as two values of another struct. `repr(code)` gives a text that a test can compare. The language has no symbol with the name of a keyword or of an operator, so write
 `Symbol("if")` in the place of `:if`.
@@ -78,7 +83,8 @@ stand two times in the tree. A `break` that ends more than one loop has their co
 
 - It has no numbers of lines.
 - A symbol such as `:size` is `Code(:quote, Any[:size])`, as in `parse_code`.
-- The name of a macro is a symbol, such as `Symbol("@cmd")` for a command and `Symbol("@doc")` for a text above a definition. Julia has a `GlobalRef` there.
+- `ccall(:jl_set_task_tid, …)` has the type `Cint`, also when the text has its other name `Int32`.
+- The name of a macro is a symbol, such as `Symbol("@cmd")` for a command, `Symbol("@r_str")` for a pattern and `Symbol("@doc")` for a text above a definition. Julia has a `GlobalRef` there.
 - The [comments](#comments) are in the tree, and also the [statements that are not in the language](#statements-that-are-not-in-the-language).
 
 So each row of the table above has its own tree here: `x -> x` is another one than `(x,) -> x` and has no `return`, an `elseif` has the head `:elseif`, `a + b + c` is one call with three values, `a < b < c` has the head `:comparison`, and a mark such

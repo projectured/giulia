@@ -15,7 +15,7 @@ enum OpenOperation {
     OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_COMPOSE, OPERATION_PIPE, OPERATION_OTHER_COUNT,
     OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_IS_EQUAL,
     OPERATION_HASH, OPERATION_LAST_INDEX, OPERATION_IN, OPERATION_PAIR, OPERATION_ITERATE, OPERATION_RANGE,
-    OPERATION_PLACES, OPERATION_GENERATOR, OPERATION_ENUMERATE
+    OPERATION_PLACES, OPERATION_GENERATOR, OPERATION_ENUMERATE, OPERATION_ZIP
 };
 // The code adds the first number to the number of an operation when no method of the program takes the values. The function then computes the operation or ends the run. Without it, the code
 // looks for a method when a value can have an own one, and when the language computes nothing for the kinds of the values. The code adds the second number to a comparison that also has
@@ -35,7 +35,7 @@ static const char *const operation_names[] = {
     [OPERATION_EQUAL] = "==", [OPERATION_NOT_EQUAL] = "!=", [OPERATION_LESS] = "<", [OPERATION_LESS_EQUAL] = "<=", [OPERATION_GREATER] = ">",
     [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless", [OPERATION_IS_EQUAL] = "isequal", [OPERATION_HASH] = "hash",
     [OPERATION_LAST_INDEX] = "lastindex", [OPERATION_IN] = "in", [OPERATION_PAIR] = "=>", [OPERATION_ITERATE] = "iterate",
-    [OPERATION_RANGE] = ":", [OPERATION_PLACES] = "eachindex", [OPERATION_GENERATOR] = "Base.Generator", [OPERATION_ENUMERATE] = "enumerate"};
+    [OPERATION_RANGE] = ":", [OPERATION_PLACES] = "eachindex", [OPERATION_GENERATOR] = "Base.Generator", [OPERATION_ENUMERATE] = "enumerate", [OPERATION_ZIP] = "zip"};
 
 // The places of the types in the list that the code gives, as `write_language_types!` of the compiler writes it: the types of numbers and characters, `Symbol`
 // and `Bool`, in their order, four abstract types above a struct, `String`, and `Integer` and `AbstractFloat`, which are above a struct too.
@@ -1366,7 +1366,7 @@ static char *compute_write(char **table, bool has_method, const Operand *array, 
     value = convert_value(table, array->part->count, value, types);
     if (!value) return NULL;
     place = check_place(table, array, place);
-    write_open_value(table, array->part->count, ((const Array *)array->value)->elements + place * get_element_size(table, array), value);
+    write_into_value(table, array->part->count, array->value, ((const Array *)array->value)->elements + place * get_element_size(table, array), value);
     note_array_write(table, array, place + 1);
     return array->value;
 }
@@ -1383,7 +1383,7 @@ static char *compute_push(char **table, bool has_method, const Operand *object, 
     Array *array = (Array *)object->value;
     int64_t size = get_element_size(table, object);
     if (array->count == array->room) grow_array(table, array, size);
-    write_open_value(table, object->part->count, array->elements + array->count * size, value);
+    write_into_value(table, object->part->count, object->value, array->elements + array->count * size, value);
     array->count++;
     note_array_write(table, object, array->count);
     return object->value;
@@ -1573,7 +1573,7 @@ static RARE char *refuse_count(char **table, int64_t operation, int64_t count, c
     case OPERATION_READ: takes_value = is_julia_array(table, first) || is_number_kind(kind) || kind == VALUE_CHAR; break;
     case OPERATION_PUSH: takes_value = is_julia_array(table, first) || count == 1; break;
     case OPERATION_PIPE: case OPERATION_IN: case OPERATION_PAIR: takes_value = count == 2; break;
-    case OPERATION_GENERATOR: case OPERATION_ENUMERATE: takes_value = true; break;
+    case OPERATION_GENERATOR: case OPERATION_ENUMERATE: case OPERATION_ZIP: takes_value = true; break;
     case OPERATION_RANGE: break;        // `refuse_range` says it when it has each value
     case OPERATION_PLACES: takes_value = is_julia_array(table, first) || is_julia_text(table, first, types) || is_open_tuple_kind(kind) || is_number_kind(kind); break;
     // `==(x)`, `isequal(x)` and `f ∘ g` give a function in Julia, for values of each type.

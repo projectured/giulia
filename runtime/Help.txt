@@ -353,8 +353,9 @@ Example:
   giulia explain agent-a 'get_total(Vector{Item})' --facts
 
 == profile
-usage: giulia profile <branch> <function> [--memory] [--time <seconds>]
+usage: giulia profile <branch> <function> [--memory | --live] [--time <seconds>]
                       [--all] [--safety <level>]
+       giulia profile <instance> --live [--all]
        giulia profile <samples> [--all]
 
 Run a test, or any other function without arguments, again and again, and show
@@ -364,6 +365,9 @@ one millisecond, or after 10 seconds.
   --memory          show which methods and calls allocate the memory instead.
                     The answer counts the bytes of all values that one run
                     creates, including those that it no longer uses
+  --live            show which values stay alive and what holds them, at the
+                    point of the run where they need the most memory. The
+                    function runs twice
   --time <seconds>  sample for at most this long, from 1 to 3600; the limit of
                     1,000 samples stays
   --all             print every entry of the answer
@@ -373,8 +377,14 @@ one millisecond, or after 10 seconds.
 Example:
   giulia profile main test_report
   giulia profile main test_report --memory
+  giulia profile main test_report --live
 
-The second form shows the samples of a server of Giulia, for people who develop
+The second form shows the values that an instance holds now, and through which
+variable. The instance does not change:
+
+  giulia profile work --live
+
+The third form shows the samples of a server of Giulia, for people who develop
 Giulia. A server whose code comes from 'giulia write-seed --profile' writes them
 into the new folder that GIULIA_PROFILE names, or GIULIA_MEMORY_PROFILE for the
 memory.

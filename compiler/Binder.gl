@@ -360,7 +360,7 @@ function find_defined_thing!(edit::TextEdit, tree::Node, is_in_call::Bool, owner
     names = bound.program.names
     kind = tree.kind
     is_method = kind == NODE_FUNCTION
-    if is_method && takes_methods(tree.name)
+    if is_method && has_base_methods(tree.name)
         return get_thing!(bound, tree.name)
     elseif is_method
         kind = NODE_FUNCTION_NAME

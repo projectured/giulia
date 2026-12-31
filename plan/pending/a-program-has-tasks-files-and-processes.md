@@ -2149,7 +2149,8 @@ task_local_storage()[:key] = 1
 fetch(@async haskey(task_local_storage(), :key))     # false
 ```
 
-The storage is a dictionary in the object `Task`, which the first use makes. Only the task itself reaches it, so it needs no lock, and it goes along when the task changes its thread. So it needs nothing of the threads and can land before them.
+The storage is a dictionary in the object `Task`, which the first use makes. Only the task itself reaches it, so it needs no lock, and it goes along when the task changes its thread. So it needs nothing of the threads. But `Task` is a type of the compiler, and only the
+compiler can give it the field `storage`. So the storage needs a new seed, as `sticky` does.
 
 ### The warning about shared state
 
@@ -2187,8 +2188,15 @@ The storage is a dictionary in the object `Task`, which the first use makes. Onl
 
 The number is fixed. Each part ends with green tests, the documents up to date and one commit. Each start and each land needs the word of the owner. The parts 2 to 8 wait until the open arenas and two more branches are on `main`, which part 2 names.
 
-- [ ] **Part 1: the names, with one thread.** `task_local_storage`, `Threads.@spawn` as a task of the one thread, `threadid`, `nthreads`, `threadpool`, `threadpooltids`, `sticky` and the two functions of [the given thread](#a-task-on-one-given-thread), `Threads.Atomic`, and `@atomic`.
-  All answers are those of Julia with `--threads=1,0`. **The owner ordered it on 2026-12-30.** It waits for no other branch, and it can come in two lands: the storage, and the rest with a new seed.
+- [x] **Part 1: the names, with one thread.** *Built on 2026-12-30 on the branch `task-storage`; it is not on `main` yet, and its seed is not made.* `task_local_storage`, `Threads.@spawn` as a task of the one thread, `threadid`, `nthreads`, `threadpool`, `threadpooltids`, `sticky` and the two functions of [the given thread](#a-task-on-one-given-thread), `Threads.Atomic`, and `@atomic`.
+  All answers are those of Julia with `--threads=1,0`. **The owner ordered it on 2026-12-30.** It waits for no other branch, and it comes in one land with one new seed.
+  *What it has of `@atomic`:* the field, the read, the write, an update such as `+=`, the words for the order, and `@atomicswap`. The test functions of Julia need the last two, so they came here on 2026-12-31 and not with part 4. With one thread, each order
+  gives the same machine code. An order that does not fit its use is an error of the edit. In the check, an `@atomicswap` that gives a value is four steps: the object, the new value, the read and the write. The tree of the text keeps it as one form, so part 4 can make one step of it.
+  `@atomic max(object.field, value)`, `@atomicreplace` and `@atomiconce` come with part 4, where a lock needs them.
+  *An update is a form of its own in the tree.* `@atomic object.field += 1` and `@atomic object.field = @atomic(object.field) + 1` do the same with one thread, and not with two: another task can write between the read and the write of the second one. So a later part can
+  make one step of the update, and no saved program must change.
+  *The call for a given thread* takes `Cint` and `Int32`, because the converter writes the second name.
+  *The names* stand without `Threads.` before them, as `threadid()` and `Atomic{Int}(0)`, until [the namespaces](a-name-belongs-to-a-namespace.md) come. Only `Threads.@spawn` has it.
   *What it brings:* the converter of the editor writes functions of its own today, because these names are missing. 3 of them put a task on a given thread, and 8 are there only because Giulia has no storage of a task. All 11 go away, and so do the rule that makes
   `@async` from `@spawn` (`has_one_thread`) and the converter's own form of `Threads.Atomic`.
   *Done when* each name gives the result of stock Julia, and the converter has none of these left.

@@ -41,10 +41,6 @@ function thisind₈(text::S, index::Int)::Int where {S<:AbstractString}
     return index
 end
 
-function thisind₈(text::S, index::I)::Int where {S<:AbstractString, I<:Integer}
-    return thisind(text, Int(index))
-end
-
 # Whether the byte at a place continues a character.
 function is_continuation₉(text::S, index::Int)::Bool where {S<:AbstractString}
     byte = Int(codeunit(text, index))
@@ -52,8 +48,6 @@ function is_continuation₉(text::S, index::Int)::Bool where {S<:AbstractString}
 end
 
 const LARGEST_INT₃₆ = 9223372036854775807
-
-function nextind₁₀ end
 
 # The place of the first byte of the next character.
 function nextind₁₀(text::S, index::Int)::Int where {S<:AbstractString}
@@ -68,10 +62,6 @@ function nextind₁₀(text::S, index::Int)::Int where {S<:AbstractString}
         next = next + 1
     end
     return next
-end
-
-function nextind₁₀(text::S, index::I)::Int where {S<:AbstractString, I<:Integer}
-    return nextind(text, Int(index))
 end
 
 # The same `count` characters further. Behind the end of the text, each one counts as a byte.
@@ -103,8 +93,6 @@ function check_character_start₃₈(text::S, index::Int)::Int where {S<:Abstrac
     return index
 end
 
-function prevind₁₂ end
-
 # The place of the first byte of the character before a place.
 function prevind₁₂(text::S, index::Int)::Int where {S<:AbstractString}
     if index < 1 || index > ncodeunits(text) + 1
@@ -113,10 +101,6 @@ function prevind₁₂(text::S, index::Int)::Int where {S<:AbstractString}
         return 0
     end
     return thisind(text, index - 1)
-end
-
-function prevind₁₂(text::S, index::I)::Int where {S<:AbstractString, I<:Integer}
-    return prevind(text, Int(index))
 end
 
 function startswith₁₃ end

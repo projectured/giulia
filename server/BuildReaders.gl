@@ -1,0 +1,378 @@
+# The table `build_readers`: on what the code of a program with the compiler depends. An edit inside of such a program finds with it which of its functions need new code (decision 347). A row has a question
+# and a reader, as in the table `readers`, and there are three kinds of rows:
+#
+#   what an answer without a state read      the reader is an answer that only a build needs, such as the code of a call that selects a method. `readers` has no row for it.
+#   which closures a code holds              the question is `ASK_CLOSURE` of the type of a closure, and the reader is a code whose slots name this type. A closure with other code gets another number in
+#                                            the process, so each of these codes changes too. Most of them read no question about the closure.
+#   which codes a constant can reach         the question is a code, and the reader is the computation of a constant. An edit of such a code can give the constant another value. The computation of a
+#                                            constant that can reach very many codes has one row, with the question `EACH_CODE`.
+#
+# A row can be there that the last version of the program does not need. It costs an edit one look.
+
+const EACH_CODE = 0
+const REACHED_CODE_LIMIT = 1000              # half of the constants of an editor reach fewer than 100 codes, and the others reach almost all
+
+# The questions that an answer read and that the store has. The others are versions of the compiler and settings, which no edit changes.
+function list_stored_reads(program::Program, number::Int)
+    reads = program.questions[number].reads
+    found = Int[]
+    index = 1
+    while index < length(reads)
+        if is_stored(program.questions[reads[index]].kind)
+            push!(found, reads[index])
+        end
+        index = index + 2
+    end
+    return found
+end
+
+# Write what the answer to a question read. Its record is in the store, and so are the names in it.
+function add_read_rows!(write::StateWrite, program::Program, number::Int)
+    store = program.store.store
+    question = program.questions[number]
+    reader = store_name!(program, question.name) * KIND_ROOM + question.kind
+    for read_number in list_stored_reads(program, number)
+        read = program.questions[read_number]
+        add_pair!(write, store, ReaderPair(store_name!(program, read.name) * KIND_ROOM + read.kind, reader))
+    end
+end
+
+# The numbers in the store of the types of closures.
+struct ClosureNames
+    types::TextTable
+    numbers::Vector{Int}
+end
+
+function make_closure_names()
+    return ClosureNames(make_text_table(), Int[])
+end
+
+# The pairs for the closures that a code holds, where `reader` is the number of the question about the code. The store has the name of each closure, because the check asked a question about it.
+function list_closure_pairs!(known::ClosureNames, store::Store, code::String, reader::Int)
+    pairs = ReaderPair[]
+    for type in list_code_closures(code)
+        place = get_number!(known.types, type)
+        if place > length(known.numbers)
+            push!(known.numbers, find_stored_text(store, type))
+        end
+        if known.numbers[place] != 0
+            push!(pairs, ReaderPair(known.numbers[place] * KIND_ROOM + ASK_CLOSURE, reader))
+        end
+    end
+    return pairs
+end
+
+# Write which closures the codes of a file hold, and which codes its constants can reach.
+function write_code_rows!(program::Program, build::KeptBuild)
+    store = program.store.store
+    write = make_record_write()
+    known = make_closure_names()
+    reached = make_reached_codes()
+    for index in 1:length(build.slots)
+        slot = load_name!(program, build.slots[index])
+        code = read_text(store, build.entries[KEPT_ENTRY_SIZE * (index - 1) + 2])
+        for pair in list_closure_pairs!(known, store, code, get_code_question(program, slot, build.slots[index]))
+            add_pair!(write, store, pair)
+        end
+        for pair in list_constant_pairs!(reached, program, slot)
+            add_pair!(write, store, pair)
+        end
+    end
+    write_pairs!(write, store)
+end
+
+# The number of the question about the code of a slot in a file, from the number of its name.
+function get_code_question(program::Program, slot::Int, name::Int)
+    return name * KIND_ROOM + get_slot_kind(program, ASK_DIRECT_CODE, slot)
+end
+
+# The pairs for the codes that the computation of a constant can reach. Another slot has none.
+function list_constant_pairs!(reached::ReachedCodes, program::Program, slot::Int)
+    pairs = ReaderPair[]
+    if !has_slot_start(program.names, slot, CONSTANT_SLOT_START)
+        return pairs
+    end
+    reader = get_code_question(program, slot, find_name_number!(program, slot))
+    codes = list_reached_codes!(reached, program, slot)
+    for code in codes
+        push!(pairs, ReaderPair(get_code_question(program, code, find_name_number!(program, code)), reader))
+    end
+    if length(codes) == 0
+        push!(pairs, ReaderPair(EACH_CODE, reader))
+    end
+    return pairs
+end
+
+# The slots that the codes name, for a search that goes over the same codes many times.
+struct ReachedCodes
+    places::NumberMap                        # the place of a slot in `lists`
+    lists::Vector{Vector{Int}}
+end
+
+function make_reached_codes()
+    return ReachedCodes(make_number_map(), Vector{Int}[])
+end
+
+function list_named_slots!(known::ReachedCodes, program::Program, slot::Int)
+    place = find_value(known.places, slot)
+    if place == 0
+        push!(known.lists, read_code_slots(program, find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)))
+        place = length(known.lists)
+        set_value!(known.places, slot, place)
+    end
+    return known.lists[place]
+end
+
+# The slots that the code of a slot can reach, with the slot itself, or no slots when there are more than the limit. The constructors of a type belong to them when a call can reach the type as a value.
+function list_reached_codes!(known::ReachedCodes, program::Program, slot::Int)
+    reached = [slot]
+    seen = make_number_map()
+    set_value!(seen, slot, 1)
+    blocks = make_type_blocks()
+    next = 1
+    while next <= length(reached)
+        for named in list_named_slots!(known, program, reached[next])
+            if !keep_type_block!(blocks, program.names, reached[next], named)
+                add_unknown_number!(reached, seen, named)
+            end
+        end
+        next = next + 1
+        if next > length(reached)
+            release_type_blocks!(blocks, program.names, seen, reached)
+        end
+        if length(reached) > REACHED_CODE_LIMIT
+            return Int[]
+        end
+    end
+    return reached
+end
+
+# The types of closures in the names of the slots of a code, each one time. The slots stand in front of the text for LLVM, which this function does not read.
+function list_code_closures(code::String)
+    found = String[]
+    if code == ""
+        return found
+    end
+    reader = TextReader(code, 1)
+    count = read_number_field!(reader)
+    for index in 1:count
+        first = skip_field!(reader)
+        while first < reader.place
+            last = find_closure_end(code, first)
+            if last != 0
+                type = get_text_part(code, first, last)
+                if !has_text(found, type)
+                    push!(found, type)
+                end
+            end
+            first = first + 1
+        end
+    end
+    return found
+end
+
+# The last byte of the type of a closure that starts at a byte of a text, or 0.
+function find_closure_end(text::String, first::Int)
+    if !has_text_at(text, first, CLOSURE_TYPE_START)
+        return 0
+    end
+    depth = 0
+    for place in first:ncodeunits(text)
+        byte = get_byte(text, place)
+        if byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+            if depth == 0
+                return place
+            end
+        end
+    end
+    return 0
+end
+
+# ----------------------------------------------------------------------------------------------------------------------- the rows of a process
+
+# The same rows for the codes that a program made itself after an edit. They stay in its memory, because no other process has these codes. The name of a question can be missing in the store, so
+# each name has a number of its own here. A question is this number times `KIND_ROOM` with its kind.
+struct OwnReaders
+    names::TextTable
+    newest::NumberMap                        # the place of the last reader of a question in the lists
+    readers::Vector{Int}
+    older::Vector{Int}                       # for each reader the place of the one before it, or 0
+    known::NumberMap                         # the pairs that the lists have
+end
+
+const EACH_CODE_NAME = "each code"           # the name for `EACH_CODE`
+
+function make_own_readers()
+    return OwnReaders(make_text_table(), make_number_map(), Int[], Int[], make_number_map())
+end
+
+function get_own_question!(own::OwnReaders, program::Program, kind::Int, name::Int)
+    return get_number!(own.names, get_text(program.names, name)) * KIND_ROOM + kind
+end
+
+function add_own_reader!(own::OwnReaders, question::Int, reader::Int)
+    pair = question << 31 | reader
+    if find_value(own.known, pair) == 0
+        set_value!(own.known, pair, 1)
+        push!(own.readers, reader)
+        push!(own.older, find_value(own.newest, question))
+        set_value!(own.newest, question, length(own.readers))
+    end
+end
+
+# Write down what the answers without a state read that the program computed since the last call.
+function note_own_reads!(own::OwnReaders, program::Program)
+    for number in list_build_answers!(program)
+        question = program.questions[number]
+        reader = get_own_question!(own, program, question.kind, question.name)
+        for read_number in list_stored_reads(program, number)
+            read = program.questions[read_number]
+            add_own_reader!(own, get_own_question!(own, program, read.kind, read.name), reader)
+        end
+    end
+    program.answered = Int[]
+    empty_asked!(program)
+end
+
+# Write down which closures the code of a slot holds.
+function note_own_closures!(own::OwnReaders, program::Program, slot::Int, code::String)
+    reader = get_own_question!(own, program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
+    for type in list_code_closures(code)
+        add_own_reader!(own, get_number!(own.names, type) * KIND_ROOM + ASK_CLOSURE, reader)
+    end
+end
+
+# Write down which codes the computation of a constant can reach.
+function note_own_constant!(own::OwnReaders, program::Program, slot::Int)
+    reader = get_own_question!(own, program, ASK_CODE, slot)
+    codes = list_reached_codes!(make_reached_codes(), program, slot)
+    for code in codes
+        add_own_reader!(own, get_own_question!(own, program, get_slot_kind(program, ASK_DIRECT_CODE, code), code), reader)
+    end
+    if length(codes) == 0
+        add_own_reader!(own, get_number!(own.names, EACH_CODE_NAME) * KIND_ROOM, reader)
+    end
+end
+
+# A question in the memory of a program: the number of its name there times `KIND_ROOM`, with its kind.
+function make_memory_question(kind::Int, name::Int)
+    return name * KIND_ROOM + kind
+end
+
+# The readers of a question in the store and in the memory of the process, as questions in the memory of a program.
+function list_code_readers(own::OwnReaders, program::Program, question::Int)
+    name = div(question, KIND_ROOM)
+    kind = rem(question, KIND_ROOM)
+    found = Int[]
+    number = find_name_number!(program, name)
+    if number != 0
+        add_stored_readers!(found, program, number * KIND_ROOM + kind)
+    end
+    add_own_readers!(found, own, program, get_text(program.names, name), kind)
+    return found
+end
+
+# The constants whose computations can reach too many codes.
+function list_open_constants(own::OwnReaders, program::Program)
+    found = Int[]
+    add_stored_readers!(found, program, EACH_CODE)
+    add_own_readers!(found, own, program, EACH_CODE_NAME, 0)
+    return found
+end
+
+function add_stored_readers!(found::Vector{Int}, program::Program, question::Int)
+    statement = prepare_query!(program.store.store, QUERY_BUILD_READERS, "SELECT reader FROM build_readers WHERE question = ?")
+    bind_number!(statement, 1, question)
+    for reader in take_numbers!(statement)
+        push!(found, make_memory_question(rem(reader, KIND_ROOM), load_name!(program, div(reader, KIND_ROOM))))
+    end
+end
+
+# Whether the build wrote a row about a question.
+function has_build_readers(program::Program, question::Int)
+    number = find_name_number!(program, div(question, KIND_ROOM))
+    if number == 0
+        return false
+    end
+    statement = prepare_query!(program.store.store, QUERY_BUILD_READERS, "SELECT reader FROM build_readers WHERE question = ?")
+    bind_number!(statement, 1, number * KIND_ROOM + rem(question, KIND_ROOM))
+    return length(take_numbers!(statement)) > 0
+end
+
+function add_own_readers!(found::Vector{Int}, own::OwnReaders, program::Program, name::String, kind::Int)
+    number = find_number(own.names, name)
+    if number == 0
+        return
+    end
+    place = find_value(own.newest, number * KIND_ROOM + kind)
+    while place != 0
+        reader = own.readers[place]
+        push!(found, make_memory_question(rem(reader, KIND_ROOM), get_number!(program.names, get_text(own.names, div(reader, KIND_ROOM)))))
+        place = own.older[place]
+    end
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------- the walk
+
+# The search for the codes that are other ones in the second of two checked programs. The questions, the slots and the types have their numbers in the memory of the second one.
+struct CodeWalk
+    old::Program
+    new::Program
+    own::OwnReaders
+    seen::NumberMap
+    waiting::Vector{Int}                     # the questions with another answer whose readers the walk did not look at yet
+    codes::Vector{Int}                       # the slots with another code
+    closures::Vector{Int}                    # the types of the closures about which the check gives another answer
+    scoped::Vector{Int}                      # the slots `first DEPTH()` of the scoped values with another type
+end
+
+# The codes with another answer in the second program, among the codes that `build_readers` or the process knows and those with a state. `questions` has the number in the store of each question whose
+# state can be another one. The walk goes from a question with another answer to its readers without a state, and it stops at each answer that is the same. So its work grows with the change, and not
+# with the program.
+function walk_changed_answers!(old_bound::BoundProgram, bound::BoundProgram, questions::Vector{Int}, own::OwnReaders)
+    walk = CodeWalk(old_bound.program, bound.program, own, make_number_map(), Int[], Int[], Int[], Int[])
+    for question in questions
+        compare_answers!(walk, make_memory_question(rem(question, KIND_ROOM), load_name!(walk.new, div(question, KIND_ROOM))))
+    end
+    while length(walk.waiting) > 0
+        for reader in list_code_readers(own, walk.new, pop!(walk.waiting))
+            compare_answers!(walk, reader)
+        end
+    end
+    return walk
+end
+
+function compare_answers!(walk::CodeWalk, question::Int)
+    if find_value(walk.seen, question) != 0
+        return
+    end
+    set_value!(walk.seen, question, 1)
+    kind = rem(question, KIND_ROOM)
+    name = div(question, KIND_ROOM)
+    if !has_same_answer!(walk, kind, name)
+        push!(walk.waiting, question)
+        if (kind == ASK_CODE || kind == ASK_DIRECT_CODE) && kind == get_slot_kind(walk.new, ASK_DIRECT_CODE, name)
+            push!(walk.codes, name)
+        elseif kind == ASK_CLOSURE
+            push!(walk.closures, name)
+        elseif kind == ASK_RESULT_TYPE && has_slot_start(walk.new.names, name, FIRST_SLOT_START)
+            push!(walk.scoped, name)
+        end
+    end
+end
+
+# An answer without a state comes from its record, or the compiler makes it.
+function has_same_answer!(walk::CodeWalk, kind::Int, name::Int)
+    number = find_name_number!(walk.new, name)
+    if number != 0
+        old_answer = read_state(walk.old.store, number * KIND_ROOM + kind).answer
+        new_answer = read_state(walk.new.store, number * KIND_ROOM + kind).answer
+        if is_input(kind) || old_answer != 0 && new_answer != 0
+            return old_answer == new_answer
+        end
+    end
+    return find_question_text!(walk.old, kind, get_number!(walk.old.names, get_text(walk.new.names, name))) == find_question_text!(walk.new, kind, name)
+end
