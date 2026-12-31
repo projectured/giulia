@@ -100,6 +100,10 @@ this program, and reads from the store only what the holder does not have.
 - **After an edit.** The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the
   old one. First the copy takes the written program as the one in the store (`keep_written_parts!` in
   [StoreWrite.gl](../../../server/StoreWrite.gl)), because the answer of the edit reads the program before the edit.
+- **After the plan of a `test`.** The copy of a `test` request makes the plan of the tests, and then a copy of itself as the next holder, before a test runs (`keep_planned_answers!` in
+  [Holder.gl](../../../server/Holder.gl)). So the answers of the compiler that the plan needs stay, and the next request for the same tests computes none of them again. The program is the same, so
+  the server takes this holder only in the place of the one that made the copy: of two such requests at the same time, the first one keeps its answers, and an edit that ended before it wins.
+  The copy searches for free memory first. It makes no next holder when it is then larger than `GIULIA_HOLDER_MEMORY`, or when the plan gave fewer than 1,000 new answers.
 - **The warnings after an edit.** The answer to an edit lists all warnings of the program, and most of their functions did not change. So the next holder keeps the shown text of each of these
   definitions with the line of each of its nodes (`lines` of `SavedText` in [Thing.gl](../../../compiler/Thing.gl)), and an edit reads only a text that is new. It also reads only the warnings from the
   answer about a function, and not its code (`read_function_warnings` in [Checker.gl](../../../compiler/Checker.gl)).
@@ -152,6 +156,9 @@ this program, and reads from the store only what the holder does not have.
   longest text first, and each copy takes the next function when it is ready
   ([decision 258](../../design/architecture-decisions.md#258-the-compile-processes-take-their-work-from-one-list)). The blocks go into the code file behind the last one, in the order of the request ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
   [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [FrameSizes.gl](../../../server/FrameSizes.gl)).
+- **The memory of a request with copies.** A request that waits for its copies does no search for free memory. So a request with 256 MB or more of garbage and free pages searches and gives them
+  back before it makes the copies for the machine code or for the tests (`prepare_copies` in [Holder.gl](../../../server/Holder.gl)). The living values of a large program do not count, so a small request does no search. A copy compiles each function in an arena of its own, so the garbage of a function
+  ends with the function.
 - **The late code of the tests.** With the variable [`GIULIA_LATE_CODE`](#the-variables-of-the-environment), a request makes only the data before the tests, and a test waits for a function at its first call
   ([runtime.md](../runtime/runtime.md#the-late-code-of-a-test), [decision 309](../../design/architecture-decisions.md#309-a-test-can-wait-for-the-machine-code-of-a-function-and-set-names-only-a-missing-function-that-a-test-calls)). The request makes the compile processes before the run process. Each one
   takes the next function that a test called, and writes its block into a file in memory. The request waits for the end of all these processes with one call of `poll`. When a compile process ends in a function, the request says that nobody can make this function, and starts another process. After the
@@ -165,7 +172,7 @@ this program, and reads from the store only what the holder does not have.
   the types have that the run can make (`ask_run_names!`), because the names of their fields depend on them. The answers of the compiler for this stay
   in the next holder, and the next edit answers only what it changed. The store has one list of the possible tests of all branches, and the search records no answer about a test that
   the program does not have. After a fault in this search, the copy and each later request read the program from the store again, so
-  the edit and its answer hold. For named tests and for another safety level, the copy makes the search. A result of a test that passed, that failed or that an error of the program stopped holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
+  the edit and its answer hold. For another safety level, the copy makes the search. A result of a test that passed, that failed or that an error of the program stopped holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
   the test asked. Each request asks such a question at most one time, in the folder of its agent. With `--again`, the copy runs
   also the tests with a kept result, and with `--again-outside` only those whose kept result can be old. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
   writes the new ones ([TestRun.gl](../../../server/TestRun.gl)).
@@ -365,6 +372,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | --- | --- | --- |
 | `GIULIA_HOLDERS` | 8 | the largest number of holders; 0 gives no holders, and then no instance can start |
 | `GIULIA_HOLDER_PAUSE` | 600 | the seconds without a request after which a holder ends |
+| `GIULIA_HOLDER_MEMORY` | 2048 | the megabytes that a holder can have when it takes the answers of a `test` request; with 0 none does. The holder after an edit has no such limit. |
 | `GIULIA_INSTANCE_PAUSE` | 3600 | the seconds without a request after which an instance ends; a copy of an instance has no such pause |
 | `GIULIA_SEARCH_RESERVE` | 8192 | the megabytes of memory that must be free, so that a request searches for free memory late ([memory.md](../runtime/memory.md#when-a-search-starts)). 0 is always, also when the memory is not enough. |
 | `GIULIA_COPY_RESERVE` | 0 | the megabytes of free memory that a new copy of an instance must leave to the machine |
@@ -390,12 +398,14 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
 | [Version.gl](../../../server/Version.gl) | the versions of the definitions: which ones an edit changes, and their numbers |
 | [StateOrder.gl](../../../server/StateOrder.gl) | the order in which a check writes its states |
+| [BuildReaders.gl](../../../server/BuildReaders.gl) | the table `build_readers`: on what the code of a program with the compiler depends |
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
 | [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [FrameSizes.gl](../../../server/FrameSizes.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the table of its calls; the sizes of its frames for an executable; the machine code of the functions of a program in the code file |
 | [LateCode.gl](../../../server/LateCode.gl) | the machine code that the server makes only when a test calls its function |
 | [WaitingCalls.gl](../../../server/WaitingCalls.gl) | the calls that waited when a run ended, with the expression of each one, for the answers |
 | [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
+| [PatternCheck.gl](../../../server/PatternCheck.gl) | reads each pattern of a program such as `r"[a-z]+"` one time, as a test runs, and reports a wrong one |
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
 | [VersionAnswer.gl](../../../server/VersionAnswer.gl) | the versions in the changes of an answer; `versions`; `show --version` |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
@@ -404,7 +414,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [LostField.gl](../../../server/LostField.gl) | the open uses, the texts and the symbols that an edit or a merge leaves behind when a struct loses the name of a field, with the number of their tests |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
 | [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause, and the steps that can break the condition of a struct |
-| [Profile.gl](../../../server/Profile.gl) | `profile`: the methods that need the time of a function ([profile.md](../runtime/profile.md)) |
+| [Profile.gl](../../../server/Profile.gl), [LiveProfile.gl](../../../server/LiveProfile.gl) | `profile`: the methods that need the time of a function or make its values; the values that stay alive ([profile.md](../runtime/profile.md)) |
 | [SaveAnswer.gl](../../../server/SaveAnswer.gl), [SavedOrigins.gl](../../../server/SavedOrigins.gl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | the files of a program in a folder of git; its file `origins`; the programs of the commits of a repository |
 | [BranchMove.gl](../../../server/BranchMove.gl), [GitBranch.gl](../../../server/GitBranch.gl), [BranchSetting.gl](../../../server/BranchSetting.gl) | the lock and the list of the moves of a branch; the commits of the git branch that follows; `branch-settings` and `branches` |
 | [BranchRule.gl](../../../server/BranchRule.gl) | the setting `tests`: the candidate, and what its tests must show |
@@ -426,13 +436,14 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | --- | --- |
 | [NewServerTest.jl](../../../test/NewServerTest.jl) | each command, the facts of a method with their causes, the faults of each kind of process, and the files of a store |
 | [KeeperTest.jl](../../../test/KeeperTest.jl) | the log of the store gets small while edits come without a pause, and a request that reads an old state stops no edit |
-| [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
+| [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the next holder of a `test`, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
 | [RequestEndTest.jl](../../../test/RequestEndTest.jl) | each agent gets an answer when the system gives the server no process or no file, and when the error output of the server is closed or full |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [HashTest.gl](../../../test/HashTest.gl) | SHA-256 and SHA-1 of the texts of the standard, and of one list of bytes for each length from 0 to 200, with the answers of stock Julia |
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [CollectBesideRunTest.jl](../../../test/CollectBesideRunTest.jl) | `build`, `test`, `profile` and `explain` give the right answer when a `collect` ends in the middle of them, and the store keeps no wrong result |
-| [RunCodeTest.jl](../../../test/RunCodeTest.jl) | a program takes the compiler from the branch `giulia-compiler` and runs new code: the values are those of stock Julia, an error leaves the program in work, and `build` refuses the compiler of another version |
+| [RunCodeTest.jl](../../../test/RunCodeTest.jl) | a program takes the compiler from the branch `giulia-compiler` and runs new code: the values are those of stock Julia |
+| [RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) | in such a program, an error leaves the program in work, an edit and a `collect` of the store do not hurt it, and `build` refuses the compiler of another version |
 | [NewValueTest.jl](../../../test/NewValueTest.jl) | finished code shows, compares and hashes a value whose type only new code makes, as stock Julia does, and no such value ends the program |
 | [OwnStoreTest.jl](../../../test/OwnStoreTest.jl) | a program finds the store that built it, also after an edit, a new build and a `collect`, and it gives the reason when there is no store or another one |
 | [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |

@@ -2147,8 +2147,9 @@ get_color(::Val{:dark}) = 0
 - **A type as a function,** as in `map(Label, texts)`, calls the constructor. Section 18 left this to this step.
 - **`get_type_without_braces(Box{Int})` gives `Box`.** It takes the place of `Base.typename(T).wrapper`, and stock Julia gets a function with this name for the comparisons. The type of `Box` as a value
   is `UnionAll`, as in Julia.
-- **`typename`, `unwrap_unionall` and `.parameters` stay out.** This answers proposal P8 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided). The converter lists each
-  place that has one, and the port gives it another form.
+- **`typename` and `unwrap_unionall` stay out.** This answers proposal P8 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided). The converter lists each
+  place that has one, and the port gives it another form. `T.parameters` was a part of this answer until the types had parameters. The branch `parameters-of-a-type` adds it: a tuple with the types and the
+  values, where Julia has a `Core.SimpleVector`. The coordinator gave the work to the session "Giulia operation functions" on 2026-12-31, because 5 functions of the editor read the field.
 
 ### The cost of an edit with type parameters
 
@@ -2180,7 +2181,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 4: types and symbols that select a method.** *Done when* each rule of that section has a test that compares with stock Julia. By the proposal above, also `new{typeof(a), typeof(b)}(a, b)`: it is done when
   a struct with this constructor gives the same value and the same type as stock Julia, with exact values and with values of an open type.
   **`Type` without braces came before this part** (built on 2026-12-24, on the branch `a-type-in-a-field`, ordered by the owner), because the field `cell_type::Type` of an exception of the cells of the editor needs it. It is an abstract type above
-  `DataType` ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). `Type{T}` as the type of an argument, and `Type`, `Vector` and `Box` as values, stay in this part.
+  `DataType` ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-as-a-value-it-is-a-unionall)). `Type{T}` as the type of an argument, and `Type`, `Vector` and `Box` as values, stay in this part.
   **`NamedTuple` as a value has the type `UnionAll`** (built on 2026-12-25 on the branch `union-all`, ordered by the owner), for fault 54
   ([decision 229](../../documentation/design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)). `Vector`, `Box` and `Type` as values get this type here, in the two functions that decision 229 names.
 - [ ] **Part 5: the servers.** The record of a test, a request, an instance with its update, the report of a fault, and an executable. *Done when* both servers give the same answers, and an update that changes the
@@ -3000,6 +3001,9 @@ What the language has for open values then does the work: a field by its name, a
   - *`iterate` of the language takes an array whose type of the elements only the run knows,* as `for` does. An own `iterate(items::Wrap{T}) where {T}` often gives the loop to the array in the struct with
     `iterate(items.values)`, and its general code stopped there. The tree of the language is the same one as for an exact array.
   - *The text of a stop names "a later part of step 4",* because part 3 does not bring `T(value)`, `string(T)`, `invoke` and a type parameter whose value is a tuple.
+  - *A type parameter as a value in a general code,* such as `(T, 1)`, `Any[T]`, `string(T)`, `typeof(T)` and `T(size)`, came later, with the branch `type-parameter-as-a-value` (2026-12-31). The code of these forms
+    could ask the run for the type before that. Only the list of the places in `names_run_type` of `compiler/Stop.gl` did not have them. `TypeValueTest` compares them with stock Julia. The functions that read the
+    type itself, such as `parse(T, text)` and `round(T, number)`, still stop, and so does a closure with `T` as the type of an argument.
   - *The names of the types that a run makes had no limit* (fault 62, found by the session "Giulia adversarial"). A method that gives `Two{T,T}(value, value)` in a loop makes a name that is two times as long in each step:
     2.8 GB after 25 steps, outside of the memory limit of a run, so an executable could take the memory of the machine. Now all these names have at most 16 MB together, which is 256 bytes for each of the 65,536 types.
     The number of 16 MB is a proposal of the assistant. The run counts the bytes before it writes a name. Stock Julia has no such limit. An instance makes no type, so it stops at the first one and answers the next request.
@@ -3256,7 +3260,10 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     - *Known limit: a kept type after an edit of the type parameters* (fault 162). An instance keeps `kept = CellList`, an edit gives the struct `CellList` one type parameter more or less, and `giulia update` accepts it. Then `kept == CellList`
       is `false`, and a call with `kept` selects another method than one with `CellList`. `main` has this fault for a struct that gets its first type parameter. A type with only its first types in braces adds two forms of it. The owner
       decided on 2026-12-26 that this work lands with the known fault.
-  - *After the JSON editor:* the repair of fault 162, `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
+  - *`Type`, `AbstractVector` and `AbstractMatrix` as values* have the type `UnionAll`, after step 4.5. The value is the address of the description that `isa` uses, as for `Box`. They also stand in the
+    `Tuple{…}` of a `hasmethod` and of an `invoke`, together with `Type{Label}` and `Type{<:Item}`. The type of a field with the type `Type` is `Type`, so `fieldtype(Mark, :kind)` has its answer. `Type{Label}` and `Box{<:Item}` as values
+    stay refused, because no number of a type stands for them ([decision 227](../../documentation/design/architecture-decisions.md#227-a-type-in-the-text-of-a-call-has-the-type-typelabel-and-only-a-function-with-such-a-method-selects-by-a-type-in-the-run)).
+  - *After the JSON editor:* the repair of fault 162, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
 - [x] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
   struct with only its default constructor, and for a type of numbers.
   - *Way of the user on 2026-12-30: the run selects the constructor by the type and its arguments.* [The design](#the-design-of-step-45-a-type-is-a-function) stands below.
@@ -3916,6 +3923,8 @@ pair of them is a value in a box: 462,000 characters, 446,000 numbers and 197,00
   refuses `take(; steps::Tuple = (), first::Any = steps[1])` with "`()` has no part", and `take(; n::Union{Nothing,Int} = nothing, m::Int = n + 1)`, also when each call gives the first keyword. Stock Julia takes both
   methods, and only a call without the first keyword throws. The repair needs a code for the default values that knows the written types of the keywords, or an error of the run in place of the refusal: a design step.
   The random programs do not read a keyword with an open tuple type in a later default value (`make_arguments_text` in `test/RandomLanguageProgram.jl`).
+- **The values of a tuple in a call of a type in braces, in a general code.** `Grid{T}(rows::Rows, others::Tuple{Int,Int}) where {T} = Grid{T,2}(rows, others...)` works when the call knows the type of `rows`. When only the
+  run knows it, the run stops with "the type T in a call that selects its method in the run is not in the language yet". The same call with the values one by one works.
 
 ## 20. What the design of step 5 starts from
 

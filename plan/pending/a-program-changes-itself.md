@@ -3,7 +3,8 @@
 > **Status (2026-12-30):** approved by the owner, with the start of step 1. The owner and the assistant discussed the design on this day, and [section 2](#2-what-is-decided) has the decisions of the owner. All other
 > points are proposals of the assistant, which the owner approved with the plan. The session "Giulia live program copy" has the plan. The start of each later step and each land of code need a word of the owner.
 > **Step 1 has its results** ([section 6.1](#61-the-results-of-step-1)). Its code is a probe on the local branch `program-changes-probe`, and nothing of it is on `main`.
-> **Step 2 started on 2026-12-30** with a word of the owner, before the branch with `run_code` is on `main`.
+> **Step 2 has its results too** ([section 6.3](#63-the-results-of-step-2)). It started on 2026-12-30 with a word of the owner, and it lands after the branch with `run_code`.
+> **The steps 3 and 4 started on 2026-12-31** with the word of the owner for this night, on a branch.
 
 ## 1. The goal
 
@@ -80,11 +81,12 @@ The assistant read these points in the code and in the documents. Nobody tried t
 An edit is that of `giulia set`: the text of new and changed definitions. The first edit makes a branch from the program of the build, and each later edit adds a version to it. So the branches of other agents do
 not change, and `giulia show`, `compare` and `build` work with the new versions. A `build` of the last version makes an executable that keeps the change.
 
-The names of the two functions are proposals:
+The names of the two functions are proposals. The agent can give the name of the branch
+([decision 349](../../documentation/design/architecture-decisions.md#349-an-edit-from-inside-of-a-program-goes-into-a-branch-that-its-agent-can-name)):
 
 ```julia
-version = edit_program(text)       # checks all callers and writes the version, or throws the errors
-change_program(version)            # the process changes to this version
+edit = edit_program(text; branch = "gradient")       # checks all callers and writes the version, or throws the errors
+change_program(edit.version)                         # the process changes to this version
 ```
 
 ### 4.2 Which functions are modified
@@ -226,12 +228,12 @@ The change from 413 to 412 follows the same rules. Two things are different from
 
 ## 6. The steps
 
-Each step needs a word of the owner. Steps 1 and 2 have it.
+Each step needs a word of the owner. The steps 1 to 4 have it.
 
 - [x] **Step 1: a probe with a small program,** on a branch without a land (2026-12-30, [the results](#61-the-results-of-step-1)). A loop runs with a second task that waits, and with cells that hold closures. The versions come from the server, and the process only
   changes between them. *Done when* 1,000 random changes forward and back give the results of a fresh executable of the same version, each case of section 4.3 is refused with the right name, and the plan has the time
   that the program stands still. *Needs* the branch with `run_code`.
-- [ ] **Step 2: an edit from inside of the executable.** `edit_program` checks the edit, writes the version, and gives the list of the modified functions. *Done when* the version is equal to that of `giulia set`
+- [x] **Step 2: an edit from inside of the executable** (2026-12-31, [the results](#63-the-results-of-step-2)). `edit_program` checks the edit, writes the version, and gives the list of the modified functions. *Done when* the version is equal to that of `giulia set`
   with the same text for 1,000 random edits, another agent edits the same store at the same time without a loss, and the plan has the time and the memory for an edit in the complete editor. *Needs* step 1, and steps 1
   to 3 of the plan for eval on `main`. The probe of step 1 showed what this step must also do:
   - **The edit compiles all code that the change needs,** also each function that holds the number of a changed closure. The change itself compiles nothing. In the probe, the first change compiled them, and 1,000
@@ -299,6 +301,125 @@ compiler. All times are from 2026-12-30, on a computer with other work.
 - The first value of a scoped value that changed is that of the version of now, also for an old closure.
 - The type of a function as a value (`typeof(f)`) can have two descriptions after a change, so a comparison of two such types with `===` can give `false`.
 - Two closures of one place with other code can be equal with `===`, when the function that makes them has more than one code.
+
+### 6.2 The design of step 2
+
+**Status:** built on the branch `program-changes-edit`, 2026-12-30 and 2026-12-31. Each point below says whether it is decided.
+
+**The lists of the process.** The process keeps the lists of the version of now, and of no other one. A change back is a normal change: the process reads the older version from the store and puts its entries into the
+same table. A second table exists only for a version that left an old closure behind (section 4.4), because this closure can run at each moment. The store has the code of a version, and not its data, so the
+process also keeps the values of the constants that changed. *Origin:* the owner asked on 2026-12-30 whether one version in memory is enough, because the store can always bring back the others.
+
+**How an edit finds the functions of the file that it changes.** *Status:* decided by the owner on 2026-12-30, "I agree, it's way A"
+([decision 347](../../documentation/design/architecture-decisions.md#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)). The build, `collect` and the walk are built, and `edit_program` uses them.
+
+- **The problem.** The file has code that no check asks for: the code that selects a method in the run (`ASK_DIRECT_CODE`), and the code of slots that only the compiler makes. The store keeps these answers as records
+  without a state ([decision 292](../../documentation/design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)), and `readers` has no row for them. So nothing leads from a changed method to them.
+- **Example.** `draw(shape::Shape)` calls `get_size(shape)`. The code of this call in the file holds a copy of the small method `get_size(circle::Circle)`. An edit of this method must also change that code.
+- **Way A, the decision:** a build writes a second list, `build_readers`, with the rows that `readers` leaves out. An edit in a program follows both lists. An edit in the server follows only `readers`, so it does the
+  same work as before. Three rules belong to it:
+  - Only the build of a program with the compiler writes the list. A build of another program pays nothing.
+  - Such a build writes the rows of all its answers, and not only of the new ones, because another build can have made a record first. This costs 1.3 s more for each such build of the complete editor (1,656,079 rows
+    that are there already, with Python).
+  - `collect` keeps these answers and their rows for the last build of each file with the compiler. Now it deletes each record without a state, so a program that runs would lose its list. The price for the editor is
+    36 MB of records and 26 MB of rows that stay.
+- **Way B:** each process makes this list in its memory at its first edit, from all records of the build. This needs at least 13 MB in each process, because the reads alone have this size, and a read of 163,000 records.
+- **Way C:** compare the code of all functions, as a build does. A build of the complete editor after a small change needs 8.0 s.
+
+Measured on 2026-12-30 in three stores of the converted editor and of a larger program that other work left, only with reads of the database:
+
+| | the editor | the larger program |
+|---|---|---|
+| answers of the build without a state | 163,066 | 186,552 |
+| what they read | 1,656,079 | 1,972,792 |
+| the list on the disk | 26.1 MB, 1.7 % of the store | 31.2 MB, 1.8 % |
+| the time to write it, with Python | 1.4 s | 1.8 s |
+
+- **What an edit finds:** the edits of these stores that changed 1 to 3 codes led to 0 to 10 answers of the build, in less than 0.5 ms. This is the first step of the walk only. An answer that changed can lead to more.
+- **What an edit can never change:** the other questions that these answers read and that have no state are versions of the compiler and of libraries, settings, and definitions of slots that no program can define. The
+  exception is the constant that declares a C function as pure. The edit knows this one from its own changes.
+
+**How an edit finds the functions that hold the number of a changed closure.** *Status:* built for the build and `collect`, as a point of decision 347. The table `build_readers` gets one more kind of row: a code
+holds a closure. In the same store of the editor, 162,541 codes name 1,139,578 slots, but only 24,959 pairs of a code and a closure are among them, for 7,864 closures in 20,107 codes. A closure has 3 codes that name
+it (median), 8 at 99 % and 40 at most. The rows of the reads do not give these codes: of 8,933 codes that hold a closure of another function, 393 read a question about it. A build reads the slots of all codes for these
+rows, which needs 0.5 s for 161,179 codes with 551 MB of text (measured in Giulia, one processor). With the other rows, this is about 1.8 s for each build of the editor with the compiler, which is still computed.
+
+**The walk of an edit.** *Status:* built (`list_changed_codes!` in [BuildReaders.gl](../../server/BuildReaders.gl)). The walk starts with the questions whose state is another one in the new version. For each question
+with another answer it looks at the readers in `build_readers`, and it stops at each answer that is the same. A question with a state in both versions has the number of its answer in the store. For another one, the
+walk compares the two texts, which come from the records or from the compiler.
+
+*Shown by* the probe of step 1 on 2026-12-30: 1,000 random changes between 24 versions of the small program. At each change, the codes of the walk are those that a comparison of all functions of both versions finds.
+A control of the probe shows that the comparison finds a fault: when the table has no rows, the walk misses 8 codes at the change 23 (three slots of the calls that
+select their method in the run, and 5 closures). The walk needs
+4.6 ms (median) and 15.4 ms at most, with two programs that the process opened new for each change.
+
+**The edit writes its version.** *Status:* built ([ProgramEdit.gl](../../parser/ProgramEdit.gl), [program-edit.md](../../documentation/package/parser/program-edit.md)).
+
+- **The name of the branch.** *Status:* decided by the owner on 2026-12-30, "The agent can give a name, if not than option A is fine". The two refusals of a name are proposals of the assistant.
+- **`from` and `taken`** are proposals of the assistant. Step 2 asks that no edit goes away when another agent edits the same store. The process has a line of its own, so after a conflict it needs a way to take the edits of the other
+  agent. `from` says in which program the caller read the text, and `taken` names the definitions whose old text the caller must not use any more.
+- **An edit that gives an error in any definition is refused** (section 4). `giulia set` writes such a version.
+- **A branch with the setting `tests` or `git` is refused** (a proposal of the assistant). A program can not run the tests of a branch and can not make its commits.
+- **The settings of the compiler** come from the store. The table `compilers` has them in a new column, and `run_code` uses them too. Before, both took them from the environment of the process, so the code could be other code than that of the server.
+- **The record of an answer** names the whole compiler as the part that made it, because a program does not count which functions of the compiler ran. The next version of the compiler computes these answers again.
+
+*Shown by* two random comparisons on 2026-12-30, with the small program of the tests:
+
+| Comparison | Result |
+|---|---|
+| 1,500 random edits against `giulia set` with the same texts | 1,042 new versions, all with the same definitions and the same answers of the check; 43 edits without a change; 415 refused edits, and each one gives an error in another store too |
+| 795 edits of the program and of two agents on one branch, while a third one edits another branch | 73 conflicts, 48 edits that took those of others, 0 lost edits. When the program does not look at `taken`, 28 edits are lost, so the comparison finds a loss. |
+
+An edit needs 10.7 ms (median) and 278 ms at most in this program. The comparisons are the kind `own-edits` of [run-comparisons.jl](../../test/run-comparisons.jl), with 200 edits for each round.
+
+**The edit compiles, and the change only uses what is new.** *Status:* built. All points here are proposals of the assistant that follow from the decisions above.
+
+- **A version of the process has only its differences.** For each version, the process keeps the numbers of the slots whose code is another one than in the version from which it was prepared, and the place of this code in
+  the process. The way between two versions goes over these lists. So no list has the size of the program, and a change back needs no search.
+- **The edit prepares its version:** it opens the version of now and the new one, finds the changed codes with the walk, and compiles each one that the process has. A function that is new in the edit gets its code
+  now too. Each other function that a new code calls gets it at its first call, as a function of `run_code` does.
+- **The codes of an edit stay in the process.** The store has the text of each version, and a build of a version makes the codes again, 1.3 ms for each one. So an edit writes no code and no row of `build_readers`: the
+  process keeps the rows of its own codes in its memory. A `collect` can not take them away.
+- **A changed closure** gets a new number in each version that changes it. The rows of `build_readers` give the codes that hold it, and these codes get the new number.
+- **A constant** is another one in the new version when its computation can reach a changed code. The computations of 301 of the 567 constants of the complete editor reach at most 100 slots, and those of the other 266
+  reach more than 140,000 of its 174,830 slots, most of them through an open call. No constant lies between (counted on 2026-12-30). So the build writes rows for the constants that reach at most 1,000 slots, which are 2,974 rows in the editor,
+  and one row that says that a constant depends on each change for the others. Their price is a new computation at the first use after each change ([section 6.3](#63-the-results-of-step-2)).
+- **What `run_code` brought into the process** belongs to the version of its time. A change forgets it, and the next use brings it again. A closure of `run_code` belongs to its version too, so it goes on with the
+  table of this version. A `run_code` that waits, such as the one that calls the change, can go on when its own code is the same in the new version. Otherwise the change is refused.
+- **A first call finds the version of its caller,** because the entry that waits gives the table of the caller to the compiler. So an old closure gets the code of its own version also when it calls a function for the
+  first time.
+- **A method that the build left out** ([section 4.5](#45-the-calls-that-select-their-method-in-the-run)) has such an entry too. The process makes these entries when it opens the compiler, 16 bytes for each one.
+
+- **A program of another branch** is refused at once, with the function that waits and that this program does not have. Before, the process compared the two programs for 12 s and ended with an error.
+- **The hook of an edit** follows decision 9 of [the plan for new code](a-program-runs-new-code-in-its-own-process.md): the hook only draws and looks for a stop. A stop takes the edit back, also from the store. The change of the version has no hook, because it is one moment.
+
+### 6.3 The results of step 2
+
+**The edits are right.** 1,500 random edits gave the version of `giulia set` with the same text, and 795 edits beside two other agents lost nothing (the table in section 6.2).
+
+**The changes are right.** The comparison `program-changes` makes random changes between random versions, forward and back, and stock Julia gives the expected values. The checks of [ChangeChecks.gl](../../test/ChangeChecks.gl) have one check for each
+rule of [program-change.md](../../documentation/package/parser/program-change.md), and for a stop at each moment of an edit.
+
+**The complete editor,** measured on 2026-12-31 with 142,734 functions in a file of 89 MB, a window of SDL without a screen, and two processors. A key without an edit needs 25 to 50 ms until its picture.
+
+| Edit | `edit_program` | `change_program` | the next key |
+|---|---|---|---|
+| one function that draws, 50 different edits | 45 to 103 ms, median 63 ms | 0.3 to 2.8 ms, median 0.27 ms | 38 to 63 ms |
+| the gradient of step 5: a new struct, a new function, 3 changed functions | 642 and 749 ms | 0.5 ms | 81 ms |
+| a small function with copies in 39 functions | 1.5 to 1.7 s | 1.9 ms | 50 ms |
+| `peek(ReactiveCell)`, 19 functions | 1.9 to 2.1 s | 1.3 ms | 62 ms |
+| `all(Any, AbstractVector)`, 580 functions | 4.9 to 7.3 s | 1.6 to 4.8 ms | 80 ms |
+| `isempty(AbstractVector)`, 432 functions | 8.2 to 9.9 s | 16 ms | 62 ms |
+
+- **The limit of 1 s holds** for an edit of a function that draws and for the gradient. **It does not hold** for an edit with hundreds of callers, which needs 2 to 10 s. LLVM needs 70 to 90 % of this time, 6 to 15 ms for each function. The owner decides whether a
+  later step makes this faster.
+- **The limit of 20 ms holds** for each single edit. **It does not hold** for a change back over 8 versions with 1,229 entries, which needs 24 ms.
+- **One time, the edit of `isempty(AbstractVector)` needed 23.3 s.** This is not explained. Six other runs needed 8.2 to 9.9 s. A cold store, the count of the versions and the first edit of a function are not the reason.
+- **The first edit of a process** needs 0.45 to 0.63 s, because it opens the compiler.
+- **The picture is right.** The gradient has 720,338 pixels in the picture after the change, and after the change back the picture is equal byte for byte.
+- **The memory:** 50 edits of a function that draws need about 9 MB more than 50 keys. An edit with 580 functions keeps about 2 MB, and it needs 150 to 220 MB while it works.
+- **The constants:** 361 of 514 constants get their value again after a change of a function that they can reach. This needs 31 to 35 ms together, and the slowest one 2.5 ms.
+- **The limits that stay** are in [program-change.md](../../documentation/package/parser/program-change.md#limits-of-today).
 
 ## 7. Not in this plan
 

@@ -242,6 +242,8 @@ To reduce memory use:
 - Start the server with a lower `GIULIA_HOLDERS`, the number of branches kept in memory (default 8), or a shorter `GIULIA_HOLDER_PAUSE`, the time in
   seconds that an idle branch stays there (default 600). The next request to a branch that is not in memory takes longer. Do not set
   `GIULIA_HOLDERS` to 0, because instances then cannot start.
+- Start the server with a lower `GIULIA_HOLDER_MEMORY`, in megabytes (default 2048). After `giulia test`, a branch keeps the work that prepared its
+  tests, so that the next `test` starts sooner, but only if the branch then fits into this limit. With 0, no branch keeps it.
 
 If the system runs out of memory, the kernel kills one of these processes. The agent receives an error that mentions signal 9 or the outcome
 `crashed`; the store is not affected.

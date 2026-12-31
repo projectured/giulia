@@ -10,6 +10,7 @@ mutable struct StateOrder
     marks_of_types::Vector{Int}              # `list_type_marks`
     reached::NumberMap                       # those of these marks that the program has, and the blocks that wait no more
     marked::Vector{MarkedQuestion}
+    used_properties::NumberMap               # the open uses of properties whose codes the walk has: the slots `select f(T)`, and the calls without the name of the property
 end
 
 # A question whose answer names a mark, by the place of the mark in `list_type_marks`.
@@ -24,7 +25,7 @@ const NEW_NAME = 36028797018963968           # 2^55, more than each number of a 
 # last run does not ask. When no record names such a question, it gets no place, and it keeps its mark: the memory of a holder keeps the answer, and a record of a later write can name the question.
 function order_states!(program::Program, has_parent::Bool)::StateOrder
     mix_new_answers!(program)
-    order = StateOrder(has_parent, program.order_marks, 0, 0, Int[], make_type_blocks(), list_type_marks(program.names), make_number_map(), MarkedQuestion[])
+    order = StateOrder(has_parent, program.order_marks, 0, 0, Int[], make_type_blocks(), list_type_marks(program.names), make_number_map(), MarkedQuestion[], make_number_map())
     for family in list_called_families(program)
         answer_made_slot!(program, make_selection_slot(program.names, FORMS_SLOT_START, family))
     end
@@ -99,17 +100,21 @@ function has_type_mark(program::Program, marks::Vector{Int}, index::Int, is_befo
     return false
 end
 
-# The questions with a new record that a build asked, or that an answer for it read, in the order of the names. Most answers of a build come from records of the store, so a build without an edit has
-# none and looks at each answer one time.
-function order_records!(program::Program)::Vector{Int}
+# The answers without a state that a build asked, or that an answer for it read, in the order of the names. Most answers of a build come from records of the store, so a build without an edit has
+# no new one. Then the list is empty, unless the build also needs the answers with a record.
+function order_build_answers!(program::Program, needs_known::Bool)::Vector{Int}
     mix_new_answers!(program)
-    is_found = false
+    is_found = needs_known
     for number in program.answered
         is_found = is_found || has_new_record(program, number)
     end
     if !is_found
         return Int[]
     end
+    return list_build_answers!(program)
+end
+
+function list_build_answers!(program::Program)::Vector{Int}
     found = ReaderPair[]
     mark = start_mark!(program)
     open = Int[]
@@ -118,8 +123,8 @@ function order_records!(program::Program)::Vector{Int}
     end
     while length(open) > 0
         number = pop!(open)
-        if has_new_record(program, number)
-            program.order_marks[number] = UInt8(MARK_RECORDED)
+        kind = program.questions[number].kind
+        if get_question_state(program, number) == STATE_VALID && is_stored(kind) && !is_input(kind)
             push!(found, make_name_pair!(program, number))
         end
         load_reads!(program, number)
@@ -137,7 +142,7 @@ function order_records!(program::Program)::Vector{Int}
     return order
 end
 
-# Let the walk over the new records look at a question later, one time for each question.
+# Let the walk over the answers of a build look at a question later, one time for each question.
 function add_open_question!(open::Vector{Int}, program::Program, number::Int, mark::Int)
     if program.worker.question_marks[number] != mark && needs_place(program.order_marks, number)
         program.worker.question_marks[number] = mark

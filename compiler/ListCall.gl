@@ -67,7 +67,7 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     if parts.repeated != 0 && node.name == 0 && !finds_call_in_run(names, parts.types[1]) && !has_value_method(program, parts.types[1])
         add_sure_error!(checker, node, combine_texts(["a call needs a function, ", describe_value(checker, values.children[1]), " gives ", get_text(names, parts.types[1])]))
         return 0
-    elseif parts.repeated != 0 && is_language_name(node.name) && node.name != NAME_ITERATE
+    elseif parts.repeated != 0 && is_language_name(node.name) && node.name != NAME_ITERATE && node.name != NAME_PUSH
         add_check_error!(checker, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list whose count only the run knows is not in the language yet"]))
         return 0
     end
@@ -153,9 +153,11 @@ function make_spread_tree(program::Program, slot::Int)
     given = list_keyword_names(names, call)
     given_types = list_keyword_types(names, call)
     tuple_type = get_selecting_types(names, get_inner_slot(names, slot))[1]
-    if is_open_tuple_type(names, tuple_type)
+    if name == NAME_PUSH && adds_each_value(program, call, tuple_type)
+        return make_push_tree(program, call, tuple_type)
+    elseif is_open_tuple_type(names, tuple_type)
         return make_open_spread_tree(program, call, tuple_type)
-    elseif is_language_name(name) && name != NAME_DECLARE
+    elseif is_language_name(name) && name != NAME_DECLARE && (name != NAME_PUSH || count == 2)
         reading = read_spread_call(program, name, count, given)
         if length(reading.error_lines) > 0
             return make_node(NODE_OTHER, get_number!(names, describe_spread_error(program, call)), Node[])
@@ -448,10 +450,7 @@ function make_open_value_tree(program::Program, call::Int, tuple_type::Int, firs
         push!(statements, make_empty_names_test(names, make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, NAME_NOTHING, [make_plain_list_call(names, NAME_DECLARE)])])))
     end
     for count in first:first + OPEN_LIST_LIMIT
-        test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)]), make_node(NODE_INTEGER, count, Node[])])
-        # The name `nothing` of the `return` says that the call can give no value.
-        block = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, NAME_NOTHING, [make_part_call(program, call, count)])])
-        push!(statements, make_node(NODE_IF, 0, [test, block, make_node(NODE_BLOCK, 0, Node[])]))
+        push!(statements, make_count_branch(program, call, count))
     end
     stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the call of a value with a list of more than ", make_number_text(OPEN_LIST_LIMIT), " values is not in the language yet"])), Node[])
     stop.target = STOP_NOT_YET
@@ -459,12 +458,45 @@ function make_open_value_tree(program::Program, call::Int, tuple_type::Int, firs
     return make_function_tree(get_number!(names, SPREAD_NAME), make_spread_arguments(names, call, tuple_type), statements)
 end
 
+# The tree of the call of a value that is a known function: `return f((t[2:end]...,)...)`, the call with the list by the name. A function of the language, such as `===`, has the calls of its counts.
+function make_named_function_tree(program::Program, call::Int, tuple_type::Int, name::Int)
+    names = program.names
+    arguments = make_spread_arguments(names, call, tuple_type)
+    if !is_language_name(name)
+        values = [make_node(NODE_SPLAT_TUPLE, 0, [make_node(NODE_SPLAT, 1, [make_tuple_name(names)])])]
+        add_given_keywords!(names, values, call)
+        # The name `nothing` of the `return` says that the call can give no value.
+        return make_function_tree(get_number!(names, SPREAD_NAME), arguments, [make_node(NODE_RETURN, NAME_NOTHING, [make_node(NODE_LIST_CALL, name, values)])])
+    end
+    first = length(read_tuple_parts(names, tuple_type).types)
+    statements = Node[]
+    for count in list_call_counts(program, name, Int[])
+        if count + 1 >= first
+            push!(statements, make_count_branch(program, call, count + 1))
+        end
+    end
+    stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the call of `", get_text(names, name), "` as a value with this count of values is not in the language yet"])), Node[])
+    stop.target = STOP_NOT_YET
+    push!(statements, stop)
+    return make_function_tree(get_number!(names, SPREAD_NAME), arguments, statements)
+end
+
+# The branch of a made tree for one count of parts: `if length(t) == 3 return t[1](t[2], t[3]) end`.
+function make_count_branch(program::Program, call::Int, count::Int)
+    test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(program.names)]), make_node(NODE_INTEGER, count, Node[])])
+    # The name `nothing` of the `return` says that the call can give no value.
+    block = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, NAME_NOTHING, [make_part_call(program, call, count)])])
+    return make_node(NODE_IF, 0, [test, block, make_node(NODE_BLOCK, 0, Node[])])
+end
+
 # The tree of a call whose count only the run knows.
 function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     names = program.names
     name = find_function_name(program, call)
     parts = read_tuple_parts(names, tuple_type)
-    if name == NAME_DECLARE && finds_call_in_run(names, parts.types[1])
+    if name == NAME_DECLARE && is_function_type(names, parts.types[1]) && !is_closure_type(names, parts.types[1])
+        return make_named_function_tree(program, call, tuple_type, get_named_function(names, parts.types[1]))
+    elseif name == NAME_DECLARE && finds_call_in_run(names, parts.types[1])
         return make_open_value_tree(program, call, tuple_type, length(parts.types))
     end
     opened = open_known_names(names, call)
@@ -537,12 +569,7 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     end
     for index in 1:length(methods)
         body = make_last_block(make_body_call(program, call, opened, methods[index], can_fit && throwing[length(counts) + index]), gives_value)
-        stops = Node[]
-        for other in find_rivals(program, methods, index)
-            stop = make_winner_stop(program, "a list", [methods[index], other])
-            push!(stops, make_node(NODE_IF, 0, [make_list_test(program, other), make_node(NODE_BLOCK, 0, [stop]), make_node(NODE_BLOCK, 0, Node[])]))
-        end
-        body.children = join_nodes(stops, body.children)
+        body.children = join_nodes(make_rival_stops(program, methods, index), body.children)
         if is_subtype(program, tuple_type, make_tuple_type(names, get_method_types(program, methods[index])))
             # Each list that is left fits this method.
             return make_list_call_tree(names, is_certain, make_spread_arguments(names, call, tuple_type), join_nodes(statements, body.children))
@@ -560,6 +587,148 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     end
     push!(statements, make_throw(make_node(NODE_CALL, block, parts_of_error)))
     return make_list_call_tree(names, is_certain, make_spread_arguments(names, call, tuple_type), statements)
+end
+
+# Whether a call `push!(list, values...)` can add its values one after the other, as in Julia: when no method of the program surely takes the whole list. No method of the language has a keyword.
+function adds_each_value(program::Program, call::Int, tuple_type::Int)
+    names = program.names
+    types = get_selecting_types(names, call)
+    if has_keyword_part(names, call) && !can_be_array(names, types[1])
+        return false
+    elseif is_open_tuple_type(names, tuple_type)
+        return true
+    end
+    return length(types) != 2 && (has_open_type(program, types) || length(list_best_methods(program, call)) == 0)
+end
+
+# The tree of `push!(list, values...)`. A method of the program can take the whole list, and else `push!(list, value)` gets one value after the other:
+#
+#     if length(t) == 2
+#         push!(t[1], t[2])
+#         return
+#     end
+#     if t isa Tuple{Book,Vararg{Any}}
+#         push!(t[1], (t[2:end]...,))
+#         return
+#     end
+#     if length(t) == 1 && !(t[1] isa AbstractVector)
+#         throw(MethodError(push!, t))
+#     end
+#     for value in (t[2:end]...,)
+#         push!(t[1], value)
+#     end
+#
+# When no method of the program can take the list, only the last two parts are left. For a `Vector{Int}` and values of other types, the loop goes over `Int[t[2:end]...]`: as in Julia, a value that
+# is no `Int` throws before the list changes. The call gives a value only when a method of the program surely takes the list. Of a list with more than two values that no method
+# takes whole, Julia gives the first two to one `push!`, and then the others. So a method for two values can take a part of the list, and the run ends for such a type of the list.
+function make_push_tree(program::Program, call::Int, tuple_type::Int)
+    names = program.names
+    parts = read_tuple_parts(names, tuple_type)
+    if length(parts.types) == 0 || has_keyword_part(names, call)
+        return make_node(NODE_OTHER, get_number!(names, "write the list before the values and no keyword, as in `push!(list, values...)`"), Node[])
+    end
+    methods = Int[]
+    others = Int[]                           # the methods for more than one value that do not take the list
+    for method in list_named_methods(program, NAME_PUSH)
+        types = find_widest_types(program, method)
+        if length(types) == 2 && find_repeated_place(names, types) == 0 || !can_meet(program, parts.types[1], types[1])
+            continue
+        elseif !is_subtype(program, make_tuple_type(names, [types[1], make_repeated_part(names, NAME_ANY)]), make_tuple_type(names, types))
+            push!(others, method)
+        end
+        if can_meet(program, tuple_type, make_tuple_type(names, types))
+            if has_type_parameters(ask_tree(program, method)) || takes_named_type(names, get_method_types(program, method))
+                return make_node(NODE_OTHER, get_number!(names, combine_texts(["the call of ", get_text(names, method),
+                    " with a list is not in the language yet: the method has a type parameter or an argument for one type"])), Node[])
+            end
+            push!(methods, method)
+        end
+    end
+    methods = sort_methods(program, methods)
+    is_covered = false
+    for method in methods
+        is_covered = is_covered || is_subtype(program, tuple_type, make_tuple_type(names, get_method_types(program, method)))
+    end
+    gives_value = is_covered && have_results(program, methods)
+    arguments = make_spread_arguments(names, call, tuple_type)
+    statements = Node[]
+    if length(methods) > 0 && parts.repeated != 0 && length(parts.types) <= 2
+        # Each method for one value is beside the methods for a list here.
+        test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)]), make_node(NODE_INTEGER, 2, Node[])])
+        push!(statements, make_node(NODE_IF, 0, [test, make_last_block(make_part_call(program, call, 2), gives_value), make_node(NODE_BLOCK, 0, Node[])]))
+    end
+    for index in 1:length(methods)
+        types = get_method_types(program, methods[index])
+        taken = make_part_call(program, call, length(types))
+        if find_repeated_place(names, types) != 0
+            taken = make_body_call(program, call, call, methods[index], false)
+        end
+        body = make_last_block(taken, gives_value)
+        body.children = join_nodes(make_rival_stops(program, methods, index), body.children)
+        if is_subtype(program, tuple_type, make_tuple_type(names, types))
+            return make_list_call_tree(names, false, arguments, join_nodes(statements, body.children))
+        end
+        push!(statements, make_node(NODE_IF, 0, [make_list_test(program, methods[index]), body, make_node(NODE_BLOCK, 0, Node[])]))
+    end
+    list = make_part_values(names, 1)[1]
+    for method in others
+        if parts.repeated != 0 || length(parts.types) > 3
+            stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the call of `push!` with a list of more than 2 values is not in the language yet for ",
+                get_text(names, get_shown_method(names, method)), ", which can take a part of the list in Julia"])), Node[])
+            stop.target = STOP_NOT_YET
+            length_test = make_node(NODE_CALL, NAME_LESS, [make_node(NODE_INTEGER, 3, Node[]), make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)])])
+            type_test = make_node(NODE_CALL, NAME_ISA, [copy_tree(list), make_name_node(get_method_types(program, method)[1])])
+            test = make_node(NODE_CALL, NAME_AND, [length_test, type_test])
+            push!(statements, make_node(NODE_IF, 0, [test, make_node(NODE_BLOCK, 0, [stop]), make_node(NODE_BLOCK, 0, Node[])]))
+        end
+    end
+    if length(parts.types) == 1 && !is_subtype(program, parts.types[1], NAME_ABSTRACT_VECTOR)
+        # In Julia, only an array takes no value.
+        length_test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)]), make_node(NODE_INTEGER, 1, Node[])])
+        type_test = make_node(NODE_CALL, NAME_NOT, [make_node(NODE_CALL, NAME_ISA, [copy_tree(list), make_name_node(NAME_ABSTRACT_VECTOR)])])
+        block = make_refused_block(names, get_slot!(names, NAME_PUSH, [NAME_ANY]))
+        thrown = make_throw(make_node(NODE_CALL, block, [make_node(NODE_SPLAT, 0, [make_tuple_name(names)])]))
+        push!(statements, make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_AND, [length_test, type_test]), make_node(NODE_BLOCK, 0, [thrown]), make_node(NODE_BLOCK, 0, Node[])]))
+    end
+    is_changed = has_changed_value(program, parts)
+    if parts.repeated == 0 && !is_changed
+        for value in copy_nodes(make_part_values(names, length(parts.types)), 2, length(parts.types))
+            push!(statements, make_node(NODE_CALL, NAME_PUSH, [copy_tree(list), value]))
+        end
+    else
+        value = make_name_node(get_number!(names, combine_texts([ARGUMENT_NAME_START, "2"])))
+        rest = make_node(NODE_SPLAT, 1, [make_tuple_name(names)])
+        values = make_node(NODE_SPLAT_TUPLE, 0, [rest])
+        if is_changed
+            values = make_node(NODE_INDEX, 0, [make_name_node(get_element_type(names, parts.types[1])), rest])
+        end
+        push!(statements, make_node(NODE_FOR, value.name, [values, make_node(NODE_BLOCK, 0, [make_node(NODE_CALL, NAME_PUSH, [list, value])])]))
+    end
+    return make_list_call_tree(names, false, arguments, statements)
+end
+
+# Whether one of many values for `push!` can have another type than the elements of its list, a `Vector` whose element type the compiler knows.
+function has_changed_value(program::Program, parts::TupleParts)::Bool
+    if !is_vector_type(program.names, parts.types[1]) || parts.repeated == 0 && length(parts.types) == 2
+        return false
+    end
+    element = get_element_type(program.names, parts.types[1])
+    for index in 2:length(parts.types)
+        if !is_subtype(program, parts.types[index], element)
+            return true
+        end
+    end
+    return parts.repeated != 0 && !is_subtype(program, parts.repeated, element)
+end
+
+# The ends of the run for the methods that take the same list as the method at a place, where none wins.
+function make_rival_stops(program::Program, methods::Vector{Int}, index::Int)
+    stops = Node[]
+    for other in find_rivals(program, methods, index)
+        stop = make_winner_stop(program, "a list", [methods[index], other])
+        push!(stops, make_node(NODE_IF, 0, [make_list_test(program, other), make_node(NODE_BLOCK, 0, [stop]), make_node(NODE_BLOCK, 0, Node[])]))
+    end
+    return stops
 end
 
 # The call with the values of the tuple and without keywords: `f(t...)`, or `t[1](t...)` without the first part for the call of a value.
@@ -892,6 +1061,9 @@ end
 
 # Whether no call in a made tree comes back. `answer` is the answer about its body, which gives no value.
 function is_spread_without_end(program::Program, tree::Node, answer::FunctionAnswer)
+    if length(tree.children[3].children) == 0
+        return false                         # `push!(list, ()...)` adds nothing
+    end
     statement = tree.children[3].children[1]
     if is_throw(statement)
         return true

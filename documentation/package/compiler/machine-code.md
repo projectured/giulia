@@ -46,12 +46,14 @@ machine. So a block has the same bytes in each process, and its key can be the h
   The part for Julia follows: the kind of the value, the type number of the type itself, the number with which `objectid` starts, and the
   fields of a struct or the type of the elements of an array, with the slots of their types. It holds no name, so the code is the same in each
   store. `Base.Condition` and `IOContext` can change only in this language, so they have 1 in the place of the number for `objectid`, and `ismutable` reads it. The print of a value, `ismutable`, `isbits` and `objectid` of a value of an open type read this part ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
+  A type of the program with type parameters, such as `Box{Int}` or `Box`, and a type of an array that leaves its elements open, such as `Vector{<:Item}`, also have the types in their braces:
+  the type number of the name, and for each place in the braces a type number and whether it is a limit. `Box` has the limit of each of its type parameters there. The run process compares these
+  types to say whether a value is of such a type ([runtime.md](../runtime/runtime.md#a-test-with-a-type-that-leaves-a-part-open)).
 - **The place of a closure.** Each machine code of a method gives its closures a type of its own, and in Julia they are one type. When a method can have more than one code, the description of the type of its closure ends with a `ClosurePlace`: the text of the
   place, such as `Closure {1, make(Any)}`, and the types of the type parameters that the closure uses, or their places in the list that a closure of a general code holds. A mark in the description says that a type is one of these, or that it has one in its braces, as its
   elements or as a part. `===` of two values with two different type numbers looks at this mark. When both have it, the run process compares the places, the type parameters, and each pair of variables with its own types, because one code can hold an `Int` and the other
-  one the address of a value of an open type. `objectid` starts from the hash of the place ([decision 314](../../design/architecture-decisions.md#314-two-closures-of-one-place-in-the-text-are-the-same)).
-  the type number of the name, and for each place in the braces a type number and whether it is a limit. `Box` has the limit of each of its type parameters there. The run process compares these
-  types to say whether a value is of such a type ([runtime.md](../runtime/runtime.md#a-test-with-a-type-that-leaves-a-part-open)).
+  one the address of a value of an open type. Two values with one type number can use two types too: in a general code, and when the type of a type parameter leaves out the type of a value (`compares_used_types`). The run process then compares the
+  type parameters also for one number, and it ends the run when it can not know the answer. `objectid` starts from the hash of the place ([decision 314](../../design/architecture-decisions.md#314-two-closures-of-one-place-in-the-text-are-the-same)).
 - **Boxes.** A value in a place of an open type is an address with the number of its type before it
   ([decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)). A number, a `Bool`, an address for C, a type and a struct that can not change get a box there: a value of its own in
   a page, as a struct that can change. `nothing` is a constant outside the pages, and the search does not follow it. A value of `DataType` is the
@@ -89,6 +91,13 @@ machine. So a block has the same bytes in each process, and its key can be the h
   ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)).
   `hasmethod(width, Tuple{typeof(item)})` gives the run process the type at each place in memory at the start of the function, and the block
   `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+- **Questions about a function value.** `applicable(f, value)` is the call `%applicable(Any[f, value])`, and `hasmethod(f, Tuple{T}, names)` is `%has_method(Any[f, names, T])`. The array has the function first. The run process
+  answers from the block of this function: `asks typeof(width)` for a function, a closure and a struct with a call, and `asks type Label` for the constructors of a type. The description of a function and the block `calls Label` have
+  the number of this block. For each count of values, the block names a slot `has width(Any)` and says which values the language takes without a method of the program. A code that does not know its function names the slot
+  `calls of questions`, and only then a run process or an executable gets the blocks of all functions
+  ([decision 361](../../design/architecture-decisions.md#361-a-question-about-the-methods-of-a-function-takes-each-function-that-is-a-value)).
+- **`which(width, Tuple{T})`** is `Base.which(%signature(Any[T]), nothing)`, a method of the library that makes the `Method`. The run process selects the method with the block `signature width(Any)`, which has the slot `has width(Any)`
+  and for each method the type of its signature.
 - **Operations with open types.** `a + b` with `a::Any` and `b::Int` calls the slot `select +(Any, Int)`. Its code goes through these ways in order:
   1. Two values of the type `Int` have their instructions in the slot.
   2. The run process computes the operation with `compute_operation` or `test_operation`, when no value has a type of the program. It gives a value of an open type, or a `Bool`.
@@ -218,10 +227,11 @@ The body of a general code can use a type parameter as a type. The code holds th
 | `Base._new_struct(value, fields)`, only in the library | makes a struct of the type of a value, with the same function of the run process. It gets the elements of the array `fields` as the values, and the last element is `nothing` for the fields without a value |
 | `value isa Box{T}`, `value::T` | tests the type of the value; the variable has the open type of `Box{T}` after the test |
 | `T === Int`, `type = T`, `return T`, `is_int(T)` | gives the address of the description of the type |
-| `nameof(T)`, `T <: Item`, `subtypes(T)` | gives the address too, and then answers the [question about the type](#a-question-about-a-type) |
+| `nameof(T)`, `T <: Item`, `subtypes(T)`, `uniontypes(T)` | gives the address too, and then answers the [question about the type](#a-question-about-a-type) |
 | `Box(value)` with a value of an open type | selects the default constructor, whose general code makes the struct |
 | `Held{T}(value)` with an own method of the type in braces | selects the method, with the type `Held{T}` beside those of the values. The last one of these methods is `new Held{#1}(Any)`, the default constructor for each type in the braces. Its general code runs `return new{T}(value)` |
 | `hasmethod(f, Tuple{T})` | asks whether a method fits the type |
+| `applicable(f, value)`, `which(f, Tuple{T})` | asks the run process, with the type at the place of `T` |
 | a written type of the result, as in `f(value::T)::T` | changes the value of each `return` |
 
 For the checker, each such value has its open type: a `T[]` with `T<:Item` is a `Vector{<:Item}`.
@@ -284,7 +294,7 @@ the 123rd is the number of the blocks that delay a stop ([Exceptions](#exception
 | `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield` and `getproperty`, for `setfield!` and `setproperty!`, for `hasfield`, `isdefined`, `hasproperty`, `fieldtype` and `fieldcount`, and for `fieldnames` and `propertynames` ([A name that is a value](#a-name-that-is-a-value)) |
 | `take_property` | for `item.size` and `item.size = value` when only the run knows the own method of the struct ([the properties that a run finds](../runtime/runtime.md#the-properties-that-a-run-finds)) |
 | `take_field_at` | for `getfield` and `isdefined` with a number, and for the name of the field in a `setfield!` with a number ([A name that is a value](#a-name-that-is-a-value)) |
-| `ask_type`, `list_types` | for a question about a type that only the run knows and for each `nameof`; for `subtypes` and `list_argument_types` ([A question about a type](#a-question-about-a-type)) |
+| `ask_type`, `list_types` | for a question about a type that only the run knows and for each `nameof`; for `subtypes`, `uniontypes` and `list_argument_types` ([A question about a type](#a-question-about-a-type)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
@@ -928,6 +938,7 @@ with(f, DEPTH => 1)           set_scoped_value(table, slot, a box with 1), the c
 
 The function `first DEPTH()` gives the first value. The compiler makes it from the definition of the constant (`make_first_tree` of [ScopedValue.gl](../../../compiler/ScopedValue.gl)). So a read of the first
 value marks this slot, and an edit of the first value gives a program that runs a new function. A read in a `with` takes less than 1 ns, and a read of the first value about 1 ns.
+For a first value that is no literal, as in `ScopedValue{Shape}(make_shape())`, this function reads the computed constant with the slot `value DEPTH()`.
 
 `set_scoped_value` writes the slot, the address from before and the place of its frame in the stack into the list of the changes. The end of a `with` takes the last changes back. **An exception** jumps over
 this end. So before the run continues at a handler, the machine takes back each change whose place is below the stack pointer of the handler (`leave_scopes` of
@@ -975,6 +986,39 @@ program by itself, so each call that can make a task brings the constant.
 
 A switch between two tasks occurs only inside a function of the machine. So the code of a program keeps no value in a register over a switch but in the six registers that each call keeps, and it needs no
 instruction for the tasks where no task is used. [tasks.md](../runtime/tasks.md) has the switch and the stacks.
+
+## Open arenas
+
+A block is a call of its function between two calls of the run process ([Arena.gl](../../../compiler/Arena.gl)):
+
+```text
+run_in_arena(f; search_after = n)     start_arena_block(table, n), the call of f, end_block(table, address of the result, its type)
+make_beside(f, owner)                 start_beside_block(table, owner), the call of f, end_block(table, null, 0)
+place_beside(owner, value)            the same, with the code of the value in the place of the call
+```
+
+While no block is open, `make_beside` opens none: all new values lie in the common memory. So the code calls `start_beside_block` and `end_block` only when the entry `page_memories` is not null
+(`write_block_helper`).
+
+The end of a block copies the result out, so the code writes the result into its frame, gives the address there, and reads the result again. `type` is the number of the type of a struct with references, -1 for one reference, and 0 for a result without any.
+
+**Each write of a reference into a value that exists has a check.** It gives the value that the write puts there: the value itself, or its copy.
+
+| The write | The function of the compiler |
+| --- | --- |
+| an element, `push!` | `write_place!`, `write_push!` |
+| a field, also with `setfield!` | `write_field_store!`, `write_setfield!` |
+| a variable that functions share | `write_store_variable!` |
+| a value of an open type, a value for another task | `write_kept_value` and the functions of [Task.c](../../../runtime/Task.c), in the run process |
+
+`write_kept!` writes the check for each reference in the value, so a struct with two references has two. The first test of the check is a part of the code of the function (`@keep_reference`): it reads the entry `page_memories` of the machine, which is null while no
+block is open. The rest exists only one time, in the run process: the entry `keep_reference` compares the numbers of the memories of the two values first, and does more only when they differ and that of the value is not the common memory.
+
+**The first values of a new value have no check,** because no other value is younger. In a `make_beside`, the new value lies in an older memory. So the end of this block looks at each of its new values
+([memory.md](../runtime/memory.md#the-open-arenas)), and the code stays without a check there too.
+
+**Only a program with the word `run_in_arena` has the blocks and the checks** (`has_arenas!`), but then in each function. The functions that a block can reach change with most edits, and each change would give many functions another code. Whether a program has the word changes almost never. In each
+other program, a block is the plain call, and `place_beside(owner, value)` is the code of its two values. A request of an instance whose program does not have the word runs its own blocks as plain calls.
 
 ## The table of the calls
 
@@ -1034,7 +1078,8 @@ LLVM makes one when a number inside the chain has no constant text of its own. T
 
 A function holds a copy of each small function that it calls
 ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). The setting `copy limit` of the
-compiler says how small: the default is 20 ([questions.md](questions.md#the-settings-of-the-compiler)). A copy marks the slot of the small
+compiler says how small: the default is 20 ([questions.md](questions.md#the-settings-of-the-compiler)), and 64 for the read and the write of one item of an array
+([decision 343](../../design/architecture-decisions.md#343-a-loop-over-an-array-holds-a-copy-of-the-read-and-of-the-write-of-an-item)). A copy marks the slot of the small
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
 so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, the first value of a scoped value, such as
 `first DEPTH()`, a slot with keywords and the definition of a method with keywords are never copied, so an edit of a default value, of a first value or of a keyword gives no caller another key. A function
@@ -1057,11 +1102,13 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
 | [OpenOperation.gl](../../../compiler/OpenOperation.gl) | the operations with open types: the types that a value can have, the type of the result, and the ways of the slot |
 | [LlvmTuple.gl](../../../compiler/LlvmTuple.gl) | the code of tuples: their parts, the open tuple, `isa` and `===`, a loop over the parts, and a value that is taken apart |
+| [Arena.gl](../../../compiler/Arena.gl) | the code of the blocks with an arena, and the check of a write of a reference |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |
 | [CMemory.gl](../../../compiler/CMemory.gl) | the check and the code of `unsafe_load`, `unsafe_store!` and `unsafe_string`, and their slots |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
 | [TypeCall.gl](../../../compiler/TypeCall.gl) | the call of a type that only the run knows: the block `calls Label`, its entries, and the type `kind{V}` |
+| [MethodQuestion.gl](../../../compiler/MethodQuestion.gl), [Signature.gl](../../../compiler/Signature.gl) | the questions about the methods of a function that only the run knows: the blocks `asks typeof(f)` and `signature f(Any)` |
 | [MadeType.gl](../../../compiler/MadeType.gl) | the types that a general code asks the run process for: the block `forms Box`, the form of a type, and the code that makes and tests a value of such a type |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |
 | [Runtime.h](../../../runtime/Runtime.h), [Machine.c](../../../runtime/Machine.c), [OpenOperation.h](../../../runtime/OpenOperation.h) | the same layout of a value and the same machine, as the run process sees them |

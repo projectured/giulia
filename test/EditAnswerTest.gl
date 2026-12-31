@@ -383,8 +383,8 @@ end
 function test_struct_with_error_blocks_calls_of_its_constructor()
     declares(outside_effect)
     server = make_test_server()
-    check_two_edits(server, "struct Row\n    size::Missing\nend\nfunction Row()\n    return\nend\nfunction use(value)\n    return Row(value)\nend\n",
-                    ["{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Missing\"}", "\"blocked_count\": 1, "])
+    check_two_edits(server, "struct Row\n    size::Absent\nend\nfunction Row()\n    return\nend\nfunction use(value)\n    return Row(value)\nend\n",
+                    ["{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Absent\"}", "\"blocked_count\": 1, "])
     check_shown_end(server, "use", "", "\"Row\"")
     end_test_server(server)
     return true

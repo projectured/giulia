@@ -125,6 +125,8 @@ const JULIA_RUN_CODE = """
             position = position + 4 + count
             # Each step runs in the newest world: an `include` with a `mapexpr` keeps the function in a constant of `Main` that the next one reads.
             program = Module(:MeasureProgram)
+            # The functions of the language for the arenas that the compiler calls. In Julia, a block is the call of its function.
+            Core.eval(program, :(run_in_arena(f) = f(); place_beside(owner, value) = value))
             for path in (before, joinpath(folder, "Rounds.gl"), joinpath(folder, file))
                 isempty(path) || Base.invokelatest(Base.include, add_condition_checks, program, path)
             end

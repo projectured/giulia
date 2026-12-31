@@ -108,6 +108,135 @@ function Base.iterate(items::Drop{I}, state::S) where {I, S}
     return continue_loop(items.xs, state)
 end
 
+# The items of a collection, each one with its count. A `for` over `enumerate(items)` makes no such value.
+struct Enumerate₂₀₉₁₂{I} <: ComputedItems
+    itr₂₀₉₁₅::I
+end
+
+function Base.enumerate(items::I)::Enumerate{I} where {I}
+    return Enumerate{I}(items)
+end
+
+function Base.iterate(items::Enumerate{I}) where {I}
+    found = start_loop(items.itr)
+    if found === nothing
+        return nothing
+    end
+    return ((1, found[1]), (2, found[2]))
+end
+
+function Base.iterate(items::Enumerate{I}, state::S) where {I, S}
+    found = continue_loop(items.itr, state[2])
+    if found === nothing
+        return nothing
+    end
+    return ((state[1], found[1]), (state[1] + 1, found[2]))
+end
+
+function Base.length(items::Enumerate{I})::Int where {I}
+    return length(items.itr)
+end
+
+function last₇₁₇₆(items::Enumerate{I})::Any where {I}
+    return (length(items.itr), last(items.itr))
+end
+
+function Base.show(io::IO, items::Enumerate{I})::Nothing where {I}
+    print(io, "enumerate(")
+    show(io, items.itr)
+    print(io, ")")
+    return nothing
+end
+
+# The type of the parts is that of the list, as in Julia, also when the items have a narrower one.
+function collect₇₁₂₅(items::Enumerate{I})::Vector{Tuple{Int,T}} where {T, I<:AbstractVector{T}}
+    result = Tuple{Int,T}[]
+    for (count, item) in enumerate(items.itr)
+        push!(result, (count, item))
+    end
+    return result
+end
+
+# The items of two or three collections at one place, as `map` takes them. The shortest collection ends the loop. A `for` over `zip(items, others)` makes no such value.
+struct Zip₂₀₉₁₃{I<:Tuple} <: ComputedItems
+    is₂₀₉₁₆::I
+end
+
+function Base.iterate(items::Zip{Tuple{A,B}}) where {A, B}
+    first = start_loop(items.is[1])
+    if first === nothing
+        return nothing
+    end
+    second = start_loop(items.is[2])
+    if second === nothing
+        return nothing
+    end
+    return ((first[1], second[1]), (first[2], second[2]))
+end
+
+function Base.iterate(items::Zip{Tuple{A,B}}, state::S) where {A, B, S}
+    first = continue_loop(items.is[1], state[1])
+    if first === nothing
+        return nothing
+    end
+    second = continue_loop(items.is[2], state[2])
+    if second === nothing
+        return nothing
+    end
+    return ((first[1], second[1]), (first[2], second[2]))
+end
+
+function Base.iterate(items::Zip{Tuple{A,B,C}}) where {A, B, C}
+    first = start_loop(items.is[1])
+    if first === nothing
+        return nothing
+    end
+    second = start_loop(items.is[2])
+    if second === nothing
+        return nothing
+    end
+    third = start_loop(items.is[3])
+    if third === nothing
+        return nothing
+    end
+    return ((first[1], second[1], third[1]), (first[2], second[2], third[2]))
+end
+
+function Base.iterate(items::Zip{Tuple{A,B,C}}, state::S) where {A, B, C, S}
+    first = continue_loop(items.is[1], state[1])
+    if first === nothing
+        return nothing
+    end
+    second = continue_loop(items.is[2], state[2])
+    if second === nothing
+        return nothing
+    end
+    third = continue_loop(items.is[3], state[3])
+    if third === nothing
+        return nothing
+    end
+    return ((first[1], second[1], third[1]), (first[2], second[2], third[2]))
+end
+
+# The results for the items of two or three collections at one place. The shortest collection ends the array.
+function map₇₂₀₃(change::F, items::A, others::B)::Vector where {F, A, B}
+    return [change(item, other) for (item, other) in Zip{Tuple{A,B}}((items, others))]
+end
+
+function map₇₂₀₃(change::F, items::A, others::B, more::C)::Vector where {F, A, B, C}
+    return [change(item, other, next)
+            for (item, other, next) in Zip{Tuple{A,B,C}}((items, others, more))]
+end
+
+# As in Julia, `map` over a set or a dictionary is an error, because its result has no order.
+function map₇₂₀₃(change::F, items::S)::Vector where {F, S<:AbstractSet}
+    error("map is not defined on sets")
+end
+
+function map₇₂₀₃(change::F, items::D)::Vector where {F, D<:AbstractDict}
+    error("map is not defined on dictionaries")
+end
+
 # The items of each collection in a collection, one after the other.
 struct Flatten₈₈₃₀{I} <: ComputedItems
     it₈₈₄₂::I
@@ -224,6 +353,15 @@ function eltype₇₁₉₃(::Type{Drop{I}})::Type where {I}
     return eltype(I)
 end
 
+function eltype₇₁₉₃(::Type{Enumerate{I}})::Type where {I}
+    return add_count_type(eltype(I))
+end
+
+# The type of an item with its count.
+function add_count_type₂₀₉₁₄(::Type{T})::Type where {T}
+    return Tuple{Int,T}
+end
+
 function eltype₇₁₉₃(::Type{Flatten{I}})::Type where {I}
     return eltype(eltype(I))
 end
@@ -248,6 +386,10 @@ function has_item_type₉₄₅₁(::Type{Take{I}})::Bool where {I}
 end
 
 function has_item_type₉₄₅₁(::Type{Drop{I}})::Bool where {I}
+    return has_item_type(I)
+end
+
+function has_item_type₉₄₅₁(::Type{Enumerate{I}})::Bool where {I}
     return has_item_type(I)
 end
 
@@ -297,15 +439,11 @@ end
 function union₇₁₁₇(first::A, second::B, third::C,
                    others::AbstractVector...)::Vector where {A<:AbstractVector, B<:AbstractVector,
         C<:AbstractVector}
-    items = vcat(first, second, third)
-    for other in others
-        items = vcat(items, other)
-    end
-    return unique(items)
+    return unique(join_list_parts((first, second, third, others...)))
 end
 
-# The items of a list or a tuple that stand in the other collection too, each one time and in the order of the first collection. The type of the items of the one contains the
-# type of the items of the other, as for `vcat`.
+# The items of a list or a tuple that stand in the other collection too, each one time and in the order of the first collection. Its items have the type
+# that `vcat` gives.
 function intersect₇₁₂₁(items::A, others::B) where {A<:Union{AbstractVector,Tuple},
         B<:Union{AbstractSet,AbstractVector,Tuple}}
     return push_common!(vcat(make_empty_list(items), make_empty_list(others)), items, others)

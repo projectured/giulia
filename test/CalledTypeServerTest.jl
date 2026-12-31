@@ -152,7 +152,7 @@ end
     end
 end
 
-# Each version of a struct with a method for one of its types and a call of the struct as a value. The call gives the type `made`.
+# Each version of a struct with a method for one of its types and a call of the struct as a value. The call gives the type `made`. The last version is a `primitive type`.
 const ROW_VERSIONS = [
     (definition = "struct Row{T,S}\n    first::T\n    second::S\nend\n", taken = "Row{Float64,Int}", call = "make_two(Row, 1, \"a\")", made = "Row{Int,String}"),
     (definition = "struct Row{T}\n    first::T\n    second::T\nend\n", taken = "Row{Float64}", call = "make_two(Row, 1, 2)", made = "Row{Int}"),
@@ -160,7 +160,8 @@ const ROW_VERSIONS = [
     (definition = "struct Row{T}\n    first::T\nend\n", taken = "Row{Float64}", call = "make_one(Row, 1)", made = "Row{Int}"),
     (definition = "struct Row{T,S}\n    first::Vector{T}\n    second::Vector{S}\nend\n", taken = "Row{Float64,Int}", call = "make_two(Row, [1], [\"a\"])", made = "Row{Int,String}"),
     (definition = "struct Row{T<:Number}\n    first::T\n    second::T\nend\n", taken = "Row{Float64}", call = "make_two(Row, 1, 2)", made = "Row{Int}"),
-    (definition = "struct Row\n    first::Int\n    second::Int\nend\n", taken = "Row", call = "make_two(Row, 1.0, 2)", made = "Row")]
+    (definition = "struct Row\n    first::Int\n    second::Int\nend\n", taken = "Row", call = "make_two(Row, 1.0, 2)", made = "Row"),
+    (definition = "primitive type Row{T} 64 end\n\nfunction Row(number::Int)\n    return reinterpret(Row{Int}, number)\nend\n", taken = "Row{Float64}", call = "make_one(Row, 1)", made = "Row{Int}")]
 
 # `change` calls itself with its arguments in the other order, and `convert(T, second)` has a type that only the run knows.
 write_row_program(version) = """
@@ -227,6 +228,13 @@ end
             @test ask("set", "main"; input = "function Label(value::Bool)\n    return Label(string(\"flag \", value))\nend\n")["code"] == 0
             @test ask("update", "a")["code"] == 0
             @test show_value("more[1](true)") == (0, "Label(\"flag true\")")
+            # The reason of a call that no constructor takes names the type and the types of the values.
+            @test ask("set", "main"; input = "function make_keyed(type, values...; options...)\n    return type(values...; options...)\nend\n")["code"] == 0
+            @test ask("update", "a")["code"] == 0
+            for (code, call) in ["make_two(Size, 1, 2)" => "Size(::Int64, ::Int64)", "make_two(Box, 1, \"a\")" => "Box(::Int64, ::String)", "make_two(Box{Int}, 1, [2])" => "Box{Int64}(::Int64, ::Vector{Int64})",
+                                 "types[2]()" => "Size()", "make_keyed(Size)" => "Size()", "make_keyed(Size, 1; wrong = 'a')" => "Size(::Int64; wrong::Char)"]
+                @test show_value(code) == (1, "no method fits the call $call")
+            end
             @test ask("stop", "a")["code"] == 0
         end
     end

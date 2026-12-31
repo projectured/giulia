@@ -649,6 +649,18 @@ const SOURCES = [
             return f(value)
         end
         """, "values = Any[(count, part = Small(count)) -> part, 2]\n    println(name_kind(call_shorter(values[1], 3)))\n    println(name_kind(values[1](3, 4)))", "small\nanother\n"),
+    ("a closure with three points", """
+        @noinline function call_with_two(f, first, second)
+            return f(first, second)
+        end
+        """, "values = Any[(first, others...) -> others[1], 2]\n    println(name_kind(call_with_two(values[1], 1, Small(3))))\n    println(name_kind(values[1](1, Other(\"a\"), 4)))", "small\nother\n"),
+    ("an operator of the language as a value", """
+        @noinline function call_with_two(f, first, second)
+            return f(first, second)
+        end
+        """, "values = Any[===, isa, 2]\n    println(call_with_two(values[1], 1, 1), \" \", call_with_two(values[2], Small(1), Small), \" \", values[2](1, String))", "true true false\n"),
+    ("a list for push!", "",
+     "values = Any[2]\n    items = Any[Small(1), Other(\"a\")]\n    push!(values, items...)\n    println(name_kind(values[2]), \" \", name_kind(values[3]), \" \", length(values))", "small other 3\n"),
     ("the arguments of the command line", """
         function name_kind(value::String)::String
             return "text"

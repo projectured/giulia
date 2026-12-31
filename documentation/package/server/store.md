@@ -114,7 +114,7 @@ or removes one.
 | Table | What a row is |
 | --- | --- |
 | `slots` | the number in the program table for a slot |
-| `builds` | each file of `giulia build` whose program compiles new code: the number of the build, the path, the program, and the compiler that made its answers ([executable.md](../runtime/executable.md#the-own-store-of-a-program)) |
+| `builds` | each file of `giulia build` whose program compiles new code: the number of the build, the path, the program, the compiler that made its answers ([executable.md](../runtime/executable.md#the-own-store-of-a-program)), and whether `build_readers` has the rows of all its answers |
 | `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct or what a call of a macro defines with its fields, the names that no thing had, and the names of the fields that it uses without a number |
 | `users` | which thing used another one, or a name, in any program |
 | `field_users` | which thing used a field by its name, without a number, in any program; the name `getfield` is the mark of a thing that gets a field by a name that is a value |
@@ -123,8 +123,9 @@ or removes one.
 | `states` | the record and the answer of a question from a check on |
 | `records` | all known answers: what a question read, with the answers, and what it gives. An answer that only a build needs has a record and no state ([decision 292](../../design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)). |
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
+| `build_readers` | the same for the answers without a state that the file of a program with the compiler needs. An edit inside of such a program finds the code that it changes with it, and no edit in the server reads it ([decision 347](../../design/architecture-decisions.md#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)). |
 | `lists` | what a request must find without a name, in any program: the groups, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
-| `compilers` | the hash of all functions and settings of a compiler |
+| `compilers` | the hash of all functions and settings of a compiler, and these settings. A program that compiles new code or [edits itself](../parser/program-edit.md) uses the settings of the server that built it, and not those of its own environment. |
 | `code` | the answer `ASK_CODE` or `ASK_CALLER` of a block, the text of its machine, which has the processor, and its place, its size and its hash in the code file |
 | `code_file` | the number of the code file |
 | `runs` | a test, and one set of slots that ran for it, with its selections |
@@ -232,7 +233,7 @@ An edit numbers the definitions when it writes its program. Only one edit writes
 The methods come first, because the version of a function covers the versions of its methods.
 
 **"Made from" is no data of its own.** It is the version of the definition in the origins of the first program with this version (`list_former_versions` in [VersionAnswer.gl](../../../server/VersionAnswer.gl)). `collect` gives a
-program the origins of the programs that it deletes, so the list then names versions from farther back. Before `collect` deletes the rows, it writes the largest number of each definition into `last_versions`. The entry goes
+program the origins of the programs that it deletes, so the list then names versions from farther back. A program that deleted the definition keeps the row of its version, so after a `collect` the first row can be there. The first program with the version is one that has the definition too. Before `collect` deletes the rows, it writes the largest number of each definition into `last_versions`. The entry goes
 away with the last program that has the definition.
 
 `show --version` merges the definition from the first program with the version into the program of the branch, in the memory of the request. So it has the names of now, and the store gets nothing.
@@ -247,6 +248,7 @@ Two descriptions of these rules check each other: the random comparison `program
 | contents | those of these programs |
 | machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; after a build, the direct code of each call with a value of an open type; and all code that a process can call |
 | results | each result that holds for a test of a branch |
+| answers of the compiler | those of the checks of these programs, and those that only a build needs for the last file of each path whose program has the compiler, with their rows in `build_readers` |
 
 The number of a program is never used for another one. The number of a slot goes only with all computed tables, and then all machine code goes too.
 

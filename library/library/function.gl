@@ -212,6 +212,11 @@ function check_not_empty₇₂₀₂(count::Int)
     return nothing
 end
 
+# The results of a function for the items of a collection, in the order of the items. The type of the array is the nearest one above the results.
+function map₇₂₀₃(change::F, items::I)::Vector where {F, I}
+    return [change(item) for item in items]
+end
+
 # The results of a function for the parts of a tuple.
 function map₇₂₀₃(change::F, items::Tuple)::Tuple where {F}
     results = Any[]
@@ -219,6 +224,44 @@ function map₇₂₀₃(change::F, items::Tuple)::Tuple where {F}
         push!(results, change(item))
     end
     return (results...,)
+end
+
+function map₇₂₀₃(change::F, items::Tuple, others::Tuple)::Tuple where {F}
+    results = Any[]
+    for (item, other) in zip(items, others)
+        push!(results, change(item, other))
+    end
+    return (results...,)
+end
+
+function map₇₂₀₃(change::F, items::Tuple, others::Tuple, more::Tuple)::Tuple where {F}
+    results = Any[]
+    for (item, other, next) in zip(items, others, more)
+        push!(results, change(item, other, next))
+    end
+    return (results...,)
+end
+
+# A text gives a text, so each result is a character.
+function map₇₂₀₃(change::F, text::S)::String where {F, S<:AbstractString}
+    changed_text = IOBuffer()
+    for character in text
+        changed = change(character)
+        if !(changed isa AbstractChar)
+            throw(ArgumentError("map(f, s::AbstractString) requires f to return AbstractChar; try map(f, collect(s)) or a comprehension instead"))
+        end
+        print(changed_text, changed)
+    end
+    return String(Base.take!(changed_text))
+end
+
+# A number is the only item of itself.
+function map₇₂₀₃(change::F, number::V)::Any where {F, V<:Number}
+    return change(number)
+end
+
+function map₇₂₀₃(change::F, character::Char)::Any where {F}
+    throw(ArgumentError("`map` over a character gives an array without a dimension, which is not in the library yet"))
 end
 
 # The place of the first item from a place on for which the test is `true`, or `nothing`.

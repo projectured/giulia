@@ -255,6 +255,8 @@ end
 ```
 
 The loop in a loop gives (1, 3), (0, 4), (2, 3), (0, 4). So the reader refuses `i = 0` there with its own message, also in a closure of the block. The variable of the last loop can get a new value.
+A `catch i` in the block gives `i` a value too, so the reader refuses it in the same way. A `local i` or a `let i` in the block makes another variable, and no program reads `_`, so these can change
+([faults 421 and 422](a-closure-gives-a-variable-its-first-value.md)).
 
 **The head of a loop has one function,** which reads one part `x in items`, `x = items` or `(a, b) in pairs` and stops before a `,` or a second `for`. The lists from a rule in [the values of Julia](the-language-gets-the-values-of-julia.md)
 need the same function, so the branch that lands second takes the one of the other. It is `parse_loop_head!` in [Parser.gl](../../compiler/Parser.gl).

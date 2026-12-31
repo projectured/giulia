@@ -1,13 +1,13 @@
 # The random numbers of a program, with the numbers of Julia for the same seed. `runtime/Random.c` makes them.
 #
-# `rand()` gives a float from 0 to below 1, `rand(first:last)` a number of a range, and `rand(values)` an element of an array. `rand(count)` gives an array of
-# floats, and a count after a range or after an array gives an array of such numbers or elements. `Random.seed!(number)` starts the numbers again, and gives
-# no value. A range is no value of the language, so the node of `rand` has it as its first child, as a `for` has.
+# `rand()` gives a float from 0 to below 1, `rand(first:last)` a number of a range, `rand(values)` an element of an array, and `rand(UInt32)` a number of a type.
+# `rand(count)` gives an array of floats, and a count after a range or after an array gives an array of such numbers or elements. `Random.seed!(number)` starts
+# the numbers again, and gives no value. A range is no value of the language, so the node of `rand` has it as its first child, as a `for` has.
 #
 # Each task has its own numbers, which come from those of its maker. A test starts as after `Random.seed!(0)`, so its result can stay. A random number is no
 # effect outside of the program, but it changes the memory of the run and gives another result each time, as a read of the clock.
 
-const RANDOM_FORM = "write `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `rand(first:last, count)` or `rand(values, count)`"
+const RANDOM_FORM = "write `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `rand(UInt32)`, `rand(first:last, count)` or `rand(values, count)`"
 const SEED_FORM = "write `Random.seed!(number)`"
 
 # Whether a name is that of a function of the random numbers.
@@ -18,6 +18,15 @@ end
 # Whether the first value of a `rand` is a range.
 function has_range(node::Node)
     return length(node.children) > 0 && node.children[1].kind == NODE_CALL && node.children[1].name == NAME_COLON
+end
+
+# Whether the only value of a `rand` is a type of numbers or `Bool`, as in `rand(UInt32)`, or a type parameter.
+function has_drawn_type(names::TextTable, node::Node)
+    if length(node.children) != 1 || node.children[1].kind != NODE_NAME
+        return false
+    end
+    type = node.children[1].name
+    return is_real_type(type) || names_unknown_type(names, type)
 end
 
 # Whether a checked `rand` gives a new array.
@@ -63,6 +72,9 @@ function find_random_type!(checker::FunctionChecker, node::Node)::Int
         return NAME_FLOAT64
     end
     first = node.children[1]
+    if has_drawn_type(names, node)
+        return find_drawn_type!(checker, first)
+    end
     element_type = NAME_INT
     if has_range(node)
         for value in first.children
@@ -85,6 +97,18 @@ function find_random_type!(checker::FunctionChecker, node::Node)::Int
     return find_type!(checker, get_vector_type(names, element_type), node)
 end
 
+# The type of `rand(T)`, or 0 for a type parameter in the own check of a method. Each exact code has the type.
+function find_drawn_type!(checker::FunctionChecker, target::Node)
+    names = checker.program.names
+    target.type = NAME_DATA_TYPE
+    if !names_unknown_type(names, target.name)
+        return target.name
+    elseif is_run_type(checker, target.name)
+        add_check_error!(checker, target, combine_texts(["`rand` of ", show_unknown_types(get_text(names, target.name)), " in a call that selects its method in the run", NOT_IN_RUN_YET]))
+    end
+    return 0
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------ the facts
 
 # An empty range, an array without elements and a negative count end a `rand` with an `ArgumentError`.
@@ -104,7 +128,7 @@ function add_random_steps!(facts::LocalFacts, checker::FunctionChecker, node::No
         end
     end
     add_step!(facts, STEP_EFFECT, 0, node.name, node)
-    if node.name == NAME_SEED || length(node.children) == 0
+    if node.name == NAME_SEED || length(node.children) == 0 || has_drawn_type(program.names, node)
         return 0
     end
     add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
@@ -141,6 +165,35 @@ function write_drawn_number!(writer::LlvmWriter, node::Node, first::String, last
     return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_DRAW_NUMBER), "(ptr %table, i64 ", first, ", i64 ", last, ", ", types, ")"])
 end
 
+# The next 64 bits of the generator. The range of all numbers starts at -2^63, which the `xor` takes away.
+function write_random_word!(writer::LlvmWriter, node::Node)
+    number = write_drawn_number!(writer, node, "-9223372036854775808", "9223372036854775807")
+    return add_value!(writer, ["xor i64 ", number, ", -9223372036854775808"])
+end
+
+# A number of the type of the call, from the high bits of the next 64 bits, as in Julia. A `Float64` has 53 of them, times 2^-53, and a `Float32` 24, times 2^-24. A `Bool` is
+# the last bit of the first byte.
+function write_random_value!(writer::LlvmWriter, node::Node)
+    word = write_random_word!(writer, node)
+    if node.type == NAME_FLOAT64
+        high = add_value!(writer, ["lshr i64 ", word, ", 11"])
+        return add_value!(writer, ["fmul double ", add_value!(writer, ["uitofp i64 ", high, " to double"]), ", 0x3CA0000000000000"])
+    elseif node.type == NAME_FLOAT32
+        high = add_value!(writer, ["lshr i64 ", word, ", 40"])
+        return add_value!(writer, ["fmul float ", add_value!(writer, ["uitofp i64 ", high, " to float"]), ", 0x3E70000000000000"])
+    end
+    bits = count_number_bits(node.type)
+    if bits == 64
+        return word
+    end
+    unused = 64 - bits
+    if node.type == NAME_BOOL
+        unused = 56
+    end
+    high = add_value!(writer, ["lshr i64 ", word, ", ", make_number_text(unused)])
+    return add_value!(writer, ["trunc i64 ", high, " to ", get_plain_llvm_type(node.type)])
+end
+
 # A call of a function of the random numbers. All values come first, in the order of the text.
 function write_random_call!(writer::LlvmWriter, node::Node)::String
     checker = writer.checker
@@ -149,13 +202,8 @@ function write_random_call!(writer::LlvmWriter, node::Node)::String
         note_node!(writer, node)
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_SEED_NUMBERS), "(ptr %table, i64 ", seed, ")"])
         return "zeroinitializer"
-    elseif length(node.children) == 0
-        # The high 53 bits of a number of 64 bits, times 2^-53. The range of all numbers starts at -2^63, which the `xor` takes away.
-        number = write_drawn_number!(writer, node, "-9223372036854775808", "9223372036854775807")
-        bits = add_value!(writer, ["xor i64 ", number, ", -9223372036854775808"])
-        high = add_value!(writer, ["lshr i64 ", bits, ", 11"])
-        float = add_value!(writer, ["uitofp i64 ", high, " to double"])
-        return add_value!(writer, ["fmul double ", float, ", 0x3CA0000000000000"])
+    elseif length(node.children) == 0 || has_drawn_type(checker.program.names, node)
+        return write_random_value!(writer, node)
     end
     first = "0"
     last = "0"

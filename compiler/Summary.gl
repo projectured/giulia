@@ -1330,6 +1330,10 @@ function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node
         if is_integer_type(node.children[1].type) && is_signed(exponent.type) && (exponent.kind != NODE_INTEGER || exponent.target != 1 && exponent.name < 0)
             add_throw!(facts, checker, NAME_DOMAIN_ERROR, node)
         end
+    elseif gives_low_bits(node)
+        if node.children[1].type == NAME_CHAR
+            add_throw!(facts, checker, NAME_INVALID_CHAR_ERROR, node)
+        end
     elseif name == NAME_DIV || name == NAME_REM
         divisor = node.children[2]
         if !is_float_type(node.type) && (divisor.kind != NODE_INTEGER || divisor.name == 0 || divisor.name == -1 && name == NAME_DIV)
@@ -2163,13 +2167,18 @@ function add_scoped_value!(facts::LocalFacts, scoped::String, node::Node)
     return value
 end
 
-# Without a `with`, the read of a scoped value calls the method of its first value. This method does nothing that a fact says no about, unless the first
-# value gets a box.
+# Without a `with`, the read of a scoped value calls the method of its first value. This method does nothing that a fact says no about, unless the program
+# computes the first value, or the first value gets a box or changes into the type of the scoped value.
 function add_first_value_step!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     program = checker.program
     slot = checker.called_slots[node.target]
-    first = get_first_value(ask_tree(program, get_scoped_name(program, slot)))
-    if find_boxed_type(checker, get_literal_type(program.names, first), node.type) != 0
+    tree = ask_tree(program, get_scoped_name(program, slot))
+    is_called = is_computed_constant(tree)
+    if !is_called
+        type = get_literal_type(program.names, get_first_value(tree))
+        is_called = find_boxed_type(checker, type, node.type) != 0 || find_placed_type(program, type, node.type) != 0
+    end
+    if is_called
         source = 0
         if facts.is_leaving
             source = CALL_LEAVES
@@ -2217,6 +2226,45 @@ function add_kept_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     return value
 end
 
+# Whether a node is an operation, and the check found no type for a value that it takes. Such a condition or measure is in a method with an error, or in one that uses a definition
+# with an error: the body of such a method gets no steps, but its conditions keep the errors of their own. A choice only gives one of its values, so it is no such operation. A call of a C
+# function can change the memory of C for each type of its values.
+function takes_unknown_value(checker::FunctionChecker, node::Node)
+    if length(checker.error_nodes) == 0 && checker.obstacle == 0 || calls_method(node) || node.kind == NODE_KEPT || node.kind == NODE_STEPS || node.kind == NODE_IF || node.kind == NODE_C_CALL
+        return false
+    elseif node.kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR)
+        return false
+    elseif node.kind == NODE_CALL && node.name == NAME_BRACES && node.children[1].type == 0
+        return true                          # a struct with an error stands before the braces
+    end
+    for child in node.children
+        if is_unknown_value(get_argument(child))
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a node is a value for which the check found no type. The name of a type or of a function is no such value.
+function is_unknown_value(node::Node)
+    kind = node.kind
+    return node.type == 0 && (kind == NODE_NAME && node.target != 0 || kind == NODE_CALL || kind == NODE_FIELD || kind == NODE_INDEX || kind == NODE_VALUE_CALL || kind == NODE_LIST_CALL ||
+        kind == NODE_INVOKE || kind == NODE_TYPED_VALUE || kind == NODE_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_LIST_ARRAY || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE ||
+        kind == NODE_SPLAT_TUPLE || kind == NODE_SPLAT_NAMED_TUPLE || kind == NODE_KEPT || kind == NODE_STEPS || kind == NODE_IF || kind == NODE_LAST_INDEX)
+end
+
+# Nothing is known about an operation with a value without a type, but its values have their steps.
+function add_unknown_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    for index in 1:length(node.children)
+        part = get_argument(node.children[index])
+        if index == 1 && node.kind == NODE_INDEX
+            add_indexed_steps!(facts, checker, part, node.name)
+        elseif part.type != 0 || is_unknown_value(part)
+            add_value_steps!(facts, checker, part)
+        end
+    end
+end
+
 # Add the steps of a value, and return the value, or 0 when it can hold no object.
 function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     program = checker.program
@@ -2246,6 +2294,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
         end
         return 0
+    elseif takes_unknown_value(checker, node)
+        add_unknown_steps!(facts, checker, node)
+        return 0
     end
     if kind == NODE_NAME
         if node.target != 0 && node.type != 0 && !is_shared_type(program.names, node.type)
@@ -2254,7 +2305,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         elseif node.target == 0 && node.type == NAME_DATA_TYPE && is_run_type(checker, node.name)
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
         elseif node.target == 0 && node.type == NAME_TYPE_TYPE && is_run_type(checker, node.name)
-            # The run process makes the box of the value, because the type of the value is `DataType`, `UnionAll` or `Union`.
+            # The run process makes the box of the value, because the type of the value is `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom`.
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
             add_make!(facts, checker, node.type, node)
             return add_new_value!(facts, 0, node)
@@ -2309,10 +2360,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         end
         object = add_indexed_steps!(facts, checker, node.children[1], name)
         if kind == NODE_INDEX
-            # An object without a type can have another count of places than one: only the check of a type makes a call of it.
-            for place in 2:length(node.children)
-                add_value_steps!(facts, checker, node.children[place])
-            end
+            add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
             add_undefined_throws!(facts, checker, node.children[1].type, node)
             type = node.children[1].type
@@ -2702,10 +2750,15 @@ end
 function add_invoke_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     call = node.children[1]
     written_types = list_question_types(node)
+    value_types = list_invoked_types(checker.program, call)
     for index in 1:length(written_types)
-        if !is_subtype(checker.program, call.children[index].type, written_types[index])
+        if !is_subtype(checker.program, value_types[index], written_types[index])
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
-            add_type_test_step!(facts, checker, call.children[index].type, written_types[index], NAME_INVOKE, node)
+            if is_type_of_type(checker.program.names, written_types[index])
+                add_open_step!(facts, STEP_OPEN_USE, NAME_INVOKE, node.number)
+            else
+                add_type_test_step!(facts, checker, call.children[index].type, written_types[index], NAME_INVOKE, node)
+            end
         end
     end
     return add_value_steps!(facts, checker, call)
@@ -2942,8 +2995,11 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         return value
     elseif lists_types(name)
         add_value_steps!(facts, checker, node.children[1])
-        if name == NAME_SUBTYPES && node.type != 0 && get_question_type(program, node.children[1]) == 0
+        if lists_types_of_type(name) && node.type != 0 && get_question_type(program, node.children[1]) == 0
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+        end
+        if name == NAME_TYPE_PARAMETERS && node.children[1].type != NAME_DATA_TYPE
+            add_throw!(facts, checker, NAME_FIELD_ERROR, node)       # a `UnionAll` or a `Union` has no field `parameters`
         end
         if node.type != 0
             add_make!(facts, checker, node.type, node)
@@ -2953,13 +3009,18 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         return add_field_call_steps!(facts, checker, node)
     elseif name == NAME_STRING_CALL
         return add_joined_text_steps!(facts, checker, node)
-    elseif name == NAME_SHOWN || name == NAME_TYPE_NAME || name == NAME_CALL_NAME || name == NAME_PART_NAME || name == NAME_ASK || name == NAME_PART || name == NAME_PART_TYPE
+    elseif name == NAME_SHOWN || name == NAME_SHORT || name == NAME_TYPE_NAME || name == NAME_CALL_NAME || name == NAME_PART_NAME || name == NAME_ASK || name == NAME_PART || name == NAME_PART_TYPE
         return add_shown_steps!(facts, checker, node)
     elseif name == NAME_NEEDED_TYPE || name == NAME_BRACES
         add_shown_steps!(facts, checker, node)
-        if name == NAME_BRACES && node.children[1].type != 0
+        if name == NAME_BRACES
             add_type_side_steps!(facts, checker, node.children[1], node)
         end
+        add_make!(facts, checker, name, node)
+        return add_new_value!(facts, 0, node)
+    elseif name == NAME_SIGNATURE
+        add_value_steps!(facts, checker, node.children[1])
+        add_open_step!(facts, STEP_OPEN_USE, NAME_WHICH, node.number)
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
     elseif name == NAME_CHANGE
@@ -2980,6 +3041,8 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_step!(facts, STEP_STORE, array, 0, node)
         end
         return 0
+    elseif is_arena_name(name)
+        return add_arena_steps!(facts, checker, node)
     elseif calls_first_value(name)
         # The call runs after the values of the pairs of a `with`. Each method that reads such a value says so in its own facts.
         given_values = Int[]
@@ -3041,19 +3104,23 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         add_step!(facts, STEP_RUN_READ, 0, name, node)
     end
     if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0 ||
-       tests_type(name) && node.children[1].type != 0 && needs_type_of_run(checker, name, node.children[1].type) || asks_type(name) && node.type != 0 && needs_type_of_question(checker, node)
+       tests_type(name) && needs_type_of_run(checker, name, node.children[1].type) || asks_type(name) && node.type != 0 && needs_type_of_question(checker, node)
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
     elseif name == NAME_TYPEOF && node.children[1].type != 0 && (is_run_tuple(program, node.children[1].type) || can_be_open_tuple(program, node.children[1].type))
         # The run process finds the type of a tuple from its parts. A tuple with a part of an open type goes into a box for this question.
         add_box!(facts, checker, node.children[1].type, NAME_ANY, node.children[1])
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+    elseif name == NAME_IS_APPLICABLE
+        add_open_step!(facts, STEP_OPEN_USE, NAME_APPLICABLE, node.number)
+    elseif name == NAME_HAS_METHOD
+        add_open_step!(facts, STEP_OPEN_USE, NAME_HASMETHOD, node.number)
     end
     add_operation_throws!(facts, checker, node)
     if name == NAME_UNSAFE_STRING
         # The text has a copy of the bytes. A value of `unsafe_load` is a plain value, which is no object.
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
-    elseif name == NAME_GET_TYPE_WITHOUT_BRACES && node.type == NAME_TYPE_TYPE
+    elseif (name == NAME_GET_TYPE_WITHOUT_BRACES || name == NAME_PROMOTE_TYPE) && node.type == NAME_TYPE_TYPE
         # The run process makes the box of the value.
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)

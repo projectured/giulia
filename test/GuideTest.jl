@@ -16,23 +16,19 @@ write_guide_function(code, number) = replace(is_definition(code) ? code : "funct
 const MISSING_FORMS = [
     ("`test ? 1 : \"a\"` is an error", ["return flag ? 1 : \"a\""], "size = if flag\n    1\nelse\n    2\nend\nfirst = other = size\nreturn flag ? first : max((other = 1;), other)"),
     ("it cannot contain `\$name`", ["\"The size of \$name.\"\nfunction use_NUMBER()\n    return 1\nend"], "\"The size of a name.\"\nfunction use_NUMBER()\n    return 1\nend"),
-    ("Write `UInt8(x & 255)` instead of `x % UInt8`", ["return count % UInt8"], "return UInt8(count & 255)"),
-    ("All pairs in `Dict(\"a\" => 1, \"b\" => 2)` must have the same type", ["return Dict(\"a\" => 1, \"b\" => :c)"], "return Dict{String,Any}(\"a\" => 1, \"b\" => :c)"),
     ("A function that calls itself needs an explicit result type", ["function use_NUMBER(x::Int)\n    return use_NUMBER(x)\nend"], "function use_NUMBER(x::Int)::Int\n    return use_NUMBER(x)\nend"),
     ("`push!(NAMES, \"a\")` is an error if `NAMES` is a constant", ["const NAMES_NUMBER = String[]\nfunction use_NUMBER()\n    push!(NAMES_NUMBER, \"a\")\nend"],
      "const NAMES_NUMBER = String[]\nfunction use_NUMBER()\n    push!(copy(NAMES_NUMBER), \"a\")\nend"),
     ("A `for` over such a rule needs the brackets", ["for y in (x + 1 for x in items)\n    println(y)\nend"],
      "for y in [x + 1 for x in items]\n    println(y)\nend\nreturn sum(size * 2 for size in items)::Int + length(Dict(item => 1 for item in items if item > 1)) + length(Any[size for size in items])"),
-    ("There are no broadcasts, no matrices and no modules, and no `using`", ["return items .+ 1", "return [1 2; 3 4]", "module Tools\nend", "using Random"], "return [item + 1 for item in items]"),
-    ("There is no `map` for arrays", ["return map(item -> item + 1, items)"], "return items"),
+    ("There are no broadcasts, no matrices written as `[1 2; 3 4]` and no modules, and no `using`", ["return items .+ 1", "return [1 2; 3 4]", "module Tools\nend", "using Random"],
+     "matrix = zeros(2, 3)\nmatrix[1, :] = [1, 2, 3]\nreturn [item + size(matrix, 1) for item in items if item > matrix[1, 2]]"),
     ("but no `base`", ["return parse(Int, text; base = 16)", "return tryparse(Int, text; base = 16)"], "return parse(Int, text)"),
     ("must be a statement of its own", ["result = println(count)\nreturn result"], "println(count)\nprintln(stderr, text)"),
-    ("only `parse` and `tryparse` need `String(part)`", ["return parse(Int, strip(text))", "return tryparse(Int, strip(text))"], "return parse(Int, String(strip(text)) * text * '1') + length(text * strip(text))"),
-    ("there is no `r\"…\"` yet", ["return match(r\"[a-z]+\", text)"], "return match(Regex(\"[a-z]+\"), text)"),
     ("There is no `cd`", ["cd(text)"], "return readdir(text)"),
-    ("There is no `Channel{Int}(8)`, `@lock`, `@sync` or `@spawn`",
-     ["return Channel{Int}(8)", "owned = ReentrantLock()\n@lock owned println(text)", "@sync println(text)", "return @spawn println(text)"],
-     "owned = ReentrantLock()\nlock(owned) do\n    println(text)\nend\nreturn Channel(8)"),
+    ("There is no `Channel{Int}(8)`, `@lock` or `@sync`",
+     ["return Channel{Int}(8)", "owned = ReentrantLock()\n@lock owned println(text)", "@sync println(text)"],
+     "owned = ReentrantLock()\nlock(owned) do\n    println(text)\nend\nwait(Threads.@spawn println(text))\nreturn Channel(8)"),
 ]
 
 "The definitions of a text that the reader takes, or `nothing` when it refuses the text."

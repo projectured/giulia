@@ -386,15 +386,17 @@ end
 # No `catch` takes this end, because the program goes on another way in Julia.
 @testset "an index of an open value that only Julia takes ends the run" begin
     cases = ["(1, 2, 3)" => "[1, 2]" => "Tuple{Int64, Int64, Int64}` and `Vector{Int64}", "(1, 2, 3)" => "Track([1, 2])" => "Tuple{Int64, Int64, Int64}` and `Track{Int64}", "\"abc\"" => "[1, 2]" => "String` and `Vector{Int64}",
-             "\"abc\"" => "Track([1, 2])" => "String` and `Track{Int64}", "(1, 2, 3)" => "'a':'b'" => "Tuple{Int64, Int64, Int64}` and `StepRange{Char, Int64}", "(1 => 2)" => "1" => "Pair{Int64, Int64}` and `Int64", "(1 => 2)" => "1.0" => "Pair{Int64, Int64}` and `Float64"]
+             "\"abc\"" => "Track([1, 2])" => "String` and `Track{Int64}", "(1, 2, 3)" => "'a':'b'" => "Tuple{Int64, Int64, Int64}` and `StepRange{Char, Int64}", "(1 => 2)" => "1.0" => "Pair{Int64, Int64}` and `Float64"]
     # Julia has no method for these values either.
     missing_methods = ["\"abc\"" => "Track([\"a\"])", "(1, 2, 3)" => "Mark(1)", "\"abc\"" => "'a':'b'", "(1 => 2)" => "\"a\"", "(a = 1, b = 2)" => "1:2"]
+    places_of_pairs = ["(1 => 2)" => "1", "(1 => 'b')" => "2"]
     write_calls(name, pairs) = join("function $(name)_$index(text::String)\n return try_call(() -> open_value($items)[open_value($place)])\nend\n" for (index, (items, place)) in enumerate(pairs))
     pairs = [items => place for (items, (place, _)) in cases]
-    program = compile_program(string(RANGE_LIBRARY, "\n", read_library_group("pair.gl"), "\n", TEXT_FUNCTIONS, RANGE_PROGRAM, write_calls("run_end", pairs), write_calls("run_missing_method", missing_methods)))
+    program = compile_program(string(RANGE_LIBRARY, "\n", read_library_group("pair.gl"), "\n", TEXT_FUNCTIONS, RANGE_PROGRAM, write_calls("run_end", pairs), write_calls("run_missing_method", missing_methods), write_calls("run_pair", places_of_pairs)))
     @test [(result.outcome, result.text) for result in run_calls(program, ["run_end_$index" => "" for index in eachindex(cases)])] ==
           [(Giulia.stopped, "Giulia has no `getindex` of `$types` yet, and Julia has one") for (_, (_, types)) in cases]
     @test [result.text for result in run_calls(program, ["run_missing_method_$index" => "" for index in eachindex(missing_methods)])] == fill("MethodError", length(missing_methods))
+    @test [result.text for result in run_calls(program, ["run_pair_$index" => "" for index in eachindex(places_of_pairs)])] == ["1", "b"]
 end
 
 @testset "the compiler knows the type of the result" begin
@@ -410,10 +412,10 @@ end
 find_range_errors(head, body; library = "") = unique(last.(find_errors(ask_about("$library\nfunction f($head)\n $body\nend"))))
 
 @testset "a range without a method that takes its values is an error" begin
-    range = "`first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for numbers of the type Int and for characters"
+    range = "`first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for whole numbers and for characters"
     @test find_range_errors("", "return 1:3") == ["there is no method :(Int, Int); $range"]
     @test find_range_errors("last::Float64", "return 1.5:last"; library = RANGE_LIBRARY) == ["there is no method :(Float64, Float64); $range"]
-    @test find_range_errors("last::UInt8", "return 1:last"; library = RANGE_LIBRARY) == ["there is no method :(Int, UInt8); $range"]
+    @test find_range_errors("last::Char", "return 1:last"; library = RANGE_LIBRARY) == ["there is no method :(Int, Char); $range"]
     places = "`eachindex(items)` as a value needs a method of the program, such as `function Base.eachindex(items::A) where {A<:AbstractVector}`, which the library has"
     @test find_range_errors("items::Vector{Int}", "return eachindex(items)") == ["there is no method eachindex(Vector{Int}); $places"]
     @test find_range_errors("items::Vector{Int}", "return eachindex(items, items)"; library = RANGE_LIBRARY) == ["there is no method eachindex(Vector{Int}, Vector{Int}); $places"]
@@ -421,5 +423,5 @@ find_range_errors(head, body; library = "") = unique(last.(find_errors(ask_about
     @test find_range_errors("items::Vector{Int}", "for place in eachindex(items)\n  return place:0\n end\n for place in 1:2:3\n end\n return 0") == ["there is no method :(Int, Int); $range"]
     @test find_range_errors("last::Char", "for letter in 'a':last\n end\n return 0") == ["`for` needs Int, the value gives Char", "`for` needs Int, last gives Char"]
     @test find_range_errors("items::Vector{Int}", "return items[1:2]"; library = replace(RANGE_LIBRARY, r"function Base\.getindex(?=\(items::A, places::[RP]\))" => "function read_places")) ==
-          ["there is no getindex(Vector{Int}, UnitRange{Int}); the methods for these values are getindex(AbstractString, AbstractUnitRange{Int}), getindex(AbstractUnitRange{Int}, AbstractUnitRange{Int}), getindex(StepRange{<:Any,Int}, AbstractRange{Int}), getindex(Tuple, AbstractRange{Int})"]
+          ["there is no getindex(Vector{Int}, UnitRange{Int}); the methods for these values are getindex(AbstractString, AbstractUnitRange{Int}), getindex(AbstractUnitRange{<:OtherInteger}, AbstractUnitRange{Int}), getindex(AbstractUnitRange{Int}, AbstractUnitRange{Int}), getindex(StepRange{<:Any,Int}, AbstractRange{Int}), getindex(Tuple, AbstractRange{Int})"]
 end

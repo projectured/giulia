@@ -1,7 +1,7 @@
 # The parts of the last builds of executables that the store keeps: which functions a file has and why, and the names and the texts of the conditions of each one. So a build after a small change
 # makes only the parts of the functions that changed. A kept build only saves work: the file has the same bytes without it.
 
-const KEPT_BUILD_COUNT = 8                   # how many builds the store keeps
+const KEPT_BUILD_COUNT = 500                 # how many builds the store keeps
 const KEPT_ENTRY_SIZE = 5                    # the numbers of an entry of `KeptBuild`
 const KEPT_TYPE_SIZE = 3                     # the numbers of a type of `KeptBuild`
 const KEPT_REASON_OTHER = 0 - 1              # `REASON_OTHER` in the store, where 0 says that a list does not have the slot or the type
