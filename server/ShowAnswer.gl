@@ -305,10 +305,12 @@ end
 mutable struct MadeCallers
     is_known::Bool
     callers::SlotLists
+    gives_once::Bool                         # whether `list_made_callers` gives each caller only for the first slot that asks
+    given::NumberMap                         # the callers that it gave, when each one comes once
 end
 
 function make_made_callers()
-    return MadeCallers(false, make_slot_lists())
+    return MadeCallers(false, make_slot_lists(), false, make_number_map())
 end
 
 function find_made_callers!(made::MadeCallers, bound::BoundProgram)
@@ -359,7 +361,10 @@ end
 function list_made_callers(made::MadeCallers, names::TextTable, slot::Int)
     callers = Int[]
     waiting = [slot]
-    seen = make_number_map()
+    seen = made.given
+    if !made.gives_once
+        seen = make_number_map()
+    end
     while length(waiting) > 0
         for caller in get_slot_list(made.callers, pop!(waiting))
             if find_value(seen, caller) == 0
@@ -798,6 +803,9 @@ function compute_obstacles(bound::BoundProgram, faults::Vector{Fault})
     end
     obstacles = Obstacles(Int[], make_number_map())
     search = make_caller_search(bound)
+    # A caller that comes again changes nothing: a definition stops it already, or it has an own error, and then the walk from its own definition starts with it. Many functions reach the same
+    # callers through one made slot, so without this line the walk is as long as the product of both numbers.
+    search.made.gives_once = true
     order = compute_text_order(names)
     # A walk that ended at a definition without an error counts only for a function that no definition with an error reaches.
     for has_error in [true, false]

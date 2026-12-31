@@ -468,6 +468,53 @@ function test_stopped_functions_need_one_search_for_the_needed_codes()
     return program.change_count > first_count && is_same
 end
 
+# Three functions with an error have the same callers through the codes that the compiler makes for a call of any function. The search for the stopped functions gets each such caller one time, and it
+# loses none: each caller of a stopped function is stopped too.
+function test_each_caller_of_a_stopped_function_is_stopped()
+    declares(outside_effect)
+    server = make_test_server()
+    change_main(server, "set", ["--all"], """
+        measure(size::Int) = size.wrong
+        paint(size::Int) = size.missing
+        fold(size::Int) = size.absent
+        double(size::Int) = 2 * size
+        const ACTIONS = Function[measure, paint, fold, double]
+        call(action::Function, size) = action(size)
+        call_action(place::Int) = call(ACTIONS[place], 3)
+        call_first() = call_action(1)
+        call_last() = call_action(4)
+        call_double() = double(4)
+        """)
+    store = open_test_store(server)
+    bound = open_program(store, find_branch(store, "main"))
+    obstacles = compute_obstacles(bound, list_faults(bound))
+    search = make_caller_search(bound)
+    count_once = 0
+    count_all = 0
+    lost = String[]
+    stopped = String[]
+    all_made = make_made_callers()
+    find_made_callers!(all_made, bound)
+    given = make_made_callers()
+    find_made_callers!(given, bound)
+    given.gives_once = true
+    for slot in obstacles.slots
+        push!(stopped, show_name(bound, slot))
+        for caller in list_reaching_callers!(search, slot)
+            if find_value(obstacles.error_slots, caller) == 0
+                push!(lost, show_name(bound, caller))
+            end
+        end
+        count_once = count_once + length(list_made_callers(given, bound.program.names, slot))
+        count_all = count_all + length(list_made_callers(all_made, bound.program.names, slot))
+    end
+    disconnect_store!(store)
+    end_test_server(server)
+    check_text(join_texts(lost, ", "), "")
+    check_text(join_texts(stopped, ", "), "fold(Int), ACTIONS, call_action(Int), call_first(), call_last(), measure(Int), paint(Int)")
+    return 0 < count_once && count_once < count_all
+end
+
 function make_server_with_example()::TestServer
     server = make_test_server()
     set_main(server, make_example_text())
