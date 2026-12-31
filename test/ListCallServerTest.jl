@@ -37,7 +37,6 @@ const WRONG_CALLS = [
     "draw(\"a\"; (size = \"b\",)...)" => "the keyword size of draw(String) needs Int, the call gives String",
     "draw(1; options...)" => "there is no draw(Int); draw exists as draw(String)",
     "pair((1,)...)" => "there is no pair(Int); pair exists as pair(Any, Any)",
-    "(a -> a)(items...)" => "the call of a value with a list whose count only the run knows is not in the language yet",
     "no_such(items...)" => "there is no function or struct no_such",
     "no_such(1, items...)" => "there is no function or struct no_such",
     "no_such((1, 2)...)" => "there is no function or struct no_such",

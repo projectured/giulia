@@ -14,4 +14,3 @@ end
 
 "The long numbers of the things of the first program of the branch `giulia-parser`, with their names and their other parts, but without the small numbers."
 read_parser_things(send, folder) = filter(row -> row[2] != Giulia.PART_SHORT_NUMBER, read_new_parts(folder, find_branch_program(send, "giulia-parser")))
-find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"program\": (\\d+)"), last(send("branches")))[1])

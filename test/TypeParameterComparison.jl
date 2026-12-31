@@ -1233,6 +1233,130 @@ function compare_value_selections(random, count, definitions, argument_types, ma
     return differences, counts
 end
 
+const CALLED_FIELDS = ["Int", "Float64", "Any", "String", "Union{Nothing,Int}", "P", "Vector{P}"]
+const CALLED_ARGUMENTS = ["Int", "Float64", "Any", "Any", "String", "Real", "Union{Nothing,Int}", "K", "K", "Vector{K}", "Vector"]
+const CALLED_VALUES = ["1", "2", "3.0", "2.5", "\"a\"", "nothing", "[1]", "[\"a\"]", "[2.5]"]
+
+"The functions that call a type, which a variable or a type parameter holds."
+const TYPE_CALLS = """
+    function call_type(type, values...)
+        return type(values...)
+    end
+    function call_type(type, a)
+        return type(a)
+    end
+    function call_type(type, a, b)
+        return type(a, b)
+    end
+    function call_with_list(type, values)
+        return type(values...)
+    end
+    function call_parameter(::Type{T}, a) where {T}
+        return T(a)
+    end
+    function call_parameter(::Type{T}, a, b) where {T}
+        return T(a, b)
+    end
+    function call_parameter(::Type{T}, a, b, c) where {T}
+        return T(a, b, c)
+    end
+    function call_filled(kind, value, values...)
+        return kind{typeof(value)}(value, values...)
+    end
+    """
+
+"The types of values without their type parameters. Two methods whose types are equal then can have the same signature."
+forget_parameters(types) = replace.(types, r"\{[KP]\}" => "", r"^[KP]$" => "Any")
+
+"""
+A struct with random fields and random constructors, as texts of definitions. A constructor in the struct makes a value from some of its arguments, and each other constructor gives a text with
+its place, and whether its type parameters are `Int` or `String`. None of these has the types of the fields, because Giulia gives this place to the constructor in the struct.
+"""
+function make_called_struct(random, name)
+    fields = rand(random, CALLED_FIELDS, rand(random, 1:3))
+    has_parameter = any(contains("P"), fields)
+    braces = has_parameter ? "{P}" : ""
+    text = string("struct ", name, braces, "\n", (("    field$place::$field\n" for (place, field) in pairs(fields))...))
+    if rand(random, 1:4) == 1
+        arguments = ["a$place" for place in 1:rand(random, 1:3)]
+        made = join(rand(random, arguments, length(fields)), ", ")
+        text *= string("    function ", name, braces, "(", join(arguments, ", "), ")", has_parameter ? " where {P}" : "", "\n        return new", braces, "(", made, ")\n    end\n")
+    end
+    constructors = map(1:rand(random, 0:3)) do place
+        types = rand(random, CALLED_ARGUMENTS, rand(random, 1:3))
+        while forget_parameters(types) == forget_parameters(fields)
+            types = rand(random, CALLED_ARGUMENTS, rand(random, 1:3))
+        end
+        filled = has_parameter && rand(random, 1:3) == 1 ? rand(random, ["{Int}", "{P}", "{P}", "{Any}"]) : ""
+        names = [filled == "{P}" ? ["P"] : []; any(contains("K"), types) ? ["K"] : []]
+        shown = join(["\"constructor $place\""; ["$name === Int, $name === String" for name in names]], ", \" \", ")
+        string("function ", name, filled, "(", join(("a$index::$type" for (index, type) in pairs(types)), ", "), ")", isempty(names) ? "" : " where {$(join(names, ","))}", "\n    return string(", shown, ")\nend\n")
+    end
+    return [string(text, "end\n"); constructors], length(fields), has_parameter
+end
+
+"""
+The random calls of a type that only the run knows that give another value than in stock Julia. A variable or a type parameter holds the type, and the values stand in the text or in a list. The
+other value has the counts of the calls, of those where the run finds no winner, and of those with a value for a field that Giulia does not change for the call by the name either.
+"""
+function compare_called_types(random, count)
+    program_module = Module()
+    text = "function hide(value::Any)::Any\n return value\nend\n" * TYPE_CALLS
+    run_texts, shown_texts = String[], String[]
+    for number in 1:count
+        name = "Called$number"
+        definitions, field_count, has_parameter = make_called_struct(random, name)
+        Core.eval(program_module, Meta.parseall(definitions[1]))
+        # Two definitions of one method, also of a default constructor, are no test of the selection.
+        count_methods() = length(Base._methods_by_ftype(Tuple{Type{<:Core.eval(program_module, Symbol(name))},Vararg}, -1, Base.get_world_counter()))
+        method_count = count_methods()
+        foreach(definition -> Core.eval(program_module, Meta.parseall(definition)), definitions[2:end])
+        count_methods() == method_count + length(definitions) - 1 || continue
+        text *= join(definitions)
+        for _ in 1:8
+            values = rand(random, CALLED_VALUES, rand(random, 1:4) == 1 ? rand(random, 1:3) : field_count)
+            values = [rand(random, Bool) ? value : "hide($value)" for value in values]
+            called = has_parameter ? rand(random, [name, name, "$name{Int}", "$name{Any}", "$name{Float64}", "$name{String}"]) : name
+            called = rand(random, Bool) ? called : "hide($called)"
+            list = join(values, ", ")
+            call = rand(random, ["call_type($called, $list)", "call_type($called, $list)", "call_with_list($called, Any[$list])", "call_with_list($called, ($list,))", "call_parameter($called, $list)"])
+            has_parameter && rand(random, 1:5) == 1 && (call = "call_filled(hide($name), $list)")
+            push!(shown_texts, string(replace(join(definitions, "; "), "\n" => " "), " with ", call))
+            push!(run_texts, """
+                function run_$(length(run_texts) + 1)(text::String)
+                    try
+                        return repr(hide($call))
+                    catch exception
+                        if exception isa MethodError
+                            return "no method"
+                        elseif exception isa InexactError
+                            return "inexact"
+                        end
+                        return "another"
+                    end
+                end
+                """)
+        end
+    end
+    program_text = string(text, run_texts...)
+    errors = find_errors(ask_about(program_text))
+    isempty(errors) || error(join((string(slot, ": ", message) for (slot, _, message) in first(errors, 5)), "\n"))
+    counts = Dict("a call" => length(run_texts), "no winner in the run" => 0, "a change of a value" => 0)
+    differences = String[]
+    for ((name, _), (_, expected, _), result) in find_differences(program_text, ["run_$index" => "" for index in eachindex(run_texts)])
+        # A code for one type can say already that no constructor takes the values.
+        expected == "no method" && startswith(result.text, "there is no ") && continue
+        if endswith(result.text, "Julia can prefer one of them, and the language does not know which one")
+            counts["no winner in the run"] += 1
+        elseif startswith(result.text, "Giulia does not change a value of ")
+            counts["a change of a value"] += 1
+        else
+            push!(differences, "$(shown_texts[parse(Int, chopprefix(name, "run_"))]): Julia gives $expected, and the run $(result.text)")
+        end
+    end
+    return differences, counts
+end
+
 const PART_TYPES = ["T", "T", "T", "S", "S", "Any", "Int", "String", "Real", "Nothing", "Item", "Label", "Holder", "Holder{T}", "Holder{S}", "Holder{Int}", "Box{T}"]
 const NEAR_VALUES = Dict("Int" => ["1"], "String" => ["\"a\""], "Real" => ["1", "2.5"], "Nothing" => ["nothing"], "Item" => ["Label(1)", "Image(\"b\")"], "Label" => ["Label(1)"],
                          "Holder" => ["Box(1)", "Tray(Label(2))"])
@@ -1339,14 +1463,15 @@ function compare_type_parameters(random, count)
     tuple_differences, tuple_counts = compare_tuple_selections(random, count ÷ 5)
     open_tuple_differences, open_tuple_counts = compare_open_tuple_selections(random, count ÷ 3)
     lost_tuple_differences, _ = compare_sure_losses(random, count ÷ 3; make_head = make_tuple_head)
+    called_differences, called_counts = compare_called_types(random, count ÷ 3)
     differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; value_differences; run_value_differences;
                           run_type_differences; empty_differences; sure_differences; apart_differences; val_differences; function_differences;
-                          number_differences; tuple_differences; open_tuple_differences; lost_tuple_differences])
+                          number_differences; tuple_differences; open_tuple_differences; lost_tuple_differences; called_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"], without_julia = made["no answer of Julia"], selected_in_run = run_selections["a call"],
             types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count, apart = apart_count, calls_with_val = val_counts["a call"],
             calls_with_function = function_counts["a call"], calls_with_number = number_counts["calls"], calls_with_tuple = tuple_counts["a call"] - tuple_counts["refused"],
-            calls_with_open_tuple = open_tuple_counts["a call"])
+            calls_with_open_tuple = open_tuple_counts["a call"], calls_of_types = called_counts["a call"])
 end
