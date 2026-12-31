@@ -1127,6 +1127,17 @@ function test_reader_takes_an_index_with_any_number_of_parts()
     return is_read(wrap_in_function("a[1, 2] = a[]\na[] = 1\nx = Int[]\nreturn f(a)[] + a[1, b, a]"))
 end
 
+# `[a; b]` is the call of a function of the library, and a new line divides two parts as a `;` does.
+function test_reader_takes_a_joined_list()
+    form = "this is not in the language"
+    assignment = "write an assignment that gives its value here as"
+    return are_read(wrap_each_in_function(["return [a; b]", "return Int[a; b; a]", "return Vector{Int}[a;]", "return [a\n b\n]", "return [a; b...]", "return [[a; b]; [a, b]]", "return f([a; b]; c = [b; a])",
+                                           "x = [f(a) do y\n return y\n end; b]\nreturn x[a; b]"])) &&
+        are_refused([make_refused_return("[a;; b]", form), make_refused_return("[a b; b a]", form), make_refused_return("[a, b; a]", form), make_refused_return("[a; b, a]", form), make_refused_return("[a; x for x in b]", form),
+                     make_refused_return("[;]", "a value is missing before `;`"), make_refused_return("[a; b = 1]", assignment), make_refused_return("Int[b = 1; a]", assignment),
+                     make_refused_return("promote_type()", "`promote_type` needs a type")])
+end
+
 function test_reader_takes_numbers_and_operators()
     return are_read(wrap_each_in_function([
         "return -a",

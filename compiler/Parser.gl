@@ -2197,6 +2197,13 @@ end
 
 # The call of a function of the library that the parser makes from `[a; b]` or from `T[a; b]`, as Julia does.
 function finish_joined_list(parser::Parser, start::Token, name::Int, parts::Vector{Node})::Node
+    for index in eachindex(parts)
+        part = parts[index]
+        if part.kind == NODE_ASSIGNMENT
+            # In a call, it is a keyword.
+            parts[index] = Node(NODE_OTHER, get_number!(parser.names, ASSIGNMENT_FORM), Node[], part.first, part.last, part.line, 0, 0, 0)
+        end
+    end
     kind = NODE_CALL
     if has_kind(parts, NODE_SPLAT)
         kind = NODE_LIST_CALL

@@ -365,6 +365,24 @@ the last one, and changes each value into it:
 - **Some arrays need a written type,** because Julia gives them a type that the language does not have: tuples with the same names and other types, as `[(a = 1,), (a = 2.5,)]`, and two ranges of different types. The error names the form to
   write, `Any[...]`. When only the run knows the types, `[a, b]` with a `Dict{Int,Int}` and a `Dict{Int,String}` is such an array too, and the run ends.
 
+### A joined list
+
+`[a; b]` joins its parts into one new list, as in Julia ([decision 353](../../design/architecture-decisions.md#353-a-joined-list-is-a-call-of-the-library-and-promote_type-is-a-function-of-the-language)). A list gives its items, and each other value is one item:
+
+```julia
+[[1, 2]; 3]                          # [1, 2, 3]
+[title; split(text, "\n"); "end"]    # one Vector{AbstractString}
+Any[first_step; steps]               # a list with a written type
+[header
+ rows]                               # a new line divides two parts as a `;` does
+```
+
+- **It is a call of the library.** `[a; b]` is `vcat(a, b)`, and `T[a; b]` is `typed_vcat(T, a, b)`. A method of `vcat` of the program takes the brackets too, as in Julia. The store keeps the form that you wrote.
+- **The items have the type of `[x, y]`** for an item `x` of `a` and an item `y` of `b`, by the table above. The compiler knows this type for at most four parts whose types it knows. With more parts, only the run knows it.
+- **A tuple, a text and a set are one item.** Write `[items...; b]` for their elements.
+- **When the first part is a `BitVector`** and each item is a `Bool`, the result is a `BitVector`, as in Julia.
+- **Not in the language:** a matrix, as `[1 2; 3 4]`, `[a b]` and `[a;; b]`, and a matrix as a part. An assignment as a part needs its `;`, as `[(a = 1;); b]`.
+
 A struct that can not change lies inside the value that holds it. A struct that can change, an array and a text is an address. A value in a
 place of an open type is an address also, and a number there gets a box
 ([machine-code.md](machine-code.md#what-belongs-to-the-code), [decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
@@ -516,13 +534,13 @@ end
 | a new struct | the name of the struct with a value for each field, [which changes a number into its type](#two-kinds-of-numbers), or with the values of one of its methods; `new(...)` in a method of the struct, with a value for each field or [for the first ones](#a-field-without-a-value) |
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
 | a question about the type of a value | `ismutable(value)`, `isbits(value)` ([below](#the-two-questions-about-the-type-of-a-value)) |
-| a question about a type | `nameof(T)`, `nameof(f)`, `supertype(T)`, `get_type_without_braces(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)`, `isbitstype(T)`, `subtypes(T)`, `list_argument_types(f, place)` ([below](#the-questions-about-a-type)) |
+| a question about a type | `nameof(T)`, `nameof(f)`, `supertype(T)`, `get_type_without_braces(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)`, `isbitstype(T)`, `promote_type(S, T)`, `subtypes(T)`, `list_argument_types(f, place)` ([below](#the-questions-about-a-type)) |
 | the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types, of which `typeof(f)` of a function is one, or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)) |
 | a field | `value.field` |
 | a field by its name | `getfield(value, name)` and `getfield(value, 1)`, `setfield!(value, name, other)`, `isdefined(value, name)`, `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)`, `fieldcount(T)` ([below](#the-functions-that-find-a-field-by-its-name)) |
 | a property | `getproperty(value, name)`, `setproperty!(value, name, other)`, `hasproperty(value, name)`, `propertynames(value)` ([below](#the-functions-that-find-a-property)) |
-| an array | `T[]`, `[a, b]`, `T[a, b]`, `values[index]` with an index of each type of whole numbers, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays compare the lengths, and then each pair of elements with `==`, so `[1] == [1.0]` is `true`. `===` asks if they are the same array. `[a, b]` has the type that Julia finds for its values ([below](#an-array-without-a-written-type)). When a value has an open type, the run finds this type, so `[x]` with `x::Any` is a `Vector` for the compiler. `T[a, b]` is an array with the type `T` of its elements, also when `T` is an open type such as `Any`, and it [changes each number into `T`](#two-kinds-of-numbers). |
+| an array | `T[]`, `[a, b]`, `T[a, b]`, `[a; b]` and `T[a; b]` ([below](#a-joined-list)), `values[index]` with an index of each type of whole numbers, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays compare the lengths, and then each pair of elements with `==`, so `[1] == [1.0]` is `true`. `===` asks if they are the same array. `[a, b]` has the type that Julia finds for its values ([below](#an-array-without-a-written-type)). When a value has an open type, the run finds this type, so `[x]` with `x::Any` is a `Vector` for the compiler. `T[a, b]` is an array with the type `T` of its elements, also when `T` is an open type such as `Any`, and it [changes each number into `T`](#two-kinds-of-numbers). |
 | the value of one of two paths | `test ? value : other`, with a space on each side of the `?` and of the `:` ([below](#a-block-with-a-value)) |
 | the value of a block | `(statement; value)`, `begin` … `end`, `let` … `end`, `if` … `else` … `end`, `try` … `catch` … `end`, and an assignment such as `(name = value)` ([below](#a-block-with-a-value)) |
 | a list from a rule | `[f(x) for x in items if test]` and `T[f(x) for x in items]`, with one `for` or more, one after the other ([below](#a-list-from-a-rule)) |
@@ -2388,6 +2406,7 @@ end
 | `isabstracttype(T)`, `isconcretetype(T)` | whether `T` has the definition `abstract type`; whether a value can have the type `T` itself |
 | `isstructtype(T)`, `ismutabletype(T)` | whether `T` is a struct in Julia, as a tuple and a text are; whether a value of it can change in Julia, as an array and a text |
 | `isbitstype(T)` | whether each value of `T` is only bits, as a number and a struct that has only numbers in its fields. `isbitstype(typeof(value))` is `isbits(value)`. |
+| `promote_type(S, T)` | the type of the items of `[x, y]` for an `x` of the type `S` and a `y` of the type `T`, [by this table](#an-array-without-a-written-type). It takes one type or more, from the first one to the last one. |
 | `subtypes(T)` | a new `Vector{Any}` with the types right below an abstract type of the program, in the order of their names |
 | `list_argument_types(f, place)` | a new `Vector{DataType}` with the types that the methods of `f` have at a place, each one once, in the order of their names |
 
@@ -2396,7 +2415,7 @@ end
   `get_type_without_braces(typeof(a)) === get_type_without_braces(typeof(b))`.
 - **The value of a question can have an open type,** such as `value::Any` in `nameof(value)`, or the `K` of a `Tag{K}`, which can be a type and a number
   ([decision 316](../../design/architecture-decisions.md#316-a-question-about-a-type-takes-a-value-of-an-open-type-and-the-run-tests-it)). The run tests the value. When it is no type, the call does what Julia does: `isabstracttype`, `isconcretetype`, `isstructtype`,
-  `ismutabletype` and `isbitstype` give `false`, `fieldcount` and `fieldtype` throw a `TypeError`, and `nameof`, `supertype`, `fieldnames`, `hasfield` and `subtypes` throw a `MethodError`. `nameof` also takes a function. A value whose known type is never one of a type, such as `nameof(5)`,
+  `ismutabletype` and `isbitstype` give `false`, `fieldcount` and `fieldtype` throw a `TypeError`, and `nameof`, `supertype`, `fieldnames`, `hasfield`, `subtypes` and `promote_type` throw a `MethodError`. `promote_type` takes at most four such values. `nameof` also takes a function. A value whose known type is never one of a type, such as `nameof(5)`,
   is an error of the definition.
 - **A side of `<:` in the text can be a type that is no value,** as after `isa`: `type <: Box{<:Item}`.
 - **The type of `value isa T` can be a value,** such as an argument `type::Type`, `step.type`, `types[1]` or `typeof(other)`. The run tests the value, and throws a `TypeError` when the right side is no type. Such a test gives
@@ -3213,6 +3232,8 @@ end
 | `` `nameof` needs a type, label gives Label`` | a value in the place of a type, also for the other [questions about a type](#the-questions-about-a-type) and for `label <: Item` |
 | `` `nameof` has no name for a closure; …`` | `nameof(x -> x)` |
 | `` `supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, …`` | `supertype(Vector{Int})`, `supertype(Matrix{Int})`, `supertype(DataType)` |
+| `` `promote_type` needs a type, as in `promote_type(S, T)` `` | `promote_type()` |
+| `` `promote_type` of a value that can be another thing than a type takes at most 4 values; …`` | five or more values, when one of them has the type `Any` |
 | `` `subtypes` needs an abstract type of the program, and Real is a type of the language, …`` | `subtypes(Real)`, `subtypes(Label)` |
 | `` `list_argument_types` needs a function that the compiler knows, …`` | a variable of the type `Function` or `Any` |
 | `` `list_argument_types` needs the place of an argument as a number in the text, …`` | `list_argument_types(width, place)` |
@@ -3338,6 +3359,8 @@ difference, and "no decision yet" stands where nobody accepted it.
 | The closures of all passes of a loop share a variable of the function. Julia gives another value in some forms. | [Closures and functions as values](#closures-and-functions-as-values) | no decision yet |
 | Two types that name closures of one place in the text, which two machine codes made, are two types for the selection of a method such as `f(a::F, b::F) where {F}`, for `value isa F`, for `S <: T` and for the type of `[a, b]`. | [Closures and functions as values](#closures-and-functions-as-values) | [314](../../design/architecture-decisions.md#314-two-closures-of-one-place-in-the-text-are-the-same) |
 | In `a, b = items`, `a` keeps its old value when `iterate` throws at the second element or has none. | [A loop over a value of the program: `iterate`](#a-loop-over-a-value-of-the-program-iterate) | no decision yet |
+| `promote_type(3)` throws a `MethodError`. Julia gives `3` back. | [The questions about a type](#the-questions-about-a-type) | no decision yet |
+| In the code for a macro, `[a; b]` is the call `vcat(a, b)`. Julia gives a macro the expression `:vcat`. | [A joined list](#a-joined-list) | [353](../../design/architecture-decisions.md#353-a-joined-list-is-a-call-of-the-library-and-promote_type-is-a-function-of-the-language) |
 | `!test` is an `OppositeFunction`, whose result is a `Bool`. Julia has a `ComposedFunction`, which can also give a `missing`. | [Limits of today](#limits-of-today) | no decision yet |
 | `IOBuffer(bytes)` also shows a change of the length of `bytes`. | [An output](#an-output) | no decision yet |
 | `sort`, `unique` and a `view` of a range of `Float64`, `Int32` or `UInt8`, and `reverse` and a part of a range of `Int32` or `UInt8`, give an array or a list. Julia gives a range. | [library.md, the ranges](../library/library.md#the-ranges) | no decision yet |
