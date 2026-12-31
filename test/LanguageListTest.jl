@@ -1,9 +1,9 @@
 # A function of the language with a list, such as `|(flags...)` and `error("no row ", texts...)`, also when only the run knows the count. An operator stands between the values from left to right, as in
 # Julia. Each run is compared with stock Julia.
 
-load_helpers("KeptObjects", "LanguageRun", "LanguageText")
+load_helpers("KeptObjects", "LanguageRun", "LanguageText", "LibraryCalls")
 
-const LANGUAGE_LIST_HEAD = TEXT_FUNCTIONS * """
+const LANGUAGE_LIST_HEAD = """
     @noinline function hide(value)
         return value
     end
@@ -25,7 +25,7 @@ const LANGUAGE_LIST_HEAD = TEXT_FUNCTIONS * """
     join_plus(values...) = +(values...)
     join_times(values...) = *(values...)
     join_bars(values...) = |(values...)
-    join_ands(values...) = &(values...)
+    join_ands(values...) = (&)(values...)
     join_xors(values...) = xor(values...)
     add_numbers(values::Int...) = +(values...)
     add_floats(first::Int, values::Float64...) = +(first, values...)
@@ -35,7 +35,7 @@ const LANGUAGE_LIST_HEAD = TEXT_FUNCTIONS * """
     remove_flags(flags::UInt16, others...) = UInt16(flags & xor(0xffff, UInt16(|(others...))))
     add_lengths(lengths::Length...) = +(lengths...)
     add_behind(flags::Flags, values::Vector{Int}) = +(flags, values...)
-    call_with(func, values) = func(values...)
+    call_with(func::F, values) where {F} = func(values...)
     add_flag(flag::UInt16, others::UInt16...) = |(flag, others...)
     write_all(values...) = string(values...)
     write_words(words::String...) = string("words ", words...)
@@ -51,10 +51,24 @@ const LANGUAGE_LIST_HEAD = TEXT_FUNCTIONS * """
         print_all(io, values...)
         return String(take!(io))
     end
+    # A method whose value is a print, and one that gets the output as one of its values.
+    write_values(io, values) = print(io, "(", values..., ")")
+    write_any(values...) = print(values...)
+    write_any_line(values...) = println(values...)
+    function print_with_any(values)
+        io = IOBuffer()
+        write_values(io, values)
+        write_any(io, values...)
+        write_any_line(io, values...)
+        write_any_line(io)
+        write_any(io)
+        return String(take!(io))
+    end
     stop_with(texts::String...) = error("Internal error: ", texts...)
     function find_message(values)::String
         try
             stop_with(values...)
+            return "no exception"
         catch exception
             return exception isa ErrorException ? exception.msg : "another exception"
         end
@@ -71,6 +85,14 @@ const LANGUAGE_LIST_HEAD = TEXT_FUNCTIONS * """
             return size
         end
         error("no size ", texts...)
+    end
+    pick_by_choice(size::Int, texts::String...)::Int = size > 0 ? size : error("no size ", texts...)
+    function find_pick_message(pick, size::Int, text::String)::String
+        try
+            return string(pick(size, text, text))
+        catch exception
+            return exception isa ErrorException ? exception.msg : "another exception"
+        end
     end
     Base.show(io::IO, mile::Mile) = print(io, mile.count, " miles")
     function show_error(exception)
@@ -93,12 +115,13 @@ const LANGUAGE_LISTS = [
     "parser" => "return string(remove_flags(0x00ff, 0x0001, 0x0010), remove_flags(0x00ff, 0x0001), remove_flags(0x00ff, 0x0001, 0x0002, 0x0004, 0x0100))",
     "selected_methods" => "return string(repr(add_lengths(Meter(1), Meter(size), Meter(3))), repr(add_lengths(Meter(1), Mile(size), Meter(3))), repr(add_lengths(Meter(1), Meter(size))))",
     "written_values" => "return string(add_behind(Flags(size), [1, 2, 3]).bits, add_behind(Flags(size), [1]).bits, +(1, (hide([1, 2]))...), *(size, 2, [3, 4]...))",
-    "known_counts" => "return string(|((1, 2, 4)...), &((7, 6, size)...), xor((1, size, 8)...), +((size,)...), +((true,)...), *((text,)...), |(((1, 2)..., size)...), *(2, (3, size)..., 5))",
+    "known_counts" => "return string(|((1, 2, 4)...), (&)((7, 6, size)...), xor((1, size, 8)...), +((size,)...), +((true,)...), *((text,)...), |(((1, 2)..., size)...), *(2, (3, size)..., 5))",
     "first_value" => "return string(add_flag(0x0001), add_flag(0x0001, 0x0002, 0x0010), *(text, hide([text, \"b\"])...), |(size, [8, 16]...))",
     "string" => "return string(write_all(1, 'a', text, 2.5, nothing, :b, [size]), write_all(), write_all(text), write_words(), write_words(text, text), write_lengths(Meter(1), Mile(size)))",
     "prints" => "return print_to_text((1, 'a', text, 2.5, nothing, Mile(size))) * print_to_text(()) * print_to_text([size])",
-    "errors" => "return string(find_message(()), find_message((text, \"c\")), find_open_message((1, text, :c)), find_open_message(()), find_open_message([text]), pick_or_stop(size, text))",
-    "called_values" => "return string(call_with(+, [1, 2, size]), call_with(|, (1, 2, 4)), call_with(*, (text, text, text)), call_with(+, hide([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])))",
+    "unknown_outputs" => "return print_with_any((1, 'a', text, nothing)) * print_with_any(()) * print_with_any([size, 5])",
+    "errors" => "return string(find_message(()), find_message((text, \"c\")), find_open_message((1, text, :c)), find_open_message(()), find_open_message([text]), find_pick_message(pick_or_stop, size, text), find_pick_message(pick_or_stop, 0, text), find_pick_message(pick_by_choice, size, text), find_pick_message(pick_by_choice, 0, text))",
+    "called_values" => "return string(call_with(+, [1, 2, size]), call_with(|, (1, 2, 4)), call_with(*, (text, text, text)), call_with(+, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]))",
 ]
 
 # The statements that throw.
@@ -114,23 +137,15 @@ const LANGUAGE_LIST_ERRORS = [
     functions = join("function run_$name(text::String)\n    size = length(text)\n    $statement\nend\n" for (name, statement) in LANGUAGE_LISTS)
     errors = join("function run_$name(text::String)\n    try\n        $statement\n    catch exception\n        return show_error(exception)\n    end\nend\n" for (name, statement) in LANGUAGE_LIST_ERRORS)
     text = LANGUAGE_LIST_HEAD * functions * errors
-    @test isempty(find_errors(ask_about(text)))
-    program = compile_program(text)
-    stock = Module()
-    Base.include_string(stock, text)
-    names = ["run_$name" for (name, _) in [LANGUAGE_LISTS; LANGUAGE_LIST_ERRORS]]
-    for (name, result) in zip(names, run_calls(program, [name => "ab" for name in names]))
-        @test (name, result.text) == (name, Base.invokelatest(getfield(stock, Symbol(name)), "ab"))
-    end
+    # Only the library has `*` for two texts, as each program has it.
+    program = compile_program(CALL_LIBRARY * "\n" * text)
+    @test find_differences(program, text, ["run_$name" => "ab" for (name, _) in [LANGUAGE_LISTS; LANGUAGE_LIST_ERRORS]]) == []
 end
 
 @testset "the values that an operator with a list does not take yet" begin
-    program = compile_program(LANGUAGE_LIST_HEAD * "function use(text::String)\n    return string(join_plus(Flags(1)))\nend\n")
+    program = compile_program(CALL_LIBRARY * "\n" * LANGUAGE_LIST_HEAD * "function use(text::String)\n    return string(join_plus(Flags(1)))\nend\n")
     result = only(run_calls(program, ["use" => "ab"]))
     @test result.outcome == Giulia.stopped && contains(result.text, "with a list of one value that is no number is not in the language yet")
     find_messages(statement) = last.(find_errors(ask_about("function use(values::Int...)\n    return $statement\nend\n")))
     @test find_messages("-(values...)") == ["the call of `-` with a list whose count only the run knows is not in the language yet"]
-    # The first value of a print can be the output here, and only the run knows whether it is.
-    message = "the call of `print` with a list whose count only the run knows is not in the language yet"
-    @test last.(find_errors(ask_about("function use(values...)\n    print(values...)\n    return 1\nend\n"))) == [message]
 end

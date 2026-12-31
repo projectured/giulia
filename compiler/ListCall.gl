@@ -67,7 +67,7 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     if parts.repeated != 0 && node.name == 0 && !finds_call_in_run(names, parts.types[1]) && !has_value_method(program, parts.types[1])
         add_sure_error!(checker, node, combine_texts(["a call needs a function, ", describe_value(checker, values.children[1]), " gives ", get_text(names, parts.types[1])]))
         return 0
-    elseif parts.repeated != 0 && is_language_name(node.name) && node.name != NAME_ITERATE && node.name != NAME_PUSH && !(length(types) == 1 && takes_open_list(program, node.name, parts))
+    elseif parts.repeated != 0 && is_language_name(node.name) && node.name != NAME_ITERATE && node.name != NAME_PUSH && !(length(types) == 1 && takes_open_list(node.name))
         add_check_error!(checker, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list whose count only the run knows is not in the language yet"]))
         return 0
     end
@@ -711,15 +711,8 @@ function make_push_tree(program::Program, call::Int, tuple_type::Int)
     return make_list_call_tree(names, false, arguments, statements)
 end
 
-# Whether a function of the language takes a list whose count only the run knows, whose tuple has the parts `parts`. A print takes one when the compiler knows whether the first value is the output.
-function takes_open_list(program::Program, name::Int, parts::TupleParts)
-    if is_print_name(name)
-        first = parts.repeated
-        if length(parts.types) > 0
-            first = parts.types[1]
-        end
-        return !can_meet(program, first, NAME_IO) || length(parts.types) > 0 && is_subtype(program, first, NAME_IO)
-    end
+# Whether a function of the language takes a list whose count only the run knows.
+function takes_open_list(name::Int)
     return joins_values(name) || writes_values(name)
 end
 
@@ -735,51 +728,68 @@ end
 #     end
 #     println(t[1])
 #
-# `string(values...)` prints into an `IOBuffer`, and `error(values...)` is `error(string(values...))`. So each value has the text that a call with this value alone gives it.
+# `print(values...)` has a loop without an output, and tests first whether `t[1]` is one when only the run knows it. `string(values...)` prints into an `IOBuffer`, and `error(values...)` is
+# `error(string(values...))`. So each value has the text that a call with this value alone gives it.
 function make_written_list_tree(program::Program, name::Int, tuple_type::Int)
     names = program.names
     parts = read_tuple_parts(names, tuple_type)
-    output = ""
-    if is_print_name(name) && length(parts.types) > 0 && is_subtype(program, parts.types[1], NAME_IO)
-        output = "parts[1]"
-    elseif name == NAME_STRING_CALL
-        output = "io"
-    end
     lines = ["function compute(parts::Int, rest::Int)"]
     if name == NAME_ERROR
-        push!(lines, "error(string(parts...))\nend")
+        push!(lines, "error(string(parts...))")
+    elseif name == NAME_STRING_CALL
+        push!(lines, combine_texts(["io = IOBuffer()\n", make_print_loop(name, "io"), "\nreturn String(Base.take!(io))"]))
     else
-        if name == NAME_STRING_CALL
-            push!(lines, "io = IOBuffer()")
+        first = parts.repeated
+        if length(parts.types) > 0
+            first = parts.types[1]
         end
-        separator = ""
-        if output != ""
-            separator = ", "
+        if length(parts.types) > 0 && is_subtype(program, first, NAME_IO)
+            push!(lines, make_print_loop(name, "parts[1]"))
+        elseif !can_meet(program, first, NAME_IO)
+            push!(lines, make_print_loop(name, ""))
+        else
+            push!(lines, combine_texts(["if length(parts) > 0 && parts[1] isa IO\n", make_print_loop(name, "parts[1]"), "\nelse\n", make_print_loop(name, ""), "\nend"]))
         end
-        push!(lines, combine_texts(["for value in rest\nprint(", output, separator, "value)\nend"]))
-        if name == NAME_STRING_CALL
-            push!(lines, "return String(take!(io))")
-        elseif name == NAME_PRINTLN
-            push!(lines, combine_texts(["println(", output, ")"]))
-        end
-        push!(lines, "end")
     end
+    push!(lines, "end")
     tree = read_definitions(join_texts(lines, "\n"), names, true).definitions[1].tree
     arguments = tree.children[1].children
     arguments[1].children[1].name = tuple_type
     tuple = make_name_node(arguments[1].name)
     pop!(arguments)
-    for statement in tree.children[3].children
-        if statement.kind == NODE_FOR
-            first = 0
-            if output == "parts[1]"
-                first = 1
-            end
-            statement.children[1] = make_node(NODE_SPLAT_TUPLE, 0, [make_node(NODE_SPLAT, first, [tuple])])
-        end
-    end
+    set_walked_parts!(tree.children[3], tuple)
     tree.name = get_number!(names, SPREAD_NAME)
     return tree
+end
+
+# The loop of a print with a list, in which `rest` stands for the values, and for `println` the end of the line. `output` is the text of the output, or "" for a print without one.
+function make_print_loop(name::Int, output::String)
+    separator = ""
+    if output != ""
+        separator = ", "
+    end
+    loop = combine_texts(["for value in rest\nprint(", output, separator, "value)\nend"])
+    if name == NAME_PRINTLN
+        return combine_texts([loop, "\nprintln(", output, ")"])
+    end
+    return loop
+end
+
+# Let the loops of such a tree go over the values of the tuple, without the first one when it is the output `parts[1]`.
+function set_walked_parts!(block::Node, tuple::Node)
+    for statement in block.children
+        if statement.kind == NODE_IF
+            set_walked_parts!(statement.children[2], tuple)
+            set_walked_parts!(statement.children[3], tuple)
+        elseif statement.kind == NODE_FOR
+            output = statement.children[2].children[1].children[1]
+            first = 0
+            if output.kind == NODE_INDEX
+                first = 1
+            end
+            statement.children[1] = make_node(NODE_SPLAT_TUPLE, 0, [make_node(NODE_SPLAT, first, [copy_tree(tuple)])])
+        end
+    end
 end
 
 # Whether an operator takes three values and more, which Julia joins from left to right: `|(a, b, c)` is `(a | b) | c`.
@@ -828,12 +838,13 @@ function make_operator_tree(program::Program, call::Int, tuple_type::Int)
         end
     end
     if is_open || !has_short_list
+        operator = combine_texts(["(", get_text(names, name), ")"])   # `&(a, b)` is no call in Julia, and `(&)(a, b)` is one.
         text = "parts[1]"
         for index in 2:count
-            text = combine_texts([get_text(names, name), "(", text, ", parts[", make_number_text(index), "])"])
+            text = combine_texts([operator, "(", text, ", parts[", make_number_text(index), "])"])
         end
         if is_open
-            text = combine_texts(["result = ", text, "\nfor value in rest\nresult = ", get_text(names, name), "(result, value)\nend\nreturn result"])
+            text = combine_texts(["result = ", text, "\nfor value in rest\nresult = ", operator, "(result, value)\nend\nreturn result"])
         else
             text = combine_texts(["return ", text])
         end

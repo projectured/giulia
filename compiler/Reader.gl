@@ -1963,8 +1963,12 @@ end
 function check_returned_print!(reader::PathReader, node::Node, assigned::Vector{Bool})
     call = node.children[1]
     name = get_text(reader.reading.names, call.name)
-    check_call!(reader, call, assigned)
-    if call.kind != NODE_CALL
+    if call.kind == NODE_LIST_CALL
+        check_list_call!(reader, call, assigned)
+    else
+        check_call!(reader, call, assigned)
+    end
+    if call.kind == NODE_VALUE_CALL || call.name == 0
         add_code_error!(reader.reading, call, combine_texts(["give the variable ", name, " another name, because `return ", name, "(…)` is the print of the language"]))
     elseif reader.gives_value
         add_code_error!(reader.reading, call, combine_texts(["`", name, "` gives no value, and another path or the type of the result needs one"]))
@@ -2026,6 +2030,7 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         add_code_error!(reader.reading, node, UNUSED_VALUE)
     elseif node.kind == NODE_LIST_CALL
         check_list_call!(reader, node, assigned)
+        return !is_throw(node)
     elseif node.kind == NODE_C_CALL || node.kind == NODE_MACRO_CALL
         check_expression!(reader, node, assigned)
     elseif node.kind == NODE_CALL && !is_value_operator(get_sign_function(node.name)) && !is_based_number(reader.reading.text, node) && !is_generator(node)

@@ -34,7 +34,10 @@ const TEST_ASSIGNMENTS = [
     functions = join("function run_$name(item::Item, limit::Int)::String\n$body\nend\n" for (name, body) in TEST_ASSIGNMENTS)
     calls = join("    push!(texts, run_$name(item, limit))\n" for (name, _) in TEST_ASSIGNMENTS)
     text = TEST_ASSIGNMENT_HEAD * functions * """
-        function run_all(count::Int, limit::Int)::String
+        # The text has the digit of the count and the digit of the limit.
+        function run_all(place::String)::String
+            count = Int(codeunit(place, 1)) - 48
+            limit = Int(codeunit(place, 2)) - 48
             parts = Any[]
             count > 0 && push!(parts, Item("inner", Any[1]))
             for number in 2:count
@@ -45,15 +48,9 @@ const TEST_ASSIGNMENTS = [
         $calls    return join_texts(texts, ", ")
         end
         """
-    @test isempty(find_errors(ask_about(text)))
-    stock = Module()
-    Base.include_string(stock, text)
-    places = [(count, limit) for count in 0:4 for limit in 0:3]
-    results = run_calls(compile_program(text), ["run_all" => place for place in places])
-    for (place, result) in zip(places, results)
-        # `behind_a_guard` and `behind_a_loop` read their variable only where the test gave it a value.
-        @test (place, result.text) == (place, Base.invokelatest(stock.run_all, place...))
-    end
+    @test find_errors(ask_about(text)) == []
+    # `behind_a_guard` and `behind_a_loop` read their variable only where the test gave it a value.
+    @test find_differences(text, ["run_all" => "$count$limit" for count in 0:4 for limit in 0:3]) == []
 end
 
 @testset "a read where the second value can stay without a run is an error" begin
