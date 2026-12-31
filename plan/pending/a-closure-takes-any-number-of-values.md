@@ -2,14 +2,16 @@
 
 > **Kind:** plan · **For:** contributor · **Status:** in work · **Branch:** `open-argument-lists`, from `types-and-invoke`
 
-Two forms of Julia have a list of arguments whose length only the run knows:
+Four forms of Julia have a list of arguments whose length only the run knows, or a function that gets such a list:
 
 ```julia
 result = func(args...; kwargs...)                 # 1. `func` is a value
 report = (first, rest...) -> (first, length(rest)) # 2. a closure, or a function in a function, with `...`
+run(===, (1, 1), ())                              # 3. an operator that takes no method of a program, as a value
+push!(positional, values...)                      # 4. `push!` with a list
 ```
 
-The request is from the plan of the night of 2026-12-31: the library `Test` of Julia needs the first form in `eval_test_function`, and the converted editor needs both. The counts of the converter for the second form are 69 and 130 uses.
+The request is from the plan of the night of 2026-12-31: the library `Test` of Julia needs the first form in `eval_test_function`, and the converted editor needs all four. The counts of the converter for the second form are 69 and 130 uses.
 
 ## 1. The call of a value with lists: it works
 
@@ -19,7 +21,9 @@ The branch `types-and-invoke` has the call of a value with a list ([decision 335
 - `func` is a function, a struct with a method for its call, a type or a closure with keywords;
 - `args` is a tuple or an array, and `kwargs` is a tuple with names, a tuple, an array or a `Dict` of pairs, or an empty tuple. `Test` gives a tuple of pairs.
 
-What stays refused: more than 12 values, a function of the language with its keywords, and `===`, `isa` and `<:` as values.
+What stays refused: more than 12 values, and a function of the language with its keywords.
+
+A variable with a function that the compiler knows, as in `draw = make_row; draw(items...)`, is the call `make_row(items...)`. So its count has no limit, and its keywords work.
 
 ## 2. A closure with `...`
 
@@ -38,7 +42,32 @@ What stays refused: more than 12 values, a function of the language with its key
 
 **Steps**
 
-- [ ] 1. The reader takes `...` at the last argument of a closure and of a function in a function.
-- [ ] 2. The slots, the check of the block and the call of a known closure.
-- [ ] 3. The entries for the calls that the run selects, without and with keywords.
-- [ ] 4. Tests against stock Julia, the random programs, and the guides.
+- [x] 1. The reader takes `...` at the last argument of a closure and of a function in a function.
+- [x] 2. The slots, the check of the block and the call of a known closure.
+- [x] 3. The entries for the calls that the run selects, without and with keywords.
+- [x] 4. Tests against stock Julia, the random programs, and the guides ([decision 355](../../documentation/design/architecture-decisions.md#355-a-closure-with--has-the-entry-of-a-function-with-)).
+
+## 3. `===`, `!==`, `isa` and `<:` as values
+
+**The way:** the reader takes each of them where it takes `+` as a value. Each has one method of the language, `(Any, Any)`, so the call of a value finds it as it finds the method of `+`
+([decision 359](../../documentation/design/architecture-decisions.md#359---isa-and--are-values-and-take-no-method-of-a-program)).
+
+- [x] 5. The reader, the printer, the code of the four methods, the call of a known operator.
+- [x] 6. Tests against stock Julia, and the guide.
+
+## 4. `push!` with a list
+
+`push!` of the language takes one value and gives no value. So `push!(list, values...)` is not one call of it.
+
+**The way:** the call with a list has a tree of its own (`make_push_tree` in [ListCall.gl](../../compiler/ListCall.gl)).
+
+- *A method of the program that takes the whole list* gets it, as `Base.push!(book::Book, values...)` does.
+- *Else a loop* gives each value to `push!(list, value)`, which can also be a method of the program for one value.
+- *A method of the program for two values* could take a part of the list in Julia, because Julia gives `push!(list, a, b, c)` as `push!(push!(list, a, b), c)`. For such a list with more than two values, the run ends with a message.
+- *A call without a list before the values, or with a keyword,* is an error of the edit.
+
+**Rejected: `push!` of the language takes each count.** Its code is a part of each edit of an array, and it would need a loop there.
+
+- [x] 7. The tree of the call.
+- [x] 8. Tests against stock Julia, and the guide.
+- [ ] 9. The three parts are green on the base of the land.

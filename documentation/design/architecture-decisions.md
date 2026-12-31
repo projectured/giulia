@@ -7727,3 +7727,22 @@ join_all(title, texts::String...) = (title, texts)
 - **Rejected: a struct with a method for its call, which the reader makes.** The closure would then be no `Function`, its errors would name a thing that is not in the text, and the call of a known closure would lose the types of its values.
 - **Rejected: a code for each count.** The compiler does not know the counts of the calls that the run selects.
 - **Shown by:** [ListClosureTest.jl](../../test/ListClosureTest.jl), whose calls have the results and the exceptions of stock Julia, and the random calls of [KeywordListComparison.jl](../../test/KeywordListComparison.jl).
+
+## 359. `===`, `!==`, `isa` and `<:` are values, and take no method of a program
+
+**Built** in [Reader.gl](../../compiler/Reader.gl), [SelectionCode.gl](../../compiler/SelectionCode.gl) and [LanguageMethod.gl](../../compiler/LanguageMethod.gl) by the plan
+[a-closure-takes-any-number-of-values.md](../../plan/pending/a-closure-takes-any-number-of-values.md). The points are choices of the assistant, and they follow Julia.
+
+```julia
+run(func, args, kwargs) = func(args...; kwargs...)
+run(===, (1, 1), ())       # true
+run(isa, (1, Int), ())     # true
+```
+
+- **Why:** the library `Test` of Julia gives the operator of `@test a === b` to a function, which calls it with a list. The other operators could stand there already.
+- **Each of the four is a function with one method,** which only the language has. A definition such as `Base.:(===)(first::Card, second::Card)` stays an error, as in Julia. So the compiler knows the code of each call, and no edit of a program changes it.
+- **`isa` and `<:` as values take a type that only the run knows.** Another value in its place throws the `TypeError` of Julia.
+- **The call of such a value has two values.** Another count or a keyword is an error of the edit when the compiler knows the operator. Else the run ends: Julia throws an `ArgumentError` there, which no program needs.
+- **`&&`, `||` and `::` stay out,** because they are no functions in Julia.
+- **Rejected: the reader changes `===` as a value to a closure `(a, b) -> a === b`.** The print, the type and `===` of the value would then differ from Julia.
+- **Shown by:** [OperatorValueTest.jl](../../test/OperatorValueTest.jl), whose calls have the results and the exceptions of stock Julia.
