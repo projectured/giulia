@@ -389,6 +389,30 @@ Any[first_step; steps]               # a list with a written type
 - **When the first part is a `BitVector`** and each item is a `Bool`, the result is a `BitVector`, as in Julia.
 - **Not in the language:** a matrix, as `[1 2; 3 4]`, `[a b]` and `[a;; b]`, and a matrix as a part. An assignment as a part needs its `;`, as `[(a = 1;); b]`.
 
+### A call with a dot
+
+`f.(items)` calls `f` for each element of `items`, and `a .+ b` adds each two elements, as in Julia ([decision 356](../../design/architecture-decisions.md#356-a-call-with-a-dot-is-one-loop-whose-parts-stand-in-the-library)):
+
+```julia
+uppercase.(names)                    # a new list with the result for each name
+round.(offsets; digits = 2)          # a keyword has one value for all elements
+"- " .* lines                        # a text is one value, which stands beside each line
+in.(names, Ref(known_names))         # `Ref` makes a list one value
+sizes .* 2 .+ 1                      # one loop, which makes one list
+```
+
+- **The calls with a dot that stand in each other are one loop,** as in Julia. The program computes each value without a dot one time before the loop. `f.(g.(items))` calls `g` and then `f` for the first element, and so on.
+- **What gives elements:** a list, a range, a tuple, a matrix, a set, and the value in a `Ref`. A number, a character, a text, a symbol, `nothing`, `missing`, a pair, a function and a type are one value for all elements. A dictionary and a tuple with names
+  throw an `ArgumentError`, as in Julia. For an own type, write a method such as `broadcastable(point::Point) = Ref(point)`.
+- **The shapes must fit.** A list with one element gives it for each place, and so does a matrix with one row or one column. Else the call throws a `DimensionMismatch`.
+- **The result** is a new list, a tuple when each value is a tuple or a single value, a matrix when one is a matrix, and one value when no value has elements. When each element is a `Bool`, it is a `BitVector` or a `BitMatrix`. The type of the elements is
+  the one of a [list from a rule](#a-list-from-a-rule).
+- **Ranges stay ranges** for `.+` and `.-` with an `Int`, as `(1:3) .+ 1`, which is `2:4`. Some other operations with a range and a number, as `(1:3) .* 2` and `(1:3) .+ 0.5`, give a range in Julia that the language has not yet. There the run stops with this
+  reason; write `collect(1:3) .* 2`.
+- **`a .+ b` alone on a line is an error,** because nothing uses its value. `f.(items)` can stand there. It makes the list all the same, so a `for` is faster.
+- **Not in the language:** `items .= values` and `items .+= 1`, `@.`, `a .&& b` and `a .|| b`, a chain of comparisons such as `1 .< a .< 3`, `.+` as a value, a `...` or a `do` in a call with a dot, and own methods of `Base.broadcasted` and
+  `Base.BroadcastStyle`.
+
 A struct that can not change lies inside the value that holds it. A struct that can change, an array and a text is an address. A value in a
 place of an open type is an address also, and a number there gets a box
 ([machine-code.md](machine-code.md#what-belongs-to-the-code), [decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).

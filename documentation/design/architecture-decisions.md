@@ -7890,6 +7890,29 @@ join_all(title, texts::String...) = (title, texts)
 - **Rejected: a code for each count.** The compiler does not know the counts of the calls that the run selects.
 - **Shown by:** [ListClosureTest.jl](../../test/ListClosureTest.jl), whose calls have the results and the exceptions of stock Julia, and the random calls of [KeywordListComparison.jl](../../test/KeywordListComparison.jl).
 
+## 356. A call with a dot is one loop whose parts stand in the library
+
+**Built** ([DottedCall.gl](../../compiler/DottedCall.gl), [Parser.gl](../../compiler/Parser.gl), `dotted.gl` of the library). The user put the conversion of ProjecturEd first in the night of 2026-12-31, and the design is a proposal of the assistant.
+
+`f.(items)` and `a .+ b` stand 328 times in the editor. There was no form for them, so the converter had to write a list from a rule for each.
+
+```julia
+sizes = measure.(texts, 2) .^ base
+```
+
+- **The tree keeps the text,** with one node around each call that has a dot. So the print, a merge and a macro see what the programmer wrote.
+- **The check makes one loop of all calls with a dot that stand in each other,** a list from a rule over the places of the result. The values without a dot run one time before the loop, in their order in the text. So the type of the elements, the machine code
+  and an instance have no new rule: they are those of a list from a rule.
+- **The library gives the elements, the shape and the result.** A shape has a type of its own for one value, a tuple, a list and a matrix. So the compiler knows from the types alone that `a .+ b` is a `Vector{Float64}`, a `Tuple{Int,Int}` or a `Float64`, and
+  the loop has no test for the kind of a value. An own type has a method of `broadcastable`, as in Julia.
+- **The names of these functions stand in the tree behind the call.** So a program finds them as each other name of its text, and an edit of `broadcastable` compiles the calls again that use it.
+- **A range stays a range.** Julia gives `(1:3) .+ 1` its own method, and the result is `2:4`. The check asks the library for this range before the loop, and `nothing` means that the loop computes the result. A range that the language has not, as the one of
+  `(1:3) .* 2`, stops the run with its reason. A list in its place would be a wrong type without a message.
+- **An own `Base.broadcasted` or `Base.BroadcastStyle` is refused,** because the loop would not ask it. No use is in the editor.
+- **Rejected: the steps of Julia,** where `broadcasted` makes a tree of objects, and `materialize` runs it. Each step needs exact code for types that name the whole expression, and the compiler can not run a method that makes the code of such a loop.
+- **Rejected: the parser writes the list from a rule.** The number of the elements needs the types of the values, which the parser does not know.
+- **Shown by:** [DottedCallTest.jl](../../test/DottedCallTest.jl), with random calls of known and of open types beside stock Julia, and the forms of the text in [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
+
 ## 358. The low bits of a number, the members of a union, and `map` with names that only the run knows
 
 **Built** on 2026-12-31 for the conversion of ProjecturEd and of the package JuliaSyntax ([Checker.gl](../../compiler/Checker.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl),
