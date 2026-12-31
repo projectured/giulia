@@ -353,9 +353,10 @@ is_literal(value) = value isa Union{Int,Bool,String,Float64,Float32,Char} || is_
 # The names of the values of the language, such as `nothing` and `Inf`. A constant with another name as its value can be a name for a type.
 const LANGUAGE_VALUES = (:nothing, :Inf, :NaN, :Inf32, :NaN32, :C_NULL)
 
-"Whether a value is `ScopedValue(value)` or `ScopedValue{T}(value)` with a literal or `nothing`."
-is_scoped_value(value) = is_scoped_value_call(value) && (is_literal(value.args[2]) || value.args[2] === :nothing)
-is_scoped_value_call(value) = Meta.isexpr(value, :call, 2) && (value.args[1] === :ScopedValue || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue)
+"Whether a value is `ScopedValue(value)` or `ScopedValue{T}(value)`, and whether its first value is a literal or `nothing`."
+is_scoped_value(value) = Meta.isexpr(value, :call, 2) && !Meta.isexpr(value.args[2], (:kw, :parameters, :...)) &&
+                         (value.args[1] === :ScopedValue && !Meta.isexpr(value.args[2], :(::)) || Meta.isexpr(value.args[1], :curly, 2) && value.args[1].args[1] === :ScopedValue)
+has_literal_first_value(value) = is_scoped_value(value) && (is_literal(value.args[2]) || value.args[2] === :nothing)
 
 function describe_definition(expression; has_values = false)
     check(expression isa Expr)
@@ -377,16 +378,23 @@ function describe_definition(expression; has_values = false)
         value isa QuoteNode && !is_symbol(value) && (value = value.value)
         Meta.isexpr(value, :quote) && only(value.args) isa Bool && (value = only(value.args))
         # `ScopedValue() do x … end` is `ScopedValue(x -> …)`.
-        if IS_IN_CODE[] && Meta.isexpr(value, :do, 2) && is_scoped_value_call(Expr(:call, value.args[1].args..., value.args[2]))
+        if Meta.isexpr(value, :do, 2) && is_scoped_value(Expr(:call, value.args[1].args..., value.args[2]))
             value = Expr(:call, value.args[1].args..., value.args[2])
         end
-        # Code for a macro can give a constant an operator, and each first value to a `ScopedValue`.
+        # Code for a macro can give a constant an operator.
         is_type = value isa Symbol && !(value in LANGUAGE_VALUES) && !(IS_IN_CODE[] && value in VALUE_OPERATORS) || Meta.isexpr(value, :curly) || is_condition_type(value)
-        if type !== nothing || !(value isa Symbol || is_type || is_literal(value) || is_scoped_value(value) || IS_IN_CODE[] && is_scoped_value_call(value))
+        if type !== nothing || !(value isa Symbol || is_type || is_literal(value) || has_literal_first_value(value))
+            list = join_parts()
+            if type === nothing && is_scoped_value(value)
+                # The first value of a scoped value is that of a computed constant, whose list without arguments has the name `ScopedValue`.
+                list = join_parts("ScopedValue")
+                type = value.args[1] === :ScopedValue ? nothing : value.args[1].args[2]
+                value = value.args[2]
+            end
             # These two calls have forms of their own, and a constant can not have another call of them as its value.
             check(!(Meta.isexpr(value, :call) && (value.args[1] in (:ScopedValue, :restrictions) || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue)))
             declared = [join_parts("declares", word) for word in ("no_outside_effect", "same_result")]
-            return join_parts("const", describe_name(name), join_parts(), type === nothing ? "-" : describe_type(type), join_parts("block", declared..., join_parts("return", describe_value(value))))
+            return join_parts("const", describe_name(name), list, type === nothing ? "-" : describe_type(type), join_parts("block", declared..., join_parts("return", describe_value(value))))
         end
         return join_parts("const", describe_name(name), is_type ? describe_type(value) : describe_value(value))
     elseif head === :function || is_short_method(expression)
@@ -1408,7 +1416,7 @@ function describe_node(names, node; has_value = false)
         return join_parts("quote", JuliaReader.fill_values(code, [join_parts("\$", part) for part in parts[2:end]]))
     end
     kind == Compiler.NODE_FUNCTION_NAME && return join_parts("function", name)
-    kind == Compiler.NODE_LIST && return join_parts(parts...)
+    kind == Compiler.NODE_LIST && return name == "" ? join_parts(parts...) : join_parts(name, parts...)
     kind == Compiler.NODE_NONE && return "-"
     kind == Compiler.NODE_ABSTRACT_TYPE && return join_parts("abstract", name, parts...)
     kind == Compiler.NODE_SUPERTYPE && return "<:$name"

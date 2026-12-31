@@ -3901,7 +3901,7 @@ end
 - **What a call puts into an object does not count for the changes of this call.** A summary names what the arguments hold at the start of the call. The solution keeps what each call stores apart from what the other steps store
   (`get_start_contents` in [Summary.gl](../../compiler/Summary.gl)). In a loop, the call finds what it stored in the pass before, so there it counts. **A proposal of the assistant.**
 - **What it costs:** less than 1 ns for a read in a `with`, about 1 ns for a read of the first value, and about 6 ns for a `with` with one value. Stock Julia needs 18 to 22 ns, 7 ns and 16 to 22 ns. A function without a scoped value has the same code as before.
-- **What differs from stock Julia:** `ScopedValue{Float64}(1)`, two pairs with one name, and a `with` without a pair are errors.
+- **What differs from stock Julia:** two pairs with one name, and a `with` without a pair are errors. [Decision 354](#354-a-computed-first-value-of-a-scoped-value-is-the-value-of-a-constant) has what a computed first value has.
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
 
@@ -7658,3 +7658,25 @@ the result still holds. For this test, the first edit needed 52 s, and each late
 - **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
 - **Rejected: only the guide names the reasons.** An agent then sees a test in `ran` at each request, and nothing in the answer says why.
 - **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.
+
+## 354. A computed first value of a scoped value is the value of a constant
+
+**Built** ([ScopedValue.gl](../../compiler/ScopedValue.gl), [Parser.gl](../../compiler/Parser.gl)). **A proposal of the assistant,** in the rule of the owner that the language has the forms of Julia. The library `Test` of Julia has this line:
+
+```julia
+const CURRENT_TESTSET = ScopedValue{AbstractTestSet}(FallbackTestSet())
+```
+
+Before, the first value was a literal or `nothing`, so each scoped value of a struct needed `Union{Nothing, …}` and a test at each read.
+
+- **The first value is that of a constant** ([decision 266](#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it)). The compiler makes the slot `value CURRENT_TESTSET()` from the definition, as for `const WHITE = make_color(255, 255, 255)`,
+  and the method `first CURRENT_TESTSET()` returns its value. So the reads, the `with`, the facts, the record of a test, an update of an instance and an executable need no new rule.
+- **The definition has the form of a computed constant,** and the empty list of its arguments has the name `ScopedValue`. A scoped value with a literal keeps its form and its code.
+- **The rules are those of a constant.** The program computes the value at the first read outside of each `with`, and its computation has no effect outside of the program and gives the same result each time. So it can not read a scoped value.
+- **Nothing can write into the first value,** and such a write ends the run. So [decision 48](#48-scoped-values-and-no-other-global-state) holds: a program has no state that no argument shows. The value of a `with` can change, as before.
+- **A literal changes into the written type when it is a number,** as `convert` of Julia does: `ScopedValue{Float64}(1)` has the first value `1.0`. A literal for which a method of `convert` is necessary stays an error, because the program would call the method at each read.
+- **What differs from stock Julia:** Julia computes the first value when it loads the definition, and keeps a change of it for all later reads. There, `ScopedValue(pick())` has the type of the value, and here the type that the compiler finds for `pick()`.
+- **Rejected: the method `first CURRENT_TESTSET()` computes the value at each read.** Two reads then give two objects, and each read pays for the computation.
+- **Rejected: one object for each run that a program can change,** as Julia has it. A method can then leave something for a later call, and no argument and no `with` shows it.
+- **Shown by:** "a computed first value" in [ScopedValueTest.jl](../../test/ScopedValueTest.jl) beside stock Julia, "both servers know a computed first value" and "a program that runs, an instance and an executable have a computed first value" in
+  [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl), and the comparison `scopes`.
