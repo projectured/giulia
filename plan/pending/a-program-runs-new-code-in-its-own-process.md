@@ -562,6 +562,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     | `[]` | a list without a type of its elements. This is a gap: `Any[]` works. |
     | `x::T`, `Union{T,Nothing}[1]`, `T[point]` and `Family{Int}(3, 4)` with a given type | a given type in the text of a type. `T(3, 4)` with `T = Point{Int}` works since the merge of `types-and-invoke` (2026-12-31). |
     | `var"x y"(1)` | a name of this form as the function of a call |
+    | `y = x > 3 ? x : return 0` | a `return` in the middle of a value. A `return` as a statement of the code, such as `x > 3 && return x`, ends the code and gives its value (2026-12-31). |
     | `f = ((count, x),) -> x`, then `count = "a"` | the names of an argument that is taken apart do not hide a given value, so its variable keeps its type in this text. |
     | `list[end] += 1` as the last statement, in a program without the library | the method of `lastindex` for the list. The value of the update needs the place outside of the brackets. `list[end]` works without it. |
     | `exp(1.0)`, `tan(1.0)`, `factorial(5)` | the library has none of these functions. New code calls only the functions that the program has. |
@@ -573,6 +574,9 @@ conditions as the other branches?" The conditions:
 3. The branch refuses no correct program that `main` takes.
 4. A program without new code does not grow: it has the same bytes, or a reason for each byte.
 5. The coordinator reads the last commit before the land.
+
+In the night of 2026-12-31, the owner said: "I approve all landings and repairs during the night." And: "Typical losses which are acceptable but a bit higher can go in." So in this night, a measure can be up to 5 % worse when the
+record names the reason. The other conditions stay. The branches `types-and-invoke` and `open-field-names` stand in this branch, and the three land together.
 
 If one of them does not hold, the land goes back to the owner with the numbers. Step 4 and the land of step 6 in the editor need a word of their own.
 
@@ -586,7 +590,8 @@ If one of them does not hold, the land goes back to the owner with the numbers. 
 - [ ] *The old numbers of the functions.* Delete `build/slots` and build the server again before the exact run.
 - [x] *A full stack in new code* costs a program without new code 32 bytes in `throw_full_stack`. They go into an empty place, so its run process has 449,240 bytes as before (2026-12-30).
 - [ ] *Measure again:* the new bytes of the run process (section 4.5), and the number of definitions in [parser.md](../../documentation/package/parser/parser.md).
-- [ ] *Run by name* the seven `Server…ProgramTest` files with the near files, and check that a second build with copied parts has the same bytes as a build without copies.
+- [x] *Run by name* the seven `Server…ProgramTest` files with the near files. They pass (2026-12-31).
+- [ ] *Check* that a second build with copied parts has the same bytes as a build without copies.
 
 **The order from here (2026-12-29).** Step 6 for the formulas comes directly after the land of steps 1 to 3, and step 4 after it. The reason is a count of the test sets of the editor. 2,505 of 2,883 sets pass in Giulia, and 109 of the
 others need new code in a program. The sort comes from the texts of the tests, and none of these sets ran.

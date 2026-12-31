@@ -22,6 +22,7 @@ This document says what `run_code` does, how a program gets it, and how it works
 
 - **The code means what it means in the program itself.**
 - **The value of the code:** a block and a `let` have the value of their last statement, an `if` that of its branch, an assignment that of its right side, and a loop has `nothing`. A call that gives no value, such as `println(1)`, has the value `nothing` too.
+  A `return` ends the code, and its value is the value of the code: `x > 3 && return x`. It must be a statement. For a `return` in the middle of a value, such as `y = x > 3 ? x : return 0`, `run_code` throws a `CodeException`.
 - **A given value wins over a name of the program and of the language.** With `pi = 3`, the code `pi * 2` gives 6. This is a rule of `run_code` only: in the text
   of a program, `println` always means the function of the language. A program can use it to catch what new code prints:
 

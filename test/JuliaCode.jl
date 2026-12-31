@@ -110,9 +110,6 @@ function change_code(value::Expr)
         return Expr(head, [index == place ? change_head(part) : change_code(part) for (index, part) in enumerate(args)]...)
     elseif head === :macrocall && args[1] == GlobalRef(Core, Symbol("@cmd"))
         return Expr(:macrocall, args[1].name, last(args))
-    elseif head === :macrocall && args[1] === Symbol("@async") && Meta.isexpr(args[end], :block)
-        block = change_code(args[end])
-        return Expr(:macrocall, args[1], length(block.args) == 1 ? only(block.args) : block)
     end
     return Expr(head, change_codes(args)...)
 end
