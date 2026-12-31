@@ -12,7 +12,7 @@
 #         return convert(Radius, value)::Union{Nothing,Radius}
 #     end
 #
-# The type without `Nothing` stands in the call of `convert`, as in Julia. A scoped value asks `convert` for each value, also for one that fits. Its slot has the name `%converted`, and the tree no test.
+# The type without `Nothing` and `Missing` stands in the call of `convert`, as in Julia. A scoped value asks `convert` for each value, also for one that fits. Its slot has the name `%converted`, and the tree no test.
 # When the type of the value names a closure, the method also has the type of the place as its written result type (`make_language_result`).
 #
 # The check runs more than one time over a tree, and the type of the value or of the owner of the place can grow. In a later check, `push!(items, 1)` can be a call whose method the run selects, which

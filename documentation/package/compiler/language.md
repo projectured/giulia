@@ -149,7 +149,9 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **A method has one slot, also when it has type parameters.** `f(a::Item)` and `f(a::A) where {A<:Item}` accept the same calls, so they are one method with the slot `f(Item)`. A parameter
   that a type of the text can not replace gets a number: `f(a::A, b::A) where {A<:Item}` has the slot `f(#1<:Item, #1)`, and a command can name the method by it.
 - **A call finds the types as Julia does.** `f(a::T, b::T)` needs two values of one type, and `f(a::Vector{<:Tuple{T,T}})` takes no `[(1, "a")]`. A limit can use another type parameter. `T` gets a type from
-  `Vector{Box{<:Vector{T}}}`, and none from `Vector{Box{<:T}}` alone. A type parameter that no value gives a type is an error at its use in the method. A method without such a use runs: `pick(value::Union{Nothing,T}) where {T}` takes `nothing`, and the type of `value` is then `Nothing`. The value of a keyword gives no type yet. A list can be empty, so
+  `Vector{Box{<:Vector{T}}}`, and none from `Vector{Box{<:T}}` alone. A type parameter that no value gives a type is an error at its use in the method. A method without such a use runs: `pick(value::Union{Nothing,T}) where {T}` takes `nothing`, and the type of `value` is then `Nothing`. A second method can also take exactly these calls. So
+  `find_rest(::Type{Union{Missing,T}}) where {T}` can use `T` when the program has the method `find_rest(::Type{Missing})`. The same rule holds for a `T` with a limit, such as `T<:Item`. Julia
+  gives this `T` the type `Union{}` for the call `find_rest(Missing)`, because no other type fits the limit. The value of a keyword gives no type yet. A list can be empty, so
   `Object(pairs::Pair{K,V}...) where {K,V}` with `Object{K,V}(…)` in its body has this error, also when a method `Object()` takes the call without arguments. The way out is a first argument that gives the types:
   `Object(pair::Pair{K,V}, pairs::Pair{K,V}...) where {K,V}`.
 - **The limit of a struct is a part of the type without braces.** For `struct Amount{T<:Real}`, `f(a::Amount)` accepts fewer types than `f(a::Amount{<:Number})`, as in Julia. So a call with an `Amount{Int}` goes to
@@ -284,10 +286,12 @@ end
 | `Ptr{T}` | an address of C, where `T` is a type of numbers, `Cvoid`, another `Ptr`, or a plain struct. A *plain struct* can not change, and each of its fields has one of these types or is a plain struct. It has the layout of C. An address prints as in Julia, such as `Ptr{Int32}(0x00007f12a4c81010)` ([decision 128](../../design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)). |
 | the name of a struct | a struct of the program |
 | `Nothing` | the type of the value `nothing` |
+| `Missing` | the type of the value `missing` of the library ([below](#missing-a-value-that-is-not-known)) |
 | `DataType` | the type of a type, such as the value of `typeof(value)` |
 | `UnionAll` | the type of `NamedTuple`, `Vector` and `Box` as values, because each one stands for others |
 | `Union` | the type of a union as a value, such as `Union{Nothing,Int}` |
-| `Type` | the abstract type above `DataType`, `UnionAll` and `Union`: each type as a value ([below](#a-type-as-a-value)) |
+| `Union{}` | the type below each other type, which no value has ([below](#the-type-without-a-value)) |
+| `Type` | the abstract type above `DataType`, `UnionAll` and `Union`, and above the type of `Union{}`: each type as a value ([below](#a-type-as-a-value)) |
 | `Number`, `Real`, `Integer`, `Signed`, `Unsigned`, `AbstractFloat`, `AbstractString`, `AbstractChar` | the abstract types of Julia above the numbers, the texts and the characters: `Int <: Signed <: Integer <: Real <: Number`, `UInt8 <: Unsigned <: Integer`, `Bool <: Integer`, `Float64 <: AbstractFloat <: Real`, `String <: AbstractString` and `Char <: AbstractChar`. A program can put its own struct or abstract type below them, such as `struct Money <: Number`. |
 | `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
 | `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
@@ -320,7 +324,8 @@ such a call can fit two methods without a winner, the answer of an edit has a wa
 `===` compares two values of open types, and two structs with a field of an open type, as Julia does
 ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). The checker knows the type of a
 variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||`, and a guard such as `x isa Label || return 0`
-([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)). A branch whose test can
+([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)). `===` with each other value that is the
+only one of its type is such a test too, as in Julia: `=== missing`, and `=== ABSENT` after `struct Absent end` and `const ABSENT = Absent()`. A branch whose test can
 never hold for the types of the values, such as `x isa Label` for `x::Int`, never runs. As in Julia, it gives no error, no result type and no code.
 
 ### The type of a variable
@@ -355,6 +360,7 @@ the last one, and changes each value into it:
 | two arrays | `[[1], [2.5]]`, `[[1], ["a"]]` | `Vector{Vector{Float64}}`; `Vector{Vector}` when none of the arrays has the type for both |
 | two pairs | `[:a => 1, :b => "x"]` | `Vector{Pair{Symbol,Any}}`: each part has a type for both |
 | `nothing` and another value | `[nothing, 1]` | `Vector{Union{Nothing,Int}}` |
+| `missing` and another value | `[1, missing, nothing]` | `Vector{Union{Missing,Nothing,Int}}` |
 | two structs | `[Circle(1), Square(2)]` | `Vector{Shape}`, the nearest type above both |
 | two types with the same name before the braces | `[Box(1), Box("a")]` | `Vector{Box}` |
 | two tuples | `[(1, 2), (2.5, 2)]` | `Vector{Tuple{Real,Int}}`: the parts join one by one, and no number changes there |
@@ -455,6 +461,46 @@ end
 - **`Type` itself is no value,** and neither is a type with a limit in its braces, such as `Box{<:Item}`.
 - **A type in braces that does not exist is an error,** such as `Label{Int}` when `Label` has no type parameters, also when the program has a constructor `Label{P}(size::P) where {P}`. Julia throws a `TypeError` there.
 - **Nothing of a program stands below `Type`,** and no own method of `show` takes it.
+
+### The type without a value
+
+`Union{}` is the union without members. It is a mark for "no type", for example for a file format that holds no document:
+
+```julia
+function get_domain(::TextFormat)
+    return Union{}
+end
+
+function has_domain(format::Format)
+    return get_domain(format) !== Union{}
+end
+```
+
+- **It stands below each type:** `Union{} <: Int` is `true`, and `Int <: Union{}` is `false`. `Union{Union{},Int}` is `Int`, and no value is an `isa` of it.
+- **As a value, it is a `Type`,** and no `DataType`, `UnionAll` or `Union`. Its type has the name `Core.TypeofBottom` in Julia, and no text of a program can name it.
+- **It fits each `::Type{<:Item}`.** Two methods for `Type{<:Item}` and `Type{<:Sheet}` have no winner for `Union{}`, so the call throws a `MethodError`. A method for `::Type{Union{}}` takes it.
+- **`Vector{Union{}}` is an array that is always empty.** `Union{}[]` makes one, and a call `f(Union{}[])` of `f(items::Vector{T}) where {T}` has the type `Union{}` for `T`.
+- **No value has this type,** so it is an error as the type of a field, of an argument, of a keyword or of a result. A tuple type with such a part does not exist in Julia either. When only the run finds one, as `Tuple{T,Int}` for this `T`,
+  the run ends ([decision 275](../../design/architecture-decisions.md#275-union-is-a-value-with-a-type-of-its-own)).
+
+### `missing`: a value that is not known
+
+`missing` says that a value is not known, such as an empty cell of a table. It is a constant of the library, and it is the only value of the type `Missing`. A program can also use it as a mark that no other value can be:
+
+```julia
+target = find_part(document, path, missing)
+if target === missing
+    return
+end
+```
+
+- **These give `true` or `false`, as in Julia:** `===`, `isequal`, `isless`, `isa`, and `ismissing` of the library. In the order of `isless`, `missing` stands behind each other value.
+- **Many operations of Julia give `missing` for `missing`,** such as `missing == 1`, `missing < 1`, `missing + 1` and `!missing`. The language does not have this result
+  ([decision 276](../../design/architecture-decisions.md#276-an-operation-that-gives-missing-in-julia-ends-the-run)). When the compiler knows the types, it is an error of the edit. Else the run ends, and no `catch` takes this end:
+  ``Giulia has no `==` of `Missing` and `Int64` yet, and Julia has one``.
+- **An operation that Julia does not have throws,** as in Julia: `length(missing)` throws a `MethodError`, and `if missing` a `TypeError`.
+- **A program can write own methods for it,** such as `Base.:(==)(first::Label, second::Missing)`. In Julia, a method such as `==(first::Label, second)` has no winner for the call with `missing`. Here, the method takes the call.
+- **It is the first value of a union without an address:** `Vector{Union{Missing,Int}}(undef, 2)` has two times `missing`, as `Vector{Union{Nothing,Int}}(undef, 2)` has two times `nothing`.
 
 ## The statements
 
@@ -804,7 +850,7 @@ A `===` of two types stays `false`, and a character is never `==` to a number.
 | the result of a method with a written type | `return 1` in `function f()::Float64` |
 | a scoped value in a `with` | `with(f, SCALE => 2)` |
 
-- A place with the type `Union{Nothing,Float64}` changes a number into a `Float64`. A place with more than one type of numbers, such as `Union{Int,Float64}`, changes none.
+- A place with the type `Union{Nothing,Float64}`, `Union{Missing,Float64}` or `Union{Missing,Nothing,Float64}` changes a number into a `Float64`. A place with more than one type of numbers, such as `Union{Int,Float64}`, changes none.
 - A number that does not fit throws an `InexactError`, such as 1.5 for a field `Int`. A whole number that a float can not hold gets the nearest float.
 - **A variable, an argument and a keyword change nothing,** as in Julia: `f(1)` finds no method `f(::Float64)`.
 - **An array, a dictionary, a set, a pair, a part of a text and a tuple of two or three parts** change by [a method of the library](../library/library.md#the-methods-of-convert), so a program that takes the library has `Row([1])` with a
@@ -840,7 +886,7 @@ The call `convert(Radius, 2)` then gives `Radius(2.0)`. A place with a type call
 
 - **`convert(T, value)` gives back a value that has the type `T`,** and changes a number or a character. The type can be a type parameter or a value that only the run knows, as in `convert(T, 1)` and `convert(typeof(x), y)`. A call that no method takes is an error of the edit, or throws the `MethodError` of Julia when only the run knows the types.
 - **An abstract type of numbers changes nothing yet.** `convert(Integer, 2.0)` and `convert(Number, 'a')` are errors of the edit. For a type or a value that only the run knows, they end the run. Julia gives `2` and `0x00000061`.
-- **A place with the type `Union{Nothing,Radius}`** calls the method for `Radius`, and never one for `nothing`.
+- **A place with the type `Union{Nothing,Radius}` or `Union{Missing,Radius}`** calls the method for `Radius`, and never one for `nothing` or `missing`.
 - **A value that fits calls no method.** Only a scoped value in a `with` asks `convert` for each value, as in Julia.
 - **The result must fit in the place.** For another value, the place throws the `TypeError` of Julia.
 - **A method with a type parameter can stop for the type of a place,** such as `T(value, value)` for a struct with one field. The place is then no error of the edit. As at a call by name, the run stops there, and the definition with the place gets a warning.
@@ -1283,6 +1329,7 @@ A dictionary finds a value by its key. It asks `isequal(a, b)` whether two value
 | a struct with an own `==` or `isequal` | the own method | its own method of `hash`. Without one it has none. |
 | another struct | `a === b` | `objectid` |
 | a type, a function, an address, `nothing` | `a == b`, but two addresses of two types are not equal | `objectid` |
+| `missing` | `b === missing` | `objectid` |
 | a `WeakRef` | `isequal` of its value | the hash of its value |
 
 ```julia
@@ -2319,7 +2366,7 @@ end
 | Function | It is `true` for |
 | --- | --- |
 | `ismutable(value)` | a `mutable struct`, an array, a text, a symbol, a type, a `WeakRef`, an `IOBuffer` and a `Task` |
-| `isbits(value)` | a number, a `Bool`, a character, an address, `nothing`, a function, and a struct, a tuple or a closure whose parts are all of these kinds |
+| `isbits(value)` | a number, a `Bool`, a character, an address, `nothing`, `Union{}`, a function, and a struct, a tuple or a closure whose parts are all of these kinds |
 
 - **A field of a struct counts with its written type.** So `isbits(WithOpen(1))` is `false` for a field without a type or with a union, also when the value in it is a number.
 - **A part of a tuple and a variable of a closure count with the type of their value,** because Julia gives a tuple and a closure this type: `isbits((get_open(1), 2))` is `true`. A tuple with a written type of its parts, such as
@@ -3078,6 +3125,9 @@ end
 | ``length is a function of the language; a method of it for a struct has the name `Base.length` `` | a definition with the name of a function, an operator or a type of the language, without `Base.` |
 | ``write a method of a function of the language as `function Base.length(argument::Type)`, …`` | another form after `function Base.`, such as `Base.:==`, which Julia does not read either, or a function without a method |
 | ``` `typeof` of Julia takes no method of a program here; a program can write methods of …``` | a method of another function of `Base`, such as `Base.sort` |
+| ``` `==` of Missing and Int gives `missing` in Julia, and the language does not have this yet; ask first with `=== missing`, or compare with `isequal` ``` | a comparison of a value of the type [`Missing`](#missing-a-value-that-is-not-known) |
+| `` `Union{}`: the argument value has the type `Union{}`, and no value has this type`` | [the type without a value](#the-type-without-a-value) as the type of an argument, of a field, of a keyword or of a result |
+| ``a part of Tuple{Union{},Int} is `Union{}`, and Julia has no such type`` | the same type in a tuple type |
 | ``there is no method ^(Float64, Float64); `x ^ y` with a float as the exponent needs a method of the program, …`` | a power with a float as the exponent, in a program without the group `library/power.gl` of the library |
 | ``the method of `Base.length` needs an argument that takes only structs and abstract types of the program, or `Function`, …`` | an own method that takes a call that the language computes. For a function whose method can take an `AbstractVector{T}`, the text names this type too. |
 | ``the number of the dimensions of an array is a whole number in the text, …`` | another value or type than a whole number or a type parameter at the second place of `AbstractArray` |
@@ -3396,6 +3446,7 @@ Each of them has a plan:
 - In a call that selects its method in the run, a type parameter is a value only in an assignment, in a `return`, in `===` and `<:`, in [a question about a type](#the-questions-about-a-type), and as an argument of a function of the program.
   `string(T)`, `typeof(T)`, `T isa DataType` and `Any[T]` end the run there, and no `catch` takes this end. In a call whose types the compiler knows, each of them has its value.
 - The value of a keyword gives a type parameter no type. In Julia it does.
+- When a limit leaves only `Union{}` for a type parameter, the parameter has no type, and its use is an error. Julia gives `Union{}`, for example for the `T` of `f(::Type{Union{Missing,T}}) where {T<:Item}` in the call `f(Missing)`.
 - The types of an exact code have at most 8 types inside each other. A call above this limit stops the run. Without the limit, a method that calls itself with `Box(x)` needs codes without end.
   A method that calls itself with three or more larger types, such as `Box(x)`, `Bag(x)` and `Cup(x)`, has thousands of codes, and an edit with it takes half a minute or more. Write `value::Any` in place of `value::T` there: the
   method then has one code.
@@ -3498,7 +3549,7 @@ Each of them has a plan:
 - In an `invoke`, the value at the place of `typeof(x)` is `x` itself, when `x` has an open type.
 - A warning for two methods without a winner comes from the meets of the call and two methods. It can name meets where a third method wins
   for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call gets warnings for at most 64 lists of meets.
-- The print of a union names its members with `Nothing` first and the others in the order of their names. Julia puts the types without fields
+- The print of a union names its members with `Missing` and `Nothing` first and the others in the order of their names. Julia puts the types without fields
   first, then the types whose values hold no pointer, and then the others, each group in the order of the names.
 - The language takes no union that a variable makes from two types, except a union with `Nothing`. [`name::Type = value`](#the-type-of-a-variable) names one.
 - Julia takes the type of a variable at a later value too, such as `limit = 1` and then `limit::Any = "none"`, and at a part of `a::Int, b = pair`. Both are refused.

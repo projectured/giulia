@@ -1441,7 +1441,7 @@ end
 function can_be_undefined(checker::FunctionChecker, type::Int)::Bool
     names = checker.program.names
     if type == NAME_STRING || type == NAME_SYMBOL || is_type_of_types(type) || is_vector_type(names, type) || is_open_type(checker.program, type)
-        return !holds_nothing_first(checker, type)
+        return find_first_value_type(checker, type) == 0
     elseif is_plain_or_address(names, type) || !is_layout_known(checker.program, type)
         return false
     end
@@ -1486,10 +1486,19 @@ function find_undefined_field(checker::FunctionChecker, type::Int)
     return 0
 end
 
-# Whether each element of a new array is `nothing`. In Julia, an array keeps the values of a union in itself when no type of the union has an address,
-# and `Nothing` is the first one.
-function holds_nothing_first(checker::FunctionChecker, type::Int)
-    return is_union_type(checker.program.names, type) && has_number(get_member_types(checker.program.names, type), NAME_NOTHING_TYPE) && has_no_address(checker, type, Int[])
+# The type of the value without data that each element of a new array has, or 0. In Julia, an array keeps the values of a union in itself when no type of the union has an address.
+# `Missing` is the first type, and `Nothing` the next one.
+function find_first_value_type(checker::FunctionChecker, type::Int)
+    names = checker.program.names
+    if !is_union_type(names, type)
+        return 0
+    end
+    for first in [NAME_MISSING, NAME_NOTHING_TYPE]
+        if has_number(get_member_types(names, type), first) && has_no_address(checker, type, Int[])
+            return first
+        end
+    end
+    return 0
 end
 
 # Whether no value of a type is or holds an address of a value in Julia. A struct can hold a value of its own type only by an address, as in `Union{Nothing,Node}`.
@@ -2222,12 +2231,18 @@ function set_test_types!(checker::FunctionChecker, node::Node, is_true::Bool)
         set_tested_type!(checker, node.children[1], node.children[2].name, is_true)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         is_same = is_true == (node.name == NAME_IDENTICAL)
-        if node.children[2].kind == NODE_NAME && node.children[2].name == NAME_NOTHING
-            set_tested_type!(checker, node.children[1], NAME_NOTHING_TYPE, is_same)
-        elseif node.children[1].kind == NODE_NAME && node.children[1].name == NAME_NOTHING
-            set_tested_type!(checker, node.children[2], NAME_NOTHING_TYPE, is_same)
+        if has_only_value(checker, node.children[2])
+            set_tested_type!(checker, node.children[1], node.children[2].type, is_same)
+        elseif has_only_value(checker, node.children[1])
+            set_tested_type!(checker, node.children[2], node.children[1].type, is_same)
         end
     end
+end
+
+# Whether a value is the only one of its type, such as `nothing` and `missing`. Then `===` with it tests the type, as `isa` does. The variables of a closure
+# come from the check of the method around it, and that check can wait for this one. So a closure, and a value whose type names one, tells no type.
+function has_only_value(checker::FunctionChecker, value::Node)::Bool
+    return value.type != 0 && !names_closure(checker.program.names, value.type) && has_one_value(checker.program, value.type)
 end
 
 # Whether `isa` can test a type: a value of it can exist, and the check does not refuse it. `Type{Label}` has values, but only an argument has it as its type, and no
@@ -2278,10 +2293,10 @@ function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
         return can_have_tested_type(checker, node.children[1], node.children[2].name, is_true)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         is_same = is_true == (node.name == NAME_IDENTICAL)
-        if node.children[2].kind == NODE_NAME && node.children[2].name == NAME_NOTHING
-            return can_have_tested_type(checker, node.children[1], NAME_NOTHING_TYPE, is_same)
-        elseif node.children[1].kind == NODE_NAME && node.children[1].name == NAME_NOTHING
-            return can_have_tested_type(checker, node.children[2], NAME_NOTHING_TYPE, is_same)
+        if has_only_value(checker, node.children[2])
+            return can_have_tested_type(checker, node.children[1], node.children[2].type, is_same)
+        elseif has_only_value(checker, node.children[1])
+            return can_have_tested_type(checker, node.children[2], node.children[1].type, is_same)
         elseif runs_exact_code(checker) && get_named_type(checker, node.children[1]) != 0 && get_named_type(checker, node.children[2]) != 0
             type = get_named_type(checker, node.children[1])
             other = get_named_type(checker, node.children[2])
@@ -3780,8 +3795,14 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
     if has_open_type(program, types)
         return find_open_method_type!(checker, node, name, types)
     end
+    is_language = !is_own
     is_own = is_own || !has_language_meaning(names, name, types)
-    if !is_own && find_language_method(names, name, types) != LANGUAGE_TREE
+    if gives_missing(name, types) && (is_language || name == NAME_EQUAL || name == NAME_LESS) && (!is_own || ask(program, ASK_SELECTION, get_slot!(names, name, types)) == "")
+        # For a type of the program, the other comparisons call `==` and `<`, and the program can have these two for `Missing`.
+        add_check_error!(checker, node, combine_texts(["`", get_text(names, name), "` of ", get_text(names, types[1]), " and ", get_text(names, types[2]),
+            " gives `missing` in Julia, and the language does not have this yet; ask first with `=== missing`, or compare with `isequal`"]))
+        return 0
+    elseif !is_own && find_language_method(names, name, types) != LANGUAGE_TREE
         return NO_METHOD
     end
     slot = get_slot!(names, name, types)

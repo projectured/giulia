@@ -1818,8 +1818,9 @@ it also fits each other one.
 
 - **The type of a variable** is the type of all its values: the wider of two types, or a union with `Nothing`. Two other types are an error, as before.
 - **The type of now** comes from the last assignment and from the tests: in the branch where `x isa T` holds, `x` has the type `T`, or its own type when that is narrower. In the
-  other branch, a union loses its members of the type `T`. `x === nothing` is `x isa Nothing`, and `!`, `&&`, `||` and a guard such as `x isa Label || return 0` combine
-  the tests. After an `if`, the branches that reach its end join. A loop gives each variable that it assigns its whole type.
+  other branch, a union loses its members of the type `T`. `x === nothing` is `x isa Nothing`, and so is `===` with each other value that is the only one of its type: `missing`,
+  a struct without fields that can not change, and a function with a name. A local function, and a value that holds one, tells no type: its variables come
+  from the check of the method around it, and that check can wait for this one. `!`, `&&`, `||` and a guard such as `x isa Label || return 0` combine the tests. After an `if`, the branches that reach its end join. A loop gives each variable that it assigns its whole type.
   A `catch`, a `finally` and the code after a `try` can start after each statement of the blocks before them, so they do the same.
   When the function has a variable with the name of a `catch`, as `failure` in `catch failure`, the `catch` assigns this variable.
 - **A test that narrows nothing:** a type that does not exist, and a type of which no value can exist, such as a struct with an error, narrow nothing. The check of
@@ -1841,7 +1842,7 @@ it also fits each other one.
 - **Shown by:** the tests "A value of an open type", "A branch whose test can never hold has no check and no result" and
   "Types and structs" of [CheckerTest.gl](../../test/CheckerTest.gl), "a use in code that never runs" of
   [BinderTest.jl](../../test/BinderTest.jl), "a variable whose name a `catch` has holds the exception behind each block around the `try`" of
-  [BlockValueTest.jl](../../test/BlockValueTest.jl), and `run_nothing`, `run_decided_tests` and `run_without_dead_code` of [LanguageProgram.gl](../../test/LanguageProgram.gl).
+  [BlockValueTest.jl](../../test/BlockValueTest.jl), "`===` with the only value of a type tells the type" of [MissingTest.jl](../../test/MissingTest.jl), and `run_nothing`, `run_decided_tests` and `run_without_dead_code` of [LanguageProgram.gl](../../test/LanguageProgram.gl).
 
 ## 103. The conditions of a method are two parts of its thing
 
@@ -6618,6 +6619,43 @@ end
   [MergeTest.jl](../../test/MergeTest.jl), "a merge gives an abstract type a method, and an agent decides about a method of a constant, as in the server in Julia" of
   [NewServerTest.jl](../../test/NewServerTest.jl), and "the methods of an abstract type are those of stock Julia" of [GeneralCodeTest.jl](../../test/GeneralCodeTest.jl).
 
+## 275. `Union{}` is a value with a type of its own
+
+**Built** in [Reader.gl](../../compiler/Reader.gl), [TypeMatch.gl](../../compiler/TypeMatch.gl) and [MadeType.h](../../runtime/MadeType.h) by step 1 of
+[a-program-has-missing-and-the-empty-union.md](../../plan/pending/a-program-has-missing-and-the-empty-union.md). **The owner** decided on 2026-12-27 that the language gets `Union{}`. **The form is a proposal.**
+
+The editor uses `Union{}` as a mark for "no document type", for example as the default value of a keyword with the type `Type`.
+
+- **It is the union without members.** Each rule for a union holds: all its members stand below each type, so `Union{} <: T` is `true`.
+- **As a value, its type is `Core.TypeofBottom`,** the fourth type below `Type`. **Rejected: the type `Union`.** `Union{} isa Union` is then `true`, and a method `pick(::Union)` takes the value. Julia has another answer for both.
+- **No program can write the name of this type.** The editor does not use it, and in Julia it is no name of `Base`.
+- **`Vector{Union{}}` and `Box{Union{}}` are types,** because `T[]` and `Box{T}` are correct in a method that gets `Union{}` for `T`. No place of a value has this type: a field, an argument, a keyword and a result with it are an error.
+- **A tuple type with such a part ends the run,** and no `catch` takes this end. Julia throws an `ErrorException` there. The message names the type, because a program that a converter wrote can make it by mistake.
+- **`Vector{<:T}` gives `T` no type for a `Vector{Union{}}`,** as in Julia: the limit has no lowest type to give. So `f(items::Vector{<:T}, value::T) where {T}` takes `f(Union{}[], 1)` with `Int` for `T`.
+- **Shown by:** [EmptyUnionTest.jl](../../test/EmptyUnionTest.jl), which compares each use with stock Julia.
+
+## 276. An operation that gives `missing` in Julia ends the run
+
+**Built** in [Type.gl](../../compiler/Type.gl), [LanguageMethod.gl](../../compiler/LanguageMethod.gl) and [OpenOperation.h](../../runtime/OpenOperation.h) by step 2 of
+[a-program-has-missing-and-the-empty-union.md](../../plan/pending/a-program-has-missing-and-the-empty-union.md). **The owner** decided on 2026-12-26 that `missing` is a value to store, to print and to compare with `===` and `isequal`, and that an
+operation on it ends the run. **The form is a proposal.**
+
+In Julia, `missing == 1` gives `missing` and no `Bool`. The editor uses `missing` as a mark that no other value can be, and it asks for it only with `===` and `ismissing`.
+
+- **`Missing` is a struct without fields that the compiler defines,** as `WeakRef`. The library has the constant `const missing = Missing()`. The run process knows the type by the kind of its description.
+- **An open `==` has the same code as before.** The code compares numbers itself, and it asks the run process for each other pair of values. The run process finds `missing` there, and it ends the run.
+- **`catch` does not take the end.** The program is correct in Julia, so an exception would give another result in silence.
+- **Rejected: all rules of Julia.** Each open comparison then gives a `Bool` or `missing`, so each `if a == b` with open values needs a second test. This way can still come later, because only an end of the run changes.
+- **Rejected: a struct of the library with own methods of `==`, `<` and `!`.** The language gives no way to end the run that no `catch` takes, and each open `==` of each program gets three more methods.
+- **`Missing` stands first in a union,** and `Nothing` next, as in Julia. So a new array of `Union{Missing,Int}` holds `missing`.
+- **A place such as `Union{Missing,Float64}` changes a number** into a `Float64`, as `Union{Nothing,Float64}` does.
+- **A type parameter beside `Missing` can stand alone** when the program has a method for `Missing` itself. `nonmissingtype(::Type{Union{Missing,T}}) where {T}` gives `T`, and only for `Missing` this `T` has no type. The method `nonmissingtype(::Type{Missing})`
+  takes this call. When an edit takes this method away, the first one has the error again. The rule holds for each function and each union.
+- **A test with `===` and the only value of a type tells the type of the variable,** as `=== nothing` does, and it holds for each such type, also for a struct without fields of a program. **The owner** on 2026-12-30: "Yes, I agree with way A". So `first = size` behind `size === Absent()` gives `first` the type
+  `Absent`, and `first = 0` after it is an error that names the form `first::Any = …`, as it is behind `size isa Absent`. *Rejected for now:* `first` gets the union type of `size` by itself, and the rule only for `nothing` and `missing`.
+- **The limit:** a program method such as `==(first::Label, second)` takes `Label(1) == missing`. In Julia, this call has no winner.
+- **Shown by:** [MissingTest.jl](../../test/MissingTest.jl), and [OperationComparison.jl](../../test/OperationComparison.jl), which gives `missing` to each operation beside each other kind of value.
+
 ## 277. The last search before a run stops empties a row of pages
 
 **Built** ([Machine.c](../../runtime/Machine.c)). **The owner** approved the build on a branch on 2026-12-27. **The way: a proposal.** When a run needs free pages in a row and a normal search gives no such row, one more search
@@ -6663,7 +6701,7 @@ only when it is the version that the server needs. [seed.md](../package/server/s
 ## 279. An executable writes the places of the calls, and the store names them
 
 **The owner** approved on 2026-12-27 that the store names the calls of a fault, and that each file has the sizes of its frames for it. **The form: a proposal** in
-[a-fault-in-an-executable-names-its-place.md](../../plan/pending/a-fault-in-an-executable-names-its-place.md).
+[a-fault-in-an-executable-names-its-place.md](../../plan/done/a-fault-in-an-executable-names-its-place.md).
 
 ```text
 editor: the index 5 is outside, the number of elements is 4
@@ -6821,6 +6859,7 @@ Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes
 [language.md](../package/compiler/language.md#an-array-without-a-written-type) has the rule.
 
 - **The compiler finds the type when it knows the types of the values, and the run process finds the others.** Both have the rule of Julia: `promote_type` from the first value to the last one, with `typejoin` for two types without an own rule.
+  `Nothing` and `Missing` stay beside the type of the other values.
 - **A value then goes to a place of this type,** as in `Shape[a, b]`. The check puts the call of `convert` around it, and the code of a run asks the run process again with the value that the method gives
   ([decision 281](#281-a-place-calls-a-method-of-convert-for-a-value-that-does-not-fit)). Only one of two arrays or one of two pairs can need this, so each other array has no code for it.
 - **The checker gets a type above each type of the run.** Two values of the type `Box{<:Shape}` give an array whose elements have the type `Box`, and not `Box{<:Shape}`, because Julia joins no parts in braces.

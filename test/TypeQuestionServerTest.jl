@@ -96,7 +96,7 @@ end
         @test find_work(ask("set"; input = "struct Ring <: Shape end\n")) == (2, 1, ["test_shapes"])
         # The type moves from one list to another one, and a list has no type with an error.
         @test find_work(ask("set"; input = "struct Ring <: Format end\n")) == (2, 2, ["test_found_subtypes", "test_subtypes"])
-        answer = ask("set"; input = "struct Ring <: Format\n    size::Missing\nend\n")
+        answer = ask("set"; input = "struct Ring <: Format\n    size::Absent\nend\n")
         @test contains(answer, "\"errors\": [{\"slot\": \"Ring\"") && find_work(answer)[3] == []
         ask("delete", "Ring")
         # The lists have the order of the names of now.

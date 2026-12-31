@@ -79,13 +79,14 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
 // place and the size of each part. Only `isa`, a call with values of open types, a write into a field that the run finds, `===` and the walk over a
 // tuple read what follows the places. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT` or `DESCRIPTION_UNION`. The second one
-// is a union, `Any` or `Type`: it has the type numbers of its members in the place of the supertypes, `Any` has a 0 there, and `Type` has `DataType`, `UnionAll` and `Union`. `DESCRIPTION_TUPLE` is the kind
-// of two descriptions only, those of the slots `type Tuple` and `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
-// `DESCRIPTION_TASK` is `Task`, a struct whose stack keeps values alive too. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value
-// has: the types of its parts are in the place of the supertypes, and the last one is that of each part from there on. The description of `Tuple` has the type number of
-// `Any` at its end, which is the type of each part.
+// is a union, `Any` or `Type`: it has the type numbers of its members in the place of the supertypes. `Any` has a 0 there, `Union{}` has none, and `Type`
+// has `DataType`, `UnionAll`, `Union` and `Core.TypeofBottom`. `DESCRIPTION_TUPLE` is the kind of two descriptions only, those of the slots `type Tuple` and
+// `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive. `DESCRIPTION_TASK` is `Task`, a struct whose stack
+// keeps values alive too. `DESCRIPTION_MISSING` is `Missing`, a struct without fields. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value has: the types of its parts are in the place of
+// the supertypes, and the last one is that of each part from there on. The description of `Tuple` has the type number of `Any` at its end, which is the type
+// of each part.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK,
-                       DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_REPEATED = 10 };
+                       DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_MISSING, DESCRIPTION_REPEATED };
 // `IDENTITY_FIELDS` is that of a closure of a general code that uses a type parameter, and of a struct with such a closure in a field: the closure has the list of the types that a
 // selection found, and only the types that its text uses count. So `===` walks over the fields. The size of a part that is a type, the address of its description, is `TYPE_PART_SIZE`,
 // because two types at two addresses can be one type in Julia.
@@ -179,7 +180,7 @@ typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
     int64_t seed;                       // the number with which `objectid` starts for the type; for a struct that can change 1 when it can not change in Julia, and else 0
-    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll`, `Union` and `Type`;
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll`, `Union` and `Type`; 2 for `Core.TypeofBottom`;
                                         // for a struct that leaves a type parameter open, an `OpenStruct`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
@@ -205,7 +206,7 @@ static inline const JuliaPart *find_julia_part(const TypeDescription *descriptio
     return (const JuliaPart *)word;
 }
 
-// The type beside `Nothing` of a place: the type of the place, or the only other type in a union. It is 0 for a union with more types and for `Any`.
+// The type beside `Nothing` and `Missing` of a place: the type of the place, or the only other type in a union. It is 0 for a union with more types and for `Any`.
 static inline int64_t find_needed_type(char *const *table, int64_t type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     if (description->kind != DESCRIPTION_UNION) return type;
@@ -213,17 +214,21 @@ static inline int64_t find_needed_type(char *const *table, int64_t type) {
     int64_t needed = 0;
     for (int64_t index = 0; index < members[-1]; index++) {
         if (!members[index]) return 0;
-        if (find_julia_part((const TypeDescription *)table[members[index]])->kind == VALUE_NOTHING) continue;
+        const TypeDescription *member = (const TypeDescription *)table[members[index]];
+        if (member->kind == DESCRIPTION_MISSING || find_julia_part(member)->kind == VALUE_NOTHING) continue;
         if (needed) return 0;
         needed = members[index];
     }
     return needed;
 }
 
-// Whether a type has only one value: `Nothing`, and a struct that can not change, a function or a tuple whose parts all have such types.
+// Whether a type is `Core.TypeofBottom`, whose only value is `Union{}`.
+static inline bool is_type_of_empty_union(const JuliaPart *part) { return part->kind == VALUE_DATA_TYPE && part->count == 2; }
+
+// Whether a type has only one value: `Nothing`, the type of `Union{}`, and a struct that can not change, a function or a tuple whose parts all have such types.
 static inline bool has_one_value(char *const *table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (part->kind == VALUE_NOTHING) return true;
+    if (part->kind == VALUE_NOTHING || is_type_of_empty_union(part)) return true;
     if (!has_inline_parts(part->kind)) return false;
     for (int64_t index = 0; index < part->count; index++)
         if (!has_one_value(table, part->fields[2 * index + 1])) return false;
@@ -783,7 +788,7 @@ typedef struct Machine {
     // `selected_types` has the types that the last selection of a method found for its type parameters, a 0 for one without a type, or it is NULL.
     int64_t (*make_type)(char **table, const int64_t *form, const int64_t *types);
     char *(*make_struct)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
-    Array *(*make_array)(char **table, int64_t type, int64_t count, const char *filler);
+    Array *(*make_array)(char **table, int64_t type, int64_t count, char *nothing);
     Array *(*collect_values)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
     // `holds_value` says whether a value is one of a type.
     const int64_t *selected_types;

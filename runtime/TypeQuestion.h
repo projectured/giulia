@@ -11,7 +11,7 @@ enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QU
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
 static const int64_t *get_type_list(const TypeDescription *description) { return description->places + description->place_count; }
 
-// A type as a value of the type `Type`: the address of its description in a box, whose type is `DataType`, `UnionAll` or `Union`. The description of `Type` names
+// A type as a value of the type `Type`: the address of its description in a box, whose type is `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom`. The description of `Type` names
 // them, in this order.
 static int64_t make_type_value(char **table, int64_t type, int64_t type_type) {
     check_type_value(table, type);
@@ -68,7 +68,7 @@ static int64_t find_supertype(char **table, int64_t type, int64_t any_type) {
     refuse_backtrace(table, type, "supertype");
     // `Core.AnyType` is the last one in the list of `Type`, and in the lists of the types whose values are types, behind `Type`. Julia gives it for each of them.
     if (part->kind == VALUE_DATA_TYPE || is_type_of_types(table, type)) return (int64_t)table[supertypes[supertypes[0]]];
-    if (has_members(description)) stop_field(table, "`supertype` takes no union, as in Julia");
+    if (is_union_description(description)) stop_field(table, "`supertype` takes no union, as in Julia");
     // The first type of the list for `Pair{Int}` is its name `Pair`.
     int64_t first = 1 + (supertypes[0] && supertypes[1] == find_type_family(table, type));
     // Two types that leave a type parameter open are the same in Julia only when their type parameters have the same names.
@@ -89,7 +89,7 @@ static int64_t find_type_without_braces(char **table, int64_t type, int64_t arra
     const JuliaPart *part = find_julia_part(description);
     if (part->kind == VALUE_ARRAY || is_open_array(table, type)) return (int64_t)table[array_type];
     refuse_backtrace(table, type, "get_type_without_braces");
-    if (has_members(description)) stop_field(table, "`get_type_without_braces` takes no union, as in Julia");
+    if (is_union_description(description)) stop_field(table, "`get_type_without_braces` takes no union, as in Julia");
     // The number of `Tuple` or `NamedTuple` is the start for `objectid` of a tuple, and these two are their own answers.
     if (part->kind == VALUE_TUPLE || part->kind == VALUE_NAMED_TUPLE) return (int64_t)table[part->seed];
     if (part->kind == VALUE_OPEN_TUPLE && description->kind != DESCRIPTION_REPEATED) return (int64_t)table[type];
@@ -141,7 +141,7 @@ static int64_t find_type_name(char **table, int64_t type) {
     const JuliaPart *part = find_julia_part(description);
     if (part->kind == VALUE_FUNCTION) return find_function_name(table, type, true);
     refuse_backtrace(table, type, "nameof");
-    if (has_members(description)) stop_field(table, "`nameof` takes no union, as in Julia");
+    if (is_union_description(description)) stop_field(table, "`nameof` takes no union, as in Julia");
     if (strcmp(name_type(table, type), "Core.AnyType") == 0) return find_name_symbol(table, "AnyType", 7);
     const char *name = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "Array" : part->kind == VALUE_POINTER ? "Ptr" : has_part_names(part) ? "NamedTuple" :
                        part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ? "Tuple" : NULL;
@@ -240,7 +240,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_SUPERTYPE: return find_supertype(table, part->type, other_type);
     case TYPE_QUESTION_BELOW: return is_subtype(table, part->type, other_type);
     case TYPE_QUESTION_HOLDS: return can_hold_value(table, part->type, other);
-    case TYPE_QUESTION_ABSTRACT: return (description->kind == DESCRIPTION_ABSTRACT && !is_open_struct(part)) || (description->kind == DESCRIPTION_UNION && !has_members(description));
+    case TYPE_QUESTION_ABSTRACT: return (description->kind == DESCRIPTION_ABSTRACT && !is_open_struct(part)) || (description->kind == DESCRIPTION_UNION && !is_union_description(description));
     case TYPE_QUESTION_CONCRETE: return is_concrete_type(table, part->type);
     case TYPE_QUESTION_STRUCT:
         // The kinds up to that of a character are those of the primitive types and that of a text, which is a struct in Julia.

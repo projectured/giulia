@@ -5,7 +5,7 @@
 #     [1, 2.5]                   Vector{Float64}               two types of numbers have the type to which an operation changes them
 #     [[1], [2.5]]               Vector{Vector{Float64}}       so do the elements of two arrays, when one of the arrays has this type already; else the array holds each `Vector`
 #     [:a => 1, :b => "x"]       Vector{Pair{Symbol,Any}}      and the two parts of two pairs
-#     [1, nothing]               Vector{Union{Nothing,Int}}    `Nothing` makes a union
+#     [1, nothing]               Vector{Union{Nothing,Int}}    `Nothing` makes a union, and so does `Missing`
 #     [Circle(1), Square(2)]     Vector{Shape}                 two other types have the nearest type above both, as `typejoin` finds it, which is `Any` for a number and a text
 #     [Box(1), Box("a")]         Vector{Box}
 #     [(1, "a"), (2.5, "b")]     Vector{Tuple{Real,String}}    two tuples join part by part, and no number changes there
@@ -40,14 +40,14 @@ function promote_types(program::Program, type::Int, other::Int, is_limit_type::B
         return type
     end
     members = Int[]
-    has_nothing = false
-    # Julia changes no value for a union of more types beside `Nothing`, which is the type of the elements of another array here.
+    kept = Int[]                             # `Nothing` and `Missing`, which stay beside the type of the other values
+    # Julia changes no value for a union of more types beside them, which is the type of the elements of another array here.
     has_union = false
     for given in [type, other]
         count = length(members)
         for member in list_union_members(names, given)
-            if member == NAME_NOTHING_TYPE
-                has_nothing = true
+            if member == NAME_NOTHING_TYPE || member == NAME_MISSING
+                push!(kept, member)
             else
                 push!(members, member)
             end
@@ -55,7 +55,7 @@ function promote_types(program::Program, type::Int, other::Int, is_limit_type::B
         has_union = has_union || length(members) > count + 1
     end
     if length(members) == 0
-        return NAME_NOTHING_TYPE
+        return make_union_type(names, kept)
     end
     promoted = members[1]
     if is_limit_type
@@ -68,10 +68,11 @@ function promote_types(program::Program, type::Int, other::Int, is_limit_type::B
             promoted = promote_members(program, promoted, members[index], is_limit_type)
         end
     end
-    if !has_nothing || promoted == NAME_ANY || promoted == NO_ELEMENT_TYPE
+    if length(kept) == 0 || promoted == NAME_ANY || promoted == NO_ELEMENT_TYPE
         return promoted
     end
-    return make_union_type(names, [promoted, NAME_NOTHING_TYPE])
+    push!(kept, promoted)
+    return make_union_type(names, kept)
 end
 
 # The types in a union, or the type itself. For the type of a type parameter, it is its limit.

@@ -154,7 +154,7 @@ function can_be_type(program::Program, type::Int)
         if is_subtype(program, member, NAME_TYPE_TYPE)
             return true
         end
-        for type_of_types in NAME_DATA_TYPE:NAME_UNION
+        for type_of_types in NAME_DATA_TYPE:NAME_TYPE_OF_BOTTOM
             if is_subtype(program, type_of_types, member)
                 return true
             end
@@ -610,7 +610,7 @@ function write_named_type!(writer::LlvmWriter, node::Node)
     return add_value!(writer, ["inttoptr i64 ", write_type_answer!(writer, node, TYPE_QUESTION_DATA_TYPE, address, "null"), " to ptr"])
 end
 
-# The address of a description that only the run knows, as a value of the type `Type`. The run process makes its box, because the type of the value is `DataType`, `UnionAll` or `Union`.
+# The address of a description that only the run knows, as a value of the type `Type`. The run process makes its box, because the type of the value is `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom`.
 function write_open_type_value!(writer::LlvmWriter, node::Node, type::String)::String
     box = write_type_answer!(writer, node, TYPE_QUESTION_VALUE, type, write_type_value!(writer, NAME_TYPE_TYPE))
     return add_value!(writer, ["inttoptr i64 ", box, " to ptr"])
