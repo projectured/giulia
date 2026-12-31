@@ -1021,6 +1021,7 @@ function describe_quote(code)
     values = String[]
     code = replace_values!(values, code)
     IS_IN_QUOTE[] = true
+    QUOTED_VALUES[] = values
     text = try
         describe_in_code(describe_code_part, code)
     finally
@@ -1030,6 +1031,7 @@ function describe_quote(code)
 end
 
 const IS_IN_QUOTE = Ref(false)
+const QUOTED_VALUES = Ref(String[])
 
 fill_values(text, values) = sort_union_members(replace(text, r"(?<!\\)\$(\d+)" => mark -> values[parse(Int, mark[2:end])]))
 
@@ -1308,8 +1310,17 @@ function describe_generator(rule)
     name isa Symbol ? describe_part_name(name) : describe_part_names(name)
     make_closure(value) = describe_closure("-", [name], nothing, Expr(:block, value))
     items = condition === nothing ? describe_value(values) : join_parts("Base.Filter", make_closure(condition), describe_value(values))
-    return join_parts("Base.Generator", name === value && !is_unused_name(name) ? repr(name) : make_closure(value), items)
+    return join_parts("Base.Generator", is_same_name(name, value) && !is_unused_name(name) ? describe_quoted_name(name) : make_closure(value), items)
 end
+
+"Whether two parts of a rule are one name. In a quote, each `\$` has a mark of its own here, and the compiler has one mark for `\$name` and `\$name`."
+function is_same_name(name, value)
+    is_value_mark(name) && is_value_mark(value) || return name === value
+    texts = [QUOTED_VALUES[][parse(Int, string(mark)[2:end])] for mark in (name, value)]
+    return allequal(texts) && occursin(r"^\(\$ [^() ]+\)$", texts[1])
+end
+
+describe_quoted_name(name) = is_value_mark(name) ? join_parts("symbol", name) : repr(Symbol(name))
 
 "The parts of `(width = 3,)` or of `(; width, size.height, depth = 4, options...)`. Only behind the `;`, a variable or a field gives its name, and a list can stand."
 function describe_named_parts(args)
@@ -1382,7 +1393,8 @@ end
 function describe_node(names, node; has_value = false)
     (; kind) = node
     Compiler.is_enclosed_assignment(node) && return describe_node(names, only(node.children))
-    children = Compiler.open_keywords(node.children)     # the reader puts the keywords of a call with a list into one tuple
+    # The reader puts the keywords of a call with a list into one tuple. The test of a list from a rule can stand in a block of its own, which the text does not have.
+    children = map(Compiler.get_written_test, Compiler.open_keywords(node.children))
     is_struct = kind in (Compiler.NODE_STRUCT, Compiler.NODE_MUTABLE_STRUCT)
     name = kind in (Compiler.NODE_INTEGER, Compiler.NODE_BOOL, Compiler.NODE_CHARACTER) || node.name == 0 ? "" : names.texts[node.name]
     is_choice = Compiler.is_conditional(node)
@@ -1421,7 +1433,7 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_INTEGER && return repr(node.name)
     kind == Compiler.NODE_FLOAT && return describe_float(name)
     kind == Compiler.NODE_CHARACTER && return repr(reinterpret(Char, UInt32(node.name)))
-    kind == Compiler.NODE_SYMBOL && return repr(Symbol(name))
+    kind == Compiler.NODE_SYMBOL && return JuliaReader.describe_quoted_name(name)
     kind == Compiler.NODE_FIELD_NAME && return ":" * name
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
