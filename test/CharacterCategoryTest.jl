@@ -1,6 +1,6 @@
-# `category_code`, `is_id_start_char` and `is_id_char` of each character, and `unsafe_wrap` of a text. Stock Julia runs the same program with its own functions.
+# `category_code`, `is_id_start_char`, `is_id_char` and `isidentifier` of each character, and `unsafe_wrap` of a text. Stock Julia runs the same program with its own functions.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls")
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls", "SmallFunctionUse")
 
 const CATEGORIES_OF_CHARACTERS = """
     function open_value(value)::Any
@@ -45,4 +45,37 @@ const NAMES_OF_JULIA = "const category_code, is_id_start_char, is_id_char = Base
     bytes = ["return string(sum_bytes(unsafe_wrap(Vector{UInt8}, $text)), unsafe_wrap(Vector{UInt8}, $text), typeof(unsafe_wrap(Vector{UInt8}, open_value($text))))" for text in ("\"\"", "\"abc\"", "\"é€\"", "\"\\xff\"")]
     push!(bytes, "return try_call(() -> unsafe_wrap(Vector{UInt8}, open_value(SubString(\"abc\", 2))))")
     @test compare_bodies(CALL_LIBRARY * "\n" * read_groups("codeunits.gl"), CATEGORIES_OF_CHARACTERS, [ranges; broken; codes; bytes]; julia_head = NAMES_OF_JULIA) == []
+end
+
+const NAME_PROGRAM = """
+    # For each code point, 0 for a character that a name can not have, 1 for one that it can start with, and 2 for one that it can have only behind its first one.
+    function run_characters(text::String)::String
+        kinds = UInt8[]
+        for code in 0:1114111
+            character = string(Char(code))
+            kind = 48
+            if isidentifier(character)
+                kind = 49
+            elseif isidentifier(string("a", character))
+                kind = 50
+            end
+            push!(kinds, UInt8(kind))
+        end
+        return String(copy(kinds))
+    end
+    function run_names(text::String)::String
+        lines = String[]
+        for name in split(text, '\\n')
+            push!(lines, string(isidentifier(name), isidentifier(String(name)), isidentifier(Symbol(name))))
+        end
+        return join_texts(lines, "\\n")
+    end
+    """
+
+@testset "`isidentifier` knows each character of stock Julia" begin
+    names = ["", "a", "a1", "1a", "a!", "!a", "true", "false", "trues", "nothing", "end", "αβ", "a b", "x′", "∑", "é", "e\u301", "\u301", "a\xff", "\xc3", "_", "a.b", "日本", "😀"]
+    characters, listed = run_calls(compile_program(string(SMALL_LIBRARY, TEXT_FUNCTIONS, NAME_PROGRAM)), ["run_characters" => "", "run_names" => join(names, "\n")]; time_limit = 60.0)
+    describe_character(text) = Base.isidentifier(text) ? '1' : Base.isidentifier("a" * text) ? '2' : '0'
+    @test characters.text == join(describe_character(string(Char(code))) for code in 0:0x10ffff)
+    @test listed.text == join((string(Base.isidentifier(name))^3 for name in names), "\n")
 end
