@@ -600,6 +600,23 @@ function test_printer_moves_a_comment_behind_end_into_the_block()
            "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
 end
 
+# A macro call as a definition loses its parentheses, and no comment before the `)` goes to the next definition.
+function test_printer_keeps_a_comment_before_the_end_of_a_macro_call_in_parentheses()
+    made = make_lines(["# one",
+                       "# two",
+                       "@n b                                         # three",
+                       "",
+                       "# four",
+                       "@n begin",
+                       "    c                                        # five",
+                       "end",
+                       "",
+                       "# six",
+                       "const A = 1"])
+    return print_text("# one\n(@n(b) # three\n# two\n)\n\n(@n begin\n c # five\nend\n# four\n)\n\n# six\nconst A = 1") == made && print_text(made) == made &&
+           print_text("(@n(b)\n# two\n)") == "# two\n@n b\n"
+end
+
 # A function in a value has its lines when a comment stands behind its head, and else it is `s() = 5`. The statement `h() = 1` has the comment behind its line.
 function test_printer_keeps_the_comment_behind_the_head_of_a_function_in_a_value()
     made = make_lines(["function f()",

@@ -40,9 +40,29 @@ function read_definition_notes!(reader::NoteReader, tree::Node, stop::Int)
     read_description!(reader, tree)
     read_spellings!(reader, tree)
     if reader.next <= length(reader.comments) && reader.comments[reader.next].first < stop
+        count = length(reader.notes)
         read_statement_notes!(reader, tree, stop)
+        # A macro call in parentheses ends before its `)`. A comment between them stands above the call, as one between its parts.
+        add_above_note!(reader, tree, count, take_comments!(reader, stop))
     end
     return reader.notes
+end
+
+# Add a comment at the end of the note above a node. The note is the first one behind the first `count` notes.
+function add_above_note!(reader::NoteReader, node::Node, count::Int, text::String)
+    if text == ""
+        return
+    end
+    above = join_comments(remove_above_note!(reader, node, count), text)
+    push!(reader.notes, Note(node.number, NOTE_ABOVE, above))
+    # The notes stand in the order of the text.
+    place = length(reader.notes)
+    while place > count + 1
+        note = reader.notes[place]
+        reader.notes[place] = reader.notes[place - 1]
+        reader.notes[place - 1] = note
+        place = place - 1
+    end
 end
 
 # Take the comment that stands before the first definition with an empty line between them. It belongs to the whole text.
