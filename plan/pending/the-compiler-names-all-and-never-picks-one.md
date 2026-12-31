@@ -418,10 +418,10 @@ the owner.
 - [ ] **Step 2: each place names all.** Section 3, with the decisions C to F for the places of section 3.4. *Needs* step 1. `open-types-proof` is on `main`. The part for
   decision C also needs `types-that-select` on `main`, because this branch changes the same code.
 
-  - [ ] **2.1** the group of the methods that call each other (section 3.2, [decision 360](../../documentation/design/architecture-decisions.md#360-a-circle-of-questions-gets-its-answers-when-it-is-complete)).
-    It is built, and its tests run.
-  - [ ] **2.2** the obstacles as a list, the messages with all names, and `blocked_by` as a list
-    ([decision 361](../../documentation/design/architecture-decisions.md#361-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). They are built, and their tests run.
+  - [x] **2.1** the group of the methods that call each other (section 3.2, [decision 360](../../documentation/design/architecture-decisions.md#360-a-circle-of-questions-gets-its-answers-when-it-is-complete)).
+    The near test files pass, and the measures 3 and 4 hold (section 5).
+  - [x] **2.2** the obstacles as a list, the messages with all names, and `blocked_by` as a list
+    ([decision 361](../../documentation/design/architecture-decisions.md#361-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). The near test files pass.
   - [x] **2.3** the run process, which names each method that no other one beats (`ProgramRunTest`, `BuildTest` and `BuildFileTest`).
   - [ ] **2.4** decision C: an error when a type parameter can get two types.
   - [ ] **2.5** decision D: the type above all results.
@@ -448,6 +448,20 @@ The limits are proposals.
 | 5 | differences in 1,000 programs of the comparison `numbers`, with 3 stores each | 0 |
 
 If a limit does not hold, the report names the cause, and the owner decides.
+
+**Measures 3 and 4 hold** (2026-12-31, commit `24ca894b2`, one core). `chain` is a circle of functions in which each one calls the next one. `open` is one function with a method for each of
+many structs, and each method calls the function with a value of an unknown type, so each method can call each other one. *Before* is the state with a list in each error (`29ce98fa6`).
+
+| Circle | Methods | Time of the check | Kept answers | Before: time | Before: kept answers |
+|---|---:|---:|---:|---:|---:|
+| `chain` | 1,000 | 0.02 s | 0.18 MB | 0.27 s | 8.0 MB |
+| `chain` | 2,000 | 0.05 s | 0.36 MB | 1.55 s | 34 MB |
+| `chain` | 6,000 | 0.14 s | 1.1 MB | stopped at 4 GB of memory | |
+| `open` | 1,000 | 0.27 s | 0.24 MB | not measured | |
+| `open` | 2,000 | 0.94 s | 0.50 MB | not measured | |
+
+The kept answers grow with the number of the methods. The time of `open` grows with its square, because each of the calls has each method as an obstacle: 2,000 methods took 2.7 GB of memory at most.
+A circle of this kind in the converted editor has at most 5,851 names by the names of the functions, and its real size is not known: count the circles there before the land.
 
 ## 6. What changes in other plans and documents
 
