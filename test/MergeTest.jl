@@ -873,9 +873,9 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     end
 end
 
-# A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
+# A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds. A seed is good when its random steps give each kind of conflict.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(70), 200)
+    counts = compare_merges(MersenneTwister(95), 200)
     @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3 && counts[:field_conflicts] > 0
 end
 

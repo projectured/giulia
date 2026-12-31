@@ -1338,6 +1338,21 @@ function check_struct_fields!(reading::Reading, node::Node)
     node.children = children
 end
 
+# The name `wrap` of `wrap₄₁₂` and of `wrap`.
+function remove_short_number!(names::TextTable, name::Int)
+    text = get_text(names, name)
+    place = find_short_number(text)
+    if place == 0
+        return name
+    end
+    return get_number!(names, get_text_part(text, 1, place - 1))
+end
+
+# Whether a struct has a `global` for the function of a method. In a file of the store, each definition has its number, as `function reset₄(…)`, and the name behind the `global` has none.
+function has_global_of_method(names::TextTable, node::Node, method::Node)
+    return has_global_function(node, method.name) || has_global_function(node, remove_short_number!(names, method.name))
+end
+
 # A function inside a struct is a method of the struct, or one of a function that a `global` of the struct names. When a method of such a function makes a value of the struct with `new`,
 # it keeps the struct. Each other one means the same outside of the struct. The code for a macro has only what its text has.
 function check_struct_method!(reading::Reading, node::Node, method::Node)
@@ -1352,7 +1367,7 @@ function check_struct_method!(reading::Reading, node::Node, method::Node)
         add_code_error!(reading, method, combine_texts(["`", called, "{…}` inside the struct ", name, ": only the struct has types in braces behind its name; write a `where` behind the arguments of ",
             called]))
     elseif method.name != node.name
-        if !has_global_function(node, method.name)
+        if !has_global_of_method(reading.names, node, method)
             called = get_text(reading.names, method.name)
             add_code_error!(reading, method, combine_texts(["a function inside the struct ", name, " is a method of it, so it has the name ", name,
                 "; write `global ", called, "` before it for a method of the function ", called, " of the program"]))

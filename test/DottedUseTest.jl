@@ -172,6 +172,32 @@ const DOTTED_USES = """
         push!(parts, describe(items))
         return join_texts(parts, "; ")
     end
+    function read_number(text::String)::Any
+        length(text) == 3 && return 2.5
+        return text
+    end
+    # One value is converted before the loop, also when no place gets it. The elements of a list are not.
+    function run_empty_writes(text::String)
+        items = [1, 2, 3]
+        empty = Int[]
+        texts = String[]
+        mixed = Any[]
+        grid = make_grid(2, 2)
+        value = read_number(text)
+        parts = String[]
+        for call in (() -> items[2:1] .= 2.5, () -> items[Int[]] .= 2.5, () -> items[[false, false, false]] .= 2.5, () -> items[items .> 9] .= 2.5, () -> grid[1:2, 2:1] .= 2.5, () -> grid[[false, false], 1] .= 2.5,
+                     () -> grid[grid .> 99] .= 2.5, () -> empty .= 2.5, () -> empty .= "a", () -> empty .= nothing, () -> items[2:1] .= "a", () -> items[2:1] .= value, () -> empty .= value, () -> empty .= Ref(2.5),
+                     () -> fill!(empty, value), () -> falses(0) .= 2, () -> texts .= 1,
+                     () -> items[2:1] .= [2.5], () -> items[2:1] .= [2.5][1:0], () -> items[2:1] .= (2.5,), () -> empty .= half.(5), () -> empty .= 2 .+ 0.5, () -> items[2:1] .= 2.0, () -> mixed .= 2.5,
+                     () -> items[2:3] .= 2.5, () -> items[2:3] .= [4.0, 2.5])
+            push!(parts, describe_try(() -> collect(call())))
+        end
+        lists = [Float64[], Float64[]]
+        lists .= Ref([1, 2])
+        push!(lists[1], 3.0)
+        append!(parts, [describe(items), describe(grid), describe(lists[2]), string(lists[1] === lists[2])])
+        return join_texts(parts, "; ")
+    end
     function run_unfinished_write(text::String)
         items = [0, 0, 0, 0]
         failed = describe_try(() -> items .= stop_at_three.([1, 2, 3, 4]))
@@ -200,7 +226,7 @@ const DOTTED_USES = """
     """
 
 @testset "a call with a dot stands in each place of a value, and an own type has its method of broadcastable" begin
-    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_errors", "run_writes", "run_shared", "run_elements", "run_flags", "run_element_errors", "run_unfinished_write") for text in ("abc", "xbyz")]
+    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_errors", "run_writes", "run_shared", "run_elements", "run_flags", "run_element_errors", "run_empty_writes", "run_unfinished_write") for text in ("abc", "xbyz")]
     for is_direct in (false, true)
         program = compile_program(DOTTED_LIBRARY * DOTTED_PROGRAM * DOTTED_USES; is_direct, starts = RUN_FUNCTIONS)
         @test find_differences(program, DOTTED_PROGRAM * DOTTED_USES, calls) == []
