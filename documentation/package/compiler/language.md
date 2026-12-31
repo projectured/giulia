@@ -484,6 +484,7 @@ sizes .* 2 .+ 1                      # one loop, which makes one list
 - **`a .+ b` alone on a line is an error,** because nothing uses its value. `f.(items)` can stand there. It makes the list all the same, so a `for` is faster.
 - **`items .= value` writes into a list that exists,** and gives this list. `items[2:3] .= 0` writes two elements of `items`, and `matrix[1:2, :] .= values` a part of a matrix. `items .+= 1` is `items .= items .+ 1`. For a call with a dot behind the `.=`,
   one loop computes each element and writes it at once, without a new list, as in Julia. A value with one element gives it for each place, and a value with another shape throws a `DimensionMismatch`.
+  One value that is no list is converted one time before the first write, as in `fill!`. So `items[2:1] .= 2.5` throws the `InexactError` of Julia, although no place gets the value.
   `lists[1] .= 0` writes into the list that is the first element of `lists`, and `items[items .> 2] .= 0` writes each element whose flag is `true`. When the element is no list, the call throws, as in Julia.
 - **Not in the language:** `@.`, `a .&& b` and `a .|| b`, a chain of comparisons such as `1 .< a .< 3`, `.+` as a value, a `...` or a `do` in a call with a dot, and own methods of `Base.broadcasted` and
   `Base.BroadcastStyle`.
