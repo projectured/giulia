@@ -820,7 +820,7 @@ function test_reader_refuses_a_bad_block_value()
     return are_refused([
         make_refused_return("a ? 1: 2", form), make_refused_return("a ?1 : 2", form), make_refused_return("a?1:2", form), make_refused_return("a ? 1", "the `:` of a `?` is missing"),
         make_refused_body("return a ? 1 :", 3, "a value is missing"), make_refused_return("f(a, [b = 1])", value), make_refused_return("[b = 1]", value), make_refused_return("a[b = 1]", value), make_refused_return("(c = d = 1,)", value),
-        make_refused_return("f((b = 1))", value), make_refused_return("f(a, (b = 1))", value), make_refused_return("f((a.b = 1), 2)", value), make_refused_return("((b = 1), 2)", value), make_refused_return("((b = 1),)", value),
+        make_refused_return("f((b = 1))", value), make_refused_return("f(a, (b = 1))", value), make_refused_return("f((a.b = 1), 2)", value), make_refused_return("((b = 1), 2)", value), make_refused_return("(b = 1), 2", value), make_refused_return("2, (b = 1)", value), make_refused_return("f(() -> return (b = 1), 2)", value), make_refused_return("((b = 1),)", value),
         make_refused_return("[(b = 1), 2]", value), make_refused_return("Int[(b = 1)]", value), make_refused_return("a[(b = 1)]", value), make_refused_return("f((g(x) = x))", value), make_refused_return("+((b = 1), 2)", value),
         make_refused_return("a ? return 1 : 2", "the `:` of a `?` is missing"),
         make_refused_body("return begin\n return 1\nend", 2, path), make_refused_return("a ? (return 1) : (return 2)", path), make_refused_body("x = if a\n error(a)\nelse\n return 2\nend\nreturn x", 2, path),

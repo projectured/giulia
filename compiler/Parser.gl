@@ -1383,6 +1383,9 @@ function parse_value_list!(parser::Parser, start::Token, first::Node)::Node
             push!(parts, finish_part!(parser, part_start, parse_operation!(parser, RANK_PAIR)))
         end
     end
+    for index in 1:length(parts)
+        parts[index] = refuse_enclosed_assignment(parser, parts[index])
+    end
     return finish_tuple(parser, start, parts)
 end
 
