@@ -9,7 +9,7 @@ const VERSION_LIBRARY = CALL_LIBRARY * read_groups("version.gl")
 const VERSION_FUNCTIONS = """
     function describe_version(version::VersionNumber)::String
         fields = string(version.major, " ", version.minor, " ", version.patch, " ", version.prerelease, " ", version.build)
-        return string(version, " ", repr(version), " ", fields, " ", hash(version), " ", hash(version, UInt64(7)))
+        return string(version, " ", repr(version), " ", fields)
     end
     function try_version(make::F)::String where {F}
         try

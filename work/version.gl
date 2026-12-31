@@ -26,15 +26,15 @@ end
 
 # The numbers and the parts of a version, each with any type of whole numbers or of texts.
 function VersionNumber(major::A, minor::B = 0, patch::C = 0, prerelease::Tuple{Vararg{Union{AbstractString,Integer}}} = (),
-                       build::Tuple{Vararg{Union{AbstractString,Integer}}} = ()) where {A<:Integer, B<:Integer, C<:Integer}
+                       build::Tuple{Vararg{Union{AbstractString,Integer}}} = ())::VersionNumber where {A<:Integer, B<:Integer, C<:Integer}
     return VersionNumber(UInt32(major), UInt32(minor), UInt32(patch), convert_version_parts(prerelease), convert_version_parts(build))
 end
 
-function VersionNumber(version::VersionNumber)
+function VersionNumber(version::VersionNumber)::VersionNumber
     return version
 end
 
-function VersionNumber(text::S) where {S<:AbstractString}
+function VersionNumber(text::S)::VersionNumber where {S<:AbstractString}
     version = read_version(String(text))
     if version === nothing
         throw(ArgumentError(string("invalid version string: ", text)))
@@ -42,7 +42,7 @@ function VersionNumber(text::S) where {S<:AbstractString}
     return version
 end
 
-function VersionNumber(parts::Tuple)
+function VersionNumber(parts::Tuple)::VersionNumber
     return VersionNumber(parts...)
 end
 
@@ -245,16 +245,6 @@ function is_last_build(version::VersionNumber)::Bool
 end
 
 function Base.hash(version::VersionNumber, seed::UInt64)::UInt64
-    all_bits = 0xffffffffffffffff
-    numbers = hash(version.patch, hash(version.minor, hash(version.major, xor(seed, 0x8ff4ffdb75f9fede))))
-    names = hash_version_parts(version.prerelease, xor(numbers, all_bits))
-    return hash_version_parts(version.build, xor(names, all_bits))
-end
-
-function hash_version_parts(parts::Tuple{Vararg{Union{String,UInt64}}}, seed::UInt64)::UInt64
-    result = xor(seed, 0x77cfa1eef01bca90)
-    for index in length(parts):-1:1
-        result = hash(parts[index], result)
-    end
-    return result
+    numbers = hash(version.patch, hash(version.minor, hash(version.major, seed)))
+    return hash(version.build, hash(version.prerelease, numbers))
 end
