@@ -4518,12 +4518,15 @@ assistant in the work on the step. [language.md](../package/compiler/language.md
   table of its own.
 - **The C library reads what the short way can not decide:** a float with more than 19 digits, one with a form such as `0x1p3` or `inf`, one near the largest and the smallest floats, and one whose
   last bit needs more than 64 bits of the power of five.
-- **Rejected:** functions of the library in the language, because an argument that is a type waits for the type parameters. A table of all powers of five with 128 bits, as in Julia: 10 kB for the
+- **A type or a value that the compiler does not know** selects a method of `Base.parse` or `Base.tryparse` in the run. The library has one for each type, whose code is the call above. A program writes methods for its own types. So `parse` needs
+  no case for a type in the run process, and a call with a known type and a known text keeps its short code. The coordinator of the sessions gave this work in the night of 2026-12-31.
+- **A `base` also selects such a method,** as in `parse(Int, text; base = 16)`. The library reads the digits, because these calls are rare. **Rejected:** a base in the call of the run process, whose short path is for decimal numbers.
+- **Rejected:** only methods of the library, also for a known type and a known text, because each such call is then a call more in the program. A table of all powers of five with 128 bits, as in Julia: 10 kB for the
   one text in 11 that the short way now gives to the C library.
 - **Cost:** three names of the language, one entry of the machine, two faults, and more bytes in the small run process of each executable
   ([the plan](../../plan/done/a-program-prints-values-and-reads-numbers.md#7-the-measures) has the number). The first float that needs a power of five makes the table, in about 2 ms.
   A program with an own function `parse` or `tryparse` gets an error with this version of Giulia, and a `rename` of the function repairs it.
-- **Shown by:** [NumberTextTest.jl](../../test/NumberTextTest.jl). It also builds [the towers of Hanoi](../../example/hanoi.gl) and compares the output for 1 to 10 disks with that of stock Julia.
+- **Shown by:** [OpenNumberTextTest.jl](../../test/OpenNumberTextTest.jl) for the types and the values that only the run knows, and [NumberTextTest.jl](../../test/NumberTextTest.jl). It also builds [the towers of Hanoi](../../example/hanoi.gl) and compares the output for 1 to 10 disks with that of stock Julia.
   The random programs of the comparisons call `parse` and `tryparse`, and the comparison `conditions` has a method that throws an `OverflowError`.
 
 ## 177. A comparison with one value and the opposite of a function are calls of methods of the program
@@ -7672,6 +7675,7 @@ end
 - **`undef` is a value of the library,** `UndefInitializer()`, as in Julia. `Vector{T}(undef, count)` stays a form of the language.
 - **`:` alone is the function `:`,** with the type `Colon`. So `matrix[:, 1]` is `getindex(matrix, :, 1)`, and a program can write a method with `rows::Colon`.
 - **Not in this step:** a function that makes an array with three or more dimensions, and a list from a rule over a matrix, as `[x + 1 for x in matrix]`. The type `Array{Int,3}` is known. The list would be a `Vector` where Julia makes a matrix, so the compiler refuses it, and the run stops there when it alone knows the type.
+  [Decision 364](#364-a-matrix-in-brackets-and-a-list-with-two-loops-are-calls-of-the-library) has `[1 2; 3 4]` and a list with two loops.
 - **Shown by:** the comparison of the calls with stock Julia in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl), [MatrixPlaceTest.jl](../../test/MatrixPlaceTest.jl) and [MatrixRandomTest.jl](../../test/MatrixRandomTest.jl).
 
 ## 328. A function in code for a macro keeps its written form
@@ -8060,6 +8064,33 @@ join_all(title, texts::String...) = (title, texts)
 - **Rejected: a code for each count.** The compiler does not know the counts of the calls that the run selects.
 - **Shown by:** [ListClosureTest.jl](../../test/ListClosureTest.jl), whose calls have the results and the exceptions of stock Julia, and the random calls of [KeywordListComparison.jl](../../test/KeywordListComparison.jl).
 
+## 356. A call with a dot is one loop whose parts stand in the library
+
+**Built** ([DottedCall.gl](../../compiler/DottedCall.gl), [Parser.gl](../../compiler/Parser.gl), `dotted.gl` of the library). The user put the conversion of ProjecturEd first in the night of 2026-12-31, and the design is a proposal of the assistant.
+
+`f.(items)` and `a .+ b` stand 328 times in the editor. There was no form for them, so the converter had to write a list from a rule for each.
+
+```julia
+sizes = measure.(texts, 2) .^ base
+```
+
+- **The tree keeps the text,** with one node around each call that has a dot. So the print, a merge and a macro see what the programmer wrote.
+- **The check makes one loop of all calls with a dot that stand in each other,** a list from a rule over the places of the result. The values without a dot run one time before the loop, in their order in the text. So the type of the elements, the machine code
+  and an instance have no new rule: they are those of a list from a rule.
+- **The library gives the elements, the shape and the result.** A shape has a type of its own for one value, a tuple, a list and a matrix. So the compiler knows from the types alone that `a .+ b` is a `Vector{Float64}`, a `Tuple{Int,Int}` or a `Float64`, and
+  the loop has no test for the kind of a value. An own type has a method of `Base.broadcastable`, as in Julia.
+- **The names of these functions stand in the tree behind the call.** So a program finds them as each other name of its text, and an edit of `Base.broadcastable` compiles the calls again that use it.
+- **They are the same names in each program,** as `Base.vcat` for `[a; b]` ([decision 364](#364-a-matrix-in-brackets-and-a-list-with-two-loops-are-calls-of-the-library)): `Base.broadcastable` and `Base.dotview` of Julia, and names such as
+  `Base._get_dotted_item`. The text of the form has no place for the number that a store gives to each other name.
+- **A range stays a range.** Julia gives `(1:3) .+ 1` its own method, and the result is `2:4`. The check asks the library for this range before the loop, and `nothing` means that the loop computes the result. A range that the language has not, as the one of
+  `(1:3) .* 2`, stops the run with its reason. A list in its place would be a wrong type without a message.
+- **`items .= measure.(texts)` is the same loop with a write in each step.** It makes no new list, and a call that throws leaves the elements that the loop wrote before it, as in Julia. A place such as `items[2:end]` is a view of the list. A value that is a view gets a
+  list of its own before the first write, because a write could change its next elements; Julia does this only when both share memory, and the result is the same. `items .+= 1` has the tree of `items .= items .+ 1`, and each part of its place runs one time.
+- **An own `Base.broadcasted` or `Base.BroadcastStyle` is refused,** because the loop would not ask it. No use is in the editor.
+- **Rejected: the steps of Julia,** where `broadcasted` makes a tree of objects, and `materialize` runs it. Each step needs exact code for types that name the whole expression, and the compiler can not run a method that makes the code of such a loop.
+- **Rejected: the parser writes the list from a rule.** The number of the elements needs the types of the values, which the parser does not know.
+- **Shown by:** [DottedCallTest.jl](../../test/DottedCallTest.jl), with random calls of known and of open types beside stock Julia, [DottedUseTest.jl](../../test/DottedUseTest.jl) with the places, the ranges and the writes, and the forms of the text in [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
+
 ## 357. A primitive type is a struct with hidden bits
 
 **Built in [Parser.gl](../../compiler/Parser.gl), [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) and [Runtime.h](../../runtime/Runtime.h).** This is a choice of the assistant. The owner said on 2026-12-31 that the
@@ -8132,6 +8163,30 @@ answers only a `hasmethod` with the name of a function in the text.
 - **Rejected: a `Method` with the fields `name`, `file`, `line` and `module` now.** No program that Giulia converts reads them from a `which`. They can come later and change no text.
 - **Cost:** `which` is a name of the language, so a program can add methods to it only as `Base.which`. `which(name)` for the path of a program is a method of this function.
 - **Shown by:** [MethodQuestionTest.jl](../../test/MethodQuestionTest.jl): each question beside stock Julia, an edit of the methods in a server, and an executable. [RandomMethodTest.jl](../../test/RandomMethodTest.jl): random methods.
+
+## 364. A matrix in brackets and a list with two loops are calls of the library
+
+**Built** ([Parser.gl](../../compiler/Parser.gl), [Printer.gl](../../compiler/Printer.gl), `matrix.gl` and `cartesian.gl` of the library). The coordinator of the sessions gave the work in the night of 2026-12-31. The design is a proposal of the assistant, and it follows Julia.
+
+```julia
+["name" "age"; "Alice" 30]            # Base._join_rows(…) with the values and the count of values of each row
+Any[1 2; 3 4]                         # Base._join_typed_rows(Any, …)
+[f(r, c) for r in a, c in b]          # a list from a rule, and Base._shape_rule_items gives it the shape
+```
+
+- **The parser makes the calls,** as for `[a; b]` ([decision 353](#353-a-joined-list-is-a-call-of-the-library-and-promote_type-is-a-function-of-the-language)). The checker, the machine code and an instance have no case for the two forms. A note keeps the written text, and the code for a macro has the heads of Julia:
+  `:hcat`, `:vcat` with `:row`, and their two forms with a type.
+- **Five functions have one name in each program,** `Base._join_rows`, `Base._join_typed_rows`, `Base._find_rule_shape`, `Base._shape_rule_items` and `Base._find_zip_places`. A store gives each other function of the library a number in its name, and the text of the form has no place for a number.
+  The `_` says that no program calls them by their names.
+- **The values of both loops come before the first element,** as in Julia. The loops are then the loops of a list with two `for`, in the other order, because the first variable moves fastest. After the last element, the library puts the items into a matrix without a copy.
+- **The library decides between a matrix and a list** with the `IteratorSize` of each value, as Julia does. A collection that knows no count before its end, such as the one of `eachsplit`, gives a list.
+- **The rows are one list of values and one count for each row.** So one method takes each size, and a call needs no type for the shape. Values that are no lists have the type of the elements of `[x, y]`. Lists and matrices have the promoted type of their elements, as in Julia. The library checks the counts of the rows as Julia does and gives its texts.
+- **`CartesianIndex{N}` is a struct of the library** with a tuple of `N` numbers, and `CartesianIndices{N}` one with the ranges. A loop over the places of a matrix keeps two numbers, so it needs no memory for a place whose type is known.
+- **`end` in a row belongs to the index around the brackets,** as in `items[[1 end]]`. Without an index, the reader refuses it.
+- **Rejected: the library makes the matrix first and the loops fill it.** The type of the elements is known only after the last one, so an element with another type would need a new matrix.
+- **Rejected: a node of its own in the tree** for each form, for the reason of decision 353.
+- **Left out:** `[a b;; c d]` and three loops with a `,`, which make an array with three dimensions; `...` in a matrix with two rows; and a rule without brackets, such as `sum(f(r, c) for r in a, c in b)`. No use in the editor needs them. The compiler names each one in its message.
+- **Shown by:** [MatrixFormTest.jl](../../test/MatrixFormTest.jl) for the loops, [CartesianIndexTest.jl](../../test/CartesianIndexTest.jl) for the places and [MatrixRowTest.jl](../../test/MatrixRowTest.jl) for the rows, all beside stock Julia, and the texts in [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
 
 ## 365. A closure can stand before the first value of its variable
 

@@ -205,6 +205,8 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
         return Symbol("end")
     elseif kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_VALUE_CALL
         return make_call_code(maker, node)
+    elseif kind == NODE_DOTTED_CALL
+        return make_dotted_code(maker, node)
     elseif kind == NODE_MACRO_CALL
         return make_code("macrocall", add_codes!(Any[make_name_code(maker, node.name)], maker, node.children))
     elseif is_atomic(node)
@@ -499,6 +501,8 @@ function make_call_code(maker::M, node::Node) where {M<:CodeMaker}
         return make_code("call", add_argument_codes!(Any[make_code(maker, node.children[1])], maker, arguments, true))
     elseif node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_SUBTYPE && node.kind == NODE_CALL
         return make_code(get_text(maker.names, node.name), make_codes(maker, node.children))
+    elseif node.name == NAME_JOIN_ROWS || node.name == NAME_JOIN_TYPED_ROWS
+        return make_matrix_code(maker, node)
     elseif node.name == NAME_ASYNC
         return make_code("macrocall", Any[Symbol("@async"), make_task_code(maker, node.children[1].children[3])])
     elseif node.name == NAME_SET_TASK_THREAD
@@ -518,6 +522,80 @@ function make_call_code(maker::M, node::Node) where {M<:CodeMaker}
         return make_code("call", Any[called, make_code(maker, typed.children[1])])
     end
     return make_code("call", add_argument_codes!(Any[make_path_code(maker, node.name)], maker, node.children, true))
+end
+
+# The code of `f.(x; size = 2)` and of `in.(a, b)` is a `.` with the function and a tuple of the values, and the code of `a .+ b` is a call of the operator with its dot, as in Julia.
+function make_dotted_code(maker::M, node::Node) where {M<:CodeMaker}
+    if is_dotted_assignment(node)
+        return make_dotted_assignment_code(maker, node.children[1])
+    end
+    call = make_undotted_code(maker, node.children[1])
+    called = call.args[1]
+    if called isa Symbol && called != :in && called != :isa && (is_operator_name(string(called)) || is_letter_comparison(string(called))) && !is_dotted_function(maker, node)
+        return make_code("call", join_values(Any[Symbol(combine_texts([".", string(called)]))], get_last_values(call.args, 2)))
+    end
+    return make_code(".", Any[called, make_code("tuple", get_last_values(call.args, 2))])
+end
+
+# The code of `items .= value`. `call` is the call of `=` with the place and the value.
+function make_dotted_assignment_code(maker::MeaningMaker, call::Node)
+    return make_code(".=", make_codes(maker, call.children))
+end
+
+# Whether a text is the name of an operator that is a sign or a word of the language.
+function is_operator_name(text::String)
+    for operator in ["isa", "in", "+", "-", "*", "/", "^", "%", "!", "~", "&", "|", "==", "!=", "<", ">", "<=", ">=", "===", "!==", "<:", "<<", ">>", ">>>", ":", "=>", "÷", "⊻", "≡", "≢", "|>",
+                     "//", "∘", "√", "∈", "∉"]
+        if text == operator
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a text is a sign that only `parse_written_code` keeps. For the other functions, `a ≤ b` is `a <= b`.
+function is_letter_comparison(text::String)
+    return text == "≤" || text == "≥" || text == "≠"
+end
+
+function make_undotted_code(maker::MeaningMaker, call::Node)::Code
+    return make_call_code(maker, call)
+end
+
+# Whether the text of a call with a dot has the operator as a function, as in `(+).(a, b)`. It has the same tree as `a .+ b`.
+function is_dotted_function(maker::MeaningMaker, node::Node)
+    return false
+end
+
+function get_last_values(values::Vector{Any}, first::Int)
+    others = Any[]
+    for index in first:length(values)
+        push!(others, values[index])
+    end
+    return others
+end
+
+# `[a b]` has the head `hcat`, and `[a b; c d]` has the head `vcat` with a `row` for each row with more than one value, as in Julia. With a type before the `[`, it is `typed_hcat` or `typed_vcat`.
+function make_matrix_code(maker::M, node::Node)::Code where {M<:CodeMaker}
+    parts = Any[]
+    start = ""
+    rows = list_matrix_rows(node)
+    if !is_row(rows[1])
+        push!(parts, make_code(maker, rows[1]))
+        start = "typed_"
+    end
+    if length(parts) + 1 == length(rows)
+        return make_code(combine_texts([start, "hcat"]), add_codes!(parts, maker, rows[length(rows)].children))
+    end
+    for index in (length(parts) + 1):length(rows)
+        row = rows[index]
+        if length(row.children) == 1
+            push!(parts, make_code(maker, row.children[1]))
+        else
+            push!(parts, make_code("row", make_codes(maker, row.children)))
+        end
+    end
+    return make_code(combine_texts([start, "vcat"]), parts)
 end
 
 # The arguments of a call or of a definition. Those behind the `;` are the parts of a `Code` with the head `:parameters`, which stands before the others.
@@ -661,30 +739,42 @@ end
 
 # A list from a rule, such as `Int[f(x) for x in items if test]`.
 function make_list_rule_code(maker::M, node::Node) where {M<:CodeMaker}
-    rule = make_rule_code(maker, node.children[2])
+    rule = make_rule_code(maker, node.children[2], length(list_joined_loops(node)))
     if node.children[1].kind == NODE_NONE
         return make_code("comprehension", Any[rule])
     end
     return make_code("typed_comprehension", Any[make_code(maker, node.children[1]), rule])
 end
 
-# A loop of a list and what is in it. A loop that holds another one has the code of the inner loop in the place of the element, and a `flatten` around both.
-function make_rule_code(maker::M, loop::Node)::Code where {M<:CodeMaker}
-    place = make_code("=", Any[make_loop_place(maker, loop), make_code(maker, loop.children[1])])
-    inner = loop.children[2].children[1]
+# A loop of a list and what is in it, or `count` loops with a `,` between them. A loop that holds another one has the code of the inner loop in the place of the element, and a `flatten` around both.
+function make_rule_code(maker::M, first::Node, count::Int)::Code where {M<:CodeMaker}
+    places = Any[]
+    inner = first
+    for index in 1:count
+        push!(places, make_code("=", Any[make_loop_place(maker, inner), make_code(maker, inner.children[1])]))
+        inner = inner.children[2].children[1]
+    end
     if inner.kind == NODE_IF
         condition = inner.children[1]
         if is_own_test(condition)
             # The text has no `let` there.
             condition = condition.children[2].children[1]
         end
-        place = make_code("filter", Any[make_code(maker, condition), place])
+        places = Any[make_places_code("filter", make_code(maker, condition), places)]
         inner = inner.children[2].children[1]
     end
     if inner.kind == NODE_ADD
-        return make_code("generator", Any[make_code(maker, inner.children[1]), place])
+        return make_places_code("generator", make_code(maker, inner.children[1]), places)
     end
-    return make_code("flatten", Any[make_code("generator", Any[make_rule_code(maker, inner), place])])
+    return make_code("flatten", Any[make_places_code("generator", make_rule_code(maker, inner, 1), places)])
+end
+
+function make_places_code(head::String, value::Any, places::Vector{Any})::Code
+    parts = Any[value]
+    for place in places
+        push!(parts, place)
+    end
+    return make_code(head, parts)
 end
 
 # A list from a rule without brackets, such as `(f(x) for x in items if test)`. The parser of the compiler made calls and closures from its loops.

@@ -448,6 +448,24 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("typed_vcat(Int, a, b)", "typed_vcat(Int, a, b)"),
         PrintedText("[a; b][1]", "[a; b][1]"),
         PrintedText("f([a; b]; c = [b; a])", "f([a; b]; c = [b; a])"),
+        PrintedText("f.( a,b )", "f.(a, b)"),
+        PrintedText("f.(a, k = b)", "f.(a; k = b)"),
+        PrintedText("f.(g(a), h.(b))[1].c", "f.(g(a), h.(b))[1].c"),
+        PrintedText("(a -> a + 1).(b)", "(a -> a + 1).(b)"),
+        PrintedText("a.+b", "a .+ b"),
+        PrintedText("(+).(a, b)", "a .+ b"),
+        PrintedText("a .+ b .+ c", "a .+ b .+ c"),
+        PrintedText("a .+ (b .+ c)", "a .+ (b .+ c)"),
+        PrintedText("(a .+ b) .* c", "(a .+ b) .* c"),
+        PrintedText("a .+ b + c", "a .+ b + c"),
+        PrintedText("a .& b .| c", "(a .& b) .| c"),
+        PrintedText(".-(a .+ b)", ".-(a .+ b)"),
+        PrintedText("-a .+ .!b", "-a .+ .!b"),
+        PrintedText("(a .== b) .& c", "(a .== b) .& c"),
+        PrintedText("2f.(a) .^ 2", "2f.(a) .^ 2"),
+        PrintedText("[a .+ b; c]", "[a .+ b; c]"),
+        PrintedText("in.(a, b)", "in.(a, b)"),
+        PrintedText("(isa.(a, Int)).&c", "isa.(a, Int) .& c"),
         PrintedText("Int[][1]", "Int[][1]"),
         PrintedText("a[b[1] + 1]", "a[b[1] + 1]"),
         PrintedText("ccall((:f, L), Int, ()).a", "ccall((:f, L), Int, ()).a"),
@@ -564,7 +582,12 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("\"\$(x->x)\"", "\"\$(x -> x)\""),
         # A call without a value stays a statement, so its closure is no `x -> f(x)`.
         PrintedText("f(x -> begin f(x) end, 1)", "f(1) do x\n        f(x)\n    end"),
-        PrintedText("f(1, function (x) f(x) end)", "f(1, function (x)\n        f(x)\n    end)")]
+        PrintedText("f(1, function (x) f(x) end)", "f(1, function (x)\n        f(x)\n    end)"),
+        # Behind an `->`, the call of `print` is a statement without a `return`.
+        PrintedText("x -> print(x)", "x -> print(x)"),
+        PrintedText("x -> (return print(x))", "function (x)\n        return print(x)\n    end"),
+        PrintedText("function (x) return x && println(x) end", "function (x)\n        return x && println(x)\n    end"),
+        PrintedText("f(x -> begin return show(x) end, 1)", "f(1) do x\n        return show(x)\n    end")]
 end
 
 # The tests
@@ -1288,6 +1311,14 @@ end
 function test_printer_keeps_a_mark_at_the_start_of_a_part()
     return find_printer_fault("const ENTRY = (@inline(f(1)))(2)") == "" && find_printer_fault("f(a) = [1 for x in a if (@inbounds(a[x])).b]") == "" &&
            print_text("const SIZE = @inline f(1)") == "const SIZE = @inline f(1)\n"
+end
+
+# A call with a dot keeps the comments of its statement, its mark and the lines of its text.
+function test_printer_keeps_the_notes_of_a_call_with_a_dot()
+    text = make_lines(["function f(a, b)", "    # The first one.", "    g.(a)",
+                       "    @inbounds g.(b)                          # behind the call", "    c = @inbounds a .+ b                     # the sum",
+                       "    @inbounds a[1:2] .= b                    # the list of a", "    a.b[g(1)] .-= g.(b)", "    b .= a .= 1", "    return c .* 2                            # two times", "end"])
+    return print_text(text) == text
 end
 
 # A test of a list that makes a variable stands in a `let` that the text does not have. The mark is that of the test.
