@@ -440,7 +440,7 @@ function test_reader_refuses_a_bad_short_method()
         RefusedText("(box)(x) = 1", 1, "write a method of the call of a value as"), RefusedText("(box::Box,)(x) = 1", 1, "write a method of the call of a value as"),
         RefusedText("length(box) = 1", 1, "has the name `Base.length`"), RefusedText("Base.area(box) = 1", 1, "takes no method of a program here"),
         RefusedText("maintains(box::Box) = true", 1, "write what each value of a struct keeps as"), RefusedText("area{:a}(box) = 1", 1, "in its braces"),
-        RefusedText("area(1) = 2", 1, "write each argument as"), RefusedText("area(box) where {} = 1", 1, "write a type parameter as"),
+        RefusedText("area(1) = 2", 1, "write each argument as"), RefusedText("area(box) where {} = 1", 1, "write a type parameter as"), RefusedText("area(box::typeof(NTuple{2,Int})) = 1", 1, "a type is `Int`"),
         RefusedText("area(box) =", 1, "a value is missing"), RefusedText("area(box) = 1 2", 1, "a new line or `;` is missing"),
         RefusedText("area(box)::Int = println(box)", 1, "a path through area ends without `return`"),
         RefusedText("area(box::T)::T where {T} = box", 1, "Julia takes a `where` behind the result type"),
