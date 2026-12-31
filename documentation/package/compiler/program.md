@@ -274,6 +274,7 @@ No text and no call of the test names `isless(Own, Own)`. The test reaches it on
 - **A method comes only when the search reaches the types of its arguments.** The call `isless(a, b)` can select each `isless` of the source. The test reaches `Own`, so `isless(Own, Own)` comes. It reaches no `Other`, so
   `isless(Other, Other)` stays away. One type of a union is enough, a type parameter counts with its limit, and a type of the language is always there.
 - **A definition that a text of the target names** and that only the source has comes too, when the search reaches it.
+- **The name of a function without a call counts too,** as in `hasmethod(weigh, Tuple{Own})`. No code calls the method there, but without the method the answer is another one.
 - **It can bring a method that the test never calls:** the search reaches a type and a call with open values, and the run never brings the two together. The answer lists each such method under `changes`.
 - **For the text of a decision, the answer names only what the text of the source reaches too** (fault 419). An agent decides a conflict with `weigh(Own(1))`. The target has `weigh(Any)`, and only the source has `weigh(Own)`. The program then calls `weigh(Any)`, and `missing` does not
   name `weigh(Own)`. When no method fits in the target, an error of the definition or of a test shows it.
