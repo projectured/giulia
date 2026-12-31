@@ -2807,6 +2807,7 @@ write(String, Vector{UInt8}) bppop5584i
 8860 wfq4tbj7em
 8860(AbstractString) glo9bl5r2t
 8860(AbstractString, Int) vdj0e7tb81
+8860(Char) mkllflc76m
 8860(Type{Char}, Int) itamik5ida
 8860(Type{Char}, Union{Int32,UInt32,UInt8}) axzxby29oj
 8861 qb8nvsnn3c
