@@ -2265,13 +2265,16 @@ function test_checker_needs_a_type_of_the_language_for_an_exponent_below_0()
     return find_first_wrong_case(checked) == ""
 end
 
-function test_checker_needs_a_task_or_a_condition_of_a_known_type_for_a_wait()
+# A wait finds the type of its value in the run, also in a program without an own method. A `notify` of a known condition is an instruction, and `fetch` gives a value that is no task itself.
+function test_checker_selects_a_wait_for_a_value_of_an_open_type()
     own = combine_texts(["mutable struct Event\n is_set::Bool\nend\nfunction Base.wait(event::Event)\n return\nend\n",
                          "function Base.notify(event::Event, value)\n return 0\nend\n"])
     text = "function f(x, condition::Base.Condition)\n wait(x)\n return notify(condition, x)\nend\n"
     slot = "f(Any, Base.Condition)"
-    message = make_open_value_message("wait", "x")
-    return find_first_wrong_case([make_error_case(text, slot, 2, message), make_error_case(combine_texts([own, text]), slot, 2, message)]) == ""
+    return calls_slot(text, slot, "select wait(Any)") && calls_slot(combine_texts([own, text]), slot, "select wait(Any)") && !calls_slot(text, slot, "select notify(Base.Condition, Any)") &&
+           !calls_slot(combine_texts([own, text]), slot, "select notify(Base.Condition, Any)") && calls_slot("function f(x)\n return notify(x)\nend\n", "f(Any)", "select notify(Any)") &&
+           calls_slot("function f(x)\n return fetch(x)\nend\n", "f(Any)", "select fetch(Any)") && calls_slot("function f(x::Int)\n return fetch(x)\nend\n", "f(Int)", "language fetch(Any)") &&
+           calls_slot("function f(x::Union{Nothing,Task})\n return wait(x)\nend\n", "f(Union{Nothing,Task})", "select wait(Union{Nothing,Task})")
 end
 
 # An own `push!` of an array of a type, or of any array.

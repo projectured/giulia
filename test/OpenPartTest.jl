@@ -341,7 +341,7 @@ const WAY_ROWS = [
      "item.own_flag ? item.own_rate : 2.0" => "(item.own_flag ? item.own_rate : 2.0)::Float64", WAY_CALLS, "4589168020290535424"),
     (make_way_function("sleep(item.own_rate)\nreturn 1"), "sleep needs a number of seconds, the value gives Any; write its type behind it with `::`", "item.own_rate" => "item.own_rate::Float64", WAY_CALLS, "1"),
     (make_way_function("rate = item.own_rate\nsleep(rate)\nreturn 1"), "sleep needs a number of seconds, rate gives Any; test it with `isa` first", "sleep(rate)" => "rate isa Float64 && sleep(rate)", WAY_CALLS, "1"),
-    (make_way_function("wait(item.own_task)\nreturn 1"), "wait needs a value of an exact type, the value gives Any; write its type behind it with `::`", "item.own_task" => "item.own_task::Task", WAY_CALLS, "1"),
+    (make_way_function("errormonitor(item.own_task)\nreturn 1"), "errormonitor needs a value of an exact type, the value gives Any; write its type, as in `item.own_task::Task`", "item.own_task" => "item.own_task::Task", WAY_CALLS, "1"),
     (make_way_function("return Int(ccall((:abs, OWN_LIBC), Cint, (Cint,), item.own_size))"), "C needs Int32, the value gives Any; change it into this type, as in `Int32(item.own_size)`",
      "item.own_size" => "Int32(item.own_size)", WAY_CALLS, "3"),
     (make_way_function("return Int(ccall((:abs, OWN_LIBC), Cint, (Cint,), item.own_size + 1))"), "C needs Int32, +(Any, Int) gives Any; change it into this type, as in `Int32(…)`",

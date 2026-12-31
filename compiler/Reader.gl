@@ -1180,10 +1180,10 @@ function is_fixed_count(name::Int, count::Int)
 end
 
 # Whether a function of the language is a value, as in `map(length, items)`. A type is a value too, but no function, and the text `object[index]` is the only
-# call of `getindex`, as `limit(5)` is of `::` and a command is of `cmd_gen`. `iterate` and the functions of the tasks need the exact type of their value, so they are no values.
+# call of `getindex`, as `limit(5)` is of `::` and a command is of `cmd_gen`. `iterate` needs the exact type of its value, so it is no value.
 function is_value_function(name::Int)
     return is_fixed_operator(name) || is_fixed_function(name) || name >= FIRST_FUNCTION && takes_methods(name) && name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_DECLARE &&
-           name != NAME_ITERATE && !is_literal_function(name) && !is_wait_name(name) && !is_property_name(name) && !lists_properties(name)
+           name != NAME_ITERATE && !is_literal_function(name) && !is_property_name(name) && !lists_properties(name)
 end
 
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
