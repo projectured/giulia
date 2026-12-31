@@ -352,6 +352,20 @@ error in Julia too: "Tuple field type cannot be Union{}". So the result type is 
   so `weigh(items::Vector{T}) where {T<:Own}` waited for a type that no search reaches. It asks for a struct or an abstract type of the program now (b20ce8cc9). `ReachedMethodMergeTest` found it. The other four readers of the list ask only if two names are apart, where an empty list means that all types are compared.
 - *Two edits of one program at the same time gave their new definitions the same place in the file (fault 556), repaired in the fourth join on 2026-12-31; `main` has it too:* the start of an order key has more digits by chance. `set --whole` needs 0.75 % more instructions, and `show` of the whole program 0.69 % more.
 - *Other repairs that came into the fourth join on 2026-12-31:* 533, 534 with 557 (`run_code`), 553 (a type below a union decides nothing between two methods) and 554 (two methods whose types have two texts of the same types are an error). 554 costs 0.9 % more instructions for the load of the library.
+- *A call in the run did not see a name for `Type{Dot}` (fault 564), repaired on 2026-12-31:* with `const Kind = Type{Dot}`, `g(kind::Kind) = 1` and `g(kind) = 2`, the call `g(hide(Dot))` gave 2, and Julia gives 1. The constant had an error, and it blocked no method that uses the name.
+  The constant is accepted now, and `can_name_selecting_type` reads the meaning of the names in a slot. The name has the error of the type itself at each place where the type can not stand.
+- *`const Change = typeof(double)` is no name for a type yet (fault 567), open:*
+
+  ```julia
+  double(x) = 2 * x
+  const Change = typeof(double)
+  apply(change::Change) = 1        # there is no type Change
+  apply(change) = 2
+  apply(double)                    # Julia: 1; Giulia: 2, with the error above at the method
+  ```
+
+  The written type `change::typeof(double)` is right. The reader makes a computed constant of the value of `Change`, because it can not tell this from `const Change = typeof(SIZE)`, which is the type of the value of another constant and works as a value now. So the text
+  alone does not decide it: the constant is a name for a type when `double` is a function, and an edit of `double` can change that.
 - *A gap that `main` has too:* an open call of `view`, `deleteat!`, `checkbounds`, `splice!` or `permute!` with places in a list of another whole type, such as `UInt8[1]`, throws a `MethodError`, and Julia has a method. The call with known types is an error of the edit. It belongs to the plan of fault 510.
 - *A risk:* `CloneTest` used 94 % of its limit on 2026-12-28, and 94 to 95 % on 2026-12-30 on other branches. Its number after the merge with `main` comes first of all. When the lands before this one use the rest, the test does not pass, and only the owner changes the limit.
 - *The place:* after `six-gaps` and `simple-spellings`, because the executable of ProjecturEd needs those first.
