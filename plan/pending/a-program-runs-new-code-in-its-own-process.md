@@ -589,9 +589,13 @@ If one of them does not hold, the land goes back to the owner with the numbers. 
   lists after each merge: git shows no conflict for a file that only `parser/compiler-groups` misses.
 - [x] *The old numbers of the functions.* Delete `build/slots` and build the server again before the exact run (2026-12-31).
 - [x] *A full stack in new code* costs a program without new code 32 bytes in `throw_full_stack`. They go into an empty place, so its run process has 449,240 bytes as before (2026-12-30).
-- [ ] *Measure again:* the new bytes of the run process (section 4.5), and the number of definitions in [parser.md](../../documentation/package/parser/parser.md).
+- [x] *Measure again,* on 38dd7b311 against `main` at c7fc21c80 (2026-12-31). This commit has `types-and-invoke` and `open-field-names` too, so the numbers are those of the three together.
+  - A program without new code keeps its size: 396,184 bytes for a small one, and 4,441,624 for one with the library. In its run process, the code is 1,216 bytes larger, the constant data 64 bytes smaller, and the table of
+    names 350 bytes larger. These bytes go into empty places.
+  - The small program that runs formulas has 5,583,378 bytes with the compiler, and 361,944 without. It has 956 kB of memory of its own at the start, and 45.8 MB after 100 formulas.
+  - The parser is 1,703 definitions, or 1,711 with `parse_written_code`, and 759,680 or 800,512 bytes in an executable.
 - [x] *Run by name* the seven `Server…ProgramTest` files with the near files. They pass (2026-12-31).
-- [ ] *Check* that a second build with copied parts has the same bytes as a build without copies.
+- [x] *Check* that a second build with copied parts has the same bytes as a build without copies. The program with the library has the same bytes in both builds (2026-12-31).
 
 **The order from here (2026-12-29).** Step 6 for the formulas comes directly after the land of steps 1 to 3, and step 4 after it. The reason is a count of the test sets of the editor. 2,505 of 2,883 sets pass in Giulia, and 109 of the
 others need new code in a program. The sort comes from the texts of the tests, and none of these sets ran.
