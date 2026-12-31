@@ -1,5 +1,9 @@
 # Ranges: `start:stop` and `start:step:stop` as values. A range holds its ends and no items. It is a list, so the functions of `list.gl` and of `array.gl` take it. The names and the
-# results are those of Julia, for the items of the types `Int` and `Char`, and for `start:stop` also of the types `Int32` and `UInt8`.
+# results are those of Julia, for the items of the types `Int` and `Char`, and for `start:stop` also of each other type of whole numbers.
+
+# The types of whole numbers beside `Int`. A range of `Int` has methods of its own, because the code for an open call knows no type of the items. A range of `Bool` has them too, because a sum
+# of two values of this type is an `Int`.
+const OtherInteger₅₅₃₅₇ = Union{Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}
 
 abstract type AbstractRange₇₂₀₅{T} <: AbstractVector{T} end
 
@@ -39,6 +43,16 @@ end
 
 function UnitRange₇₂₀₈(start::Int, stop::Int)::UnitRange{Int}
     return UnitRange{Int}(start, stop)
+end
+
+function UnitRange₇₂₀₈(start::A, stop::B) where {A<:Integer, B<:Integer}
+    return start:stop
+end
+
+# The ends can have other types than the items. An end that is no number of the type throws.
+function UnitRange₇₂₀₈{T}(start::A, stop::B)::UnitRange{T} where {T<:Integer, A<:Integer,
+        B<:Integer}
+    return UnitRange{T}(T(start), T(stop))
 end
 
 function StepRange₇₂₀₉(start::T, step::Int, stop::T)::StepRange{T,Int} where {T<:Union{Char,Int}}
@@ -83,12 +97,17 @@ function Base.:(:)(start::Int, stop::Int)::UnitRange{Int}
     return UnitRange{Int}(start, stop)
 end
 
-function Base.:(:)(start::Int32, stop::Int32)::UnitRange{Int32}
-    return UnitRange{Int32}(start, stop)
+function Base.:(:)(start::T, stop::T)::UnitRange{T} where {T<:Integer}
+    return UnitRange{T}(start, stop)
 end
 
-function Base.:(:)(start::UInt8, stop::UInt8)::UnitRange{UInt8}
-    return UnitRange{UInt8}(start, stop)
+# Two numbers of different types first get the type that their sum has, which the sum of a 0 of each type shows.
+function Base.:(:)(start::A, stop::B) where {A<:Integer, B<:Integer}
+    return make_range_like(xor(start, start) + xor(stop, stop), start, stop)
+end
+
+function make_range_like₅₅₃₅₈(zero::T, start::A, stop::B)::UnitRange{T} where {T<:Integer, A, B}
+    return UnitRange{T}(T(start), T(stop))
 end
 
 function Base.:(:)(start::Char, stop::Char)::StepRange{Char,Int}
@@ -192,75 +211,92 @@ function Base.getindex(range::StepRange{T,Int}, place::Int)::T where {T}
     return range.start + (place - 1) * range.step
 end
 
-# The same for a range of `Int32`. Its step is an `Int32` too, and its length and its places are of the type `Int`.
-function isempty₆(range::R)::Bool where {R<:AbstractUnitRange{Int32}}
+# The same for a range of another type of whole numbers. Its step is a number of this type, and its length and its places are of the type `Int`.
+function step₇₂₁₅(range::R)::T where {T<:OtherInteger, R<:AbstractUnitRange{T}}
+    return T(1)
+end
+
+function isempty₆(range::R)::Bool where {T<:Integer, R<:AbstractUnitRange{T}}
     return last(range) < first(range)
 end
 
-function Base.length(range::R)::Int where {R<:AbstractUnitRange{Int32}}
+function Base.length(range::R)::Int where {T<:Integer, R<:AbstractUnitRange{T}}
     return Int(last(range)) - Int(first(range)) + 1
 end
 
-function Base.getindex(range::R, place::Int)::Int32 where {R<:AbstractUnitRange{Int32}}
+# An end can be larger than the largest `Int`. Julia gives this length as a `UInt64`.
+function Base.length(range::R)::Int where {R<:AbstractUnitRange{UInt64}}
+    return Int(last(range) - first(range) + UInt64(1))
+end
+
+function Base.getindex(range::R, place::Int)::T where {T<:OtherInteger, R<:AbstractUnitRange{T}}
     if place < 1 || place > length(range)
         throw(BoundsError(range, place))
     end
-    return Int32(Int(first(range)) + place - 1)
+    return compute_item(range, place)
 end
 
-function Base.iterate(range::R)::Union{Nothing,Tuple{Int32,Int32}} where {R<:AbstractUnitRange{Int32}}
+# The item at a place that the range has. The distance from the first item can be larger than the largest number of the type, as in `Int8(-128):Int8(127)`.
+function compute_item₈₉₈₈(range::R, place::Int)::T where {T<:OtherInteger, R<:AbstractUnitRange{T}}
+    return T(Int(first(range)) + place - 1)
+end
+
+# An item can be larger than the largest `Int`.
+function compute_item₈₉₈₈(range::R, place::Int)::UInt64 where {R<:AbstractUnitRange{UInt64}}
+    return first(range) + UInt64(place) - UInt64(1)
+end
+
+# The state of a loop is the item of the last pass. The loop stops at the last item before it adds 1, so it also ends at the largest number of the type.
+function Base.iterate(range::R)::Union{Nothing,Tuple{T,T}} where {T<:OtherInteger,
+        R<:AbstractUnitRange{T}}
     if isempty(range)
         return nothing
     end
-    item = first(range)::Int32
-    return (item, item)
+    return (first(range), first(range))
 end
 
-function Base.iterate(range::R,
-                      item::Int32)::Union{Nothing,Tuple{Int32,Int32}} where {R<:AbstractUnitRange{Int32}}
+function Base.iterate(range::R, item::T)::Union{Nothing,Tuple{T,T}} where {T<:OtherInteger,
+        R<:AbstractUnitRange{T}}
     if item == last(range)
         return nothing
     end
-    return (item + Int32(1), item + Int32(1))
+    next = item + T(1)
+    return (next, next)
 end
 
-function Base.in(item::Int32, range::R)::Bool where {R<:AbstractUnitRange{Int32}}
-    return first(range) <= item && item <= last(range)
+# The range of the two values of the type `Bool`.
+function find_unit_end₇₂₁₁(start::Bool, stop::Bool)::Bool
+    return stop
 end
 
-# The same for a range of `UInt8`. A loop stops at the last item before it adds 1, so it also ends at `0xff`.
-function isempty₆(range::R)::Bool where {R<:AbstractUnitRange{UInt8}}
-    return last(range) < first(range)
+function step₇₂₁₅(range::R)::Bool where {R<:AbstractUnitRange{Bool}}
+    return true
 end
 
-function Base.length(range::R)::Int where {R<:AbstractUnitRange{UInt8}}
-    return Int(last(range)) - Int(first(range)) + 1
-end
-
-function Base.getindex(range::R, place::Int)::UInt8 where {R<:AbstractUnitRange{UInt8}}
+function Base.getindex(range::R, place::Int)::Bool where {R<:AbstractUnitRange{Bool}}
     if place < 1 || place > length(range)
         throw(BoundsError(range, place))
     end
-    return UInt8(Int(first(range)) + place - 1)
+    return first(range) || place == 2
 end
 
-function Base.iterate(range::R)::Union{Nothing,Tuple{UInt8,UInt8}} where {R<:AbstractUnitRange{UInt8}}
+function Base.iterate(range::R)::Union{Nothing,Tuple{Bool,Bool}} where {R<:AbstractUnitRange{Bool}}
     if isempty(range)
         return nothing
     end
-    item = first(range)::UInt8
-    return (item, item)
+    return (first(range), first(range))
 end
 
 function Base.iterate(range::R,
-                      item::UInt8)::Union{Nothing,Tuple{UInt8,UInt8}} where {R<:AbstractUnitRange{UInt8}}
+                      item::Bool)::Union{Nothing,Tuple{Bool,Bool}} where {R<:AbstractUnitRange{Bool}}
     if item == last(range)
         return nothing
     end
-    return (item + UInt8(1), item + UInt8(1))
+    return (true, true)
 end
 
-function Base.in(item::UInt8, range::R)::Bool where {R<:AbstractUnitRange{UInt8}}
+# A number of another type is in the range, when it is equal to an item.
+function Base.in(item::N, range::R)::Bool where {N<:Integer, T<:Integer, R<:AbstractUnitRange{T}}
     return first(range) <= item && item <= last(range)
 end
 
@@ -368,7 +404,7 @@ end
 
 # Check that a list has each place of a range. An empty range is in each list.
 function check_list_places₇₂₁₆(items::A, places::R)::Nothing where {A<:AbstractVector,
-        R<:AbstractRange{Int}}
+        R<:AbstractRange}
     count = length(items)
     if !isempty(places) &&
        (first(places) < 1 || first(places) > count || last(places) < 1 || last(places) > count)
@@ -380,7 +416,7 @@ end
 function get_named_places₇₂₁₇ end
 
 # The places in a `BoundsError`. Its text in Julia writes the places of a list as `1:3`.
-function get_named_places₇₂₁₇(places::P)::P where {P<:AbstractVector{Int}}
+function get_named_places₇₂₁₇(places::P)::P where {P<:AbstractVector}
     return places
 end
 
@@ -393,6 +429,13 @@ function Base.getindex(items::A, places::R)::Vector{T} where {T, A<:AbstractVect
         R<:AbstractRange{Int}}
     check_list_places(items, places)
     return copy_places(items, places)
+end
+
+# The same for the places of another type of whole numbers.
+function Base.getindex(items::A, places::R) where {A<:AbstractVector, T<:OtherInteger,
+        R<:AbstractUnitRange{T}}
+    check_list_places(items, places)
+    return items[Int(first(places)):Int(last(places))]
 end
 
 # An array of Julia reads each place of a range with a step, so the error names the first place outside of the array.
@@ -424,6 +467,24 @@ function Base.getindex(range::A, places::B)::UnitRange{Int} where {A<:AbstractUn
     check_list_places(range, places)
     start = first(range) + first(places) - 1
     return UnitRange{Int}(start, start + length(places) - 1)
+end
+
+function Base.getindex(range::A, places::B)::UnitRange{T} where {T<:OtherInteger,
+        A<:AbstractUnitRange{T}, B<:AbstractUnitRange{Int}}
+    check_list_places(range, places)
+    if isempty(places)
+        return make_empty_range(compute_item(range, first(places)))
+    end
+    return UnitRange{T}(compute_item(range, first(places)), compute_item(range, last(places)))
+end
+
+# An empty range ends right before its start, so the smallest number of the type starts none.
+function make_empty_range₅₅₃₅₉(start::T)::UnitRange{T} where {T<:OtherInteger}
+    stop = start - T(1)
+    if stop > start
+        throw(OverflowError(string("cannot represent an empty range starting at ", start)))
+    end
+    return UnitRange{T}(start, stop)
 end
 
 function Base.getindex(range::OneTo{Int}, places::OneTo{Int})::OneTo{Int}
@@ -463,6 +524,11 @@ function Base.getindex(text::S, places::R) where {S<:AbstractString, R<:Abstract
     check_character_start(text, first(places))
     check_character_start(text, last(places))
     return take_characters(text, first(places), last(places))
+end
+
+function Base.getindex(text::S, places::R) where {S<:AbstractString, T<:OtherInteger,
+                                                  R<:AbstractUnitRange{T}}
+    return text[Int(first(places)):Int(last(places))]
 end
 
 # The characters of a text that start at the places of a range with a step, as `text[end:-1:1]`.
@@ -591,8 +657,13 @@ function collect₇₁₂₅(places::EachStringIndex{S})::Vector{Int} where {S}
     return items
 end
 
-function Base.convert(::Type{UnitRange{Int}}, range::OneTo{Int})::UnitRange{Int}
-    return UnitRange(1, last(range))
+function Base.convert(::Type{UnitRange{T}}, range::UnitRange{T})::UnitRange{T} where {T<:Integer}
+    return range
+end
+
+function Base.convert(::Type{UnitRange{T}}, range::R)::UnitRange{T} where {T<:Integer,
+        R<:AbstractUnitRange}
+    return UnitRange{T}(first(range), last(range))
 end
 
 function Base.convert(::Type{StepRange{Int,Int}},

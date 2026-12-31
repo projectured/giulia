@@ -17,7 +17,7 @@ load_compiler_definitions("Field", "append_field!", "append_number_field!", "ski
 load_compiler_definitions("Printer")
 load_compiler_definitions("Question")
 load_compiler_definitions("Bound")
-load_compiler_definitions("Request", "make_request_text")
+load_compiler_definitions("Request", "make_request_text", "make_formed_request_text")
 load_compiler_definitions("Summary", "Summary", "fill_facts", "make_unknown_summary", "read_keepers!", "read_texts!", "read_summary", "read_fact_value", "has_object",
                           "is_make_step", "is_outside_keeper")
 

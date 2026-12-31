@@ -4,7 +4,7 @@
 load_helpers("CallDepths", "Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomMacro", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
-const LANGUAGE_RULES = r"has the type `Union\{\}`, and no value has this type|in the braces of a type that only the run knows|`typeof` of a variable|is a value in braces, as in|a type parameter, and `typeof|before it has a value|so that it does not hide an exception|give the variable another name|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|can not be a limit|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|names a struct of the program|of a struct with type parameters is not|write `object\[index\]` for|write `Vector\{T\}\(undef|a method of `Base"
+const LANGUAGE_RULES = r"has the type `Union\{\}`, and no value has this type|in the braces of a type that only the run knows|`typeof` of a variable|is a value in braces, as in|a type parameter, and `typeof|before it has a value|so that it does not hide an exception|give the variable another name|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|is a method of it, so it has the name|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|can not be a limit|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|names a struct of the program|of a struct with type parameters is not|write `object\[index\]` for|write `Vector\{T\}\(undef|a method of `Base"
 # It also rejects some forms on purpose: a name with other letters than those of ASCII, a text or a character with other signs after `\\`, a
 # symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
 # line, and a value right after a number or a text, which Julia reads as a product. A closure stands in no condition.
@@ -162,7 +162,9 @@ end
 "A reading as values that Julia compares: the comment of the text, and each definition with its notes."
 function describe_reading(reading)
     describe(note) = (note.node, note.kind, note.text)
-    return reading.comment, [(describe_node(reading.names, definition.tree), map(describe, definition.notes)) for definition in reading.definitions]
+    # The printer finds a note by its node and its kind, so the order of the notes of two nodes has no meaning.
+    sort_notes(notes) = sort(map(describe, notes); by = note -> note[1:2])
+    return reading.comment, [(describe_node(reading.names, definition.tree), sort_notes(definition.notes)) for definition in reading.definitions]
 end
 
 read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
