@@ -67,17 +67,17 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
     if new_code.is_reading
         error("a hook can not run new code while the compiler works on other new code")
     end
+    code = name_given_types!(new_code, given_code, names, values)
     writer = make_code_writer()
     used_names = Symbol[]
     given = Any[]
     push!(given, given)
     for index in 1:length(names)
-        if has_code_name(given_code, names[index])
+        if has_code_name(code, names[index])
             push!(used_names, names[index])
             push!(given, values[index])
         end
     end
-    code = name_given_types!(new_code, given_code, used_names, given)
     variable = find_free_name(write_code_text(code))
     language_names = Symbol[]
     new_names = Any[]
@@ -319,72 +319,68 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------ the types among the given values
 
-# The code with the text of each given type in the place of its name, and without these values in the two lists. So `x::T` with `T = Point{Int}` means `x::Point{Int}`, and the compiler knows
-# what `T(3, 4)` gives. `given` has one value more, the list itself. A type stays a variable when the code gives its name another value, as in `T = 3`, or when a name in the type means something
-# else in the code.
-function name_given_types!(new_code::NewCode, code::Any, names::Vector{Symbol}, given::Vector{Any})::Any
-    found = Any[]
-    for index in 1:length(names)
-        value = given[index + 1]
-        if value isa Type && !binds_name(code, names[index])
-            push!(found, find_type_code!(new_code, value))
-        else
-            push!(found, nothing)
-        end
-    end
+# The code with the text of each given type in the place of its name, where the code writes a type: `x::T` with `T = Point{Int}` means `x::Point{Int}`. In each other place, such as `T(3, 4)`,
+# the name is a variable. A name stays a variable in each place when the code gives it another value, as in `T = 3`, or when a name in the text of the type means something else in the code.
+function name_given_types!(new_code::NewCode, code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
     type_names = Symbol[]
-    codes = Any[]
+    texts = Any[]
     for index in 1:length(names)
-        if found[index] !== nothing && !has_hidden_name(found[index], code, index, names, found)
-            push!(type_names, names[index])
-            push!(codes, found[index])
+        if values[index] isa Type && has_code_name(code, names[index]) && !binds_name(code, names[index])
+            text = find_type_code!(new_code, values[index])
+            if text !== nothing && !has_hidden_name!(new_code, text, code, names, values)
+                push!(type_names, names[index])
+                push!(texts, text)
+            end
         end
     end
-    if length(codes) == 0
+    if length(type_names) == 0
         return code
     end
-    kept = 0
-    for index in 1:length(names)
-        if !has_symbol(type_names, names[index])
-            kept = kept + 1
-            names[kept] = names[index]
-            given[kept + 1] = given[index + 1]
-        end
-    end
-    while length(names) > kept
-        pop!(names)
-        pop!(given)
-    end
-    return rename_given_names(code, type_names, codes)
+    return rename_types(code, type_names, texts)
 end
 
-function has_symbol(symbols::Vector{Symbol}, name::Symbol)
-    for symbol in symbols
-        if symbol == name
-            return true
+# The code with other code in the place of each name of the list that stands in the text of a type. The code of a `quote` stays.
+function rename_types(code::Any, names::Vector{Symbol}, codes::Vector{Any})::Any
+    if !(code isa Code)
+        return code
+    end
+    head = string(code.head)
+    if head == "quote"
+        return code
+    elseif head == "curly" || head == "<:"
+        return rename_given_names(code, names, codes)
+    end
+    parts = Any[]
+    for index in 1:length(code.args)
+        part = code.args[index]
+        # `x::T`, `T[1, 2]` and `T[x for x in list]`.
+        if head == "::" && index == length(code.args) || (head == "ref" || head == "typed_comprehension") && index == 1 && part isa Symbol
+            push!(parts, rename_given_names(part, names, codes))
+        else
+            push!(parts, rename_types(part, names, codes))
         end
     end
-    return false
+    return Code(code.head, parts)
 end
 
-# Whether a name in the code of a type means something else in the new code: the code gives it a value, or it is another given value.
-function has_hidden_name(part::Any, code::Any, place::Int, names::Vector{Symbol}, found::Vector{Any})::Bool
-    if part isa Code
-        for inner in part.args
-            if has_hidden_name(inner, code, place, names, found)
+# Whether a name in the text of a type means something else in the new code: the code gives it a value, or it is another given value.
+function has_hidden_name!(new_code::NewCode, text::Any, code::Any, names::Vector{Symbol}, values::Vector{Any})::Bool
+    if text isa Code
+        for part in text.args
+            if has_hidden_name!(new_code, part, code, names, values)
                 return true
             end
         end
         return false
-    elseif !(part isa Symbol) || part == names[place]
+    elseif !(text isa Symbol)
         return false
     end
     for index in 1:length(names)
-        if names[index] == part && found[index] !== part
-            return true
+        if names[index] == text
+            return !(values[index] isa Type) || find_type_code!(new_code, values[index]) !== text
         end
     end
-    return binds_name(code, part)
+    return binds_name(code, text)
 end
 
 # Whether the code gives a name a value: an assignment, an argument of a closure or of a local function, a variable of a loop, of a `let` or of a `catch`.
@@ -447,7 +443,7 @@ function read_type_code!(new_code::NewCode, number::Int)::Any
     try
         type = find_process_type!(new_code, number)
         if type != 0
-            text = show_function_types(get_text(new_code.bound.program.names, type))
+            text = show_names(new_code.bound, show_function_types(get_text(new_code.bound.program.names, type)))
         end
         is_done = true
     finally

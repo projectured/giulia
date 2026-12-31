@@ -60,11 +60,10 @@ int64_t get_given_type(int64_t place) { return find_exact_type(get_called_progra
 
 // The number of the type that is the value at a place.
 int64_t get_described_type(int64_t place) {
-    char **table = get_called_program()->table;
-    const char *description = *(char *const *)get_given_values()[place - 1];
-    for (int64_t slot = 1; slot <= SLOT_LIMIT + made_count; slot = slot == get_called_program()->slot_count ? SLOT_LIMIT + 1 : slot + 1)
-        if (table[slot] == description) return slot;
-    fail("a given type has no number");
+    const TypeDescription *description = *(const TypeDescription *const *)get_given_values()[place - 1];
+    int64_t type = find_julia_part(description)->type;
+    mark_type(get_called_program()->table, type);
+    return type;
 }
 
 // Lets the scoped value of the innermost `with` keep its value after the `with`, in each task and until the process ends. The program fixes the address of the value before.

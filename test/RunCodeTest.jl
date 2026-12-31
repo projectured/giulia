@@ -278,7 +278,7 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     # A given type is a function, and so is a given function with another name.
     "make(3, 4)", "make(count, 4).y", "T(3.0) + 1", "point isa make", "say(name)", "[make(x, x) for x in 1:2]", "begin\n    make = 3\n    make + 1\nend", "Family(rho, 2.0)", "apply_all(triple, [1, 2])", "(() -> make(1, 2))()",
     # A given type stands in the text of a type, and a name that the code gives a value is a variable of the code.
-    "((x::T) -> x + 1)(count)", "make[point]", "Family{T}(3, 4)", "Union{T,Nothing}[1, nothing]", "count isa Maybe", "make === Point{Int}", "hidden_type(point_of(deep))", "Row((size = 2,))", "sum_with(T -> T * 2.0, 3)",
+    "((x::T) -> x + 1)(count)", "make[point]", "Family{T}(3, 4)", "Union{T,Nothing}[1, nothing]", "count isa Maybe", "make === Point{Int}", "hidden_type(point_of(deep))", "((x::Row) -> x.size)((size = 2,))", "sum_with(T -> T * 2.0, 3)",
     "let T = x -> x + 1\n    T(3)\nend", "try\n    error(\"no\")\ncatch make\n    make.msg\nend", "begin\n    total = 0\n    for T in 1:3\n        total += T\n    end\n    total\nend", "(; make = 3).make", "((x; T = 2) -> x + T)(1)",
     # A type that only a value holds, so the file does not have the list of its constructors.
     "typeof(Any[point][1])(3, 4)", "typeof(mixed[1])(2.0)", "typeof(Any[deep.value][1])(Point{Float64}(1.0, 2.0)).value.x", "begin\n    kind = Any[Hidden][1]\n    kind{Int}(3).value\nend",
@@ -320,9 +320,10 @@ const WRONG_TEXTS = ["TextTable(1)" => "! UndefVarError UndefVarError: `TextTabl
     "show(count)" => "! CodeException CodeException(1, \"`show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException(1, \"`y * y`: nothing uses this value",
     "x -> begin\n    count\nend" => "! CodeException CodeException(1, \"`count`: nothing uses this value",
     "1 + shout(count)" => "! CodeException CodeException(1, \"closure ", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
-    # A name in the type has another value in the code, so `make` is a variable, and only the run finds its method.
-    "begin\n    Point = 3\n    make(Point)\nend" => "! MethodError MethodError: no method matching Point{Int64}(::Int64)",
-    "make(1)" => "! CodeException ",
+    "make(1)" => "! MethodError MethodError: no method matching Point{Int64}(::Int64)",
+    "Row((size = 2,))" => "! MissingFormError Giulia has no call of this type that only the run knows yet",
+    # A name in the text of the type has another value in the code, so `make` is a variable.
+    "begin\n    Point = 3\n    make[Point]\nend" => "! CodeException CodeException(1, \"an index needs an array or a text, make gives DataType\")",
     # Only the run finds the function here.
     "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",
     "greet(count)" => "! CodeException CodeException(1, \"there is no greet(Int); greet exists as greet(String)\")",
