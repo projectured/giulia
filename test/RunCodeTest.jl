@@ -40,6 +40,9 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     # The given function is called with a list of keywords or of values.
     "add(count; more...)", "add(list...)", "add(list...; more...)", "apply_all((x; options...) -> add(x; options...), list)",
     "apply_all(action -> action(count; more...), Any[(x; options...) -> add(x; options...), add])",
+    "add(count, Int[]...)", "(x -> (y -> add(x, y; more...))(2))(count)", "((x; options...) -> (y -> add(x, y; options...))(2))(count; scale = 4)", "[add(x; more...) for x in list]", "[add(pair...) for pair in [(1, 2), (3, 4)]]",
+    "((items...; options...) -> add(items...; options...))(1, 2; scale = 5)", "add(add(list...)...; more...)", "let f(x) = add(x...)\n    f(list)\nend", "fetch(@async add(list...))", "((add, x) -> add(x...))(triple, [2])",
+    "apply_all(add, list)", "((x; options...) -> closure(x; options...))(count)", "begin\n    f = add\n    f(count; more...)\nend", "make([3, 4]...)", "apply_all(x -> sleep([x]...), list)",
     "tools.double(rho)", "tools.greet(name)", "begin\n    length = 7\n    length + 1\nend",
     "0x1f + byte", "1 < 0x02 < count", "begin\n    total = 0\n    for i in 1:2:9\n        total += i\n    end\n    total\nend", "\"\$(\"a\")b\$count\"",
     # A task: its value, its one statement, or its block.
@@ -79,7 +82,7 @@ const EMPTY_LIST_TEXTS = ["[x + 0.5 for x in Any[]]" => "Float64[]"]
 "Texts of Julia, whose tree has short forms, and in which a function gives the value of its last statement."
 const JULIA_TEXTS = ["1 < count < 4", "count + 1 + count", "count * 2 * rho + 1", "begin\n    x = 1\n    x += count\n    x\nend", "begin\n    list[1] *= 2\n    list[1]\nend",
     "if count > 5\n    1\nelseif count > 2\n    name\nelse\n    3\nend", "sum_with(3) do x\n    x * rho\nend", "0x1f + byte", "1 < next_number(numbers) < 3", "let f(x) = x * 2, y = count\n    f(y)\nend", "flag ? count : name",
-    "sum_with(3) do x\n    y = x * rho\n    y + 1\nend", "apply_all(x -> begin\n    y = x + 1\n    y * y\nend, [1, 2])", "begin\n    f = x -> (y = 2x; double(y))\n    f(2)\nend", "apply_all(x -> if x > 1\n    y = x * 2\n    y + 1\nelse\n    0\nend, [1, 2])",
+    "sum_with(3) do x\n    y = x * rho\n    y + 1\nend", "apply_all(list) do x\n    add(x; more...)\nend", "apply_all(list) do x\n    add(x, [2]...)\nend", "apply_all(x -> begin\n    y = x + 1\n    y * y\nend, [1, 2])", "begin\n    f = x -> (y = 2x; double(y))\n    f(2)\nend", "apply_all(x -> if x > 1\n    y = x * 2\n    y + 1\nelse\n    0\nend, [1, 2])",
     "let f(x) = begin\n        y = x\n        y * 2\n    end\n    f(count)\nend", "apply_all(x -> try\n    error(\"no\")\ncatch\n    x\nend, [1, 2])", "sum_with(x -> let y = x\n    y * 2\nend, 3)",
     "let\n    function f(x)\n        y = 2x\n        double(y)\n    end\n    f(2)\nend", "fetch(@async begin\n    x = count\n    x + 1\nend)", "fetch(@async (x = 3; x * count))", "fetch(@async let y = 2\n    y * count\nend)",
     "begin\n    count > 5 || return \"small\"\n    name\nend"]
