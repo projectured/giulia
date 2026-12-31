@@ -161,7 +161,9 @@ end
 "A reading as values that Julia compares: the comment of the text, and each definition with its notes."
 function describe_reading(reading)
     describe(note) = (note.node, note.kind, note.text)
-    return reading.comment, [(describe_node(reading.names, definition.tree), map(describe, definition.notes)) for definition in reading.definitions]
+    # The printer finds a note by its node and its kind, so the order of the notes of two nodes has no meaning.
+    sort_notes(notes) = sort(map(describe, notes); by = note -> note[1:2])
+    return reading.comment, [(describe_node(reading.names, definition.tree), sort_notes(definition.notes)) for definition in reading.definitions]
 end
 
 read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
