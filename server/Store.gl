@@ -515,8 +515,12 @@ function find_stored_text(store::Store, text::String)
     if store.database == 0
         return 0
     end
+    return find_text_with_hash(store, text, compute_stored_hash(text))
+end
+
+function find_text_with_hash(store::Store, text::String, hash::Int)
     statement = prepare_shared_query!(store, QUERY_TEXT_BY_HASH, "SELECT number, text FROM texts WHERE hash = ?")
-    bind_number!(statement, 1, compute_stored_hash(text))
+    bind_number!(statement, 1, hash)
     while next_row!(statement)
         if read_text_column(statement, 2) == text
             number = read_number_column(statement, 1)
@@ -529,10 +533,12 @@ end
 
 # The number of a text. Only a request that writes can call this.
 function store_text!(store::Store, text::String)
-    number = find_stored_text(store, text)
+    # The hash reads each byte of the text, so it is computed one time for the search and for the new row.
+    hash = compute_stored_hash(text)
+    number = find_text_with_hash(store, text, hash)
     if number == 0
         statement = prepare_shared_query!(store, QUERY_ADD_TEXT, "INSERT INTO texts (hash, text) VALUES (?, ?)")
-        bind_number!(statement, 1, compute_stored_hash(text))
+        bind_number!(statement, 1, hash)
         bind_text!(statement, 2, text)
         run_statement!(statement)
         number = get_last_row(statement)
