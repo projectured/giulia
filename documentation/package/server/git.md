@@ -78,6 +78,8 @@ git add -A && git commit
   branch.
 - **A commit whose files do not fit to `hash`** has no program, because somebody changed them by hand. The answer lists it under `skipped`, and the commits behind it are still good.
   When the command asks for this commit, it is refused.
+- **A definition with a name of the language refuses its commit,** as `set` and `rename` refuse such a name. An older version of Giulia can have saved a `struct Missing` before the language had one. One answer names each such
+  definition with its file and its line, also when the file has the name with its number, as `Missing₄`. The store keeps nothing of the commit. Give each one another name with `giulia rename` in the store that saved the files.
 
 ## Where a definition came from
 

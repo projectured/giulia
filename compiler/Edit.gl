@@ -406,31 +406,44 @@ function check_new_name!(bound::BoundProgram, thing::Thing, name::String)
     elseif is_macro_thing
         name = get_text_part(name, 2, ncodeunits(name))
     end
-    if ncodeunits(name) == 0 || !is_name_text(name, 1, ncodeunits(name))
-        refuse!(bound, combine_texts(["`", name, "` is no name"]))
-        return
-    end
-    number = find_number(bound.program.names, name)
-    if number > 0 && number <= LAST_KEYWORD
-        refuse!(bound, combine_texts(["`", name, "` is a word of the language, so it can not be a name"]))
-        return
-    end
-    text = combine_texts(["function ", name, " end"])
+    kind = thing.kind
     if is_macro_thing
+        kind = NODE_MACRO
+    elseif kind == NODE_CONSTANT && is_restriction_set(ask_tree(bound.program, thing.number))
+        kind = NODE_RESTRICTIONS
+    end
+    fault = find_name_fault(bound.program.names, kind, name)
+    if fault != ""
+        refuse!(bound, fault)
+    end
+end
+
+# Why a definition of a kind can not have a name, or "". The kind of a set of restrictions is `NODE_RESTRICTIONS`, and that of a field is `KIND_NONE`. The name of a macro has no `@` here.
+function find_name_fault(names::TextTable, kind::Int, name::String)::String
+    if ncodeunits(name) == 0 || !is_name_text(name, 1, ncodeunits(name))
+        return combine_texts(["`", name, "` is no name"])
+    end
+    number = find_number(names, name)
+    if number > 0 && number <= LAST_KEYWORD
+        return combine_texts(["`", name, "` is a word of the language, so it can not be a name"])
+    end
+    text = combine_texts(["struct ", name, "\n    field_of_the_struct::Int\nend"])
+    if kind == NODE_MACRO
         text = combine_texts(["macro ", name, " end"])
-    elseif is_field(thing)
+    elseif kind == KIND_NONE
         text = combine_texts(["struct StructOfTheField\n    ", name, "::Int\nend"])
-    elseif thing.kind == NODE_CONSTANT && is_restriction_set(ask_tree(bound.program, thing.number))
+    elseif kind == NODE_RESTRICTIONS
         text = combine_texts(["const ", name, " = restrictions(", READS_ONLY_WORD, ")"])
-    elseif thing.kind == NODE_CONSTANT
+    elseif kind == NODE_CONSTANT
         text = combine_texts(["const ", name, " = 1"])
-    elseif thing.kind != NODE_FUNCTION_NAME
-        text = combine_texts(["struct ", name, "\n    field_of_the_struct::Int\nend"])
+    elseif kind == NODE_FUNCTION_NAME
+        text = combine_texts(["function ", name, " end"])
     end
-    reading = read_definitions(text, bound.program.names)
+    reading = read_definitions(text, names)
     if length(reading.error_lines) > 0
-        refuse!(bound, reading.error_messages[1])
+        return reading.error_messages[1]
     end
+    return ""
 end
 
 # Delete a constant, a method, a function or a type with its methods, or an empty group.

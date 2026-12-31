@@ -41,13 +41,15 @@ mutable struct FileLoad
     files::Vector{LoadedFile}
     used_things::Vector{Int}                 # the things that a file names with their numbers
     used_names::Vector{Int}                  # the names that stand there
+    faults::Vector{String}                   # why definitions can not be read, each one with its file and its line
+    refused_names::Vector{String}            # the names, with their numbers, that no definition can have
 end
 
 # Bring a program to the one that some files have. `names` and `texts` are the files that differ, in the order of the names, and `numbers` is the text of
 # the file `numbers`. With `is_complete`, each definition in these files is read, also when its text is the old one. With `has_all_files`, the files are those of
 # all groups. When the files do not fit together, the edit is refused.
 function load_files!(bound::BoundProgram, names::Vector{String}, texts::Vector{String}, numbers::String, is_complete::Bool, has_all_files::Bool)
-    load = FileLoad(bound, numbers, Int[], Int[], has_all_files, GroupFile[], LoadedFile[], Int[], Int[])
+    load = FileLoad(bound, numbers, Int[], Int[], has_all_files, GroupFile[], LoadedFile[], Int[], Int[], String[], String[])
     # The old texts are compared before the program changes.
     for index in 1:length(names)
         push!(load.files, split_file!(bound, names[index], texts[index], is_complete))
@@ -61,6 +63,7 @@ function load_files!(bound::BoundProgram, names::Vector{String}, texts::Vector{S
             read_file!(load, file)
         end
     end
+    refuse_definitions!(load)
     if bound.fault != ""
         return
     end
@@ -455,16 +458,13 @@ function read_part!(load::FileLoad, file::LoadedFile, part::FilePart)
     names = bound.program.names
     reading = read_definitions(get_text_part(file.text, part.first, part.last), names)
     if length(reading.error_lines) > 0
-        line = reading.error_lines[1]
-        for index in 1:(part.first - 1)
-            if get_byte(file.text, index) == 10
-                line = line + 1
-            end
+        for place in 1:length(reading.error_lines)
+            add_load_fault!(load, file, part, reading.error_lines[place], reading.error_messages[place])
         end
-        refuse!(bound, combine_texts([file.name, ", line ", make_number_text(line), ": ", reading.error_messages[1]]))
         return
     end
     for definition in reading.definitions
+        check_written_name!(load, file, part, definition.tree)
         shown = get_text(names, definition.tree.name)
         index = get_shown_thing(load, shown)
         if index == 0
@@ -485,6 +485,80 @@ function read_part!(load::FileLoad, file::LoadedFile, part::FilePart)
             load.states[index] = LOAD_PLACED
         end
     end
+end
+
+# Keep why a definition of a part can not be read. `line` is counted from the start of the part.
+function add_load_fault!(load::FileLoad, file::LoadedFile, part::FilePart, line::Int, message::String)
+    for index in 1:(part.first - 1)
+        if get_byte(file.text, index) == 10
+            line = line + 1
+        end
+    end
+    push!(load.faults, combine_texts([file.name, ", line ", make_number_text(line), ": ", message]))
+end
+
+# A name with a number behind it, as `Missing₃`, is a name of the program for the reader. The thing gets the name without the number, so a definition with this name must be one that the reader
+# takes. An older version of Giulia can have saved a name that the language has now. The first definition of each name gives the fault. Most definitions are methods, whose names
+# only the language can forbid here: the check of the program finds a method with a name that Julia uses.
+function check_written_name!(load::FileLoad, file::LoadedFile, part::FilePart, tree::Node)
+    names = load.bound.program.names
+    nodes = Node[tree]
+    kind = tree.kind
+    if kind == NODE_MACRO_CALL
+        nodes = list_defined_nodes(names, tree)
+        kind = NODE_CONSTANT
+    elseif kind == NODE_CONSTANT && tree.children[1].kind == NODE_RESTRICTIONS
+        kind = NODE_RESTRICTIONS
+    elseif kind == NODE_FUNCTION
+        kind = NODE_FUNCTION_NAME
+    end
+    for node in nodes
+        written = get_text(names, node.name)
+        if find_short_number(written) == 0
+            continue
+        end
+        name = get_name_before_number!(names, node.name)
+        text = get_text(names, name)
+        node_kind = kind
+        if is_macro_name(names, name)
+            text = get_text_part(text, 2, ncodeunits(text))
+            node_kind = NODE_MACRO
+        elseif (tree.kind == NODE_FUNCTION || tree.kind == NODE_MACRO_CALL) && !is_shared_name(name)
+            continue
+        end
+        if is_text_in(load.refused_names, written)
+            continue
+        end
+        fault = find_name_fault(names, node_kind, text)
+        if fault != ""
+            push!(load.refused_names, written)
+            add_load_fault!(load, file, part, node.line, fault)
+        end
+    end
+end
+
+# The most faults of definitions that a refusal names.
+const LOAD_FAULT_LIMIT = 100
+
+# Refuse the files when a definition in them can not be read. The refusal names each one, so that a person can repair all of them at one time.
+function refuse_definitions!(load::FileLoad)
+    count = length(load.faults)
+    if count == 0
+        return
+    end
+    texts = String[]
+    for place in 1:count
+        if place <= LOAD_FAULT_LIMIT
+            push!(texts, load.faults[place])
+        end
+    end
+    if count > LOAD_FAULT_LIMIT
+        push!(texts, combine_texts([make_number_text(count - LOAD_FAULT_LIMIT), " more"]))
+    end
+    if length(load.refused_names) > 0
+        push!(texts, "give each definition whose name the language has another name with `giulia rename` in the store that saved the files, and save them again")
+    end
+    refuse!(load.bound, join_texts(texts, "; "))
 end
 
 # Find what a call of a macro defines. Return whether the file `numbers` has a line for each of them.

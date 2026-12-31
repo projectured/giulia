@@ -1475,6 +1475,80 @@ function test_load_wrong_file_of_numbers()
     return true
 end
 
+# A program with an own function and an own struct, whose names a test changes in the files into names of the language.
+function make_load_named_program(own::String)::String
+    return combine_texts(["struct Part\n size::Int\nend\nfunction xcat(first::Int, second::Int)::Int\n return first + second\nend\nstruct Xissing\n part::Part\nend\n",
+                          "function join_parts()\n return xcat(1, 2)\nend\nfunction is_mark(value)::Bool\n return value isa Xissing\nend\n", own])
+end
+
+# The refusal of the files of a commit whose definitions `xcat` and `Xissing` have the names `function_name` and `struct_name`. The branch does not change.
+function refuse_load_names(one::TestServer, other::TestServer, folder::String, function_name::String, struct_name::String)::String
+    main = replace_text(read_load_text(folder, "main.gl"), "function xcat₃(", combine_texts(["function ", function_name, "("]))
+    main = replace_text(main, "struct Xissing₄", combine_texts(["struct ", struct_name]))
+    commit = commit_load_change(folder, "main.gl", main, "edit")
+    refused = replace_text(refuse_load(other, [folder, "main"], folder), commit, "<commit>")
+    run_git(folder, ["reset", "-q", "--hard", "HEAD~1"])
+    # Nothing of the refused program is in the store.
+    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(1, 0, "main"))
+    return refused
+end
+
+# An older version of Giulia can have saved a definition with a name that the language has now. In the files, the name can have its number. One answer names each such definition with its line.
+function test_load_names_of_the_language()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main"], make_load_named_program(""))
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(1, 1, "main"))
+    start = "{\"error\": \"the files of the commit <commit> are no program: main.gl, line "
+    called = "5: vcat is a function of the language; a method of it for a struct has the name `Base.vcat`"
+    type = "9: Missing is a type of the language"
+    advice = "; give each definition whose name the language has another name with `giulia rename` in the store that saved the files, and save them again\"}\n"
+    check_text(refuse_load_names(one, other, folder, "vcat₃", "Missing₄"), combine_texts([start, called, "; main.gl, line ", type, advice]))
+    check_text(refuse_load_names(one, other, folder, "vcat₃", "Xissing₄"), combine_texts([start, called, advice]))
+    check_text(refuse_load_names(one, other, folder, "xcat₃", "Missing₄"), combine_texts([start, type, advice]))
+    # Without its number, the reader itself refuses the name.
+    check_text(refuse_load_names(one, other, folder, "xcat₃", "Missing"), combine_texts([start, type, "\"}\n"]))
+    check_parts(refuse_load_names(one, other, folder, "vcat", "Missing"), [start, "5: ", "`Base.vcat`", combine_texts(["; main.gl, line ", type, "\"}\n"])])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The own function has the name of a function of the language that the program calls too.
+function test_load_name_of_a_called_function_of_the_language()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main"], make_load_named_program("function join_lists()\n return vcat([1], [2])\nend"))
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(1, 1, "main"))
+    check_parts(refuse_load_names(one, other, folder, "vcat₃", "Xissing₄"), ["main.gl, line 5: vcat is a function of the language"])
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# Names that only start as one of the language, a method of a function of the language, a struct with the name of a type of Julia, and a macro load as before.
+function test_load_names_beside_the_language()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main"], combine_texts([make_load_named_program(""), "struct Missing2\n size::Int\nend\nfunction vcat_parts(a::Part)\n return a.size\nend\n",
+        "function Base.length(a::Part)\n return a.size\nend\nstruct Pipe\n size::Int\nend\nfunction Pipe(a::Part)\n return Pipe(a.size)\nend\nconst which_part = 1\n",
+        "macro part(a)\n return a\nend\n"]))
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(1, 1, "main"))
+    check_load_same(one, other, "main", "main")
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
 # Two folders in one repository have two programs.
 function test_load_folder_in_repository()
     declares(outside_effect)
