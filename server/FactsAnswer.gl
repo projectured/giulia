@@ -432,7 +432,7 @@ function describe_own_cause(bound::BoundProgram, slot::Int)
     elseif is_function_valid(read_function_answer(program, text))
         return "the questions about it wait for each other"
     end
-    error_slots = list_error_slots(bound, slot)
+    error_slots = list_error_slots(bound, make_error_steps(), slot)
     if has_number(error_slots, slot)
         return "has an error"
     end

@@ -1312,11 +1312,12 @@ function find_request_obstacle(bound::BoundProgram, reached::Vector{Int})
         return combine_texts(["the request can not run, because ", describe_error_slots(program, error_slots)])
     end
     # The list of the errors has only the codes that the program needs. The values of a request can need another exact code of a method.
+    steps = make_error_steps()
     for slot in slots
         if has_made_tree(program.names, slot)
             text = find_question_text!(program, ASK_FUNCTION, slot)
             if text != "" && !is_function_valid(read_function_answer(program, text))
-                add_numbers!(error_slots, list_error_slots(bound, slot))
+                add_numbers!(error_slots, list_error_slots(bound, steps, slot))
             end
         end
     end

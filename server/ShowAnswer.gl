@@ -696,33 +696,28 @@ end
 # The definitions whose errors stop a function that is not valid: each one where a walk from the function over the obstacles ends. A slot that the compiler makes stands for the definitions
 # that block it. The call with the default values at the end of `default f(Int)` can have an error that no definition on the way has. A walk without an error ends at the method with these
 # default values: the way has no other slot, or it comes back to a slot. A method that calls itself can be its own obstacle, and then the walk ends at a method without an error. Such an end
-# counts only when no walk comes to an error.
-function list_error_slots(bound::BoundProgram, slot::Int)
-    names = bound.program.names
+# counts only when no walk comes to an error. `steps` has the steps of the walks before.
+function list_error_slots(bound::BoundProgram, steps::ErrorSteps, slot::Int)
     found = Int[]
     ends = Int[]
-    visited = Int[]
+    found_places = make_number_map()         # a call can have thousands of methods with an error
+    visited = make_number_map()
     waiting = [slot]
     while length(waiting) > 0
-        slot = pop!(waiting)
-        if is_exact_slot(names, slot) && count_errors(bound, slot, true) > 0
-            add_number!(found, find_error_definition(bound.program, slot))
-            continue
+        step = find_error_step!(steps, bound, pop!(waiting))
+        for definition in step.found
+            if find_value(found_places, definition) == 0
+                set_value!(found_places, definition, 1)
+                push!(found, definition)
+            end
         end
-        definitions = list_answered_obstacles(bound.program, slot)
-        if length(definitions) == 0
-            definitions = [slot]
-        end
-        for definition in definitions
-            is_function = find_function_name(bound.program, definition) != 0
-            errors = ask_errors(bound, definition, is_function)
-            if length(errors.nodes) > 0
-                add_number!(found, find_error_definition(bound.program, definition))
-            elseif has_number(visited, definition) || length(errors.obstacles) == 0
+        for index in 1:length(step.definitions)
+            definition = step.definitions[index]
+            if find_value(visited, definition) != 0 || length(step.obstacles[index]) == 0
                 add_number!(ends, find_error_definition(bound.program, definition))
             else
-                push!(visited, definition)
-                for obstacle in errors.obstacles
+                set_value!(visited, definition, 1)
+                for obstacle in step.obstacles[index]
                     push!(waiting, obstacle)
                 end
             end
@@ -732,6 +727,55 @@ function list_error_slots(bound::BoundProgram, slot::Int)
         return ends
     end
     return found
+end
+
+# What a walk to the errors finds at a slot: the definitions with an error of their own, and each other definition with its obstacles.
+struct ErrorStep
+    found::Vector{Int}
+    definitions::Vector{Int}
+    obstacles::Vector{Vector{Int}}
+end
+
+# The steps of the walks of one search. Many functions can wait for the same methods, and each step reads the answers about its slot.
+struct ErrorSteps
+    places::NumberMap                        # the place of a slot in `steps`
+    steps::Vector{ErrorStep}
+end
+
+function make_error_steps()
+    return ErrorSteps(make_number_map(), ErrorStep[])
+end
+
+function find_error_step!(steps::ErrorSteps, bound::BoundProgram, slot::Int)
+    place = find_value(steps.places, slot)
+    if place == 0
+        push!(steps.steps, compute_error_step(bound, slot))
+        place = length(steps.steps)
+        set_value!(steps.places, slot, place)
+    end
+    return steps.steps[place]
+end
+
+function compute_error_step(bound::BoundProgram, slot::Int)
+    step = ErrorStep(Int[], Int[], Vector{Int}[])
+    if is_exact_slot(bound.program.names, slot) && count_errors(bound, slot, true) > 0
+        push!(step.found, find_error_definition(bound.program, slot))
+        return step
+    end
+    definitions = list_answered_obstacles(bound.program, slot)
+    if length(definitions) == 0
+        definitions = [slot]
+    end
+    for definition in definitions
+        errors = ask_errors(bound, definition, find_function_name(bound.program, definition) != 0)
+        if length(errors.nodes) > 0
+            push!(step.found, find_error_definition(bound.program, definition))
+        else
+            push!(step.definitions, definition)
+            push!(step.obstacles, errors.obstacles)
+        end
+    end
+    return step
 end
 
 # The functions that can not run, each with the definition whose error stops it. A function can not run when a run of it can reach a function that is
@@ -789,13 +833,14 @@ function compute_obstacles(bound::BoundProgram, faults::Vector{Fault})
     stopped_slots = Vector{Int}[]
     places = make_number_map()
     error_definitions = make_number_map()     # for a function with an error in its own text, the definition with this text
+    steps = make_error_steps()
     for index in 1:length(faults)
         fault = faults[index]
         reasons = Int[]
         if fault.is_function && has_own_error[index]
             reasons = [own_definitions[index]]
         elseif fault.is_function
-            reasons = list_error_slots(bound, fault.slot)
+            reasons = list_error_slots(bound, steps, fault.slot)
         end
         for definition in reasons
             place = find_value(places, definition)
