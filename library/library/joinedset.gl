@@ -39,8 +39,8 @@ function find_nearest_type₅₅₄₀₆(::Type{S}, ::Type{T})::Type where {S, 
         end
         return Number
     end
-    throw(ArgumentError(string("the nearest type above ", S, " and ", T,
-                               " is not in the library yet")))
+    stop_at_missing_form(string("the nearest type above ", S, " and ", T,
+                                " is not in the library yet"))
 end
 
 function union₇₁₁₇(first::U, items::I) where {U<:AbstractSet, I}

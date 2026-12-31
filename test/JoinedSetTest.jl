@@ -29,6 +29,7 @@ const JOINED_FUNCTIONS = """
 const JOINED_PAIRS = [
     [("Set([1, 2])", items) for items in ("[2.0, 2.5]", "[\"a\", \"c\"]", "Float64[]", "(2.5, 3)", "[missing, 1]", "()", "(1, \"a\")", "\"ab\"", "2:2:6", "2 => 2.5", "(a = 2, b = 3)", "keys(Dict(2.0 => 3))", "OwnSet([2.5])")];
     [("IdSet{Int}([1, 2])", items) for items in ("[2.0, 2.5]", "[true]", "Set([2, 7])", "()")];
+    [("IdSet{Tuple{Int}}([(1,)])", "[(1.5,)]")];
     [(first, "[2.5, 2.0]") for first in ("Set(Any[1, \"a\"])", "Set(Int[])", "keys(Dict(2 => 1))", "OwnSet([1, 2])", "Set(Union{Int,Nothing}[2, nothing])")]]
 
 const JOINED_CALLS = [
@@ -45,6 +46,13 @@ const LIST_KEYS = """
     set = IdSet{Vector{Int}}([list, other])
     return string(length(intersect(set, [list, other])), length(union(set, [list, [5]])), length(symdiff(set, [list])), length(setdiff(set, [list])))"""
 
+# The keys of an `IdSet` stay as they are, so a new type must be above both types. Julia finds one for each pair of types, and Giulia stops with a reason.
+const UNKNOWN_JOINS = [
+    "return describe_set(union(IdSet{Vector{Int}}([[1]]), [[1.5]]))" => "the nearest type above Vector{Int64} and Vector{Float64} is not in the library yet",
+    "return describe_set(union(IdSet{Pair{Int,Int}}([1 => 2]), [1 => 2.5]))" => "the nearest type above Pair{Int64, Int64} and Pair{Int64, Float64} is not in the library yet"]
+
 @testset "the type of the keys of a set from two collections" begin
-    @test compare_bodies(JOINED_LIBRARY, JOINED_FUNCTIONS, [["return describe_set($call)" for call in JOINED_CALLS]; LIST_KEYS]) == []
+    differences = compare_bodies(JOINED_LIBRARY, JOINED_FUNCTIONS, [["return describe_set($call)" for call in JOINED_CALLS]; LIST_KEYS; first.(UNKNOWN_JOINS)])
+    reasons = [body => (Giulia.stopped, reason) for (body, reason) in UNKNOWN_JOINS]
+    @test [body => (outcome, text) for (body, (_, outcome, text)) in differences] == [reasons; reasons]
 end
