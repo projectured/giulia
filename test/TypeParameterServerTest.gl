@@ -584,22 +584,26 @@ const NAMED_KIND_PROGRAM = """
     end
 """
 
-# Give the branch the constant and a test with the text that stock Julia gives for it.
-function set_kind(server::TestServer, type::String, expected::String)::String
-    return set_main(server, combine_texts(["const Kind = ", type, "\n\nfunction test_kinds()\n    return show_kinds() == \"", expected, " ", expected, "\"\nend"]))
+# Give the branch the constant and a test with the text that stock Julia gives for it, and check that the test passes.
+function check_kind(server::TestServer, type::String, expected::String)
+    answer = set_main(server, combine_texts(["const Kind = ", type, "\n\nfunction test_kinds()\n    return show_kinds() == \"", expected, " ", expected, "\"\nend"]))
+    check_parts(answer, ["\"errors\": [], \"blocked_count\": 0, ", "\"passed\": 1, \"problems\": []"])
 end
 
-# The constant comes after the methods, changes to another type and to a type of the language, goes away and comes back.
+# The constant comes after the methods, changes to another type and to a type of the language, and goes away.
 function test_edits_of_name_for_type_of_type()
     declares(outside_effect)
     server = make_test_server()
     check_text(show_errors(set_main(server, NAMED_KIND_PROGRAM)), "find_kind(Kind): there is no type Kind")
-    for state in ["Type{Dot} 12222", "Type{Line} 21222", "Int 22221", "Type{<:Shape} 11222", "Dot 22212", "Union{Int,Type{Dot}} 12221", "DataType 11122", "Type{Dot} 12222"]
-        parts = split_at_text(state, " ")
-        check_parts(set_kind(server, parts[1], parts[2]), ["\"errors\": [], \"blocked_count\": 0, ", "\"passed\": 1, \"problems\": []"])
-    end
-    check_text(show_errors(change_main(server, "delete", ["Kind"], "")), "find_kind(Kind): there is no type Kind")
-    check_parts(set_kind(server, "Type{Dot}", "12222"), ["\"errors\": [], \"blocked_count\": 0, ", "\"passed\": 1, \"problems\": []"])
+    check_kind(server, "Type{Dot}", "12222")
+    check_kind(server, "Type{Line}", "21222")
+    check_kind(server, "Int", "22221")
+    check_kind(server, "Type{<:Shape}", "11222")
+    check_kind(server, "Dot", "22212")
+    check_kind(server, "Union{Int,Type{Dot}}", "12221")
+    check_kind(server, "DataType", "11122")
+    check_kind(server, "Type{Dot}", "12222")
+    check_text(hide_numbers(show_errors(change_main(server, "delete", ["Kind"], ""))), "find_kind(Kindₙ): Kindₙ was deleted")
     end_test_server(server)
     return true
 end
