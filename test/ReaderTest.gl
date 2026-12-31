@@ -428,7 +428,7 @@ function test_reader_refuses_a_bad_update()
         make_refused_body("a::Int += 1", 2, place), make_refused_body("a := 1", 2, "this is not in the language"),
         make_refused_body("g(a += 1)", 2, value),
         make_refused_body("g(; a += 1)", 2, "write a keyword of a call as"), make_refused_return("(a += 1,)", value), make_refused_return("(; a += 1)", value), make_refused_return("[a += 1]", value),
-        make_refused_body("c += 1", 2, "a path reads c before it has a value"), make_refused_body("a +=", 3, "a value is missing"),
+        make_refused_body("a +=", 3, "a value is missing"),
         RefusedText("f(x) += 1", 1, "the top level holds only"), RefusedText("LIMIT += 1", 1, "the top level holds only")])
 end
 
@@ -935,8 +935,8 @@ function test_reader_refuses_a_bad_let_and_a_bad_local()
         make_refused_body("local x += 1", 2, local_form), make_refused_body("local a.x = 1", 2, local_form), make_refused_body("local 1", 2, local_form), make_refused_body("local", 2, "the variable of the `local` is missing"),
         make_refused_body("x = local y = 1", 2, "a `local` is a statement"), make_refused_body("(local x = 1)", 2, "a `local` is a statement"), make_refused_body("x = begin\n local y\nend", 3, "a `local` without a value gives no value"),
         make_refused_body("local a = 1", 2, place), make_refused_body("x = 1\nlocal x", 3, place), make_refused_body("local x\nlocal x", 3, place), make_refused_body("let x = 1\n local x = 2\nend", 3, place), make_refused_body("f(x -> (local x = 1; x))", 2, place),
-        make_refused_body("f([(local x = i; x) for i in a])", 2, place), make_refused_body("local x\nreturn x", 3, unset), make_refused_body("let x\n return x\nend", 3, unset), make_refused_body("local x = x", 2, unset),
-        make_refused_body("for i in a\n f(x)\n local x = 1\nend", 3, unset), make_refused_body("x = 1\nlet x\n f(x)\nend", 4, unset), make_refused_body("let g(x) = x\n g = 1\nend", 3, "g is a local function here"),
+        make_refused_body("f([(local x = i; x) for i in a])", 2, place), make_refused_body("local x = x", 2, unset),
+        make_refused_body("for i in a\n f(x)\n local x = 1\nend", 3, unset), make_refused_body("let g(x) = x\n g = 1\nend", 3, "g is a local function here"),
         make_refused_body("let x = 1\n x\nend", 3, "nothing uses this value"), RefusedText("function f(a, b = let c = 1; c end)\n    return 1\nend", 1, "makes no variable"), RefusedText("local x = 1", 1, "the top level holds only"),
         RefusedText("let x = 1\nend", 1, "the top level holds only")])
 end
@@ -955,12 +955,10 @@ function test_reader_refuses_a_bad_block_value()
         make_refused_body("return begin\n return 1\nend", 2, path), make_refused_return("a ? (return 1) : (return 2)", path), make_refused_body("x = if a\n error(a)\nelse\n return 2\nend\nreturn x", 2, path),
         make_refused_body("(b for b in a)\nreturn 1", 2, unused), make_refused_body("x = ((b for b in a); 1)\nreturn x", 2, unused), make_refused_return("(b for b in a; 1)", "this is not in the language"),
         make_refused_body("x = if a\n 1\n 2\nend\nreturn x", 3, unused), make_refused_body("x = (1; 2)\nreturn x", 2, unused), make_refused_body("(a; f(b))\nreturn 1", 2, unused), make_refused_body("a ? f(b) : 1\nreturn 1", 2, unused),
-        make_refused_body("x = a ? (c = 1) : 2\nreturn c", 3, "a path reads c before it has a value"), make_refused_body("x = a && (c = 1; b)\nreturn c", 3, "a path reads c before it has a value"),
         make_refused_body("while (a ? break : b)\nend\nreturn 1", 2, "the test of a `while` holds no `break`"),
         make_refused_body("for i in a\n for j in (i == 1 && break; a)\n end\nend", 3, "the values of a `for` hold no `break`"), make_refused_body("for i in a, j in (i == 1 && continue; a)\nend", 2, "the values of a `for` hold no `break`"),
         make_refused_body("f(a ? b : a...)\nreturn 1", 2, "write the value before `...` in parentheses"), make_refused_body("x = a ? @async f(b) : 2", 2, "is missing"), make_refused_body("requires(a ? b : true)\nreturn 1", 2, "hold no block and no `?`"), RefusedText("function f(a, b = (c = 1; c))\n    return 1\nend", 1, "assigns no variable, and this one assigns c"),
-        make_refused_body("x = begin\n return 1\n 2\nend\nreturn x", 4, "this can never run"),
-        make_refused_body("items = a\nitems[(place = 2;)] = place + 1", 3, "a path reads place before it has a value")])
+        make_refused_body("x = begin\n return 1\n 2\nend\nreturn x", 4, "this can never run")])
 end
 
 # An expression is in the table of the language
@@ -1103,8 +1101,7 @@ end
 function test_reader_refuses_a_bad_value_in_a_text()
     return are_refused([
         make_refused_body("return \"a\n\$(1 +)\"", 3, "a value is missing before `)`"),
-        make_refused_body("return \"a\$(\"", 2, "this text has no end"),
-        make_refused_body("return \"\$((c = c))\"", 2, "a path reads c before it has a value")])
+        make_refused_body("return \"a\$(\"", 2, "this text has no end")])
 end
 
 function test_reader_refuses_a_keyword_of_println()
@@ -1385,13 +1382,9 @@ function test_reader_checks_the_block_of_a_closure_as_a_body()
         make_refused_body("f() do\n declares(pure)\n return 1\nend\nreturn 1", 3, "a `declares` stands only at the start of the body of a method")])
 end
 
-# The variables that a closure assigns first are its own, and so are those with a `local` behind the closure in its own block.
-function test_reader_refuses_a_closure_that_reads_its_own_variable_without_a_value()
-    return are_refused([
-        make_refused_body("f() do\n y = x\n x = 1\n return y\nend\nreturn 1", 3, "a path reads x before it has a value"),
-        make_refused_body("f(() -> x)\ny = x\nx = 1\nreturn y", 3, "a path reads x before it has a value"),
-        make_refused_body("f(() -> x)\nlocal x = 1\nreturn x", 2, "a path reads x before it has a value"),
-        make_refused_body("f() do\n g(() -> x)\n y = x\n x = 1\n return y\nend\nreturn 1", 4, "a path reads x before it has a value")])
+# A `local` stands before each other use of its variable, also before a closure that uses it.
+function test_reader_refuses_a_use_before_the_local()
+    return is_rejected(wrap_in_function("f(() -> x)\nlocal x = 1\nreturn x"), 2, "a path reads x before it has a value")
 end
 
 # A closure can stand before the first value of a variable of the function. Only such a read has a mark.
@@ -1400,6 +1393,35 @@ function test_reader_takes_a_closure_that_reads_a_later_variable()
                                                          "g() = h()\nh() = 1\nreturn g()", "for i in a\n f(() -> [x for _ in i])\n x = i\nend\nreturn 1"]]) &&
            count_late_reads("function f(b)\n g = () -> x + b\n x = 1\n h = () -> x + b\n return g() + h() + x\nend") == 1 &&
            count_late_reads("function f(b)\n g = () -> () -> x + x\n x = 1\n return g()() + x\nend") == 2
+end
+
+# A path can read a variable that has no value on it, as in Julia. The read has a mark, and the run looks whether the variable has a value.
+function test_reader_marks_the_reads_of_a_variable_without_a_value()
+    bodies = ["c += 1\nreturn c", "if a > 1\n x = 1\nend\nreturn x", "local x\nreturn x", "let x\n return x\nend", "x = 1\nlet x\n return x\nend", "x = a ? (c = 1) : 2\nreturn c",
+              "x = a && (c = 1; b)\nreturn c", "items = a\nitems[(place = 2;)] = place + 1\nreturn 1", "return \"\$((c = c))\"", "return f() do\n y = x\n x = 1\n return y\nend",
+              "x = g(a)\ng(y) = y\nreturn x", "x, y = a, x\nreturn y", "if b\n x, y = a, a\nend\nreturn y",
+              "local x\ntry\n x = 1\ncatch\n f()\nend\nreturn x", "local x\ntry\n f()\ncatch\n x = 1\nend\nreturn x", "local x\ntry\n x = 1\ncatch\n f(x)\n x = 2\nend\nreturn x",
+              "local x\ntry\n x = 1\ncatch\n x = 2\nfinally\n f(x)\nend\nreturn x", "local x\ntry\n local x = 1\n f(x)\ncatch\n x = 2\nend\nreturn x",
+              "if a > 1\n x = 1\nend\ntry\n x = 1\ncatch\n f()\nend\nreturn x", "try\n if a > 1\n  x = 1\n end\n return x\ncatch\n return 2\nend",
+              "if b\nx = 1\nelse\ny = 1\nend\nreturn x", "y = x\nx = 1\nreturn y", "x = x\nreturn x", "y = \"a \$x\"\nx = 1\nreturn y", "if b\nx = 1\nelse\nreturn x\nend\nreturn x",
+              # Julia has a new variable in each pass of a loop, when only the loop assigns it.
+              "while b\nif a > 1\nx = 1\nend\na = x\nend\nreturn 1", "for i in 1:3\nif i > 1\na = x\nend\nx = 1\nend\nreturn 1",
+              # The question marks its name, and behind it the variable has a value.
+              "if a > 1\n x = 1\nend\n@isdefined(x) && return x\nreturn 2", "if a > 1\n x = 1\nend\n@isdefined(x) || return 2\nreturn x",
+              "if a > 1\n x = 1\nend\nif !@isdefined(x)\n x = 2\nend\nreturn x"]
+    for body in bodies
+        if count_late_reads(wrap_in_function(body)) != 1
+            return false
+        end
+    end
+    return count_late_reads(wrap_in_function("x = 1\nreturn @isdefined(x) && x == 1")) == 0 && count_late_reads(wrap_in_function("return @isdefined(missing_name)")) == 0
+end
+
+function test_reader_refuses_a_bad_question_for_a_variable()
+    form = "write `@isdefined(name)` with one name"
+    return are_refused([
+        make_refused_return("@isdefined()", form), make_refused_return("@isdefined(a, b)", form), make_refused_return("@isdefined(a.b)", form), make_refused_return("@isdefined a.b", form), make_refused_return("@isdefined(1)", form),
+        make_refused_body("@isdefined(a)\nreturn 1", 2, "nothing uses this value"), make_refused_body("requires(@isdefined(a))\nreturn 1", 2, "hold no `@isdefined`")])
 end
 
 # How many names in the first definition of a text have the mark of a late read.
@@ -1442,7 +1464,6 @@ end
 # The name of a local function has one method, and no other value.
 function test_reader_refuses_a_second_method_or_value_of_a_local_function()
     return are_refused([
-        make_refused_body("x = g(a)\ng(y) = y\nreturn x", 2, "a path reads g before it has a value"),
         make_refused_body("g(x) = x\ng(x, y) = y\nreturn g(a)", 3, "a local function has one method, and g has one before this one"),
         make_refused_body("g(x) = x\ng = 3\nreturn g(a)", 3, "g is a local function here, so it gets no other value"),
         make_refused_body("g(x) = x\nf(() -> (g = 3))\nreturn g(a)", 3, "g is a local function here, so it gets no other value"),
@@ -1721,8 +1742,6 @@ end
 # Each place gets its part before the next statement, and a part that nobody uses gives no variable.
 function test_reader_checks_the_paths_through_a_value_that_is_taken_apart()
     return are_refused([
-        make_refused_body("if b\n x, y = a, a\nend\nreturn y", 5, "a path reads y before it has a value"),
-        make_refused_body("x, y = a, x\nreturn y", 2, "a path reads x before it has a value"),
         make_refused_body("x, _ = f(a)\nreturn _", 3, "`_` can not be a name")])
 end
 
@@ -1969,28 +1988,8 @@ end
 
 # Each path gives a variable its value before a read
 
-function test_reader_refuses_a_read_before_a_value()
-    part = "before it has a value"
-    return are_refused([
-        make_refused_body("if b\nx = 1\nend\nreturn x", 5, part),
-        make_refused_body("if b\nx = 1\nelse\ny = 1\nend\nreturn x", 7, part),
-        make_refused_body("y = x\nx = 1\nreturn y", 2, part),
-        make_refused_body("x = x\nreturn x", 2, part),
-        make_refused_body("y = \"a \$x\"\nx = 1\nreturn y", 2, part),
-        make_refused_body("if b\nx = 1\nelse\nreturn x\nend\nreturn x", 5, part)])
-end
-
 function test_reader_takes_a_variable_when_the_other_path_returns()
     return is_read(wrap_in_function("if b\nx = 1\nelse\nreturn 0\nend\nreturn x"))
-end
-
-# Julia has a new variable in each pass of a loop, when only the loop assigns it.
-# Outside of its loop, the name of a variable of a loop can mean a thing of the program, and only the checker knows those.
-function test_reader_refuses_a_read_of_a_variable_of_a_loop()
-    part = "before it has a value"
-    return are_refused([
-        make_refused_body("while b\nif a > 1\nx = 1\nend\na = x\nend\nreturn 1", 6, part),
-        make_refused_body("for i in 1:3\nif i > 1\na = x\nend\nx = 1\nend\nreturn 1", 4, part)])
 end
 
 # A condition stands at the start of the body of a method
@@ -2096,17 +2095,8 @@ function test_reader_refuses_a_bad_catch_backtrace()
         RefusedText("function catch_backtrace()\n    return 1\nend", 1, "catch_backtrace is a function of the language")])
 end
 
-# A variable of a scope around the `try` has a value behind it when each path that goes on there gives it one. The `catch` and the `finally` see only the values of before the `try`.
 function test_reader_checks_the_paths_through_a_try()
-    unset = "a path reads x before it has a value"
     return are_refused([
-        make_refused_body("local x\ntry\nx = 1\ncatch\nf()\nend\nreturn x", 8, unset),
-        make_refused_body("local x\ntry\nf()\ncatch\nx = 1\nend\nreturn x", 8, unset),
-        make_refused_body("local x\ntry\nx = 1\ncatch\nf(x)\nx = 2\nend\nreturn x", 6, unset),
-        make_refused_body("local x\ntry\nx = 1\ncatch\nx = 2\nfinally\nf(x)\nend\nreturn x", 8, unset),
-        make_refused_body("local x\ntry\nlocal x = 1\nf(x)\ncatch\nx = 2\nend\nreturn x", 9, unset),
-        make_refused_body("if a > 1\nx = 1\nend\ntry\nx = 1\ncatch\nf()\nend\nreturn x", 10, unset),
-        make_refused_body("try\nif a > 1\nx = 1\nend\nreturn x\ncatch\nreturn 2\nend", 6, unset),
         make_refused_body("try\nthrow(a)\ncatch\nthrow(a)\nend\nreturn a", 7, "this can never run")])
 end
 

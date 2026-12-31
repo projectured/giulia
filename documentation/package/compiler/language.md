@@ -325,7 +325,7 @@ end
 | `Number`, `Real`, `Integer`, `Signed`, `Unsigned`, `AbstractFloat`, `AbstractString`, `AbstractChar` | the abstract types of Julia above the numbers, the texts and the characters: `Int <: Signed <: Integer <: Real <: Number`, `UInt8 <: Unsigned <: Integer`, `Bool <: Integer`, `Float64 <: AbstractFloat <: Real`, `String <: AbstractString` and `Char <: AbstractChar`. A program can put its own struct or abstract type below them, such as `struct Money <: Number`. |
 | `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
 | `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
-| `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `FieldError`, `TypeError`, `UndefKeywordError`, `UndefRefError`, `OverflowError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
+| `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `FieldError`, `TypeError`, `UndefKeywordError`, `UndefRefError`, `UndefVarError`, `OverflowError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
 | `WeakRef` | a reference that does not keep its value, with the field `value::Any`, which can change. After a search for free memory, the field is `nothing` when nothing else holds the value ([memory.md](../runtime/memory.md#weak-references)). |
 | `IO` | an abstract type: each value that takes bytes. A program can have own types below it ([below](#an-output)). |
 | `IOBuffer` | an `IO` that keeps the bytes in memory |
@@ -870,7 +870,7 @@ end
 - **A `let`, a loop, each part of a `try`, a closure and a function are the blocks of a `local`.** A `begin`, an `(a; b)`, an `if` and a `?` are not, so a `local` in them makes a variable of the block around them.
 - **A `local` stands before each use of its name in its block, and one time.** So a `local` behind an assignment of the same name, two of them with one name, and one with the name of an argument or of a variable of the `let` are errors. Julia takes some of them, and
   the variable then has two meanings in one block.
-- **A variable without a value** has none until its first assignment, and a read of it before is an error on each path, as for each variable. Each part of an `if` or of a `try` can give it one:
+- **A variable without a value** has none until its first assignment, and a read of it before throws an `UndefVarError`, [as for each variable](#a-variable-that-has-a-value-only-on-some-paths). Each part of an `if` or of a `try` can give it one:
 
   ```julia
   function find_size(items::Vector{Int})::Int
@@ -885,11 +885,35 @@ end
   ```
 
 - **The second value of `&&` or `||` can give a variable its value.** The variable has a value where the test says that this second value ran: in the first block of `if is_open && (size = find_size(items); size > 0)`, in the second block of
-  `if is_closed || (size = find_size(items); size > 0)`, and in the block of a `while` with such a test. A read at another place is the error for a path without a value.
+  `if is_closed || (size = find_size(items); size > 0)`, and in the block of a `while` with such a test. A read at another place is a read that can come without a value.
 - **A closure can give such a variable its first value.** The variable then has the type of the values that the closures give it, and each closure can read it behind its own assignment. A read behind the closure in the function itself
-  is the error `a path reads file before it has a value`, because the check does not know whether the closure ran. Julia takes this read. Write a first value there, as in `file = ""`.
+  gets the warning of [a variable that has a value only on some paths](#a-variable-that-has-a-value-only-on-some-paths), because the check does not know whether the closure ran.
 
 - **`let` and `local` stand in no default value of an argument,** and a list from a rule and the top of [a request](../runtime/instance.md) hold no `local`.
+
+### A variable that has a value only on some paths
+
+A path can read a variable that got no value on it, as in Julia. The run then throws an `UndefVarError`:
+
+```julia
+function find_place(items::Vector{Int}, limit::Int)::Int
+    for place in eachindex(items)
+        if items[place] > limit
+            found = place
+        end
+        @isdefined(found) && return found
+    end
+    return 0
+end
+```
+
+- **`@isdefined(name)` says whether a variable has a value,** and the reads behind it need no other test: in `if @isdefined(found)` the variable has a value, and so it has behind `@isdefined(found) || return 0`.
+- **The edit gets a warning at the first read that can come without a value:** ``a path reads found before it has a value, so the run can stop there; `@isdefined(found)` says whether it has one``. A program without such a read has no test in its code.
+- **The name of `@isdefined` can also be another thing.** It is `true` for an argument, and for a name of the program, of the language or of Julia. For each other name it is `false`, and the block of an `if` with it never runs, so it gets no check. For a type parameter it says whether the call gives it a type: with `f(values::Union{Nothing,Vector{T}}) where {T}`, `@isdefined(T)` is `false` in the call `f(nothing)`.
+  The compiler knows these answers, and a new definition of the name checks the function again.
+- **A variable that belongs to a pass of a loop** has no value at the start of each pass, also when the last pass gave it one.
+- **A read in a condition or in a `declares`** needs a variable that has a value on each path, and `@isdefined` does not stand there.
+- **The value of a `local` can not read its own variable,** as in `local size = size`. Julia throws an `UndefVarError` at each run of it, and Giulia refuses the text.
 
 ## A list from a rule
 
@@ -1824,7 +1848,7 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
   end
   ```
 
-  A closure that runs too early throws an `UndefRefError`, and the reason of a run that it ends names the variable: ``a closure reads the variable `timer` before its first write``. Julia throws an `UndefVarError` there. When the type of
+  A closure that runs too early throws an `UndefVarError`, as in Julia, and the reason of a run that it ends names the variable: ``the program reads the variable `timer` before it has a value``. When the type of
   the value needs that of the closure, as here, the closure reads a value of the type `Any`. Write the type at the first value to give it another one: `timer::Timer = start!(stop_at)`.
   Two local functions can call each other in the same way.
 - **A local function** is a closure with a name. It has one method, and its uses stand after it. When it calls itself, it needs a written result
@@ -3071,7 +3095,8 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float or for the type `Bool` the name of the type, such as `:Int8`; `args`: the type and the number, such as `(Int8, 300)` |
 | `sqrt` of a negative number, a negative exponent of a whole number | `DomainError` | `val`, `msg` |
 | `pop!` and `popfirst!` of an empty array, `Symbol` of a text with a byte 0, a loop with the step 0, a new array with a negative count, `fieldnames` and `fieldcount` of an abstract type | `ArgumentError` | `msg` |
-| a read of an element without a value, in an array that `Vector{T}(undef, count)` made; a read of [a field without a value](#a-field-without-a-value); a closure that reads a variable before its first value | `UndefRefError` | |
+| a read of an element without a value, in an array that `Vector{T}(undef, count)` made; a read of [a field without a value](#a-field-without-a-value) | `UndefRefError` | |
+| a read of [a variable without a value](#a-variable-that-has-a-value-only-on-some-paths) | `UndefVarError` | `var`; `scope`: `:local` |
 | `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
 | `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
 | a call that selects its method and finds none, or two without a winner; a keyword that the selected method does not have | `MethodError` | `args`: the values of the call |
@@ -3514,7 +3539,8 @@ end
 | ``area is no type, so nothing stands in braces behind the name of its method`` | `function area{T}(x) where {T}` |
 | ``` `new` needs a type for each type parameter of Box, as in `new{T}(value)` ``` | `new(value)` in a method `Box(…)` of `struct Box{T}` |
 | ``` `new` leaves the field text of Row without a value, which only a `mutable struct` permits``` | `new(1)` for `struct Row` with the fields `size::Int` and `text::String` |
-| ``a call can leave T without a type, and this place uses it`` | `T` in the body, when no argument gives it a type |
+| ``a call can leave T without a type, and this place uses it`` | `T` in the body, when no argument gives it a type and the method does not ask `@isdefined(T)` |
+| ``the call leaves T without a type, and this place uses it`` | the same in a method that asks, for a call such as `f(nothing)`; a run that comes to the call stops |
 | ``the value of a keyword gives T no type in the language yet, so name T in the type of an argument before the `;` `` | a type parameter that only a keyword names |
 | ``with T = Label: …`` | an error of the method that only the code for this type has, such as a wrong `declares` |
 | ``get_largest(Vector{T}) with T = Label, line 5: …, so the run stops there`` | a warning: this call leads to a place where the type does not fit |
@@ -3967,8 +3993,8 @@ Each of them has a plan:
 - An `if`, a `try`, a `let` and a `begin` block behind the `->` of a closure or the `=` of a short function give no value without a `return`, also in parentheses and with a mark before them. In Julia, they do.
 - [`test ? 1 : "a"`](#a-block-with-a-value) is refused, where Julia gives the value of the path with its own type.
 - Two `local` with one name in one block, and a `local` with the name of a variable that has a value there, are refused. Julia takes the first form, and the second one in some places.
-- A closure that reads a variable before its first value throws an `UndefRefError`, where Julia throws an `UndefVarError`. A closure can not stand before the `local` of its variable in the same block, which Julia takes.
-- A read of a variable that only a closure gave a value is refused in the function that has the variable. Julia takes it, and it throws an `UndefVarError` when the closure did not run.
+- A closure can not stand before the `local` of its variable in the same block, which Julia takes.
+- A use of a type parameter that a call leaves without a type is an error of this call, where Julia throws an `UndefVarError`. `@isdefined(T)` keeps a use away from such a call.
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its
   number, so `'\xc3\xa9'` is refused. Julia reads all of them.
 - The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.

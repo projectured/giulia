@@ -17,8 +17,8 @@ const NAMES_OF_COMPILER = """
 
 "Texts with a name of the compiler, and what the program gives: its own thing, or no thing."
 const TEXTS_WITH_NAMES = ["get_text(Node(name), count)" => "\"pipe3\"", "Node(\"a\")" => "Node(\"a\")", "Node(name).name" => "\"pipe\"", "apply_all(x -> get_text(Node(name), x), [1, 2])" => "Any[\"pipe1\", \"pipe2\"]",
-                          "TextTable(1)" => "! UndefVarError UndefVarError: `TextTable` not defined", "make_text(count)" => "! UndefVarError UndefVarError: `make_text` not defined",
-                          "LIBC" => "! UndefVarError UndefVarError: `LIBC` not defined"]
+                          "TextTable(1)" => "! UndefVarError UndefVarError: `TextTable` not defined in global scope", "make_text(count)" => "! UndefVarError UndefVarError: `make_text` not defined in global scope",
+                          "LIBC" => "! UndefVarError UndefVarError: `LIBC` not defined in global scope"]
 
 @testset "a program takes run_code from the branch giulia-compiler" begin
     mktempdir() do folder
@@ -27,8 +27,8 @@ const TEXTS_WITH_NAMES = ["get_text(Node(name), count)" => "\"pipe3\"", "Node(\"
         # Only the server searches less often. The program with the new code has the settings of the tests.
         with_new_server(store; search_each = get_search_of_large_server()) do send
             code, answer = send("set", "main"; input = "$RUN_CODE_PROGRAM\n$NAMES_OF_COMPILER", limit = 120)
-            @test code == 0 && contains(answer, "there is no function or struct run_code; `giulia merge giulia-compiler <branch> --only run_code parse_code showerror --with-used` brings it into a branch")
-            code, answer = send("merge", "giulia-compiler", "main", "--only", "run_code", "parse_code", "parse_written_code", "convert_julia_code", "showerror", "--with-used"; limit = 120)
+            @test code == 0 && contains(answer, "there is no function or struct run_code; `giulia merge giulia-compiler <branch> --only run_code parse_code --with-used` brings it into a branch")
+            code, answer = send("merge", "giulia-compiler", "main", "--only", "run_code", "parse_code", "parse_written_code", "convert_julia_code", "--with-used"; limit = 120)
             @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"blocked_count\": 0")
             code == 0 || (println(answer); return)
             # `ParseCodeTest` checks the same number in the branch `giulia-parser`. So a program can take things from both branches.

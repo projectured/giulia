@@ -8208,7 +8208,7 @@ read()                         # 5
 - **The variable is there from the start of its scope,** as if `local count` stood there. The function makes its box at this place already, so the check only adds the variable earlier. The first pass of the check finds the closures, and the
   next one has the variable.
 - **The box says whether the variable has a value.** No value of a number is free for this, and one rule for all types is simpler than an empty address for some of them. A box that no closure reads too early keeps one field, so other programs pay nothing.
-- **A read without a value throws an `UndefRefError`.** Julia throws an `UndefVarError`. This exception needs a number of its own in the compiler and in the machine, and so a new seed. **Open for the next seed.**
+- **A read without a value throws an `UndefVarError`,** as [decision 371](#371-a-read-of-a-variable-without-a-value-is-an-undefvarerror-of-the-run) says for each variable.
 - **A `local` behind the closure stays refused,** because the check finds the variables of a `local` at its place in the text.
 - **Rejected: `count = nothing` before the closure,** which the converter wrote. The variable then has the type `Union{Nothing,Int}`, and each use of it needs a test.
 - **Shown by:** [LateVariableTest.gl](../../test/LateVariableTest.gl), which stock Julia runs too, and by random closures in the comparison `library` (`make_late_body` of [CollectionComparison.jl](../../test/CollectionComparison.jl)).
@@ -8258,6 +8258,29 @@ lists = map(Vector{Any}, rows)
 - **Rejected: `Vector{T}(items)` as a form of the language, as `T[items...]`.** A program could then write no method for its own type, and Julia lets it do so.
 - **Shown by:** [ArrayMethodTest.gl](../../test/ArrayMethodTest.gl), which stock Julia runs too, `test_checker_checks_a_call_of_an_array_type` of [CheckerTest.gl](../../test/CheckerTest.gl), and random calls in the comparison `library` (`make_vector_body` of
   [CollectionComparison.jl](../../test/CollectionComparison.jl)).
+
+## 371. A read of a variable without a value is an `UndefVarError` of the run
+
+**Built** in [Reader.gl](../../compiler/Reader.gl) (`check_expression!`, `check_test!`), [Closure.gl](../../compiler/Closure.gl), [Checker.gl](../../compiler/Checker.gl) (`has_known_flag!`, `find_defined_type!`) and [LlvmText.gl](../../compiler/LlvmText.gl) on the branch
+`value-on-some-paths`. **The user** decided it on 2026-12-31: to the question whether a variable can have a value only on some paths, with `@isdefined`, as in Julia, the answer was "yes". Before, such a read was an error of the edit.
+
+```julia
+if is_open
+    size = find_size(items)
+end
+@isdefined(size) || return 0
+return size
+```
+
+- **The reader marks each read that can come without a value,** as decision 365 does for closures. It follows the paths of the text, so a program without such a read pays nothing, and `@isdefined` in a test gives the variable a value behind it.
+- **The edit gives a warning and no error,** because Julia takes the program. Only the first read of a variable gets one.
+- **A flag says whether the variable has a value.** For a variable that a closure shares, it is the field of the box that decision 365 has. For each other variable, it is a value beside it, which LLVM keeps in a register.
+- **The exception is the `UndefVarError` of Julia,** with `var` and `scope` and with the text of `showerror`. Julia has a third field, `world`, which Giulia leaves out, because its programs have no such number.
+- **`@isdefined` of a name that is no variable has its answer in the check.** So `if @isdefined(name)` around a use of a missing thing is right, and a new definition with this name checks the function again.
+- **A variable that gets no value in code that can run has the type `Any`,** as the box of decision 365.
+- **Rejected: a value such as `nothing` before the first assignment.** The variable then has another type, and a missing value stays without an exception.
+- **Rejected: a mark only on the first read.** The code would then need the order in which the parts of a statement run, and LLVM takes the other tests away by itself.
+- **Shown by:** [LateReadTest.jl](../../test/LateReadTest.jl), which compares written and random programs with stock Julia.
 
 ## 374. A method can take an argument apart, as in `add((a, b)) = a + b`
 

@@ -69,7 +69,7 @@ run_code(code, (; rate); hook)
 
 | Exception | When |
 | --- | --- |
-| `UndefVarError` | the code names something that is no given value and has no definition in the program |
+| `UndefVarError` | the code names something that is no given value and has no definition in the program. `scope` is `:global` |
 | `CodeException` | each other error that the compiler finds, with its message. The line is always 1, because a `Code` has no lines. |
 | `ErrorException` | new code can not run in this program. The message has the reason, for example that [the store is not there](../runtime/executable.md#the-own-store-of-a-program). |
 | each other one | the code threw it |
@@ -81,10 +81,8 @@ run_code(code, (; rate); hook)
 One command brings the functions and all that they use into a branch:
 
 ```
-giulia merge giulia-compiler main --only run_code parse_code showerror --with-used
+giulia merge giulia-compiler main --only run_code parse_code --with-used
 ```
-
-`showerror` is in the list because no definition uses it: `run_code` works without it, but then an `UndefVarError` prints as `UndefVarError(:foo)`.
 
 - **The branch `giulia-compiler` has the whole compiler.** The server makes it as it makes [`giulia-parser`](parser.md#how-a-program-gets-it), from the files beside the program `giulia`. The file [parser/compiler-groups](../../../parser/compiler-groups) names them.
   The first merge needs about 11 seconds. A definition that is in both branches is the same thing in both, so a program can take things from both.
@@ -107,7 +105,7 @@ The language has no modules, so the names of the compiler are names of the progr
 | `function add_text!` | `compiler_add_text!` |
 | `const LIBC` | `COMPILER_LIBC` |
 
-Only the names that a program uses have none: `Code`, `CodeException`, `UndefVarError`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store`, [`edit_program`, `ProgramEdit`, `EditException`](program-edit.md), [`change_program`, `ChangeException`](program-change.md) and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
+Only the names that a program uses have none: `Code`, `CodeException`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store`, [`edit_program`, `ProgramEdit`, `EditException`](program-edit.md), [`change_program`, `ChangeException`](program-change.md) and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
 
 - The prefix goes to **each** name that the files define, because a program can define any name. A list of the names that meet today is not enough.
 - A field and a variable with the name of a definition get the prefix too. So the server needs no types to write the names, and each use still finds its own definition.

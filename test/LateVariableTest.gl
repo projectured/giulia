@@ -1,5 +1,4 @@
-# Tests of a closure that stands before the first value of a variable that it uses. Stock Julia runs the same tests (`compare_language_tests` of the folder `comparison`). There, the read of a
-# variable without a value throws an exception of another type, so a test only asks whether there is one.
+# Tests of a closure that stands before the first value of a variable that it uses. Stock Julia runs the same tests (`compare_language_tests` of the folder `comparison`).
 
 mutable struct LateTimer
     callback::Function
@@ -11,12 +10,12 @@ function fire_late(timer::LateTimer)
     return timer.callback()
 end
 
-# Whether the call of a function throws an exception.
+# Whether the call of a function reads a variable without a value.
 function stops_late(read)::Bool
     try
         read()
-    catch
-        return true
+    catch exception
+        return exception isa UndefVarError && exception.scope === :local
     end
     return false
 end

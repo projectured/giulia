@@ -945,7 +945,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 }
 
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
-// `FAULT_SYMBOL`, for `FAULT_DECLARES`, for `FAULT_TEXT_BOUNDS`, for `FAULT_ARGUMENT`, for `FAULT_UNDEFINED` and for `FAULT_FIELD_BOUNDS`. The code and the machine give these numbers to `stop`:
+// `FAULT_SYMBOL`, for `FAULT_DECLARES`, for `FAULT_TEXT_BOUNDS`, for `FAULT_ARGUMENT`, for `FAULT_UNDEFINED`, for `FAULT_VARIABLE` and for `FAULT_FIELD_BOUNDS`. The code and the machine give these numbers to `stop`:
 //   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array, of the tuple or of the text
 //   FAULT_NUMBER                                       the number, and the number of `make_conversion_number` for the function of Julia that
 //                                                      throws the exception and for the two types
@@ -960,6 +960,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
 //   FAULT_UNDEFINED                                    the number of a struct and the slot of the name of its field, or a number of `enum UndefinedRead`
+//   FAULT_VARIABLE                                     the address of the name of a variable without a value: a constant text of the code, or a symbol
 //   FAULT_LANGUAGE_LIMIT                               0, because the machine has the text of the reason
 //   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
 //                                                      the value, whose print is the text of the fault
@@ -981,14 +982,14 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
-             FAULT_STACK, FAULT_TYPE = 26, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
+             FAULT_STACK, FAULT_VARIABLE, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
              FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_NOT_YET, FAULT_MAINTAINS, FAULT_NO_NUMBER, FAULT_OVERFLOW,
              FAULT_FIELD_BOUNDS, FAULT_FILE, FAULT_CONSTANT };
 // What a run did with a computed constant that it can not do: its computation needed its own value, the run wrote into the value, or the value has a task that did not end.
 enum ConstantFault { CONSTANT_NEEDS_ITSELF = 1, CONSTANT_IS_WRITTEN, CONSTANT_HAS_TASK };
 // What a program read before its first write, when the code does not give a field: an element of an array, a field whose text the machine has, or an element or a field
-// whose `UndefRefError` the program threw itself. For a variable that a closure shares, the second number is the slot of its name.
-enum UndefinedRead { UNDEFINED_ELEMENT, UNDEFINED_FIELD = -1, UNDEFINED_THROWN = -2, UNDEFINED_VARIABLE = -3 };
+// whose `UndefRefError` the program threw itself.
+enum UndefinedRead { UNDEFINED_ELEMENT, UNDEFINED_FIELD = -1, UNDEFINED_THROWN = -2 };
 // The step 0 of a loop, a count of elements that is negative or too large, an index of an array that is no whole number, whose text the machine has, and a type
 // without a definite number of fields, as an abstract type.
 enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS };

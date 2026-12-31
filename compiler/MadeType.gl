@@ -366,6 +366,15 @@ function write_type_number!(writer::LlvmWriter, type::Int)
     return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MAKE_TYPE), "(ptr %table, ptr ", get_form_name(place), ", ptr %selected)"])
 end
 
+# Whether the call gives a type parameter of a general code a type, which is the unknown type `type` there. The word of a type parameter without a type is 0.
+function write_has_type!(writer::LlvmWriter, type::Int)
+    use_selected_types!(writer)
+    place = find_number_place(list_code_parameters(writer.checker.program, writer.checker.slot), type)
+    address = add_value!(writer, ["getelementptr i64, ptr %selected, i64 ", make_number_text(place - 1)])
+    word = add_value!(writer, ["load i64, ptr ", address])
+    return add_value!(writer, ["icmp ne i64 ", word, ", 0"])
+end
+
 function get_form_name(place::Int)
     return combine_texts(["@y\$0_", make_number_text(place)])
 end

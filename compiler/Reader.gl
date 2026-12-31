@@ -34,6 +34,7 @@ const GIVEN_NOTHING = 0
 const GIVEN_VALUE = 1
 const GIVEN_FUNCTION = 2
 const GIVEN_LATER = 3                        # the scope has a `local` with this name, and the text up to now does not
+const GIVEN_NOW = 4                          # the text is in the value of the `local` with this name
 
 # A variable has a value on each path to a place when it is assigned there. The variables of a closure come after those of the function around it, so
 # the last one with a name is the one that the name means.
@@ -1960,7 +1961,25 @@ function check_no_closure!(reader::PathReader, statement::Node)
         add_code_error!(reader.reading, statement, "a condition and a `declares` hold no call with a dot; write a function, and call it there")
     elseif has_node_kind(statement, NODE_BLOCK)
         add_code_error!(reader.reading, statement, "a condition and a `declares` hold no block and no `?`; write a function, and call it there")
+    elseif has_node_kind(statement, NODE_IS_DEFINED)
+        add_code_error!(reader.reading, statement, "a condition and a `declares` hold no `@isdefined`, because they read only variables that have a value")
+    elseif find_late_read(statement) != 0
+        add_error!(reader.reading, statement.line, combine_texts(["a path reads ", get_text(reader.reading.names, find_late_read(statement)), " before it has a value"]))
     end
+end
+
+# The name of the first late read in a node (`is_late_read`), or 0.
+function find_late_read(node::Node)::Int
+    if is_late_read(node)
+        return node.name
+    end
+    for child in node.children
+        name = find_late_read(child)
+        if name != 0
+            return name
+        end
+    end
+    return 0
 end
 
 function is_condition(node::Node)
@@ -2467,7 +2486,7 @@ function check_local!(reader::PathReader, node::Node, assigned::Vector{Bool})
         for name in list_new_names(names, variable)
             place = find_variable(reader, name)
             if place != 0 && reader.given[place] == GIVEN_LATER
-                reader.given[place] = GIVEN_NOTHING
+                reader.given[place] = GIVEN_NOW
             else
                 is_new = false
                 if place != 0
@@ -2481,6 +2500,12 @@ function check_local!(reader::PathReader, node::Node, assigned::Vector{Bool})
         end
         if variable.kind == NODE_ASSIGNMENT
             check_whole_value!(reader, variable.children[2], assigned)
+        end
+        for name in list_new_names(names, variable)
+            place = find_variable(reader, name)
+            if place != 0 && reader.given[place] == GIVEN_NOW
+                reader.given[place] = GIVEN_NOTHING
+            end
         end
         if is_new
             check_new_variable!(reader, variable, assigned)
@@ -2896,8 +2921,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_condition_name!(reader.reading, node.name, node.line)
         # A name that is no variable can be a constant or a type, and only the checker knows those of the program.
         variable = find_variable(reader, node.name)
-        if variable != 0 && !assigned[variable] && !reader.reading.is_in_code && variable <= reader.outer_count && reader.given[variable] != GIVEN_LATER
-            # The closure can run after the variable got its first value, and only the run knows whether it has one.
+        if variable != 0 && !assigned[variable] && !reader.reading.is_in_code && reader.given[variable] != GIVEN_LATER && (reader.given[variable] != GIVEN_NOW || variable <= reader.outer_count)
+            # Only the run knows whether the variable has a value. A closure can also run after the variable got its first one.
             node.children = [make_node(NODE_NONE, 0, Node[])]
         elseif variable != 0 && !assigned[variable] && !reader.reading.is_in_code
             name = get_text(reader.reading.names, node.name)
@@ -2949,6 +2974,10 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_list_call!(reader, node, assigned)
     elseif node.kind == NODE_DOTTED_CALL
         check_dotted_call!(reader, node, assigned)
+    elseif node.kind == NODE_IS_DEFINED
+        if find_variable(reader, node.children[1].name) != 0
+            check_expression!(reader, node.children[1], assigned)
+        end
     elseif node.kind == NODE_CLOSURE && node.name != 0
         add_code_error!(reader.reading, node, "a function with a name is a statement; write it in lines of its own, or write it without its name")
     elseif node.kind == NODE_CLOSURE
@@ -3094,6 +3123,9 @@ function check_test!(reader::PathReader, node::Node, assigned::Vector{Bool}, oth
         check_expression!(reader, node, assigned)
         for index in 1:length(assigned)
             others[index] = assigned[index]
+        end
+        if node.kind == NODE_IS_DEFINED && find_variable(reader, node.children[1].name) != 0
+            assigned[find_variable(reader, node.children[1].name)] = true
         end
     end
 end

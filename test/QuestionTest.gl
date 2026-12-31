@@ -1341,6 +1341,8 @@ function make_block_throw_cases()::Vector{ThrowCase}
         ThrowCase("walk(a::Int)::Int", " declares(ends, measure = div(10, a))\n if a > 0\n  return walk(a - 1)\n end\n return 0", "DivideError",
                   STEP_CALL),
         ThrowCase("write!(values::Vector{Int}, i::Int)", " values[i] = 1\n return 0", "BoundsError", STEP_THROW),
+        ThrowCase("read_on_a_path(a::Int)", " if a > 0\n  part = a\n end\n return part", "UndefVarError", STEP_THROW),
+        ThrowCase("ask_on_a_path(a::Int)", " if a > 0\n  part = a\n end\n return @isdefined(part) ? part : 0", "", 0),
         ThrowCase("add_pair(pair::Tuple{Int,Int})", " a, b = pair\n return a + b", "", 0),
         ThrowCase("add_two(values::Vector{Int})", " a, b = values\n return a + b", "BoundsError", STEP_THROW),
         ThrowCase("add_pairs(pairs::Vector{Tuple{Int,Int}})", " total = 0\n for (a, b) in pairs\n  total = total + a * b\n end\n return total", "", 0),

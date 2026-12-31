@@ -445,6 +445,7 @@ static const char *get_exception_name(int64_t kind) {
     case FAULT_FIELD: return "FieldError";
     case FAULT_STACK: return "StackOverflowError";
     case FAULT_UNDEFINED: return "UndefRefError";
+    case FAULT_VARIABLE: return "UndefVarError";
     case FAULT_REQUIRES: case FAULT_PROVIDES: case FAULT_MAINTAINS: return "ConditionError";
     default: return "";
     }
@@ -901,15 +902,17 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
             const Text *name = get_machine(table)->names[second];
             record_slot_name(table, second, name);
             write_undefined_text(table, first, name->bytes, name->count);
-        } else if (first == UNDEFINED_VARIABLE) {
-            const Text *name = get_machine(table)->names[second];
-            record_slot_name(table, second, name);
-            snprintf(fault_text, sizeof fault_text, "a closure reads the variable `%.*s` before its first write", (int)name->count, name->bytes);
-        }
-        else if (first != UNDEFINED_FIELD) sprintf(fault_text, "the program reads an element %s before its first write", first ? "or a field" : "of an array");
+        } else if (first != UNDEFINED_FIELD) sprintf(fault_text, "the program reads an element %s before its first write", first ? "or a field" : "of an array");
         set_fault(strlen(fault_text));
         fault.first = fault.second = 0;
         break;
+    case FAULT_VARIABLE: {
+        const Text *name = (const Text *)first;
+        snprintf(fault_text, sizeof fault_text, "the program reads the variable `%.*s` before it has a value", (int)(name->count < 200 ? name->count : 200), name->bytes);
+        set_fault(strlen(fault_text));
+        fault.first = 0;
+        break;
+    }
     case FAULT_NULL_ADDRESS: set_fault(sprintf(fault_text, "`unsafe_string` of the null address")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
@@ -1236,6 +1239,8 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         if (is_number_message((const Text *)fields[0], NUMBER_OVERFLOW)) end_run(table, FAULT_OVERFLOW, fields[0], 0);
     } else if (has_type_name(table, exception, "UndefRefError")) {
         end_run(table, FAULT_UNDEFINED, UNDEFINED_THROWN, 0);
+    } else if (has_type_name(table, exception, "UndefVarError")) {
+        if (has_type_name(table, (const char *)fields[1], "Symbol") && has_text(*(const Text **)fields[1], "local")) end_run(table, FAULT_VARIABLE, fields[0], 0);
     } else if (has_type_name(table, exception, "MethodError")) {
         end_run(table, FAULT_METHOD, fields[1], 0);
     } else if (has_type_name(table, exception, "TypeError")) {
@@ -1915,7 +1920,7 @@ static char *take_named_part(char **table, const Tuple *tuple, const Text *name)
 // the values in them. The numbers stand from `INT_TYPE` on in the order of `enum LanguageType`.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
                      UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, FIELD_ERROR, CONDITION_ERROR, TYPE_ERROR,
-                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, MISSING_FORM_ERROR, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, UNION_TYPE, BOTTOM_TYPE, TUPLE_TYPE, INT_TYPE,
+                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, MISSING_FORM_ERROR, UNDEF_VAR_ERROR, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, UNION_TYPE, BOTTOM_TYPE, TUPLE_TYPE, SYMBOL_TYPE, INT_TYPE,
                      FLOAT64_TYPE = INT_TYPE + 8, FLOAT32_TYPE, BOOL_TYPE,
                      TASK_TYPE, BACKTRACE_TYPE, NUMBERS_TYPE };       // only the functions of the tasks need these three
 
@@ -2075,6 +2080,9 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_ARGUMENT: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, first == ARGUMENT_INDEX ? fault_text : first == ARGUMENT_STEP ? STEP_MESSAGE :
                                                                                     first == ARGUMENT_FIELDS ? FIELDS_MESSAGE : COUNT_MESSAGE));
     case FAULT_UNDEFINED: return make_object(table, types[UNDEF_REF_ERROR], 0);
+    case FAULT_VARIABLE:
+        // The field `scope` has an open type, so its symbol is an object with a type.
+        return make_two_words(table, types[UNDEF_VAR_ERROR], (int64_t)find_symbol(table, (const Text *)first), (int64_t)make_word(table, types[SYMBOL_TYPE], find_named_symbol(table, "local")));
     case FAULT_NULL_ADDRESS: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, NULL_MESSAGE));
     case FAULT_NO_NUMBER: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, number_message->bytes));
     case FAULT_OVERFLOW: return make_word(table, types[OVERFLOW_ERROR], copy_message(table, types, number_message->bytes));

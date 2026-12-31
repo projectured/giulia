@@ -162,6 +162,7 @@ function test_names_have_their_texts()
         NamedText(NAME_CONDITION_ERROR, "ConditionError"),
         NamedText(NAME_TYPE_ERROR, "TypeError"),
         NamedText(NAME_UNDEF_REF_ERROR, "UndefRefError"),
+        NamedText(NAME_UNDEF_VAR_ERROR, "UndefVarError"),
         NamedText(NAME_BACKTRACE, "Base.Backtrace"),
         NamedText(NAME_INTERRUPT_EXCEPTION, "InterruptException"),
         NamedText(NAME_TASK_FAILED_EXCEPTION, "TaskFailedException"),

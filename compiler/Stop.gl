@@ -434,7 +434,7 @@ end
 function holds_value(kind::Int)
     return kind == NODE_RETURN || kind == NODE_BLOCK || kind == NODE_VALUE_CALL || kind == NODE_KEYWORD || kind == NODE_PAIR || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INDEX ||
            kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY || kind == NODE_LIST_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_JOINED_TEXT ||
-           kind == NODE_ADD || kind == NODE_KEPT
+           kind == NODE_ADD || kind == NODE_KEPT || kind == NODE_IS_DEFINED
 end
 
 # Whether a function or an exception of the language takes a type as a value like each other one, such as `string(T)`.

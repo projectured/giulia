@@ -120,10 +120,18 @@ const NODE_STEPS = 75                        # only in the checker: some stateme
                                              # the name `nothing` holds a call that can come without a value, and then `nothing`
 const NODE_DOTTED_CALL = 82                  # `f.(x, y)`, `a .+ b` or `.-a`: its child is the call without the dot, so a dotted call can be a value of another one. The check puts one loop over the elements in the
                                              # place of the outermost one (`DottedCall.gl`)
+const NODE_IS_DEFINED = 84                   # `@isdefined(x)`: its child is the name. For a variable that has no value on some path to this place, the child is a late read (`is_late_read`), and the run
+                                             # says whether it has one. In a checked function, `target` is one of the next four numbers
 const NODE_ATOMIC = 76                       # the `@atomic` of a field of a `mutable struct`, as the last child of its typed name; also the second child of the old value in an atomic update, and the third one of the field in an `@atomicswap`
 
 const NODE_PATTERN = 77                      # a pattern such as `r"[a-z]+"i`, or the text of a change such as `s"\1"`: `name` is the literal as it is written. The checker puts the read of
                                              # its constant in its place, so no code of a function has one.
+
+# What the text of the program says about the name of an `@isdefined`.
+const DEFINED_IN_RUN = 0                     # the flag of a variable has the answer
+const ALWAYS_DEFINED = 1
+const NEVER_DEFINED = 2
+const TYPE_IN_RUN = 3                        # a type parameter of a general code: the types that the selection of the call found have the answer
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -366,8 +374,8 @@ function get_caught_name(names::TextTable, node::Node)
     return node.name
 end
 
-# Whether a name reads a variable of the code around a closure that has no value where the closure stands, as `() -> x` before `x = 1`. The reader finds these reads, and the run stops when the
-# variable has no value yet.
+# Whether a name reads a variable that has no value on some path to this place, as behind `if is_open x = 1 end`, or as `() -> x` before `x = 1`. The reader finds these reads, and the run throws an
+# `UndefVarError` when the variable has no value.
 function is_late_read(node::Node)
     return node.kind == NODE_NAME && length(node.children) == 1
 end

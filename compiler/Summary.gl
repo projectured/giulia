@@ -2297,12 +2297,14 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         add_unknown_steps!(facts, checker, node)
         return 0
     end
-    if kind == NODE_NAME
+    if kind == NODE_IS_DEFINED
+        return 0
+    elseif kind == NODE_NAME
         if node.target != 0 && node.type != 0 && !is_shared_type(program.names, node.type)
             # Behind a test with `isa`, the read of a variable gives a value of the tested type.
             add_box!(facts, checker, get_held_type(checker, node.target), node.type, node)
             if is_late_read(node)
-                add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
+                add_throw!(facts, checker, NAME_UNDEF_VAR_ERROR, node)
             end
         elseif node.target == 0 && node.type == NAME_DATA_TYPE && is_run_type(checker, node.name)
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)

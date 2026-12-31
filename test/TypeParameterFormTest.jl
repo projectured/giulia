@@ -1077,12 +1077,15 @@ const STOP_BODIES = [
     "count = if N == 2\n  1\n elseif V == 1\n  2\n else\n  3\n end", "count = try\n  V\n finally\n  N\n end", "items = Any[N, (part = V; N), N]", "part = N == 1 && (N; V == 1)", "while (count = V) == 1\n  break\n end",
     "let part = V\n  count = part\n end", "let part = N\n  count = part + V\n end", "count = let part = N, other = V\n  part + other\n end", "count = N + let part = N\n  local other::Int = V\n  part + other\n end",
     "local part = V\n count = part", "local part::Int = N\n count = part + V", "local part::Int\n part = V",
+    # A variable without a value ends the statement at its read, before the values behind it.
+    "N == 2 && (part = 1)\n count = @isdefined(part) ? N : V", "N == 1 && (part = V)\n count = @isdefined(part) ? 2 : N", "N == 2 && (part = 1)\n count = part + V",
     # A command computes the values of all its words before its call.
     "command = `echo \$(N) \$(V) \$(N)`", "command = `echo \$(N)/\$(V) \$(N)`", "command = `\$([N, V]) \$(N)`"]
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler or its printer makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
-const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_ATOMIC, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_END, :NODE_FUNCTION_NAME,
+# A call with a dot needs the methods of the library, and `DottedCallTest` has it.
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_ATOMIC, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_DOTTED_CALL, :NODE_END, :NODE_FUNCTION_NAME,
                             :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL, :NODE_MARK, :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PATTERN, :NODE_PRODUCT, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STEPS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
 # `(f(x) for x in items)`, its test and its second loop need the methods of the library. `ListRuleTest` and the kind `list-rules` have them.

@@ -291,8 +291,8 @@ end
 
 # The values of a `quote` are code of the function around it, so the rules of this function hold for them.
 function test_quote_checks_its_values_as_code_of_the_function()
-    return are_refused([RefusedText("function f(a)\n if a\n  c = 1\n end\n return :(\$c + c)\nend", 5, "before it has a value")]) &&
-           are_read(["function f(a)\n if a\n  c = 1\n end\n return :(c + 1)\nend"])
+    # Only the value `$c` is a read of the variable, so only it has the mark of a read that can come without a value.
+    return count_late_reads("function f(a)\n if a\n  c = 1\n end\n return :(\$c + c)\nend") == 1 && count_late_reads("function f(a)\n if a\n  c = 1\n end\n return :(c + 1)\nend") == 0
 end
 
 # The rules for the paths of a function hold for the code that a macro makes, and not for its parts.
