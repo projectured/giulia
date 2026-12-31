@@ -23,7 +23,7 @@ const OPERATOR_VALUE_HEAD = TEXT_FUNCTIONS * """
         if exception isa MethodError
             return "MethodError"
         elseif exception isa TypeError
-            return string("TypeError ", exception.expected, " ", repr(exception.got))
+            return "TypeError"
         end
         return "another exception"
     end
