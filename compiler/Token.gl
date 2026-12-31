@@ -285,7 +285,8 @@ function read_name!(lexer::Lexer)
 end
 
 # Whether the word `where`, which the lexer took, is the operator behind a value. In Julia, it is a name where a value starts, as in `where = 3`, `place.where` and `@show where`. A new
-# line before it ends the statement, but in parentheses it does not. So behind a new line, the word is the operator when a type parameter follows, because no other name follows a name.
+# line before it ends the statement, but in parentheses it does not. So behind a new line, the word is the operator when a type parameter follows, because no other name follows a name. A
+# keyword is no type parameter: in `struct Place where end`, the `end` can stand on the line of the name.
 function is_where_operator(lexer::Lexer)
     tokens = lexer.tokens
     place = length(tokens)
@@ -302,7 +303,7 @@ function is_where_operator(lexer::Lexer)
         next = next + 1
     end
     word = get_text_part(lexer.text, next, find_name_end(lexer.text, next))
-    return peek_byte(lexer.text, next) == 123 || word != "" && word != "in" && word != "isa"
+    return peek_byte(lexer.text, next) == 123 || word != "" && word != "in" && word != "isa" && get_number!(lexer.names, word) > LAST_KEYWORD
 end
 
 # Whether the token at a place ends a value.

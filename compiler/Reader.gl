@@ -1521,6 +1521,11 @@ end
 
 # The type of the function that a node names, for `typeof(increase)`. Only the checker knows whether the name is one of a function. `typeof(÷)` is the type of `div`.
 function read_function_type!(reading::Reading, node::Node)
+    if has_braces(reading.names, node.name)
+        # The parser reads `NTuple{4,Int}` as the name of a type, which is no function.
+        add_code_error!(reading, node, get_form_message(reading, node, TYPES_ARE))
+        return 0
+    end
     check_used_name!(reading, node.name, node.line)
     check_condition_name!(reading, node.name, node.line)
     if has_number(reading.type_parameters, node.name)
@@ -3441,7 +3446,7 @@ end
 
 # Whether a node in a body is the type of a function, as `typeof(increase)` without a variable `increase`.
 function is_function_type_node(reader::PathReader, node::Node)
-    return is_type_of_name(node) && find_variable(reader, node.children[1].name) == 0
+    return is_type_of_name(node) && !has_braces(reader.reading.names, node.children[1].name) && find_variable(reader, node.children[1].name) == 0
 end
 
 # Check `new{typeof(a), T}(a, b)`. The types in the braces stay parts of the tree, because `typeof(a)` names a variable.

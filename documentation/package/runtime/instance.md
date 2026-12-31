@@ -80,10 +80,22 @@ Before the code runs, the instance makes a copy of itself, the *backup*, which w
 | --- | --- | --- |
 | the code ends well | writes `d` into the pipe, waits for the end of the backup, and answers | ends |
 | the code fails: an error, a limit, a full stack | writes `f` with the outcome, the time and the fault into the pipe, and ends | is the instance now, with the variables from before the request, and answers that the request failed |
-| the instance dies | nothing | sees that the pipe closed, is the instance now, and answers that the instance crashed |
+| the instance dies | nothing | sees that the pipe closed, is the instance now, and answers that the instance crashed, with [the reason](#the-reason-of-a-crash) |
 | the agent leaves during the code | nothing | sees that the connection closed, ends the instance, and is the instance now |
 
 So each request gets one answer. A death after `d` loses the instance with no answer.
+
+### The reason of a crash
+
+The backup is a child of the instance, so the system does not tell it how the instance ended. It compares two counts of the file `memory.events` of its control group: how many processes the system
+ended there for a full memory, at the start of the request and at the end. The field `reason` of the answer says only what these counts show:
+
+| `reason` | When |
+| --- | --- |
+| `the memory was full, so the system ended the process of the request` | The count grew. The variables are those from before the request. Give the server more memory, or make the request smaller. |
+| `a signal or a C function ended the process of the request` | The count is the same, or the system has no such count. The system says nothing more, so the answer names no cause. |
+
+The count is that of the whole group. When the system ends another process of the group for a full memory in the same request, a crash with another cause gets the first reason too.
 
 The fault holds the calls that waited, so the answer of a request that failed has them in the field `calls`, as the answer of a test ([runtime.md](runtime.md#the-calls-that-waited)).
 A request whose value comes from `catch_backtrace()` has the calls of this value there, because its print is only `Base.Backtrace()`:

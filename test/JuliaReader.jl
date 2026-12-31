@@ -1417,7 +1417,7 @@ function describe_value(value)
             if length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], (:kw, :parameters, :...))
                 return join_parts(describe_type(args[1]), "undef", describe_value(args[3]))
             end
-            return describe_call("call", args; has_keywords = true)
+            return describe_call(describe_type(args[1]), args[2:end]; has_keywords = true)
         end
         family === :NamedTuple && return describe_computed_names(args)
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
