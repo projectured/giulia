@@ -1,0 +1,68 @@
+# A program writes its own executable
+
+> **Kind:** plan · **Branch:** `build-from-inside`, on `joined-language-4` e35a1f05a · **State on 2026-12-31:** the design; nothing is built
+
+The user asked on 2026-12-31: "first, add the build_program function". A program that changed itself writes the executable of its new version from the store that built it, without a server. The first
+use is an example: the first run prints 0 and changes `get_number`, and the next run prints 1.
+
+## 1. The function
+
+```julia
+edit = edit_program("function get_number()\n    return 1\nend")
+build_program(edit.branch, "main()", "/home/me/counter")
+```
+
+`build_program(branch::String, function_text::String, path::String)` does the work of `giulia build <branch> <function> <path>`: it builds the program that the branch has now, and writes the file. It gives no value.
+
+- **`change_program` is not necessary before it.** The build reads the store and not the process. The process goes on with the version that it runs.
+- **The compiler is that of the process.** So the program must have the compiler that made the store, as for `run_code`. The names for a program get `build_program` and `BuildException`.
+- **The new file has the safety level of the store, and code for the processor of this computer.** The options `--small`, `--processor` and `--safety` of `giulia build` are not a part of this plan.
+
+## 2. When the program can not be built
+
+`build_program` throws a `BuildException` with the text of `giulia build` as its `message`: the branch does not exist, the function has another form, the function reaches an error, the store has the program of this process
+no more, or the file can not be written.
+
+- **The old file at the path stays as it was,** byte for byte, because the build writes a file `<path>.new` and gives it the name only at the end.
+- **A wrong edit comes earlier:** `edit_program` throws its `EditException`, the branch does not change, and the program does not come to `build_program`.
+- **A hook of `run_code` can not call it,** as with `edit_program`.
+
+## 3. When the file is the executable that runs now
+
+- **The process keeps its old file.** The new file gets the name in one step, so a start in this moment runs the old file or the new one, and never a half of one.
+- **The new file has the run process of the old one, and only that.** A server copies its own file. An executable has a run process and behind it a program, and the place between them is in the last 16 bytes of the file. The
+  build takes the bytes before this place. So the size does not grow from run to run.
+- **The new file names the store of the old one.** The server writes its working folder into the file. A program has another working folder, so it writes the folder of its own store.
+- **An interrupt** (`InterruptException`) can not come between the new file and its row in the store. A file without its row could not edit itself again.
+
+## 4. The files that change
+
+| File | Change |
+| --- | --- |
+| `parser/ProgramBuild.gl` (new) | `build_program` and `BuildException`, with a connection to the store as in `edit_program` |
+| `server/Build.gl` | the common part of `answer_build` and `build_program` is a function of its own; the folder of the store |
+| `server/OwnStoreBuild.gl` | the run process of an executable ends where its program starts |
+| `server/ParserBranch.gl`, `parser/compiler-groups`, `test/server-groups` | the two names, and the new file |
+| `documentation/` | a document beside `program-edit.md`, the names in `run-code.md`, and one decision |
+| `test/` | the tests of section 5 |
+
+The seed does not change here. The fourth join gets its seed one time, later.
+
+## 5. The tests
+
+1. A program prints its number, edits itself, and writes its own file. Four runs in another folder than the store print 0, 1, 2 and 3, and all files after the first have the same size, but for the length of the numbers in them.
+2. A wrong edit: the program catches the `EditException`, and its file has the same bytes as before.
+3. A build that fails (no such branch, a function with an error, a folder that does not exist) throws a `BuildException`, and the file has the same bytes as before.
+4. `giulia build` with the same branch, function and path gives the same bytes as the build from inside.
+5. The file from inside takes `run_code`, `edit_program` and `change_program`.
+
+## 6. One question for the user: the branches
+
+Now each process makes a new branch at its first edit, from the program of its build: `counter-1`, then `counter-2`. Ten runs of the example leave ten branches.
+
+- **A (recommended): a program goes on in the branch that it came from.** When the branch `counter-<number>` has just the program of this file, the first edit goes into this branch. So ten runs leave one branch with ten versions,
+  and the example needs no line for it. A build from `main` still makes a branch of its own, so nobody writes into `main` by accident. When two processes of the same file edit at the same time, the second one makes `counter-2`.
+- **B: the name says it.** `edit_program(text; branch = "counter")` goes on in the branch `counter` when this branch has the program of this file. Now such a name is refused. The example must give the name.
+- **C: no change.** Each run makes a branch, and a person deletes them with `giulia delete-branch`.
+
+A changes one sentence of decision 349: "`editor-1` for the file `editor`, and `editor-2` for its next process". The function `build_program` does not depend on the answer.
