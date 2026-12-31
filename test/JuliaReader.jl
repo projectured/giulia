@@ -1740,8 +1740,8 @@ function describe_node(names, node; has_value = false)
     error("a tree holds a node of kind $kind")
 end
 
-"A type in a list of types from its node and its description: `Typeof {x}` for `(typeof x)`."
-describe_listed_type(node, text) = node.kind == Compiler.NODE_CALL ? replace(text, r"^\(typeof (.*)\)$" => s"Typeof {\1}") : text
+"A type in a list of types from its node and its description: `Typeof {x}` for `(typeof x)`. The type of a type in braces, as in `typeof(NTuple{4,Int})`, stays a call."
+describe_listed_type(node, text) = node.kind == Compiler.NODE_CALL && !occursin("{", text) ? replace(text, r"^\(typeof (.*)\)$" => s"Typeof {\1}") : text
 
 "Whether a node is a type in braces that only the run makes. It has no name, and its first child stands before the braces."
 is_run_type(node) = node.kind == Compiler.NODE_PARAMETERS && node.name == 0
