@@ -142,12 +142,11 @@ end
 
 # Write the file `hash` of a folder again, after a test changed a file in it.
 function write_load_hash(folder::String)
-    files = read_folder(folder, "", FolderFiles(String[], String[]))
     others = FolderFiles(String[], String[])
-    for place in 1:length(files.names)
-        if files.names[place] != HASH_FILE
-            push!(others.names, files.names[place])
-            push!(others.texts, files.texts[place])
+    for file in list_save_files(folder)
+        if file.path != HASH_FILE && is_program_file(file.path)
+            push!(others.names, file.path)
+            push!(others.texts, file.text)
         end
     end
     write_file(combine_texts([folder, "/", HASH_FILE]), combine_texts([compute_files_hash(others), "\n"]))
@@ -283,6 +282,26 @@ function test_load_method_with_new()
     if !starts_with(read_load_text(folder, "model/fast.gl"), "function Ship")
         error(read_load_text(folder, "model/fast.gl"))
     end
+    check_load_commits(one, other, folder, 1)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# A struct with methods of other functions goes through the files of git, and a method of it that stands in another file too.
+function test_load_method_of_other_function_with_new()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    text = "struct Raw\n    size::Int\n\n    # A new size.\n    global reset, clear\n\n    function reset(raw::Raw, size)\n        return new(size)\n    end\n\n    clear(raw::Raw) = new(0)\n\n    global make_raw(size::Int) = new(size)\nend\n"
+    ask_load(one, ["set", "main", "model/raw.gl"], text)
+    commit_load_program(one, folder, "edit")
+    other = make_test_server()
+    check_parts(read_load_text(folder, "model/raw.gl"), [text])
+    check_load_commits(one, other, folder, 1)
+    ask_load(one, ["move", "main", "clear(Raw)", "model/clear.gl"], "")
+    commit_load_program(one, folder, "edit")
+    check_parts(read_load_text(folder, "model/clear.gl"), ["Raw.clear(raw::Raw) = new(0)"])
     check_load_commits(one, other, folder, 1)
     end_test_server(other)
     end_test_server(one)
@@ -743,7 +762,7 @@ function test_load_set_of_function()
     one = make_test_server()
     folder = make_load_repository(one)
     other = make_test_server()
-    ask_load(one, ["set", "main", "sets.gl"], "const Algorithm = restrictions(no_outside_effect)")
+    ask_load(one, ["set", "main", "sets.gl"], "const Algorithm = restrictions(!outside_effect)")
     ask_load(one, ["set", "main", "a.gl"], combine_texts(["keeps(area, Algorithm)\n\n", LOAD_AREA_METHOD]))
     share_load(one, other, folder)
     check_parts(show_load(other, ["a.gl"]), [combine_texts(["keeps(area, Algorithm)\n\n", LOAD_AREA_METHOD])])
@@ -760,7 +779,7 @@ function test_load_other_lines_of_set()
     one = make_test_server()
     folder = make_load_repository(one)
     other = make_test_server()
-    ask_load(one, ["set", "main", "sets.gl"], "const Computation = restrictions(no_outside_effect)")
+    ask_load(one, ["set", "main", "sets.gl"], "const Computation = restrictions(!outside_effect)")
     ask_load(one, ["set", "main", "a.gl"], combine_texts(["keeps(area, Computation)\n\n", LOAD_AREA_METHOD]))
     share_load(one, other, folder)
     for line in ["keeps(area, ends)\n\n", "# The size.\nkeeps(area, Computation, ends)\n\n", "", "keeps(area, ends)\n\n"]

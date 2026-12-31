@@ -288,32 +288,33 @@ end
 
 # CountOfBlockedFunctions
 #
-# After an edit, `blocked_count` counts only the functions that the program still needs (fault 174). In the program, `f0(Int)` and `apply(f0, Int)` call each other,
-# and the edit of `f2` removes the last call of this pair from outside. The count is then the one of a new branch with the same text.
+# After an edit, `blocked_count` counts only the functions that the program still needs (fault 174). In the program, `f0(Int)` and `apply(f0, Int)` call each other, and an edit of `f2` removes the last call
+# of this pair from outside. The count and the errors are then those of a new branch with the same text.
 
 @testset "an edit counts only the blocked functions that the program still has" begin
-    kept = """
+    others = """
         function apply(action, x)
-        end
-        function f0(d::T)::T where {T}
-            if d > 2
-                v = apply(f0, d - 1)
-            end
-            return f4(d - 1) + 1
         end
         function f4(d)::Int
             v = string((f5(d - 1), 1)[1])
             return d
         end
         """
-    caller = "function f2(d::Int)\n    v = string(apply(y -> f0(y), d - 1))\nend\n"
-    edited = "function f2(d::Int)::Int\n    return 2\nend\n"
-    read_count(answer) = parse(Int, match(r"\"blocked_count\": (\d+)", answer)[1])
+    write_pair(last_line) = "function f0(d::T)::T where {T}\n    if d > 2\n        v = apply(f0, d - 1)\n    end\n    $last_line\nend\n"
+    pair, wrong_pair = write_pair("return f4(d - 1) + 1"), write_pair("return f6(d - 1) + 1")
+    caller = "function f2(d::Int)\n    apply(y -> f0(y), d - 1)\nend\n"
+    # This function has an error of its own, because `apply` gives no value. So it needs no code of `f0`.
+    wrong_caller = "function f2(d::Int)\n    v = string(apply(y -> f0(y), d - 1))\nend\n"
+    no_caller = "function f2(d::Int)::Int\n    return 2\nend\n"
+    steps = [(pair, caller, 2), (pair, wrong_caller, 0), (pair, caller, 2), (wrong_pair, wrong_caller, nothing), (wrong_pair, caller, nothing), (pair, caller, 2), (pair, no_caller, 0)]
+    read_faults(answer) = (errors = match(r"\"errors\": (\[.*?\]), \"blocked_count\"", answer)[1], count = parse(Int, match(r"\"blocked_count\": (\d+)", answer)[1]))
     with_case("CountOfBlockedFunctions") do send, _
-        send("branch", "other", "main")
-        @test read_count(send("set", "main", "--all"; input = kept * caller)[2]) == 1
-        after_edit = read_count(send("set", "main", "--all"; input = edited)[2])
-        @test after_edit == read_count(send("set", "other", "--all"; input = kept * edited)[2])
+        foreach(index -> send("branch", "other-$index", "main"), eachindex(steps))
+        for (index, (f0, f2, count)) in enumerate(steps)
+            faults = read_faults(send("set", "main", "--all"; input = (index == 1 ? others : "") * f0 * f2)[2])
+            @test faults == read_faults(send("set", "other-$index", "--all"; input = others * f0 * f2)[2])
+            @test count === nothing || faults.count == count
+        end
     end
 end
 

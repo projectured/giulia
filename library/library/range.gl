@@ -394,6 +394,8 @@ function Base.eachindex(parts::T)::OneTo{Int} where {T<:Tuple}
     return OneTo{Int}(length(parts))
 end
 
+function checkbounds₈₃₂₈ end
+
 # Whether a list has a place, or each place of another list.
 function checkbounds₈₃₂₈(::Type{Bool}, items::A, place::Int)::Bool where {A<:AbstractVector}
     return place >= 1 && place <= length(items)
@@ -644,7 +646,7 @@ function unique₈₃₀₀(items::UnitRange{Int})::UnitRange{Int}
 end
 
 # The places of the characters of a text.
-struct EachStringIndex₈₉₃₇{S}
+struct EachStringIndex₈₉₃₇{S<:AbstractString}
     s₈₉₃₈::S
 end
 

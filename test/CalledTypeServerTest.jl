@@ -66,6 +66,47 @@ list_failed_tests(answer) = sort([String(match[1]) for match in eachmatch(r"\"te
 "How many tests an edit ran."
 count_run_tests(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
 
+# In a store, the text of the library has the long number of each thing in the place of its name. So only this test shows that `FEWER_NAMES` of the compiler has its effect in a program of a person.
+@testset "a call that Julia has and Giulia does not have ends the run in a store with the library, and no `catch` takes the end" begin
+    callers = """
+        struct Label
+            text::String
+        end
+
+        function open_value(value)::Any
+            return value
+        end
+
+        function make(type, value)
+            return type(value)
+        end
+
+        function make_list(type, values...)
+            return type(values...)
+        end
+
+        """
+    values = ["Symbol, \"a\", 1", "Symbol, :a, \"b\", 'c'", "Symbol", "Dict, 5",
+        "UnitRange, 1, 2.5", "UnitRange, 1.5, 3.5", "UnitRange{Int}, 2.5, 3", "BoundsError", "BoundsError, [1]", "DomainError, 1", "SystemError, \"ab\"", "DimensionMismatch", "StepRange, 1:3", "StepRange{Int,Int}, 1:3", "StepRangeLen, 1:3",
+        "OneTo, 1:3", "Array, [1]", "BitVector", "BitVector, 1", "BitVector, \"12\"", "BitVector, (1, 2)", "BitMatrix, 1", "SkipMissing, 1", "CodeUnits, \"ab\"", "Date, 'a'", "DateTime, 'a'", "IdDict, [1 => 2]", "Ref, [1], 1", "Regex, \"ab\", 1, 1", "Semaphore, 2.5", "ReverseOrdering, 1", "IOStream, \"ab\"",
+        "Task, nothing", "WeakRef", "SubString{String}, \"ab\"", "Channel, true", "Timer, true", "SimpleLogger, true", "Day, \"12\"", "Millisecond, \"12\""]
+    ends = [["make_list($(is_hidden ? replace(list, r"^\w+(\{[\w,]+\})?" => s"open_value(\0)") : list))" for list in values for is_hidden in (false, true)]; "make(open_value(Dict), 5)"]
+    others = ["make_list(Label, 1, 2)", "make_list(RawFD, 1.0)", "make_list(EachStringIndex, 5)", "make(Label, 1)", "make(open_value(Label), 'a')"]        # Julia has no method for these either
+    # The library has these constructors, and each call gives the value of stock Julia.
+    pairs, letters = "Dict{Any,Real}(1 => 2, \"a\" => 4.5)", "Set(['a', 'b'])"
+    given = ["make_list(Dict, 1 => 2, \"a\" => 4.5) == $pairs", "make_list(open_value(Dict), 1 => 2, \"a\" => 4.5) == $pairs", "make_list(Set, \"aba\") == $letters", "make_list(open_value(Set), \"aba\") == $letters",
+        "make_list(Set, 1) == Set([1])", "make_list(open_value(Set), 1) == Set([1])", "make(Set, \"aba\") == $letters", "Set(open_value(\"aba\")) == $letters"]
+    write_given_test(index, call) = "function test_given_$index()\n    return $call\nend\n"
+    write_test(index, call) = "function test_$index()\n    try\n        $call\n    catch exception\n        return exception isa MethodError\n    end\n    return false\nend\n"
+    with_library_case("CallsOfJulia") do send, _
+        answer = read_json_answer(send("set", "main", "--all"; input = callers * join(write_test(index, call) for (index, call) in enumerate([ends; others])) * join(write_given_test(index, call) for (index, call) in enumerate(given)), limit = 120))
+        @test haskey(answer, "tests") && answer["tests"]["blocked"] == [] && answer["tests"]["passed"] == length(others) + length(given)
+        found = Dict(hide_numbers(item["test"]) => string(item["outcome"], ": ", get(item, "reason", "")) for item in answer["tests"]["problems"])
+        is_end(text) = contains(text, r"^stopped: .*Giulia has no call of this type (that only the run knows yet, and Julia has one|with these values yet, and Julia can have one)")
+        @test [call => get(found, "test_$index()", "passed") for (index, call) in enumerate(ends) if !is_end(get(found, "test_$index()", "passed"))] == []
+    end
+end
+
 @testset "an edit of a constructor runs the tests that call the type" begin
     with_both_servers() do ask
         set(input) = ask("set"; input)
@@ -92,6 +133,45 @@ count_run_tests(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
         # A new field of a struct is one value more for the default constructor.
         answer = ask("set", "--all"; input = "struct Size <: Item\n    count::Int\n    height::Int\nend\n")
         @test "test_size()" in list_failed_tests(ask("test", "--all"))
+    end
+end
+
+@testset "an edit of a constructor runs the tests that call a type with only its first types in braces" begin
+    with_both_servers() do ask
+        set(input) = ask("set"; input)
+        test(result) = "function test_grid()\n    return describe_grid(Grid{Int}, 2) == \"$result\"\nend\n"
+        answer = set("""
+            struct Grid{T,C}
+                value::T
+                kind::C
+            end
+            function make_grid(type, value)
+                return type(value)
+            end
+            function describe_grid(type, value)
+                try
+                    return repr(make_grid(type, value))
+                catch exception
+                    return exception isa MethodError ? "no method" : "another"
+                end
+            end
+            function test_number()
+                return 1 + 1 == 2
+            end
+            """ * test("no method"))
+        @test contains(answer, "\"passed\": 2")
+        answer = set("function Grid{T}(value) where {T}\n    return Grid{T,Int}(value, 0)\nend\n")
+        @test count_run_tests(answer) == 1 && list_failed_tests(answer) == ["test_grid()"]
+        @test contains(set(test("Grid{Int64, Int64}(2, 0)")), "\"passed\": 2")
+        answer = set("function Grid{Int}(value::Int)\n    return Grid{Int,Int}(value, 1)\nend\n")
+        @test count_run_tests(answer) == 1 && list_failed_tests(answer) == ["test_grid()"]
+        ask("delete", "Grid{Int}(Int)", "--all")
+        @test list_failed_tests(ask("test", "--all")) == []
+        # The struct has one type parameter now, so `Grid{Int}` leaves none open.
+        ask("delete", "Grid{#1}(Any)", "--all")
+        ask("set", "--all"; input = "struct Grid{T}\n    value::T\nend\n")
+        @test list_failed_tests(ask("test", "--all")) == ["test_grid()"]
+        @test contains(set(test("Grid{Int64}(2)")), "\"passed\": 2")
     end
 end
 
@@ -228,6 +308,13 @@ end
             @test ask("set", "main"; input = "function Label(value::Bool)\n    return Label(string(\"flag \", value))\nend\n")["code"] == 0
             @test ask("update", "a")["code"] == 0
             @test show_value("more[1](true)") == (0, "Label(\"flag true\")")
+            # The reason of a call that no constructor takes names the type and the types of the values.
+            @test ask("set", "main"; input = "function make_keyed(type, values...; options...)\n    return type(values...; options...)\nend\n")["code"] == 0
+            @test ask("update", "a")["code"] == 0
+            for (code, call) in ["make_two(Size, 1, 2)" => "Size(::Int64, ::Int64)", "make_two(Box, 1, \"a\")" => "Box(::Int64, ::String)", "make_two(Box{Int}, 1, [2])" => "Box{Int64}(::Int64, ::Vector{Int64})",
+                                 "types[2]()" => "Size()", "make_keyed(Size)" => "Size()", "make_keyed(Size, 1; wrong = 'a')" => "Size(::Int64; wrong::Char)"]
+                @test show_value(code) == (1, "no method fits the call $call")
+            end
             @test ask("stop", "a")["code"] == 0
         end
     end
@@ -248,6 +335,34 @@ end
         # The type of an open value can be each type with a description.
         answer = set("function copy_item(item)\n    return typeof(item)(item.text)\nend\nfunction test_copy()\n    return copy_item(Label(\"a\")) == Label(\"a\")\nend\n")
         @test contains(answer, "\"passed\": 2") && length(list_blocks()) > 1
+    end
+end
+
+# The first edit of a branch checks each definition, so none waits for a walk over the whole program. Such a walk asks for more codes, and each code in the store costs time in the next edits.
+@testset "a branch without a method before the edit gets no code that only a walk over the whole program asks for" begin
+    text = """
+        struct Label
+            text::String
+        end
+        function is_label(type)
+            return type === Label
+        end
+        function make_item(type, value)
+            return type(value)
+        end
+        """
+    other = "function get_one()\n    return 1\nend\n"
+    list_marks(folder) = [String(name) for (name,) in run_store_query(folder, "SELECT DISTINCT text FROM states JOIN texts ON number = question / 64 WHERE question % 64 = ? AND text LIKE 'calls of %'",
+                                                                      Giulia.CompilerInJulia.ASK_CODE)]
+    is_good(answer) = first(answer) == 0 && contains(last(answer), "\"errors\": []")
+    # The first edit, an edit after a deletion of each definition, and a merge into a branch whose definitions are all deleted.
+    for steps in ([("set", "main") => text], [("set", "main") => other, ("delete", "main", "get_one") => "", ("set", "main") => text],
+                  [("branch", "other", "main") => "", ("set", "other") => other, ("delete", "other", "get_one") => "", ("set", "main") => text, ("merge", "main", "other") => ""])
+        folder = mktempdir()
+        with_new_server(folder) do send
+            @test all(command[1] == "branch" ? first(send(command...; input)) == 0 : is_good(send(command...; input)) for (command, input) in steps)
+            @test list_marks(folder) == []
+        end
     end
 end
 

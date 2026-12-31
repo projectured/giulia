@@ -3,6 +3,7 @@
 # starts with the first version, and it makes a branch of its own.
 
 const FIRST_BRANCH = "changes-1"           # the name that the first edit of each check gives its branch: the file of the program is `changes`
+const FILE_BRANCH = "prepared-tests"       # the branch of the file, which is there only for `check_branch_of_file`
 const FIRST_PICTURE = "circle 6, square 4, red, green, work 11"
 
 const OTHER_SQUARE = """
@@ -641,6 +642,20 @@ function check_stop_after_store()
     return check_text(draw_picture(), MANY_PICTURE)
 end
 
+# An edit without a name goes into the branch of the file. When it stops, the branch gets its program from before.
+function check_branch_of_file()
+    run_in_store(combine_texts(["INSERT INTO branches (name, program) VALUES ('", FILE_BRANCH, "', ", string(get_first_version()), ")"]))
+    try
+        if !stop_edit(MANY_FUNCTIONS, 1, true) || find_program_of_branch(FILE_BRANCH) != get_first_version() || get_new_code().branch != ""
+            return check_text("the stop left something in the branch of the file", "")
+        end
+        version = change_to_text(OTHER_SQUARE)
+        return get_new_code().branch == FILE_BRANCH && find_program_of_branch(FILE_BRANCH) == version && find_program_of_branch(FIRST_BRANCH) == 0
+    finally
+        delete_branch(FILE_BRANCH)
+    end
+end
+
 # --------------------------------------------------------------------------------------------------------------------------------- another agent
 
 # A copy of this process that edits the branch of this process. It must start before the first use of the compiler. It reads the number of an edit in `AGENT_EDITS`, and writes it back after the edit.
@@ -785,11 +800,12 @@ const CHANGE_CHECKS = Any[check_change_of_function, check_comparison_of_codes,
                           check_constant_of_old_closure, check_same_closure, check_scoped_value, check_deleted_function, check_counts_of_function, check_call_of_type, check_task_that_starts_later,
                           check_first_call_after_change, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,
                           check_large_result_of_new_code, check_struct_of_new_code, check_function_that_waits, check_tasks_that_wait, check_struct_that_changed, check_version_of_other_branch,
-                          check_hook_of_edit, check_first_call_in_hook, check_stop_of_edit, check_stop_after_store, check_version_of_other_agent, check_stop_after_edit_of_agent,
+                          check_hook_of_edit, check_first_call_in_hook, check_stop_of_edit, check_stop_after_store, check_branch_of_file, check_version_of_other_agent, check_stop_after_edit_of_agent,
                           check_questions, check_refused_questions]
 
 # Run each check in a copy of this process, and print one line for each one, such as `check_same_closure passed`.
 function run_change_checks()
+    delete_branch(FILE_BRANCH)
     for check in CHANGE_CHECKS
         process = copy_process()
         if process == 0
@@ -812,13 +828,17 @@ end
     catch exception
         return combine_texts(["stopped: ", describe_exception(exception)])
     finally
-        delete_first_branch()
+        # The next check makes a branch with the same name.
+        delete_branch(FIRST_BRANCH)
     end
 end
 
-# The next check makes a branch with the same name.
-@noinline function delete_first_branch()
-    database = open_database(combine_texts([get_new_code().own.folder, "/", STORE_FILE]))
-    run_commands!(database, combine_texts(["DELETE FROM branches WHERE name = '", FIRST_BRANCH, "'"]))
+@noinline function delete_branch(name::String)
+    run_in_store(combine_texts(["DELETE FROM branches WHERE name = '", name, "'"]))
+end
+
+@noinline function run_in_store(command::String)
+    database = open_database(combine_texts([read_own_facts().folder, "/", STORE_FILE]))
+    run_commands!(database, command)
     close_database(database)
 end

@@ -109,8 +109,8 @@ jobs:
           if [ "$KIND" = faults ]; then
             julia --project test/run-faults.jl report "${COUNT:-20}" --seed "$SEED" --limit 360 --memory 3500 --time 2700 2>&1 | tee output.txt
           elif [ "$KIND" = clone ]; then
-            { echo "repeat: GIULIA_SEARCH_IN_SERVER=1 julia --project test/runtests.jl CloneTest RunCodeTest RunCodeProgramTest"
-              GIULIA_SEARCH_IN_SERVER=1 julia --project test/runtests.jl CloneTest RunCodeTest RunCodeProgramTest 2>&1; } | tee output.txt
+            { echo "repeat: GIULIA_SEARCH_IN_SERVER=1 julia --project test/runtests.jl CloneTest RunCodeProgramTest"
+              GIULIA_SEARCH_IN_SERVER=1 julia --project test/runtests.jl CloneTest RunCodeProgramTest 2>&1; } | tee output.txt
           elif grep -q "^    $KIND = (; file" comparison/compare.jl; then
             julia --project=comparison comparison/compare.jl "$KIND" ${COUNT:---time 2400} --processes 3 --seed "$SEED" 2>&1 | tee output.txt
           else

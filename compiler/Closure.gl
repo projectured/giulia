@@ -424,6 +424,9 @@ mutable struct ClosureScan
     assigned_counts::Vector{Int}             # how many places of the text give the variable a value; the call gives an argument its first one, which does not count
     assigned_branches::Vector{Int}           # the branch of the last one
     boxed::Vector{Bool}                      # whether a closure outside that branch uses the variable, or it is a local function that uses its own name
+    waiting::Vector{Bool}                    # whether the block of a scope assigns the variable, and no place before that of the walk does
+    early::Vector{Bool}                      # whether a path or a closure uses the variable while it waits, so that it must be there from the start of its scope
+    late::Vector{Bool}                       # whether a path or a closure can read the variable before its first value (`is_late_read`)
     visible::Vector{Int}                     # the variables that the place of the walk sees, the innermost one last
     loop_steps::Vector{Int}                  # the step at the start of each loop around the place
     branches::Vector{Int}                    # the branches around the place: each part of an `if` and of a `try`, and each loop has a number of its own
@@ -434,7 +437,7 @@ mutable struct ClosureScan
 end
 
 function make_closure_scan(names::TextTable)
-    return ClosureScan(names, ClosureUse[], Int[], Int[], Int[], Int[], Int[], Bool[], Bool[], Node[], Int[], Int[], Bool[], Int[], Int[], [0], 0, 0, 0, 0)
+    return ClosureScan(names, ClosureUse[], Int[], Int[], Int[], Int[], Int[], Bool[], Bool[], Node[], Int[], Int[], Bool[], Bool[], Bool[], Bool[], Int[], Int[], [0], 0, 0, 0, 0)
 end
 
 # The variables that the closures of a tree use, one entry for each closure in the order of the text.
@@ -444,7 +447,7 @@ function scan_closures(names::TextTable, tree::Node)
     for argument in tree.children[1].children
         typed = get_argument(argument)
         if length(typed.children) == 2
-            scan_node!(scan, typed.children[2])
+            scan_default_value!(scan, typed.children[2])
         end
         add_scan_variable!(scan, typed.name, 0)
     end
@@ -483,6 +486,9 @@ function add_scan_variable!(scan::ClosureScan, name::Int, assigned_count::Int)
     push!(scan.assigned_counts, assigned_count)
     push!(scan.assigned_branches, scan.branches[length(scan.branches)])
     push!(scan.boxed, false)
+    push!(scan.waiting, false)
+    push!(scan.early, false)
+    push!(scan.late, false)
     push!(scan.visible, length(scan.variables))
 end
 
@@ -508,8 +514,17 @@ function open_scan_scope!(scan::ClosureScan, block::Node)
     for name in assigned
         if find_scan_variable(scan, name) == 0
             add_scan_variable!(scan, name, 0)
+            scan.waiting[length(scan.waiting)] = true
         end
     end
+end
+
+# The default value of an argument is a scope of its own. A choice such as `size > 1 ? size : 2` assigns a variable there.
+function scan_default_value!(scan::ClosureScan, value::Node)
+    count = length(scan.visible)
+    open_scan_scope!(scan, make_node(NODE_BLOCK, 0, [value]))
+    scan_node!(scan, value)
+    close_scan_scope!(scan, count)
 end
 
 function close_scan_scope!(scan::ClosureScan, visible_count::Int)
@@ -518,10 +533,13 @@ function close_scan_scope!(scan::ClosureScan, visible_count::Int)
     end
 end
 
-# The names that a part of the code assigns outside the scopes in it. The values of a `for` and the test of a `while` belong to the scope around the loop.
+# The names that a part of the code assigns outside the scopes in it. The values of a `for`, the test of a `while` and the first value of a `let` belong to the scope around them.
 function collect_scope_names!(found::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_FOR || node.kind == NODE_WHILE
         collect_scope_names!(found, names, get_loop_values(node))
+        return
+    elseif node.kind == NODE_LET && has_first_value(node)
+        collect_scope_names!(found, names, get_new_variables(node)[1].children[2])
         return
     elseif node.kind == NODE_TRY || node.kind == NODE_LET || is_let_block(node)
         return
@@ -557,6 +575,15 @@ end
 function scan_node!(scan::ClosureScan, node::Node)
     if node.kind == NODE_NAME
         note_use!(scan, node.name)
+        if is_late_read(node)
+            variable = find_scan_variable(scan, node.name)
+            scan.late[variable] = true
+            if scan.owners[variable] == scan.owner
+                scan.early[variable] = scan.early[variable] || scan.waiting[variable]
+            else
+                scan.shared[variable] = true
+            end
+        end
         return
     elseif node.kind == NODE_ASSIGNMENT && (node.children[1].kind == NODE_NAME || node.children[1].kind == NODE_TUPLE)
         scan_node!(scan, node.children[2])
@@ -602,7 +629,12 @@ function scan_node!(scan::ClosureScan, node::Node)
         end
         return
     elseif node.kind == NODE_LET
-        scan_node!(scan, make_let_block(scan.names, node))
+        block = make_let_block(scan.names, node)
+        if !is_let_block(block)
+            # The block around the `let` is no scope, so its hidden variable is not among the names of the scope around it.
+            open_scan_scope!(scan, block)
+        end
+        scan_node!(scan, block)
         return
     elseif node.kind == NODE_LOCAL && node.name == 0
         block = make_local_block(scan.names, node)
@@ -635,7 +667,7 @@ function scan_node!(scan::ClosureScan, node::Node)
         # The first child is a type.
         scan_node!(scan, node.children[2])
         return
-    elseif node.kind == NODE_EMPTY_ARRAY || is_condition(node)
+    elseif node.kind == NODE_EMPTY_ARRAY && !makes_list_of_value(node) || is_condition(node)
         return
     elseif node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_ISA
         scan_node!(scan, node.children[1])
@@ -707,7 +739,7 @@ function scan_closure!(scan::ClosureScan, node::Node)
         typed = get_argument(argument)
         if has_default_value(typed)
             # A default value sees the arguments before it.
-            scan_node!(scan, typed.children[2])
+            scan_default_value!(scan, typed.children[2])
         end
         add_scan_variable!(scan, typed.name, 0)
     end
@@ -745,6 +777,7 @@ function note_use!(scan::ClosureScan, name::Int)
         number = use.owner
     end
     scan.captured[variable] = true
+    scan.early[variable] = scan.early[variable] || scan.waiting[variable]
     if scan.assigned_counts[variable] > 0 && !has_number(scan.branches, scan.assigned_branches[variable])
         scan.boxed[variable] = true
     end
@@ -758,6 +791,7 @@ end
 function note_assignment!(scan::ClosureScan, name::Int)
     note_use!(scan, name)
     variable = find_scan_variable(scan, name)
+    scan.waiting[variable] = false
     scan.step = scan.step + 1
     scan.assigned_steps[variable] = scan.step
     scan.assigned_counts[variable] = scan.assigned_counts[variable] + 1

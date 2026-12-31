@@ -302,12 +302,11 @@ function write_seed(seed::Seed, folder::String)
 end
 
 function write_seed_file(folder::String, name::String, text::String)
-    path = combine_texts([folder, "/", name])
-    new_path = combine_texts([path, ".new"])
-    if !write_file(new_path, text)
-        error(combine_texts(["can not write ", path, ": ", describe_error()]))
+    bytes = UInt8[]
+    append_text!(bytes, text)
+    while !try_replace_file(combine_texts([folder, "/", name]), bytes, false)
+        wait_some_time(REPLACE_PAUSE)
     end
-    rename_file(new_path, path)
 end
 
 # Whether two seeds have the same code: the same bytes, except the maker.

@@ -12,7 +12,7 @@
 #   julia --project test/run-measures.jl record --new               the same for each exact row without a record, such as a new row
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
-# stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
+# stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `library`, `queries`, `whole-texts`, `quiet-edits`,
 # `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `kept-tests`, `repeated-tests`, `field-names`, `listed-callers`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, or one for the edits of `cycles`, and stops when the job has fewer than 4. Run `times` in a job with 8
@@ -437,6 +437,32 @@ function measure_git()
                     make_request_results("`load` of $COMMIT_COUNT commits in one command, for each commit", each_commit)]
         end
     end
+end
+
+"""
+Load the library of this checkout into an empty store, and bring `startswith` with all that it uses into an empty branch, both many times. Most definitions of the library use many others through open
+calls, so these are the edits and the merges with the most uses. A library that grows makes both dearer.
+"""
+function measure_library()
+    files = mktempdir()
+    cp(joinpath(PROJECT, "library"), joinpath(files, "library"))
+    run_git(files, "init", "-q")
+    run_git(files, "add", "-A")
+    run_git(files, "commit", "-q", "-m", "library")
+    loads, merges = RequestSamples(), RequestSamples()
+    warm_count, counted_count = LOAD_RUNS
+    for index in 1:warm_count+counted_count
+        with_counted_server() do server
+            answer = measure_run!(() -> run_command(server.folder, "load", joinpath(files, "library"), "library"), loads, server, index, warm_count)
+            occursin("\"commits\": ", answer) || push!(CHECK_FAILURES, "the library does not load: $(first(answer, 500))")
+            run_command(server.folder, "branch", "other", "main")
+            answer = measure_run!(() -> run_command(server.folder, "merge", "library", "other", "--only", "startswith", "--with-used"), merges, server, index, warm_count)
+            occursin("\"with_used\": 0, ", answer) && occursin("\"errors\": []", answer) || push!(CHECK_FAILURES, "`startswith` does not come with all that it uses: $(first(answer, 500))")
+        end
+    end
+    rm(files; recursive = true)
+    return [make_request_results("`load` of the library into an empty store", loads);
+            make_request_results("`merge` of `startswith` of the library with all that it uses into an empty branch", merges)]
 end
 
 "Edit 100 functions of the branch `other` from its program with the number, with another text for each index, and return the number of the new program."
@@ -1391,7 +1417,7 @@ end
 The groups, and the parts of each one. No part uses a server of another part, so an exact run does some parts at the same time. The groups with the longest
 parts stand first, because a long part that starts last makes the run longer.
 """
-const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" => [() -> measure_late_edits(1), () -> measure_late_edits(20)],
+const GROUPS = ["git" => [measure_git], "library" => [measure_library], "disk" => [measure_disk], "late-edits" => [() -> measure_late_edits(1), () -> measure_late_edits(20)],
                 "programs" => [() -> measure_programs(filter(program -> program.is_compiler, MEASURE_PROGRAMS)),
                                () -> measure_programs(filter(program -> !program.is_compiler, MEASURE_PROGRAMS))],
                 "reports" => [() -> measure_reports(label, program) for (label, program) in LABELED_PROGRAMS],

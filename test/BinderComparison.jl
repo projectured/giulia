@@ -133,7 +133,7 @@ function make_random_text(random, checked)
         return "precompile($(make_name(rand(random) < 0.8 ? "function" : "struct")), ($(join(types, ", "))$(length(types) == 1 ? "," : "")))"
     end
     # A set of restrictions holds words and sets of the language and other constants.
-    make_restrictions() = join((rand(random) < 0.5 ? rand(random, ("ends", "reads_only", "condition", "test")) : make_name("constant") for _ in 1:rand(random, 1:2)), ", ")
+    make_restrictions() = join((rand(random) < 0.5 ? rand(random, ("ends", "!writes", "condition", "test")) : make_name("constant") for _ in 1:rand(random, 1:2)), ", ")
     # A comment belongs to the definition below it. The line of a function can have one too, and it can have the set of the function.
     rand(random) < 0.1 && return "# Note $(rand(random, 1:3)).\n" * (rand(random) < 0.3 ? "function $(make_name("function", 0.1)) end" : make_random_text(random, checked))
     rand(random) < 0.06 && return rand(random) < 0.7 ? "keeps($(make_name("function", 0.1)), $(make_restrictions()))" : "function $(make_name("function")) end"
@@ -171,26 +171,30 @@ function make_random_text(random, checked)
         return "$note requires($(make_value(1)) == $(make_value(1))$level)\n"
     end
     make_word(word) = rand(random) < 0.8 ? word : choose_name(random, "constant")
-    # A declaration names a fact and can give values, which read the values of the call. The name of a fact or of a value can be the name of a
-    # thing. A comment belongs to the declaration below it. The words of the fact "no effect outside of the program" and `reads_only` take no
+    # A declaration names one fact or two, and a fact can give values, which read the values of the call. The name of a fact or of a value can be the name of a
+    # thing. A comment belongs to the declaration below it. The words of the fact "no effect outside of the program" and `!writes` take no
     # value, `writes` takes values without a name: the argument, a field of a struct, or a name that is none of the two, and `throws` takes types. Each
     # other declaration is an error of the check.
     function make_declaration()
         rand(random) < 0.75 && return ""
         note = rand(random) < 0.2 ? " # Reason $(rand(random, 1:3)).\n" : ""
-        fact = rand(random, ["ends", "no_outside_effect", "outside_effect", "reads_only", "throws", "writes"])
+        return "$note declares($(join([make_fact() for _ in 1:rand(random, (1, 1, 2))], ", ")))\n"
+    end
+    function make_fact()
+        fact = rand(random, ["ends", "!outside_effect", "outside_effect", "!writes", "throws", "writes"])
         if fact == "throws"
-            types = join(", $(rand(random) < 0.2 ? make_braces_type() : make_name("struct"))" for _ in 1:rand(random, 1:2))
-            return "$note declares(throws$types)\n"
+            types = join((rand(random) < 0.2 ? make_braces_type() : make_name("struct") for _ in 1:rand(random, 1:2)), ", ")
+            return "throws($types)"
         end
         make_place() = (choice = rand(random); choice < 0.4 ? "x" : choice < 0.9 ? "$(make_name("struct")).$(choose_name(random, "field"))" : make_name("constant"))
-        places = join(", $(make_place())" for _ in 1:rand(random, fact == "writes" ? (1, 1, 2, 0) : (0, 0, 0, 0, 1)))
-        values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["depth", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
-        return "$note declares($(make_word(fact))$places$values)\n"
+        places = [make_place() for _ in 1:rand(random, fact == "writes" ? (1, 1, 2, 0) : (0, 0, 0, 0, 1))]
+        values = ["$(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["depth", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))]]
+        given = isempty(places) && isempty(values) ? "" : "($(join([places; values], ", ")))"
+        return "$(make_word(fact))$given"
     end
     make_kept() = rand(random) < 0.8 ? "" : (rand(random) < 0.2 ? " # Language $(rand(random, 1:3)).\n" : "") * " keeps($(make_restrictions()))\n"
     # A `while` can start with a `declares`, which is a part of the body. Its names of values are no names of things.
-    make_loop() = rand(random) < 0.8 ? "" : " while $(make_value(1)) > 0\n  declares(ends, $(make_word("measure")) = $(make_value(1)))\n  break\n end\n"
+    make_loop() = rand(random) < 0.8 ? "" : " while $(make_value(1)) > 0\n  declares(ends($(make_word("measure")) = $(make_value(1))))\n  break\n end\n"
     # An argument or a variable can have the name of a thing. A test of the type of the argument narrows it.
     argument, variable = rand(random) < 0.7 ? "x" : choose_name(random, "function"), choose_name(random, "constant")
     parameters = make_parameter(" where ")
@@ -297,7 +301,7 @@ function check_edited_program(checked)
         for name in find_content_names(text)
             any(name in names for names in values(RANDOM_NAMES)) && length(get_live_things(checked.program, name)) == 1 || continue
             # An argument, a variable, the name of a result, the name of a fact or of a value in a `declares`, a type parameter, and a symbol are no things.
-            contains(text, Regex("\\b$name(::| = | -> )|\\bdeclares\\($name\\b|(\\bwhere |^(struct|abstract type) \\S+)\\{$name\\b|:$name\\}", "m")) || name in find_argument_names(text) || error("$name has no thing in $text")
+            contains(text, Regex("\\b$name(::| = | -> )|\\bdeclares\\((?:[^()]|(\\((?:[^()]|(?-1))*\\)))*(?<=[(, !])$name\\b|(\\bwhere |^(struct|abstract type) \\S+)\\{$name\\b|:$name\\}", "m")) || name in find_argument_names(text) || error("$name has no thing in $text")
         end
     end
     (; names, short_numbers) = checked.program

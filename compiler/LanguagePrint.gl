@@ -119,6 +119,8 @@ const PRINT_FUNCTIONS = """
             showerror(io, exception)
         elseif exception isa UndefRefError
             showerror(io, exception)
+        elseif exception isa UndefVarError
+            showerror(io, exception)
         elseif exception isa StackOverflowError
             showerror(io, exception)
         elseif exception isa InterruptException
@@ -175,6 +177,17 @@ const PRINT_FUNCTIONS = """
 
     function showerror(io::IO, exception::UndefKeywordError)
         write(io, string("UndefKeywordError: keyword argument `", exception.var, "` not assigned"))
+    end
+
+    function showerror(io::IO, exception::UndefVarError)
+        write(io, string("UndefVarError: `", exception.var, "` not defined in "))
+        if exception.scope === :static_parameter
+            write(io, "static parameter matching\\nSuggestion: run Test.detect_unbound_args to detect method arguments that do not fully constrain a type parameter.")
+        elseif exception.scope === :local
+            write(io, "local scope\\nSuggestion: check for an assignment to a local variable that shadows a global of the same name.")
+        else
+            write(io, string(exception.scope, " scope"))
+        end
     end
 
     function showerror(io::IO, exception::BoundsError)

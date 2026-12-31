@@ -191,6 +191,51 @@ function test_field_type_with_error_blocks_tests()
         """), "{\"program\": 2, \"changes\": [{\"slot\": \"Holder\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"Wrong\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"copy_holder(Holder)\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"main.gl\", \"change\": \"added\"}, {\"slot\": \"make_holder()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"test_holder()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": null}}], \"errors\": [{\"slot\": \"Wrong\", \"line\": 1, \"message\": \"Wrong holds itself\"}], \"blocked_count\": 3, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [{\"test\": \"test_holder()\", \"error_in\": \"Wrong\"}], \"compiled_count\": 0, \"ran_count\": 0}}\n")
 end
 
+# Seven types without an order in the program: their long numbers are random, so without the order of the names a text has the right one in 1 of 5,040 stores.
+const PLANTS = """
+    struct Yew end
+    struct Oak end
+    struct Fir end
+    struct Elm end
+    struct Cedar end
+    struct Birch end
+    struct Ash end
+    struct PlantUnion{A,B} end
+    """
+
+# The types of a union have the order of their names in each text: in a slot, in a message, in the braces of another type, and also when the edit deleted the types. A type of the program whose
+# name ends with `Union` keeps the order of its parts, and so does a text of the program.
+function test_types_of_union_in_order_of_names()
+    declares(outside_effect)
+    server = make_test_server()
+    plants = "Union{Nothing,Ash,Birch,Cedar,Elm,Fir,Oak,Yew}"
+    boxes = "Union{Nothing,Float64,Vector{Union{Ash,Yew}},Vector{Union{Birch,Oak}}}"
+    answer = set_main(server, combine_texts([PLANTS, """
+        function count_plants(plant::Union{Yew,Oak,Nothing,Fir,Elm,Cedar,Birch,Ash})::Int
+            return plant
+        end
+        function count_boxes(boxes::Vector{Union{Vector{Union{Yew,Ash}},Vector{Union{Oak,Birch}},Float64,Nothing}})::Int
+            return boxes
+        end
+        function count_pairs(pair::PlantUnion{Yew,Ash})::Int
+            return pair
+        end
+        """]))
+    parts = String[]
+    for slot in [combine_texts(["count_plants(", plants, ")"]), combine_texts(["count_boxes(Vector{", boxes, "})"]), "count_pairs(PlantUnion{Yew,Ash})"]
+        push!(parts, combine_texts(["{\"slot\": \"", slot, "\", \"change\": \"added\""]))
+    end
+    check_text(show_errors(answer), combine_texts(["count_boxes(Vector{", boxes, "}): the result of count_boxes(Vector{", boxes, "}) is Int, boxes gives Vector{", boxes, "}\n",
+                                                   "count_pairs(PlantUnion{Yew,Ash}): the result of count_pairs(PlantUnion{Yew,Ash}) is Int, pair gives PlantUnion{Yew,Ash}\n",
+                                                   "count_plants(", plants, "): the result of count_plants(", plants, ") is Int, plant gives ", plants]))
+    check_parts(answer, parts)
+    answer = change_main(server, "set", ["--whole"], "# group main.gl\n\nconst A = 1\n")
+    check_parts(answer, [combine_texts(["{\"slot\": \"count_plants(", plants, ")\", \"change\": \"removed\""]), combine_texts(["{\"slot\": \"count_boxes(Vector{", boxes, "})\", \"change\": \"removed\""])])
+    check_parts(set_main(server, "function test_text()\n    if A == 1\n        error(\"no Union{Yew,Ash}\")\n    end\n    return true\nend\n"), ["no Union{Yew,Ash}"])
+    end_test_server(server)
+    return true
+end
+
 const HOLDER_TEST = "function is_holder(x)\n    return x isa Holder\nend\nfunction test_holder()\n    return !is_holder(1)\nend\n"
 
 # A field that is an address needs only the names of its types. No value of `Holder` can exist, and `x isa Holder` needs its description all the same.
@@ -232,10 +277,24 @@ function test_answers_of_struct_that_whole_text_leaves_out()
     return true
 end
 
+# The store keeps the exact code of `wrap` for a `Gone` with a closure, and the edit takes the struct `Gone` away. The layout of `Box{Gone{…}}` has no error, because only the check of a method
+# knows the layout of a closure.
+function test_edit_takes_a_struct_with_a_closure_away_from_the_braces_of_an_exact_code()
+    declares(outside_effect)
+    box = "struct Box{T}\n    value::T\nend\n\nfunction wrap(value::T)::Box{T} where {T}\n    return Box{T}(value)\nend\n\n"
+    use = "struct Gone{T}\n    change::T\nend\n\nfunction test_wrap()\n    number = 2\n    change = wrap(Gone(value -> value + number)).value.change\n    return change(1) == 3\nend\n"
+    server = make_test_server()
+    for (text, passed) in [(combine_texts([box, use]), 1), (combine_texts([box, replace_text(use, "Gone", "Other")]), 1), (box, 0)]
+        check_parts(change_main(server, "set", ["main.gl", "--whole", "--all"], text), ["\"errors\": []", combine_texts(["\"passed\": ", make_number_text(passed)])])
+    end
+    end_test_server(server)
+    return true
+end
+
 # A server whose branch `main` has the program 2, from which two branches start.
 function make_point_server()::TestServer
     server = make_test_server()
-    change_good(server, "main", "set", String[], "struct Side\n    s::Int\nend\nstruct Point\n    x::Int\n    y::Side\nend\nconst quiet = restrictions(reads_only)\nkeeps(f, quiet)\nfunction f(x::Int)\n    return x\nend\n")
+    change_good(server, "main", "set", String[], "struct Side\n    s::Int\nend\nstruct Point\n    x::Int\n    y::Side\nend\nconst quiet = restrictions(!writes)\nkeeps(f, quiet)\nfunction f(x::Int)\n    return x\nend\n")
     ask_good(server, ["branch", "agent", "main"], "")
     return server
 end
@@ -247,7 +306,7 @@ function test_method_brings_deleted_struct_back()
     edit_example(server, "agent", "delete", ["Point"], "")
     check_text(ask_good(server, ["set", "agent", "--from", "2"], "function Point(x::Bool)\n    return Point(1, Side(2))\nend\n"), "{\"program\": 4, \"merged\": {\"program\": 5, \"with\": 3}, \"changes\": [{\"slot\": \"Point\", \"change\": \"added\", \"version\": 2}, {\"slot\": \"Point(Bool)\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Point\"}, \"callers\": []}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
     check_text(ask_server(server, ["show", "agent", "Point"]), "{\"program\": 5, \"slot\": \"Point\", \"group\": \"main.gl\", \"text\": \"struct Point\\n    x::Int\\n    y::Side\\nend\", \"errors\": [], \"blocked_by\": null}\n")
-    check_text(ask_server(server, ["show", "agent", "--numbers"]), "# program 5, groups: main.gl\n\n# group main.gl\n\nstruct Side₁\n    s₆::Int\nend\n\nstruct Point₃\n    x₇::Int\n    y₈::Side\nend\n\nconst quiet₄ = restrictions(reads_only)\n\nkeeps(f₅, quiet)\n\nfunction f₅(x::Int)\n    return x\nend\n\nfunction Point₃(x::Bool)\n    return Point(1, Side(2))\nend\n")
+    check_text(ask_server(server, ["show", "agent", "--numbers"]), "# program 5, groups: main.gl\n\n# group main.gl\n\nstruct Side₁\n    s₆::Int\nend\n\nstruct Point₃\n    x₇::Int\n    y₈::Side\nend\n\nconst quiet₄ = restrictions(!writes)\n\nkeeps(f₅, quiet)\n\nfunction f₅(x::Int)\n    return x\nend\n\nfunction Point₃(x::Bool)\n    return Point(1, Side(2))\nend\n")
     end_test_server(server)
     return true
 end

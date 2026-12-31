@@ -37,11 +37,11 @@
 #   26     arrive_at_check(table)                        after a check that took the number below 0
 # `objectid` of a value of an open type uses the next one:
 #   27     compute_open_object_id(table, value)          gives the number that the code for the type of the value gives
-# The code of a method whose declaration `no_outside_effect` or `same_result` the run checks, and that of a C function, use the next one:
+# The code of a method whose declaration `!outside_effect` or `same_result` the run checks, and that of a C function, use the next one:
 #   28     active_declaration                            the slot of the method whose declaration is active, with the number of the fact, or 0; for a
 #                                                        test without the statement, this number below 0, because a test can print. The machine reads it
 #                                                        in `objectid` of a value that can change and in `print`
-# The code of a method whose declaration `reads_only` or `writes` the run checks uses the next two:
+# The code of a method whose declaration `!writes` or `writes` the run checks uses the next two:
 #   29     active_writes_declaration                     the same for this declaration; the machine reads it in `GC.gc`, `fix_address!`,
 #                                                        `free_address!` and `objectid` of a value that can change
 #   30     compute_content(table, type, value, skipped, count, declared, declared_count)
@@ -247,12 +247,13 @@ const FAULT_THROWN = 20                      # an exception that no `catch` took
 const FAULT_TEXT_BOUNDS = 21                 # an index outside of a text: the index, and the address of the text
 const FAULT_METHOD = 22                      # a call that selects its method and finds none, or two without a winner
 const FAULT_STACK = 24                       # a full stack, which the run process finds
+const FAULT_VARIABLE = 25                    # a variable that the program reads before it has a value: the address of the text of its name
 const FAULT_TYPE = 26                        # `value::Type` of a value of another type: the address of the value, and the number of the type, or
                                              # for a condition the number of `Bool` with a `-` before it
 const FAULT_NO_VALUE = 27                    # a use of the value of a call whose function gives none
 const FAULT_ARGUMENT = 28                    # an argument that Julia refuses: `ARGUMENT_STEP`, or `ARGUMENT_COUNT`, which only the machine gives
-const FAULT_UNDEFINED = 29                   # an element or a field that the program reads before its first write: 0 and 0 for an element of an array, else the
-                                             # number of the type of the struct, and the slot `field X` of the field
+const FAULT_UNDEFINED = 29                   # an element or a field that the program reads before its first write: 0 and 0 for an element of an array,
+                                             # else the number of the type of the struct, and the slot `field X` of the field
 const FAULT_FIELD = 30                       # a value whose type has no field with the name of a use: the number of the type, and the address of the symbol
 const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does not, when only the run finds it: 0, because the machine has the text
 const FAULT_NULL_ADDRESS = 32                # `unsafe_string` of the null address
@@ -273,6 +274,7 @@ const OPEN_HASH_PLACE = 173
 # The first number of `FAULT_ARGUMENT`. `runtime/Runtime.h` has the same numbers.
 const ARGUMENT_STEP = 1                      # the step 0 of a loop
 const ARGUMENT_COUNT = 2                     # a count of elements that is negative or too large
+const ARGUMENT_NO_VALUE = 5                  # a value for a place of the type `Union{}`
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number, or for the condition
 # of a struct the slot of this condition times this number. The first

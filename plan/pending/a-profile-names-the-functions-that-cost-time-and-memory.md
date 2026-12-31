@@ -412,6 +412,19 @@ The exact run of that land, against the state of `main` before it:
 The owner accepted +7.0 %, +5.9 % and +2.3 % for the first, second and fourth row on 2026-12-30. The rest came with the edits of a program that runs, and with lists and matrices of the library. A run process has about 9,500 bytes
 more for the arenas, 8,000 for the living values and 3,000 for the edits. `giulia` has this code two times, because it carries the small run process too. One copy in place of two is a possible gain for a later plan.
 
+The user approved this land and its push on 2026-12-31 with these prices: `giulia` +10.3 %, the small run process +8.8 %, the smallest executable +9.5 %, the seed +3.9 %, the answers that the first edit computes +10.2 %,
+and other rows up to about 5 %.
+
+**The comparison `harmless` got a limit of 8,000 MB in place of 7,000 MB,** also with the word of the user on 2026-12-31. The first check of the whole compiler takes about 5,080 MB in place of 4,850 MB, and a round needs up to
+7,109 MB. This is growth and not garbage: the seeds 1001 and 1003 need 7,029 and 7,038 MB alone in a new process, and a full collection between the rounds lowers the most memory by 12 to 21 MB. A change of each sixth function in
+place of each fourth gives 6,421 to 6,862 MB, which is too near to the old limit for the next land. The seed now says which quarter of the functions changes, so the four rounds of a land are four different ones. With one
+process, they take 322 s and up to 7,030 MB on this machine, with no difference.
+
+**An edit without an end stopped the land one time (fault 500).** A struct with a constructor inside it and one with only keywords, `Box()`, and a call of a type that only the run knows: the check refused the code that the compiler
+makes for `Box(Int)` with a list of keywords, as if a person wrote it. Two tests reached this code only together, so `run_waiting_tests!` blocked none of them and called itself again without an end. The check now asks only a
+method of the program. The user approved this condition for the land on 2026-12-31 ("yes to both, land and push"). The call without an end stays for a later land: another function without machine code that two tests reach only
+together can still give it. Its repair, with a test, is on the local branch `memory-joined-ends`.
+
 The three parts meet at these places:
 
 - **A run with `--live` opens no arenas,** because the two runs must take the same bytes, and an arena opens and ends at another place when a search comes. An instance has no open arena between two

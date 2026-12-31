@@ -5,7 +5,7 @@
 # of the files of `src/CompilerInJulia.jl`, at the commit 6cd621e. The list below names them, so the sample does not depend on the generator.
 #
 # The assistant wrote each set from the comment above the method, its name and its arguments, without its body and without a fact, and committed the
-# sets before the comparison. It used one rule for `reads_only`: a name without `!` changes no argument, as the naming rules say.
+# sets before the comparison. It used one rule for `!writes`: a name without `!` changes no argument, as the naming rules say.
 #
 # The probe checks the source of this checkout with the compiler of the project that runs it, so a checkout of a branch with the fact `ends` gives
 # this fact too. It prints for each method the words of its set that are no yes, each with the way to its last cause; the words that the set does
@@ -19,7 +19,7 @@
 using Giulia
 const C = Giulia.CompilerInJulia
 
-const N, E, X, R = "no_outside_effect", "ends", "exact_types", "reads_only"
+const N, E, X, R = "!outside_effect", "ends", "exact_types", "!writes"
 
 "The file, the slot and the set of each method."
 const SETS = [
@@ -241,7 +241,7 @@ function main()
         Dict(:abstract => 1, :untyped_argument => 1, :Any => 1, :isa => 1) || error("the search for the forms of an open type misses one")
     small, small_slots = make_program(SMALL_SOURCE)
     for slot in filter(slot -> endswith(slot, ')'), small_slots)
-        println("$slot: reads_only is $(VALUE_NAMES[find_summary(small, slot).values[C.FACT_READS_ONLY]])")
+        println("$slot: !writes is $(VALUE_NAMES[find_summary(small, slot).values[C.FACT_READS_ONLY]])")
     end
     source = read_source()
     program, slots = make_program(source)

@@ -51,12 +51,43 @@ function join_trail(trail::Trail, step::Int)
     return [trail; step]
 end
 """
-"The store keeps the brackets of a joined list, whose functions have their methods in the library."
+"The store keeps the brackets of a joined list and of a matrix, whose functions have their methods in the library, and a `parse` that selects its method in the run."
 const JOINED_LISTS = """
 
 function join_steps(steps::Vector{Int}, step::Int)
     lists = (steps, steps)
     return [steps; step; lists...]
+end
+
+function make_table(steps::Vector{Int})
+    table = [row * column for row in steps, column in 1:2]
+    return [table; 7 8]
+end
+
+function sum_table(table::Matrix{Int})
+    total = 0
+    for place in CartesianIndices(table)
+        total = total + table[place]
+    end
+    return total
+end
+
+function read_kind(::Type{T}, text::String) where {T}
+    return tryparse(T, text)
+end
+
+function test_matrix_forms()
+    return make_table([1, 2]) == [1 2; 2 4; 7 8] && sum_table([1 2; 3 4]) == 10 && read_kind(Int8, "300") === nothing && read_kind(UInt8, "30") == 30
+end
+
+function move_steps!(steps::Vector{Int}, step::Int)
+    steps[2:end] .= step
+    steps .+= 1
+    return abs.(steps .- 3) .* 2
+end
+
+function test_dotted_calls()
+    return move_steps!([1, 5, 6], 7) == [2, 10, 10] && string.(["a", "b"], 1) == ["a1", "b1"] && (1:3) .+ 1 == 2:4 && ([1, 2] .== 2) == [false, true]
 end
 
 function test_joined_lists()
@@ -547,11 +578,12 @@ const KEEPER_SOURCE = """
                     end
                     @test contains(ask("set", "main"; input = OPEN_WRITES), "\"tests\": {\"passed\": 8, \"problems\": [], \"blocked\": []")
                     @test contains(ask("set", "main"; input = OWN_COLLECTIONS), "\"tests\": {\"passed\": 10, \"problems\": [], \"blocked\": []")
-                    @test contains(ask("set", "main"; input = JOINED_LISTS), "\"tests\": {\"passed\": 11, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("set", "main"; input = JOINED_LISTS), "\"tests\": {\"passed\": 13, \"problems\": [], \"blocked\": []")
                     # The merge joined the methods of `vcat` of both programs in one function. A change of one method reaches the brackets that call it.
-                    @test contains(ask("set", "main"; input = make_trail_test("[1, 2, 3]")), "\"tests\": {\"passed\": 12, \"problems\": [], \"blocked\": []")
-                    @test contains(ask("set", "main"; input = TURNED_TRAIL * make_trail_test("[3, 1, 2]")), "\"tests\": {\"passed\": 12, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("set", "main"; input = make_trail_test("[1, 2, 3]")), "\"tests\": {\"passed\": 14, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("set", "main"; input = TURNED_TRAIL * make_trail_test("[3, 1, 2]")), "\"tests\": {\"passed\": 14, \"problems\": [], \"blocked\": []")
                     @test contains(ask("show", "main", "join_steps"), "return [steps; step; lists...]")
+                    @test all(line -> contains(ask("show", "main", "make_table"), line), ["    table = [row * column for row in steps, column in 1:2]", "    return [table; 7 8]"])
 
                     # A range of whole numbers brings no function of the ranges with items of the type `Float64` into the file.
                     answer = ask("set", "main"; input = PRINTED_RANGES * "\n" * OPEN_COUNTS)

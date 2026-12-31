@@ -316,12 +316,12 @@ end
             return 1
         end
         function f(reader::Reader, box::Box)
-            declares(makes_nothing)
+            declares(!makes)
             return reader(box)
         end
         """))]
     @test reads("Int") == []
-    @test reads("Tuple{Any,Int}") == ["::(Reader, Shape) can make a value, and the method declares `makes_nothing`"]
+    @test reads("Tuple{Any,Int}") == ["::(Reader, Shape) can make a value, and the method declares `!makes`"]
     @test Compiler.show_function_types("there is no ::(Circle, String); the methods are ::(Shape), Vector{::(Box{Int}, Int)} and x::(a)") ==
           "there is no (::Circle)(String); the methods are (::Shape)(), Vector{(::Box{Int})(Int)} and x::(a)"
 end

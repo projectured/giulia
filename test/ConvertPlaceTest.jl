@@ -915,12 +915,12 @@ end
     printing = STOPPING_PROGRAM * "function Base.convert(::Type{Radius}, value::Int)\n println(\"change\")\n return Radius(value)\nend\n"
     circle = STOPPING_PROGRAM * "function Base.convert(::Type{Radius}, value::Int)\n return get_loop()\nend\nfunction get_loop()\n items = Radius[1]\n return items[1]\nend\n"
     for (text, name) in (printing * "const FIRST::Radius = 1\n" => "convert(Type{Radius}, Int)", printing * "const OTHER::Union{Nothing,Radius} = 1\n" => "convert(Type{Radius}, Int)",
-                         printing * "function use_it()::Radius\n declares(no_outside_effect)\n return 1\nend\n" => "convert(Type{Radius}, Int)",
-                         printing * "function use_it()::Radius\n keeps(no_outside_effect)\n return 1\nend\n" => "convert(Type{Radius}, Int)",
-                         printing * "function use_it()\n keeps(no_outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Radius}, Int)",
+                         printing * "function use_it()::Radius\n declares(!outside_effect)\n return 1\nend\n" => "convert(Type{Radius}, Int)",
+                         printing * "function use_it()::Radius\n keeps(!outside_effect)\n return 1\nend\n" => "convert(Type{Radius}, Int)",
+                         printing * "function use_it()\n keeps(!outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Radius}, Int)",
                          STOPPING_PROGRAM * "function Base.convert(::Type{Union{Nothing,Radius}}, value::Int)\n println(\"change\")\n return Radius(value)\nend\n" *
-                             "function use_it()\n keeps(no_outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Union{Nothing,Radius}}, Int)",
-                         printing * "function use_it()\n keeps(no_outside_effect)\n items = [Radius(3)]\n items[1], count = 1, 2\n return count\nend\n" => "it selects its method when the program runs",
+                             "function use_it()\n keeps(!outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Union{Nothing,Radius}}, Int)",
+                         printing * "function use_it()\n keeps(!outside_effect)\n items = [Radius(3)]\n items[1], count = 1, 2\n return count\nend\n" => "it selects its method when the program runs",
                          circle => "convert(Type{Radius}, Int)")
         messages = [message for (_, _, message) in find_errors(ask_about(text))]
         @test any(contains(name), messages)

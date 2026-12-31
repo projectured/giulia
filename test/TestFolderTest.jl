@@ -360,16 +360,16 @@ const SAVE_PROGRAM = """
     errors_of(text) = [(slot, line, message) for (slot, line, message) in find_errors(ask_about(FILE_LIBRARY * "\n" * SAVE_PROGRAM * text))]
     warnings_of(text) = [warning.message for warning in check_program(make_program(FILE_LIBRARY * "\n" * SAVE_PROGRAM * text))["test_f()"].warnings]
     @test errors_of("") == []
-    @test errors_of("function f()\n declares(no_outside_effect)\n return save_names(\"\", String[])\nend") ==
-          [("f()", 3, "save_names(String, Vector{String}) can have an effect outside of the program, and the method declares `no_outside_effect`")]
+    @test errors_of("function f()\n declares(!outside_effect)\n return save_names(\"\", String[])\nend") ==
+          [("f()", 3, "save_names(String, Vector{String}) can have an effect outside of the program, and the method declares `!outside_effect`")]
     @test errors_of("function f()\n declares(same_result)\n return save_names(\"\", String[])\nend") ==
           [("f()", 3, "save_names(String, Vector{String}) can give another result each time, and the method declares `same_result`")]
     @test errors_of("function f(x::Int)\n requires(call_system(:ftruncate, x, 0) == 0)\n return x\nend") ==
-          [("f(Int)", 2, "a `requires` keeps `no_outside_effect` of `condition`, and `call_system` has an effect outside of the program")]
+          [("f(Int)", 2, "a `requires` keeps `!outside_effect` of `condition`, and `call_system` has an effect outside of the program")]
     # A C function is the stronger effect, also behind a file and a print. A task of the test has the files of the test.
     c_call = "ccall((:getppid, LIBC), Int32, ()) == 1"
     @test only(errors_of("function test_f()\n println(1)\n save_names(\"\", String[])\n return $c_call\nend"))[2:3] ==
-          (4, "a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and `ccall((:getppid, LIBC))` has an effect outside of the program")
+          (4, "a test keeps `!outside_effect` of `test` unless it declares `outside_effect`, and `ccall((:getppid, LIBC))` has an effect outside of the program")
     @test errors_of("function test_f()\n println(1)\n return fetch(@async save_names(mktempdir(), String[]))::Int == 0\nend") == []
     # The statement of a test with files says that it means the files of the machine.
     @test warnings_of("function test_f()\n declares(outside_effect)\n println(1)\n return save_names(\"/tmp\", String[]) == 0\nend") == []

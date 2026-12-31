@@ -11,7 +11,7 @@ edit.branch         # "gradient"
 ```
 
 The compiler of the process checks the definitions and all their callers before it writes. Then `giulia show`, `compare` and `build` work with the new version as with each other one.
-**The process goes on with its old code** until it calls [`change_program(edit.version)`](program-change.md). An executable of the new version comes from `giulia build gradient`.
+**The process goes on with its old code** until it calls [`change_program(edit.version)`](program-change.md). An executable of the new version comes from `giulia build gradient`, or from [`build_program`](program-build.md) in the program itself.
 
 This document says how a program reads its own definitions, where the version goes, what happens when others edit the same branch, and when an edit is refused.
 
@@ -41,9 +41,18 @@ ask_program(["list", "color"])                 # the definitions with this text
 
 ## The branch
 
-- **The first edit makes a branch** from the program of the build. The branches of others do not change.
-- **The caller can give the name** with `branch`. Without it, the name is that of the file of the program and a number: `editor-1`, and `editor-2` for the next process of this file.
-- **A name that a branch already has is refused.** So a process never writes into a branch by accident.
+**The first edit goes on in the branch that the file of the program came from.** So a program that edits itself and [builds itself again](program-build.md) leaves one branch with all its versions. The caller can give another name with `branch`.
+
+| The first edit | Its branch |
+| --- | --- |
+| without a name | the branch of the file |
+| without a name, and the branch of the file is gone, or has another program than the file, or is `main`, or has the setting `tests` or `git` | a new branch, whose name is that of the file and a number: `editor-1`, or `editor-2` when there is an `editor-1` |
+| with a name that no branch has | a new branch with this name |
+| with the name of the branch of the file | this branch, also `main`. It is refused when the branch has another program than the file. |
+| with the name of another branch | none, because the edit is refused |
+
+- **A new branch starts from the program of the file.** The edits of others stay in their branches.
+- **Two processes of one file** do not meet: after the first edit of one of them, the branch has another program than the file, so the other process makes a new branch.
 - **The name counts for the first edit.** Each later edit goes into the same branch, and one with another name is refused with the name of the branch.
 - **A refused first edit makes no branch.**
 
@@ -75,7 +84,7 @@ an old text over a new one, and an edit goes away without a word.
 `edit_program(text; hook)` calls `hook()` about each 10 ms until the end, as [`run_code`](run-code.md) does. So a program can draw while the compiler works. The hook only draws and looks for a stop: `run_code`,
 `edit_program` and `change_program` throw an exception in it. An exception of the hook stops the edit.
 
-**A stopped edit leaves the store and the program as they were.** When the store has the edit already, the process takes it back: a branch of the first edit goes away, and another branch gets its program from before. When another
+**A stopped edit leaves the store and the program as they were.** When the store has the edit already, the process takes it back: a branch that the edit made goes away, and another branch gets its program from before. When another
 agent built on the edit in this moment, the branch keeps it, because the work of the other agent needs it. It then counts as an edit of others.
 
 ## When an edit is refused
@@ -103,6 +112,8 @@ An `EditException` has the reason as its `message`, which is the answer of `giul
 
 - **The settings of the compiler are those of the server** that built the program, and not those of the process. The table [`compilers`](../server/store.md) has them.
 - **A record of such an edit names the whole compiler.** A server knows [which functions of the compiler](../compiler/questions.md) made an answer, and a program does not. So the next version of Giulia computes these answers again.
+- **The answers of the server hold in the program,** because both have the same compiler. So an edit computes what `giulia set` computes, and no answer only because the server made it. When a server of another
+  version made the check of a program, the edit compares each answer again.
 
 ## The tests
 

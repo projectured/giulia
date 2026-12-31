@@ -53,7 +53,7 @@ function find_wrong_middle_key(source::NumberSource)::String
         if get_next_number!(source, 10) < 8 || high != ""
             key = make_middle_key(low, high)
         else
-            key = make_counted_key(make_key_start(low, get_next_number!(source, 1296)), get_next_number!(source, 35) + 1)
+            key = make_counted_key(make_key_start(low, get_next_number!(source, CHANCE_COUNT)), get_next_number!(source, 35) + 1)
         end
         if !(is_text_before(low, key) && (high == "" || is_text_before(key, high)) && is_key_form(key))
             return combine_texts([key, " is not between ", low, " and ", high])
@@ -116,6 +116,44 @@ function test_binder_start_of_keys_is_behind_the_last_key()
     return is_text_before("zzzz", make_key_start("zzzz", 0)) && is_text_before("zzzzz7", make_key_start("zzzzz7", 0))
 end
 
+# Two agents add things to one program at the same time. With one start for both, the things of their texts would mix, so 20,000 numbers of the draw have 20,000 starts.
+function test_binder_edits_of_one_program_have_different_starts()
+    before = make_key_start("0001007", 0)
+    for index in 1:19999
+        start = make_key_start("0001007", div(index * CHANCE_COUNT, 20000))
+        if !is_text_before(before, start) || !is_text_before(make_counted_key(before, START_COUNT), make_counted_key(start, 1))
+            return false
+        end
+        before = start
+    end
+    return ncodeunits(before) == START_SIZE + CHANCE_SIZE && append_key_digits!(UInt8[], CHANCE_COUNT - 1, CHANCE_SIZE) && !append_key_digits!(UInt8[], CHANCE_COUNT, CHANCE_SIZE)
+end
+
+# A store can have keys whose start has two digits by chance. After a merge, the things of such an edit do not mix with those of another edit of the same program, also when the starts have
+# the same first digits, and the next edit comes behind both.
+function test_binder_short_and_long_starts_stay_apart_in_a_merge()
+    short = "000207"
+    chance = 0
+    while chance < CHANCE_COUNT
+        start = make_key_start("0001ab003", chance)
+        first = make_counted_key(start, 1)
+        last = make_counted_key(start, 35)
+        is_behind = is_text_before(make_counted_key(short, 35), first)
+        if !is_behind && !is_text_before(last, make_counted_key(short, 1))
+            return false
+        end
+        end_key = last
+        if !is_behind
+            end_key = make_counted_key(short, 35)
+        end
+        if !is_text_before(end_key, make_counted_key(make_key_start(end_key, 0), 1))
+            return false
+        end
+        chance = chance + 35
+    end
+    return true
+end
+
 # The text of a definition
 
 # Give the function `f` a tree whose text the reader reads in another way: the call of a function is the call of a value there. For `is_new`, the function has no definition before.
@@ -169,6 +207,32 @@ function test_binder_keeps_the_brackets_of_a_joined_list()
     return find_part(kept.content, "return ([a; b], Int[a; b], [a; lists...], [a;], vcat(a, b), ", 1) > 0
 end
 
+function test_binder_keeps_the_brackets_of_a_matrix()
+    bound = make_bound_program(make_program())
+    text = "function f(a::Int, b::Int)\n    return ([a b; b a], Int[a b], [x + y for x in 1:a, y in 1:b])\nend"
+    methods = "function Base._join_rows(counts::C, values::P) where {C<:Tuple, P<:Tuple}\n    return 1\nend\n\nfunction Base._join_typed_rows(::Type{T}, counts::C, values::P) where {T, C<:Tuple, P<:Tuple}\n    return 2\nend"
+    shapes = "function Base._find_rule_shape(rows::A, columns::B) where {A, B}\n    return 3\nend\n\nfunction Base._shape_rule_items(items::Vector{T}, size::Int) where {T}\n    return items\nend"
+    if edit_text!(bound, combine_texts([methods, "\n\n", shapes, "\n\n", text]), false) != ""
+        return false
+    end
+    kept = load_thing!(bound, load_thing!(bound, find_things(bound, "f")[1]).members[1])
+    return find_part(kept.content, "return ([a b; b a], Int[a b], [x + y for x in 1:a, y in 1:b])", 1) > 0
+end
+
+function test_binder_keeps_the_dots_of_a_call()
+    bound = make_bound_program(make_program())
+    text = "function f(a::Vector{Int}, b::Int)\n    a[2:3] .= b\n    a .+= g.(a)\n    return g.(a) .+ b\nend"
+    values = "function g(x::Int)\n    return x\nend\n\nfunction Base.broadcastable(value::X)::X where {X}\n    return value\nend\n\nfunction Base.dotview(items::A, places::I)::A where {A, I}\n    return items\nend"
+    shapes = "function Base._get_dotted_shape(value::X)::Int where {X}\n    return 1\nend\n\nfunction Base._get_dotted_shape(value::X, other::Y)::Int where {X, Y}\n    return Base._get_dotted_shape(value)\nend\n\nfunction Base._find_stored_shape(shape::Int, value::X)::Int where {X}\n    return shape\nend"
+    items = "function Base._get_dotted_item(value::X, shape::Int, place::Int)::X where {X}\n    return value\nend\n\nfunction Base._take_dotted_value(items::A, value::X)::X where {A, X}\n    return value\nend"
+    results = "function Base._find_dotted_range(sign::F, value::X, other::Y)::Nothing where {F, X, Y}\n    return nothing\nend\n\nfunction Base._finish_dotted_call(shape::Int, items::Vector{T})::Vector{T} where {T}\n    return items\nend\n\nfunction Base._assign_dotted!(items::A, value::X)::A where {A, X}\n    return items\nend"
+    if edit_text!(bound, combine_texts([values, "\n\n", shapes, "\n\n", items, "\n\n", results, "\n\n", text]), false) != ""
+        return false
+    end
+    kept = load_thing!(bound, load_thing!(bound, find_things(bound, "f")[1]).members[1])
+    return find_part(kept.content, "a[2:3] .= b", 1) > 0 && find_part(kept.content, "a .+= ", 1) > 0 && find_part(kept.content, ".(a) .+ b", 1) > 0
+end
+
 function make_text_of_two_functions(number::String)
     return combine_texts(["# group main.gl\n\nfunction g(x::Int)\n    return x\nend\n\nfunction f(x::Int)\n    return g(x) + ", number, "\nend"])
 end
@@ -202,4 +266,215 @@ function test_binder_new_text_of_a_thing_has_no_key_of_the_old_tree()
     place = find_part(thing.content, " + 1", 1)
     set_content!(bound, index, combine_texts([get_text_part(thing.content, 1, place - 1), " + 2", get_text_part(thing.content, place + 4, ncodeunits(thing.content))]))
     return key != UInt64(0) && thing.tree_key == UInt64(0)
+end
+
+# A method inside a struct with the name of another function
+
+# The text of `Raw` in the program of these tests: a constructor, a method of the function that a line names, and one behind the word.
+const RAW_TEXT = """
+struct Raw
+    size::Int
+
+    Raw(size::Int) = new(size)
+
+    # A new size.
+    global reset                             # why
+
+    # What it does.
+    @inline function reset(raw::Raw, size)
+        return new(size)
+    end
+
+    global make(size) = new(size)
+end"""
+
+function make_raw_program()
+    bound = make_bound_program(make_program())
+    fault = edit_text!(bound, RAW_TEXT, false)
+    if fault != ""
+        error(fault)
+    end
+    return bound
+end
+
+# The text of the thing with a name, as `show` prints it, with a line for an edit that was refused.
+function show_named(bound::BoundProgram, name::String)
+    things = find_things(bound, name)
+    if length(things) != 1
+        return combine_texts([make_number_text(length(things)), " things ", name])
+    end
+    return show_definition(bound, things[1])
+end
+
+function test_binder_shows_a_struct_with_the_methods_of_other_functions()
+    bound = make_raw_program()
+    return show_named(bound, "Raw") == RAW_TEXT && show_named(bound, "reset(Raw, Any)") == "# What it does.\n@inline function Raw.reset(raw::Raw, size)\n    return new(size)\nend" &&
+           show_named(bound, "make(Any)") == "Raw.make(size) = new(size)" && edit_text!(bound, RAW_TEXT, false) == "" && show_named(bound, "Raw") == RAW_TEXT
+end
+
+# The shown text of a method alone gives the same method again, and a change of it changes the text of its struct.
+function test_binder_takes_the_text_of_a_method_inside_a_struct()
+    bound = make_raw_program()
+    content = load_thing!(bound, find_things(bound, "make(Any)")[1]).content
+    is_same = edit_text!(bound, show_named(bound, "make(Any)"), false) == "" && load_thing!(bound, find_things(bound, "make(Any)")[1]).content == content
+    return is_same && edit_text!(bound, "Raw.make(size) = new(size + 1)\n\nRaw.make(size::Int, more::Int) = new(more)", false) == "" &&
+           show_named(bound, "Raw") == replace_part(RAW_TEXT, "new(size)\nend", "new(size + 1)\n\n    global make(size::Int, more::Int) = new(more)\nend")
+end
+
+# In another group a method stands alone, and the struct has the line of its function.
+function test_binder_shows_a_struct_without_a_method_in_another_group()
+    bound = make_raw_program()
+    start_edit!(bound, compute_text_hash("move"), bound.last_short_number)
+    move_thing!(bound, "make(Any)", "more.gl", "")
+    move_thing!(bound, "reset(Raw, Any)", "more.gl", "")
+    if end_edit!(bound) != ""
+        return false
+    end
+    text = "struct Raw\n    size::Int\n\n    Raw(size::Int) = new(size)\n\n    # A new size.\n    global reset                             # why\n    global function make end\nend"
+    return show_named(bound, "Raw") == text && show_named(bound, "make(Any)") == "Raw.make(size) = new(size)"
+end
+
+function test_binder_renames_a_struct_and_the_function_of_a_method_inside_it()
+    bound = make_raw_program()
+    start_edit!(bound, compute_text_hash("rename"), bound.last_short_number)
+    rename_thing!(bound, "make", "build")
+    rename_thing!(bound, "reset", "clear")
+    rename_thing!(bound, "Raw", "Node")
+    if end_edit!(bound) != ""
+        return false
+    end
+    text = replace_part(replace_part(replace_part(RAW_TEXT, "global make", "global build"), "global reset   ", "global clear   "), "function reset(raw::Raw", "function clear(raw::Node")
+    return show_named(bound, "Node") == replace_part(replace_part(text, "struct Raw", "struct Node"), "    Raw(", "    Node(") && show_named(bound, "build(Any)") == "Node.build(size) = new(size)"
+end
+
+# A text with one other part. The part stands in it.
+function replace_part(text::String, part::String, other::String)
+    place = find_part(text, part, 1)
+    if place == 0
+        error(part)
+    end
+    return combine_texts([get_text_part(text, 1, place - 1), other, get_text_part(text, place + ncodeunits(part), ncodeunits(text))])
+end
+
+# A method that waits for a type
+
+const BOX_TEXT = "struct Box\n    size::Int\nend"
+
+# A method of `read_size` that takes a value of a type, and gives the text `result`.
+function make_reader_of(type::String, result::String)::String
+    return combine_texts(["function read_size(box::", type, ")\n    return ", result, "\nend"])
+end
+
+# The text of the program after some edits of an empty program. When an edit is refused, or when a method has an error at the end, it is the message.
+function show_edits(texts::Vector{String}, is_last_whole::Bool)::String
+    bound = make_bound_program(make_program())
+    for place in 1:length(texts)
+        fault = edit_text!(bound, texts[place], is_last_whole && place == length(texts))
+        if fault != ""
+            return fault
+        end
+    end
+    return show_without_errors(bound)
+end
+
+function show_without_errors(bound::BoundProgram)::String
+    for index in 1:length(bound.things)
+        if load_thing!(bound, index).kind == NODE_FUNCTION
+            messages = read_method_answer(bound, index).error_messages
+            if length(messages) > 0
+                return messages[1]
+            end
+        end
+    end
+    return show_program(bound, false)
+end
+
+function show_main_group(definitions::Vector{String})::String
+    return combine_texts(["# group main.gl\n\n", join_texts(definitions, "\n\n"), "\n"])
+end
+
+# The first type for which a method that waits for `Box` stays beside the one that comes with `Box`, or "". The struct can stand before the method in the text and behind it.
+function find_type_with_two_methods(types::Vector{String}, is_whole::Bool)::String
+    for type in types
+        for is_struct_first in [true, false]
+            method = make_reader_of(type, "2")
+            texts = [method, BOX_TEXT]
+            if is_struct_first
+                texts = [BOX_TEXT, method]
+            end
+            text = join_texts(texts, "\n\n")
+            if is_whole
+                text = show_main_group(texts)
+            else
+                # The method keeps its place, and the struct comes behind it.
+                texts = [method, BOX_TEXT]
+            end
+            shown = show_edits([make_reader_of(type, "1"), text], is_whole)
+            if shown != show_main_group(texts)
+                return combine_texts([type, ": ", shown])
+            end
+        end
+    end
+    return ""
+end
+
+# A method can come before the struct of its argument. An edit with the struct and the method then changes this method, and makes no second one with the same types.
+function test_binder_waiting_method_gets_the_struct_and_its_text_in_one_edit()
+    return find_type_with_two_methods(["Box", "Vector{Box}", "Union{Nothing,Box}", "Type{Box}", "Tuple{Box,Int}"], false) == ""
+end
+
+function test_binder_waiting_method_gets_the_struct_and_its_text_in_a_whole_text()
+    return find_type_with_two_methods(["Box", "Vector{Box}"], true) == ""
+end
+
+# The thing of the method stays, so its history stays too.
+function test_binder_waiting_method_keeps_its_thing()
+    for is_whole in [false, true]
+        bound = make_bound_program(make_program())
+        if edit_text!(bound, make_reader_of("Box", "box.size"), false) != ""
+            return false
+        end
+        members = copy(load_thing!(bound, find_things(bound, "read_size")[1]).members)
+        text = combine_texts([BOX_TEXT, "\n\n", make_reader_of("Box", "box.size + 1")])
+        if is_whole
+            text = combine_texts(["# group main.gl\n\n", text])
+        end
+        if edit_text!(bound, text, is_whole) != "" || length(members) != 1 || load_thing!(bound, find_things(bound, "read_size")[1]).members != members
+            return false
+        end
+    end
+    return true
+end
+
+# A whole text without the struct takes it away, and its method waits again. The struct then comes back in one edit with a new text of the method.
+function test_binder_method_gets_a_struct_that_comes_back()
+    bound = make_bound_program(make_program())
+    method = make_reader_of("Box", "box.size")
+    if edit_text!(bound, join_texts([BOX_TEXT, method], "\n\n"), false) != "" || edit_text!(bound, show_main_group([method]), true) != ""
+        return false
+    end
+    changed = make_reader_of("Box", "box.size + 1")
+    return edit_text!(bound, join_texts([BOX_TEXT, changed], "\n\n"), false) == "" && show_without_errors(bound) == show_main_group([changed, BOX_TEXT])
+end
+
+# A method can wait for two types, and for the limit of a type parameter.
+function test_binder_waiting_method_gets_its_types_in_two_edits()
+    method = "function join_sizes(left::Left, right::Right)\n    return "
+    first = combine_texts([method, "1\nend"])
+    second = combine_texts([method, "2\nend"])
+    third = combine_texts([method, "3\nend"])
+    left = "struct Left\nend"
+    right = "struct Right\nend"
+    limited = "function read_size(box::T) where {T<:Shape}\n    return "
+    shape = "abstract type Shape end"
+    return show_edits([first, join_texts([left, second], "\n\n"), join_texts([right, third], "\n\n")], false) == show_main_group([third, left, right]) &&
+           show_edits([combine_texts([limited, "1\nend"]), join_texts([shape, combine_texts([limited, "2\nend"])], "\n\n")], false) ==
+           show_main_group([combine_texts([limited, "2\nend"]), shape])
+end
+
+# The struct can also come with a type parameter. The method then takes each `Box`, and its use of the field finds the field by its name.
+function test_binder_waiting_method_gets_a_struct_with_a_type_parameter()
+    box = "struct Box{T}\n    size::T\nend"
+    method = make_reader_of("Box", "box.size")
+    return show_edits([method, join_texts([box, method], "\n\n")], false) == show_main_group([method, box])
 end

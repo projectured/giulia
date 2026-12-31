@@ -32,7 +32,7 @@ repr_code(code) = code isa Expr ? string("Code(", repr(code.head), ", Any[", joi
             path = joinpath(folder, "print-code")
             @test first(send("build", "main", "print_code(Vector{String})", path)) == 0
             @test read(`$path "limit + 1"`, String) == "Code(:call, Any[:+, :limit, 1])\n"
-            # `RunCodeTest` checks the same number in the branch `giulia-compiler`. So a program can take things from both branches.
+            # `RunCodeProgramTest` checks the same number in the branch `giulia-compiler`. So a program can take things from both branches.
             @test read_struct_number(folder, find_branch_program(send, "giulia-parser"), "Code") == "~mpczwxw0sc"
             # A second merge gives the branch no new program, and a new branch has the same things. So neither of them brings anything.
             number, things = find_branch_program(send, "giulia-parser"), read_parser_things(send, folder)

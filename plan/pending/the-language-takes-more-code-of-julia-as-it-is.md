@@ -216,7 +216,9 @@ end
   ```
 
   The second step gives `struct S3 end` and the same method, and the answer is "the function has another method f₁(S3) already". The method of the first step gets its type in this step, and it is then equal to the new one. `check_methods!` of [Binder.gl](../../compiler/Binder.gl) finds the two after `bind_open_names!`.
-  One step with the struct alone works. The comparison counts it as `refused_groups`.
+  One step with the struct alone works. The comparison counted it as `refused_groups`.
+  **Repaired** on 2026-12-31, on the branch `edits-in-any-order`. The adversarial tests found it again, as fault 486. `set_definitions!` gives the waiting names their things before the text looks for its methods. A merge did this in that order
+  already. The comparison `orders` sends each group in one step now, without this exception.
 - **Fault 196: the callers of `show` can name a method that no longer calls the function.** With only `u1(::Vector)`, a call with a `Vector{Int}` makes a code of `u1(Vector)` for this type, and this code calls `take_field`. Then the method `u1(::Vector{<:Real})` comes and takes the call. No call needs the first code any more, but its answer
   stays, and `show take_field` still names `u1(Vector)`. `find_method_callers!` and `list_callers!` of [Query.gl](../../compiler/Query.gl) read each answer about a code that holds, and do not ask if a call needs it. The comparison counts it as `old_callers`.
 

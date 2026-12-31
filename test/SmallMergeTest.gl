@@ -240,7 +240,7 @@ const SMALL_KINDS = """
     end
 
     function guard(x::Int)
-        keeps(reads_only)
+        keeps(!writes)
         return x
     end
 
@@ -327,7 +327,7 @@ end
 const SMALL_EDIT_COUNT = 12
 
 function make_small_edit_text(edit::SmallEdit, value::Int)::String
-    word = "throws_nothing"
+    word = "!throws"
     if value == 2
         word = "ends"
     end
@@ -847,21 +847,21 @@ function test_small_merge_of_set_of_function()
     other_method = "function area(x::Bool)\n    return 1\nend"
     set_small(t, "main", combine_texts(["keeps(area, ends)\n\n", method]))
     make_small_branches(t, ["alice", "bob", "carol", "dan"], "main")
-    set_small(t, "alice", combine_texts(["keeps(area, ends, reads_only)\n\n", other_method]))
+    set_small(t, "alice", combine_texts(["keeps(area, ends, !writes)\n\n", other_method]))
     # A method alone brings no set.
     merge_small(t, "alice", "bob", ["--only", "area(Bool)"], "")
     check_parts(show_small(t, "bob"), ["keeps(area, ends)\n", "x::Bool"])
     answer = merge_small(t, "alice", "bob", ["--only", "area"], "")
     check_small_part(answer, "{\"definition\": \"area\", \"result\": \"from alice\"}")
-    check_small_part(show_small(t, "bob"), "keeps(area, ends, reads_only)\n")
+    check_small_part(show_small(t, "bob"), "keeps(area, ends, !writes)\n")
     set_small(t, "carol", "function area end")
     answer = merge_small(t, "carol", "dan", ["--only", "area"], "")
     check_small_part(answer, "{\"definition\": \"area\", \"result\": \"from carol\"}")
     check_small_absent(show_small(t, "dan"), "keeps")
     # Both sides changed the set, and the text decides.
     check_text(list_small_conflicts(ask_small(t, ["merge", "alice", "carol", "--only", "area"])), "area")
-    merge_small(t, "alice", "carol", ["--only", "area", "-"], "keeps(area, reads_only)")
-    check_small_part(show_small(t, "carol"), "keeps(area, reads_only)\n")
+    merge_small(t, "alice", "carol", ["--only", "area", "-"], "keeps(area, !writes)")
+    check_small_part(show_small(t, "carol"), "keeps(area, !writes)\n")
     end_small_test(t)
     return true
 end
@@ -1212,7 +1212,7 @@ function test_small_merge_of_error_in_condition()
     t = make_small_test(false)
     make_small_branches(t, ["alice"], "main")
     set_small(t, "main", "struct A\nend")
-    set_small(t, "alice", "function i(x::Int)\n    declares(throws, A{Vector{Int}})\n    return isless(x, 1)\nend")
+    set_small(t, "alice", "function i(x::Int)\n    declares(throws(A{Vector{Int}}))\n    return isless(x, 1)\nend")
     no_uses::Vector{SmallUse} = SmallUse[]
     check_small_report(ask_small(t, ["merge", "alice", "main", "--only", "i"]),
                        make_only_report([SmallResult("i(Int)", "from both")], no_uses, no_uses, String[], 0, 0))
@@ -1741,7 +1741,7 @@ function test_small_merge_of_keeps_of_method()
     t = make_small_test(false)
     set_small(t, "main", combine_texts([make_small_function("size", "x"), "\n", make_small_function("wrap", "size(x)")]))
     make_small_branches(t, ["alice", "bob", "carol"], "main")
-    set_small(t, "alice", "const Strict = restrictions(ends, reads_only)")
+    set_small(t, "alice", "const Strict = restrictions(ends, !writes)")
     set_small(t, "alice", make_small_function("wrap", "size(x) + 1"))
     set_kept_size(t, "alice", "Strict")
     # A used method differs by its set alone, and this is an open edit beside the new constant.
@@ -1752,7 +1752,7 @@ function test_small_merge_of_keeps_of_method()
     check_small_report(ask_small(t, ["merge", "alice", "carol", "--only", "size"]),
                        make_only_report([SmallResult("size(Int)", "from alice")], [SmallUse("Strict", ["size(Int)"])], no_uses, String[], 1, 2))
     merge_small(t, "alice", "carol", ["--only", "size", "--with-used"], "")
-    check_small_part(show_small(t, "carol"), "const Strict = restrictions(ends, reads_only)")
+    check_small_part(show_small(t, "carol"), "const Strict = restrictions(ends, !writes)")
     # The target has a newer set, and `--replace` takes the one of the source.
     set_kept_size(t, "carol", "ends")
     check_small_part(ask_small(t, ["merge", "alice", "carol", "--only", "size"]), "\"result\": \"carol has a newer version\"")

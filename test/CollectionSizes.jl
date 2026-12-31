@@ -13,7 +13,7 @@ const PROGRAMS = [
      ["AbstractVector", "AbstractUnitRange", "OrdinalRange", "StoredDict", "KeySet", "ValueIterator", "StoredSet", "Pair", "SubString", "EachStringIndex", "IterableStatePairs", "SplitIterator", "SkipMissing", "Generator", "Filter", "Take", "Drop", "Enumerate",
       "ReverseIterator", "Zip", "ProductIterator", "Flatten", "Count", "PartitionIterator", "Pairs"], ["Ref(1)", "\"ab\"", "5", "'c'", "nothing", "codeunits(\"ab\")", "(1, 2)", "(a = 1,)"]),
     (["pattern.gl", "match.gl", "replacement.gl", "eachsplit.gl", "codeunits.gl"], ["RegexMatchIterator", "SplitIterator"], ["RegexMatch", "RegexMatchIterator", "SubstitutionString"], []),
-    (["flags.gl", "matrix.gl", "trigonometry.gl", "floatrange.gl"], [], ["AbstractMatrix", "StepRangeLen"], []),
+    (["fold.gl", "flags.gl", "matrix.gl", "trigonometry.gl", "floatrange.gl"], [], ["AbstractMatrix", "StepRangeLen"], []),
     (["path.gl", "task.gl", "file.gl", "stream.gl", "standard.gl", "environment.gl", "channel.gl", "write.gl"], ["EachLine", "Channel"], ["EnvDict", "EachLine"], ["Channel(1)"])]
 const COLLECTION_HEAD = "using Base: IteratorSize, IteratorEltype, SizeUnknown, HasLength, HasShape, IsInfinite, HasEltype\nusing Base.Iterators: Filter, take, drop, flatten, countfrom, product, partition\nconst reverse_iterator = Iterators.reverse\n"
 

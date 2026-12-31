@@ -13,7 +13,7 @@
 # value. So a node has the same number in the definition and in the method. A scoped value whose first value is no literal has this form too, and the name `ScopedValue` in the empty
 # list (`ScopedValue.gl`).
 #
-# The method declares `no_outside_effect` and `same_result`, so nothing can say when it runs. It puts its value into memory that the run process then makes
+# The method declares `!outside_effect` and `same_result`, so nothing can say when it runs. It puts its value into memory that the run process then makes
 # read-only, so no write can change the value.
 
 const CONSTANT_SLOT_START = "value "
@@ -29,11 +29,12 @@ end
 
 # The children of the definition of a computed constant with a value and a type, which can be a `NODE_NONE`.
 function make_constant_parts(names::TextTable, value::Node, type::Node)
-    statements = Node[]
+    facts = Node[]
     for word in [NO_OUTSIDE_EFFECT_WORD, SAME_RESULT_WORD]
-        push!(statements, Node(NODE_DECLARES, get_number!(names, word), Node[], value.first, value.last, value.line, 0, 0, 0))
+        push!(facts, Node(NODE_FACT, get_number!(names, word), Node[], value.first, value.last, value.line, 0, 0, 0))
     end
-    push!(statements, Node(NODE_RETURN, 0, [value], value.first, value.last, value.line, 0, 0, 0))
+    statements = [Node(NODE_DECLARES, 0, facts, value.first, value.last, value.line, 0, 0, 0),
+                  Node(NODE_RETURN, 0, [value], value.first, value.last, value.line, 0, 0, 0)]
     return [make_node(NODE_LIST, 0, Node[]), type, Node(NODE_BLOCK, 0, statements, value.first, value.last, value.line, 0, 0, 0)]
 end
 

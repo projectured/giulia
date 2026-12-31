@@ -435,22 +435,22 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     end
 
     @testset "the `declares` of a method merges as its conditions do" begin
-        share = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    declares(terminates, decreases = part)\n" *
+        share = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    declares(terminates(decreases = part))\n" *
                 "    return div(part * 100, whole)\nend"
         with_program(share) do store, edit
             # One branch changes the body, and the other one the declaration: the merge has both.
             edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
             edit("b", "set"; input = replace(share, "decreases = part" => "decreases = whole"))
             @test describe(() -> merge_branch!(store, "b", "a")) == []
-            @test contains(show(store, "a"), "    declares(terminates, decreases = whole)\n    return 100 * part ÷ whole\n")
+            @test contains(show(store, "a"), "    declares(terminates(decreases = whole))\n    return 100 * part ÷ whole\n")
         end
         with_program(share) do store, edit
             # Both change the `declares`: a conflict of this part, which a text decides.
             edit("a", "set"; input = replace(share, "decreases = part" => "decreases = whole"))
-            edit("b", "set"; input = replace(share, "    declares(terminates, decreases = part)\n" => ""))
+            edit("b", "set"; input = replace(share, "    declares(terminates(decreases = part))\n" => ""))
             @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share(Int, Int)", "declares")]
             merge_branch!(store, "b", "a"; resolutions = Resolutions(replace(share, "decreases = part" => "decreases = part + whole"), []))
-            @test contains(show(store, "a"), "    declares(terminates, decreases = part + whole)\n")
+            @test contains(show(store, "a"), "    declares(terminates(decreases = part + whole))\n")
         end
         with_program(share) do store, edit
             # One branch deletes the method, and the other one changes the declaration: a conflict, as for a new body.
@@ -462,7 +462,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     end
 
     @testset "the `keeps` of a method merges as its conditions do, and a merge can break a set" begin
-        share = "const Algorithm = restrictions(no_outside_effect)\n\nfunction get_share(part::Int, whole::Int)\n    keeps(Algorithm)\n    return div(part * 100, whole)\nend"
+        share = "const Algorithm = restrictions(!outside_effect)\n\nfunction get_share(part::Int, whole::Int)\n    keeps(Algorithm)\n    return div(part * 100, whole)\nend"
         with_program(share) do store, edit
             edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
             edit("b", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, ends)"))
@@ -470,7 +470,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             @test contains(show(store, "a"), "    keeps(Algorithm, ends)\n    return 100 * part ÷ whole\n")
         end
         with_program(share) do store, edit
-            edit("a", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, reads_only)"))
+            edit("a", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, !writes)"))
             edit("b", "set"; input = replace(share, "    keeps(Algorithm)\n" => ""))
             @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share(Int, Int)", "keeps")]
             merge_branch!(store, "b", "a"; resolutions = Resolutions(replace(share, "keeps(Algorithm)" => "keeps(ends)"), []))
@@ -483,22 +483,22 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         share = "# The share in percent.\nkeeps(get_share, ends)\n\n$method"
         with_program(share) do store, edit
             edit("a", "set"; input = "# The share.\nkeeps(get_share, ends)"), edit("a", "set"; input = replace(method, "part * 100" => "100 * part"))
-            edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, ends, reads_only)"), edit("b", "set"; input = replace(method, "::Int" => "::Bool", "part * 100" => "1"))
+            edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, ends, !writes)"), edit("b", "set"; input = replace(method, "::Int" => "::Bool", "part * 100" => "1"))
             @test describe(() -> merge_branch!(store, "b", "a")) == []
-            @test contains(show(store, "a"), "# The share.\nkeeps(get_share, ends, reads_only)\n") && contains(show(store, "a"), "100 * part") && contains(show(store, "a"), "part::Bool")
+            @test contains(show(store, "a"), "# The share.\nkeeps(get_share, ends, !writes)\n") && contains(show(store, "a"), "100 * part") && contains(show(store, "a"), "part::Bool")
         end
         with_program(share) do store, edit
-            edit("a", "set"; input = "# The share in percent.\nkeeps(get_share, ends, reads_only)")
+            edit("a", "set"; input = "# The share in percent.\nkeeps(get_share, ends, !writes)")
             edit("b", "set"; input = "# The share in percent.\nfunction get_share end")
             @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share", "keeps")]
-            merge_branch!(store, "b", "a"; resolutions = Resolutions("# The share in percent.\nkeeps(get_share, reads_only)", []))
-            @test contains(show(store, "a"), "\nkeeps(get_share, reads_only)\n")
+            merge_branch!(store, "b", "a"; resolutions = Resolutions("# The share in percent.\nkeeps(get_share, !writes)", []))
+            @test contains(show(store, "a"), "\nkeeps(get_share, !writes)\n")
         end
         with_program(share) do store, edit
             # One branch deletes the function, and the other one gives it another set.
-            edit("a", "delete", "get_share"), edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, reads_only)")
+            edit("a", "delete", "get_share"), edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, !writes)")
             # The conflict shows the set, so the text of the agent can bring it back.
-            line = "# The share in percent.\nkeeps(get_share, reads_only)"
+            line = "# The share in percent.\nkeeps(get_share, !writes)"
             @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "get_share", part = "content", from = line, into = nothing)]
             merge_branch!(store, "b", "a"; resolutions = Resolutions(line, []))
             @test contains(show(store, "a"), line)
@@ -682,7 +682,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     end
 
     @testset "an open name gets a thing that its type has already" begin
-        with_program("struct X\nend\nstruct Two{S,T}\nend\nfunction f(x::Two{X,Y})\n    return 1\nend\nfunction g(x::Int)\n    declares(throws, Two{X,Y})\n    return x\nend") do store, edit
+        with_program("struct X\nend\nstruct Two{S,T}\nend\nfunction f(x::Two{X,Y})\n    return 1\nend\nfunction g(x::Int)\n    declares(throws(Two{X,Y}))\n    return x\nend") do store, edit
             edit("a", "set"; input = "struct Y\nend"), edit("b", "rename", "X", "Y")
             @test [(conflict.slot[1], conflict.part) for conflict in describe(() -> merge_branch!(store, "a", "b"))] == [('f', "content"), ('g', "declares")]
         end

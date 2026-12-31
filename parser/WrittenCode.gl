@@ -554,6 +554,10 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
     kind = node.kind
     if (kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_VALUE_CALL) && find_do_block(maker, node) != 0
         return make_do_code(maker, node)
+    elseif is_semicolon_list(maker.reader.text, node) && node.name == NAME_JOIN_TYPED_LISTS
+        return make_code("typed_vcat", make_codes(maker, node.children))
+    elseif is_semicolon_list(maker.reader.text, node)
+        return make_code("vcat", make_codes(maker, node.children))
     elseif is_chain(node)
         return make_chain_code(maker, node)
     elseif is_plain_literal(maker, node)
@@ -587,7 +591,7 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
         end
         return make_code("call", Any[Symbol("precompile"), make_code(maker, types[1]), make_code("tuple", make_codes(maker, get_last_nodes(types, 2)))])
     elseif kind == NODE_FUNCTION_NAME && has_function_set(node)
-        return make_code("call", add_codes!(Any[Symbol("keeps"), make_name_code(maker, node.name)], maker, node.children[1].children))
+        return make_code("call", add_fact_codes!(Any[Symbol("keeps"), make_name_code(maker, node.name)], maker, node.children[1].children))
     end
     return make_node_code(maker, node)
 end
@@ -606,6 +610,24 @@ end
 # Only one use of a value in a short form has the value, and the code has this one.
 function make_kept_code(maker::WrittenMaker, node::Node)::Any
     return make_code(maker, node.children[1])
+end
+
+function make_undotted_code(maker::WrittenMaker, call::Node)::Code
+    return make_unmarked_code(maker, call)::Code
+end
+
+# `items .+= value` has a head of its own, as in Julia.
+function make_dotted_assignment_code(maker::WrittenMaker, call::Node)
+    if !is_dotted_update(call)
+        return make_code(".=", make_codes(maker, call.children))
+    end
+    operation = call.children[2].children[1]
+    return make_code(combine_texts([".", get_text(maker.names, operation.name), "="]), Any[make_code(maker, call.children[1]), make_code(maker, operation.children[2])])
+end
+
+function is_dotted_function(maker::WrittenMaker, node::Node)
+    name = get_text(maker.names, node.children[1].name)
+    return has_text_at(get_code_text(maker), node.first, combine_texts(["(", name, ").("]))
 end
 
 # The place of the `do` block in the children of a call, or 0. It stands before the arguments.

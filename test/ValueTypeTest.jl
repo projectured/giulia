@@ -227,13 +227,12 @@ end
 @testset "only a question about a value of an open type asks the run process, and it breaks no other fact" begin
     @test [body => found for (body, use) in TYPE_FACTS for found in [find_type_use(body)] if found != (use, true)] == []
     # The checker refuses a restriction that a method breaks.
-    text = "$(VALUE_TYPE_PROGRAM)function f(value)::Bool\nkeeps(no_outside_effect, reads_only, ends, same_result, throws_nothing, makes_nothing)\nreturn ismutable(value) || isbits(value)\nend\n"
+    text = "$(VALUE_TYPE_PROGRAM)function f(value)::Bool\nkeeps(!outside_effect, !writes, ends, same_result, !throws, !makes)\nreturn ismutable(value) || isbits(value)\nend\n"
     @test find_errors(ask_about(text)) == []
 end
 
-@testset "the two functions are no values, and a method of them is refused" begin
+@testset "a method of the two functions is refused" begin
     get_messages(text) = [Compiler.show_function_types(message) for (_, _, message) in find_errors(ask_about(VALUE_TYPE_PROGRAM * text))]
-    @test get_messages("function f(values::Vector{Int})\n    return map(isbits, values)\nend\n") == ["isbits is a function of the language, which is no value; write a closure that calls it, such as `value -> isbits(value)`"]
     @test_throws "`ismutable` of Julia takes no method of a program here" ask_about("$(VALUE_TYPE_PROGRAM)function Base.ismutable(value::Plain)\n    return true\nend\n")
 end
 

@@ -252,7 +252,7 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test set_whole("const A = 1", "one.gl") == ["removed solve(Int)"] && show() == "# group one.gl\n\nconst A = 1\n\n# group two.gl\n\nkeeps(solve, ends)\n"
             with_set = "# group one.gl\n\nkeeps(solve, ends)\n\n$method"
             @test "moved solve" in set_whole(with_set) && show() == with_set && set_whole(with_set) == []
-            @test set_whole(replace(with_set, "ends" => "reads_only")) == ["changed solve"]
+            @test set_whole(replace(with_set, "ends" => "!writes")) == ["changed solve"]
             @test set_whole("# group one.gl\n\n$method") == ["changed solve"]
             @test show() == "# group one.gl\n\n$method"
             # The line with a set in a text of one group is about its own function, and not about each function with this set.
@@ -261,7 +261,7 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test show() == "# group one.gl\n\nconst A = 1\n\nkeeps(solve, ends)\n\n# group two.gl\n\nkeeps(walk, ends)\n"
             # The number in the line says which function it is, as in the line without a set. The old name is then a new function.
             number = find_number(server, "solve")
-            for line in ("function run$number end", "keeps(run$number, reads_only)")
+            for line in ("function run$number end", "keeps(run$number, !writes)")
                 set_whole("# group one.gl\n\n$line\n\nfunction solve end\n")
                 @test find_number(server, "run") == number != find_number(server, "solve")
                 set_whole("# group one.gl\n\nfunction solve$number end\n")

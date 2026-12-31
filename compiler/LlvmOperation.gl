@@ -760,7 +760,11 @@ end
 
 # Write a check. The run ends when the condition is false, and the report gets the fault and two numbers.
 function write_check!(writer::LlvmWriter, condition::Vector{String}, fault::Int, first::String, second::String)
-    is_good = add_value!(writer, condition)
+    write_fault_check!(writer, add_value!(writer, condition), fault, first, second)
+end
+
+# The same with the value of the condition.
+function write_fault_check!(writer::LlvmWriter, is_good::String, fault::Int, first::String, second::String)
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK), "(ptr %table, i1 ", is_good, ", i64 ", make_number_text(fault), ", i64 ", first,
         ", i64 ", second, ")"])
 end

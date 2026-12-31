@@ -144,6 +144,20 @@ end
     end
 end
 
+@testset "a store starts only with a path that is short enough for the socket of the server" begin
+    mktempdir() do folder
+        # `sun_path` has 108 bytes, with a zero byte at its end.
+        limit = 107
+        store = joinpath(folder, "s"^(limit - ncodeunits(folder) - ncodeunits("//socket")))
+        @test ncodeunits(joinpath(store, "socket")) == limit
+        with_new_server(send -> (@test first(send("branches")) == 0), store)
+        long_store, errors = store * "s", joinpath(folder, "errors")
+        @test run(pipeline(ignorestatus(`$(get_server_program()) start $long_store`); stdout = devnull, stderr = errors)).exitcode == 100
+        @test read(errors, String) == "the path of the store is too long: $long_store/socket has 108 bytes, and the path of a socket can have 107\n"
+        @test isempty(readdir(long_store))
+    end
+end
+
 @testset "a program does not see the variables of the start of the server" begin
     mktempdir() do folder
         # The shell gives its number to the server.
@@ -158,12 +172,12 @@ end
     end
 end
 
-@testset "the script of the example compiles a program `giulia` that is older than its source, and keeps a current one" begin
+@testset "the script that starts a store compiles a program `giulia` that is older than its source, and keeps a current one" begin
     mktempdir() do folder
-        # The server does not start, so the script ends there. `CloneTest` runs the whole script.
+        # The server does not start, so the script ends with its error. `CloneTest` starts a store with it.
         clone = make_small_clone(joinpath(folder, "clone"), SERVER_WITH_ERROR)
         program, errors = joinpath(clone, "giulia"), joinpath(folder, "errors")
-        run_script(name) = run(pipeline(ignorestatus(`sh $(joinpath(clone, "example", "hanoi.sh")) $(joinpath(folder, name))`); stdout = devnull, stderr = errors)).exitcode
+        run_script(name) = run(pipeline(ignorestatus(`sh $(joinpath(clone, "example", "start-store.sh")) $(joinpath(folder, name))`); stdout = devnull, stderr = errors)).exitcode
         write(program, "#!/bin/sh\necho the version of an older source\n")
         @test run_script("first") == 1
         @test contains(read(errors, String), "the program has errors")

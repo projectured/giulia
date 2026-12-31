@@ -705,7 +705,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
-    @testset "an executable checks a declaration `no_outside_effect` at the safety level 2, with the names of its build" begin
+    @testset "an executable checks a declaration `!outside_effect` at the safety level 2, with the names of its build" begin
         program = """
             const LIBC = "libc.so.6"
             abstract type Source end
@@ -722,7 +722,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.scale
             end
             function sum_sources(sources::Vector{Source})
-                declares(no_outside_effect)
+                declares(!outside_effect)
                 sum = 0
                 for source in sources
                     sum = sum + read_source(source)
@@ -743,7 +743,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 count::Int
             end
             function refuse(count::Int)
-                declares(throws, DivideError)
+                declares(throws(DivideError))
                 if count == 2
                     throw(Refused(count))
                 end
@@ -766,11 +766,11 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return 2
             end
             function read_only(source::Source)
-                declares(makes_nothing)
+                declares(!makes)
                 return read_numbers(source)
             end
             function count_numbers(source::Source)
-                declares(makes, bytes = 8)
+                declares(makes(bytes = 8))
                 return read_numbers(source)
             end
             function show_bytes(arguments::Vector{String})::Int
@@ -801,7 +801,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return sum_sources(sources)
             end
             """
-        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
+        broken = "`sum_sources(Vector{Source})` declares `!outside_effect`, and its run called the function `getppid`"
         mktempdir() do folder
             with_new_server(folder) do send
                 send("set", "main"; input = program)
@@ -823,7 +823,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 path = joinpath(folder, "made-2")
                 @test first(send("build", "main", "show_made(Vector{String})", path)) == 0
                 @test run_file(`$path`) == (3, "", "")
-                @test run_file(`$path x`) == (1, "", "made-2: `read_only(Source)` declares `makes_nothing`, and its run made a value\nmade-2: made from program 2 of main\n")
+                @test run_file(`$path x`) == (1, "", "made-2: `read_only(Source)` declares `!makes`, and its run made a value\nmade-2: made from program 2 of main\n")
                 path = joinpath(folder, "bytes-2")
                 @test first(send("build", "main", "show_bytes(Vector{String})", path)) == 0
                 @test run_file(`$path`) == (3, "", "")
@@ -833,7 +833,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 path = joinpath(folder, "division-2")
                 @test first(send("build", "main", "show_division(Vector{String})", path)) == 0
                 @test (run_file(`$path`), run_file(`$path x`)) == ((9, "", ""), (6, "", ""))
-                @test run_file(`$path x x`) == (1, "", "division-2: `refuse(Int)` declares `throws, DivideError`, and its run threw `Refused`\ndivision-2: made from program 2 of main\n")
+                @test run_file(`$path x x`) == (1, "", "division-2: `refuse(Int)` declares `throws(DivideError)`, and its run threw `Refused`\ndivision-2: made from program 2 of main\n")
                 # The file has the names of the program of its build.
                 send("rename", "main", "--from", "2", "sum_sources", "add_sources")
                 @test run_file(`$(joinpath(folder, "sum-2")) x`)[3] == "sum-2: $broken\nsum-2: made from program 2 of main\n"
@@ -866,7 +866,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return source.number
             end
             function sum_sources(sources::Vector{Source})
-                declares(reads_only)
+                declares(!writes)
                 sum = 0
                 for source in sources
                     sum = sum + read_source(source)
@@ -884,8 +884,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return sum_sources(sources)
             end
             """
-        changed = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`"
-        searched = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`"
+        changed = "`sum_sources(Vector{Source})` declares `!writes`, and its run changed the argument `sources`"
+        searched = "`sum_sources(Vector{Source})` declares `!writes`, and its run changed the memory of the run with `GC.gc`"
         mktempdir() do folder
             with_new_server(folder) do send
                 send("set", "main"; input = program)
@@ -911,7 +911,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         # for 3 calls and not for 4.
         program = """
             function count_down(number::Int, step::Int)::Int
-                declares(ends, measure = number * step)
+                declares(ends(measure = number * step))
                 if number == 0
                     return 0
                 end
@@ -920,12 +920,12 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
             function count_loops(first::Int, second::Int; step::Int = 1)
                 count = 0
                 while first > 0
-                    declares(ends, measure = first)
+                    declares(ends(measure = first))
                     first = first - 1
                     count = count + 1
                 end
                 while count < 6
-                    declares(ends, measure = second * step)
+                    declares(ends(measure = second * step))
                     second = second - 1
                     count = count + 1
                 end
@@ -935,7 +935,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 passes = 0
                 down = (limit::Int) -> begin
                     while passes < limit
-                        declares(ends, measure = count)
+                        declares(ends(measure = count))
                         count = count - step
                         passes = passes + 1
                     end
@@ -945,7 +945,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
             end
             const MOST_PASSES = 3
             function count_passes(number::Int)::Int
-                declares(ends, depth = MOST_PASSES)
+                declares(ends(depth = MOST_PASSES))
                 if number == 1
                     return 3
                 end

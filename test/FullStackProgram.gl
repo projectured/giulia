@@ -535,7 +535,7 @@ mutable struct Part
     size::Int
 end
 function dig(limit::Int, depth::Int)::Int
-    declares(ends, measure = limit - depth)
+    declares(ends(measure = limit - depth))
     return 1 - dig(limit, depth + 1)
 end
 function dig_same(depth::Int)::Int

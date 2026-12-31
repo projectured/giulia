@@ -1,35 +1,35 @@
 # Measure 3 of the steps 2 to 7, 9 and 10 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact, or that can break the condition
 # of a struct, at the safety level 2, against the same call at level 0. The limit is 2 times.
 #
-# At level 2, the code of a method that declares `no_outside_effect` keeps the word `active_declaration` of the machine, writes its own slot
-# there, and writes the old value back at its end. The code of a method that declares `reads_only` also asks the machine for a number of the
+# At level 2, the code of a method that declares `!outside_effect` keeps the word `active_declaration` of the machine, writes its own slot
+# there, and writes the old value back at its end. The code of a method that declares `!writes` also asks the machine for a number of the
 # content of each argument, at its start and at its end. The code of a method that declares `ends` computes its measure, walks from the word
 # of the machine for its group of methods to the record of the nearest call of the same method, compares the two measures, and keeps a record
 # of its own in its frame. The code of a `while` with a measure computes the measure at each pass and compares it with that of the pass before. The code
-# of a method that declares `throws_nothing` or `throws` keeps a record in its frame with the declared types, and only a throw reads it. The
-# code of a method that declares `makes_nothing` or `makes` asks the machine for the bytes that the run took, at its start and at its end. The code of
+# of a method that declares `!throws` or `throws` keeps a record in its frame with the declared types, and only a throw reads it. The
+# code of a method that declares `!makes` or `makes` asks the machine for the bytes that the run took, at its start and at its end. The code of
 # a method that can break the `maintains` of a struct puts the value into a list of the machine and calls the condition at its end. At level 0 the method has none of
 # this code. The probe builds each program into executables at both levels, and a third executable at level 2 from the program without the `declares` and the `maintains`:
 #
-#   selects      the method declares `no_outside_effect` and calls a function with a value of an open type, so the call selects its method
+#   selects      the method declares `!outside_effect` and calls a function with a value of an open type, so the call selects its method
 #                when the program runs. This is the call for which a declaration counts, because the compiler can not say what it reaches.
-#   leaf         the method declares `no_outside_effect`, computes a number and calls nothing.
+#   leaf         the method declares `!outside_effect`, computes a number and calls nothing.
 #   same nested  the method of `selects` runs inside of a method that declares `same_result`, so each pass has two methods that declare.
 #   number       the program asks for the number of a struct that can change, and declares nothing. The machine reads the word at each level.
-#   reads small  the method declares `reads_only`, and its arguments are a value of an open type and a struct with two numbers.
-#   reads first  the method declares `reads_only`, gets an array of 1,000 numbers, and reads one of them.
-#   reads sum    the method declares `reads_only`, gets an array of 1,000 numbers, and adds them all.
+#   reads small  the method declares `!writes`, and its arguments are a value of an open type and a struct with two numbers.
+#   reads first  the method declares `!writes`, gets an array of 1,000 numbers, and reads one of them.
+#   reads sum    the method declares `!writes`, gets an array of 1,000 numbers, and adds them all.
 #   ends self    the method declares `ends` and calls itself two times, so its calls are a tree. The record of the nearest call is one step away.
 #   ends pair    two methods call each other, and one of them declares `ends`. At level 0 each call is the last work of its method.
 #   ends far     a method that declares `ends` runs inside of 1 to 1,000 calls of another method that declares `ends`. The two methods are
 #                in two groups, so the walk passes no record of these calls.
 #   loop search  the `while` of a binary search in an array of 1,024 numbers declares `ends`, so a call has about 10 passes.
 #   loop sum     the `while` that adds the 1,000 numbers of an array declares `ends`.
-#   throws small the method declares `throws_nothing` and reads one number of an array. It is the smallest method that needs the declaration.
-#   throws open  the method declares `throws_nothing` and calls a function with a value of an open type.
-#   throws catch the method declares `throws, BoundsError`, and each second call throws one, which its caller catches.
-#   makes small  the method declares `makes_nothing` and reads one number of an array, as the method of `throws small`.
-#   makes open   the method declares `makes_nothing` and calls a function with a value of an open type.
+#   throws small the method declares `!throws` and reads one number of an array. It is the smallest method that needs the declaration.
+#   throws open  the method declares `!throws` and calls a function with a value of an open type.
+#   throws catch the method declares `throws(BoundsError)`, and each second call throws one, which its caller catches.
+#   makes small  the method declares `!makes` and reads one number of an array, as the method of `throws small`.
+#   makes open   the method declares `!makes` and calls a function with a value of an open type.
 #   depth self   the method of `ends self` declares a depth in the place of the measure.
 #   bytes open   the method of `makes open` declares a number of bytes.
 #   bytes copy   the method copies an array of 100 numbers, and declares its bytes with the length of the array.
@@ -102,7 +102,7 @@ const SELECTS = """
         return source.scale * 2
     end
     function read_declared(source::Source)
-        declares(no_outside_effect)
+        declares(!outside_effect)
         return read_source(source)
     end
     function run_loop(arguments::Vector{String})::Int
@@ -139,7 +139,7 @@ const NUMBER = """
 
 const LEAF = """
     function get_share(part::Int, whole::Int)
-        declares(no_outside_effect)
+        declares(!outside_effect)
         return part * 100 + whole
     end
     function run_loop(arguments::Vector{String})::Int
@@ -171,7 +171,7 @@ const READS_SMALL = """
         return source.scale * 2 + tally.calls
     end
     function read_declared(source::Source, tally::Tally)
-        declares(reads_only)
+        declares(!writes)
         return read_source(source, tally)
     end
     function run_loop(arguments::Vector{String})::Int
@@ -203,7 +203,7 @@ make_array_program(body::String, count::Int) = """
         return source.scale * 2
     end
     function read_declared(numbers::Vector{Int}, source::Source)
-        declares(reads_only)
+        declares(!writes)
     $body
     end
     function run_loop(arguments::Vector{String})::Int
@@ -227,7 +227,7 @@ const READS_SUM = make_array_program("    sum = read_source(source)\n    for num
 
 const ENDS_SELF = """
     function count_nodes(depth::Int)::Int
-        declares(ends, measure = depth)
+        declares(ends(measure = depth))
         if depth <= 1
             return 1
         end
@@ -244,7 +244,7 @@ const ENDS_SELF = """
 
 const ENDS_PAIR = """
     function is_even(number::Int)::Bool
-        declares(ends, measure = number)
+        declares(ends(measure = number))
         if number == 0
             return true
         end
@@ -269,14 +269,14 @@ const ENDS_PAIR = """
 
 const ENDS_FAR = """
     function walk_down(depth::Int, value::Int)::Int
-        declares(ends, measure = depth)
+        declares(ends(measure = depth))
         if depth <= 0
             return read_leaf(value)
         end
         return rem(walk_down(depth - 1, value) + read_leaf(depth), 1000000)
     end
     function read_leaf(value::Int)::Int
-        declares(ends, measure = 1)
+        declares(ends(measure = 1))
         return value * 2 + 1
     end
     function run_loop(arguments::Vector{String})::Int
@@ -293,7 +293,7 @@ const LOOP_SEARCH = """
         low = 1
         high = length(values)
         while low < high
-            declares(ends, measure = high - low)
+            declares(ends(measure = high - low))
             middle = div(low + high, 2)
             if values[middle] < value
                 low = middle + 1
@@ -321,7 +321,7 @@ const LOOP_SUM = """
         total = 0
         index = 1
         while index <= length(values)
-            declares(ends, measure = length(values) - index)
+            declares(ends(measure = length(values) - index))
             total = total + values[index]
             index = index + 1
         end
@@ -343,7 +343,7 @@ const LOOP_SUM = """
 
 const THROWS_SMALL = """
     function read_value(values::Vector{Int}, index::Int)
-        declares(throws_nothing)
+        declares(!throws)
         return values[index]
     end
     function run_loop(arguments::Vector{String})::Int
@@ -359,11 +359,11 @@ const THROWS_SMALL = """
     end
     """
 
-const THROWS_OPEN = replace(SELECTS, "declares(no_outside_effect)" => "declares(throws_nothing)")
+const THROWS_OPEN = replace(SELECTS, "declares(!outside_effect)" => "declares(!throws)")
 
 const THROWS_CATCH = """
     function read_value(values::Vector{Int}, index::Int)
-        declares(throws, BoundsError)
+        declares(throws(BoundsError))
         return values[index]
     end
     function read_or_zero(values::Vector{Int}, index::Int)
@@ -386,17 +386,17 @@ const THROWS_CATCH = """
     end
     """
 
-const MAKES_SMALL = replace(THROWS_SMALL, "declares(throws_nothing)" => "declares(makes_nothing)")
+const MAKES_SMALL = replace(THROWS_SMALL, "declares(!throws)" => "declares(!makes)")
 
-const MAKES_OPEN = replace(SELECTS, "declares(no_outside_effect)" => "declares(makes_nothing)")
+const MAKES_OPEN = replace(SELECTS, "declares(!outside_effect)" => "declares(!makes)")
 
 const DEPTH_SELF = replace(ENDS_SELF, "measure = depth" => "depth = 30")
 
-const BYTES_OPEN = replace(SELECTS, "declares(no_outside_effect)" => "declares(makes, bytes = 64)")
+const BYTES_OPEN = replace(SELECTS, "declares(!outside_effect)" => "declares(makes(bytes = 64))")
 
 const BYTES_COPY = """
     function copy_values(values::Vector{Int})::Vector{Int}
-        declares(makes, bytes = 8 * length(values) + 48)
+        declares(makes(bytes = 8 * length(values) + 48))
         return copy(values)
     end
     function run_loop(arguments::Vector{String})::Int

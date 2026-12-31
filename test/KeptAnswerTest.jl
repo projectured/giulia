@@ -14,13 +14,13 @@ load_helpers("QuestionComparison")
     @test counts.declared_yes >= 8 && counts.declared_no >= 5
     # Some functions print and have no other effect outside of the program.
     @test counts.prints >= 10
-    # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
+    # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `!writes` and from `writes`.
     @test counts.field_changes >= 10 && counts.declared_reads >= 5 && counts.declared_writes >= 5
     # The fact "the same result each time" has a no without an effect outside of the program, and a yes that comes from `same_result`.
     @test counts.other_results >= counts.effects + 10 && counts.declared_same >= 2 && counts.unordered == 0
-    # The fact "throws nothing" has a yes, and a yes and a no that come from `throws_nothing` and from `throws`.
+    # The fact "throws nothing" has a yes, and a yes and a no that come from `!throws` and from `throws`.
     @test counts.throw_nothing >= 100 && counts.declared_nothing >= 10 && counts.declared_throws >= 10
-    # The fact "makes nothing" has a yes, a no, and a yes that comes from `makes_nothing`. The fact "keeps nothing" has a yes and a no.
+    # The fact "makes nothing" has a yes, a no, and a yes that comes from `!makes`. The fact "keeps nothing" has a yes and a no.
     @test counts.make_nothing >= 100 && counts.make_values >= 30 && counts.declared_makes >= 10
     @test counts.keep_nothing >= 100 && counts.keep_objects >= 20
 end
