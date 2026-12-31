@@ -235,7 +235,7 @@ end
 
 # Give the nodes their numbers, and each definition its notes.
 function read_notes!(reading::Reading, comments::Vector{Token})
-    reader = NoteReader(reading.text, comments, 1, Note[], false)
+    reader = NoteReader(reading.text, comments, 1, Note[], false, false)
     reading.comment = take_text_comment!(reader, reading.definitions[1].tree)
     for definition in reading.definitions
         number_nodes!(definition.tree, 1)
