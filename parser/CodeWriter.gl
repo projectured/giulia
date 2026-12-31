@@ -491,7 +491,7 @@ function write_code_atomic!(writer::CodeWriter, code::Code)
         update = use::Code
         write_code_argument!(writer, update.args[1])
         add_code_text!(writer, combine_texts([" ", string(update.head), " "]))
-        write_code_value!(writer, update.args[2])
+        write_code_operand!(writer, update.args[2])
     else
         write_code_form!(writer, use)
     end
