@@ -87,6 +87,13 @@ __attribute__((used)) char *fill_waiting_slot(int64_t slot, char **table) {
     return table[slot];
 }
 
+// The same for a call, which gives the table in its first or in its second register: a function with a large struct as its result gets the address of the memory for this struct before its table.
+__attribute__((used)) static char *fill_called_slot(int64_t slot, char **first, char **second) {
+    bool is_table = first == get_called_program()->table;
+    for (int64_t index = 0; !is_table && index < version_tables.count; index++) is_table = first == version_tables.items[index];
+    return fill_waiting_slot(slot, is_table ? first : second);
+}
+
 // Refuses the call of a value whose function has no method with this count of values in the version of the caller, or gives the entry for each other count. `count` is that of the list of calls, so
 // `called` can also be the address of the values with the called one first.
 __attribute__((used)) static char *refuse_gone_call(int64_t count, char **table, int64_t called, int64_t value_count, const Tuple *keywords) {
@@ -111,7 +118,7 @@ __attribute__((used)) static char *refuse_gone_call(int64_t count, char **table,
             "add $128,%rsp\npop %r10\npop %rax\npop %r9\npop %r8\npop %rcx\npop %rdx\npop %rsi\npop %rdi\npop %rbp\njmp *%r11\n" \
             ".size " name ",.-" name "\n")
 
-MAKE_ASKING_ENTRY("enter_waiting_slot", "fill_waiting_slot", "");
+MAKE_ASKING_ENTRY("enter_waiting_slot", "fill_called_slot", "mov %rsi,%rdx\n");
 MAKE_ASKING_ENTRY("enter_gone_call", "refuse_gone_call", "mov %rcx,%r8\nmov %rdx,%rcx\nmov %rsi,%rdx\n");
 extern char enter_waiting_slot[] __attribute__((visibility("hidden"))), enter_gone_call[] __attribute__((visibility("hidden")));
 

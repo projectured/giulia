@@ -148,9 +148,10 @@ function use_program!(work::Any, new_code::NewCode)
     if count_kept_texts!(new_code) > KEPT_TEXT_LIMIT
         forget_program!(new_code)
     end
-    start_reading_program!(new_code)
     is_done = false
     try
+        # A stop can come at each place of the start too.
+        start_reading_program!(new_code)
         result = work()
         is_done = true
         return result
@@ -165,11 +166,11 @@ end
 # Begin to read the store, with the version of now. All reads until `end_reading_program!` see one state of it.
 function start_reading_program!(new_code::NewCode)
     own = new_code.own
-    reason = start_reading_own_store!(own)
+    new_code.is_reading = true
+    reason = start_own_reading!(own)
     if reason != ""
         error(combine_texts(["new code can not run: ", reason]))
     end
-    new_code.is_reading = true
     # A `collect` deletes texts that no program uses, so the numbers of the names in the memory do not hold after it.
     if new_code.connection.database == 0
         new_code.connection = make_own_connection(own, own.database)
@@ -183,8 +184,22 @@ function end_reading_program!(new_code::NewCode)
     if new_code.is_reading
         new_code.is_reading = false
         close_other_code_files!(new_code.connection, 0)
-        end_reading_own_store!(new_code.own)
+        end_own_reading!(new_code.own)
     end
+end
+
+# Begin to read the store of the program, as `start_reading_own_store!`. A stop can come after the begin of a read and before its end, and the store takes only one read of a connection at a time.
+function start_own_reading!(own::OwnStore)::String
+    end_own_reading!(own)
+    return start_reading_own_store!(own)
+end
+
+# End the read of the store that is open, when there is one.
+function end_own_reading!(own::OwnStore)
+    if own.database != 0 && ccall((:sqlite3_get_autocommit, SQLITE), Int32, (Int,), own.database) == 0
+        end_reading_own_store!(own)
+    end
+    return
 end
 
 # Let the compiler work on a version of the program. It starts with nothing in its memory, and each question reads what it needs. The version before stays in the memory too, because a change
@@ -965,6 +980,9 @@ function add_waiting_code!()
     end
     address = ccall((:get_asked_table, RUNTIME), Int, ())
     new_code = get_new_code()
+    if new_code.is_reading
+        error("a function needs its machine code while the compiler works; a function that the program names in its own code has its machine code from the build")
+    end
     use_program!(new_code) do
         for table in new_code.process.tables
             if table.address == address
