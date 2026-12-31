@@ -382,7 +382,7 @@ function describe_definition(expression; has_values = false)
             value = Expr(:call, value.args[1].args..., value.args[2])
         end
         # Code for a macro can give a constant an operator, and each first value to a `ScopedValue`.
-        is_type = value isa Symbol && !(value in LANGUAGE_VALUES) && !(IS_IN_CODE[] && value in VALUE_OPERATORS) || Meta.isexpr(value, :curly) || is_condition_type(value)
+        is_type = value isa Symbol && !(value in LANGUAGE_VALUES) && !(IS_IN_CODE[] && value in VALUE_OPERATORS) || Meta.isexpr(value, (:curly, :where)) || is_condition_type(value)
         if type !== nothing || !(value isa Symbol || is_type || is_literal(value) || is_scoped_value(value) || IS_IN_CODE[] && is_scoped_value_call(value))
             # These two calls have forms of their own, and a constant can not have another call of them as its value.
             check(!(Meta.isexpr(value, :call) && (value.args[1] in (:ScopedValue, :restrictions) || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue)))
@@ -1397,6 +1397,7 @@ end
 
 "The types of a question. The tree of Julia does not show whether a name is a variable, so each part can be a type or a value that gives one."
 function describe_asked_types(tuple)
+    Meta.isexpr(tuple, :where) && return describe_asked_types(open_where_type(tuple))
     check(Meta.isexpr(tuple, :curly) && tuple.args[1] === :Tuple)
     return join_parts("curly", "Tuple", map(describe_asked_type, tuple.args[2:end])...)
 end
@@ -1417,8 +1418,9 @@ function describe_invoke(args)
 end
 
 function describe_question_types(args)
-    check(args[2] isa Symbol && Meta.isexpr(args[3], :curly) && args[3].args[1] === :Tuple)
-    return join_parts("curly", "Tuple", map(describe_type, args[3].args[2:end])...)
+    tuple = Meta.isexpr(args[3], :where) ? open_where_type(args[3]) : args[3]
+    check(args[2] isa Symbol && Meta.isexpr(tuple, :curly) && tuple.args[1] === :Tuple)
+    return join_parts("curly", "Tuple", map(describe_type, tuple.args[2:end])...)
 end
 
 function describe_c_call(args)

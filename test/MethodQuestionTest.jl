@@ -171,9 +171,10 @@ end
 end
 
 # The types of the arguments of the random methods, with values that fit some of them. A `Tuple` with a union and a method with one type parameter at two places have no answer in the language yet.
-const ASKED_TYPES = ["Any", "Int", "String", "Real", "Item", "Small", "Large", "Box", "Box{Int}", "Box{<:Item}", "Vector", "Vector{Int}", "AbstractVector", "Function", "typeof(hide)", "Nothing",
-                     "Tuple{Int,Int}", "Tuple", "Type", "Type{Small}", "Type{<:Item}", "Type{Int}"]
-const TAKEN_TYPES = [ASKED_TYPES; "Union{Int,String}"; "Union{Nothing,Item}"; "T"; "Box{T}"; "Vector{T}"; "Type{T}"]
+# The language has no `Box{<:Item}` as a value yet, so no question has it.
+const ASKED_TYPES = ["Any", "Int", "String", "Real", "Item", "Small", "Large", "Box", "Box{Int}", "Vector", "Vector{Int}", "AbstractVector", "Function", "typeof(hide)", "Nothing", "Tuple{Int,Int}",
+                     "Tuple", "Type", "Type{Small}", "Type{Int}"]
+const TAKEN_TYPES = [ASKED_TYPES; "Box{<:Item}"; "Type{<:Item}"; "Union{Int,String}"; "Union{Nothing,Item}"; "T"; "Box{T}"; "Vector{T}"; "Type{T}"]
 const ASKED_VALUES = ["1", "2.5", "\"a\"", "Small()", "Large(1)", "Box(1)", "Box(Small())", "Box(\"a\")", "[1]", "[\"a\"]", "Any[1]", "hide", "nothing", "(1, 2)", "(1, \"a\")", "Small", "Item", "Int", "Vector"]
 const ITEM_PROGRAM = """
     abstract type Item end
