@@ -7911,7 +7911,7 @@ The design is a proposal of the assistant.
 
 Before, only an own `show` could read the key, and `print(IOContext(io, :compact => true), 1.23456789)` wrote all the digits. A table of DataFrames asks for the key in each cell.
 
-- **The text is that of Julia:** at most 6 digits for a `Float64` and a `Float32` in `print` and in `show`, and no `f0` in the `show` of a `Float32`. Each kind of value gives the key to its parts, and none sets it.
+- **The text is that of Julia:** at most 6 digits for a `Float64` and a `Float32` in `print` and in `show`, and no `f0` in the `show` of a `Float32`. The last digit follows the rule of Julia 1.14.0-rc2: an older Julia gives `8.02273e16` for `8.022725e16`, and the new one `8.02272e16`. Each kind of value gives the key to its parts, and none sets it.
 - **Only an output that can have keys is asked.** A float that goes to an `IOBuffer`, to the standard output or into a text has the same code as without this decision. A `print` with many values asks one time.
 - **The runtime makes the digits short,** between the search for the shortest digits and their text. One function writes each float, so the print of an exception and the comparison of the tests also use it.
 - **Rejected: a rule in the library,** as `show(io, value)` with `round(value; sigdigits = 6)`. The digits of Julia come from the shortest digits and not from the value, so some texts would differ in the last digit.

@@ -2,6 +2,13 @@
 
 load_helpers("LibraryCalls")
 
+# The rule for the last digit of a short float has two repairs in Julia 1.14.0-rc2 (pull requests 65637 and 65657 of Julia). An older Julia gets them, so that each Julia gives the texts of the newest one.
+sprint(print, 8.022725e16; context = :compact => true) == "8.02272e16" || let text = read(joinpath(Sys.BINDIR, Base.DATAROOTDIR, "julia", "base", "ryu", "shortest.jl"), String)
+    repairs = ["((v % UInt32) -% 5 *% div(v, 5)) == 0" => "v % 5 == 0", "a_mod10 != 0 && (maxsignif === nothing || b < maxsignif)" => "a_mod10 != 0",
+               "if maxsignif !== nothing && b > maxsignif\n            # reduce" => "if maxsignif !== nothing && b > maxsignif\n            b_allzero &= b_lastdigit == 0\n            # reduce"]
+    Base.include_string(Base.Ryu, replace(text, repairs...))
+end
+
 const COMPACT_TYPES = """
     struct Point
         x::Float64
@@ -181,6 +188,21 @@ end
 
     @testset "each struct of the library passes the key on" begin
         @test list_different(MAKE_TABLE * make_compact_program(LIBRARY_VALUES), ["run_$index" => "" for index in eachindex(LIBRARY_VALUES)]; library = COMPACT_LIBRARY, rounds = (false,)) == []
+    end
+
+    @testset "only the digits that go away decide the last digit" begin
+        program = """
+            function run(text::String)::String
+                io = IOBuffer()
+                short = IOContext(io, :compact => true)
+                print(short, 8.022725e16, ' ', 1.7562091489257724e16, ' ', 6.0325976f7, ' ', 6.0326056f7, ' ')
+                show(short, 9.434266f9)
+                return String(Base.take!(io))
+            end
+            """
+        for is_direct in (false, true)
+            @test only(run_calls(compile_program(program; is_direct), ["run" => ""])).text == "8.02272e16 1.75621e16 6.0326e7 6.03261e7 9.43427f9"
+        end
     end
 
     @testset "the text of a random float is that of Julia" begin
