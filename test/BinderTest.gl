@@ -203,3 +203,126 @@ function test_binder_new_text_of_a_thing_has_no_key_of_the_old_tree()
     set_content!(bound, index, combine_texts([get_text_part(thing.content, 1, place - 1), " + 2", get_text_part(thing.content, place + 4, ncodeunits(thing.content))]))
     return key != UInt64(0) && thing.tree_key == UInt64(0)
 end
+
+# A method that waits for a type
+
+const BOX_TEXT = "struct Box\n    size::Int\nend"
+
+# A method of `read_size` that takes a value of a type, and gives the text `result`.
+function make_reader_of(type::String, result::String)::String
+    return combine_texts(["function read_size(box::", type, ")\n    return ", result, "\nend"])
+end
+
+# The text of the program after some edits of an empty program. When an edit is refused, or when a method has an error at the end, it is the message.
+function show_edits(texts::Vector{String}, is_last_whole::Bool)::String
+    bound = make_bound_program(make_program())
+    for place in 1:length(texts)
+        fault = edit_text!(bound, texts[place], is_last_whole && place == length(texts))
+        if fault != ""
+            return fault
+        end
+    end
+    return show_without_errors(bound)
+end
+
+function show_without_errors(bound::BoundProgram)::String
+    for index in 1:length(bound.things)
+        if load_thing!(bound, index).kind == NODE_FUNCTION
+            messages = read_method_answer(bound, index).error_messages
+            if length(messages) > 0
+                return messages[1]
+            end
+        end
+    end
+    return show_program(bound, false)
+end
+
+function show_main_group(definitions::Vector{String})::String
+    return combine_texts(["# group main.gl\n\n", join_texts(definitions, "\n\n"), "\n"])
+end
+
+# The first type for which a method that waits for `Box` stays beside the one that comes with `Box`, or "". The struct can stand before the method in the text and behind it.
+function find_type_with_two_methods(types::Vector{String}, is_whole::Bool)::String
+    for type in types
+        for is_struct_first in [true, false]
+            method = make_reader_of(type, "2")
+            texts = [method, BOX_TEXT]
+            if is_struct_first
+                texts = [BOX_TEXT, method]
+            end
+            text = join_texts(texts, "\n\n")
+            if is_whole
+                text = show_main_group(texts)
+            else
+                # The method keeps its place, and the struct comes behind it.
+                texts = [method, BOX_TEXT]
+            end
+            shown = show_edits([make_reader_of(type, "1"), text], is_whole)
+            if shown != show_main_group(texts)
+                return combine_texts([type, ": ", shown])
+            end
+        end
+    end
+    return ""
+end
+
+# A method can come before the struct of its argument. An edit with the struct and the method then changes this method, and makes no second one with the same types.
+function test_binder_waiting_method_gets_the_struct_and_its_text_in_one_edit()
+    return find_type_with_two_methods(["Box", "Vector{Box}", "Union{Nothing,Box}", "Type{Box}", "Tuple{Box,Int}"], false) == ""
+end
+
+function test_binder_waiting_method_gets_the_struct_and_its_text_in_a_whole_text()
+    return find_type_with_two_methods(["Box", "Vector{Box}"], true) == ""
+end
+
+# The thing of the method stays, so its history stays too.
+function test_binder_waiting_method_keeps_its_thing()
+    for is_whole in [false, true]
+        bound = make_bound_program(make_program())
+        if edit_text!(bound, make_reader_of("Box", "box.size"), false) != ""
+            return false
+        end
+        members = copy(load_thing!(bound, find_things(bound, "read_size")[1]).members)
+        text = combine_texts([BOX_TEXT, "\n\n", make_reader_of("Box", "box.size + 1")])
+        if is_whole
+            text = combine_texts(["# group main.gl\n\n", text])
+        end
+        if edit_text!(bound, text, is_whole) != "" || length(members) != 1 || load_thing!(bound, find_things(bound, "read_size")[1]).members != members
+            return false
+        end
+    end
+    return true
+end
+
+# A whole text without the struct takes it away, and its method waits again. The struct then comes back in one edit with a new text of the method.
+function test_binder_method_gets_a_struct_that_comes_back()
+    bound = make_bound_program(make_program())
+    method = make_reader_of("Box", "box.size")
+    if edit_text!(bound, join_texts([BOX_TEXT, method], "\n\n"), false) != "" || edit_text!(bound, show_main_group([method]), true) != ""
+        return false
+    end
+    changed = make_reader_of("Box", "box.size + 1")
+    return edit_text!(bound, join_texts([BOX_TEXT, changed], "\n\n"), false) == "" && show_without_errors(bound) == show_main_group([changed, BOX_TEXT])
+end
+
+# A method can wait for two types, and for the limit of a type parameter.
+function test_binder_waiting_method_gets_its_types_in_two_edits()
+    method = "function join_sizes(left::Left, right::Right)\n    return "
+    first = combine_texts([method, "1\nend"])
+    second = combine_texts([method, "2\nend"])
+    third = combine_texts([method, "3\nend"])
+    left = "struct Left\nend"
+    right = "struct Right\nend"
+    limited = "function read_size(box::T) where {T<:Shape}\n    return "
+    shape = "abstract type Shape end"
+    return show_edits([first, join_texts([left, second], "\n\n"), join_texts([right, third], "\n\n")], false) == show_main_group([third, left, right]) &&
+           show_edits([combine_texts([limited, "1\nend"]), join_texts([shape, combine_texts([limited, "2\nend"])], "\n\n")], false) ==
+           show_main_group([combine_texts([limited, "2\nend"]), shape])
+end
+
+# The struct can also come with a type parameter. The method then takes each `Box`, and its use of the field finds the field by its name.
+function test_binder_waiting_method_gets_a_struct_with_a_type_parameter()
+    box = "struct Box{T}\n    size::T\nend"
+    method = make_reader_of("Box", "box.size")
+    return show_edits([method, join_texts([box, method], "\n\n")], false) == show_main_group([method, box])
+end
