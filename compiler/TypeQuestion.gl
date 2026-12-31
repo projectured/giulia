@@ -472,6 +472,9 @@ const TYPE_QUESTION_SAME = 18                # whether a type is the type `other
 const TYPE_QUESTION_SAME_OF_VALUES = 19      # whether two values of open types have one type
 const TYPE_QUESTION_VECTOR = 20              # the number of `Vector{T}` for the type `T`
 const TYPE_QUESTION_BRACES = 21              # the type `Box{V}` for the type `Box` and the array `other` with the values in the braces
+const TYPE_QUESTION_APPLICABLE = 22          # whether a method takes the values of an array, whose first element is the function (`MethodQuestion.gl`)
+const TYPE_QUESTION_HAS_METHOD = 23          # whether a method takes the types of an array, whose first elements are the function and the names of keywords
+const TYPE_QUESTION_SIGNATURE = 24           # the type of the signature of the method that takes the types of an array, from the block with the slot `other` (`Signature.gl`)
 
 function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     requires(asks_type(node.name))

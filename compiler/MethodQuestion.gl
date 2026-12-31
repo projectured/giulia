@@ -1,0 +1,416 @@
+# The questions about the methods of a function that only the run knows: `applicable(f, values...)`, and a `hasmethod(f, Tuple{T...})` with a function value `f`, with the names of keywords, or with
+# a type that only the run knows. A `hasmethod` with the name of a function and with written types is `find_question_type!` in `Checker.gl`.
+#
+# The check makes one call of each of them: `%applicable(Any[f, values...])` and `%has_method(Any[f, names, types...])`. The names are `nothing` when the text has none, and a `nothing` before a type
+# says that the type stands in a `Type{…}`. The run process answers from a block of the function (`runtime/MethodQuestion.h`).
+#
+# The block of a function, of a closure and of a struct with a call is `asks typeof(f)`, that of the constructors of a type is `asks type Label`. The number of its slot stands behind the list of the
+# calls: in the description of the type of the value, and in the block `calls Label`. The block has the count of its entries, whether a method takes each count of values, and for each entry the count
+# of the values and four words:
+#
+# - the slot `has f(Any)` that selects one of the methods, a 0 when no method of the program takes this count, or the place of a list of types, as a number below 0. This list has for each value the count
+#   of the types that it can have, and their numbers. The count 0 stands for each type.
+# - what the language says about a value that no method takes: one of the numbers `TAKES_…`.
+# - the slot `has f(Any; ...::NamedTuple)` with the methods that have a keyword, a 0 when none has one, or a -1 when the language does not answer it yet.
+# - the place of the names of these keywords: for each method of this slot a -1 when it takes each name, or a text with a line for each name.
+#
+# A program without such a question does not need these blocks. So a block that only the description of a type or a block `calls Label` names comes in with the slot `calls of questions`, which the code
+# of a question about an open value names (`keep_type_block!` in `server/TestRun.gl`).
+const ASKS_SLOT_START = "asks "
+const QUESTION_SLOT = "calls of questions"
+
+const TAKES_NO_OTHER = 0                     # the answer is false
+const TAKES_EACH_VALUE = 1
+const TAKES_VALUE_WITH_LENGTH = 2            # the answer of `length` depends on the kind of the value
+const TAKES_UNKNOWN_VALUES = 3               # the run stops, because the language does not know which values Julia takes
+const TAKES_AFTER_ERROR = 4                  # the run stops, because a method has a type that does not exist
+
+# The most values of a question about a function with `...`, whose block has an entry for each count.
+const QUESTION_VALUE_LIMIT = 8
+
+function is_question_block(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, ASKS_SLOT_START)
+end
+
+# The block for the values of a type: of a function, of a closure, or of a struct with a call.
+function get_question_block(names::TextTable, type::Int)
+    return make_selection_slot(names, ASKS_SLOT_START, type)
+end
+
+# The block for the constructors of a type.
+function get_type_question_block(names::TextTable, type::Int)
+    return make_selection_slot(names, ASKS_SLOT_START, get_type_slot(names, type))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the reader
+
+const QUESTION_FORM = "write `hasmethod(f, Tuple{T...})` with a function, and with types or `typeof(x)` in the braces, or `hasmethod(f, Tuple{T...}, names)` with the names of keywords too"
+const APPLICABLE_FORM = "write `applicable(f, values...)` with a function and its values, and without a keyword"
+
+# Whether a node is a type such as `Tuple{Int,String}` in the text.
+function is_written_tuple(names::TextTable, node::Node)
+    return node.kind == NODE_PARAMETERS && get_text(names, node.name) == "Tuple"
+end
+
+# Whether a type in the `Tuple{T...}` of a `hasmethod` is one that only the run knows, but for `typeof(x)` and `Val{x}` of a variable.
+function asks_run_type(reader::PathReader, member::Node)
+    if is_type_of_variable(reader, member) || names_val_variable(reader, member)
+        return false
+    end
+    return stands_for_run_part(reader, member) || is_type_of_run_part(reader, member)
+end
+
+function is_type_of_variable(reader::PathReader, node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_TYPEOF && length(node.children) == 1 && node.children[1].kind == NODE_NAME && find_variable(reader, node.children[1].name) != 0
+end
+
+# Whether a node is a type such as `Type{type}` with a variable `type`.
+function is_type_of_run_part(reader::PathReader, node::Node)
+    return node.kind == NODE_PARAMETERS && node.name == NAME_TYPE_TYPE && length(node.children) == 1 && stands_for_run_part(reader, node.children[1])
+end
+
+# Whether the run process answers a `hasmethod` about the value of its function: the function is no name of the program, the question has the names of keywords, or only the run knows one of its types.
+function asks_function_value(reader::PathReader, node::Node)
+    called = node.children[1]
+    if length(node.children) == 3 || called.kind != NODE_NAME || find_variable(reader, called.name) != 0 || has_number(reader.reading.type_parameters, called.name) || is_language_name(called.name)
+        return true
+    end
+    for member in node.children[2].children
+        if asks_run_type(reader, member)
+            return true
+        end
+    end
+    return false
+end
+
+# Check a `hasmethod` about a function value.
+function check_function_question!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    check_expression!(reader, node.children[1], assigned)
+    check_asked_types!(reader, node.children[2], QUESTION_FORM, assigned)
+    if length(node.children) == 3
+        check_expression!(reader, node.children[3], assigned)
+    end
+end
+
+# Check a `which(f, Tuple{T...})`. Its function is a name.
+function check_signature_question!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    names = reader.reading.names
+    if length(node.children) != 2 || node.children[1].kind != NODE_NAME || !is_written_tuple(names, node.children[2]) || find_variable(reader, node.children[1].name) != 0 ||
+       has_number(reader.reading.type_parameters, node.children[1].name)
+        add_code_error!(reader.reading, node, WHICH_FORM)
+        return
+    end
+    check_used_name!(reader.reading, node.children[1].name, node.children[1].line)
+    check_asked_types!(reader, node.children[2], WHICH_FORM, assigned)
+end
+
+# Check the types of a question that the run process answers. The `Tuple{T...}` gets the form of a type in braces with parts that only the run knows: no name, and the node of the name as the first
+# child.
+function check_asked_types!(reader::PathReader, tuple::Node, form::String, assigned::Vector{Bool})
+    for member in tuple.children
+        if is_type_of_run_part(reader, member)
+            check_expression!(reader, member.children[1], assigned)
+        elseif is_limit_node(member)
+            add_code_error!(reader.reading, member, form)
+        elseif names_val_variable(reader, member)
+            add_code_error!(reader.reading, member, "a `Val` of a variable in a question about a function value or in a `which` is not in the language yet; ask with `applicable(f, values...)`")
+        else
+            check_expression!(reader, member, assigned)
+        end
+    end
+    last = tuple.first + ncodeunits("Tuple") - 1
+    tuple.children = join_nodes([Node(NODE_NAME, tuple.name, Node[], tuple.first, last, tuple.line, 0, 0, 0)], tuple.children)
+    tuple.name = 0
+end
+
+# Check that an `applicable` has a function and no keyword.
+function check_applicable!(reader::PathReader, node::Node)
+    is_good = length(node.children) > 0
+    for child in node.children
+        is_good = is_good && child.kind != NODE_KEYWORD
+    end
+    if !is_good
+        add_code_error!(reader.reading, node, APPLICABLE_FORM)
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the check
+
+# Whether the run process answers a `hasmethod` about a function value. The name of a struct with a default constructor is a value there too, because this constructor converts its values.
+function is_function_question(program::Program, node::Node)
+    return length(node.children) == 3 || node.children[2].name == 0 || node.children[1].kind != NODE_NAME || find_default_constructor(program, node.children[1].name) != 0
+end
+
+# Make the call `%applicable(Any[f, values...])` of an `applicable`, or `%has_method(Any[f, names, types...])` of a `hasmethod`.
+function make_question_call!(names::TextTable, node::Node)
+    values = node.children
+    if node.name == NAME_HASMETHOD
+        values = [node.children[1], make_inner_node(node, NODE_NAME, NAME_NOTHING, Node[])]
+        if length(node.children) == 3
+            values[2] = node.children[3]
+        end
+        tuple = node.children[2]
+        for index in 1:length(tuple.children)
+            if index > 1 || tuple.name != 0
+                add_question_type!(names, node, values, tuple.children[index])
+            end
+        end
+        node.name = NAME_HAS_METHOD
+    else
+        node.name = NAME_IS_APPLICABLE
+    end
+    node.children = [make_inner_node(node, NODE_TYPED_ARRAY, NAME_ANY, values)]
+end
+
+function add_question_type!(names::TextTable, node::Node, values::Vector{Node}, member::Node)
+    if member.kind == NODE_NAME && is_type_of_type(names, member.name) && !is_open_type_of_type(names, member.name)
+        push!(values, make_inner_node(node, NODE_NAME, NAME_NOTHING, Node[]))
+        push!(values, make_inner_node(member, NODE_NAME, get_type_of_value(names, member.name), Node[]))
+    elseif member.kind == NODE_PARAMETERS && member.name == NAME_TYPE_TYPE
+        push!(values, make_inner_node(node, NODE_NAME, NAME_NOTHING, Node[]))
+        push!(values, member.children[1])
+    else
+        push!(values, member)
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the code
+
+# The question goes to the run process with the array of the function and of what the question gives.
+function write_method_question!(writer::LlvmWriter, node::Node)
+    list = node.children[1]
+    asked = write_value!(writer, list)
+    note_asked_function!(writer.checker, list.children[1])
+    question = TYPE_QUESTION_APPLICABLE
+    if node.name == NAME_HAS_METHOD
+        question = TYPE_QUESTION_HAS_METHOD
+    end
+    return add_value!(writer, ["icmp ne i64 ", write_type_answer!(writer, node, question, asked, "null"), ", 0"])
+end
+
+# Note the block that answers a question. The code of a question about an exact function names its block. Each other one brings in the block of each function whose type has a description, and of each
+# type that can be a value.
+function note_asked_function!(checker::FunctionChecker, called::Node)
+    program = checker.program
+    names = program.names
+    if is_named_type(called) && !names_unknown_type(names, called.name)
+        if has_constructor_calls(program, called.name)
+            add_slot!(checker, get_number!(names, TYPE_CALL_SLOT))
+            add_slot!(checker, get_type_question_block(names, called.name))
+        end
+        return
+    elseif is_function_type(names, called.type) || is_exact_type(program, called.type) && !is_type_of_types(called.type)
+        if length(list_value_calls(program, called.type)) > 0
+            add_slot!(checker, get_question_block(names, called.type))
+        end
+        return
+    end
+    add_slot!(checker, get_number!(names, QUESTION_SLOT))
+    if called.type == NAME_ANY || holds_type_value(names, called.type)
+        add_slot!(checker, get_number!(names, TYPE_CALL_SLOT))
+        add_slot!(checker, get_number!(names, EACH_TYPE_SLOT))
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the block
+
+# The calls in the description of a type of values.
+function list_value_calls(program::Program, type::Int)
+    names = program.names
+    if is_function_type(names, type) || is_own_type(names, type) && !is_union_type(names, type) && ask_tree_kind(program, type) != NODE_ABSTRACT_TYPE
+        return list_called_calls(program, type)
+    end
+    return Int[]
+end
+
+# The code of a slot `asks typeof(f)` or `asks type Label`.
+function compute_question_block(program::Program, slot::Int)
+    names = program.names
+    asked = get_inner_slot(names, slot)
+    checker = make_slot_checker(program, slot)
+    calls = Int[]
+    if is_type_slot(names, asked)
+        calls = list_block_calls(program, get_slot_type(names, asked))
+    else
+        calls = list_value_calls(program, asked)
+    end
+    takes_each_count = "0"
+    entries = Int[]
+    takes_keyword = false
+    for call in calls
+        count = count_entry_values(names, call)
+        if count == -1
+            takes_each_count = "1"
+            add_question_counts!(program, entries, calls, call)
+        elseif count == -2
+            takes_keyword = true
+        else
+            push!(entries, call)
+        end
+    end
+    words = [make_number_text(length(entries)), takes_each_count]
+    lists = String[]                         # the lists behind the entries
+    start = 2 + QUESTION_ENTRY_SIZE * length(entries)
+    for call in entries
+        push!(words, make_number_text(count_entry_values(names, call)))
+        if is_closure_slot(names, call)
+            add_closure_question!(checker, words, lists, start, call, takes_keyword)
+        else
+            add_method_question!(checker, words, lists, start, call, takes_keyword)
+        end
+    end
+    if program.worker.needed != 0
+        return ""
+    end
+    for word in lists
+        push!(words, word)
+    end
+    slots = [slot]
+    for called in checker.called_slots
+        push!(slots, called)
+    end
+    return write_code(program, slots, combine_texts(["; the questions about the methods of ", get_text(names, asked), "\n@f\$0 = constant ", write_words(words), ", align 8\n"]))
+end
+
+const QUESTION_ENTRY_SIZE = 5
+
+# Add the call of each other count of values that a method with `...` takes. `list_call` is its call `f(Vararg{Any})`.
+function add_question_counts!(program::Program, entries::Vector{Int}, calls::Vector{Int}, list_call::Int)
+    names = program.names
+    first = get_slot_types(names, list_call)
+    pop!(first)
+    for count in 0:QUESTION_VALUE_LIMIT
+        types = copy(first)
+        for index in 1:count
+            push!(types, NAME_ANY)
+        end
+        call = get_slot!(names, find_function_name(program, list_call), types)
+        if !has_number(calls, call) && has_possible_method(program, call)
+            push!(entries, call)
+        end
+    end
+end
+
+# The four words of a closure, whose text has the types of its values.
+function add_closure_question!(checker::FunctionChecker, words::Vector{String}, lists::Vector{String}, start::Int, call::Int, takes_keyword::Bool)
+    names = checker.program.names
+    push!(words, make_number_text(-(start + length(lists))))
+    rule = TAKES_NO_OTHER
+    for type in get_slot_types(names, call)
+        if type == NAME_ANY
+            push!(lists, "0")
+            continue
+        end
+        if names_unknown_type(names, type) || holds_tuples(names, type) || is_selecting_type(names, type)
+            rule = TAKES_UNKNOWN_VALUES
+        end
+        members = get_member_types(names, type)
+        if rule == TAKES_UNKNOWN_VALUES
+            members = Int[]
+        end
+        push!(lists, make_number_text(length(members)))
+        for member in members
+            push!(lists, add_type_word!(checker, member))
+        end
+    end
+    push!(words, make_number_text(rule))
+    if takes_keyword
+        push!(words, "-1")
+    else
+        push!(words, "0")
+    end
+    push!(words, "0")
+end
+
+# The four words of a call that selects one of the methods of a function, of a type or of a struct.
+function add_method_question!(checker::FunctionChecker, words::Vector{String}, lists::Vector{String}, start::Int, call::Int, takes_keyword::Bool)
+    program = checker.program
+    names = program.names
+    if converts_each_value(program, call)
+        # The default constructor of a struct changes each value into the type of its field.
+        push!(words, make_number_text(-(start + length(lists))))
+        push!(words, make_number_text(TAKES_NO_OTHER))
+        for type in get_slot_types(names, call)
+            push!(lists, "0")
+        end
+    elseif find_question_obstacle(program, call) != 0
+        push!(words, "0")
+        push!(words, make_number_text(TAKES_AFTER_ERROR))
+    else
+        add_has_word!(checker, words, call)
+        push!(words, make_number_text(find_other_values(program, call)))
+    end
+    if !takes_keyword
+        push!(words, "0")
+        push!(words, "0")
+        return
+    end
+    keyword_call = make_keyword_slot(names, call, [NAME_DOTS], [NAME_NAMED_TUPLE])
+    methods = find_possible_methods(program, keyword_call)
+    texts = String[]
+    has_keyword = false
+    for method in methods
+        tree = ask_tree(program, get_general_slot(names, find_keyword_method(program, get_positional_slot(names, method))))
+        has_keyword = has_keyword || has_keywords(tree)
+        add_keyword_names!(names, texts, tree)
+    end
+    if !has_keyword || find_question_obstacle(program, call) != 0
+        push!(words, "0")
+        push!(words, "0")
+        return
+    end
+    add_has_word!(checker, words, keyword_call)
+    push!(words, make_number_text(start + length(lists)))
+    for text in texts
+        push!(lists, text)
+    end
+end
+
+# Add the slot `has f(Any)` of a call, or a 0 when no method of the program can take it.
+function add_has_word!(checker::FunctionChecker, words::Vector{String}, call::Int)
+    if length(find_possible_methods(checker.program, call)) == 0
+        push!(words, "0")
+    else
+        push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(checker.program.names, HAS_SLOT_START, call)))]))
+    end
+end
+
+# Add the names of the keywords of a method as words, or a -1 when the method takes each keyword.
+function add_keyword_names!(names::TextTable, words::Vector{String}, tree::Node)
+    texts = String[]
+    for keyword in list_keywords(tree)
+        if keyword.name == NAME_DOTS
+            push!(words, "-1")
+            return
+        end
+        push!(texts, get_text(names, keyword.name))
+        push!(texts, "\n")
+    end
+    add_text_words!(words, combine_texts(texts))
+end
+
+# Whether a call is that of the default constructor of a struct. The one of `Box(value::T) where {T}` takes only the values that give the type in the braces.
+function converts_each_value(program::Program, call::Int)
+    names = program.names
+    type = find_function_name(program, call)
+    if is_language_name(type) || is_abstract_type(program, type) || !has_braces(names, type) && takes_type_parts(program, type)
+        return false
+    end
+    constructor = find_default_constructor(program, type)
+    return constructor != 0 && length(get_slot_types(names, get_inner_slot(names, constructor))) == length(get_slot_types(names, call))
+end
+
+# What the language says about the values that no method of the program takes.
+function find_other_values(program::Program, call::Int)
+    name = find_function_name(program, call)
+    count = length(get_slot_types(program.names, call))
+    if !is_language_name(name) || name == NAME_DECLARE || is_listed_name(name)
+        return TAKES_NO_OTHER
+    elseif count == 2 && (name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_ISEQUAL) || count == 1 && (name == NAME_HASH || name == NAME_REPR) || name == NAME_PRINT || name == NAME_PRINTLN ||
+           name == NAME_STRING_CALL
+        return TAKES_EACH_VALUE
+    elseif count == 1 && name == NAME_LENGTH
+        return TAKES_VALUE_WITH_LENGTH
+    end
+    return TAKES_UNKNOWN_VALUES
+end

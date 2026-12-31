@@ -114,7 +114,7 @@ end
 function is_wrong_type(program::Program, type::Int)
     names = program.names
     if is_plain_or_address(names, type) || is_union_type(names, type) || is_array_type(names, type) || get_type_name(names, type) == NAME_ABSTRACT_ARRAY ||
-       is_open_tuple_type(names, type)
+       is_open_tuple_type(names, type) || is_type_of_type(names, type) || is_signature_type(names, type)
         return false
     end
     return !is_layout_valid(ask_layout(program, type))
@@ -174,7 +174,7 @@ function compute_description(program::Program, slot::Int)
     elseif is_open_tuple_type(names, type)
         kind = DESCRIPTION_REPEATED
         llvm_type = "{}"
-    elseif is_abstract_type(program, type) || is_wrong_type(program, type)
+    elseif is_type_of_type(names, type) || is_signature_type(names, type) || is_abstract_type(program, type) || is_wrong_type(program, type)
         kind = DESCRIPTION_ABSTRACT
         llvm_type = "{}"
     elseif is_plain_or_address(names, type)
@@ -239,6 +239,8 @@ function compute_description(program::Program, slot::Int)
         if length(calls) > 0 || is_function_type(names, type)
             calls_place = 8 * (start + length(julia))
             add_calls!(names, calls, slots, julia)
+            push!(slots, get_question_block(names, type))
+            push!(julia, combine_texts(["\$", make_number_text(length(slots) - 1)]))
         end
     end
     if has_described_braces(program, type)
@@ -278,6 +280,10 @@ end
 function list_described_supertypes(program::Program, type::Int)
     if type == NAME_TYPE_TYPE
         return Int[]                    # the list of `Type` has the types whose values are types
+    elseif is_type_of_type(program.names, type) && is_limit(program.names, get_type_of_value(program.names, type))
+        return [NAME_TYPE_TYPE]
+    elseif is_type_of_type(program.names, type)
+        return [get_type_of_type(program, get_type_of_value(program.names, type)), NAME_TYPE_TYPE]
     end
     has_open_part = type != NAME_ANY && !is_union_type(program.names, type) && leaves_part_open(program, type)
     supertypes = Int[]
@@ -321,7 +327,7 @@ function has_described_braces(program::Program, type::Int)
     names = program.names
     if get_type_name(names, type) == NAME_VECTOR
         return !is_vector_type(names, type)
-    elseif get_type_name(names, type) == NAME_ABSTRACT_ARRAY
+    elseif get_type_name(names, type) == NAME_ABSTRACT_ARRAY || is_type_of_type(names, type)
         return true
     end
     return is_own_type(names, type) && !is_union_type(names, type) && !is_function_type(names, type) && takes_type_parts(program, get_type_name(names, type))
@@ -443,7 +449,7 @@ function count_entry_values(names::TextTable, call::Int)
 end
 
 # Add the list of calls of a type to the words at the end of its description, and the slot of each entry to `slots`. The count of a call is that of its values
-# without the called one.
+# without the called one. The caller adds the slot of the block that answers the questions about these calls (`MethodQuestion.gl`).
 function add_calls!(names::TextTable, calls::Vector{Int}, slots::Vector{Int}, words::Vector{String})
     push!(words, make_number_text(length(calls)))
     for call in calls
@@ -501,6 +507,14 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
     end
     if kind == VALUE_ARRAY
         push!(part, add_type_slot!(names, slots, get_element_type(names, type)))
+    elseif is_signature_type(names, type)
+        # No tuple has this type, so its parts have no place.
+        parts = list_tuple_types(names, type)
+        push!(part, make_number_text(length(parts)))
+        for inner in parts
+            push!(part, "0")
+            push!(part, add_type_slot!(names, slots, inner))
+        end
     elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
         layout = ask_layout(program, type)
         count = count_shown_fields(type, count_closure_fields(names, layout))
@@ -614,7 +628,7 @@ function compute_object_seed(program::Program, type::Int)
         return "\$0"
     elseif is_fixed_in_julia(type)
         return "1"
-    elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_abstract_type(program, type) ||
+    elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_type_of_type(program.names, type) || is_abstract_type(program, type) ||
            ask_layout(program, type).is_mutable
         return "0"
     end
@@ -642,7 +656,7 @@ function get_value_kind(program::Program, type::Int)
         return VALUE_POINTER
     elseif is_vector_type(program.names, type)
         return VALUE_ARRAY
-    elseif is_open_type(program, type) || is_wrong_type(program, type)
+    elseif is_type_of_type(program.names, type) || is_open_type(program, type) || is_wrong_type(program, type)
         return VALUE_OPEN
     elseif is_function_type(program.names, type)
         return VALUE_FUNCTION

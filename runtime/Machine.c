@@ -647,13 +647,19 @@ static bool is_called_type(char **table, const char *called) { return find_julia
 // In a program with new code, this function of `NewCode.h` makes the machine code or the block of a slot that waits for its first use.
 static char *(*fill_entry)(int64_t slot);
 
-// The block of a slot that the code of the run does not always have, such as `calls Label`, or NULL. The table can end before the slot. The mark says that a test read the block.
-static const int64_t *find_kept_block(char **table, int64_t slot) {
+// The block of a slot that the code of the run does not always have, or NULL. The table can end before the slot.
+static const int64_t *find_unmarked_block(char **table, int64_t slot) {
     const Machine *run = (const Machine *)table[0];
     if (slot < 1 || slot > run->name_count || !table[slot] || table[slot] == run->missing_entry) return NULL;
     if (fill_entry) fill_entry(slot);
-    ((char *)table)[-slot] = 1;
     return (const int64_t *)table[slot];
+}
+
+// Such a block, for example `calls Label`, with the mark that a test read it.
+static const int64_t *find_kept_block(char **table, int64_t slot) {
+    const int64_t *block = find_unmarked_block(table, slot);
+    if (block) ((char *)table)[-slot] = 1;
+    return block;
 }
 
 // The list of the calls of a value: their count, and for each one the count of its values, or a `CallMark`, and the slot of its entry. NULL when no call takes the value. The list of a
@@ -2645,6 +2651,9 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
     if (other_description->kind == DESCRIPTION_UNION) {
         for (int64_t index = 1; index <= other_above[0]; index++)
             if (is_type_below(table, type, other_above[index], reads)) return true;
+        // A type such as `Type{<:Item}` names the type `Type` above it.
+        for (int64_t index = 1; index <= above[0]; index++)
+            if (above[index] == other) return true;
         return false;
     }
     // Here the type is `Any` or `Type`, and the other type is neither one of them nor a union. The last type in the list of `Type` is `Core.AnyType`, which is above it too.
@@ -4996,6 +5005,7 @@ void forget_known_types(void) {
 #pragma GCC push_options
 #pragma GCC optimize("Os")
 #endif
+#include "MethodQuestion.h"
 #include "JoinedType.h"
 #include "PromotedType.h"
 #if !defined(__clang__)

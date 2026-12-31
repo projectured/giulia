@@ -2962,6 +2962,11 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         end
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
+    elseif name == NAME_SIGNATURE
+        add_value_steps!(facts, checker, node.children[1])
+        add_open_step!(facts, STEP_OPEN_USE, NAME_WHICH, node.number)
+        add_make!(facts, checker, name, node)
+        return add_new_value!(facts, 0, node)
     elseif name == NAME_CHANGE
         add_value_steps!(facts, checker, node.children[1])
         value = place_value!(facts, checker, add_value_steps!(facts, checker, node.children[2]), node.children[2].type, NAME_ANY, node)
@@ -3047,6 +3052,10 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         # The run process finds the type of a tuple from its parts. A tuple with a part of an open type goes into a box for this question.
         add_box!(facts, checker, node.children[1].type, NAME_ANY, node.children[1])
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+    elseif name == NAME_IS_APPLICABLE
+        add_open_step!(facts, STEP_OPEN_USE, NAME_APPLICABLE, node.number)
+    elseif name == NAME_HAS_METHOD
+        add_open_step!(facts, STEP_OPEN_USE, NAME_HASMETHOD, node.number)
     end
     add_operation_throws!(facts, checker, node)
     if name == NAME_UNSAFE_STRING

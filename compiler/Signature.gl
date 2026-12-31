@@ -1,0 +1,187 @@
+# `which(f, Tuple{T...})` and the type of the signature of a method.
+#
+# The check changes `which(f, Tuple{T...})` into `Base.which(%signature(Any[T...]), nothing)`. The library has this method, which puts the signature into a `Method`. The run process selects the
+# method as for a `hasmethod` and reads its signature from the block `signature f(Any)`: the slot `has f(Any)` or a 0, the signature of the method that the language has for each struct or a 0,
+# whether the language has other methods, the type `Nothing` for a call that no method takes, and for each method of `has f(Any)` the type of its signature or a 0.
+#
+# The type of a signature is a tuple type, such as `Tuple{typeof(apply),Any,Group}`. A method with `::Type{Label}` has `Tuple{typeof(make),Type{Label}}`, which is a type of its own: a value
+# `(make, Label)` has the type `Tuple{typeof(make),DataType}`. So such a type stands only as a value, and its description has no places of fields.
+const SIGNATURE_SLOT_START = "signature "
+
+function is_signature_block(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, SIGNATURE_SLOT_START)
+end
+
+const WHICH_FORM = "write `which(f, Tuple{T...})` with the name of a function, and with types or `typeof(x)` in the braces, or `which(name)` for the path of a program"
+
+# ------------------------------------------------------------------------------------------------------------------------------ the type of a signature
+
+# Whether a type is a tuple type with a part such as `Type{Label}` or `Type{<:Item}`.
+function is_signature_type(names::TextTable, type::Int)
+    if type <= LAST_SIGN || find_part(get_text(names, type), "Type{", 7) == 0 || !is_tuple_type(names, type) || is_named_tuple_type(names, type)
+        return false
+    end
+    for part in list_tuple_types(names, type)
+        if is_type_of_type(names, part)
+            return true
+        end
+    end
+    return false
+end
+
+# Check a type of a signature as a value. Each part and the type in each `Type{…}` must be a type that a value of the program can have.
+function find_signature_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    for part in list_tuple_types(names, node.name)
+        inner = part
+        if is_type_of_type(names, part)
+            inner = get_part_type(names, get_type_of_value(names, part))
+        end
+        if names_unknown_type(names, inner)
+            add_check_error!(checker, node, combine_texts(["the type ", get_text(names, node.name), " as a value", NOT_CHECKED_YET]))
+            return 0
+        elseif find_type!(checker, inner, node) == 0
+            return 0
+        end
+    end
+    return NAME_DATA_TYPE
+end
+
+# The type of the signature of a method, or 0 when the language does not have it yet: one that names a type parameter at two places, such as `same(first::T, second::T) where {T}`, a method of the
+# language itself, or one with a `Val{:dark}`.
+function make_signature_type(program::Program, method::Int)
+    names = program.names
+    written = get_general_slot(names, method)
+    if has_slot_start(names, written, REST_SLOT_START)
+        written = get_rest_method(names, written)
+    elseif is_placed_slot(names, written) || has_slot_start(names, written, LANGUAGE_SLOT_START) || has_slot_start(names, written, SPREAD_SLOT_START) || has_slot_start(names, written, FIRST_SLOT_START)
+        return 0
+    end
+    signature = ask_signature(program, written)
+    for parameter in signature.parameters
+        count = 0
+        for type in signature.types
+            count = count + count_type_uses(names, type, parameter.name)
+        end
+        for other in signature.parameters
+            count = count + 2 * count_type_uses(names, other.children[1].name, parameter.name)
+        end
+        if count > 1
+            return 0
+        end
+    end
+    types = [make_named_function_type(names, find_method_name(program, written))]
+    for type in signature.types
+        opened = open_parameter_type(names, type, signature.parameters)
+        inner = opened
+        if is_type_of_type(names, opened) && get_type_of_value(names, opened) == make_limit(names, NAME_ANY)
+            opened = NAME_TYPE_TYPE
+            inner = opened
+        elseif is_type_of_type(names, opened)
+            inner = get_part_type(names, get_type_of_value(names, opened))
+        end
+        if names_unknown_type(names, inner) || !has_type_description(program, inner)
+            return 0
+        end
+        push!(types, opened)
+    end
+    return make_tuple_type(names, types)
+end
+
+# How many places of a type name another type.
+function count_type_uses(names::TextTable, type::Int, name::Int)::Int
+    if type == name
+        return 1
+    elseif is_limit(names, type)
+        return count_type_uses(names, get_limit_type(names, type), name)
+    end
+    count = 0
+    if has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            count = count + count_type_uses(names, part, name)
+        end
+    end
+    return count
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the check and the code
+
+# Whether a call is the `which(f, Tuple{T...})` of the text.
+function is_signature_question(node::Node)
+    return node.name == NAME_WHICH && length(node.children) == 2 && node.children[2].kind == NODE_PARAMETERS && node.children[2].name == 0
+end
+
+# Change a `which(f, Tuple{T...})` into the call of the method of the library. Return whether it has no error.
+function make_signature_call!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    called = node.children[1]
+    if is_language_name(called.name) && !takes_methods(called.name) || stands_for_type(program, called.name)
+        add_check_error!(checker, called, combine_texts(["a `which` of ", get_text(names, called.name), " is not in the language yet; it takes the name of a function that has methods of the program"]))
+        return false
+    elseif !is_language_name(called.name) && !check_question_function!(checker, called, "`which`", "ask for")
+        return false
+    end
+    values = Node[]
+    types = Int[]
+    members = node.children[2].children
+    for index in 2:length(members)
+        add_question_type!(names, node, values, members[index])
+        push!(types, NAME_ANY)
+    end
+    call = get_slot!(names, called.name, types)
+    obstacle = find_question_obstacle(program, call)
+    if obstacle != 0
+        set_obstacle!(checker, obstacle, node)
+        return false
+    end
+    question = make_inner_node(node, NODE_CALL, NAME_SIGNATURE, [make_inner_node(node, NODE_TYPED_ARRAY, NAME_ANY, values)])
+    question.target = add_slot!(checker, make_selection_slot(names, SIGNATURE_SLOT_START, call))
+    node.children = [question, make_inner_node(node, NODE_NAME, NAME_NOTHING, Node[])]
+    return true
+end
+
+# The run process gives the address of the description of the signature.
+function write_signature_question!(writer::LlvmWriter, node::Node)
+    asked = write_value!(writer, node.children[1])
+    block = add_value!(writer, ["inttoptr i64 ", combine_texts(["\$", make_number_text(node.target)]), " to ptr"])
+    found = write_type_answer!(writer, node, TYPE_QUESTION_SIGNATURE, asked, block)
+    return write_open_type_value!(writer, node, add_value!(writer, ["inttoptr i64 ", found, " to ptr"]))
+end
+
+# The code of a slot `signature f(Any)`.
+function compute_signature_block(program::Program, slot::Int)
+    names = program.names
+    call = get_inner_slot(names, slot)
+    checker = make_slot_checker(program, slot)
+    words = String[]
+    add_has_word!(checker, words, call)
+    name = find_function_name(program, call)
+    if name == NAME_SHOW && length(get_slot_types(names, call)) == 2
+        push!(words, add_type_word!(checker, make_tuple_type(names, [make_named_function_type(names, NAME_SHOW), NAME_IO, NAME_ANY])))
+    else
+        push!(words, "0")
+    end
+    if is_language_name(name) && !needs_program_method(name, length(get_slot_types(names, call)))
+        push!(words, "1")
+    else
+        push!(words, "0")
+    end
+    push!(words, add_type_word!(checker, NAME_NOTHING_TYPE))
+    for method in find_possible_methods(program, call)
+        type = make_signature_type(program, method)
+        if type == 0
+            push!(words, "0")
+        else
+            push!(words, add_type_word!(checker, type))
+        end
+    end
+    if program.worker.needed != 0
+        return ""
+    end
+    slots = [slot]
+    for called in checker.called_slots
+        push!(slots, called)
+    end
+    return write_code(program, slots, combine_texts(["; the signatures of the methods of ", get_text(names, call), "\n@f\$0 = constant ", write_words(words), ", align 8\n"]))
+end
