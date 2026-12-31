@@ -250,6 +250,34 @@ end
     end
 end
 
+# The first edit of a branch checks each definition, so none waits for a walk over the whole program. Such a walk asks for more codes, and each code in the store costs time in the next edits.
+@testset "a branch without a method before the edit gets no code that only a walk over the whole program asks for" begin
+    text = """
+        struct Label
+            text::String
+        end
+        function is_label(type)
+            return type === Label
+        end
+        function make_item(type, value)
+            return type(value)
+        end
+        """
+    other = "function get_one()\n    return 1\nend\n"
+    list_marks(folder) = [String(name) for (name,) in run_store_query(folder, "SELECT DISTINCT text FROM states JOIN texts ON number = question / 64 WHERE question % 64 = ? AND text LIKE 'calls of %'",
+                                                                      Giulia.CompilerInJulia.ASK_CODE)]
+    is_good(answer) = first(answer) == 0 && contains(last(answer), "\"errors\": []")
+    # The first edit, an edit after a deletion of each definition, and a merge into a branch whose definitions are all deleted.
+    for steps in ([("set", "main") => text], [("set", "main") => other, ("delete", "main", "get_one") => "", ("set", "main") => text],
+                  [("branch", "other", "main") => "", ("set", "other") => other, ("delete", "other", "get_one") => "", ("set", "main") => text, ("merge", "main", "other") => ""])
+        folder = mktempdir()
+        with_new_server(folder) do send
+            @test all(command[1] == "branch" ? first(send(command...; input)) == 0 : is_good(send(command...; input)) for (command, input) in steps)
+            @test list_marks(folder) == []
+        end
+    end
+end
+
 const LIBRARY_TYPES = """
     function open_value(value)::Any
         return value
