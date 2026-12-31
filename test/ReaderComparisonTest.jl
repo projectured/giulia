@@ -128,13 +128,13 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     minus = filter(contains(r"[ \n]-c"), later_values)
     @test compare_readers(minus) == (; accepted = length(minus), rejected = 0, stricter = 0, different = 0)
     @test compare_readers(make_lists(["[a|b]", "[a|b, c]", "[a, [b|c]]", "a[b|c]", "[[a, b]|c]", "[f(a, b)|c, a]"])).different == 0
-    # `[a; b]` joins its parts, and a new line divides two of them as a `;` does. Two `;` side by side and two values without a sign between them make a matrix, which the language does not write so.
+    # `[a; b]` joins its parts, and a new line divides two of them as a `;` does. A space divides two values of a row. Two `;` side by side make an array that the language does not write so.
     starts, gaps = ("", "Vector{Int}", "a", "f(a)"), (";", "; ", " ;\n", "\n", "\n\n # c\n", "; # c\n", "\n;", ";;", "; ;", " ", ",", ";,", ",;")
     parts = ("b", "f(c)", "c...", "-c", " -c", "[b; c]", "(b, c)", "x -> x", "b => c", "a ? b : c", "b = c", "(b = c)", "b += c", "b[1] = c", "@m(b)", "\"a\"", "x for x in b")
-    lists = ["function f(a, b, c)\n x = $start[$first$gap$second$rest]\n return x\nend" for start in starts for first in ("a", "a...", "a = 1") for gap in gaps for second in parts for rest in ("", ";", "; a", "\n a")]
-    lists = [lists; ["function f(a, b, c)\n x = $start[$value]\n return x\nend" for start in starts for value in ("a;", "a...;", "a;\n", "a\n;", ";", "a;;", "; a", "\n a; b", "a; b; c; a")]]
+    lists = ["function f(a, b, c)\n x = $start[$first$gap$second$rest]\n return x\nend" for start in starts for first in ("a", "a...", "a = 1") for gap in gaps for second in parts for rest in ("", ";", "; a", "\n a", " a", " -a")]
+    lists = [lists; ["function f(a, b, c)\n x = $start[$value]\n return x\nend" for start in starts for value in ("a;", "a...;", "a;\n", "a\n;", ";", "a;;", "; a", "\n a; b", "a; b; c; a", "a b; c a; b b", "a b\n c a", "a [b] (c)", "a b # c\n c a", "a -b; c 1", "a :b", "a : b c", "a 'b' \"c\"", "a\tb", "a b;\n\n c a\n", "\n a b", "a b \n", "a b \n;", "b[a[end b]]", "b[a[end end; 1 end]]", "a[1 end]", "a[1; end]")]]
     result = compare_readers(lists)
-    @test result.different == 0 && result.accepted > 2000
+    @test result.different == 0 && result.accepted > 3500
     # The same for a task without parentheses, whose value ends at a space before the first comma and behind it.
     tasks = make_lists(["[@async b|c]", "[@async b|c, a]", "[a, @async b|c]", "[a, @async b|c, a]", "[a, @async(b)|c]", "[a, (@async b)|c]", "[a, @async f(b|c)]", "[a, @async [b|c]]", "[a, @async [b, b|c]]", "f(a, @async b|c)",
                         "[@async[b]|c]", "[a, @async[b]|c]", "[a, @async[b]|c, a]", "f(a, @async[b, b]|c)", "[@async[b|c], a]"])

@@ -2169,9 +2169,10 @@ function ends_joined_part(parser::Parser, is_line_end::Bool)
     return is_sign(token, NAME_SEMICOLON) || is_line_end && !is_sign(token, NAME_RIGHT_BRACKET) && !is_sign(token, NAME_COMMA)
 end
 
-# Whether one more value of a row of `[a b; c d]` starts here, in the line of the value before it. In brackets, a space ends a value.
+# Whether one more value of a row of `[a b; c d]` starts here, in the line of the value before it. In brackets, a space ends a value. In an index, `end` is a value.
 function starts_row_value(parser::Parser)
-    return !is_adjacent(parser) && has_other_value(parser, true) && !is_keyword(get_token(parser), NAME_FOR)
+    token = get_token(parser)
+    return !is_adjacent(parser) && !is_keyword(token, NAME_FOR) && (has_other_value(parser, true) || parser.is_in_index && is_keyword(token, NAME_END))
 end
 
 # A row of `[a b; c d]` as a `NODE_LIST`, from the end of its first value on. A row with one value is this value.
@@ -2222,6 +2223,7 @@ function has_joined_parts(values::Vector{Node})
     return length(values) == 1 && values[1].kind == NODE_LIST
 end
 
+const LAST_INDEX_FORM = "`end` is a place only in an index, as in `items[end]`"
 const ROW_END_FORM = "a matrix with one row needs no `;` behind the row"
 const ROW_LIST_FORM = "`...` can stand in `[a b]` only when the matrix has one row; join the rows with `[first; second]`"
 
@@ -2560,6 +2562,8 @@ function parse_index!(parser::Parser, start::Token, object::Node)::Node
         return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [object])
     elseif is_list && length(values) == 1 && is_list_loop(values[1]) && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
         return finish_list_rule(parser, start, object, values[1])
+    elseif is_list && has_joined_parts(values) && !was_in_index && has_end_inside(values[1], 1)
+        return finish_other(parser, start, LAST_INDEX_FORM)
     elseif is_list && has_joined_parts(values)
         return finish_joined_parts(parser, start, [object], values[1].children)
     elseif is_list && length(values) == 1 && is_list_loop(values[1])
