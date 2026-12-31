@@ -7937,8 +7937,10 @@ sizes = measure.(texts, 2) .^ base
 - **The check makes one loop of all calls with a dot that stand in each other,** a list from a rule over the places of the result. The values without a dot run one time before the loop, in their order in the text. So the type of the elements, the machine code
   and an instance have no new rule: they are those of a list from a rule.
 - **The library gives the elements, the shape and the result.** A shape has a type of its own for one value, a tuple, a list and a matrix. So the compiler knows from the types alone that `a .+ b` is a `Vector{Float64}`, a `Tuple{Int,Int}` or a `Float64`, and
-  the loop has no test for the kind of a value. An own type has a method of `broadcastable`, as in Julia.
-- **The names of these functions stand in the tree behind the call.** So a program finds them as each other name of its text, and an edit of `broadcastable` compiles the calls again that use it.
+  the loop has no test for the kind of a value. An own type has a method of `Base.broadcastable`, as in Julia.
+- **The names of these functions stand in the tree behind the call.** So a program finds them as each other name of its text, and an edit of `Base.broadcastable` compiles the calls again that use it.
+- **They are the same names in each program,** as `Base.vcat` for `[a; b]` ([decision 364](#364-a-matrix-in-brackets-and-a-list-with-two-loops-are-calls-of-the-library)): `Base.broadcastable` and `Base.dotview` of Julia, and names such as
+  `Base._get_dotted_item`. The text of the form has no place for the number that a store gives to each other name.
 - **A range stays a range.** Julia gives `(1:3) .+ 1` its own method, and the result is `2:4`. The check asks the library for this range before the loop, and `nothing` means that the loop computes the result. A range that the language has not, as the one of
   `(1:3) .* 2`, stops the run with its reason. A list in its place would be a wrong type without a message.
 - **`items .= measure.(texts)` is the same loop with a write in each step.** It makes no new list, and a call that throws leaves the elements that the loop wrote before it, as in Julia. A place such as `items[2:end]` is a view of the list. A value that is a view gets a

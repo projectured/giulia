@@ -250,16 +250,14 @@ function finish_dotted_call(parser::Parser, start::Token, call::Node)
         return finish_other(parser, start, DOTTED_CALL_FORM)
     end
     children = [call]
-    push!(children, make_library_name(parser, call, "broadcastable"))
-    push!(children, make_library_name(parser, call, "get_dotted_item"))
-    push!(children, make_library_name(parser, call, "get_dotted_shape"))
-    push!(children, make_library_name(parser, call, "find_dotted_range"))
-    push!(children, make_library_name(parser, call, "finish_dotted_call"))
+    for name in NAME_BROADCASTABLE:NAME_DOTTED_RESULT
+        push!(children, make_library_name(call, name))
+    end
     return finish_node(parser, start, NODE_DOTTED_CALL, 0, children)
 end
 
-function make_library_name(parser::Parser, call::Node, name::String)
-    return Node(NODE_NAME, get_number!(parser.names, name), Node[], call.last, call.last, call.line, 0, 0, 0)
+function make_library_name(call::Node, name::Int)
+    return Node(NODE_NAME, name, Node[], call.last, call.last, call.line, 0, 0, 0)
 end
 
 function finish_other(parser::Parser, start::Token, message::String)
@@ -1589,8 +1587,11 @@ function finish_dotted_assignment!(parser::Parser, start::Token, sign::Int, plac
         new_value = finish_dotted_call(parser, start, operation)
     end
     call = finish_node(parser, start, NODE_CALL, NAME_ASSIGN, [place, new_value])
-    names = [make_library_name(parser, call, "assign_dotted!"), make_library_name(parser, call, "view"), make_library_name(parser, call, "take_dotted_value"), make_library_name(parser, call, "find_stored_shape")]
-    return finish_node(parser, start, NODE_DOTTED_CALL, 0, [call, names[1], names[2], names[3], names[4]])
+    children = [call]
+    for name in NAME_ASSIGN_DOTTED:NAME_STORED_SHAPE
+        push!(children, make_library_name(call, name))
+    end
+    return finish_node(parser, start, NODE_DOTTED_CALL, 0, children)
 end
 
 # The first use of a value that a short form uses two times, but that runs one time. A name, a type and a literal stand two times in the tree. Each other value gets a
@@ -2900,7 +2901,7 @@ function parse_type_list!(parser::Parser)::Node
     return finish_node(parser, start, NODE_LIST, 0, types)
 end
 
-# The function of the language that a field such as `GC.gc` names where a program calls it, or 0.
+# The function of the language that a field such as `GC.gc` names where a program calls it, or 0. The library also calls the functions of the calls with a dot by their names, such as `Base.broadcastable`.
 function find_module_function(names::TextTable, node::Node)
     if node.kind != NODE_FIELD || node.children[1].kind != NODE_NAME
         return 0
@@ -2921,13 +2922,18 @@ function find_module_function(names::TextTable, node::Node)
         return NAME_NEW_STRUCT
     elseif owner == "Random" && field == "seed!"
         return NAME_SEED
+    elseif owner == "Base"
+        number = find_number(names, combine_texts(["Base.", field]))
+        if is_dotted_form_name(number)
+            return number
+        end
     end
     return 0
 end
 
 # Whether a function of the language has the name of its module before its own, as `GC.gc` has.
 function has_module_name(name::Int)
-    return name == NAME_GC || name == NAME_IS_EMPTY || name == NAME_ADD_WAITER || name == NAME_SEED || name == NAME_TAKE || name == NAME_GET || name == NAME_NEW_STRUCT
+    return name == NAME_GC || name == NAME_IS_EMPTY || name == NAME_ADD_WAITER || name == NAME_SEED || name == NAME_TAKE || name == NAME_GET || name == NAME_NEW_STRUCT || is_dotted_form_name(name)
 end
 
 # Whether a field is `Base.Condition`, whose type is one of the language. A program can have a struct `Condition` of its own.

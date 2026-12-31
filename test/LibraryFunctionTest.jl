@@ -80,6 +80,16 @@ function test_matrix_forms()
     return make_table([1, 2]) == [1 2; 2 4; 7 8] && sum_table([1 2; 3 4]) == 10 && read_kind(Int8, "300") === nothing && read_kind(UInt8, "30") == 30
 end
 
+function move_steps!(steps::Vector{Int}, step::Int)
+    steps[2:end] .= step
+    steps .+= 1
+    return abs.(steps .- 3) .* 2
+end
+
+function test_dotted_calls()
+    return move_steps!([1, 5, 6], 7) == [2, 10, 10] && string.(["a", "b"], 1) == ["a1", "b1"] && (1:3) .+ 1 == 2:4 && ([1, 2] .== 2) == [false, true]
+end
+
 function test_joined_lists()
     return join_steps([1, 2], 3) == [1, 2, 3, 1, 2, 1, 2] && Any["a"; [1, 2]] == ["a", 1, 2] && reduce(vcat, [[1], [2, 3]]) == vcat(1, [2, 3])
 end
@@ -568,10 +578,10 @@ const KEEPER_SOURCE = """
                     end
                     @test contains(ask("set", "main"; input = OPEN_WRITES), "\"tests\": {\"passed\": 8, \"problems\": [], \"blocked\": []")
                     @test contains(ask("set", "main"; input = OWN_COLLECTIONS), "\"tests\": {\"passed\": 10, \"problems\": [], \"blocked\": []")
-                    @test contains(ask("set", "main"; input = JOINED_LISTS), "\"tests\": {\"passed\": 12, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("set", "main"; input = JOINED_LISTS), "\"tests\": {\"passed\": 13, \"problems\": [], \"blocked\": []")
                     # The merge joined the methods of `vcat` of both programs in one function. A change of one method reaches the brackets that call it.
-                    @test contains(ask("set", "main"; input = make_trail_test("[1, 2, 3]")), "\"tests\": {\"passed\": 13, \"problems\": [], \"blocked\": []")
-                    @test contains(ask("set", "main"; input = TURNED_TRAIL * make_trail_test("[3, 1, 2]")), "\"tests\": {\"passed\": 13, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("set", "main"; input = make_trail_test("[1, 2, 3]")), "\"tests\": {\"passed\": 14, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("set", "main"; input = TURNED_TRAIL * make_trail_test("[3, 1, 2]")), "\"tests\": {\"passed\": 14, \"problems\": [], \"blocked\": []")
                     @test contains(ask("show", "main", "join_steps"), "return [steps; step; lists...]")
                     @test contains(ask("show", "main", "make_table"), "    table = [row * column for row in steps, column in 1:2]\n    return [table; 7 8]\n")
 

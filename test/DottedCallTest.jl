@@ -68,9 +68,6 @@ end
 
 const DOTTED_CALL_COUNT = parse(Int, get(ENV, "DOTTED_CALLS", "50"))
 
-"The text of a program for stock Julia, where it gives its methods to the functions of `Base`."
-write_for_julia(program) = replace(program, r"^broadcastable\("m => "Base.broadcastable(")
-
 # The lists that get the elements of a random call: their elements can take each number.
 const DOTTED_TARGETS = ["Any[0, 0, 0]", "[0.0, 0.0, 0.0]", "[0.5]", "Float64[]", "view([0.0, 1.0, 2.0, 3.0], 2:4)", "make_floats(3, 2)", "make_floats(1, 2)"]
 
@@ -111,7 +108,7 @@ const DOTTED_USES = """
         x::Int
         y::Int
     end
-    broadcastable(point::Point) = Ref(point)
+    Base.broadcastable(point::Point) = Ref(point)
     Base.:+(first::Point, second::Point) = Point(first.x + second.x, first.y + second.y)
     show_point(point::Point) = string("(", point.x, ",", point.y, ")")
     move(point::Point, step; scale = 1) = point.x + step * scale
@@ -246,7 +243,7 @@ const DOTTED_USES = """
     calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_errors", "run_writes", "run_shared", "run_unfinished_write") for text in ("abc", "xbyz")]
     for is_direct in (false, true)
         program = compile_program(DOTTED_LIBRARY * DOTTED_PROGRAM * DOTTED_USES; is_direct)
-        @test find_differences(program, write_for_julia(DOTTED_PROGRAM * DOTTED_USES), calls) == []
+        @test find_differences(program, DOTTED_PROGRAM * DOTTED_USES, calls) == []
     end
 end
 

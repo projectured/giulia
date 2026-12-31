@@ -5,17 +5,17 @@
 #
 #     sizes = measure.(texts, 2) .^ base
 #
-#     sizes = STEPS[A = broadcastable(texts), B = broadcastable(base),
-#                   S = get_dotted_shape(A, get_dotted_shape(B)),
-#                   finish_dotted_call(S, [measure(get_dotted_item(A, S, place), 2) ^ get_dotted_item(B, S, place) for place in 1:length(S)])]
+#     sizes = STEPS[A = Base.broadcastable(texts), B = Base.broadcastable(base),
+#                   S = Base._get_dotted_shape(A, Base._get_dotted_shape(B)),
+#                   Base._finish_dotted_call(S, [measure(Base._get_dotted_item(A, S, place), 2) ^ Base._get_dotted_item(B, S, place) for place in 1:length(S)])]
 #
 # `A`, `B` and `S` are hidden variables. The functions that this text calls are in the library (`library/dotted.gl`), so a program gives its own type a `Base.broadcastable`, as in Julia. The list from a
-# rule finds the type of its elements as each other one, also when only the run knows it. `finish_dotted_call` makes the result that has this shape: an array, a tuple, or the one value.
+# rule finds the type of its elements as each other one, also when only the run knows it. `Base._finish_dotted_call` makes the result that has this shape: an array, a tuple, or the one value.
 #
 # Julia computes `items .+ 1` for a range with the range itself, and the result is a range. So the library also gets the values of a `+`, `-`, `*` or `/` whose values are no other calls with a dot than such
-# ones. `find_dotted_range(+, A, B)` gives this range, or `nothing` for other values than a range, and the loop runs only for a `nothing`:
+# ones. `Base._find_dotted_range(+, A, B)` gives this range, or `nothing` for other values than a range, and the loop runs only for a `nothing`:
 #
-#     RANGE === nothing ? finish_dotted_call(S, [get_dotted_item(A, S, place) + get_dotted_item(B, S, place) for place in 1:length(S)]) : RANGE
+#     RANGE === nothing ? Base._finish_dotted_call(S, [Base._get_dotted_item(A, S, place) + Base._get_dotted_item(B, S, place) for place in 1:length(S)]) : RANGE
 #
 # With the exact types of the values, the check knows which of the two runs.
 #
@@ -25,11 +25,11 @@
 #
 #     items .= measure.(texts)
 #
-#     STEPS[D = items, A = take_dotted_value(D, broadcastable(texts)),
-#           S = get_dotted_shape(D), S = find_stored_shape(S, A),
-#           for place in 1:length(S) D[place] = measure(get_dotted_item(A, S, place)) end, D]
+#     STEPS[D = items, A = Base._take_dotted_value(D, Base.broadcastable(texts)),
+#           S = Base._get_dotted_shape(D), S = Base._find_stored_shape(S, A),
+#           for place in 1:length(S) D[place] = measure(Base._get_dotted_item(A, S, place)) end, D]
 #
-# `take_dotted_value` gives another list for a view, because a write could change its next elements. For another value, `assign_dotted!(items, value)` of the library writes the elements.
+# `Base._take_dotted_value` gives another list for a view, because a write could change its next elements. For another value, `Base._assign_dotted!(items, value)` of the library writes the elements.
 
 # What the change of one call with a dot collects: the statements before the loop, and the hidden variables with the values that have elements.
 mutable struct DottedCall

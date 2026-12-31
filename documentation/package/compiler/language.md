@@ -456,7 +456,7 @@ sizes .* 2 .+ 1                      # one loop, which makes one list
 
 - **The calls with a dot that stand in each other are one loop,** as in Julia. The program computes each value without a dot one time before the loop. `f.(g.(items))` calls `g` and then `f` for the first element, and so on.
 - **What gives elements:** a list, a range, a tuple, a matrix, a set, and the value in a `Ref`. A number, a character, a text, a symbol, `nothing`, `missing`, a pair, a function and a type are one value for all elements. A dictionary and a tuple with names
-  throw an `ArgumentError`, as in Julia. For an own type, write a method such as `broadcastable(point::Point) = Ref(point)`.
+  throw an `ArgumentError`, as in Julia. For an own type, write a method such as `Base.broadcastable(point::Point) = Ref(point)`.
 - **The shapes must fit.** A list with one element gives it for each place, and so does a matrix with one row or one column. Else the call throws a `DimensionMismatch`.
 - **The result** is a new list, a tuple when each value is a tuple or a single value, a matrix when one is a matrix, and one value when no value has elements. When each element is a `Bool`, it is a `BitVector` or a `BitMatrix`. The type of the elements is
   the one of a [list from a rule](#a-list-from-a-rule).
@@ -467,6 +467,7 @@ sizes .* 2 .+ 1                      # one loop, which makes one list
   one loop computes each element and writes it at once, without a new list, as in Julia. A value with one element gives it for each place, and a value with another shape throws a `DimensionMismatch`.
 - **Not in the language:** `@.`, `a .&& b` and `a .|| b`, a chain of comparisons such as `1 .< a .< 3`, `.+` as a value, a `...` or a `do` in a call with a dot, and own methods of `Base.broadcasted` and
   `Base.BroadcastStyle`.
+- **The methods are in the library,** so a program with this form needs the group `library/dotted.gl`. The store keeps the form that you wrote.
 
 A struct that can not change lies inside the value that holds it. A struct that can change, an array and a text is an address. A value in a
 place of an open type is an address also, and a number there gets a box

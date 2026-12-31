@@ -592,7 +592,7 @@ end
 
 # The name of a function in the definition of a method: `Base.length` and `Base.:(==)` for a function of the language, as in Julia.
 function get_method_name(names::TextTable, name::Int)
-    if !has_base_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE || is_rule_name(name) || is_matrix_form_name(name) || is_open_parse_name(name)
+    if !has_base_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE || is_rule_name(name) || is_form_name(name) && name != NAME_JOIN_LISTS && name != NAME_JOIN_TYPED_LISTS
         return get_printed_name(names, name)
     elseif name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_IN
         return combine_texts(["Base.:(", get_text(names, name), ")"])
@@ -600,7 +600,7 @@ function get_method_name(names::TextTable, name::Int)
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `eachindex`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `convert`, `parse`, `tryparse`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `vcat`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol`, `String`, `Array` and `Matrix`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `eachindex`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `convert`, `parse`, `tryparse`, `broadcastable`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `vcat`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol`, `String`, `Array` and `Matrix`"
 
 # A condition names a struct of the program. Only the checker knows whether the name is one.
 function check_maintained_type!(reading::Reading, node::Node)
@@ -1078,10 +1078,15 @@ function takes_methods(name::Int)
 end
 
 # Whether a name is a function that a form of the text calls and whose methods the library has: `vcat` and `typed_vcat` for `[a; b]` and `T[a; b]`, and the functions of a matrix from values, as
-# `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`, and `parse` and `tryparse` of a type or of a value that the compiler does not know. For a check and for the machine code, it is a function as
-# each one of a program. In a store, it has no number in its name, because the form has no place for a number.
+# `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`, `parse` and `tryparse` of a type or of a value that the compiler does not know, and the functions of a call with a dot, as `f.(items)`. For a
+# check and for the machine code, it is a function as each one of a program. In a store, it has no number in its name, because the form has no place for a number.
 function is_form_name(name::Int)
-    return name >= NAME_JOIN_LISTS && name <= NAME_OPEN_TRYPARSE
+    return name >= NAME_JOIN_LISTS && name <= NAME_STORED_SHAPE
+end
+
+# Whether a name is a function of the library that a call with a dot or an assignment with a dot calls. The library calls it by its name too.
+function is_dotted_form_name(name::Int)
+    return name >= NAME_BROADCASTABLE && name <= NAME_STORED_SHAPE
 end
 
 # Whether a name is `Base.parse` or `Base.tryparse`, whose methods a call of `parse` or `tryparse` selects.

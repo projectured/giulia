@@ -181,6 +181,20 @@ function test_binder_keeps_the_brackets_of_a_matrix()
     return find_part(kept.content, "return ([a b; b a], Int[a b], [x + y for x in 1:a, y in 1:b])", 1) > 0
 end
 
+function test_binder_keeps_the_dots_of_a_call()
+    bound = make_bound_program(make_program())
+    text = "function f(a::Vector{Int}, b::Int)\n    a[2:3] .= b\n    a .+= g.(a)\n    return g.(a) .+ b\nend"
+    values = "function g(x::Int)\n    return x\nend\n\nfunction Base.broadcastable(value::X)::X where {X}\n    return value\nend\n\nfunction Base.dotview(items::A, places::I)::A where {A, I}\n    return items\nend"
+    shapes = "function Base._get_dotted_shape(value::X)::Int where {X}\n    return 1\nend\n\nfunction Base._get_dotted_shape(value::X, other::Y)::Int where {X, Y}\n    return Base._get_dotted_shape(value)\nend\n\nfunction Base._find_stored_shape(shape::Int, value::X)::Int where {X}\n    return shape\nend"
+    items = "function Base._get_dotted_item(value::X, shape::Int, place::Int)::X where {X}\n    return value\nend\n\nfunction Base._take_dotted_value(items::A, value::X)::X where {A, X}\n    return value\nend"
+    results = "function Base._find_dotted_range(sign::F, value::X, other::Y)::Nothing where {F, X, Y}\n    return nothing\nend\n\nfunction Base._finish_dotted_call(shape::Int, items::Vector{T})::Vector{T} where {T}\n    return items\nend\n\nfunction Base._assign_dotted!(items::A, value::X)::A where {A, X}\n    return items\nend"
+    if edit_text!(bound, combine_texts([values, "\n\n", shapes, "\n\n", items, "\n\n", results, "\n\n", text]), false) != ""
+        return false
+    end
+    kept = load_thing!(bound, load_thing!(bound, find_things(bound, "f")[1]).members[1])
+    return find_part(kept.content, "a[2:3] .= b", 1) > 0 && find_part(kept.content, "a .+= ", 1) > 0 && find_part(kept.content, ".(a) .+ b", 1) > 0
+end
+
 function make_text_of_two_functions(number::String)
     return combine_texts(["# group main.gl\n\nfunction g(x::Int)\n    return x\nend\n\nfunction f(x::Int)\n    return g(x) + ", number, "\nend"])
 end
