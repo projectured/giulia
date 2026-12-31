@@ -89,6 +89,8 @@ Status on 2026-12-31: **a design, nothing is built.** The coordinator ordered th
 - **`which` gives a `Method`,** a struct of the library with the field `sig`. The library uses the name `which` for `Sys.which`, so that one needs another name first. Two values of the same method are `===`.
 - **`applicable` asks with the values and `hasmethod` with the types,** as in Julia: a value `Label` counts as `Type{Label}` in `applicable`, and `typeof(Label)` is `DataType` in `hasmethod`.
 - **`hasmethod(f, types, names)`** gives `true` when the method that wins has each name as a keyword or has `keywords...`, as in Julia.
+- **`typeintersect(a, b)`** with two types that only the run knows comes after these three. The walk over the types below a type needs it, in `_compute_subtypes`. `typeintersect(Vector, AbstractVector{Int})` is `Vector{Int}`, and
+  `typeintersect(Int, String)` is `Union{}`. A case whose exact answer is hard, such as two types with open type parameters, ends the run with a message. It never gives a wider type.
 - **The steps:** first a signature as a value, then the question with `applicable` and `hasmethod`, then `which`, then the names of the keywords. *Done when* random methods and questions give the answers of stock Julia, for each of the four kinds of
   function values.
 
