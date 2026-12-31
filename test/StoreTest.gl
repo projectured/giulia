@@ -134,3 +134,36 @@ function test_transaction_with_fault()
     end_test_server(server)
     return true
 end
+
+# The functions `step_1`, `step_2` and so on: each one calls the one before, so an edit of `step_1` can reach all of them.
+function make_call_chain(count::Int)::String
+    parts = ["function step_1(x::Int)\n    return x + 1\nend\n"]
+    for index in 2:count
+        push!(parts, combine_texts(["function step_", make_number_text(index), "(x::Int)\n    return step_", make_number_text(index - 1), "(x) + 1\nend\n"]))
+    end
+    return join_texts(parts, "\n")
+end
+
+# How many questions an edit of the program of `main` brings into the memory of a request that starts with an empty one.
+function count_loaded_questions(server::TestServer, input::String)::Int
+    store = open_test_store(server)
+    bound = open_program(store, find_branch(store, "main"))
+    start_edit!(bound, draw_edit_seed(store), find_last_short_number(store))
+    set_text!(bound, input, "")
+    finish_edit!(bound)
+    count = length(bound.program.questions)
+    disconnect_store!(store)
+    return count
+end
+
+# An edit marks each question that it can reach, and it loads only those that it must answer or compare. So its work does not grow with the number of the callers that keep their answers.
+function test_marked_questions_stay_in_store()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, make_call_chain(5))
+    count = count_loaded_questions(server, "function step_1(x::Int)\n    return x + 2\nend")
+    set_main(server, make_call_chain(20))
+    check_text(make_number_text(count_loaded_questions(server, "function step_1(x::Int)\n    return x + 2\nend")), make_number_text(count))
+    end_test_server(server)
+    return true
+end

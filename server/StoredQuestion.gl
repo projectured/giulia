@@ -83,6 +83,9 @@ function load_question!(program::Program, number::Int)
         else
             program.order_marks[number] = UInt8(MARK_CONFIRMED)
         end
+    elseif find_value(link.marks, stored.number) != 0
+        set_question_state!(program, number, STATE_MARKED)
+        push!(program.marked, number)
     end
 end
 
@@ -146,6 +149,66 @@ function is_reader(program::Program, reader::Int, number::Int, stored_number::In
         return has_read(program.questions[reader].reads, number)
     end
     return stored.record != 0 && has_read(read_record(link.store, stored.record), stored_number)
+end
+
+# Mark the questions of a layer that a marked question reaches through its readers. An edit can reach most questions of the program, and nearly all of them keep their answer. So a question that
+# is only in the store stays there: its number gets the mark, and `load_question!` gives the mark to the question when a computation asks for it.
+function mark_readers!(program::Program, layer::Int)
+    link = program.store
+    waiting = Int[]
+    index = 1
+    while index <= length(program.marked) || length(waiting) > 0
+        if index <= length(program.marked)
+            number = program.marked[index]
+            index = index + 1
+            mark_layer!(program, program.questions[number].readers, layer)
+            if !link.questions[number].has_readers && link.questions[number].number != 0
+                mark_stored_readers!(program, link.questions[number].number, layer, waiting)
+            end
+        else
+            mark_stored_readers!(program, pop!(waiting), layer, waiting)
+        end
+    end
+end
+
+# Mark the readers of a question that the store has. Those that are not in the memory go into `waiting`, with their numbers in the store. The table of the readers can have too many, and a
+# mark too many costs only a comparison. An answer from a circle can not be compared, so its question comes into the memory now, and `answer_layer!` finds its answer again.
+function mark_stored_readers!(program::Program, question::Int, layer::Int, waiting::Vector{Int})
+    link = program.store
+    statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
+    bind_number!(statement, 1, question)
+    for reader in take_numbers!(statement)
+        if get_layer(rem(reader, KIND_ROOM)) == layer && find_value(link.marks, reader) == 0
+            number = find_loaded_question(program, reader)
+            if number != 0
+                mark_layer!(program, [number], layer)
+            else
+                state = read_state(link, reader)
+                if state.record < 0
+                    mark_layer!(program, [load_stored_question!(program, reader)], layer)
+                elseif state.record > 0 && link.is_checked
+                    set_value!(link.marks, reader, 1)
+                    push!(waiting, reader)
+                end
+            end
+        end
+    end
+end
+
+# The place in the memory of a question with a number in the store, or 0 when no computation asked for it yet.
+function find_loaded_question(program::Program, number::Int)
+    name = find_value(program.store.name_places, div(number, KIND_ROOM))
+    if name == 0
+        return 0
+    end
+    return find_question(program, rem(number, KIND_ROOM), name)
+end
+
+# Drop the marks of the questions that are only in the store. Each of them keeps its answer.
+function drop_stored_marks!(program::Program)
+    if program.store.marks.count != 0
+        program.store.marks = make_number_map()
+    end
 end
 
 const LARGEST_RECORD_COUNT = 8               # a question looks at this many of its known answers that can fit

@@ -15,6 +15,19 @@ function load_readers!(program::Program, number::Int)
     return program.questions[number].readers
 end
 
+# Mark the questions of a layer that a marked question reaches through its readers.
+function mark_readers!(program::Program, layer::Int)
+    index = 1
+    while index <= length(program.marked)
+        mark_layer!(program, program.questions[program.marked[index]].readers, layer)
+        index = index + 1
+    end
+end
+
+# Drop the marks of the questions that are only in the store.
+function drop_stored_marks!(program::Program)
+end
+
 # Bring the records that can fit into `records`. Return 0, or the question of a chain that must have an answer before this.
 function load_records!(program::Program, number::Int)
     return 0

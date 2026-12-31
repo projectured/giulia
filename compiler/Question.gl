@@ -157,6 +157,7 @@ mutable struct Program
     changed_methods::Vector{Int}             # the slots where a method came or went, one entry for each time, until `update_program!` gives
                                              # their groups new texts
     waiting::Vector{Int}                     # the readers of the answers that changed
+    marked::Vector{Int}                      # the questions in the memory that got a mark in the layer whose answers `update_program!` finds now
     change_count::Int                        # grows when a question gets an answer or another input, and when a marked question keeps its answer
     computed::Vector{Int}                    # the questions that were computed since the caller emptied this list
     answered::Vector{Int}                    # the questions that got another record or another input since the caller emptied this list
@@ -177,7 +178,7 @@ function make_program()
         push!(known_marks, "")
         push!(known_parts, 0)
     end
-    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], make_worker(), Int[], Int[], Int[], Int[], 0, Int[], Int[], Int[], known_marks, known_parts, Int[], UInt8[], UInt8[], 0,
+    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], make_worker(), Int[], Int[], Int[], Int[], Int[], 0, Int[], Int[], Int[], known_marks, known_parts, Int[], UInt8[], UInt8[], 0,
                    make_program_store())
 end
 
@@ -1278,37 +1279,41 @@ end
 # Answer the questions of a layer that wait, and those of the layer that wait for a changed answer after that. The questions of the later layers
 # wait on. At the end no answer that a marked question read changed, so each one that has its mark still keeps its answer.
 function answer_layer!(program::Program, layer::Int)
-    marked = Int[]
-    mark_layer!(program, program.waiting, layer, marked)
-    index = 1
-    while index <= length(marked)
-        mark_layer!(program, load_readers!(program, marked[index]), layer, marked)
-        index = index + 1
-    end
+    program.marked = Int[]
+    mark_layer!(program, program.waiting, layer)
+    mark_readers!(program, layer)
     later = Int[]
     answer_waiting!(program, layer, later)
-    mix_order!(program, marked)
-    for number in marked
-        # An answer from a circle has no record, so it can not be compared.
-        if get_question_state(program, number) == STATE_MARKED && program.questions[number].is_in_circle
+    # An answer from a circle has no record, so it can not be compared.
+    in_circles = Int[]
+    for number in program.marked
+        if program.questions[number].is_in_circle
+            push!(in_circles, number)
+        end
+    end
+    mix_order!(program, in_circles)
+    for number in in_circles
+        if get_question_state(program, number) == STATE_MARKED
             search_answer!(program, number)
             answer_waiting!(program, layer, later)
         end
     end
-    for number in marked
+    for number in program.marked
         if get_question_state(program, number) == STATE_MARKED
             set_question_state!(program, number, STATE_VALID)
         end
     end
+    program.marked = Int[]
+    drop_stored_marks!(program)
     program.waiting = later
 end
 
-# Mark the questions of a layer in a list, and add those that had no mark to `marked`.
-function mark_layer!(program::Program, numbers::Vector{Int}, layer::Int, marked::Vector{Int})
+# Mark the questions of a layer in a list.
+function mark_layer!(program::Program, numbers::Vector{Int}, layer::Int)
     for number in numbers
         if get_question_state(program, number) == STATE_VALID && get_layer(program.questions[number].kind) == layer
             set_question_state!(program, number, STATE_MARKED)
-            push!(marked, number)
+            push!(program.marked, number)
         end
     end
 end
