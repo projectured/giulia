@@ -312,6 +312,9 @@ function widen_open_parts(program::Program, type::Int)::Int
         return type
     elseif is_union_type(names, type)
         members = get_member_types(names, type)
+        if length(members) == 0
+            return type
+        end
         widened = members[1]
         for member in members
             widened = find_nearest_type(program, widened, member, true)

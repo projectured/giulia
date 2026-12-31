@@ -46,6 +46,24 @@ const DEFAULT_CLOSURE_HEAD = TEXT_FUNCTIONS * """
         end
         return join_texts(texts, " ")
     end
+    function choose_with_closure(size::Int, count::Int = (size > 1 ? size : 5))::Int
+        add = value -> value + count
+        return add(1)
+    end
+    function call_twice(action)
+        action()
+        return action()
+    end
+    function choose_with_block(limit; most = limit === nothing ? nothing : 100, quiet = false)
+        found = call_twice() do
+            return quiet
+        end
+        return string(most, " ", found)
+    end
+    function choose_beside_block(limit, most = limit === nothing ? 7 : limit > 1 && limit < 5 ? 3 : 4)
+        found = call_twice(() -> 1)
+        return string(most, " ", found)
+    end
     function keep_in_type(value::T, others::Vector{T}) where {T}
         add = (other::T, count::Int = length(others), last::T = value) -> begin
             push!(others, other)
@@ -139,6 +157,18 @@ const DEFAULT_CLOSURES = [
         end
         short(a, b = 3) = a - b
         return string(add(1), " ", add(1, 2), " ", short(9), " ", short(9, 1), " ", call_counts(add), " ", call_counts(short))""",
+    "choice" => "give = (a, b = size > 1 ? size : 5) -> 10 * a + b\nreturn string(give(1), \" \", give(1, 2))",
+    "choice_before" => "give = (a, b = a > 1 ? size : a, c = (b > 1 ? a : b)) -> 100 * a + 10 * b + c\nreturn string(give(1), \" \", give(2), \" \", give(2, 5))",
+    "choice_test" => "give = (a = size > 1 && size < 5 ? 3 : 4) -> a\nreturn string(give(), \" \", give(1))",
+    "choice_call" => "give = (a = div(size > 1 ? 9 : 6, 3)) -> (size > 1 ? a : 10 * a)\nreturn string(give(), \" \", give(1))",
+    "choice_keyword" => """
+        function add(a::Int; step::Int = size > 1 ? size : 5)
+            return a + step
+        end
+        return string(add(1), " ", add(1; step = 3))""",
+    "choice_method" => "return string(choose_with_closure(size), \" \", choose_with_closure(size, 9))",
+    "choice_block" => "return string(choose_with_block(nothing), \" \", choose_with_block(size), \" \", choose_with_block(size; most = 2, quiet = true))",
+    "choice_beside" => "return string(choose_beside_block(nothing), \" \", choose_beside_block(size), \" \", choose_beside_block(size, 9))",
     "itself" => """
         function find_sum(count::Int, total::Int = size)::Int
             if count == 0

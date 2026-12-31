@@ -102,7 +102,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char`, and `first:last` and `UnitRange` also of each other type of whole numbers |
 | | `convert(UnitRange{T}, range)` | a range with the step 1 and items of a type of whole numbers |
 | [library/floatrange.gl](../../../library/library/floatrange.gl) | `first:last`, `first:step:last`, `StepRangeLen` | [a first value or a step of the type `Float64`](#the-ranges-of-float64), and the other values a `Float64` or an `Int` |
-| | `range` | the start, the stop, the step and the length, each an `Int` or a `Float64` |
+| | `range` | the start, the stop, the step and the length, each an `Int` or a `Float64`. The start and the stop can be other small whole numbers |
 | [library/range.gl](../../../library/library/range.gl) | `eachindex(items)` | each list and each tuple, and a text or a part of a text |
 | | `items[range]` | each list, a text, and a part of a text |
 | | `items[places]` | each list, with a list of places of the type `Int` |
@@ -458,7 +458,10 @@ reduce(hcat, [[1, 2], [3, 4]])        # each list is a column
 - **A place outside throws a `BoundsError`** with the text of Julia: `attempt to access 2×3 Matrix{Float64} at index [3, 1]`. For a `:`, it has the range that it stands for.
 - **A write of a list or of a matrix needs the right count.** Another count throws a `DimensionMismatch` with the text of Julia, and one value for many places an `ArgumentError`.
 - **`falses(2, 3)` and `trues(2, 3)` give a `BitMatrix`.** It has a byte for each element, as the [`BitVector`](#a-list-of-true-and-false). A part of it is a `BitVector` or a `BitMatrix`.
-- **`collect(x + 1 for x in matrix)` gives a matrix** with the size of the first one, as in Julia.
+- **`collect(x + 1 for x in matrix)` gives a matrix** with the size of the first one, as in Julia. The same holds for `collect` and `map` of an `enumerate`, a `zip` and a rule over matrices, and for `map` with a function and two or three matrices:
+  `collect(enumerate(matrix))` has the rows and the columns of `matrix`. Two matrices with different sizes throw a `DimensionMismatch` with the text of Julia. A `zip` of a matrix and a list gives a list, as in Julia.
+  When a rule or a `map` over such a value has no element, the type of the elements is `Any`, and Julia takes the type that its compiler finds.
+  `map` with results of the type `Bool` gives a `Matrix{Bool}`, also for the matrix of `falses(2, 3)`, where Julia gives a `BitMatrix`.
 - **A view of a column or of a row** is a `SubArray` with the places of its elements in the matrix. A view of rows and columns is a `SubMatrix`. Julia has the name `SubArray` for both, so the text of `typeof(view(…))` differs.
 - **`axes(matrix)`** gives two ranges of the type `OneTo{Int64}`, which Julia prints as `Base.OneTo{Int64}`. So the text of `typeof(axes(matrix))` differs too.
 - **`sum`, `reduce` and `mapreduce` join the elements of a matrix as those of a list with them,** column after column. So the last bits of a sum of floats are those of [the sum of this list](#the-sum-the-smallest-item-and-the-places). A view of rows and
@@ -505,6 +508,9 @@ names = map(((place, name),) -> string(place, ". ", name), enumerate(["a", "b"])
 ```julia
 places = Dict(zip(["a", "b"], 1:2))      # Dict("a" => 1, "b" => 2)
 ```
+
+`zip` and `enumerate` say the type of their items, and this type gives the type of a dictionary, of a set and of the array of `unique`, as in Julia: `Dict(zip(Any[1], ["a"]))` is a `Dict{Any,String}`. A rule without brackets says no type, so its values
+give it: `Dict(x => 1 for x in Any[1])` is a `Dict{Int,Int}`.
 
 `product(items, others...)` gives each choice of one item of each collection, as a tuple. The first collection changes the fastest:
 
@@ -731,7 +737,8 @@ end
 - **`eachindex(text)`** gives the places where the characters of the text start, for a loop, `collect`, `length`, `first` and `last`.
 - **`range`** takes the start, the stop, the step and the length: `range(3; length = 4)`, `range(3, 10; step = 2)`, `range(3; step = 2, length = 4)` and `range(; stop = 8, length = 3)`. Its result has the type of Julia. The type of the
   call is a `Union` of the possible ranges, because the keywords decide it. `range(1, 10; length = 4)` has items of the type `Float64`, as in Julia, also for whole numbers.
-- **What is missing:** a step for other types than `Int` and `Char`, `range` for other types than `Int` and `Float64`,
+  The start and the stop can be a `Bool` or a whole number of at most 32 bits, both of one type or one of them an `Int`: `range(0x01, 0x09; length = 3)` is `1.0:4.0:9.0`.
+- **What is missing:** a step for other types than `Int` and `Char`, `range` with a step or without a stop for other types than `Int` and `Float64`,
   `items[range] = others`, an array or an own list as the index of a tuple or of a text, an array of the type `Bool` as an index, and `view`. When only the run knows the types, such an index ends the run, and no `catch` takes this end.
 
 ## The ranges of `Float64`
@@ -1634,7 +1641,7 @@ Twenty-two tests run the same calls in Giulia and in stock Julia, with [LibraryC
 [UnionMemberTest.jl](../../../test/UnionMemberTest.jl) for `issingletontype`, `nonnothingtype` and `uniontypes`, [CharacterCategoryTest.jl](../../../test/CharacterCategoryTest.jl) for the category of each character, for `isidentifier` of each character at the start of a name and behind it, and for `unsafe_wrap`,
 [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
 [JoinedTextTest.jl](../../../test/JoinedTextTest.jl) for the text that `error` and `Symbol` make from many values,
-[JoinedListTest.jl](../../../test/JoinedListTest.jl), [JoinedValueTest.jl](../../../test/JoinedValueTest.jl) and [JoinedPlaceTest.jl](../../../test/JoinedPlaceTest.jl) for `[a; b]`, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
+[JoinedListTest.jl](../../../test/JoinedListTest.jl), [JoinedValueTest.jl](../../../test/JoinedValueTest.jl) and [JoinedPlaceTest.jl](../../../test/JoinedPlaceTest.jl) for `[a; b]`, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl), [MatrixItemsTest.jl](../../../test/MatrixItemsTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
 [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
 [ReverseLoopTest.jl](../../../test/ReverseLoopTest.jl) for the loops from the last item and the value of a filter, [IteratorSizeTest.jl](../../../test/IteratorSizeTest.jl) for what a collection says about its items and [CollectionSizeTest.jl](../../../test/CollectionSizeTest.jl) for what each collection of the library says about them, [NumberRangeTest.jl](../../../test/NumberRangeTest.jl) for the ranges of each type of whole numbers and for the places of a list,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,

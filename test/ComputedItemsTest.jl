@@ -31,7 +31,13 @@ const COMPUTED_BODIES = [
     # The type of the items comes from the collection behind the loop, and it gives the sum of no items.
     "return string(eltype(take([1, 2], 1)), eltype(drop([2.5], 1)), eltype(flatten([[\"a\"]])), eltype(countfrom(1)), eltype(typeof(take(drop([true], 0), 1))), eltype(flatten(Any[1])), eltype(open_value(take([1], 1))))",
     "return string(eltype(x for x in [1] if x > 1), eltype(x for x in [1]), sum(take(Int[], 2)), sum(flatten([Float64[]])), sum(x for x in drop([UInt8(3)], 1) if x > 1), mapreduce(abs, +, take([1, -2, 3], 2)))",
-    "return string(isempty((1, 2)), isempty(()), isempty(5), isempty('a'), isempty((a = 1,)), isempty(x for x in (1, 2.5)), isempty(x for x in (1, 2.5) if x > 3), isempty(x for x in 3), isempty(open_value(())))"]
+    "return string(isempty((1, 2)), isempty(()), isempty(5), isempty('a'), isempty((a = 1,)), isempty(x for x in (1, 2.5)), isempty(x for x in (1, 2.5) if x > 3), isempty(x for x in 3), isempty(open_value(())))",
+    # The type that a collection says for its items gives the type of a dictionary, of a set and of `unique`. A rule without brackets says no type, so its values give it.
+    "return string(typeof(Dict(zip(Any[1], [\"a\"]))), typeof(Dict(zip(Any[], Any[]))), typeof(Dict(zip(Int[], Any[]))), typeof(Dict(zip([1, 2], Union{Int,Nothing}[1, nothing]))), Dict(zip(\"ab\", 1:2))['b'])",
+    "items = Dict(zip(Any[1, 2], [\"a\", 5]))\nitems[\"x\"] = 1\nreturn string(length(items), typeof(items))",
+    "return string(typeof(Dict(enumerate(Any[1, \"a\"]))), typeof(Dict(zip(1:2, (1, \"a\")))), typeof(Dict(zip(zip([1], [2]), [3]))), typeof(Dict(open_value(zip(Any[1], [2])))), length(Dict(zip([1, 1, 2], \"abc\"))))",
+    "return string(typeof(Set(zip(Any[1], [2]))), typeof(Set(enumerate([1, 2]))), typeof(unique(zip(Any[1, 1], [2, 2]))), typeof(Set(open_value(zip(Any[1], [2])))), length(unique(zip(Any[1, 1], [2, 2]))))",
+    "return string(typeof(Dict(x => 1 for x in Any[1, 2])), typeof(Dict(x => 2 for x in Any[1, 2.5])), typeof(Dict((x, 2) for x in Int[])), typeof(Dict(x for x in zip(Any[1], [2]))), typeof(Set(x for x in Any[1, 2] if x > 0)))"]
 
 const COMPUTED_FUNCTIONS = """
     function open_value(value)::Any

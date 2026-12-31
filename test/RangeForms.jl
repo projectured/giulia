@@ -7,7 +7,8 @@ const RANGE_FORMS = ["range(3; length = 4)", "range(3; length = 0)", "range(3; l
                      "range(3; step = -2, length = 4)", "range(3; step = 2, length = 0)", "range(3, 10; step = 2)", "range(10, 3; step = -2)", "range(; stop = 8, length = 3)", "range(; start = 2, stop = 4)",
                      "range(; start = 2, length = 4)", "range(; stop = 9, step = 2, length = 3)", "range(; stop = 5)", "range(; length = 5)", "range(; length = -2)", "range(typemax(Int); length = 0)", "range(1, 10; length = 4)", "range(1; stop = 10, length = 4)", "range(0, 1; length = 0)", "range(3, 3; length = 1)", "range(0.0, 1.0; length = 3)",
                      "range(0, 0.7; length = 8)", "range(0.0; stop = 1, step = 0.25)", "range(1, 2; step = 0.1)", "range(0.0; step = 0.1, length = 4)", "range(1; step = 0.1, length = 4)", "range(; stop = 1.0, length = 3)",
-                     "range(; stop = 1, step = 0.1, length = 3)", "range(1.5, 4)", "range(; stop = 2.5)", "0.1:0.1:0.3", "1:0.5:3", "1.5:4", "3:-0.5:1", "(0.1:0.1:0.9)[2:2:8]", "reverse(0.1:0.1:0.3)"]
+                     "range(; stop = 1, step = 0.1, length = 3)", "range(1.5, 4)", "range(; stop = 2.5)", "0.1:0.1:0.3", "1:0.5:3", "1.5:4", "3:-0.5:1", "(0.1:0.1:0.9)[2:2:8]", "reverse(0.1:0.1:0.3)",
+                     "range(0x01, 0x09; length = 3)", "range(0x01, 0x09)", "range(0x09, 0x01; length = 5)", "range(Int32(1), 9; length = 5)", "range(1, 0x04)", "range(1, 0x04; length = 4)", "range(true, false; length = 2)"]
 const RANGE_FORM_TEXT = """
 function name_exception(action)
     try
