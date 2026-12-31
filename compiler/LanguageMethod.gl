@@ -352,8 +352,7 @@ const FEWER_NAMES = " Array BitMatrix BitVector BoundsError Channel CodeUnits Da
 # Whether a type is one of them. A type in braces has the name before its braces.
 function has_fewer_constructors(program::Program, type::Int)::Bool
     names = program.names
-    name = ask_shown_name(program, has_braces(names, type) ? get_type_family(names, type) : type)
-    return find_part(FEWER_NAMES, combine_texts([" ", name, " "]), 1) != 0
+    return ask(program, ASK_NAME_ROLE, has_braces(names, type) ? get_type_family(names, type) : type) == ROLE_FEWER
 end
 
 # The body of `map(a, b)` for a tuple whose names only the run knows.
