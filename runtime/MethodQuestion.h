@@ -85,7 +85,7 @@ static bool takes_other_places(char **table, int64_t rule, const char *called, c
 }
 
 // Whether a list of names, a line for each one, has a name.
-static bool has_line(const char *lines, int64_t size, const Text *name) {
+static bool names_keyword(const char *lines, int64_t size, const Text *name) {
     for (int64_t start = 0; start < size;) {
         int64_t end = start;
         while (lines[end] != '\n') end++;
@@ -101,7 +101,7 @@ static bool takes_keyword_names(char **table, const int64_t *list, int64_t metho
     if (*list < 0) return true;
     TuplePart part = {.tuple = names};
     while (find_next_part(table, &part))
-        if (!has_line((const char *)(list + 1), *list, *(const Text *const *)part.value)) return false;
+        if (!names_keyword((const char *)(list + 1), *list, *(const Text *const *)part.value)) return false;
     return true;
 }
 
