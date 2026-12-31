@@ -1454,7 +1454,8 @@ cells, and searches of the memory at each new value. It also compares the machin
 order of the new keys. [DictionaryUseTest.jl](../../../test/DictionaryUseTest.jl) compares small programs with the dictionaries of stock Julia: each function, the prints, the exceptions, and own methods of `hash` that throw. A dictionary with 2,000 keys
 that all have one hash has a limit of time.
 
-[RangeFormTest.jl](../../../test/RangeFormTest.jl) compares each form of `range`, and `Fix1`, with stock Julia. [FloatRangeTest.jl](../../../test/FloatRangeTest.jl) makes 7,512 ranges of `Float64`, with random and with hard numbers. It compares the bits of the
+[RangeFormTest.jl](../../../test/RangeFormTest.jl) compares each form of `range`, and `Fix1`, with stock Julia.
+[RangeTypeTest.jl](../../../test/RangeTypeTest.jl) compares the types and the sums of the same ranges. [FloatRangeTest.jl](../../../test/FloatRangeTest.jl) makes 7,512 ranges of `Float64`, with random and with hard numbers. It compares the bits of the
 fields, of the items, of the sum and of parts of the range, the prints and the texts of the exceptions.
 
 [LogTest.jl](../../../test/LogTest.jl) compares the text of a `ConsoleLogger` and of a `SimpleLogger` for each level, place, message and kind of value with stock Julia, and programs with own loggers, with `with_logger`, with a changed global logger and with tasks.
