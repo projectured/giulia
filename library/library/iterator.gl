@@ -157,9 +157,47 @@ function collect₇₁₂₅(items::Enumerate{I})::Vector{Tuple{Int,T}} where {T
     return result
 end
 
-# The items of two or three collections at one place, as `map` takes them. The shortest collection ends the loop. A `for` over `zip(items, others)` makes no such value.
+# The items of two or three collections at one place. The shortest collection ends the loop. A `for` over `zip(items, others)` makes no such value.
 struct Zip₂₀₉₁₃{I<:Tuple} <: ComputedItems
     is₂₀₉₁₆::I
+end
+
+function Base.zip(items::A, others::B)::Zip{Tuple{A,B}} where {A, B}
+    return Zip{Tuple{A,B}}((items, others))
+end
+
+function Base.zip(items::A, others::B, more::C)::Zip{Tuple{A,B,C}} where {A, B, C}
+    return Zip{Tuple{A,B,C}}((items, others, more))
+end
+
+function Base.length(items::Zip{Tuple{A,B}})::Int where {A, B}
+    return min(length(items.is[1]), length(items.is[2]))
+end
+
+function Base.length(items::Zip{Tuple{A,B,C}})::Int where {A, B, C}
+    return min(length(items.is[1]), length(items.is[2]), length(items.is[3]))
+end
+
+function Base.show(io::IO, items::Zip{I})::Nothing where {I<:Tuple}
+    print(io, "zip(")
+    for (place, list) in enumerate(items.is)
+        if place > 1
+            print(io, ", ")
+        end
+        show(io, list)
+    end
+    print(io, ")")
+    return nothing
+end
+
+# The type of the parts is that of the lists, as in Julia, also when the items have a narrower one.
+function collect₇₁₂₅(items::Zip{Tuple{A,B}})::Vector{Tuple{S,T}} where {S, T, A<:AbstractVector{S},
+        B<:AbstractVector{T}}
+    result = Tuple{S,T}[]
+    for (item, other) in zip(items.is[1], items.is[2])
+        push!(result, (item, other))
+    end
+    return result
 end
 
 function Base.iterate(items::Zip{Tuple{A,B}}) where {A, B}
@@ -357,6 +395,22 @@ function eltype₇₁₉₃(::Type{Enumerate{I}})::Type where {I}
     return add_count_type(eltype(I))
 end
 
+function eltype₇₁₉₃(::Type{Zip{Tuple{A,B}}})::Type where {A, B}
+    return make_pair_type(eltype(A), eltype(B))
+end
+
+function eltype₇₁₉₃(::Type{Zip{Tuple{A,B,C}}})::Type where {A, B, C}
+    return make_triple_type(eltype(A), eltype(B), eltype(C))
+end
+
+function make_pair_type₂₀₉₁₈(::Type{A}, ::Type{B})::Type where {A, B}
+    return Tuple{A,B}
+end
+
+function make_triple_type₂₀₉₁₉(::Type{A}, ::Type{B}, ::Type{C})::Type where {A, B, C}
+    return Tuple{A,B,C}
+end
+
 # The type of an item with its count.
 function add_count_type₂₀₉₁₄(::Type{T})::Type where {T}
     return Tuple{Int,T}
@@ -391,6 +445,14 @@ end
 
 function has_item_type₉₄₅₁(::Type{Enumerate{I}})::Bool where {I}
     return has_item_type(I)
+end
+
+function has_item_type₉₄₅₁(::Type{Zip{Tuple{A,B}}})::Bool where {A, B}
+    return has_item_type(A) && has_item_type(B)
+end
+
+function has_item_type₉₄₅₁(::Type{Zip{Tuple{A,B,C}}})::Bool where {A, B, C}
+    return has_item_type(A) && has_item_type(B) && has_item_type(C)
 end
 
 function has_item_type₉₄₅₁(::Type{Flatten{I}})::Bool where {I}

@@ -15,7 +15,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `first * second` | two of a text, a part of a text and a `Char`: a new text, as `string(first, second)` |
 | | `cmp` | two texts or parts of texts; the bytes decide the order |
 | | `join` | [each value with a loop](#texts-from-other-values), with no separator, with a text, a part or a `Char`, or with two texts, of which the second one stands before the last item |
-| | `repeat` | a text, a part of a text or a `Char` with a whole number |
+| | `repeat`, and `text ^ count` for the same | a text, a part of a text or a `Char` with a whole number, as in `' '^4` |
 | | `lowercase`, `uppercase`, `textwidth`, `uppercasefirst` | a text or a part of a text |
 | | `first`, `last` | a text or a part of a text, with no count for one character, or with the count of the characters |
 | | `lpad`, `rpad` | [a value that `print` writes](#texts-from-other-values) and the number of columns, with no pad, with a text or with a `Char` |

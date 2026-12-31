@@ -268,7 +268,7 @@ end
 
 function repeat₂₀(text::S, count::Int)::String where {S<:AbstractString}
     if count < 0
-        throw(ArgumentError("the number of copies of a text is negative"))
+        throw(ArgumentError("can't repeat a string $count times"))
     end
     bytes = UInt8[]
     if ncodeunits(text) > 0
@@ -280,6 +280,9 @@ function repeat₂₀(text::S, count::Int)::String where {S<:AbstractString}
 end
 
 function repeat₂₀(character::Char, count::Int)
+    if count < 0
+        throw(ArgumentError("can't repeat a character $count times"))
+    end
     return repeat(get_character_text(character), count)
 end
 
@@ -617,6 +620,15 @@ end
 
 function Base.:(*)(first::Char, second::Char)::String
     return string(first, second)
+end
+
+# `' '^3` has three spaces.
+function Base.:(^)(text::S, count::N)::String where {S<:AbstractString, N<:Integer}
+    return repeat(text, count)
+end
+
+function Base.:(^)(character::Char, count::N)::String where {N<:Integer}
+    return repeat(character, count)
 end
 
 function repeat₂₀(text::S, count::N)::String where {S<:AbstractString, N<:Integer}

@@ -1,7 +1,7 @@
 # Random bodies of functions that call the library and the language with collections and texts of many types. Stock Julia runs the same bodies, and `compare_bodies` of `LibraryCalls` compares
 # the texts that they give, also of an exception.
 
-const COLLECTION_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl")
+const COLLECTION_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl", "pattern.gl", "replacement.gl")
 
 "The functions that the bodies call."
 const BODY_FUNCTIONS = """
@@ -65,11 +65,14 @@ const ZIP_USES = ["collect(items)", "isempty(items)", "first(items)", "last(item
                   "[(other, item) for (item, other) in items]", "collect(enumerate(items))", "[(count, pair) for (count, pair) in enumerate(items)]", "any(pair -> pair[1] == pair[2], items)",
                   "count(pair -> pair[1] isa Int, items)", "(1, 1) in items", "collect(pair for pair in items if pair[1] != 2)"]
 
-"A use of `zip(…)` with two or three collections as a value. An empty list of another type than an array, and one that a closure makes, get another type than in Julia."
+"""
+A use of `zip(…)` with two or three collections as a value. An empty list of another type than an array, and one that a closure makes, get another type than in Julia. So does a list of open items,
+when one of the collections is no array. The text of the exception of `last` has the name of the type, which is `Base.Iterators.Zip` in Julia.
+"""
 function make_zip_body(random)
     items, use = [draw_collection(random, LISTS) for _ in 1:rand(random, [2, 2, 2, 3])], rand(random, ZIP_USES)
-    is_limit = contains(use, "eltype") && any(contains(r"^\(\d|\(\(\d"), items) || any(in(EMPTY_LISTS), items) && contains(use, r"collect|map|\[") || contains(use, "enumerate") && any(contains("Union{"), items) ||
-               contains(use, "Dict") && length(items) == 3
+    is_limit = contains(use, "eltype") && any(contains(r"^\(\d|\(\(\d"), items) || any(in(EMPTY_LISTS), items) && contains(use, r"collect|map|\[") || any(contains(r"Any\[|Union\{"), items) && (contains(use, "enumerate") || contains(use, "collect") && any(contains(r"^(open_value\()?[(\"S]"), items)) ||
+               any(in(EMPTY_LISTS), items) && use == "last(items)" || contains(use, "Dict") && length(items) == 3
     is_limit && return make_zip_body(random)
     return write_value_body("items = zip($(join(items, ", ")))", use)
 end
@@ -102,7 +105,63 @@ function make_map_body(random)
     return write_value_body("map($change, $lists)")
 end
 
-const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_zip_body, make_map_body]
+const PART_TEXTS = ["1", "2", "3", "\"x\"", "\"é\"", "2.5", "nothing", "true"]
+
+"Names in names, such as `(a, (b, _))`, and `count` values of this form. A name can stand there two times, when its two values have open types."
+function draw_names(random, count, names, can_repeat, depth = 1)
+    texts, values = String[], [String[] for _ in 1:count]
+    for _ in 1:rand(random, 1:3)
+        if depth < 4 && rand(random) < 0.4
+            text, inner = draw_names(random, count, names, can_repeat, depth + 1)
+            foreach(push!, values, inner)
+        else
+            text = rand(random) < 0.15 ? "_" : can_repeat && !isempty(names) && rand(random) < 0.1 ? rand(random, names) : string('a' + length(unique(names)))
+            text == "_" || push!(names, text)
+            part = rand(random, PART_TEXTS)
+            foreach(list -> push!(list, rand(random) < 0.7 ? part : rand(random, PART_TEXTS)), values)
+        end
+        push!(texts, text)
+    end
+    write_tuple(parts) = "($(join(parts, ", "))$(length(parts) == 1 ? "," : ""))"
+    return write_tuple(texts), write_tuple.(values)
+end
+
+"A tuple of names with another one in it: in a loop, a list, a rule, an argument of a closure, and before a `=`. The variables around a loop have the same names."
+function make_names_body(random)
+    form = rand(random, ["for", "enumerate", "zip", "list", "rule", "closure", "do", "=", "text", "local"])
+    is_open, names = rand(random, Bool), String[]
+    tuple, values = draw_names(random, 3, names, is_open && form in ["for", "enumerate", "zip", "list", "="])
+    isempty(names) && return make_names_body(random)
+    use = "($(join(unique(names), ", ")),)"
+    items = "[$(join(values, ", "))]"
+    items = is_open ? "Any$items" : items
+    value = is_open ? "open_value($(values[1]))" : values[1]
+    outer = "$(names[1]) = 100"
+    form == "for" && return write_value_body(outer, "all = Any[]", "for $tuple in $items\n    push!(all, $use)\nend", "($(names[1]), all)")
+    form == "enumerate" && return write_value_body(outer, "all = Any[]", "for (place, $tuple) in enumerate($items)\n    push!(all, (place, $use))\nend", "($(names[1]), all)")
+    form == "zip" && return write_value_body("all = Any[]", "for ($tuple, place) in zip($items, [4, 5])\n    push!(all, (place, $use))\nend", "all")
+    form == "list" && return write_value_body(outer, "all = Any[$use for $tuple in $items if $(names[1]) != 1]", "($(names[1]), all)")
+    form == "rule" && return write_value_body("join(string($(join(unique(names), ", "))) for $tuple in $items)")
+    form == "closure" && return write_value_body("take = ($tuple,) -> $use", "(take($(values[1])), take(open_value($(values[2]))))")
+    form == "do" && return write_value_body("all = Any[]", "foreach($items) do $tuple\n    push!(all, $use)\n    return nothing\nend", "all")
+    form == "text" && !endswith(values[1], ",)") && return write_value_body("$tuple = $(chopsuffix(chopprefix(values[1], "("), ")"))", use)
+    return write_value_body((form == "local" ? "local " : "") * "$tuple = $value", use)
+end
+
+const PATTERN_TEXTS = ["r\"a\"", "r\"[a-c]+\"", "r\"(\\w)(\\d)?\"", "r\"É|b\"i", "r\"\\s+\"", "r\"^x\"m", "r\"\\\"|\\\\\\\\\"", "r\"(?<name>[a-z]+)\"", "r\"\$\"", "r\"\""]
+const PATTERN_USES = ["replace(text, P => s\"<\\0>\")", "replace(text, P => \"-\"; count = 1)", "String[found.match for found in eachmatch(P, text)]", "split(text, P)", "occursin(P, text)", "P", "P == Q",
+                      "match(P, text)", "P.pattern", "replace(text, P => s\"\\\\\\\"\", Q => s\"\")", "\"\$(P) \$(occursin(P, text))\"", "[occursin(p, text) for p in [P, Q]]"]
+
+"The literals of a pattern and of the text of a change."
+function make_pattern_body(random)
+    use = replace(rand(random, PATTERN_USES), r"\bP\b" => "($(rand(random, PATTERN_TEXTS)))", r"\bQ\b" => rand(random, PATTERN_TEXTS))
+    return write_value_body("text = $(rand(random, ["\"abc a1\"", "\"é B\\nx\"", "\"\"", "\"say \\\"a\\\" \\\\b\""]))", use)
+end
+
+"A text or a character with an exponent."
+make_repeated_body(random) = write_value_body("$(rand(random, ["\"ab\"", "' '", "'é'", "\"\"", "SubString(\"abcd\", 2, 3)", "open_value(\"ab\")"]))^$(rand(random, ["0", "1", "3", "(ncodeunits(\"\") - 1)", "open_value(2)", "open_value(-1)", "UInt8(2)"]))")
+
+const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_zip_body, make_map_body, make_names_body, make_names_body, make_pattern_body, make_repeated_body]
 
 """
 Compare the texts that `count` random bodies give in Giulia with those of stock Julia. Return how many bodies there are, and how many of them have another text. They run in an executable: an

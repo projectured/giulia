@@ -123,7 +123,7 @@ function last₇₁₇₆(rule::Generator{I,F})::Any where {I, F}
     return rule.f(last(rule.iter))
 end
 
-function last₇₁₇₆(rule::R)::Any where {R<:Union{Filter,Flatten}}
+function last₇₁₇₆(rule::R)::Any where {R<:Union{Filter,Flatten,Zip}}
     next = iterate(rule)
     if next === nothing
         throw(ArgumentError(NO_FIRST_ITEM))
