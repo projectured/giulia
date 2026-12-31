@@ -1,9 +1,7 @@
 # The regular expressions of the library, `library/pattern.gl` and `library/match.gl`: random patterns and the patterns of the editor, each with random texts, give in Giulia the matches, the prints and
 # the errors of stock Julia. A pattern draws the texts that it can find, so most searches have a match.
 
-load_helpers("LanguageRun", "SmallFunctionUse")
-
-const PATTERN_LIBRARY = string(SMALL_LIBRARY, "\n", join(map(read_library_group, ["eachsplit.gl", "pattern.gl", "match.gl", "replacement.gl"]), "\n"))
+load_helpers("PatternLibrary")
 
 # A call has a pattern, its flags and its texts with a `\1` between them. The result has a `\2` between the results of the texts. A text with
 # bytes that belong to no character has a `-` before it, and each other one a `+`: after an empty match, `eachmatch` of Julia goes on behind the next wrong byte and loses the matches before it, and the one of
@@ -69,12 +67,6 @@ const PATTERN_PROGRAM = """
         return join_texts(results, "\\x02")
     end
     """
-const MAKE_EXPRESSION = """
-    function make_expression(pattern::String, flags::String)::Regex
-        return Regex(pattern, flags)
-    end
-    """
-
 # PCRE2 without the parts of it that have other results than its own rules: its machine code finds no match of `(ab|b)\w{2}` in `xbcd`, one optimization finds none of `.+\R` in "ab\r", and another one leaves out
 # places of a text with bytes that are no character when the pattern starts with `.*`.
 const MAKE_EXACT_EXPRESSION = """
