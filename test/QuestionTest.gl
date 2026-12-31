@@ -4136,3 +4136,33 @@ function test_question_exact_code_falls_with_a_type_of_its_name()
     end
     return true
 end
+
+# Methods with a type parameter, and a call that can run each of them.
+function make_open_call_text(count::Int)::String
+    parts = String[]
+    for index in 1:count
+        number = make_number_text(index)
+        push!(parts, combine_texts(["struct Box", number, "{T}\n    value::T\nend\nfunction take(box::Box", number, "{T}) where {T}\n    return box.value\nend\n"]))
+    end
+    push!(parts, "function call(value::Any)\n    return take(value)\nend\n")
+    return combine_texts(parts)
+end
+
+# The computations that a new program needs for the block of the methods of the call. With `asks_before`, the program has the answer about the lines of each method before.
+function count_block_computations(count::Int, asks_before::Bool)::Int
+    program = make_program_of_text(make_open_call_text(count))
+    get_answer_of(program, ASK_CODE, "select take(Any)")
+    start = program.worker.last_mark
+    if asks_before
+        for index in 1:count
+            get_answer_of(program, ASK_LINE_CALLS, combine_texts(["take(Box", make_number_text(index), ")"]))
+        end
+    end
+    get_answer_of(program, ASK_CODE, "methods take(Any)")
+    return program.worker.last_mark - start
+end
+
+# A block that starts again for the answer about each of its methods needs the square of their number: 384 MB for the 32 methods of `eltype`.
+function test_question_block_of_many_methods_asks_for_their_answers_together()
+    return count_block_computations(20, false) <= count_block_computations(20, true) + 2
+end
