@@ -19,6 +19,11 @@ function ifelse₉₆₃₁(condition::Bool, first::A, other::B)::Union{A,B} whe
     return other
 end
 
+# The call `f(values...; options...)`. Each call of a function takes its newest methods, so this one does what the plain call does. Julia needs it for a function that got a method in the run.
+function invokelatest₂₁₀₀₀(f, values...; options...)
+    return f(values...; options...)
+end
+
 # Whether the test is `true` for an item of a value that a `for` loop takes. The items after the first one of them get no test.
 function any₆₈₇₃(test::F, items::I)::Bool where {F, I}
     for item in items
@@ -131,6 +136,11 @@ function Base.:(>=)(x::T) where {T}
     return Fix2(>=, x)
 end
 
+# `in(items)` is the function that tells whether a value is in `items`, as in `any(in(names), words)`.
+function Base.in(items::T)::Fix2{typeof(in),T} where {T}
+    return Fix2(in, items)
+end
+
 function Base.isequal(x::T) where {T}
     return Fix2(isequal, x)
 end
@@ -211,6 +221,8 @@ function check_not_empty₇₂₀₂(count::Int)
     end
     return nothing
 end
+
+function map₇₂₀₃ end
 
 # The results of a function for the items of a collection, in the order of the items. The type of the array is the nearest one above the results.
 function map₇₂₀₃(change::F, items::I)::Vector where {F, I}

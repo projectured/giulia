@@ -132,6 +132,7 @@ function compare_uses(checked)
     for (slot, check) in checked.checks
         check isa FunctionCheck && Giulia.is_exact_slot(slot) && check.definition !== nothing && push!(get!(() -> String[], made_codes, check.definition), slot)
     end
+    slot_things = Dict(Giulia.find_definition_slot(program, thing) => thing for thing in definitions)
     count = 0
     for thing in collect(keys(program.names))
         haskey(program.contents, thing) && is_group(program.contents[thing]) && continue
@@ -175,8 +176,13 @@ function compare_uses(checked)
         others = [user for user in definitions if shown(user) in found && !calls(user) && !reaches(user, value_slot)]
         is_only_method = !any(other -> other != method && program.contents[other].definition isa FunctionDefinition &&
                                        program.contents[other].definition.name == program.contents[method].definition.name, definitions)
-        # The code after a call that never returns does not run either.
-        never_returns(called) = (check = get(checked.checks, called, nothing); check isa FunctionCheck && check.result_type === nothing)
+        # The code after a call that never returns does not run either. The exact code of a method can stop before each `return` with a value, and then its result type is that of a function
+        # without a value.
+        function never_returns(called)
+            check = get(checked.checks, called, nothing)
+            check isa FunctionCheck || return false
+            return check.result_type === nothing || check.result_type == "nothing" && haskey(slot_things, check.definition) && contains(get_definition_text(program, slot_things[check.definition]), r"^ *return \S"m)
+        end
         function calls_without_return(user)
             own_slot = Giulia.find_definition_slot(program, user)
             codes = [get(checked.checks, code, nothing) for code in [own_slot; get(made_codes, own_slot, String[])]]

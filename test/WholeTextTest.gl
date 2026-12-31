@@ -474,7 +474,7 @@ function test_spaces_and_empty_lines()
     return check_text(refused, "{\"errors\": [{\"line\": 31, \"message\": \"no definition is below this comment; write a comment above its definition\"}]}\n")
 end
 
-const TOP_LEVEL_FORMS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"
+const TOP_LEVEL_FORMS = "the top level holds only `struct`, `abstract type`, `primitive type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"
 
 # Without `--whole`, new things go into the group above them, and the others stay where they are.
 function test_lines_of_groups_without_whole()

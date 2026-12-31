@@ -41,6 +41,10 @@ function collect_definition_variables(names::TextTable, tree::Node)
         for argument in tree.children[1].children
             if get_argument(argument).name != 0
                 push!(variables, get_argument(argument).name)
+            elseif has_part_names(argument)
+                for part in list_tuple_places(argument.children[3])
+                    push!(variables, part.name)
+                end
             end
         end
         add_block_names!(variables, names, tree.children[3])
@@ -218,7 +222,7 @@ function add_definition_uses!(uses::Vector{Use}, names::TextTable, tree::Node, o
         for argument in tree.children[1].children
             typed = get_argument(argument)
             add_type_uses!(uses, names, typed.children[1], parameters)
-            if length(typed.children) == 2
+            if has_default_value(typed)
                 collect_block_uses!(uses, names, typed.children[2], arguments)
             end
             if typed.name != 0
@@ -578,6 +582,11 @@ end
 # Whether a name is an operator, or a type or a function of the language.
 function is_language_name(name::Int)
     return name >= FIRST_SIGN && name <= LAST_SIGN || name >= FIRST_TYPE && name <= LAST_FUNCTION
+end
+
+# Whether a name is a type of the language.
+function is_language_type(name::Int)
+    return name >= FIRST_TYPE && name < FIRST_VALUE
 end
 
 # Whether a name means the same thing in each program, so that no store gives it a number: a name of the language, or the function of a form such as `[a; b]`.

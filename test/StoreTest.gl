@@ -134,3 +134,105 @@ function test_transaction_with_fault()
     end_test_server(server)
     return true
 end
+
+# The functions `step_1`, `step_2` and so on: each one calls the one before, so an edit of `step_1` can reach all of them.
+function make_call_chain(count::Int)::String
+    parts = ["function step_1(x::Int)\n    return x + 1\nend\n"]
+    for index in 2:count
+        push!(parts, combine_texts(["function step_", make_number_text(index), "(x::Int)\n    return step_", make_number_text(index - 1), "(x) + 1\nend\n"]))
+    end
+    return join_texts(parts, "\n")
+end
+
+# How many questions an edit of the program of `main` brings into the memory of a request that starts with an empty one.
+function count_loaded_questions(server::TestServer, input::String)::Int
+    store = open_test_store(server)
+    bound = open_program(store, find_branch(store, "main"))
+    start_edit!(bound, draw_edit_seed(store), find_last_short_number(store))
+    set_text!(bound, input, "")
+    finish_edit!(bound)
+    count = length(bound.program.questions)
+    disconnect_store!(store)
+    return count
+end
+
+# An edit marks each question that it can reach, and it loads only those that it must answer or compare. So its work does not grow with the number of the callers that keep their answers.
+function test_marked_questions_stay_in_store()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, make_call_chain(5))
+    count = count_loaded_questions(server, "function step_1(x::Int)\n    return x + 2\nend")
+    set_main(server, make_call_chain(20))
+    check_text(make_number_text(count_loaded_questions(server, "function step_1(x::Int)\n    return x + 2\nend")), make_number_text(count))
+    end_test_server(server)
+    return true
+end
+
+# A store as the server has it, or as a program that edits itself has it: such a program knows only the version of the whole compiler. The code of a test sets no mark, so each answer names all
+# functions of the compiler here.
+function open_store_of_maker(server::TestServer, is_program::Bool)::Store
+    store = open_test_store(server)
+    store.marks = 0
+    if is_program
+        version = find_value(store.part_versions, WHOLE_COMPILER)
+        store.part_numbers = [WHOLE_COMPILER]
+        store.no_marks = [UInt8(0)]
+        store.part_versions = make_number_map()
+        set_value!(store.part_versions, WHOLE_COMPILER, version)
+    end
+    return store
+end
+
+function set_main_with_marks(server::TestServer, input::String)
+    store = open_store_of_maker(server, false)
+    from = make_number_text(find_branch(store, "main"))
+    check_parts(answer_request(store, make_holder(), ["set", "main", "--from", from], input).text, ["\"errors\": []"])
+    disconnect_store!(store)
+end
+
+# What an edit of the program of `main` computes, and how many errors it leaves.
+function count_edit_answers(server::TestServer, input::String, is_program::Bool)::String
+    store = open_store_of_maker(server, is_program)
+    bound = open_program(store, find_branch(store, "main"))
+    before = length(bound.program.computed)
+    start_edit!(bound, draw_edit_seed(store), find_last_short_number(store))
+    set_text!(bound, input, "")
+    finish_edit!(bound)
+    count = 0
+    for index in (before + 1):length(bound.program.computed)
+        # The versions of the compiler are no answer about the program.
+        if bound.program.questions[bound.program.computed[index]].kind != ASK_COMPILER_PARTS
+            count = count + 1
+        end
+    end
+    text = combine_texts([make_number_text(count), " answers, ", make_number_text(length(list_error_definitions(bound).slots)), " errors"])
+    disconnect_store!(store)
+    return text
+end
+
+# The answers of the server hold in a program with the same compiler. The edit can reach each function of the chain, and the new last function asks for the type of the one before it. No type changes,
+# so the program computes only what the server computes: the answers of the two functions with a new text.
+function test_program_computes_what_the_server_computes()
+    declares(outside_effect)
+    server = start_with_compiler(make_test_server().folder, "get_first(Int)\t12ab\n")
+    set_main_with_marks(server, make_call_chain(20))
+    input = "function step_1(x::Int)\n    return x + 2\nend\nfunction step_20(x::Int)\n    return step_19(x) + 2\nend"
+    check_text(count_edit_answers(server, input, true), count_edit_answers(server, input, false))
+    end_test_server(server)
+    return true
+end
+
+# While a program runs, a server with another compiler edits the same branch. The answers of this compiler do not hold in the program: here it says that each function gives a text.
+function test_program_keeps_no_answer_of_another_compiler()
+    declares(outside_effect)
+    server = start_with_compiler(make_test_server().folder, "get_first(Int)\t12ab\n")
+    set_main_with_marks(server, combine_texts([make_call_chain(3), "\nfunction get_name()\n    return \"a\"\nend\n\nfunction use_name()\n    return ncodeunits(get_name())\nend\n"]))
+    other = start_with_compiler(server.folder, "get_first(Int)\t34cd\n")
+    set_main_with_marks(other, "function step_3(x::Int)\n    return step_2(x) + 2\nend")
+    run_in_store(combine_texts(["UPDATE states SET answer = (SELECT answer FROM states JOIN texts ON number = question / ", make_number_text(KIND_ROOM), " WHERE text GLOB '*()' AND question % ",
+                                make_number_text(KIND_ROOM), " = ", make_number_text(ASK_RESULT_TYPE), ") WHERE question % ", make_number_text(KIND_ROOM), " = ", make_number_text(ASK_RESULT_TYPE), " AND check_number IN (SELECT number FROM checks WHERE compiler = (SELECT MAX(number) FROM compilers))"]))
+    text = count_edit_answers(server, "function step_3(x::Int)\n    return step_2(x) + 3\nend", true)
+    check_text(get_text_part(text, find_byte(text, 44), ncodeunits(text)), ", 0 errors")
+    end_test_server(server)
+    return true
+end

@@ -550,8 +550,11 @@ function make_language_tree(program::Program, slot::Int)
     types = get_slot_types(names, call)
     if source == "" && !is_language_name(name) && get_text(names, name) == ADD_OPEN_KEYS
         return make_open_keys_tree(program, name, length(types))
-    elseif source == "" && (calls_type(program, call) || !is_language_name(name) && !has_map_name(program, call))
-        # Each name of the program but `map` is that of a type here, also when an edit removed the type.
+    elseif source == "" && is_fixed_function(name) && name != NAME_REPR
+        return make_type_call_tree(program, call)
+    elseif source == "" && (is_language_type(name) || !is_language_name(name) && !has_map_name(program, call))
+        # Each name of the program but `map` is that of a type here, also when an edit removed the type. A type of the language stays one when an edit
+        # removes its last own method, such as `Base.Vector()`.
         return make_type_call_tree(program, call)
     end
     if reads_own_lists(names, slot) && !has_printed_list(program, NAME_ABSTRACT_ARRAY, has_slot_start(names, slot, "language %read_item("))

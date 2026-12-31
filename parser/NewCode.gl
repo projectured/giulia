@@ -88,6 +88,8 @@ mutable struct NewCode
     known_addresses::Vector{Int}
     known_sizes::Vector{Int}                 # the size of the result of each one
     requests::Vector{RequestCode}
+    type_places::NumberMap                   # the place in `type_codes` of each given type, by its number
+    type_codes::Vector{Any}                  # the code that names it, or `nothing`
     is_reading::Bool                         # whether a read of the store is open
     is_editing::Bool                         # whether an edit of the program is not at its end
     versions::Vector{ProgramVersion}         # the first one is that of the file
@@ -125,7 +127,7 @@ function open_new_code()
     open_llvm()
     ccall((:add_missing_entries, RUNTIME), Cvoid, ())
     return NewCode(own, make_store(), make_no_version(), make_no_version(), make_code_machine(find_processor()), make_text_table(), make_process_code(),
-                   make_text_table(), Int[], Int[], RequestCode[], false, false, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
+                   make_text_table(), Int[], Int[], RequestCode[], make_number_map(), Any[], false, false, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
                    ChangeFacts(0, 0, 0, 0), "", 0)
 end
 
@@ -237,7 +239,7 @@ function make_own_connection(own::OwnStore, database::Int)
     return store
 end
 
-# A program of the store in the memory of the compiler, with nothing loaded yet.
+# A program of the store in the memory of the compiler, with nothing loaded yet. When only another compiler checked it, such as that of a newer server, each question compares its answer when it loads.
 function open_stored_program(store::Store, number::Int)
     program = make_program()
     link = program.store
@@ -246,7 +248,9 @@ function open_stored_program(store::Store, number::Int)
     set_program_number!(link, number)
     link.collect_count = read_collect_count(store)
     link.last_text = read_last_text_number(store)
-    set_check_number!(link, find_check(store, number))
+    check = find_check(store, number)
+    set_check_number!(link, check)
+    link.is_checked = read_compiler(store, check) == store.compiler
     return program
 end
 

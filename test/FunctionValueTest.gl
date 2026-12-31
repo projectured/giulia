@@ -1,0 +1,156 @@
+# Tests of a function of the language as a value, such as `string` and `typeof`, and of a call of `string`, `print`, `println` and `error` with a list. Stock Julia runs the same tests
+# (`compare_language_tests` of the folder `comparison`).
+
+mutable struct ValuePoint
+    x::Int
+    y::Any
+end
+
+struct ExactHolder{F}
+    change::F
+end
+
+struct OpenHolder
+    change::Function
+end
+
+abstract type ValueShape end
+
+# Give a value whose type only the run knows.
+@noinline function hide_function(value)
+    return value
+end
+
+function call_exact(change::F, value) where {F}
+    return change(value)
+end
+
+function call_open(change, value)
+    return change(value)
+end
+
+function call_with_list(change, values)
+    return change(values...)
+end
+
+function join_changed(change::F, values)::String where {F}
+    texts = String[]
+    for value in values
+        push!(texts, string(change(value)))
+    end
+    return combine_texts(texts)
+end
+
+# The text of the exception of a call.
+function catch_text(change, values)::String
+    try
+        change(values...)
+    catch exception
+        if exception isa ErrorException
+            return exception.msg
+        end
+        return string(exception)
+    end
+    return "no exception"
+end
+
+function test_function_value_with_a_known_function()
+    return join_changed(string, [1, 2]) == "12" && join_changed(repr, Any["a", :b]) == "\"a\":b" && join_changed(typeof, Any[1, "a"]) == "Int64String" &&
+           join_changed(isbits, (1, "a")) == "truefalse"
+end
+
+function test_function_value_of_the_run()
+    return call_open(hide_function(string), 1.5) == "1.5" && call_open(hide_function(repr), "a") == "\"a\"" && call_open(hide_function(typeof), 'a') === Char &&
+           call_open(hide_function(ismutable), ValuePoint(1, 2)) === true && call_open(hide_function(objectid), 1) === objectid(1)
+end
+
+function test_function_value_of_a_question_about_a_type()
+    texts = String[]
+    for ask in Any[nameof, supertype, isabstracttype, isconcretetype, isstructtype, ismutabletype, isbitstype]
+        for type in Any[Int, String, ValueShape, ValuePoint]
+            push!(texts, string(ask(type), " "))
+        end
+    end
+    return combine_texts(texts) == combine_texts(["Int64 String ValueShape ValuePoint Signed AbstractString Any Any false false true false true true false true ",
+                                                  "false true false true false true false true true false false false "])
+end
+
+function test_function_value_of_the_fields()
+    point = ValuePoint(1, "b")
+    set = hide_function(setfield!)
+    set(point, :x, 5)
+    return hide_function(getfield)(point, :x) === 5 && call_with_list(getfield, (point, :y)) == "b" && hide_function(isdefined)(point, :y) && !hide_function(isdefined)(point, :z) &&
+           hide_function(hasfield)(ValuePoint, :x) && hide_function(fieldtype)(ValuePoint, :x) === Int && hide_function(fieldnames)(ValuePoint) === (:x, :y) && hide_function(fieldcount)(ValuePoint) === 2
+end
+
+function test_function_value_without_a_value()
+    clock = time
+    ticks = hide_function(time_ns)
+    return clock() > 1.0 && hide_function(time)() > 1.0 && ticks() isa UInt64 && hide_function(current_task)() === current_task()
+end
+
+function test_function_value_with_each_count()
+    text = hide_function(string)
+    return text() == "" && text(1) == "1" && text(1, "b") == "1b" && text(1, "b", :c, nothing, 2.5) == "1bcnothing2.5" && call_with_list(text, [1, 2, 3]) == "123" &&
+           call_with_list(string, Any["a", 1]) == "a1"
+end
+
+function test_function_value_in_a_struct()
+    return ExactHolder(string).change(1) == "1" && OpenHolder(repr).change("a") == "\"a\"" && OpenHolder(typeof).change(1) === Int
+end
+
+function test_function_value_as_a_value()
+    text = hide_function(string)
+    return text === string && string !== repr && string isa Function && typeof(string) !== typeof(repr) && hash(text) === hash(string) && nameof(text) === :string
+end
+
+function test_function_value_as_a_text()
+    return string(string, " ", repr(typeof), " ", typeof(repr), " ", (time, 1)) == "string typeof typeof(repr) (time, 1)"
+end
+
+function test_function_value_that_throws()
+    return catch_text(error, ("a", 1, :b)) == "a1b" && catch_text(hide_function(error), ("a", 1)) == "a1" && catch_text(hide_function(error), ("one",)) == "one" &&
+           catch_text(hide_function(throw), (ErrorException("two"),)) == "two" && catch_text(throw, (ErrorException("three"),)) == "three"
+end
+
+function test_function_value_with_a_wrong_count()
+    clock = hide_function(time)
+    text = hide_function(repr)
+    is_first = false
+    try
+        clock(1)
+    catch exception
+        is_first = exception isa MethodError
+    end
+    try
+        text(1, 2)
+    catch exception
+        return is_first && exception isa MethodError
+    end
+    return false
+end
+
+function test_list_of_values_of_string()
+    items = Any["a", 2.5, :b, nothing, 'c', (1, 2)]
+    return string(items...) == "a2.5bnothingc(1, 2)" && string("<", [1, 2]..., ">", "xy"...) == "<12>xy" && string(Int[]...) == "" && string((1, "b")...) == "1b"
+end
+
+# A method gives the print of a list, as a method of `print` with a known count of values does.
+write_values(io, values) = print(io, "(", values..., ")")
+write_line(io, values) = println(io, values...)
+
+function test_list_of_values_of_print()
+    io = IOBuffer()
+    print(io, [1, 2]...)
+    println(io, Any["a", :b]...)
+    println(io, Int[]...)
+    write_values(io, [3, 4])
+    write_line(io, ("x", 5))
+    print(Any[io, "y", 6]...)
+    return String(Base.take!(io)) == "12ab\n\n(34)x5\ny6"
+end
+
+function test_list_of_values_of_error()
+    fail(values) = error("bad ", values...)
+    return catch_text(fail, ([1, 2],)) == "bad 12" && catch_text(fail, (Any[],)) == "bad "
+end

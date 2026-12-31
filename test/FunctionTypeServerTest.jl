@@ -104,7 +104,7 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         with_both_servers() do ask
             ask("set"; input = VERB_PROGRAM * "\nconst LIMIT = 3\n")
             for (type, message) in ("typeof(Held)" => "Held is a type; write `DataType`, or `Type{Held}` for an argument that takes only this type", "typeof(LIMIT)" => "LIMIT is another value; write the type of the value",
-                                    "typeof(gone)" => "there is no function gone", "typeof(string)" => "string is a function of the language that is no value", "typeof(Int)" => "Int is a type")
+                                    "typeof(gone)" => "there is no function gone", "typeof(sleep)" => "sleep is a function of the language that is no value", "typeof(Int)" => "Int is a type")
                 @test contains(ask("set"; input = "function wrong(::$type)\n    return 1\nend"), message)
                 @test contains(ask("set"; input = "struct Wrong\n    verbs::Vector{$type}\nend"), message)
             end

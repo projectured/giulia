@@ -317,6 +317,8 @@ function get_exception_type(kind::Int)
         return NAME_FIELD_ERROR
     elseif kind == FAULT_UNDEFINED
         return NAME_UNDEF_REF_ERROR
+    elseif kind == FAULT_VARIABLE
+        return NAME_UNDEF_VAR_ERROR
     elseif is_condition_fault(kind) || kind == FAULT_MAINTAINS
         return NAME_CONDITION_ERROR
     end

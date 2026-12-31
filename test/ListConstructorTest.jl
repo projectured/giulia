@@ -228,8 +228,8 @@ const LIST_CONSTRUCTOR_ERRORS = [
         errors = find_body_errors("0\nend\nfunction g(x::Int)\n    value = $value\n    return value($values)", LIST_CONSTRUCTORS)
         @test (value, values, length(errors)) == (value, values, 1) && contains(only(errors), r"^a call needs a function, (the )?value gives ") && endswith(only(errors), " gives $type")
     end
-    @test find_body_errors("make_of_list(Vector{Int}, [x])", LIST_CONSTRUCTORS) == [] && contains(only(find_stops(LIST_CONSTRUCTORS, ["make_of_list(Vector{Int}, [1])"])),
-                                                                                               "a call of Vector{Int} as a value is not in the language yet")
+    # The library has the constructors of a list, and this program is without the library.
+    @test find_body_errors("make_of_list(Vector{Int}, [x])", LIST_CONSTRUCTORS) == [] && contains(only(find_stops(LIST_CONSTRUCTORS, ["make_of_list(Vector{Int}, [1])"])), "there is no function or struct Vector{Int}")
 end
 
 # The type of a keyword has the type parameter, so the code for each type tests the default value too. Each struct has four fields, so no call below fits the constructor of the struct itself.

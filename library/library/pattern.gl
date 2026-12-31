@@ -147,6 +147,11 @@ function Regex₈₅₇₂(pattern::String)
     return Regex(pattern, "")
 end
 
+# The value of the literal `r"[a-z]+"i`, as the macro `@r_str` of Julia gives it. The program computes it at the first use of the literal, one time in each process.
+function Base.r_str(pattern::String, flags::String)::Regex
+    return Regex(pattern, flags)
+end
+
 function Regex₈₅₇₂(pattern::SubString{String})
     return Regex(String(pattern), "")
 end

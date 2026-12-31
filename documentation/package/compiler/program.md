@@ -31,6 +31,8 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   changes only the thing that has it. The compiler reads contents, so most of its answers read no name of the program.
   [The questions](questions.md#the-kinds-of-questions) list the answers that read one, under `ASK_NAME`.
 - **A use that no thing fits** keeps its name, and its definition has an error. It gets its number as soon as exactly one thing has this name.
+- **A method can come before the struct of its argument.** `read_size(box::Box)` then waits for `Box`. When an edit brings the struct and this method in one text, the waiting names get their numbers before the edit
+  looks for its methods. So the text changes the method that waits, and makes no second one with the same types. A merge does the same.
 - **A deleted thing** stays an error in each use, also when another thing gets its name. `giulia bind` gives these uses the other thing.
 - **A method is one definition with five parts:** its content, and the **side parts** `requires`, `provides`, `declares` and `keeps`. The binder takes the
   side parts out of its tree, and `read_content` joins the five parts into one text again

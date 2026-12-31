@@ -68,6 +68,25 @@ list_branch_names(send) = [found[1] for found in eachmatch(r"\"branch\": \"([^\"
             end
         end
         renew_stores()
+        # The compiler of the program is that of the server, so the answers of the server hold in it. The new `answer_save` asks for the facts of functions that use `find_byte`, and none of these facts changes.
+        @testset "an edit computes what giulia set computes" begin
+            count_records(store) = only(only(run_store_query(store, "SELECT MAX(number) FROM records")))
+            list_computed(store, first) = Set(run_store_query(store, "SELECT texts.text, question % $KIND_ROOM FROM records JOIN texts ON texts.number = question / $KIND_ROOM WHERE records.number > ?", first))
+            find_definition(file, name) = only(part for part in split_definitions(read_project_file(file)) if startswith(part, "function $name("))
+            changes = [("compiler/Edit.gl", "find_byte", "    return 0" => "    size = 0\n    return size"),
+                       ("server/SaveAnswer.gl", "answer_save", "    if bound.unlisted_thing != 0" => "    is_refused = bound.unlisted_thing != 0\n    if is_refused")]
+            text = join((replace(find_definition(file, name), change) for (file, name, change) in changes), "\n\n")
+            contains(text, "size = 0") && contains(text, "is_refused = ") || error("the two functions have other texts now")
+            counts = count_records.(stores[1:2])
+            with_new_server(stores[2]) do send
+                editing = start_editing(path)
+                @test edit!(editing, text).kind == "version" && stop_editing(editing) == 0
+                @test first(send("set", SERVER_BRANCH; input = text)) == 0
+            end
+            own, expected = list_computed.(stores[1:2], counts)
+            @test !isempty(own) && isempty(setdiff(own, expected)) || (println(length(own), " answers, and `giulia set` computes ", length(expected)); false)
+        end
+        renew_stores()
         @testset "each version is that of giulia set" begin
             faults = []
             counts, _ = compare_program_edits(MersenneTwister(1), 40, path, stores; base = SERVER_BRANCH, show_fault = (text...) -> push!(faults, string(text...)))

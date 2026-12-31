@@ -240,6 +240,42 @@ function edit_program!(program, text)
     return kind -> Set(get_name(program, question) for question in program.questions[program.computed] if question.kind == kind)
 end
 
+# The program of the edits below. The struct, the name for a type and the signature of a method say what a type means.
+const TYPES_TO_EDIT = [
+    "Bag" => "struct Bag{T}\n    items::Vector{T}\nend", "Box" => "struct Box{T, S}\n    first::T\n    second::Bag{S}\nend", "Row" => "const Row = Vector{Int}", "Cell" => "",
+    "take_first" => "function take_first(box::Box{Int, Bool})\n    return box.first\nend", "take_second" => "function take_second(box::Box{Int, Bool})\n    return box.second.items[1]\nend",
+    "take_row" => "function take_row(row::Row)\n    return row[1]\nend", "make_rows" => "function make_rows()\n    rows = Row[]\n    return rows\nend"]
+
+# The memory keeps the family and the parts of each type with braces, and an edit changes what such a type means.
+@testset "an edit that changes a type gives the answers of a new program" begin
+    texts = Dict(TYPES_TO_EDIT)
+    write_program() = join((texts[name] * "\n" for (name, _) in TYPES_TO_EDIT if texts[name] != ""), "\n")
+    "The definition, the errors and the text for LLVM of each function of a program."
+    function describe_functions(program)
+        ask(kind, slot) = Compiler.ask(program, kind, Compiler.get_number!(program.names, slot))
+        return [(slot, ask(Compiler.ASK_SOURCE, slot), get_function_errors(program, slot), ask(Compiler.ASK_CODE, slot))
+                for slot in sort!(filter(endswith(')'), get_slots(program)))]
+    end
+    program = ask_about(write_program())
+    answers = [describe_functions(program)]
+    # The last edits go back to the first program.
+    for (name, text) in ["Box" => "struct Box{T, S}\n    first::S\n    second::Bag{T}\nend", "Bag" => "struct Bag{T}\n    items::Vector{Vector{T}}\nend",
+                         "Row" => "const Row = Vector{Box{Bool, Int}}", "Row" => "", "Row" => "struct Row\n    size::Int\nend", "Row" => texts["Row"],
+                         "make_rows" => replace(texts["make_rows"], "Row[]" => "Cell[]"), "Cell" => "const Cell = Vector{Bool}", "make_rows" => texts["make_rows"],
+                         "Bag" => texts["Bag"], "Box" => texts["Box"]]
+        slot(text) = get_slot(only(read_definitions(text * "\n")))
+        old = texts[name]
+        texts[name] = text
+        # The old definition goes when the new one has another slot, or when there is none.
+        old != "" && (text == "" || slot(old) != slot(text)) && Compiler.set_definition!(program, Compiler.get_number!(program.names, slot(old)), "")
+        text == "" ? Compiler.update_program!(program) : edit_program!(program, text * "\n")
+        push!(answers, describe_functions(program))
+        @test last(answers) == describe_functions(ask_about(write_program()))
+        @test last(answers) != answers[end-1]
+    end
+    @test last(answers) == first(answers) && length(first(answers)) == 4 && all(answer -> answer[3] == [] && answer[4] != "", first(answers))
+end
+
 @testset "an edit makes a list of the methods that can fit a call again only when it can change the list" begin
     program = Compiler.make_program()
     edit_program!(program, OPEN_CALLS)
@@ -263,6 +299,20 @@ end
     check_edit("struct Square\n    size::Int\nend\n", ["measure(Shape)"], ["measure(Square)"])
     @test get_list("measure(Shape)") == ["measure(Circle)"]
     @test get_list("measure(Any)") == ["measure(Circle)", "measure(Label)", "measure(Square)"]
+end
+
+@testset "the name of a type has the tree of a type call after an edit deleted its last own method" begin
+    program = Compiler.make_program()
+    edit_program!(program, "function Base.Vector()\n    return Any[]\nend\nfunction Base.Vector(size::Bool)\n    return Any[size]\nend\n")
+    slots = ["Vector()", "Vector(Bool)"]
+    get_trees() = [get_answer(program, Compiler.ASK_TREE, "language $slot") for slot in slots]
+    trees = get_trees()
+    @test all(!isempty, trees)
+    foreach(slot -> Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), ""), slots)
+    Compiler.update_program!(program)
+    @test get_trees() == trees
+    types = [Compiler.get_text(program.names, name) for name in Compiler.FIRST_TYPE:Compiler.FIRST_VALUE - 1]
+    @test all(type -> !isempty(get_answer(program, Compiler.ASK_TREE, "language $type(Bool)")), filter(type -> Base.isidentifier(type), types))
 end
 
 @testset "a method for a tuple refuses no call with a value of an open type" begin

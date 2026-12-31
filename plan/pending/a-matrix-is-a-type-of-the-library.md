@@ -183,8 +183,9 @@ The number of steps is fixed. Each step lands alone, and each start and each lan
 - [ ] **Step 2: the matrix.** The library gets `Array{T,N}` with `Matrix`, and `BitMatrix`: `size`, `length`, `axes`, `getindex`, `setindex!`, the loop, `==`, `isequal`, `hash`, `copy`, `print`, `show`, `zeros`, `fill`, `falses` and `trues` with two sizes, `hcat`, and `reduce(hcat, lists)`. The
   language gets `Matrix{T}(undef, m, n)` and `:` as an index. *Done when* 10,000 random calls agree with stock Julia, the matrix code of `PivotChartView.jl`, `CellTable.jl`, `ChartDocument.jl` and `OllamaLlm.jl` runs with the results of Julia, and the sum over all elements of a large matrix is at
   most 10 % slower than in Julia, with one check for each element. The last point changed: the measure gave 0.5 to 1.0 ns for one item against 0.41 ns in Julia, and the owner took this with decision 343. *Needs* step 1.
-- [ ] **Step 3: `CartesianIndex` and `CartesianIndices`,** as code of the library. *Done when* random calls with one, two and three dimensions agree with stock Julia. *Needs* step 2.
-- [ ] **Step 4: the list from a rule with two `for`, and the text of a matrix,** `["name" "age"; "Alice" 30]`. The parser, the printer and the notes learn both. *Done when* random rules and texts give the result of stock Julia, also with an empty list and with values of two types, `CellMatrix.jl`
+- [x] **Step 3: `CartesianIndex` and `CartesianIndices`,** as code of the library. *Done when* random calls with one, two and three dimensions agree with stock Julia. *Needs* step 2.
+  [What steps 3 and 4 gave](#what-steps-3-and-4-gave) stands below.
+- [x] **Step 4: the list from a rule with two `for`, and the text of a matrix,** `["name" "age"; "Alice" 30]`. The parser, the printer and the notes learn both. *Done when* random rules and texts give the result of stock Julia, also with an empty list and with values of two types, `CellMatrix.jl`
   runs, and the example and the three test files with a text of a matrix run as they are. *Needs* steps 2 and 3.
 - [ ] **Step 5: the operators with a dot,** `.+`, `.==`, `.=` and a call `f.(items)`, for lists and matrices, in one loop without a list between two operations. *Done when* random texts agree with stock Julia, also for two sizes that do not fit, and the three functions of the hand cursor run as they
   are. The replacement by hand in the converter then goes away. *Needs* steps 3 and 4.
@@ -393,6 +394,16 @@ step use `repr(x; context = IOContext(IOBuffer(), :limit => true))`.
 
 **A read of a value whose type only the run knows** costs 54 to 88 ns in Giulia: 57 for a `Vector`, 54 for an own struct, 77 to 84 with type parameters, 84 to 88 below `AbstractArray{T,N}`. Stock Julia needs 12 to 13 ns for the read alone, and 19 to 20 ns with the
 sum of an open value. But Julia compiles such a loop for the type of its argument, and then a read needs 0.4 ns.
+
+### What steps 3 and 4 gave
+
+The branch `matrix-forms` has both steps. They came before the dots, because the editor needs them: `[r + c for r in a, c in b]` in 3 places, and a loop over `CartesianIndices(table)` in 4 places. The design is [decision 364](../../documentation/design/architecture-decisions.md#364-a-matrix-in-brackets-and-a-list-with-two-loops-are-calls-of-the-library).
+
+- **`[x + 1 for x in matrix]` stays refused.** Julia gives a matrix there. No use in the editor needs it, and `map(f, matrix)` gives this matrix now.
+- **A place can have three parts, and an array can not.** `CartesianIndex(1, 2, 3)` and its calculations work. `CartesianIndices` takes one or two ranges.
+- **`sum(f(r, c) for r in a, c in b)` waits for `Iterators.product`.** Its loop needs one value for each pair, and this value is the item of a `product`.
+- **A loop over one place gives its parts.** Julia throws an exception there. `Tuple(place)` needs this loop, because the language has one `Tuple` for all values and a program adds no method to it.
+- **The function that finds the shape of a list asks each kind of value.** An own type of a program with `Base.IteratorSize` has the shape of a list, because the language has no `IteratorSize`.
 
 ### A computed number in a type
 

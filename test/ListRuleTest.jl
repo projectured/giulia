@@ -424,16 +424,17 @@ const RULE_TEXTS = ["1 2 3 4 5", "3", "", "9 1 4 2"]
         differences = find_differences(program, TEXT_FUNCTIONS * RULE_PROGRAM, calls)
         @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
         @test split(only(run_calls(program, ["run_empty_open" => ""])).text, "; ") == last.(EMPTY_LISTS)
+        free_program!(program.questions)
     end
 end
 
-const MATRIX_RULE = "a `,` between two loops of a list makes a matrix, which is not in the language yet; write a second `for`, which makes one list"
+const ARRAY_RULE = "a `,` between three loops of a list makes an array with three dimensions, which is not in the language; write a second `for`, which makes one list"
 const CHANGED_VARIABLE = "only the element of a list can change a variable of the list, and only the last one; give the new value of `x` another name"
 const TYPE_OF_RULE = "only a type can stand before the `[` of a list from a rule, as in `Int[x + 1 for x in items]`"
 
 @testset "a list from a rule that the language refuses" begin
     head = "struct Label\n text::String\nend\nfunction open_value(value)::Any\n return value\nend\n"
-    for (value, message) in ("[x + y for x in items, y in items]" => MATRIX_RULE,
+    for (value, message) in ("[1 for x in items, y in items, z in 1:2]" => ARRAY_RULE,
                              "[x for x in items if x > 0] == [x]" => "there is no variable or constant x",
                              "items[x for x in items]" => "items is a variable here",
                              "Int[\"a\" for x in items]" => "this list needs Int, the value gives String",
@@ -445,7 +446,7 @@ const TYPE_OF_RULE = "only a type can stand before the `[` of a list from a rule
                              "[x for x in items if (other = x; true) for z in items if other > 1]" => "there is no variable or constant other",
                              "[x for x in ()]" => "no pass of this list gives an element; write the type of the elements before the `[`, as in `Int[x + 1 for x in items]`")
         text = head * "function use(items::Vector{Int})\n return $value\nend\n"
-        if message == MATRIX_RULE || message == TYPE_OF_RULE
+        if message == ARRAY_RULE || message == TYPE_OF_RULE
             @test_throws "line 8: `$value`: $message" ask_about(text)
         elseif message == CHANGED_VARIABLE
             @test_throws message ask_about(text)
