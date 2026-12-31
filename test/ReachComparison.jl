@@ -85,7 +85,7 @@ function compare_reached_edits(random, edit_count)
             end
             counts[code == 0 ? :edits : :refused] += 1
             new_results = code == 0 ? read_test_results(send, new_branch) : results
-            moved = sort!([test for (test, result) in new_results if result != results[test]])
+            moved = sort!([test for (test, result) in new_results if !is_same_result(result, results[test])])
             is_blocked(test) = any(haskey(results[test], "error_in") for results in (results, new_results))
             counts[:moved] += length(moved)
             counts[:blocked] += count(is_blocked, moved)
@@ -103,6 +103,12 @@ function compare_reached_edits(random, edit_count)
         end
     end
     return NamedTuple(counts)
+end
+
+"Whether two results of a test are the same for its run. The reason of a `MethodError` also names methods that do not take the values, which the run does not need."
+function is_same_result(result, other)
+    remove_reason(result) = get(result, "exception", "") == "MethodError" ? filter(part -> first(part) != "reason", result) : result
+    return remove_reason(result) == remove_reason(other)
 end
 
 "What the server says about each test of a branch: nothing for a test that passes, its problem, or the definition with an error that blocks it."
