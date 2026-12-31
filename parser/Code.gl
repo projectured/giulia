@@ -581,7 +581,12 @@ function make_rule_code(maker::M, loop::Node)::Code where {M<:CodeMaker}
     place = make_code("=", Any[make_loop_place(maker, loop), make_code(maker, loop.children[1])])
     inner = loop.children[2].children[1]
     if inner.kind == NODE_IF
-        place = make_code("filter", Any[make_code(maker, inner.children[1]), place])
+        condition = inner.children[1]
+        if is_own_test(condition)
+            # The text has no `let` there.
+            condition = condition.children[2].children[1]
+        end
+        place = make_code("filter", Any[make_code(maker, condition), place])
         inner = inner.children[2].children[1]
     end
     if inner.kind == NODE_ADD
