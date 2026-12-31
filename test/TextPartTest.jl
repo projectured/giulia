@@ -86,6 +86,18 @@ const PART_PROGRAM = """
         end
         return join_texts(results, "|")
     end
+    # The number in each part, whose type is known or not.
+    function read_number(text::AbstractString)::String
+        return repr(tryparse(Float64, text))
+    end
+    function run_numbers(text::String)
+        results = String[]
+        for part in split(text, ' ')
+            append!(results, [repr(tryparse(Int, part)), repr(tryparse(Bool, part)), read_number(part), read_number(String(part)), try_call(() -> parse(Int, part)),
+                              try_call(() -> parse(UInt8, open_value(part)::AbstractString))])
+        end
+        return join_texts(results, "|")
+    end
     function run_parts(text::String)
         parts = String[]
         for first in 0:(ncodeunits(text) + 1)
@@ -104,6 +116,7 @@ end
 @testset "a part of a text gives the results of stock Julia" begin
     calls = [name => text for name in ["run_split", "run_limits", "run_open_split", "run_lines", "run_comparisons", "run_products"] for text in PART_TEXTS]
     append!(calls, ["run_parts" => text for text in ("", "ab", "aé😀b", "a\xffb")])
+    append!(calls, ["run_numbers" => text for text in ("", "1 22 -3 0x1f", "true 1.5 \t7\n x é", "9223372036854775808 300 1e3")])
     for is_direct in (false, true)
         @test find_differences(compile_program(string(PART_LIBRARY, TEXT_FUNCTIONS, PART_PROGRAM); is_direct), TEXT_FUNCTIONS * PART_PROGRAM, calls) == []
     end

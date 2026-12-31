@@ -1155,6 +1155,7 @@ Stacktrace:
   return count + 1
   ```
 
+- **Another text,** such as the part that `split` or `strip` gives, becomes a `String` first: `parse(Int, part)` means `parse(Int, String(part))`. So a value of the type `AbstractString` is a text of both too.
 - **The facts.** Both have no effect, change no value, and give the same result for the same text. `parse` can throw an `ArgumentError`, and for a whole number an `OverflowError`.
   `tryparse` throws nothing, but it makes a value, because its number needs a box beside `nothing`.
 - **Without a `catch`,** the reason of the run is the message of the exception, such as `invalid base 10 digit 'x' in "3x"`.
@@ -3418,7 +3419,8 @@ Each of them has a plan:
 - `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, and a comment in `$(…)` are refused, and
   Julia reads them. A program writes `"$(a)é"`.
 - A program can write no method of `string`, `repr`, `println`, `parse` or `tryparse`. In Julia, a method of `print` is the way to all of them.
-- `parse` and `tryparse` take no `base`, and their type is written, not a variable. They take a `String` and no part of a text: write `tryparse(Int, String(strip(text)))`. Julia also takes `tryparse(Int, strip(text))`.
+- `parse` and `tryparse` take no `base`, and their type is written, not a variable. They take no text that can be `nothing`, such as `found[1]` of a match: write `parse(Int, String(found[1]))`. In Julia, `parse(Int, found[1])` throws a
+  `MethodError` when the group has no match.
 - `x = println(a)` is refused, where Julia gives `nothing`.
 - `print(a, b)` and `println(a, b)` without an output write all texts in one piece. So when an own `show` throws, nothing of the call goes out, and when it prints a line itself, this line comes before the
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.

@@ -28,7 +28,6 @@ const MISSING_FORMS = [
     ("There is no `map` for arrays", ["return map(item -> item + 1, items)"], "return items"),
     ("but no `base`", ["return parse(Int, text; base = 16)", "return tryparse(Int, text; base = 16)"], "return parse(Int, text)"),
     ("must be a statement of its own", ["result = println(count)\nreturn result"], "println(count)\nprintln(stderr, text)"),
-    ("only `parse` and `tryparse` need `String(part)`", ["return parse(Int, strip(text))", "return tryparse(Int, strip(text))"], "return parse(Int, String(strip(text)) * text * '1') + length(text * strip(text))"),
     ("there is no `r\"…\"` yet", ["return match(r\"[a-z]+\", text)"], "return match(Regex(\"[a-z]+\"), text)"),
     ("There is no `cd`", ["cd(text)"], "return readdir(text)"),
     ("There is no `Channel{Int}(8)`, `@lock`, `@sync` or `@spawn`",
