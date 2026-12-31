@@ -64,6 +64,19 @@ const PLAIN_TYPES = TYPE_CALLERS * """
     function Shape(count::Int)
         return count + 1
     end
+    struct Keyed
+        text::String
+        size::Int
+    end
+    function Keyed(; text, size = 1)
+        return Keyed(text, size)
+    end
+    function Keyed(text::Symbol; size)
+        return Keyed(string(text), size)
+    end
+    function make_keyed(type, values...; options...)
+        return type(values...; options...)
+    end
     function make_item(type::Type{<:Item}, value)::Item
         return type(value)
     end
@@ -83,7 +96,8 @@ const PLAIN_CALLS = [
     "make(Label, \"a\")", "make(Size, 3)", "make(Size, 3.0)", "make(Label, 1)", "make(Size, 3.5)", "make(Label)", "make(Label, \"a\", 1)", "make(Title, \"a\")", "make(Title, \"a\", 3)", "make(Entry, \"a\")",
     "make(Entry, \"a\", 2)", "make(Entry, 1)", "make(Loose, 1)", "make(Loose, \"b\")", "make(Empty)", "make(Empty, 1)", "make(Count, 1).count", "make(Shape, 1)", "make(Shape, \"a\")", "make(Item, \"a\")",
     "make_item(Label, \"a\")", "make_item(Size, 3.0)", "make_item(Loose, 1)", "make_same(Label(\"a\"), \"b\")", "make_same(open_value(Size(1)), 2)", "make_same(open_value(1.5), 2)",
-    "make_all(Any[Label, Title], \"a\")", "make_all([Size, Int, Float64], 3)", "make((Label, 1)[1], \"a\")", "Label isa Function"]
+    "make_all(Any[Label, Title], \"a\")", "make_all([Size, Int, Float64], 3)", "make((Label, 1)[1], \"a\")", "Label isa Function",
+    "make(Keyed, \"a\", 2)", "make(Keyed, \"a\")", "make_keyed(Keyed; text = \"a\")", "make_keyed(Keyed, :a; size = 2)", "make_keyed(Keyed, \"a\", 3)"]
 
 const LANGUAGE_TYPE_CALLS = [
     "make(Int, 2.0)", "make(Int, 2.5)", "make(Int, 'a')", "make(Int, \"2\")", "make(Float64, 1)", "make(Char, 97)", "make(Char, \"a\")", "make(UInt8, 300)", "make(String, \"a\")", "make(String, UInt8[97])", "make(String, 1)",
@@ -96,7 +110,8 @@ end
 
 @testset "the exceptions of a type as a function" begin
     # The text of a `MethodError` is shorter in Giulia, so only the other exceptions stand here.
-    calls = ["make(Size, 3.5)", "make(Int, 2.5)", "make(UInt8, 300)", "make(Entry, \"a\", 2.5)", "make_item(Size, 1.5)", "make_same(Size(1), 0.5)"]
+    calls = ["make(Size, 3.5)", "make(Int, 2.5)", "make(UInt8, 300)", "make(Entry, \"a\", 2.5)", "make_item(Size, 1.5)", "make_same(Size(1), 0.5)",
+             "make(Keyed)", "make(Keyed, :a)", "make_keyed(Keyed)", "make_keyed(Keyed; size = 2)", "make_keyed(Keyed, :a)"]
     @test compare_type_bodies(PLAIN_TYPES, calls) == []
 end
 
