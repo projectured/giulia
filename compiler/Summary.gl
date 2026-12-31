@@ -1330,6 +1330,10 @@ function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node
         if is_integer_type(node.children[1].type) && is_signed(exponent.type) && (exponent.kind != NODE_INTEGER || exponent.target != 1 && exponent.name < 0)
             add_throw!(facts, checker, NAME_DOMAIN_ERROR, node)
         end
+    elseif gives_low_bits(node)
+        if node.children[1].type == NAME_CHAR
+            add_throw!(facts, checker, NAME_INVALID_CHAR_ERROR, node)
+        end
     elseif name == NAME_DIV || name == NAME_REM
         divisor = node.children[2]
         if !is_float_type(node.type) && (divisor.kind != NODE_INTEGER || divisor.name == 0 || divisor.name == -1 && name == NAME_DIV)
@@ -2939,7 +2943,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         return value
     elseif lists_types(name)
         add_value_steps!(facts, checker, node.children[1])
-        if name == NAME_SUBTYPES && node.type != 0 && get_question_type(program, node.children[1]) == 0
+        if lists_types_of_type(name) && node.type != 0 && get_question_type(program, node.children[1]) == 0
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
         add_make!(facts, checker, node.type, node)

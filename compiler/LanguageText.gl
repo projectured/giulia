@@ -291,6 +291,14 @@ const QUESTION_METHODS = """
         end
         throw(refuse_subtypes(value))
     end
+
+    # Julia gives a value that is no type as the one element of the list.
+    function uniontypes(value::Any)::Vector{Any}
+        if value isa Type
+            return uniontypes(value)
+        end
+        return Any[value]
+    end
     """
 
 # `%placed(T, value)` for a type that only the run knows. The compiler makes the method for a type of the text (`compiler/PlacedValue.gl`).
@@ -664,7 +672,7 @@ function get_language_text(names::TextTable, name::Int)
         return HASPROPERTY_METHODS
     elseif name == NAME_CONVERT
         return CONVERT_METHODS
-    elseif asks_type(name) || asks_type_fields(name) || name == NAME_SUBTYPES
+    elseif asks_type(name) || asks_type_fields(name) || lists_types_of_type(name)
         return QUESTION_METHODS
     elseif name == NAME_PLACED
         return PLACED_METHODS

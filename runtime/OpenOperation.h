@@ -371,7 +371,9 @@ static RARE bool takes_two_values(char **table, int64_t operation, const Operand
     case OPERATION_QUOTIENT:
         return first->type != second->type && kind != VALUE_BOOL && other != VALUE_BOOL && are_own_reals(table, first, second, types);
     case OPERATION_REST:
-        return are_own_reals(table, first, second, types) || ((is_whole_kind(kind) || kind == VALUE_CHAR) && other == VALUE_DATA_TYPE);
+        // `x % Signed` and `x % T` for an own type `T` of whole numbers have a method in Julia.
+        return are_own_reals(table, first, second, types) ||
+               ((is_whole_kind(kind) || kind == VALUE_CHAR) && other == VALUE_DATA_TYPE && is_subtype(table, find_julia_part(*(const TypeDescription *const *)second->value)->type, types[TYPE_INTEGER]));
     default:
         return false;
     }
@@ -505,6 +507,18 @@ static char *box_result(char **table, Number number, const int64_t *types) { ret
 
 static bool are_two_floats(const Operand *first, const Operand *second) { return first->kind == VALUE_FLOAT64 && second->kind == VALUE_FLOAT64; }
 
+// `x % T`: the low bits of a whole number or of the code point of a character, as a number of the type `T`. The result is NULL for a type that is no whole number of the language.
+static char *compute_low_bits(char **table, const Operand *value, const Operand *type, const int64_t *types) {
+    int place = 0;
+    if (!is_whole_kind(value->kind) && value->kind != VALUE_CHAR) return NULL;
+    while (place <= TYPE_BOOL && table[types[place]] != *(char *const *)type->value) place++;
+    if (place > TYPE_BOOL) return NULL;
+    int64_t kind = find_julia_part((const TypeDescription *)table[types[place]])->kind;
+    if (!is_whole_kind(kind)) return NULL;
+    int64_t whole = value->kind == VALUE_CHAR ? read_code_point(table, *(const uint32_t *)value->value) : read_operand_number(value).whole;
+    return box_number(table, types[place], make_whole(kind, whole));
+}
+
 // `+` and the operations like it. Each function with `has_method` gives NULL for kinds of values for which the language computes nothing, when the code can then look for a method.
 static char *compute_two_values(char **table, int64_t operation, bool has_method, const Operand *first, const Operand *second, const int64_t *types) {
     int64_t kind = first->kind, other = second->kind;
@@ -531,6 +545,8 @@ static char *compute_two_values(char **table, int64_t operation, bool has_method
         }
     }
     if (has_method) return NULL;
+    char *bits = operation == OPERATION_REST && other == VALUE_DATA_TYPE ? compute_low_bits(table, first, second, types) : NULL;
+    if (bits) return bits;
     refuse_two_values(table, operation, first, second, types);
 }
 

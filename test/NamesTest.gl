@@ -223,6 +223,7 @@ function test_names_have_their_texts()
         NamedText(NAME_ISBITSTYPE, "isbitstype"),
         NamedText(NAME_SUBTYPES, "subtypes"),
         NamedText(NAME_LIST_ARGUMENT_TYPES, "list_argument_types"),
+        NamedText(NAME_UNIONTYPES, "uniontypes"),
         NamedText(NAME_REINTERPRET, "reinterpret"),
         NamedText(NAME_SQRT, "sqrt"),
         NamedText(NAME_ROUND, "round"),

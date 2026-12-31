@@ -317,7 +317,7 @@ function maps_named_tuple(program::Program, call::Int, types::Vector{Int})::Bool
     return has_map_name(program, call) && length(find_possible_methods(program, call)) == 0
 end
 
-# Whether a call can be `map(f, size)` for a tuple with names whose type only the run knows. No code can write the new tuple then, so a run that finds no method for such values ends.
+# Whether a call can be `map(f, size)` for a value of an open type that is a tuple with names. The selection has only the methods of the program, so a run that finds no method for such values ends.
 function can_map_named_tuple(program::Program, call::Int)::Bool
     types = get_selecting_types(program.names, call)
     return length(types) == 2 && can_meet(program, types[2], NAME_NAMED_TUPLE) && has_map_name(program, call)
@@ -329,8 +329,14 @@ function has_map_name(program::Program, slot::Int)::Bool
     return !is_language_name(name) && ask_shown_name(program, name) == "map"
 end
 
+# The body of `map(a, b)` for a tuple whose names only the run knows.
+const MAP_OPEN_BODY = "results = Any[]\nindex = 1\nwhile index <= length(b)\npush!(results, a(b[index]))\nindex = index + 1\nend\nreturn NamedTuple{fieldnames(typeof(b))::Tuple}((results...,))"
+
 # Each part of the new tuple is the result of the function for the part with the same name.
 function make_map_body(names::TextTable, type::Int)
+    if type == NAME_NAMED_TUPLE
+        return MAP_OPEN_BODY
+    end
     parts = String[]
     for part_name in get_part_names(names, type)
         name = get_text(names, part_name)
@@ -355,6 +361,8 @@ function make_language_result(program::Program, name::Int, types::Vector{Int})::
         return result
     elseif is_language_name(name) || !is_closure_type(names, types[1])
         return 0
+    elseif types[2] == NAME_NAMED_TUPLE
+        return NAME_NAMED_TUPLE
     end
     part_names = get_part_names(names, types[2])
     part_types = Int[]

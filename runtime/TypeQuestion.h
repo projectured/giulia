@@ -291,10 +291,52 @@ static int compare_type_names(const void *first, const void *second) {
     return strcmp(name_type(named_table, *(const int64_t *)first), name_type(named_table, *(const int64_t *)second));
 }
 
+// The group of a member in a union of Julia: the types with one value, then the types whose values are only bits, then the other ones, and last the types that leave a type parameter open.
+static int find_member_group(char **table, int64_t type) {
+    if (get_type_place(table, type)) return 3;
+    return has_one_value(table, type) ? 0 : is_concrete_type(table, type) && is_bits_type(table, type) ? 1 : 2;
+}
+
+// The order of two members of a union in Julia. In a group, the types of the language stand before those of the program, and then the names decide, where an array has the name `Array`.
+static int compare_members(const void *first, const void *second) {
+    int64_t types[2] = {*(const int64_t *)first, *(const int64_t *)second};
+    const char *names[2];
+    int groups[2], sizes[2];
+    for (int index = 0; index < 2; index++) {
+        const JuliaPart *part = find_julia_part((const TypeDescription *)named_table[types[index]]);
+        bool is_own = is_struct_kind(part->kind) || part->kind == VALUE_OPEN;
+        groups[index] = 2 * find_member_group(named_table, types[index]) + is_own;
+        names[index] = part->kind == VALUE_ARRAY ? "Array" : name_type(named_table, types[index]);
+        names[index] += names[index][0] == '@';
+        sizes[index] = (int)strcspn(names[index], "{");
+    }
+    if (groups[0] != groups[1]) return groups[0] - groups[1];
+    int order = memcmp(names[0], names[1], sizes[0] < sizes[1] ? sizes[0] : sizes[1]);
+    if (order != 0 || sizes[0] != sizes[1]) return order ? order : sizes[0] - sizes[1];
+    return strcmp(name_type(named_table, types[0]), name_type(named_table, types[1]));
+}
+
+// `uniontypes(T)`: an array with the members of a union, or with the type itself.
+static char *list_members(char **table, int64_t type, int64_t array_type, int64_t element_type) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    const int64_t *members = has_members(description) ? get_type_list(description) : (const int64_t[]){1, type};
+    int64_t count = members[0];
+    mark_type(table, type);
+    Array *array = (Array *)make_object(table, array_type, sizeof *array);
+    *array = (Array){make_elements(table, array_type, count, sizeof(int64_t)), count, count};
+    int64_t *types = (int64_t *)array->elements;
+    memcpy(types, members + 1, count * sizeof *types);
+    named_table = table;
+    qsort(types, count, sizeof *types, compare_members);
+    for (int64_t index = 0; index < count; index++) types[index] = make_type_value(table, types[index], element_type);
+    return (char *)array;
+}
+
 // `subtypes(T)` or `list_argument_types(f, place)`: an array with the types of a list, in the order of their names of now. `compiler/TypeQuestion.gl` describes the list.
 // `asked` is the address of the description of `T` when only the run knows it, or NULL. The elements of the array have an open type when `element_type` is the number of
-// `Type`. The slot of the list goes into the record of a test, as that of a description, and so does each name.
+// `Type`. The slot 0 asks for the members of the type `asked`. The slot of the list goes into the record of a test, as that of a description, and so does each name.
 static char *list_types(char **table, int64_t slot, const char *asked, int64_t array_type, int64_t element_type) {
+    if (!slot) return list_members(table, find_julia_part((const TypeDescription *)asked)->type, array_type, element_type);
     if (asked) {
         int64_t type = find_julia_part((const TypeDescription *)asked)->type;
         mark_type(table, type);
