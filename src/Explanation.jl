@@ -178,7 +178,7 @@ find_type_definition(program::Program, type::String) = get(() -> get(DEFINED_TYP
 "Whether a type is that of a closure or of a function with a name."
 is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) || startswith(type, Compiler.NAMED_FUNCTION_TYPE_START)
 
-"Whether a type is that of the box of a variable that closures share, such as `Shared {Int}`."
+"Whether a type is that of the box of a variable that closures share, such as `Shared {Int}` and `Shared late {Int}`."
 is_shared_type(type::String) = startswith(type, Compiler.SHARED_TYPE_START)
 
 "Whether a type is that of tuples whose count of parts only the run knows, such as `Tuple` and `Tuple{Vararg{Int}}`."
@@ -190,7 +190,10 @@ function list_type_fields(checked::CheckedProgram, type::String)
     definition = find_type_definition(checked.program, type)
     has_parts = definition isa StructDefinition && '{' in type
     definition isa StructDefinition && !has_parts && return definition.fields
-    is_shared_type(type) && return [TypedName("", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
+    if is_shared_type(type)
+        value = TypedName("", String(chopsuffix(last(split(type, '{'; limit = 2)), "}")), 0)
+        return startswith(type, Compiler.LATE_TYPE_START) ? [value, TypedName("", "Bool", 0)] : [value]
+    end
     is_open_tuple_type(type) && return TypedName[]
     (startswith(type, Compiler.TUPLE_TYPE_START) || startswith(type, Compiler.NAMED_TUPLE_TYPE_START)) && return list_tuple_parts(checked, type)
     has_parts || startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]

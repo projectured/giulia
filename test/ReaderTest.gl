@@ -1322,12 +1322,37 @@ function test_reader_checks_the_block_of_a_closure_as_a_body()
         make_refused_body("f() do\n declares(pure)\n return 1\nend\nreturn 1", 3, "a `declares` stands only at the start of the body of a method")])
 end
 
-# The variables that a closure assigns first are its own, and it sees only those of the function that have a value where it stands.
-function test_reader_refuses_a_closure_that_reads_a_variable_without_a_value()
+# The variables that a closure assigns first are its own, and so are those with a `local` behind the closure in its own block.
+function test_reader_refuses_a_closure_that_reads_its_own_variable_without_a_value()
     return are_refused([
-        make_refused_body("f(() -> x)\nx = 1\nreturn x", 2, "a path reads x before it has a value"),
         make_refused_body("f() do\n y = x\n x = 1\n return y\nend\nreturn 1", 3, "a path reads x before it has a value"),
-        make_refused_body("if b\n x = 1\nend\nf() do\n return x\nend\nreturn 1", 6, "a path reads x before it has a value")])
+        make_refused_body("f(() -> x)\ny = x\nx = 1\nreturn y", 3, "a path reads x before it has a value"),
+        make_refused_body("f(() -> x)\nlocal x = 1\nreturn x", 2, "a path reads x before it has a value"),
+        make_refused_body("f() do\n g(() -> x)\n y = x\n x = 1\n return y\nend\nreturn 1", 4, "a path reads x before it has a value")])
+end
+
+# A closure can stand before the first value of a variable of the function. Only such a read has a mark.
+function test_reader_takes_a_closure_that_reads_a_later_variable()
+    return are_read([wrap_in_function(body) for body in ["f(() -> x)\nx = 1\nreturn x", "local x\nf(() -> x)\nx = 1\nreturn x", "if b\n x = 1\nend\nf() do\n return x\nend\nreturn 1",
+                                                         "g() = h()\nh() = 1\nreturn g()", "for i in a\n f(() -> [x for _ in i])\n x = i\nend\nreturn 1"]]) &&
+           count_late_reads("function f(b)\n g = () -> x + b\n x = 1\n h = () -> x + b\n return g() + h() + x\nend") == 1 &&
+           count_late_reads("function f(b)\n g = () -> () -> x + x\n x = 1\n return g()() + x\nend") == 2
+end
+
+# How many names in the first definition of a text have the mark of a late read.
+function count_late_reads(text::String)
+    return count_late_nodes(read_definitions(text, make_names()).definitions[1].tree)
+end
+
+function count_late_nodes(node::Node)::Int
+    count = 0
+    if is_late_read(node)
+        count = 1
+    end
+    for child in node.children
+        count = count + count_late_nodes(child)
+    end
+    return count
 end
 
 function test_reader_takes_a_closure_that_changes_a_variable_of_the_function()

@@ -47,10 +47,11 @@ mutable struct PathReader
     finally_loops::Int                       # in a `finally` block, the loops around the innermost one, else -1
     is_in_list::Bool                         # whether a list from a rule is around a statement, and no closure is between them
     drops_results::Bool                      # whether the values of the `return` of the function go away, as in an own `show`
+    outer_count::Int                         # how many variables stand around the innermost closure, or 0 outside of a closure
 end
 
 function make_path_reader(reading::Reading, gives_value::Bool)
-    return PathReader(reading, Int[], Int[], gives_value, 0, 0, -1, false, false)
+    return PathReader(reading, Int[], Int[], gives_value, 0, 0, -1, false, false, 0)
 end
 
 # Add a variable with its flag in `assigned`.
@@ -2506,6 +2507,8 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool}, 
     end
     check_typed_names!(reading, arguments, "argument")
     outer_count = length(reader.variables)
+    last_outer_count = reader.outer_count
+    reader.outer_count = outer_count
     inner = copy(assigned)
     for index in 1:length(arguments)
         argument = arguments[index]
@@ -2529,7 +2532,7 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool}, 
     if result_type.kind != NODE_NONE
         check_inner_type!(reader, result_type)
     end
-    outer = PathReader(reading, reader.variables, reader.given, reader.gives_value, reader.loops, reader.catches, reader.finally_loops, reader.is_in_list, reader.drops_results)
+    outer = PathReader(reading, reader.variables, reader.given, reader.gives_value, reader.loops, reader.catches, reader.finally_loops, reader.is_in_list, reader.drops_results, last_outer_count)
     reader.gives_value = result_type.kind != NODE_NONE || has_result(block)
     reader.loops = 0
     reader.catches = 0
@@ -2552,6 +2555,7 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool}, 
     reader.finally_loops = outer.finally_loops
     reader.is_in_list = outer.is_in_list
     reader.drops_results = outer.drops_results
+    reader.outer_count = outer.outer_count
     remove_path_variables!(reader, outer_count)
 end
 
@@ -2688,7 +2692,10 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_condition_name!(reader.reading, node.name, node.line)
         # A name that is no variable can be a constant or a type, and only the checker knows those of the program.
         variable = find_variable(reader, node.name)
-        if variable != 0 && !assigned[variable] && !reader.reading.is_in_code
+        if variable != 0 && !assigned[variable] && !reader.reading.is_in_code && variable <= reader.outer_count && reader.given[variable] != GIVEN_LATER
+            # The closure can run after the variable got its first value, and only the run knows whether it has one.
+            node.children = [make_node(NODE_NONE, 0, Node[])]
+        elseif variable != 0 && !assigned[variable] && !reader.reading.is_in_code
             name = get_text(reader.reading.names, node.name)
             add_error!(reader.reading, node.line, combine_texts(["a path reads ", name, " before it has a value"]))
         elseif variable == 0 && !can_be_type_name(node.name) && node.name != NAME_NOTHING

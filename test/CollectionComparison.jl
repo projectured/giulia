@@ -222,8 +222,32 @@ end
 "A sort that names its way."
 make_sort_body(random) = write_value_body("$(rand(random, ["sort", "sortperm"]))($(rand(random, ["[(1, 2), (0, 2), (5, 1)]", "[(3, 1), (3, 1), (2, 1)]", "Tuple{Int,Int}[]"])); by = $(rand(random, ["last", "first", "identity"])), rev = $(rand(random, Bool)), alg = MergeSort)")
 
+const LATE_READERS = ["read = () -> later", "read() = later", "read = () -> (() -> later)()", "read = () -> Any[later for _ in 1:2]", "read = function ()\n    text = string(later)\n    return text\nend",
+                      "read = (; value = later) -> value", "read = () -> begin\n    next = later\n    return () -> (next, later)\nend"]
+const LATE_GIVERS = ["later = V", "later::Any = V", "later, other = V, 1", "if open_value(true)\n    later = V\nelse\n    later = W\nend", "other = (later = V)", "try\n    later = V\ncatch\n    later = W\nend",
+                     "later = V\nchange = () -> (later = W)\nshow_value()\nchange()"]
+const LATE_SCOPES = ["B", "for index in 1:2\n    B\nend", "let\n    B\nend", "try\n    B\n    error(\"end\")\ncatch\n    push!(results, 1)\nend", "if open_value(true)\n    B\nend", "foreach(1:2) do index\n    B\n    return nothing\nend",
+                     "count = 0\nwhile count < 2\n    count += 1\n    B\nend"]
+const LATE_VALUES = [["1", "2"], ["2.5", "0.5"], ["\"a\"", "\"b\""], ["[1, 2]", "[3]"], ["(1, \"a\")", "(2, \"b\")"], ["true", "false"], ["open_value(1)", "open_value(\"a\")"], ["open_value(nothing)", "open_value([1])"]]
+
+"""
+A closure that stands before the first value of its variable. It runs before this value, when the read throws an exception, and behind each value. The exception has another type in Julia, so the body
+only notes that there was one.
+"""
+function make_late_body(random)
+    (value, other), reader = rand(random, LATE_VALUES), rand(random, LATE_READERS)
+    show_value = "push!(results, $(contains(reader, "return () ->") ? "read()()" : "read()"))"
+    try_value = "try\n    $show_value\ncatch\n    push!(results, \"none\")\nend"
+    giver, is_local = replace(rand(random, LATE_GIVERS), r"\bV\b" => value, r"\bW\b" => other, "show_value()" => show_value), rand(random, Bool)
+    # A `try` has variables of its own, and the type of a variable stands at its `local`.
+    (startswith(giver, "try") && !is_local || contains(giver, "::") && is_local) && return make_late_body(random)
+    lines = [reader; rand(random, Bool) ? [try_value] : String[]; giver; show_value; rand(random, Bool) ? ["later = $other", show_value] : String[]]
+    block = join(is_local ? ["local later"; lines] : lines, "\n")
+    return write_value_body("results = Any[]", replace(rand(random, LATE_SCOPES), r"^( *)B$"m => SubstitutionString(replace(escape_string(block), "\\n" => "\n\\1"))), "results")
+end
+
 const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_zip_body, make_map_body, make_names_body, make_names_body, make_pattern_body, make_repeated_body, make_dictionary_body, make_set_body, make_context_body,
-                     make_product_body, make_pairs_body, make_sort_body]
+                     make_product_body, make_pairs_body, make_sort_body, make_late_body]
 
 """
 Compare the texts that `count` random bodies give in Giulia with those of stock Julia. Return how many bodies there are, and how many of them have another text. They run in an executable: an

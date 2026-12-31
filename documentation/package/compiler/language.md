@@ -1724,8 +1724,20 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
 - **The closures of all passes of a loop share a variable of the function,** so each of them sees its last value. Julia gives another value in some forms, such as an argument that only the loop writes.
 - **A variable that belongs to a pass of a loop** is a new one in each pass, and so is the variable of the loop. The closures of one pass share it.
 - **A shared variable keeps the type of all its values**, also behind a test with `isa`, because each call can change it. Copy it into another
-  variable and test this one: `found = box`, then `if found !== nothing`. A shared variable has a value on each path to the closure. Julia also takes
-  a closure whose variable gets its first value later.
+  variable and test this one: `found = box`, then `if found !== nothing`.
+- **A closure can stand before the first value of a variable that it uses,** as in Julia. The closure reads the value that the variable has when it runs:
+
+  ```julia
+  function count_ticks(start!)
+      stop_at = () -> timer.count >= 10    # `timer` has no value here
+      timer = start!(stop_at)
+      return timer
+  end
+  ```
+
+  A closure that runs too early throws an `UndefRefError`, and the reason of a run that it ends names the variable: ``a closure reads the variable `timer` before its first write``. Julia throws an `UndefVarError` there. When the type of
+  the value needs that of the closure, as here, the closure reads a value of the type `Any`. Write the type at the first value to give it another one: `timer::Timer = start!(stop_at)`.
+  Two local functions can call each other in the same way.
 - **A local function** is a closure with a name. It has one method, and its uses stand after it. When it calls itself, it needs a written result
   type, as each method does: `function walk(part::Part)::Int`.
 - **An argument** is `name`, `name::Type` or `::Type`. Without a type it is `Any`. Only the variable of [a rule without brackets](#a-rule-without-brackets) has the type of the items.
@@ -2798,7 +2810,7 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float or for the type `Bool` the name of the type, such as `:Int8`; `args`: the type and the number, such as `(Int8, 300)` |
 | `sqrt` of a negative number, a negative exponent of a whole number | `DomainError` | `val`, `msg` |
 | `pop!` and `popfirst!` of an empty array, `Symbol` of a text with a byte 0, a loop with the step 0, a new array with a negative count, `fieldnames` and `fieldcount` of an abstract type | `ArgumentError` | `msg` |
-| a read of an element without a value, in an array that `Vector{T}(undef, count)` made; a read of [a field without a value](#a-field-without-a-value) | `UndefRefError` | |
+| a read of an element without a value, in an array that `Vector{T}(undef, count)` made; a read of [a field without a value](#a-field-without-a-value); a closure that reads a variable before its first value | `UndefRefError` | |
 | `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
 | `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
 | a call that selects its method and finds none, or two without a winner; a keyword that the selected method does not have | `MethodError` | `args`: the values of the call |
@@ -3447,7 +3459,6 @@ end
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
 | ``g calls itself and has no written result type`` | a local function that uses its own name, such as `g(n) = g(n - 1)` |
 | ``…; a closure can change it at each call, so copy it into another variable, …`` | a use of a shared variable of an open type, also behind a test with `isa` |
-| ``the closure uses word, and the function gives it its first value only behind the closure; …`` | `word = item` in a closure and `word = "end"` behind it, with no value of `word` before the closure |
 | ``string is a function of the language, which is no value; …`` | a function of the language that takes no own method, in the place of a value |
 | ``getindex is no value; write a closure with an index, …`` | the function of an index in the place of a value |
 | ``the operator `+` as a value takes no 3 values in the language yet`` | a call of an operator as a value with a count of values that only Julia takes, or that no operator takes |
@@ -3668,6 +3679,7 @@ Each of them has a plan:
 - An `if`, a `try`, a `let` and a `begin` block behind the `->` of a closure or the `=` of a short function give no value without a `return`, also in parentheses and with a mark before them. In Julia, they do.
 - [`test ? 1 : "a"`](#a-block-with-a-value) is refused, where Julia gives the value of the path with its own type.
 - Two `local` with one name in one block, and a `local` with the name of a variable that has a value there, are refused. Julia takes the first form, and the second one in some places.
+- A closure that reads a variable before its first value throws an `UndefRefError`, where Julia throws an `UndefVarError`. A closure can not stand before the `local` of its variable in the same block, which Julia takes.
 - A read of a variable that only a closure gave a value is refused in the function that has the variable. Julia takes it, and it throws an `UndefVarError` when the closure did not run.
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its
   number, so `'\xc3\xa9'` is refused. Julia reads all of them.
