@@ -1497,8 +1497,17 @@ function read_source(program::Program, source::String)
     return reading.definitions[1].tree
 end
 
-# The tree in a slot, or a `NODE_NONE`. Each call gives a new tree, so the caller can change it.
+# The tree in a slot, or a `NODE_NONE`. Each call gives a new tree, so the caller can change it. A method of `show` gives no value in it.
 function ask_tree(program::Program, slot::Int)
+    tree = ask_whole_tree(program, slot)
+    if drops_results(tree)
+        drop_results!(program.names, tree.children[3])
+    end
+    return tree
+end
+
+# The same with each value that a `return` of the text gives.
+function ask_whole_tree(program::Program, slot::Int)
     text = ask(program, ASK_TREE, slot)
     if text == ""
         return make_node(NODE_NONE, 0, Node[])
@@ -1511,7 +1520,7 @@ end
 # The tree of a definition of the program as its text writes it, with each name for a type. In a program without such names it is the tree that the checker reads, but not
 # for the condition of a struct with type parameters, whose text does not have them.
 function ask_written_tree(program::Program, slot::Int)
-    tree = ask_tree(program, slot)
+    tree = ask_whole_tree(program, slot)
     if length(ask_type_names(program)) == 0 && !(is_maintained_condition(tree) && has_type_parameters(tree))
         return tree
     end

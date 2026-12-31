@@ -294,6 +294,69 @@ function make_assignment_steps(names::TextTable, node::Node, number::Int)
     return make_place_node(node, NODE_STEPS, 0, [node, again])
 end
 
+# --------------------------------------------------------------------------------------------------------------------- a method without a value
+
+# Whether the values that a method returns go away: an own `show`, `print` or `showerror` without a written result type gives no value. So a call has its result before the check of the method,
+# and the methods of `show` for a tree of objects can call each other. In Julia, no caller reads the value.
+function drops_results(tree::Node)
+    return tree.kind == NODE_FUNCTION && is_shown_name(tree.name) && tree.children[2].kind == NODE_NONE
+end
+
+# Let each `return` in a node compute its value and give none. A `return` in a closure is that of the closure.
+function drop_results!(names::TextTable, node::Node)
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_RETURN && node.kind == NODE_BLOCK && !returns_nothing(child)
+            child = make_place_node(child, NODE_BLOCK, 0, [make_dropped_value(names, child.children[1]), make_place_node(child, NODE_RETURN, 0, Node[])])
+            node.children[index] = child
+        end
+        if child.kind != NODE_CLOSURE && child.kind != NODE_QUOTE
+            drop_results!(names, child)
+        end
+    end
+end
+
+# A statement that computes a value, which goes away: `a || b` is a guard, each path of an `if` and of a block ends with such a statement, and `a + b` is `_ = a + b`.
+function make_dropped_value(names::TextTable, node::Node)::Node
+    if node.kind == NODE_LET
+        drop_last_value!(names, node.children[2])
+    elseif node.kind == NODE_BLOCK
+        drop_last_value!(names, node)
+    elseif has_paths(node)
+        for child in node.children
+            if child.kind == NODE_BLOCK
+                drop_last_value!(names, child)
+            end
+        end
+    elseif node.kind == NODE_CALL && (node.name == NAME_OR || node.name == NAME_AND) && length(node.children) == 2
+        statement = make_place_node(node.children[2], NODE_BLOCK, 0, [make_dropped_value(names, node.children[2])])
+        nothing_done = make_place_node(node.children[2], NODE_BLOCK, 0, Node[])
+        if node.name == NAME_OR
+            return make_place_node(node, NODE_IF, node.name, [node.children[1], nothing_done, statement])
+        end
+        return make_place_node(node, NODE_IF, node.name, [node.children[1], statement, nothing_done])
+    elseif is_literal(node) || node.kind == NODE_NAME && node.name == NAME_NOTHING
+        return make_place_node(node, NODE_BLOCK, 0, Node[])
+    elseif !is_plain_statement(node)
+        return make_place_node(node, NODE_ASSIGNMENT, 0, [make_place_node(node, NODE_NAME, get_number!(names, "_"), Node[]), node])
+    end
+    return node
+end
+
+function drop_last_value!(names::TextTable, block::Node)
+    count = length(block.children)
+    if count > 0
+        block.children[count] = make_dropped_value(names, block.children[count])
+    end
+end
+
+# Whether a node that can stand for a value is a statement as it is.
+function is_plain_statement(node::Node)
+    return is_jump(node) || node.kind == NODE_CALL && !is_value_operator(node.name) || node.kind == NODE_VALUE_CALL || node.kind == NODE_LIST_CALL || node.kind == NODE_C_CALL ||
+           node.kind == NODE_INVOKE || node.kind == NODE_ASSIGNMENT || node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_LOCAL || node.kind == NODE_IF ||
+           node.kind == NODE_CLOSURE && node.name != 0
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------- the check
 
 # The type of the value behind some steps, or `NEVER` when no path comes to the value.

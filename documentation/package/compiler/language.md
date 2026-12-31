@@ -1040,6 +1040,8 @@ end
 
 - **An own `show` counts in each place:** in an array, in a tuple, in the field of another struct, in `"$label"` and in a value of the type `Any`. An own `print` counts only where a program prints the value itself, as in Julia.
 - **A method has two arguments,** and the second one takes only structs and abstract types of the program. So a value of the language has one print in each program.
+- **An own `show`, `print` or `showerror` gives no value.** Each `return` in it computes its value, and the value goes away, as in `Base.show(io::IO, pair::Pair) = (print(io, "<"); show(io, pair.left))` and
+  `return isempty(label.name) || print(io, label.name)`. So a `show` can call the `show` of its parts without a written result type. In Julia, no caller reads the value.
 - **An own `show` can have type parameters,** as in `Base.show(io::IO, box::Box{T}) where {T}`. It takes the values that it takes in Julia, also a value of an open type, such as `Any`,
   whose type only the run knows.
 - **An error in an own `show` or `print` blocks each function that can reach it,** and no other one. A function that prints a value of an open type can reach the own `show` of each type.

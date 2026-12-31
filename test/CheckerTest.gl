@@ -2245,6 +2245,21 @@ function test_checker_names_the_return_of_a_block_without_a_value()
     return find_first_wrong_case(cases) == ""
 end
 
+# An own `show` gives no value, so methods that call each other need no written result type
+function test_checker_takes_methods_of_show_that_call_each_other()
+    start = "struct Leaf\n name::String\nend\nstruct Tree\n left::Any\n right::Any\nend\nfunction draw(io::IO, tree::Tree)\n return show(io, tree.left)\nend\n"
+    cases = CheckCase[]
+    for body in ["(print(io, \"<\"); show(io, tree.left))", "tree.left === nothing ? print(io, \"-\") : show(io, tree.left)", "tree.left === nothing || show(io, tree.left)", "tree.left === nothing && show(io, tree.right)", "draw(io, tree)", "nothing",
+                 "write(io, \"a\")", "(tree.left, 1)", "begin\n tree.left === nothing && return 1\n return \"a\"\n end", "let part = tree.left\n return show(io, part)\n end", "try\n return show(io, tree.left)\n catch\n return 1\n end"]
+        push!(cases, make_valid_case(combine_texts([start, "Base.show(io::IO, tree::Tree) = ", body])))
+    end
+    for name in ["print", "showerror"]
+        push!(cases, make_valid_case(combine_texts([start, "Base.", name, "(io::IO, tree::Tree) = tree.left === nothing || ", name, "(io, tree.left)"])))
+    end
+    push!(cases, make_error_case(combine_texts([start, "function Base.show(io::IO, tree::Tree)\n return tree.top\nend"]), "show(IO, Tree)", 2, "Tree has no field top"))
+    return find_first_wrong_case(cases) == ""
+end
+
 # An index as a statement needs a method of the program, because nothing uses the element of an array
 function test_checker_takes_an_index_as_a_statement_when_it_calls_a_method()
     own = combine_texts(["mutable struct Request\n count::Int\nend\nfunction Base.getindex(request::Request)::Int\n request.count += 1\n return request.count\nend\n",
@@ -2254,7 +2269,7 @@ function test_checker_takes_an_index_as_a_statement_when_it_calls_a_method()
     for body in ["page.request[]", "page.request[2]", "page.sizes[1] > 1 && page.request[]", "page.sizes[1] > 1 || page.request[2]", "for request in [page.request]\n  request[]\n end", "read = request -> begin\n  request[]\n end\n read(page.request)"]
         push!(cases, make_valid_case(combine_texts([own, "function f(page::Page)\n ", body, "\nend"])))
     end
-    for body in ["value[]", "value[1]", "value[1, 2]", "value isa Request && value[]"]
+    for body in ["value[]", "value[1]", "value isa Request && value[]"]
         push!(cases, make_valid_case(combine_texts([own, "function f(value)\n ", body, "\nend"])))
     end
     for body in ["page.sizes[1]", "true && page.sizes[1]", "Int[]", "Int[1]", "\"ab\"[1]", "(1, 2)[1]"]

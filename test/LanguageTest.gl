@@ -1064,6 +1064,66 @@ function test_language_run_an_index_as_a_statement()
     return read.count == 115
 end
 
+struct ShownLeaf
+    name::String
+end
+
+struct ShownPair
+    left::Any
+    right::Any
+end
+
+struct ShownChoice
+    value::Any
+end
+
+struct ShownCount
+    count::Int
+end
+
+struct ShownException <: Exception
+    part::Any
+end
+
+Base.show(io::IO, leaf::ShownLeaf) = print(io, leaf.name)
+Base.show(io::IO, pair::ShownPair) = (print(io, "<"); show(io, pair.left); print(io, " "); show(io, pair.right); print(io, ">"))
+
+function Base.show(io::IO, choice::ShownChoice)
+    choice.value === nothing && return print(io, "none")
+    if choice.value isa ShownPair
+        return let left = choice.value.left
+            show(io, left)
+        end
+    end
+    return choice.value isa Int || show(io, choice.value)
+end
+
+function Base.show(io::IO, count::ShownCount)
+    for index in 1:count.count
+        index > 3 && return index
+        write(io, "*")
+    end
+    return count.count == 0 ? "zero" : count.count + 1
+end
+
+Base.showerror(io::IO, exception::ShownException) = exception.part === nothing ? print(io, "no part") : showerror(io, exception.part)
+
+function get_error_text(exception)
+    buffer = IOBuffer()
+    showerror(buffer, exception)
+    return String(Base.take!(buffer))
+end
+
+# Each `return` in an own `show` or `showerror` computes its value, and no caller gets it. So the methods can call each other without a written result type.
+function test_language_run_an_own_show_without_a_value()
+    leaf = ShownLeaf("a")
+    pair = ShownPair(ShownPair(leaf, 1), ShownChoice(leaf))
+    choices = [ShownChoice(nothing), ShownChoice(ShownPair(leaf, 2)), ShownChoice(3), ShownChoice(pair)]
+    failed = ShownException(ShownException(ErrorException("why")))
+    return repr(pair) == "<<a 1> a>" && [repr(choice) for choice in choices] == ["none", "a", "", "<a 1>"] && repr(ShownCount(0)) == "" && repr(ShownCount(2)) == "**" && repr(ShownCount(9)) == "***" &&
+           get_error_text(failed) == "why" && get_error_text(ShownException(nothing)) == "no part"
+end
+
 function test_language_run_signs_for_a_terminal()
     name = "a"
     text = "\e[7m$name\e[0m\a\b\f\v\'"
