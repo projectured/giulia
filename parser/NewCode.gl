@@ -239,7 +239,7 @@ function make_own_connection(own::OwnStore, database::Int)
     return store
 end
 
-# A program of the store in the memory of the compiler, with nothing loaded yet.
+# A program of the store in the memory of the compiler, with nothing loaded yet. When only another compiler checked it, such as that of a newer server, each question compares its answer when it loads.
 function open_stored_program(store::Store, number::Int)
     program = make_program()
     link = program.store
@@ -248,7 +248,9 @@ function open_stored_program(store::Store, number::Int)
     set_program_number!(link, number)
     link.collect_count = read_collect_count(store)
     link.last_text = read_last_text_number(store)
-    set_check_number!(link, find_check(store, number))
+    check = find_check(store, number)
+    set_check_number!(link, check)
+    link.is_checked = read_compiler(store, check) == store.compiler
     return program
 end
 

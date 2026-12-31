@@ -25,6 +25,9 @@ same functions with the same answers ask the same questions, so the comparison a
 another compiler can name a question that this compiler does not ask. Such a question can wait for the question of the record, and the questions
 then see a circle that the program does not have.
 
+The record that a question has now comes from the check of the program, and a check names its compiler. When this compiler made the check, the comparison does not look at the versions
+(`is_from_this_compiler`), because each record in such a check is of this compiler. The comparison of any other record looks at them.
+
 ## The kinds of questions
 
 The graph shows the main reads. The table says what each answer is.

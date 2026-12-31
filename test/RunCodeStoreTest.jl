@@ -61,5 +61,12 @@ const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defi
                 @test code == 1 && contains(answer, "the program has the compiler of another version of Giulia, so it can not run new code; `giulia merge giulia-compiler <branch> --known --with-used` brings")
             end
         end
+        # Such a check comes from a newer server. Its answers do not hold in the program: here it says that each function gives a text.
+        @testset "a program takes no answer from a check of another compiler" begin
+            run_store_query(store, "INSERT INTO compilers VALUES (1000, 'another version', '')")
+            run_store_query(store, "UPDATE checks SET compiler = 1000")
+            run_store_query(store, "UPDATE states SET answer = (SELECT number FROM texts WHERE text = 'String') WHERE question % $KIND_ROOM = $(Giulia.CompilerInJulia.ASK_RESULT_TYPE)")
+            @test ask("forget") == "forgotten\n" && ask("sum_with(x -> double(x) + 1, 4)") == "24.0\n"
+        end
     end
 end

@@ -560,17 +560,24 @@ const READS_DIFFER = -1
 # another compiler can name a question that this compiler does not ask, and that question can wait for the question of the record. The result
 # can also be the question of a chain that must have an answer first. Then the open question keeps the place of this read, and the next
 # comparison continues there.
+#
+# The record that a question has now comes from the check of the program. When this compiler made that check, each record in it is of this compiler, so its last read needs no comparison. A program that
+# edits itself could not compare it: it knows the version of the whole compiler, and a record of the server names single functions.
 function compare_reads!(program::Program, open::OpenQuestion, reads::Vector{Int})::Int
     last = length(reads) - 1
-    if open.place == 1 && last >= 1 && program.questions[reads[last]].kind == ASK_COMPILER_PARTS
-        if get_question_state(program, reads[last]) != STATE_VALID
-            try_answer!(program, reads[last])
-        end
-        if program.questions[reads[last]].answer != reads[last + 1]
-            return READS_DIFFER
+    if last >= 1 && program.questions[reads[last]].kind == ASK_COMPILER_PARTS
+        if open.record == 0 && is_from_this_compiler(program)
+            last = last - 2
+        elseif open.place == 1
+            if get_question_state(program, reads[last]) != STATE_VALID
+                try_answer!(program, reads[last])
+            end
+            if program.questions[reads[last]].answer != reads[last + 1]
+                return READS_DIFFER
+            end
         end
     end
-    while open.place < length(reads)
+    while open.place <= last
         read = reads[open.place]
         question = program.questions[read]
         if get_question_state(program, read) != STATE_VALID

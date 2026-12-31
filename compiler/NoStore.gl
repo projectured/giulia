@@ -77,6 +77,11 @@ function clear_marks!(program::Program)
     end
 end
 
+# Whether the record that each question has now is surely from this compiler. In the memory alone, the versions of its functions are inputs that can change.
+function is_from_this_compiler(program::Program)
+    return false
+end
+
 # The versions of some functions of the compiler. The name of the question has their numbers.
 function compute_compiler_parts(program::Program, name::Int)
     bytes = UInt8[]
