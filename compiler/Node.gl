@@ -597,6 +597,12 @@ function get_new_variables(node::Node)
     return node.children
 end
 
+# Whether the first new variable of a `let` has a value. Julia computes this value in the scope around the `let`, and the other ones in the `let`.
+function has_first_value(node::Node)
+    variables = get_new_variables(node)
+    return length(variables) > 0 && variables[1].kind == NODE_ASSIGNMENT
+end
+
 # The names of a new variable of a `let` or of a `local`. An assignment to a tuple has more than one.
 function list_new_names(names::TextTable, variable::Node)
     if variable.kind == NODE_ASSIGNMENT

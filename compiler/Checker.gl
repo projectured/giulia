@@ -862,16 +862,12 @@ function check_function_once!(checker::FunctionChecker)
     # A default value sees the arguments before it, and fits the type of its argument. The keywords are variables after the other arguments, in
     # the order of the definition, as in the slot of the body. An exact code gets a value for each argument, and the code that computes the default
     # value has a check of its own.
-    for argument in tree.children[1].children
+    for (place, argument) in enumerate(tree.children[1].children)
         typed = get_argument(argument)
         type = find_argument_type!(checker, get_variable_type(program.names, typed.children[1].name), argument)
         if length(typed.children) == 2 && !runs_exact_code(checker)
-            user = "the argument "
-            if argument.kind == NODE_KEYWORD
-                user = "the keyword "
-            end
             count = length(checker.variables)
-            check_fits!(checker, typed.children[2], type, combine_texts([user, get_text(program.names, typed.name)]))
+            check_fits!(checker, typed.children[2], type, describe_argument(program.names, argument, place))
             remove_variables!(checker, count)
         end
         add_argument!(checker, typed.name, type)

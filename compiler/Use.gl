@@ -137,11 +137,13 @@ function add_new_names!(variables::Vector{Int}, names::TextTable, variable::Node
     end
 end
 
-# Add the names that the values of a `let` assign, as in `let size = (count = 3)`. They are variables of the `let`, as those that its block assigns.
+# Add the names that the values of a `let` behind the first one assign, as in `let size = 1, width = (count = 3)`. They are variables of the `let`, as those that its block assigns. The names in the
+# first value belong to the scope around the `let`.
 function collect_value_names!(variables::Vector{Int}, names::TextTable, node::Node)
-    for variable in get_new_variables(node)
-        if variable.kind == NODE_ASSIGNMENT
-            add_block_names!(variables, names, variable.children[2])
+    values = get_new_variables(node)
+    for place in 2:length(values)
+        if values[place].kind == NODE_ASSIGNMENT
+            add_block_names!(variables, names, values[place].children[2])
         end
     end
 end
@@ -369,9 +371,11 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         return
     elseif node.kind == NODE_LET
         inner = copy(variables)
-        collect_value_names!(inner, names, node)
-        for variable in get_new_variables(node)
+        for (place, variable) in enumerate(get_new_variables(node))
             add_new_variable_uses!(uses, names, variable, inner)
+            if place == 1
+                collect_value_names!(inner, names, node)
+            end
         end
         add_block_names!(inner, names, node.children[2])
         collect_block_uses!(uses, names, node.children[2], inner)

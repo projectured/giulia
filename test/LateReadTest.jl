@@ -269,11 +269,69 @@ const LATE_METHODS = """
             return (exception.var, exception.scope)
         end
     end
+    # A closure before the first value of its variable, in a method with a type parameter.
+    function ask_by_type(value::T) where {T}
+        ask(other) = @isdefined(kept) ? kept : string(other, "!")
+        first = ask(value)
+        kept = value
+        return (first, ask(value), T)
+    end
+    function ask_in_two_closures(value::T) where {T}
+        run_all = () -> begin
+            ask = () -> @isdefined(kept) ? kept : -1
+            first = ask()
+            kept = value
+            return (first, ask())
+        end
+        return run_all()
+    end
+    function read_by_type_too_early(value::T) where {T}
+        read = () -> kept
+        first = read()
+        kept = value
+        return first
+    end
+    # The first value of a `let` belongs to the scope around it, and each other one to the `let`.
+    function name_first_value(k::Int)
+        let first = (kept = k;), other = (own = 2;)
+            first += other
+        end
+        return (@isdefined(kept) ? kept : -1, @isdefined(own))
+    end
+    function read_around_let(k::Int)
+        found = let first = LIMIT, second = (kept = k; () -> kept)
+            LIMIT = 2
+            kept += LIMIT
+            first + 10 * second()
+        end
+        return (found, LIMIT)
+    end
+    function change_by_first_value(k::Int)
+        read = let first = (count = k; () -> count)
+            count += 1
+            first
+        end
+        count += 5
+        return (read(), count)
+    end
+    function name_in_heads(k::Int)
+        for i in (a = k; 1:a), j in (b = 2; 1:b)
+        end
+        while (c = k; false)
+        end
+        if false
+        elseif (d = k; d > 0)
+        end
+        list = Int[i for i in (e = k; 1:e) for j in (f = 1; 1:f)]
+        return (@isdefined(a), @isdefined(b), @isdefined(c), @isdefined(d), @isdefined(e), @isdefined(f), length(list))
+    end
+    const LIMIT = 7
     """
 
 const LATE_CALLS = ["read_number", "read_text", "read_point", "read_open", "read_tuple", "read_float", "add_to_missing", "read_in_each_pass", "keep_over_passes", "read_after_while", "read_after_try", "read_in_catch",
                     "list_finally", "throw_through_finally", "read_in_closure", "read_beside_closure", "give_in_closure", "read_own_variable", "call_missing_function", "make_list", "read_before", "ask_before",
-                    "guard_by_question", "give_when_missing", "ask_in_closure", "ask_about_names", "call_when_defined", "name_missing", "read_never"]
+                    "guard_by_question", "give_when_missing", "ask_in_closure", "ask_about_names", "call_when_defined", "name_missing", "read_never", "ask_by_type", "ask_in_two_closures",
+                    "read_by_type_too_early", "name_first_value", "read_around_let", "change_by_first_value", "name_in_heads"]
 
 @testset "a read of a variable without a value is an `UndefVarError`, as in stock Julia" begin
     calls = ["run_action($name, $k)" for name in LATE_CALLS for k in 0:3]
@@ -305,7 +363,7 @@ function write_random_block(random, depth, indent; is_scope = false)
     is_scope && rand(random, 1:3) == 1 && add("local $(rand(random, ["a", "b", "c", "a, b"]))")
     for _ in 1:rand(random, 1:4)
         name, other = rand(random, ["a", "b", "c"]), rand(random, ["a", "b", "c"])
-        kind = depth == 0 ? rand(random, 1:6) : rand(random, 1:12)
+        kind = depth == 0 ? rand(random, 1:6) : rand(random, 1:14)
         condition = "k > $(rand(random, 0:4))"
         if kind <= 2
             add("$name = $(rand(random, 1:9))")
@@ -341,9 +399,17 @@ function write_random_block(random, depth, indent; is_scope = false)
             append!(lines, write_random_block(random, depth - 1, indent + 1; is_scope = true))
             add(" return 0")
             add("end)")
-        else
-            add("let $name = $(rand(random, 1:9))")
+        elseif kind == 12
+            add("let $name = $(rand(random, ["$(rand(random, 1:9))", "($other = $(rand(random, 1:9));)", "1, $other = 2", "1, d = ($other = 3;)"]))")
             append!(lines, write_random_block(random, depth - 1, indent + 1))
+            add("end")
+        else
+            value = "($name = $(rand(random, 1:4)); $condition ? $name : 2)"
+            add(rand(random, ["push!(seen, sum(Int[x for x in 1:$value]))", "push!(seen, sum(Int[$value + x for x in 1:k]))", "push!(seen, sum(Int[x + y for x in 1:2 for y in 1:$value]))", "foreach(x -> push!(seen, x), 1:$value)",
+                              "$condition && $value > 1 && push!(seen, 50)", "push!(seen, $condition ? $value : 60)", "push!(seen, let d = $value; d + 1 end)"]))
+            is_loop = rand(random, Bool)
+            add(is_loop ? "for i in 1:$value" : "if $value > 1")
+            append!(lines, write_random_block(random, depth - 1, indent + 1; is_scope = is_loop))
             add("end")
         end
     end
@@ -352,9 +418,13 @@ end
 
 @testset "random programs with variables that have no value on some paths" begin
     random = Xoshiro(1231)
-    count = 40
-    methods = ["function change_$index(k::Int, seen::Vector{Int})\n" * " local a, b, c\n" * join(write_random_block(random, 3, 1), "\n") * "\n return 0\nend\n" for index in 1:count]
+    count = 80
+    # Without the `local`, each name that a scope does not assign is one of the constants, so a variable in the wrong scope gives another number.
+    methods = ["function change_$index(k::Int, seen::Vector{Int})\n" * (isodd(index) ? " local a, b, c\n" : "") * join(write_random_block(random, 3, 1), "\n") * "\n return 0\nend\n" for index in 1:count]
     head = """
+        const a = 100
+        const b = 200
+        const c = 300
         run_closure(action) = (action(); nothing)
         function describe_run(change, k::Int)
             seen = Int[]
@@ -377,4 +447,10 @@ end
     get_warnings(slot) = read_function(program, slot).warning_messages
     @test get_warnings("read_number(Int)") == ["a path reads x before it has a value, so the run can stop there; `@isdefined(x)` says whether it has one"]
     @test get_warnings("read_with_question(Int)") == []
+end
+
+@testset "a wrong name in the first value of a variable that a closure reads before it has the error of the name" begin
+    find_messages(text) = last.(find_errors(ask_about(text)))
+    @test find_messages("function read_first()\n    read = () -> kept\n    kept = compute_missing(1)\n    return read()\nend\n") == ["there is no function or struct compute_missing"]
+    @test find_messages("function read_first(value::T) where {T}\n    read = () -> kept\n    kept = compute_missing(value)\n    return read()\nend\n") == ["there is no function or struct compute_missing"]
 end

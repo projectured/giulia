@@ -867,6 +867,7 @@ end
 - **The variables of a `let`** are `name = value`, `name`, `name::Type`, `name::Type = value`, `(name, other) = value` and a local function `name(x) = value`. Each one sees the ones before it. In `let count = count + 1`, the value names the older `count`,
   and in `let rate = rate(order)` it calls the function `rate`.
 - **A name that the block of a `let` assigns** is the variable of the function when the function has one with this name, also when it gets its first value behind the `let`. Else it is a variable of the `let`.
+- **The first value of a `let` is computed around it,** as in Julia. So in `let width = (count = 3)`, the name `count` is a variable of the function, and it keeps its value behind the `let`. What another value of the `let` assigns belongs to the `let`.
 - **A `let`, a loop, each part of a `try`, a closure and a function are the blocks of a `local`.** A `begin`, an `(a; b)`, an `if` and a `?` are not, so a `local` in them makes a variable of the block around them.
 - **A `local` stands before each use of its name in its block, and one time.** So a `local` behind an assignment of the same name, two of them with one name, and one with the name of an argument or of a variable of the `let` are errors. Julia takes some of them, and
   the variable then has two meanings in one block.

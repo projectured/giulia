@@ -2032,7 +2032,7 @@ const SCOPE_NAMES = 1                        # those that a part of a scope assi
 const LOCAL_NAMES = 2                        # of these, only those that a `local` makes
 
 # Add the names of a part of a function that `wanted` asks for, such as `ASSIGNED_NAMES`, with the names of its local functions. The variables of a closure, of a `let` and of a list from a rule
-# are their own.
+# are their own. The first value of a `let` is computed around it, so its variables belong to the part.
 function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted::Int)
     kind = node.kind
     if length(node.children) == 0
@@ -2062,6 +2062,9 @@ function collect_names!(found::Vector{Int}, names::TextTable, node::Node, wanted
                 collect_names!(found, names, variable.children[2], wanted)
             end
         end
+        return
+    elseif kind == NODE_LET && has_first_value(node)
+        collect_names!(found, names, get_new_variables(node)[1].children[2], wanted)
         return
     elseif kind == NODE_CLOSURE || kind == NODE_LET || defines_thing(node)
         return
@@ -2453,15 +2456,20 @@ end
 function check_let!(reader::PathReader, node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
     count = length(reader.variables)
     inner = copy(assigned)
-    for variable in get_new_variables(node)
-        if variable.kind == NODE_ASSIGNMENT
-            add_scope_variables!(reader, inner, variable.children[2], count)
-        end
-    end
-    own_count = length(reader.variables)
-    for variable in get_new_variables(node)
+    variables = get_new_variables(node)
+    own_count = count
+    for (place, variable) in enumerate(variables)
         if variable.kind == NODE_ASSIGNMENT
             check_whole_value!(reader, variable.children[2], inner)
+        end
+        if place == 1
+            # The first value is computed around the `let`. What the other ones assign belongs to it.
+            for other in 2:length(variables)
+                if variables[other].kind == NODE_ASSIGNMENT
+                    add_scope_variables!(reader, inner, variables[other].children[2], count)
+                end
+            end
+            own_count = length(reader.variables)
         end
         for name in list_new_names(reader.reading.names, variable)
             add_path_variable!(reader, inner, name, false)
@@ -2831,7 +2839,7 @@ function check_default_value!(reader::PathReader, arguments::Vector{Node}, index
     name = find_listed_name(value, hidden)
     if name != 0
         text = get_text(reading.names, name)
-        add_code_error!(reading, value, combine_texts(["the default value of the argument ", get_text(reading.names, get_argument(arguments[index]).name), " names ", text,
+        add_code_error!(reading, value, combine_texts(["the default value of ", describe_argument(reading.names, arguments[index], index), " names ", text,
             ", which is no argument before it; Julia takes the variable around the closure here, so give the argument ", text, " another name"]))
     end
 end
