@@ -92,7 +92,7 @@ function test_reader_refuses_a_bad_text_above_a_definition()
     return are_refused([
         RefusedText("\"a \$b\"\nf(x) = x", 1, form), RefusedText("\"\"\"a \$b\"\"\"\nf(x) = x", 1, "holds no value"), RefusedText("\"\\q\"\nf(x) = x", 1, "a text has the form"),
         RefusedText("f(x) = x\n\"a\"\nmaintains(A, a -> a.x > 1)", 2, form), RefusedText("\"a\"\n\"b\"\nf(x) = x", 1, "the top level holds only"), RefusedText("\"a\"\nf(1)", 2, "the top level holds only"),
-        RefusedText("\"a\"\nf(x) = [x x]", 2, "this is not in the language"), RefusedText("struct A\n \"a\"\nend", 2, form), RefusedText("struct A\"a\"\n x::Int\nend", 1, "write a struct as")])
+        RefusedText("\"a\"\nf(x) = [x;; x]", 2, "this is not in the language"), RefusedText("struct A\n \"a\"\nend", 2, form), RefusedText("struct A\"a\"\n x::Int\nend", 1, "write a struct as")])
 end
 
 function test_reader_takes_a_text_above_a_definition()
@@ -1015,7 +1015,7 @@ function test_reader_refuses_a_bad_form_of_a_value()
         make_refused_return("f{}(a)", ""), make_refused_return("true(1)", "write `*`"), make_refused_return("2true", "write `*`"),
         make_refused_return("0true", "write `*`"),
         make_refused_return("1.5false", "write `*`"), make_refused_return("(5)(a)", "write `*`"),
-        make_refused_return("[a b]", ""), make_refused_return("[x for x]", ""),
+        make_refused_return("[a;; b]", ""), make_refused_return("[x for x]", ""),
         make_refused_return("a[begin]", "`1` for `begin`"),
         make_refused_return("a[1, b = 2]", ""),
         make_refused_return("Vector{Int}(a)", ""), make_refused_return("Cvoid", "a type is"),
@@ -1155,9 +1155,28 @@ function test_reader_takes_a_joined_list()
     assignment = "write an assignment that gives its value here as"
     return are_read(wrap_each_in_function(["return [a; b]", "return Int[a; b; a]", "return Vector{Int}[a;]", "return [a\n b\n]", "return [a; b...]", "return [[a; b]; [a, b]]", "return f([a; b]; c = [b; a])",
                                            "x = [f(a) do y\n return y\n end; b]\nreturn x[a; b]"])) &&
-        are_refused([make_refused_return("[a;; b]", form), make_refused_return("[a b; b a]", form), make_refused_return("[a, b; a]", form), make_refused_return("[a; b, a]", form), make_refused_return("[a; x for x in b]", form),
+        are_refused([make_refused_return("[a;; b]", form), make_refused_return("[a, b; a]", form), make_refused_return("[a; b, a]", form), make_refused_return("[a; x for x in b]", form),
                      make_refused_return("[;]", "a value is missing before `;`"), make_refused_return("[a; b = 1]", assignment), make_refused_return("Int[b = 1; a]", assignment),
                      make_refused_return("promote_type()", "`promote_type` needs a type")])
+end
+
+# `[a b; c d]` is a matrix. A space divides two values of a row, and a `;` or a new line divides two rows. A sign directly before a value starts this value, as in `[a -1]`.
+function test_reader_takes_the_rows_of_a_matrix()
+    form = "this is not in the language"
+    rows = "`...` can stand in `[a b]` only when the matrix has one row"
+    assignment = "write an assignment that gives its value here as"
+    return are_read(wrap_each_in_function(["return [a b]", "return [a b; b a]", "return [a b\n b a\n]", "return Int[a b; b a]", "return Vector{Int}[a b]", "return [a; b a]", "return [a... b -1]", "return [a -1; a - 1 b]",
+                                           "return f([a b]; c = [[a b] [b; a]])", "return [f(a) do y\n return y\n end b]"])) &&
+        are_refused([make_refused_return("[a b;]", "a matrix with one row needs no `;` behind the row"), make_refused_return("[a b;; b a]", form), make_refused_return("[a b, a]", form), make_refused_return("[a, b a]", form),
+                     make_refused_return("[a b for x in b]", form), make_refused_return("[a b...; b a]", rows), make_refused_return("[a b = 1]", assignment), make_refused_return("[a\"b\"]", form)])
+end
+
+# A `,` between the first two loops of a list makes a matrix.
+function test_reader_takes_a_list_with_two_loops()
+    return are_read(wrap_each_in_function(["return [x + y for x in a, y in b]", "return Int[x for x in a, (y, _) in b if x > y]", "return [x for x in a, y in b for z in x:y]", "return [z for x in a, y in b, z in a if x > z]"])) &&
+        are_refused([make_refused_return("[x for x in a, y in b, z in a]", "makes an array with three dimensions"), make_refused_return("[x for x in a for y in b, z in a]", "can stand only behind the first `for`"),
+                     make_refused_return("sum(x for x in a, y in b)", "a `,` between two loops needs a list in brackets"), make_refused_return("[x for x in a, y in x]", "the values behind a `,` come before the first element"),
+                     make_refused_return("[x for x in a, x in b]", "two loops with a `,` between them have the same variable")])
 end
 
 function test_reader_takes_numbers_and_operators()
