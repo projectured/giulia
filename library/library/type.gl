@@ -330,3 +330,29 @@ end
 function isprimitivetype₉₆₈₇(type)::Bool
     return type isa Type && isconcretetype(type) && !isstructtype(type)
 end
+
+# Whether a type has one value, as a struct without fields: its parts, when it has some, have such types too. A value that is no type gives `false`.
+function issingletontype₁₀₀₆₉(type)::Bool
+    if !(type isa DataType) || !isconcretetype(type) || !isstructtype(type) || ismutabletype(type)
+        return false
+    end
+    for place in 1:fieldcount(type)
+        if !issingletontype(fieldtype(type, place))
+            return false
+        end
+    end
+    return true
+end
+
+# The type of the values of a type that are not `nothing`.
+function nonnothingtype₁₀₀₇₀(::Type{T}) where {T}
+    return T
+end
+
+function nonnothingtype₁₀₀₇₀(::Type{Union{Nothing,T}}) where {T}
+    return T
+end
+
+function nonnothingtype₁₀₀₇₀(::Type{Nothing})
+    return Union{}
+end
