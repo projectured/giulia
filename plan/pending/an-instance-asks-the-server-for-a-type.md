@@ -29,6 +29,8 @@ count_open()::Int = count_values(hide(Dict(:a => 1)))
 
 The variable `values` has no written type, so the general code of `iterate` for a `Dict` runs. It makes a `Pair{Symbol,Int}`, and no code before it named this type.
 
+**The limit of the problem.** Only an instance and `giulia run` stop. An executable makes such a type itself, and so does the live editor, which is an executable that takes new code. A test, a call and a profile do it too.
+
 **The result depends on what ran before.** When another function with `Pair{Symbol,Int}` in its text ran first, the same call gives 1. So a request can pass today and stop tomorrow.
 
 ## 2. The facts
