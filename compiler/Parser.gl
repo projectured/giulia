@@ -249,7 +249,7 @@ function finish_dotted_call(parser::Parser, start::Token, call::Node)
     push!(children, make_library_name(parser, call, "broadcastable"))
     push!(children, make_library_name(parser, call, "get_dotted_item"))
     push!(children, make_library_name(parser, call, "get_dotted_shape"))
-    push!(children, make_library_name(parser, call, "join_dotted_items"))
+    push!(children, make_library_name(parser, call, "find_dotted_range"))
     push!(children, make_library_name(parser, call, "finish_dotted_call"))
     return finish_node(parser, start, NODE_DOTTED_CALL, 0, children)
 end
