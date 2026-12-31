@@ -53,7 +53,7 @@ A rename of the field follows the field in `Shape.size`, because it is a use of 
 - [x] **Step 2: stock Julia.** `src/ConditionChecks.jl` and the comparisons read the new form.
 - [x] **Step 3: the documents.** `language.md`, the guides, the help, and decision 370.
 - [x] **Step 4: a test in plain Julia** with the definitions of section 4: `compare_facts_in_plain_julia` in `comparison/LanguageComparison.jl` takes them from `language.md`.
-- [ ] **Step 5: the measures and the comparisons:** `exact` against the base, and random programs with facts.
+- [x] **Step 5: the measures and the comparisons:** `exact` against the base, and random programs with facts.
 
 ## 6. What the work found
 
@@ -69,3 +69,5 @@ A rename of the field follows the field in `Shape.size`, because it is a use of 
 - **`keeps(area, !writes)` runs in plain Julia only behind a method of `area`,** because the name must exist there. `language.md` says it.
 - **The pending plans of other work keep the old words.** Each one belongs to the session that does its work.
 - **ParseCodeTest fails on the base e35a1f05a too:** the code of `x -> (z = x)` has a `return` that the parser of Julia does not write. This plan does not change it.
+- **`exact` shows no cost:** of the 187 rows, one row of instructions is more than 0.5 % above the base e35a1f05a: the `set` of one edit of the compiler, with 11.34 M before and 11.49 M after, 1.3 %. Its five
+  repeats have the ranges 11.32 to 11.44 M and 11.43 to 11.62 M. The two rows of an edit of an older program jump between 157.9 M and 163.7 M on the same code, one up and one down, so they say nothing here.

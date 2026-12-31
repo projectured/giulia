@@ -8119,7 +8119,7 @@ answers only a `hasmethod` with the name of a function in the text.
 
 ## 370. A `declares` holds a list of facts, and a `!` says that something can not happen
 
-**Built** on the branch `facts-with-not`. The plan is [a-declares-holds-a-list-of-facts.md](../../plan/pending/a-declares-holds-a-list-of-facts.md). **The form: the owner, 2026-12-31.**
+**Built** on the branch `facts-with-not`. The plan is [a-declares-holds-a-list-of-facts.md](../../plan/done/a-declares-holds-a-list-of-facts.md). **The form: the owner, 2026-12-31.**
 **More than one line in a method, the word with its `!`, and the form of a field: a proposal.**
 
 ```julia
