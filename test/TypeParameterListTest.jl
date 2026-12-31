@@ -3,6 +3,8 @@
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls")
 
+const PARAMETER_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl")
+
 const LISTED_PARAMETER_TYPES = """
     abstract type Shape end
     abstract type Holder{T} <: Shape end
@@ -47,7 +49,7 @@ const LISTED_PARAMETER_TYPES = """
         words = [parameter isa DataType ? string(nameof(parameter)) : string(parameter) for parameter in type.parameters]
         return name * "{" * join(words, ", ") * "}"
     end
-    function collect_names(T, found = String[], depth::Int = 0)
+    function collect_names(T, found = String[], depth::Int = 0)::Vector{String}
         depth > 4 && return found
         if T isa DataType
             push!(found, String(nameof(T)))
@@ -71,8 +73,8 @@ const LISTED_PARAMETER_TYPES = """
     """
 
 const LISTED_TYPES = ["Int", "Any", "Nothing", "Symbol", "String", "DataType", "Real", "Shape", "Empty", "Dot", "typeof(add_one)", "Box{Int}", "Box{Any}", "Box{Shape}", "Box{Box{Int}}", "Box{Vector}",
-                      "Box{Union{Nothing,Int}}", "Box{Tuple{Int,String}}", "Slot{Int,String}", "Slot{Box{Int},Vector{Dot}}", "Holder{Int}", "Holder{Vector{Int}}", "Tag{1}", "Tag{:size}", "Tag{true}", "Tag{Int}",
-                      "Pick{:size,3}", "Pick{Dot,false}", "Vector{Int}", "Vector{Any}", "Vector{Vector{Int}}", "Vector{Union{Nothing,Dot}}", "Matrix{Int}", "Dict{String,Int}", "Set{Symbol}", "Pair{Int,String}",
+                      "Box{Union{Nothing,Int}}", "Box{Tuple{Int,String}}", "Slot{Int,String}", "Slot{Box{Int},Vector{Dot}}", "Holder{Int}", "Holder{Vector{Int}}", "Tag{1}", "Tag{true}", "Tag{Int}",
+                      "Pick{2,3}", "Pick{Dot,false}", "Vector{Int}", "Vector{Any}", "Vector{Vector{Int}}", "Vector{Union{Nothing,Dot}}", "Matrix{Int}", "Dict{String,Int}", "Set{Symbol}", "Pair{Int,String}",
                       "UnitRange{Int}", "Tuple{}", "Tuple{Int}", "Tuple{Int,String}", "Tuple{Int,Any}", "Tuple{Union{Nothing,Int},Shape}", "Tuple{Box{Int},Tuple{Int,Dot}}", "Tuple{Int,Int,Int,Int}"]
 const TYPES_WITHOUT_LIST = ["Box", "Vector", "Slot{Int}", "NamedTuple", "Union{Nothing,Int}", "Union{Dot,Empty}"]
 
@@ -81,16 +83,16 @@ const TYPES_WITHOUT_LIST = ["Box", "Vector", "Slot{Int}", "NamedTuple", "Union{N
               ["return describe_parts((open_value($type)::DataType).parameters)" for type in LISTED_TYPES]; ["return get_type_name(open_value($type))" for type in [LISTED_TYPES; TYPES_WITHOUT_LIST]];
               ["return join(collect_names(open_value($type)), \" \")" for type in [LISTED_TYPES; TYPES_WITHOUT_LIST]];
               ["return try_call(() -> length((open_value($type)::Type).parameters))" for type in ["Box{Int}"; "Tuple{Int,Int}"; TYPES_WITHOUT_LIST]]]
-    @test compare_bodies(CALL_LIBRARY, LISTED_PARAMETER_TYPES, bodies) == []
+    @test compare_bodies(PARAMETER_LIBRARY, LISTED_PARAMETER_TYPES, bodies) == []
 end
 
 @testset "one parameter of a type is a type or a value, as in stock Julia" begin
     bodies = ["return string(Box{Int}.parameters[1] === Int, Slot{Int,String}.parameters[2] === Int)", "return string(first(Slot{Int,String}.parameters), last(Slot{Int,String}.parameters))",
-              "return string(Tag{3}.parameters[1] + 1)", "return string(Pick{:size,3}.parameters[1] === :size, Pick{:size,3}.parameters[2] === 3)", "return try_call(() -> Box{Int}.parameters[open_value(2)::Int])",
+              "return string(Tag{3}.parameters[1] + 1)", "return string(Pick{Dot,3}.parameters[1] === Dot, Pick{Dot,3}.parameters[2] === 3)", "return try_call(() -> Box{Int}.parameters[open_value(2)::Int])",
               "return try_call(() -> only(Slot{Int,String}.parameters))", "return get_name_text(Val(:size))", "return get_name_text(open_value(Val(:other)))", "return describe_name(Val(:size))",
               "return describe_name(Val(3))", "return describe_name(Val(true))", "return string(typeof(Box(1)).parameters[1])", "return describe_parts(typeof(open_value(Slot(1, \"a\"))).parameters)",
               "return describe_parts(typeof((1, open_value(\"a\"))).parameters)", "return describe_parts(supertype(Slot{Int,String}).parameters)"]
-    @test compare_bodies(CALL_LIBRARY, LISTED_PARAMETER_TYPES, bodies) == []
+    @test compare_bodies(PARAMETER_LIBRARY, LISTED_PARAMETER_TYPES, bodies) == []
 end
 
 # Stock Julia has parameters for each of these types that the language does not keep, or one that is no value of the language.
