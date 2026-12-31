@@ -3241,6 +3241,7 @@ new type too, without a rule of its own. Only these parts know the difference:
 | `questions-on-joined-4`, faults 460 and 462 | 50195a0a4 | Giulia operation functions | not green yet |
 | `read-a-character`: `read(io, Char)` | | Giulia text and number | its tests wait |
 | `random-number-of-a-type`: `rand(T)` | 5c82bcb8d | Giulia text and number | its tests wait |
-| the correction of test/OrderComparison.jl, fault 459 | | session 21056 | not green yet |
+| `comparisons-of-the-night`: the comparisons `patterns` and `orders` (fault 457) | db435dd8e | Giulia CI | merged; only tests and one document |
+| fault 459 | | Giulia CI | not green yet |
 | `<:` as a value in the writer of a code, and the written code of `(<:)(a, b)` | f19029871 | Giulia values | merged, its tests wait; the third join takes it too, as bbb08e9b8 |
 | `decided-text-reaches`: fault 419 | 1c8f56a59 | Giulia team | not in this join: the worst case of a decided small merge goes from 545–638 ms to 1,085–1,445 ms, and the user decides about this price |
