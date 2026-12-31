@@ -195,7 +195,7 @@ function is_only_statement(names::TextTable, value::Any)::Bool
         name = find_number(names, string(value.args[1]))
         return name == NAME_REQUIRES || name == NAME_PROVIDES || name != 0 && gives_no_value(make_node(NODE_CALL, name, Node[]))
     end
-    for other in ["return", "break", "continue", "for", "while", "local", "function", "struct", "abstract", "const", "macro"]
+    for other in ["return", "break", "continue", "for", "while", "local", "function", "struct", "abstract", "primitive", "const", "macro"]
         if head == other
             return true
         end

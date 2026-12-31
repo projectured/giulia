@@ -325,8 +325,8 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test !ends_with_quoted_operator(conditions[1], [message, "a value is missing before `)`"]) && !ends_with_quoted_operator(conditions[1], ["`:+g(a)`: this is not in the language"])
     @test !ends_with_quoted_operator("function f(a)\n if a\n  h(a, :!g(a))\n end\nend", [message])
     # The language has no definition in parentheses, and no message says it for these three.
-    enclosed = ["(const A = Int, 1)", "(# c\n const A = 1)", "(mutable struct A\n x::Int\nend)", "(abstract type A end)"]
-    @test compare_readers(enclosed) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    enclosed = ["(const A = Int, 1)", "(# c\n const A = 1)", "(mutable struct A\n x::Int\nend)", "(abstract type A end)", "(primitive type A 8 end)"]
+    @test compare_readers(enclosed) == (; accepted = 0, rejected = 0, stricter = 5, different = 0)
     # The statement ends with its `end`, also before a return sign in the line. An operator is no count of the parts of a tuple.
     behind_end = ["f(a) = begin\n if a\n 1\n end$gap+ 2\nend" for gap in (" ", "\r", " \r  ")]
     @test compare_readers(behind_end) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)

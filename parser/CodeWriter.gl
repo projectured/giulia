@@ -154,7 +154,7 @@ function can_stand_in_line(statements::Vector{Any})::Bool
     for statement in statements
         if statement isa Code
             head = string(statement.head)
-            if head == "struct" || head == "abstract" || head == "const" || head == "macro" || head == "function" && length(statement.args) == 1
+            if head == "struct" || head == "abstract" || head == "primitive" || head == "const" || head == "macro" || head == "function" && length(statement.args) == 1
                 return false
             elseif head == "function"
                 call = get_signature_call(statement.args[1])
@@ -1204,6 +1204,12 @@ function write_code_statement!(writer::CodeWriter, code::Code)
     elseif head == "abstract" && count == 1
         add_code_text!(writer, "abstract type ")
         write_code_head!(writer, code.args[1])
+        add_code_text!(writer, " end")
+    elseif head == "primitive" && count == 2
+        add_code_text!(writer, "primitive type ")
+        write_code_head!(writer, code.args[1])
+        add_code_text!(writer, " ")
+        write_code_value!(writer, code.args[2])
         add_code_text!(writer, " end")
     elseif head == "struct" && count == 3
         write_code_struct!(writer, code)

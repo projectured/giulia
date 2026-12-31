@@ -636,7 +636,7 @@ function refuse_new_definitions(code::Any)
         return
     end
     head = string(code.head)
-    for name in ["function", "macro", "struct", "abstract", "const"]
+    for name in ["function", "macro", "struct", "abstract", "primitive", "const"]
         if head == name
             refuse_code(combine_texts(["`run_code` can not run a definition, and this code has a `", name, "`"]))
         end

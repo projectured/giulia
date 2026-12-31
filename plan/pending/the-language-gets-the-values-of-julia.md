@@ -3178,3 +3178,38 @@ executable.
 | the state of a loop over `eachsplit(text, ",")` | a tuple | an own struct, because an open call can not choose a method by the types in a tuple |
 | a read of a view whose list became shorter | reads the old memory | throws a `BoundsError` |
 | `collect(take(items, 2))` and `length` of it | a list, and a number | a missing method |
+
+### A type as a number of bits: `primitive type`
+
+A `primitive type` stopped 164 of the 567 definitions of the package JuliaSyntax, whose `Kind` is one, and a type of the package JSON. The coordinator of the sessions gave this step on 2026-12-31, after the order of the owner that the
+conversion of ProjecturEd comes first. The branch is `primitive-type`, and its land needs a question of its own. The design below is one of the assistant
+([decision 357](../../documentation/design/architecture-decisions.md#357-a-primitive-type-is-a-struct-with-hidden-bits)).
+
+```julia
+primitive type Kind 16 end
+
+function Kind(number::Integer)
+    return reinterpret(Kind, convert(UInt16, number))
+end
+```
+
+**What a program writes:** `primitive type Name N end` and `primitive type Name <: Supertype N end`, with 8, 16, 32 or 64 bits, also with type parameters. `reinterpret` changes a number into such a value, such a value into a number, and one such value
+into another one, when both have the same size. As in Julia, the type has no constructor of its own, no `new` and no field, and `==`, `===`, `hash`, a field, an array, a union, a type parameter and the print `Kind(0x0005)` need no code of the program.
+
+**The way:** a value of the type is a struct that can not change and has one hidden field, the number with its bits. LLVM sees `{ i16 }`, which has the size and the place of an `i16`. So each part of the compiler that takes a struct takes the
+new type too, without a rule of its own. Only these parts know the difference:
+
+- **The tree** is that of a struct, with the number of the bits in the place of the fields. So there is no new kind of node.
+- **The layout** makes the hidden field. Its name has blanks, so no program can name it. The names of the fields that a run gets have a mark for it, as for the hidden text of an `InexactError`.
+- **A default constructor** does not exist.
+- **`reinterpret`** takes the number out of the struct or puts it in.
+- **The run process** has a kind of value of its own, `VALUE_PRIMITIVE`, because `isstructtype` of a type that only the run knows must give `false`.
+
+**Rejected:** a type like `UInt16` inside the compiler. 73 calls ask whether a type is a plain one. Each of them means a type of the language with a fixed number, and an own type of a program has none.
+
+**Left out:** other sizes, such as 24 and 128 bits. The language has no number with them, so `reinterpret` could make no value. The error names the four sizes.
+
+- [ ] The parser, the printer and the code values.
+- [ ] The compiler and the run process.
+- [ ] The library and the server.
+- [ ] The documents, and the comparison with stock Julia.

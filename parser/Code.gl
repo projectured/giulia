@@ -686,6 +686,8 @@ function make_definition_code(maker::M, node::Node) where {M<:CodeMaker}
         return make_constant_code(maker, node)
     elseif node.kind == NODE_ABSTRACT_TYPE
         return make_code("abstract", Any[make_head_code(maker, node)])
+    elseif is_primitive_type(node)
+        return make_code("primitive", Any[make_head_code(maker, node), get_primitive_bits(node)])
     elseif is_struct(node)
         return make_struct_code(maker, node)
     elseif node.kind == NODE_FUNCTION_NAME && is_macro(node)

@@ -434,7 +434,7 @@ end
 
 # The notes of a definition, a field or a statement. `limit` is the place of the next one, or of the end of the block.
 function read_statement_notes!(reader::NoteReader, node::Node, limit::Int)
-    if is_struct(node) || node.kind == NODE_IF && node.name == 0 || node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_TRY || node.kind == NODE_LET ||
+    if has_field_lines(node) || node.kind == NODE_IF && node.name == 0 || node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_TRY || node.kind == NODE_LET ||
        (node.kind == NODE_CLOSURE || is_written_function(node)) && !has_short_text(reader, node) || is_code_construct(node)
         # A comment behind the `end` belongs to the last block.
         read_construct_notes!(reader, node, find_line_stop(reader, node.last, limit))
@@ -506,7 +506,7 @@ end
 
 # The comments of a construct with an `end`, up to the place `stop`.
 function read_construct_notes!(reader::NoteReader, node::Node, stop::Int)
-    if is_struct(node)
+    if has_field_lines(node)
         block = get_field_block(node)
         read_head_notes!(reader, node, make_node(NODE_NONE, 0, Node[]), find_code_start(reader, node), get_start(block, stop))
         read_block_notes!(reader, block, stop)
