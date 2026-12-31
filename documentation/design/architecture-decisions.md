@@ -875,9 +875,9 @@ mean it.
 - **The run gets the names, and no code has them.** `fieldnames(Label)` asks the run process too. So a new name of a field compiles nothing, and repeats the tests that looked for the name or asked for all names. **Rejected: the names of now in
   the code of `fieldnames(Label)`.** Each function with such a call then compiles after a new name.
 - **`hasfield(Label, :depth)` is `false`, and a deleted field is an error there.** The first one asks for a name that `Label` never had. The second one holds the number of a field that is gone, so the program means something that does not exist.
-- **`fieldnames(typeof(x))` has the type `Any` when only the run knows the type of `x`. The owner, 2026-12-23.** The value is the tuple of Julia, and a `for` over the call gets symbols. **Rejected: an array of symbols.** It is not equal to the
-  tuple of Julia. **Rejected: no such call.** Most loops of the editor over the fields of a value have this form.
-- **For a tuple, `fieldnames` gives the numbers of the parts,** as in Julia: `(1, 2)`. A `for` over the call itself still gets symbols, so it ends the run for a tuple with a part.
+- **`fieldnames(typeof(x))` gives the tuple of Julia when only the run knows the type of `x`. The owner, 2026-12-23.** **Rejected: an array of symbols.** It is not equal to the tuple of Julia. **Rejected: no such call.** Most loops of the editor
+  over the fields of a value have this form. [Decision 341](#341-a-name-of-a-field-in-a-loop-is-a-symbol-or-a-number) gives the type of a name in such a loop.
+- **For a tuple, `fieldnames` gives the numbers of the parts,** as in Julia: `(1, 2)`.
 - **`setfield!` changes no number,** as in Julia. **Rejected: the change of `x.size = 1.0`.** The program would then get another result than in Julia.
 - **Where Julia has other fields than the language, the functions refuse the type:** a `Task`, a `Base.Condition`, and for `fieldtype` an exception of the language.
 - **`getfield(x, 1)` and `isdefined(x, 1)` take the number of a field,** as in Julia. **The owner, 2026-12-25.** A number in the text beside its struct is the use of the field at this place. For another one, a wrong number throws the `BoundsError` of
@@ -7642,6 +7642,22 @@ get_width(label) = label.widht                # a wrong name: a warning at the e
 - **Rejected: an error, but not when a tuple in the text of the program has the name.** The function is then refused until this text comes, and each edit has to keep a list of the names in all tuples.
 - **Rejected for now: the nearest name of a field in the warning.** The store has no list of all names of fields, and the server loads a thing of a program only when it needs it. No other message about a missing name has it.
 - **Shown by:** "a field that no struct has gets a warning, and a tuple can have it" in [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, and `test_checker_warns_about_a_field_that_no_struct_has` in [CheckerTest.gl](../../test/CheckerTest.gl).
+
+## 341. A name of a field in a loop is a symbol or a number
+
+**Built in [FieldName.gl](../../compiler/FieldName.gl), [FieldNumber.gl](../../compiler/FieldNumber.gl) and [OpenProperty.gl](../../compiler/OpenProperty.gl).** **The owner, 2026-12-30.** In `for name in fieldnames(typeof(item))` with an `item` of no known type,
+`name` has the type `Union{Int,Symbol}`, as in Julia. This changes a part of the answer of 2026-12-23 in [decision 54](#54-a-field-as-a-value-is-its-name), which gave the loop only symbols.
+
+- **Why:** `item` can be a tuple, whose names are numbers. The run ended there, and no `catch` took the end. A program had to give the names to a variable first, which no Julia program does.
+- **Each function that finds a field or a property takes such a name:** `getfield`, `setfield!`, `isdefined`, `hasfield`, `fieldtype`, `getproperty`, `setproperty!` and `hasproperty`. For another value than a name, the call throws the exception of Julia.
+  Four of them throw a `MethodError` there and no `TypeError`, because Julia writes the type `Symbol` at the argument.
+- **The call has the type `Tuple{Vararg{Union{Int,Symbol}}}`,** and the loop has no rule of its own. This is a choice of the assistant. Julia finds the union of a tuple of numbers and a tuple of symbols, which the language does not have.
+- **Where the compiler knows the type of `item`, nothing changes:** each name is a `Symbol` or an `Int`. So an exact code of a method has the time of before.
+- **The price:** a loop over the 3 fields of an open struct takes 3,466 instructions with an open name, and 2,606 with a name that is only a symbol. With the names in a variable before the loop, it was 3,817 and is 3,463.
+- **A place changes each part of a tuple,** as `convert` of Julia does: `push!(rows, (name = name, size = 1))` with such a `name` and with rows of the type `@NamedTuple{name::Symbol,size::Float64}`. This is a choice of the
+  assistant. Without it, no loop can put its `name` into such a row, because a `Union{Int,Symbol}` is no `Symbol`. The code does it part by part (`changes_parts` in
+  [Subtype.gl](../../compiler/Subtype.gl)). The rejected way is a method of the library for each count of parts: it can not take a tuple with names.
+- **Shown by:** [OpenNameTest.jl](../../test/OpenNameTest.jl) with stock Julia: each function with each kind of name and of value.
 
 ## 344. A test that makes types with very long names runs again
 

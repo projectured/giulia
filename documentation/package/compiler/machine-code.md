@@ -274,7 +274,7 @@ the 123rd is the number of the blocks that delay a stop ([Exceptions](#exception
 | `find_field`, `read_field`, `write_field` | for a field of a value of an open type ([A field that the run finds](#a-field-that-the-run-finds)) |
 | `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield` and `getproperty`, for `setfield!` and `setproperty!`, for `hasfield`, `isdefined`, `hasproperty`, `fieldtype` and `fieldcount`, and for `fieldnames` and `propertynames` ([A name that is a value](#a-name-that-is-a-value)) |
 | `take_property` | for `item.size` and `item.size = value` when only the run knows the own method of the struct ([the properties that a run finds](../runtime/runtime.md#the-properties-that-a-run-finds)) |
-| `take_field_at` | for `getfield` and `isdefined` with a number ([A name that is a value](#a-name-that-is-a-value)) |
+| `take_field_at` | for `getfield` and `isdefined` with a number, and for the name of the field in a `setfield!` with a number ([A name that is a value](#a-name-that-is-a-value)) |
 | `ask_type`, `list_types` | for a question about a type that only the run knows and for each `nameof`; for `subtypes` and `list_argument_types` ([A question about a type](#a-question-about-a-type)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
@@ -362,14 +362,15 @@ constant. Else the code calls an entry with the number of a slot and with the sy
 | `take_called_field` | the address of the field when all fields that the run can find have one exact type, and else the field as a value of an open type |
 | `write_called_field` | nothing after a write, or the type of the field when the new value does not fit. The code then throws the `TypeError`. |
 | `ask_fields` | the answer to the question that a number names: whether a type or a value has the field, the description of the type of the field, or the count of the fields |
-| `list_field_names` | the open tuple with a symbol for each field, or for a tuple the one with the number of each part. A loop over the names gives it no type for the numbers, and then the run ends for a tuple with a part. |
+| `list_field_names` | the open tuple with a symbol for each field, or for a tuple the one with the number of each part |
 | `take_field_at` | the field with a number, as `take_called_field` gives one with a name. For `isdefined`, it is null when the value has no such field, or a field without a value. |
 
 A symbol in the text without a known struct has the slot `field size`, as `item.size` has it, and the entry gets no symbol. A name that is a value has the slot `field ()`, which names no field. It says that the run needs the names of the fields.
 A number in the text beside its struct needs no entry either: [FieldNumber.gl](../../../compiler/FieldNumber.gl) gives it the symbol of the field at this place, so `getfield(label, 1)` has the code of `label.size`. `isdefined(label, i)`
 compares `i` with the count of the fields when each field of the struct has a value. Another number has the slot `field ()` too. The text of the names has the order of the fields, so the row of all names in the record of a test is right for it.
-A `for` over `fieldnames(typeof(value))` reads the symbols of the open tuple one after the other, so they need no box. In `getfield(value, name)` and `isdefined(value, name)` with a name of an open type, the code tests whether the name is a symbol
-or an `Int`, and calls the entry for a name or the entry `take_field_at`.
+A `for` over `fieldnames(typeof(value))` is a loop over an open tuple, and a name in it has the type `Union{Int,Symbol}`. In `getfield(value, name)`, `isdefined(value, name)` and `setfield!(value, name, other)` with a name of an open type, the code
+tests whether the name is a symbol or an `Int`, and calls the entry for a name or the entry `take_field_at`. `hasfield(T, name)` and `fieldtype(T, name)` with such a name call the methods of the language in
+[LanguageText.gl](../../../compiler/LanguageText.gl). `getproperty` and `setproperty!` give the name to `take_property`, which selects the method.
 
 ### A question about a type
 
