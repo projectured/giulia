@@ -5276,9 +5276,11 @@ answer on 2026-12-24: it names the function, only the tests that reach it have n
 - **A new copy goes on after the function.** A copy that ends before LLVM is ready gives no function a block, and no new copy starts, because it would end in the same way.
 - **The tests are in `blocked`,** as the tests behind an error of the program, so an agent finds the function in the same place. The field `error` in front of the results says that the fault is one of the server.
 - **Such a test breaks the setting `tests` of a branch,** because nobody knows its outcome.
+- **Tests can reach a function only together.** One test has the type `Box` as a value, and another one calls a type that only the run knows, so together they reach the constructor of `Box`. When no test alone reaches the
+  function, the tests run in two halves, and each half goes the same way again. One test reaches the same functions as its run, so this ends. No test needs the function then, and the answer names no fault.
 - **The store keeps nothing about the fault.** The next request tries again.
-- **Shown by:** "a function without machine code takes the result only from the tests that reach it" in [NewServerTest.jl](../../test/NewServerTest.jl) and in [ServerTest.jl](../../test/ServerTest.jl), and "a process of the server that
-  gets SIGKILL stops only its own work".
+- **Shown by:** "a function without machine code takes the result only from the tests that reach it" in [NewServerTest.jl](../../test/NewServerTest.jl) and in [ServerTest.jl](../../test/ServerTest.jl), "a process of the server that
+  gets SIGKILL stops only its own work", and `test_function_without_machine_code_that_tests_reach_together` in [CodeFaultTest.gl](../../test/CodeFaultTest.gl).
 
 ## 211. A test file has a limit, and the sum of all files has none
 
