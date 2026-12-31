@@ -193,7 +193,7 @@
 #   187    make_computed_type(table, form, types, count)   gives the same as `make_type` for `count` type parameters
 # The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 186, 188 and 189 are empty.
 #   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
-#   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot
+#   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot, or for the slot 0 that of `uniontypes(T)`
 # The use of a computed constant uses the next one, and the method that computes the value the two others:
 #   192    the list of the values: one address for each slot, which is null before the first use
 #   193    start_constant(table, slot, record)           starts the computation of a constant, or ends the run when the same one did not end yet

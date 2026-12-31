@@ -618,6 +618,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
 | [InstanceRun.c](../../../runtime/InstanceRun.c) | `giulia run-instance`: an instance; `giulia_send_question` and `giulia_read_answer`, which the tools of an agent call to ask the server, and the word that keeps or drops the edit of a request |
 | [FloatText.c](../../../runtime/FloatText.c) | the shortest text of a float that reads back as the same float, as `show` and `string` of Julia write it; the first 64 bits of a power of five |
+| [DigitText.h](../../../runtime/DigitText.h) | the decimal digits of a whole number, for the text of a number in `Machine.c` and for the digits of a float |
 | [NumberText.c](../../../runtime/NumberText.c) | reads the number in a text, for `parse` and `tryparse`, and makes the messages of the exceptions of Julia |
 | [FloatArithmetic.c](../../../runtime/FloatArithmetic.c) | `^` of floats and of whole numbers as Julia computes it, and an exact `fma` and remainder, so that the run process needs no `libm` |
 | [ShownValue.h](../../../runtime/ShownValue.h) | a part of `Machine.c`: what the print in the language asks about a value of an open type, and the names in a text ([The print of a value](../compiler/machine-code.md#the-print-of-a-value)) |

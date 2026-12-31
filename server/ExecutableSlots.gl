@@ -192,13 +192,13 @@ end
 
 # The types that stand in a type: the elements of an array, the parts of a tuple, the types of a union, what an address points to, the types in braces, and the type above it, which
 # can have braces of its own. A method with type parameters takes such a type out of the type of a value: `make_list(kind::Kind{T}) where {T}` makes a `Vector{T}(undef, 1)`,
-# and its element is a `T` that no code made before. `Type` stands for `DataType`, `UnionAll` and `Union`: the run process makes the box of a type that only the run knows, as in
+# and its element is a `T` that no code made before. `Type` stands for `DataType`, `UnionAll`, `Union` and `Core.TypeofBottom`: the run process makes the box of a type that only the run knows, as in
 # `fieldtype(typeof(value), name)`, and the code then names only `Type`. In the same way, a method with `::Val{K}` gets the value in the braces as `K`, and the code names only `Val`.
 function list_inner_types(program::Program, type::Int)
     names = program.names
     inner = Int[]
     if type == NAME_TYPE_TYPE
-        return [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION]
+        return [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TYPE_OF_BOTTOM]
     elseif type == NAME_VAL
         return [NAME_SYMBOL, NAME_INT, NAME_BOOL]
     elseif type == NAME_ANY || type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_plain_type(type) || is_language_supertype(type) || is_function_type(names, type) ||
@@ -234,12 +234,12 @@ function list_made_field_types(program::Program, type::Int)
         return Int[]
     elseif is_own_type(names, type) && !is_function_type(names, type) && is_open_type(program, type)
         # The name of a struct with type parameters. The program makes the value of a field with such a type before it makes the struct.
-        return list_field_types(ask_tree(program, type))
+        return list_memory_types(ask_tree(program, type))
     end
     kind = get_value_kind(program, type)
     if kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
         return [get_form_type(names, type)]
-    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION
+    elseif kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION
         return copy(ask_layout(program, type).field_types)
     end
     return Int[]

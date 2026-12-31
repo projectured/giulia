@@ -128,6 +128,13 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     minus = filter(contains(r"[ \n]-c"), later_values)
     @test compare_readers(minus) == (; accepted = length(minus), rejected = 0, stricter = 0, different = 0)
     @test compare_readers(make_lists(["[a|b]", "[a|b, c]", "[a, [b|c]]", "a[b|c]", "[[a, b]|c]", "[f(a, b)|c, a]"])).different == 0
+    # `[a; b]` joins its parts, and a new line divides two of them as a `;` does. Two `;` side by side and two values without a sign between them make a matrix, which the language does not write so.
+    starts, gaps = ("", "Vector{Int}", "a", "f(a)"), (";", "; ", " ;\n", "\n", "\n\n # c\n", "; # c\n", "\n;", ";;", "; ;", " ", ",", ";,", ",;")
+    parts = ("b", "f(c)", "c...", "-c", " -c", "[b; c]", "(b, c)", "x -> x", "b => c", "a ? b : c", "b = c", "(b = c)", "b += c", "b[1] = c", "@m(b)", "\"a\"", "x for x in b")
+    lists = ["function f(a, b, c)\n x = $start[$first$gap$second$rest]\n return x\nend" for start in starts for first in ("a", "a...", "a = 1") for gap in gaps for second in parts for rest in ("", ";", "; a", "\n a")]
+    lists = [lists; ["function f(a, b, c)\n x = $start[$value]\n return x\nend" for start in starts for value in ("a;", "a...;", "a;\n", "a\n;", ";", "a;;", "; a", "\n a; b", "a; b; c; a")]]
+    result = compare_readers(lists)
+    @test result.different == 0 && result.accepted > 2000
     # The same for a task without parentheses, whose value ends at a space before the first comma and behind it.
     tasks = make_lists(["[@async b|c]", "[@async b|c, a]", "[a, @async b|c]", "[a, @async b|c, a]", "[a, @async(b)|c]", "[a, (@async b)|c]", "[a, @async f(b|c)]", "[a, @async [b|c]]", "[a, @async [b, b|c]]", "f(a, @async b|c)",
                         "[@async[b]|c]", "[a, @async[b]|c]", "[a, @async[b]|c, a]", "f(a, @async[b, b]|c)", "[@async[b|c], a]"])
@@ -203,10 +210,13 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_readers(["const DEPTH = ScopedValue(0::T)", "function f(x, y = 1, ::String)\n return x\nend"]) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
     @test compare_readers(["function f(x)\n if x == $value$text\n  return 1\n end\n return 2\nend" for value in ("true", "false", "1") for text in ("\"\"", "\"a\"", "\"\"\"a\"\"\"")]) ==
           (; accepted = 0, rejected = 9, stricter = 0, different = 0)
-    # A constant has any expression as its value, but a scoped value, a set of restrictions and a value on more lines have forms of their own.
+    # A scoped value has any expression as its first value, and one with a literal has another tree.
+    @test compare_readers("const A = ScopedValue$type($value)" for value in ["-1", "f(x)", "b", "b.c", "(1, 2)", "x -> x + 1", "\"a\$(1)\"", "Int[]", "nothing", "Inf", ":a", "Vector{Int}", "Color(1, nothing)"] for type in ("", "{Any}", "{Union{Int,Nothing}}")) ==
+          (; accepted = 39, rejected = 0, stricter = 0, different = 0)
+    # A constant has any expression as its value, but a set of restrictions and a value on more lines have forms of their own.
     values = ["-1", "- 1", "f(x)", "b", "b.c", "(1, 2)", "x -> x + 1", "\"a\$(1)\"", "[1, 2][1]", "Int[]", "nothing", "Inf", "C_NULL", ":a", "Vector{Int}", "Box{Int}(1)", "Color(1, nothing)"]
     @test compare_readers("const A$type = $value" for value in values for type in ("", "::Any")) == (; accepted = 2 * length(values), rejected = 0, stricter = 0, different = 0)
-    forms = ["const A = ScopedValue(f(1))", "const A::Int = ScopedValue(1)", "const A = restrictions(f(1))", "const (A = 1)", "const A, B = 1, 2"]
+    forms = ["const A = ScopedValue(f(1), 2)", "const A = ScopedValue(x = 1)", "const A::Int = ScopedValue(1)", "const A = restrictions(f(1))", "const (A = 1)", "const A, B = 1, 2"]
     @test compare_readers(forms) == (; accepted = 0, rejected = length(forms), stricter = 0, different = 0)
     @test compare_readers(["const A = begin\n 1\nend", "const A = b ? 1 : 2", "const A = B = 1"]) == (; accepted = 2, rejected = 0, stricter = 1, different = 0)
     rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function f(x)\n declares(g(x))\n return x\nend"]
@@ -222,7 +232,14 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     # `Union` alone is a type and a value, and no name of a variable or of a function.
     @test compare_statements(["x = Union", "x = a[Union].b", "x = f(Union, a)", "x = a isa Union", "x = b::Union", "x = Union[]", "x = Union[a, b]", "x = Vector{Union}(undef, 1)", "x = (Union,)"]) ==
           (; accepted = 9, rejected = 0, stricter = 0, different = 0)
-    @test compare_statements(["Union = a", "x = Union(a)", "x = Union -> a", "for Union in a\n end", "(Union, x) = a", "x = f(; Union = a)", "x = Union.a", "x = Union{}"]).different == 0
+    @test compare_statements(["Union = a", "x = Union(a)", "x = Union -> a", "for Union in a\n end", "(Union, x) = a", "x = f(; Union = a)", "x = Union.a"]).different == 0
+    # In a new array whose type only the run knows, `undef` is a value of the call.
+    new_arrays = ["return $type(undef, 1)" for type in ("Vector{typeof(x)}", "Vector{Vector{typeof(x)}}", "Vector{x}", "Vector{f(x)}")]
+    @test compare_readers("function f(x)\n $statement\nend" for statement in new_arrays) == (; accepted = length(new_arrays), rejected = 0, stricter = 0, different = 0)
+    # `Union{}` is a type and a value, and it adds nothing to another union. No argument, no field and no result of a function can have it as its type.
+    empty_unions = ["x = Union{}", "x = f(Union{}, a)", "x = a isa Union{}", "x = b::Union{}", "x = 1::Union{}", "x = Union{}[]", "x = Vector{Union{}}(undef, 0)", "x = Union{Union{},Int}", "x = Union{Union{},Missing,Nothing,Int}"]
+    @test compare_statements(empty_unions) == (; accepted = length(empty_unions), rejected = 0, stricter = 0, different = 0)
+    @test compare_readers(["function f(a::Union{})\n return 1\nend", "function f(a)::Union{}\n return a\nend", "struct Empty\n a::Union{}\nend"]) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
     # A pair is a part of the call of `with` and of `IOContext`, and a value in the call of a variable with one of these names.
     @test compare_statements("$name(() -> f(1), $pair)" for name in ("with", "IOContext") for pair in ("a => 2", "a => 2, b => 3", ":a => 2", "a => b => 3")).different == 0
     # Here the reader of Julia code takes only a name before the `=>` in each `with`, because it knows no variables.
@@ -325,8 +342,8 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test !ends_with_quoted_operator(conditions[1], [message, "a value is missing before `)`"]) && !ends_with_quoted_operator(conditions[1], ["`:+g(a)`: this is not in the language"])
     @test !ends_with_quoted_operator("function f(a)\n if a\n  h(a, :!g(a))\n end\nend", [message])
     # The language has no definition in parentheses, and no message says it for these three.
-    enclosed = ["(const A = Int, 1)", "(# c\n const A = 1)", "(mutable struct A\n x::Int\nend)", "(abstract type A end)"]
-    @test compare_readers(enclosed) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
+    enclosed = ["(const A = Int, 1)", "(# c\n const A = 1)", "(mutable struct A\n x::Int\nend)", "(abstract type A end)", "(primitive type A 8 end)"]
+    @test compare_readers(enclosed) == (; accepted = 0, rejected = 0, stricter = 5, different = 0)
     # The statement ends with its `end`, also before a return sign in the line. An operator is no count of the parts of a tuple.
     behind_end = ["f(a) = begin\n if a\n 1\n end$gap+ 2\nend" for gap in (" ", "\r", " \r  ")]
     @test compare_readers(behind_end) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)

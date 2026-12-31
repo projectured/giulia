@@ -46,12 +46,14 @@ machine. So a block has the same bytes in each process, and its key can be the h
   The part for Julia follows: the kind of the value, the type number of the type itself, the number with which `objectid` starts, and the
   fields of a struct or the type of the elements of an array, with the slots of their types. It holds no name, so the code is the same in each
   store. `Base.Condition` and `IOContext` can change only in this language, so they have 1 in the place of the number for `objectid`, and `ismutable` reads it. The print of a value, `ismutable`, `isbits` and `objectid` of a value of an open type read this part ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
+  A type of the program with type parameters, such as `Box{Int}` or `Box`, and a type of an array that leaves its elements open, such as `Vector{<:Item}`, also have the types in their braces:
+  the type number of the name, and for each place in the braces a type number and whether it is a limit. `Box` has the limit of each of its type parameters there. The run process compares these
+  types to say whether a value is of such a type ([runtime.md](../runtime/runtime.md#a-test-with-a-type-that-leaves-a-part-open)).
 - **The place of a closure.** Each machine code of a method gives its closures a type of its own, and in Julia they are one type. When a method can have more than one code, the description of the type of its closure ends with a `ClosurePlace`: the text of the
   place, such as `Closure {1, make(Any)}`, and the types of the type parameters that the closure uses, or their places in the list that a closure of a general code holds. A mark in the description says that a type is one of these, or that it has one in its braces, as its
   elements or as a part. `===` of two values with two different type numbers looks at this mark. When both have it, the run process compares the places, the type parameters, and each pair of variables with its own types, because one code can hold an `Int` and the other
-  one the address of a value of an open type. `objectid` starts from the hash of the place ([decision 314](../../design/architecture-decisions.md#314-two-closures-of-one-place-in-the-text-are-the-same)).
-  the type number of the name, and for each place in the braces a type number and whether it is a limit. `Box` has the limit of each of its type parameters there. The run process compares these
-  types to say whether a value is of such a type ([runtime.md](../runtime/runtime.md#a-test-with-a-type-that-leaves-a-part-open)).
+  one the address of a value of an open type. Two values with one type number can use two types too: in a general code, and when the type of a type parameter leaves out the type of a value (`compares_used_types`). The run process then compares the
+  type parameters also for one number, and it ends the run when it can not know the answer. `objectid` starts from the hash of the place ([decision 314](../../design/architecture-decisions.md#314-two-closures-of-one-place-in-the-text-are-the-same)).
 - **Boxes.** A value in a place of an open type is an address with the number of its type before it
   ([decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)). A number, a `Bool`, an address for C, a type and a struct that can not change get a box there: a value of its own in
   a page, as a struct that can change. `nothing` is a constant outside the pages, and the search does not follow it. A value of `DataType` is the
@@ -225,7 +227,7 @@ The body of a general code can use a type parameter as a type. The code holds th
 | `Base._new_struct(value, fields)`, only in the library | makes a struct of the type of a value, with the same function of the run process. It gets the elements of the array `fields` as the values, and the last element is `nothing` for the fields without a value |
 | `value isa Box{T}`, `value::T` | tests the type of the value; the variable has the open type of `Box{T}` after the test |
 | `T === Int`, `type = T`, `return T`, `is_int(T)` | gives the address of the description of the type |
-| `nameof(T)`, `T <: Item`, `subtypes(T)` | gives the address too, and then answers the [question about the type](#a-question-about-a-type) |
+| `nameof(T)`, `T <: Item`, `subtypes(T)`, `uniontypes(T)` | gives the address too, and then answers the [question about the type](#a-question-about-a-type) |
 | `Box(value)` with a value of an open type | selects the default constructor, whose general code makes the struct |
 | `Held{T}(value)` with an own method of the type in braces | selects the method, with the type `Held{T}` beside those of the values. The last one of these methods is `new Held{#1}(Any)`, the default constructor for each type in the braces. Its general code runs `return new{T}(value)` |
 | `hasmethod(f, Tuple{T})` | asks whether a method fits the type |
@@ -292,7 +294,7 @@ the 123rd is the number of the blocks that delay a stop ([Exceptions](#exception
 | `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield` and `getproperty`, for `setfield!` and `setproperty!`, for `hasfield`, `isdefined`, `hasproperty`, `fieldtype` and `fieldcount`, and for `fieldnames` and `propertynames` ([A name that is a value](#a-name-that-is-a-value)) |
 | `take_property` | for `item.size` and `item.size = value` when only the run knows the own method of the struct ([the properties that a run finds](../runtime/runtime.md#the-properties-that-a-run-finds)) |
 | `take_field_at` | for `getfield` and `isdefined` with a number, and for the name of the field in a `setfield!` with a number ([A name that is a value](#a-name-that-is-a-value)) |
-| `ask_type`, `list_types` | for a question about a type that only the run knows and for each `nameof`; for `subtypes` and `list_argument_types` ([A question about a type](#a-question-about-a-type)) |
+| `ask_type`, `list_types` | for a question about a type that only the run knows and for each `nameof`; for `subtypes`, `uniontypes` and `list_argument_types` ([A question about a type](#a-question-about-a-type)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
@@ -936,6 +938,7 @@ with(f, DEPTH => 1)           set_scoped_value(table, slot, a box with 1), the c
 
 The function `first DEPTH()` gives the first value. The compiler makes it from the definition of the constant (`make_first_tree` of [ScopedValue.gl](../../../compiler/ScopedValue.gl)). So a read of the first
 value marks this slot, and an edit of the first value gives a program that runs a new function. A read in a `with` takes less than 1 ns, and a read of the first value about 1 ns.
+For a first value that is no literal, as in `ScopedValue{Shape}(make_shape())`, this function reads the computed constant with the slot `value DEPTH()`.
 
 `set_scoped_value` writes the slot, the address from before and the place of its frame in the stack into the list of the changes. The end of a `with` takes the last changes back. **An exception** jumps over
 this end. So before the run continues at a handler, the machine takes back each change whose place is below the stack pointer of the handler (`leave_scopes` of
@@ -1042,7 +1045,8 @@ LLVM makes one when a number inside the chain has no constant text of its own. T
 
 A function holds a copy of each small function that it calls
 ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). The setting `copy limit` of the
-compiler says how small: the default is 20 ([questions.md](questions.md#the-settings-of-the-compiler)). A copy marks the slot of the small
+compiler says how small: the default is 20 ([questions.md](questions.md#the-settings-of-the-compiler)), and 64 for the read and the write of one item of an array
+([decision 343](../../design/architecture-decisions.md#343-a-loop-over-an-array-holds-a-copy-of-the-read-and-of-the-write-of-an-item)). A copy marks the slot of the small
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
 so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, the first value of a scoped value, such as
 `first DEPTH()`, a slot with keywords and the definition of a method with keywords are never copied, so an edit of a default value, of a first value or of a keyword gives no caller another key. A function

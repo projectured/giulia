@@ -231,7 +231,7 @@ end
 
 # Whether a type in a slot is the one of a request. What stands before a `<:` is the same: nothing in `<:Item`, or the number in `#1<:Item`.
 function is_type_meant(bound::BoundProgram, type::String, reference::String)::Bool
-    if type == reference
+    if type == reference || reference == "Colon" && type == COLON_FUNCTION_TYPE
         return true
     end
     limit = find_limit(type)

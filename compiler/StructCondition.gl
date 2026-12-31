@@ -14,7 +14,7 @@ function add_condition_parameters!(program::Program, tree::Node)
     names = program.names
     type = tree.children[1].children[1].children[1]
     kind = ask_tree_kind(program, type.name)
-    if has_braces(names, type.name) || kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT || !takes_type_parts(program, type.name)
+    if has_braces(names, type.name) || kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT || is_primitive_definition(program, type.name) || !takes_type_parts(program, type.name)
         return
     end
     parameters = list_type_parameters(program, type.name)
@@ -62,6 +62,9 @@ function describe_condition_type(program::Program, slot::Int, type::Int)
     end
     if ask_tree_kind(program, family) == NODE_ABSTRACT_TYPE
         return combine_texts(["a `maintains` names a struct, ", text, " is an abstract type"])
+    elseif is_primitive_definition(program, type)
+        # `reinterpret` makes a value from each number, and no constructor could check it.
+        return combine_texts(["a `maintains` names a struct, ", text, " is a primitive type"])
     elseif family != type && leaves_part_open(program, type) && !is_general_code(names, slot)
         return combine_texts(["a `maintains` names each type in the braces or none, as `maintains(", get_text(names, family), ", …)`"])
     elseif family != type && slot == get_slot!(names, NAME_MAINTAINS, [type]) && ask_tree_kind(program, get_slot!(names, NAME_MAINTAINS, [family])) == NODE_FUNCTION

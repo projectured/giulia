@@ -68,3 +68,8 @@ end
 function Base.convert(::Type{Some{T}}, some::Some{T})::Some{T} where {T}
     return some
 end
+
+# Whether a value is `nothing`. Behind this call the compiler knows no more about the value than before it. After `value === nothing` it knows the type.
+function isnothing₂₀₉₂₂(value)::Bool
+    return value === nothing
+end

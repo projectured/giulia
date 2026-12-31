@@ -358,6 +358,19 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("(-)(a)", "-a"),
         PrintedText("(!)(a)", "!a"),
         PrintedText("(+)(a...)", "(+)(a...)"),
+        PrintedText("m[:, 1]", "m[:, 1]"),
+        PrintedText("m[1, (:)]", "m[1, :]"),
+        PrintedText("m[ : ]", "m[:]"),
+        PrintedText("f(:)", "f(:)"),
+        PrintedText("f(:; key = :)", "f(:; key = (:))"),
+        PrintedText("(:, 1)", "(:, 1)"),
+        PrintedText("(:)", "(:)"),
+        PrintedText("x === (:)", "x === (:)"),
+        PrintedText("x ? (:) : 1", "x ? (:) : 1"),
+        PrintedText("(:)(1, 3)", "1:3"),
+        PrintedText("m[:a, :]", "m[:a, :]"),
+        PrintedText("x isa typeof(:)", "x isa typeof(:)"),
+        PrintedText("x::typeof(:)", "x::Colon"),
         PrintedText("(-)(1, a..., b).c", "(-)(1, a..., b).c"),
         PrintedText("Tuple( a )[1]", "Tuple(a)[1]"),
         PrintedText("Tuple(x+1 for x in a if x>b)", "Tuple(x + 1 for x in a if x > b)"),
@@ -422,6 +435,19 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("(a >>> 1) * 2", "(a >>> 1) * 2"),
         PrintedText("xor(a, b) & 1", "xor(a, b) & 1"),
         PrintedText("[a, b][1]", "[a, b][1]"),
+        PrintedText("[a;b]", "[a; b]"),
+        PrintedText("[a\n b]", "[a; b]"),
+        PrintedText("[a;\n b;\n]", "[a; b]"),
+        PrintedText("[ a ; ]", "[a;]"),
+        PrintedText("Int[a; b; a]", "Int[a; b; a]"),
+        PrintedText("Vector{Int}[a;]", "Vector{Int}[a;]"),
+        PrintedText("[a...; b]", "[a...; b]"),
+        PrintedText("[[a; b]; [a, b]]", "[[a; b]; [a, b]]"),
+        PrintedText("[a - b; -b]", "[a - b; -b]"),
+        PrintedText("vcat(a, b)", "vcat(a, b)"),
+        PrintedText("typed_vcat(Int, a, b)", "typed_vcat(Int, a, b)"),
+        PrintedText("[a; b][1]", "[a; b][1]"),
+        PrintedText("f([a; b]; c = [b; a])", "f([a; b]; c = [b; a])"),
         PrintedText("Int[][1]", "Int[][1]"),
         PrintedText("a[b[1] + 1]", "a[b[1] + 1]"),
         PrintedText("ccall((:f, L), Int, ()).a", "ccall((:f, L), Int, ()).a"),
@@ -617,7 +643,9 @@ end
 # The names of C mean the types of the language, and `Cvoid` behind an address is `Nothing`.
 function test_printer_writes_the_types_of_the_language_for_the_names_of_c()
     return print_text("function f(x::Cint, y::Ptr{Cvoid})\n return Cdouble(x) + g(Ptr{Csize_t}(y), Clong[], typeof(x) === Cint)\nend") ==
-           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n"
+           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n" &&
+           print_text("function Base.hash(box::Box, seed::UInt)::UInt\n return hash(box.size, seed)\nend") ==
+           "function Base.hash(box::Box, seed::UInt64)::UInt64\n    return hash(box.size, seed)\nend\n"
 end
 
 # `@noinline` stands in the line of its `function`.
@@ -705,6 +733,16 @@ function test_printer_keeps_a_product_without_a_sign()
     return find_wrong_pair(pairs) == ""
 end
 
+# `[]` has the tree of `Any[]`, and each of the two forms stays as it is.
+function test_printer_keeps_an_empty_array_without_a_type()
+    pairs = FormPair[]
+    for text in [FormPair("[]", "Any[]"), FormPair("f([], 1)", "f(Any[], 1)"), FormPair("[[], [1]]", "[Any[], [1]]"), FormPair("[][1]", "Any[][1]"), FormPair("y -> []", "y -> Any[]"),
+                 FormPair("f(y; z = [])", "f(y; z = Any[])"), FormPair("[] == Any[]", "Any[] == Any[]"), FormPair("[z for z in []]", "[z for z in Any[]]")]
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = ", text.short])), wrap_statement(combine_texts(["x = ", text.long]))))
+    end
+    return find_wrong_pair(pairs) == "" && print_text(wrap_statement("x = [ ]")) == combine_texts([wrap_statement("x = []"), "\n"])
+end
+
 function test_printer_keeps_a_comparison_with_a_letter_as_its_sign()
     pairs = FormPair[]
     texts = [FormPair("1 ≤ y", "1 <= y"), FormPair("y ≥ 1", "y >= 1"), FormPair("y ≠ 1", "y != 1"), FormPair("1 ≤ y < 3", "1 <= y && y < 3"), FormPair("1 < y ≤ 3 ≠ 2", "1 < y && y <= 3 && 3 != 2"),
@@ -737,7 +775,7 @@ end
 
 function test_printer_keeps_the_text_above_a_definition()
     pairs = FormPair[]
-    definitions = ["f(x) = x", "function f(x)\n    return x\nend", "function f end", "struct A\n    x::Int\nend", "mutable struct A\nend", "abstract type A end", "const A = \"b\"", "@noinline f(x) = x",
+    definitions = ["f(x) = x", "function f(x)\n    return x\nend", "function f end", "struct A\n    x::Int\nend", "mutable struct A\nend", "abstract type A end", "primitive type A 8 end", "const A = \"b\"", "@noinline f(x) = x",
                    "(x::A)(y) = y", "Base.length(x::A) = 1", "f(x::T) where {T} = x"]
     for description in ["\"a\"", "\"\"", "\"a \\\" \\\$b \\x41 # c\"", "\"\"\"\nThe area.\n\n    area(box)\n\"\"\"", "\"\"\"\\\"\"\"a\"\"\"", "# above\n\"a\""]
         for definition in definitions
@@ -1032,6 +1070,21 @@ function test_printer_keeps_the_form_of_a_text()
     return print_text(make_written_forms()) == make_printed_forms() && print_text(make_printed_forms()) == make_printed_forms()
 end
 
+# The spaces in the code of a value are no spaces of a line, and a long text whose lines must stand in one line gets the form of a short one.
+# The value of another text stays in one line, so a text with two lines in it is printed as `"…"`, and one with one line keeps its `"""`.
+function test_printer_writes_a_text_with_lines_in_a_text_in_one_line()
+    long_text = "function f(a)\n return \"\"\"\n   one \$(g(\"\"\"\n    b\n   \$a\"\"\", \"\\x41\n\"))\n  two \$(\"\"\"\$a \"b\" \\x41\"\"\")\"\"\"\nend"
+    printed = "function f(a)\n    return \"\"\"\n         one \$(g(\" b\\n\$a\", \"A\\n\"))\n        two \$(\"\"\"\$a \"b\" \\x41\"\"\")\"\"\"\nend\n"
+    return print_text(long_text) == printed && find_printer_fault(long_text) == "" && find_printer_fault("f(a) = \"\$(\"\"\"\n a\n  b\"\"\")\$(\"c\n\\x41\$a\")\"") == ""
+end
+
+function test_printer_keeps_the_values_of_a_long_text()
+    text = wrap_statement("x = \"\"\"\n  a \$(f(1,\n2)) \"b\"\n    \$x\n  \"\"\"")
+    in_a_value = wrap_statement("x = \"\$(f(\"\"\"\n  a\n    \$x\n  \"\"\"))\"")
+    return print_text(text) == combine_texts([wrap_statement("x = \"\"\"\n        a \$(f(1, 2)) \"b\"\n          \$x\n        \"\"\""), "\n"]) &&
+           print_text(in_a_value) == combine_texts([wrap_statement("x = \"\$(f(\"a\\n  \$x\\n\"))\""), "\n"])
+end
+
 function test_printer_keeps_each_form_of_a_closure()
     return print_text(make_closure_program()) == make_closure_program()
 end
@@ -1246,10 +1299,29 @@ function test_printer_writes_the_type_parameters_in_one_form()
            "mutable struct Pair{K, V<:Item} <: Base{K,V}\n    first::K\nend\n\nabstract type Base{K, V} end\n\nconst Cell = Box{Any}\n"
 end
 
+function test_printer_writes_a_primitive_type_in_one_line()
+    return print_text("primitive  type\n Kind 16\nend # a\nprimitive type Place{ T }<:Base{ T } 64 end") == "primitive type Kind 16 end                   # a\n\nprimitive type Place{T} <: Base{T} 64 end\n"
+end
+
 function test_printer_keeps_a_method_of_a_type_in_braces()
     made = "@noinline function Box{Vector{T},S}(x::T; y::Int = 1)::Box{T,S} where {T<:Item, S} # why\n    return new(x)\nend\n"
     return print_text(made) == made &&
            print_text("function Box{ T , Int }( x ) where T\n return x;end") == "function Box{T,Int}(x) where {T}\n    return x\nend\n"
+end
+
+function test_printer_keeps_a_method_of_the_type_array()
+    made = "function Base.Array{T,2}(matrix::A) where {T, A<:AbstractMatrix}\n    return Array{T,2}(undef, size(matrix))\nend\n"
+    text = print_text(made)
+    if text != "function Base.Matrix{T}(matrix::A) where {T, A<:AbstractMatrix}\n    return Matrix{T}(undef, size(matrix))\nend\n" || print_text(text) != text
+        return false
+    end
+    for start in ["Base.Matrix{Int}(grid::Grid)", "Base.Matrix(grid::Grid)", "Base.Array{T,1}(grid::Grid) where {T}", "Base.Array{T,N}(grid::Grid{T,N}) where {T, N}", "Base.Array(grid::Grid)"]
+        kept = combine_texts(["function ", start, "\n    return grid.items\nend\n"])
+        if print_text(kept) != kept
+            return false
+        end
+    end
+    return true
 end
 
 # A long signature with type parameters has a place for a new line, and no line is too long. Each test takes a part of the counts of

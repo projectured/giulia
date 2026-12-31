@@ -54,6 +54,7 @@ const OPERATION_ITERATE = 45                  # `iterate(items)` and `iterate(it
 const OPERATION_RANGE = 46                    # `first:last` and `eachindex(items)` as values need a method of the program, as `f ∘ g`
 const OPERATION_PLACES = 47
 const OPERATION_GENERATOR = 48                # the calls of `(f(x) for x in items if test(x))` need the methods of the library
+const OPERATION_ENUMERATE = 49                # so does `enumerate(items)` as a value
 # The code adds the first number to the number of an operation when no method of the program takes the values, and the second one to that of a comparison which has no tree either.
 const OPERATION_WITHOUT_METHOD = 256
 const OPERATION_WITHOUT_TREE = 512
@@ -132,7 +133,7 @@ function list_language_types(program::Program, type::Int)
         if array_type != 0
             push!(types, array_type)
         elseif is_open_type(program, member)
-            for language_type in FIRST_TYPE:NAME_UNION
+            for language_type in FIRST_TYPE:NAME_TYPE_OF_BOTTOM
                 if is_subtype(program, language_type, member) && !has_number(types, language_type)
                     push!(types, language_type)
                 end
@@ -252,6 +253,8 @@ function find_pair_result(names::TextTable, operation::Int, type::Int, other::In
         return choose_type(type == NAME_STRING && is_integer_type(other), NAME_UINT8)
     elseif operation == OPERATION_ROUND_TO
         return choose_type(type == NAME_DATA_TYPE && is_real_type(other), NAME_ANY)
+    elseif operation == OPERATION_REST && other == NAME_DATA_TYPE
+        return choose_type(is_integer_type(type) || type == NAME_CHAR, NAME_ANY)
     elseif operation == OPERATION_ADD || operation == OPERATION_SUBTRACT
         return find_sum_result(names, operation == OPERATION_ADD, type, other)
     elseif !is_real_type(type) || !is_real_type(other)
@@ -334,6 +337,9 @@ function has_language_meaning(names::TextTable, name::Int, types::Vector{Int})
         return is_array_type(names, types[1]) && (count == 2 || is_whole_type(types[3]))
     elseif count == 1
         return find_single_result(names, name, operation, types[1]) != 0
+    elseif operation == OPERATION_REST && types[2] == NAME_DATA_TYPE
+        # The language takes `x % T` only for its own types of whole numbers. For each other type, a method of the program can take the call.
+        return false
     end
     return find_pair_result(names, operation, types[1], types[2]) != 0
 end
@@ -869,9 +875,15 @@ function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, k
         add_way!(writer, ways, write_entry_result!(writer, entry, length(types), result, is_boxed), "selected", number)
         add_label!(writer, "missing", number)
         if equality != 0
-            # The run process looks for the types that Julia compares with its own method, and ends the run for them.
-            write_operation_test!(writer, operation + OPERATION_WITHOUT_METHOD)
-            add_way!(writer, ways, write_converted!(writer, write_equality_call!(writer, equality), NAME_BOOL, result), "missing", number)
+            # The run process compares a value with `missing` itself. It ends the run for the other types that Julia compares with its own method.
+            answer = write_operation_test!(writer, operation + OPERATION_WITHOUT_METHOD)
+            is_known = add_value!(writer, ["icmp sge i64 ", answer, ", 0"])
+            add_line!(writer, ["br i1 ", is_known, ", label %missing_known", number, ", label %equality", number])
+            add_label!(writer, "missing_known", number)
+            is_equal = add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
+            add_way!(writer, ways, write_converted!(writer, is_equal, NAME_BOOL, result), "missing_known", number)
+            add_label!(writer, "equality", number)
+            add_way!(writer, ways, write_converted!(writer, write_equality_call!(writer, equality), NAME_BOOL, result), "equality", number)
         elseif operation == OPERATION_HASH
             write_equality_question!(writer, call, is_direct, keys)
             add_way!(writer, ways, write_converted!(writer, write_open_hash!(writer), NAME_UINT64, result), "missing", number)
@@ -1171,6 +1183,8 @@ function find_usual_operation(name::Int)
         return OPERATION_PLACES
     elseif is_rule_name(name)
         return OPERATION_GENERATOR
+    elseif name == NAME_ENUMERATE
+        return OPERATION_ENUMERATE
     end
     return find_open_operation(name, 2)
 end

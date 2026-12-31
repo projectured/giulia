@@ -7,6 +7,9 @@
 # A closure with keywords has a code for each set of keywords that a call gives, as `Closure {1, f(Int)}(Any; size::Int)`, where each keyword has its type of the text. The code
 # gives each other keyword its default value before the block. In `Closure {1, f(Int)}(Any; ...::NamedTuple)`, only the run knows the names, and the code finds each keyword
 # of the closure in the tuple, as the small code of a method does. The code `Closure {1, f(Int)}(Any)` is that of a call without keywords.
+#
+# A closure with a last argument such as `rest...` has the code `Closure {1, f(Int)}(Any, Vararg{Any})`, which gets the last values as one tuple. A call that knows the closure gives this
+# tuple (`join_rest_values!`), and for the other calls the entry `called Closure {1, f(Int)}(Any, Vararg{Any})` makes it.
 
 # ------------------------------------------------------------------------------------------------------------------------------ the slots
 
@@ -192,19 +195,76 @@ function uses_parameter(names::TextTable, node::Node, parameter::Node)::Bool
     return false
 end
 
-# Whether a value of a type holds the list of the types that a selection found, in itself or in a field that lies in it: a closure of a general code that uses a type parameter.
-function holds_selected_types(program::Program, type::Int)::Bool
+# Whether `===` of two values of a type must look at the types that a closure in them uses, because two closures with the same variables can be two types in Julia. A closure of a general code
+# holds these types in the list that a selection found.
+function compares_used_types(program::Program, type::Int)::Bool
     names = program.names
     if is_plain_or_address(names, type) || is_pointer_type(program, type)
         return false
-    end
-    layout = ask_layout(program, type)
-    if is_closure_type(names, type) && count_closure_fields(names, layout) < length(layout.field_types)
+    elseif is_closure_type(names, type) && uses_unknown_type(program, type)
         return true
     end
-    for field_type in layout.field_types
-        if holds_selected_types(program, field_type)
+    for field_type in ask_layout(program, type).field_types
+        if compares_used_types(program, field_type)
             return true
+        end
+    end
+    return false
+end
+
+# Whether a closure uses a type parameter that the type of the closure does not tell: each one of a general code, and in an exact code one whose type can be two types in Julia.
+function uses_unknown_type(program::Program, type::Int)::Bool
+    names = program.names
+    layout = ask_layout(program, type)
+    if count_closure_fields(names, layout) < length(layout.field_types)
+        return true
+    end
+    method = get_closure_method(names, type)
+    if is_general_code(names, method) || !is_exact_slot(names, method)
+        return false
+    end
+    exact_types = get_exact_types(names, method)
+    for place in list_used_parameters(program, type)
+        if place <= length(exact_types) && exact_types[place] != 0 && can_be_two_types(program, exact_types[place])
+            return true
+        end
+    end
+    return false
+end
+
+# Whether one type of the program can be two types in Julia. There the type of a closure names the type of the value in each variable, and each type parameter that the closure uses.
+# `compare_types` in `runtime/Machine.c` has the same rule for two types.
+function can_be_two_types(program::Program, type::Int)::Bool
+    names = program.names
+    if is_type_value(names, type) || !names_placed_closure(names, type)
+        return false
+    elseif is_closure_type(names, type)
+        layout = ask_layout(program, type)
+        for index in 1:count_closure_fields(names, layout)
+            field_type = layout.field_types[index]
+            if names_value_types(program, field_type) || can_be_two_types(program, field_type)
+                return true
+            end
+        end
+        return uses_unknown_type(program, type)
+    end
+    for part in get_type_arguments(names, type)
+        if can_be_two_types(program, get_part_type(names, part))
+            return true
+        end
+    end
+    return false
+end
+
+# Whether the type that Julia gives a value of a type names the type of a value in a part of an open type.
+function names_value_types(program::Program, type::Int)::Bool
+    if is_open_type(program, type)
+        return true
+    elseif has_value_types(program.names, type)
+        for field_type in ask_layout(program, type).field_types
+            if names_value_types(program, field_type)
+                return true
+            end
         end
     end
     return false
@@ -253,11 +313,12 @@ function ask_closure_slots(program::Program, type::Int)
     return list_closure_slots(program.names, closure.slot, type, closure.required_count)
 end
 
-# The slots of the codes of a closure for the calls without keywords, which give `required_count` values or more. `slot` is the one for a call with all values and all keywords.
+# The slots of the codes of a closure for the calls without keywords, which give `required_count` values or more. `slot` is the one for a call with all values and all keywords. With an
+# argument such as `rest...`, it takes each call that gives all values before it.
 function list_closure_slots(names::TextTable, slot::Int, type::Int, required_count::Int)
     slot = get_positional_slot(names, slot)
     slots = [slot]
-    count = length(get_slot_types(names, slot)) - 1
+    count = count_fixed_arguments(names, get_slot_types(names, slot)) - 1
     while count >= required_count
         push!(slots, make_shorter_slot(names, slot, type, count))
         count = count - 1
@@ -268,7 +329,9 @@ end
 # The slot among some that takes `count` values, or 0.
 function find_slot_of_count(names::TextTable, slots::Vector{Int}, count::Int)
     for slot in slots
-        if length(get_slot_types(names, slot)) == count
+        types = get_slot_types(names, slot)
+        fixed_count = count_fixed_arguments(names, types)
+        if fixed_count == count || fixed_count < count && fixed_count < length(types)
             return slot
         end
     end
@@ -823,6 +886,10 @@ function make_closure_tree(program::Program, slot::Int)
             push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, types[place], Node[])]))
         elseif place <= count
             push!(arguments, make_node(NODE_TYPED_NAME, name, [argument.children[1]]))
+        elseif is_repeated_argument(names, argument)
+            # The call leaves out an argument with a default value, so no value is left for this one.
+            rest_type = make_name_node(get_variable_type(names, argument.children[1].name))
+            push!(defaults, make_placed_default(name, make_node(NODE_TYPED_NAME, name, [rest_type, make_node(NODE_TUPLE, 0, Node[])])))
         else
             push!(defaults, make_placed_default(name, argument))
         end
@@ -959,7 +1026,9 @@ function find_method_node(program::Program, slot::Int, number::Int)
     found = 0
     for index in 1:length(arguments)
         typed = get_argument(arguments[index])
-        if has_default_value(typed) && (arguments[index].kind == NODE_KEYWORD && !has_number(given, typed.name) || arguments[index].kind != NODE_KEYWORD && index > place)
+        if index > place && is_repeated_argument(program.names, arguments[index])
+            found = found + 1                # the empty tuple of `rest...`, which has no node in the text
+        elseif has_default_value(typed) && (arguments[index].kind == NODE_KEYWORD && !has_number(given, typed.name) || arguments[index].kind != NODE_KEYWORD && index > place)
             found = found + 1
             if found > length(values)
                 return 0                     # the code throws before this default value

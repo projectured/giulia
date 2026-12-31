@@ -2407,6 +2407,8 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
   - *A rule whose text starts with a digit,* such as `(1 for x in items)`, looked like a number such as `0x1f`. The parser for a program showed this at the merge of the common land, because its random texts have such elements.
   - *What stays refused:* `string(rule...)` and `Dict(rule...)`, `max(rule...)` with more than three numbers, `Tuple()` and `Tuple(a, b)`, and a `for` directly over a rule. `extrema`, `allequal`, `prod` and `IdDict` take no rule yet.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
+  - [x] *`enumerate(items)` as a value* is an `Enumerate` of the library, with its count, its last item, its type and its list. A `for` over it never makes this value. The random bodies of the comparison `library` have it.
+  - [ ] `zip(items, others)` as a value, and `pairs` of a named tuple.
 - [x] **4.3.4: the comparison.** 1,000 random lists from a rule give the elements and the type of stock Julia, but for an empty list of an open type, where the comparison takes the type that the compiler of Giulia knows. The
   form with brackets has its comparison in step B4 below. The comparison is `list-rules`,
   with 50 lists in each round, with and without brackets, before `...` and in `Tuple(…)`. It lands with step 4.3.2.
@@ -2932,8 +2934,8 @@ One difference stayed: the reader took `x,` with `= value` in the next line, whi
 **The merge with the text from values and `popfirst!`, 2026-12-23.** The decisions are of the assistant:
 
 - **One function reads each text in quotes.** It knows the letters by their numbers and stops at a `$`. So `"\x41$name\u00e9"` has both forms, and `show` gives back each part with such a letter as it is written.
-- **A `"""…"""` holds no value yet.** The common spaces of its lines need a rule for a new line in `$(…)`, and the printer needs the lines of each part. The message says what to write. Julia reads such a text, so this
-  is a row under "Limits of today" in [language.md](../../documentation/package/compiler/language.md#limits-of-today).
+- **A `"""…"""` holds values too** (built on 2026-12-31). A new line in the code of a value starts no line of the text, so its spaces do not count for the common spaces. The printer has a note for the quotes and one for each
+  part, and it writes a value in one line. 1,355 random texts have the tree that the parser of Julia gives.
 - **`end` in a `$(…)` in an index is the last index,** as in Julia: `values[ncodeunits("$(end)")]`.
 - **`popfirst!` checks its element as `pop!` does.** An element without a value throws an `UndefRefError`, and the array keeps it.
 
@@ -3178,3 +3180,63 @@ executable.
 | the state of a loop over `eachsplit(text, ",")` | a tuple | an own struct, because an open call can not choose a method by the types in a tuple |
 | a read of a view whose list became shorter | reads the old memory | throws a `BoundsError` |
 | `collect(take(items, 2))` and `length` of it | a list, and a number | a missing method |
+
+### A type as a number of bits: `primitive type`
+
+The missing `primitive type` stopped 184 of the 567 definitions of the package JuliaSyntax 1.0.2, whose `Kind` is one, and for 164 of them it was the only cause. The package JSON has such a type too. The coordinator of the sessions gave this step on 2026-12-31, after the order of the owner that the
+conversion of ProjecturEd comes first. The branch is `primitive-type`, and its land needs a question of its own. The design below is one of the assistant
+([decision 357](../../documentation/design/architecture-decisions.md#357-a-primitive-type-is-a-struct-with-hidden-bits)).
+
+```julia
+primitive type Kind 16 end
+
+function Kind(number::Integer)
+    return reinterpret(Kind, convert(UInt16, number))
+end
+```
+
+**What a program writes:** `primitive type Name N end` and `primitive type Name <: Supertype N end`, with 8, 16, 32 or 64 bits, also with type parameters. `reinterpret` changes a number into such a value, such a value into a number, and one such value
+into another one, when both have the same size. As in Julia, the type has no constructor of its own, no `new` and no field, and `==`, `===`, `hash`, a field, an array, a union, a type parameter and the print `Kind(0x0005)` need no code of the program.
+
+**The way:** a value of the type is a struct that can not change and has one hidden field, the number with its bits. LLVM sees `{ i16 }`, which has the size and the place of an `i16`. So each part of the compiler that takes a struct takes the
+new type too, without a rule of its own. Only these parts know the difference:
+
+- **The tree** is that of a struct, with the number of the bits in the place of the fields. So there is no new kind of node.
+- **The layout** makes the hidden field. Its name has blanks, so no program can name it. The names of the fields that a run gets have a mark for it, as for the hidden text of an `InexactError`.
+- **A default constructor** does not exist.
+- **`reinterpret`** takes the number out of the struct or puts it in.
+- **The run process** has a kind of value of its own, `VALUE_PRIMITIVE`, because `isstructtype` of a type that only the run knows must give `false`.
+
+**Rejected:** a type like `UInt16` inside the compiler. 73 calls ask whether a type is a plain one. Each of them means a type of the language with a fixed number, and an own type of a program has none.
+
+**Left out:** other sizes, such as 24 and 128 bits. The language has no number with them, so `reinterpret` could make no value. The error names the four sizes.
+
+- [x] The parser, the printer and the code values.
+- [x] The compiler and the run process. The refusals have a test in [CheckerTest.gl](../../test/CheckerTest.gl).
+- [x] The library and the server. `sort`, `minimum`, `Dict`, `Set`, `unique`, `in`, `Ref`, `fill`, `copy` and `isprimitivetype` take the new types and give the results of stock Julia without a change.
+- [x] The two functions that the constructor of `Kind` in JuliaSyntax calls: `typemax` and `typemin` of each type of a number, `Bool` and `Char`, and `bitcast` in the library. `reinterpret` takes a `Char` for them, and a type parameter as its type.
+  `typemax(Char)` has each bit set, as in Julia. JuliaSyntax uses it as the mark of the end of a text.
+- [ ] The documents, and the comparison with stock Julia.
+
+**What the work showed:**
+
+- **The count of JuliaSyntax 1.0.2:** the converter gives 502 of its 568 definitions a text with the first commits of this step, and 328 of 567 before it. The session with the conversion of the editor made both counts.
+- **A `maintains` of a primitive type is refused.** A constructor checks the condition of a struct, and `reinterpret` is no constructor. An open struct with type parameters gets its parameters before this check, so a primitive type stays out of that step too.
+- **`reinterpret(Place{T}, number)` is an error in a call that selects its method in the run,** as each other use of `T` there that makes a value.
+- **JuliaSyntax also writes forms that are not part of this step.** `Base.string(x::Kind)` is refused, because `string` takes
+  no method of a program. `reinterpret.(Kind, range)` stands in its tokenizer. `sizeof` knows no type of a program, neither a struct nor a primitive type.
+
+**The fourth join, `joined-language-4`.** It stands on `joined-language-3` and lands after it, with one save of the library and one seed. A part that is not green at that time waits for the next join.
+
+| part | commit | session | state on 2026-12-31, 04:52 |
+| --- | --- | --- | --- |
+| the third join | 7fe46c10e | Giulia compatibility | merged; `main` with its two lands and the last seed still come |
+| `primitive-type` | 9a8d4d742 | Giulia values | merged |
+| `types-as-values-and-questions` | 85ec08cf0 | Giulia operation functions | merged, without the refusal of `Vector{typeof(a)}(undef, count)`, which the third join takes |
+| `versions-name-a-program-that-has-them` (fault 455) | d620c97fe | Giulia CI | merged |
+| `julia-forms` (fault 456, and the elements of `String[part for part in parts]`) | 62ebece8b | Giulia bootstrap | merged; fault 456 was repaired here already with fault 424 |
+| `VersionNumber` | | Giulia compatibility | one more run waits |
+| `zip-values` | | Giulia bootstrap | not green yet |
+| the iterators and `is_preferred` | | Giulia update struct | not green yet |
+| `questions-about-methods` | | Giulia operation functions | not green yet |
+| `read(io, Char)` | | Giulia text and number | not green yet |

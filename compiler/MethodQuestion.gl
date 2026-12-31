@@ -274,18 +274,24 @@ end
 
 const QUESTION_ENTRY_SIZE = 5
 
-# Add the call of each other count of values that a method with `...` takes. `list_call` is its call `f(Vararg{Any})`.
+# Add the call of each other count of values that a method or a closure with `...` takes. `list_call` is the call `f(Vararg{Any})`, or the slot of the code of the closure, whose last type is that of
+# each other value.
 function add_question_counts!(program::Program, entries::Vector{Int}, calls::Vector{Int}, list_call::Int)
     names = program.names
     first = get_slot_types(names, list_call)
-    pop!(first)
-    for count in 0:QUESTION_VALUE_LIMIT
+    type = get_type_arguments(names, pop!(first))[1]
+    is_closure = is_closure_slot(names, list_call)
+    limit = QUESTION_VALUE_LIMIT
+    if is_closure
+        limit = limit - length(first)
+    end
+    for count in 0:limit
         types = copy(first)
         for index in 1:count
-            push!(types, NAME_ANY)
+            push!(types, type)
         end
         call = get_slot!(names, find_function_name(program, list_call), types)
-        if !has_number(calls, call) && has_possible_method(program, call)
+        if !has_number(calls, call) && (is_closure || has_possible_method(program, call))
             push!(entries, call)
         end
     end
@@ -406,7 +412,7 @@ function find_other_values(program::Program, call::Int)
     count = length(get_slot_types(program.names, call))
     if !is_language_name(name) || name == NAME_DECLARE || is_listed_name(name)
         return TAKES_NO_OTHER
-    elseif count == 2 && (name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_ISEQUAL) || count == 1 && (name == NAME_HASH || name == NAME_REPR) || name == NAME_PRINT || name == NAME_PRINTLN ||
+    elseif count == 2 && (name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_ISEQUAL || is_fixed_operator(name)) || count == 1 && (name == NAME_HASH || name == NAME_REPR) || name == NAME_PRINT || name == NAME_PRINTLN ||
            name == NAME_STRING_CALL
         return TAKES_EACH_VALUE
     elseif count == 1 && name == NAME_LENGTH

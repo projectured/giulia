@@ -581,7 +581,12 @@ function make_rule_code(maker::M, loop::Node)::Code where {M<:CodeMaker}
     place = make_code("=", Any[make_loop_place(maker, loop), make_code(maker, loop.children[1])])
     inner = loop.children[2].children[1]
     if inner.kind == NODE_IF
-        place = make_code("filter", Any[make_code(maker, inner.children[1]), place])
+        condition = inner.children[1]
+        if is_own_test(condition)
+            # The text has no `let` there.
+            condition = condition.children[2].children[1]
+        end
+        place = make_code("filter", Any[make_code(maker, condition), place])
         inner = inner.children[2].children[1]
     end
     if inner.kind == NODE_ADD
@@ -686,6 +691,8 @@ function make_definition_code(maker::M, node::Node) where {M<:CodeMaker}
         return make_constant_code(maker, node)
     elseif node.kind == NODE_ABSTRACT_TYPE
         return make_code("abstract", Any[make_head_code(maker, node)])
+    elseif is_primitive_type(node)
+        return make_code("primitive", Any[make_head_code(maker, node), get_primitive_bits(node)])
     elseif is_struct(node)
         return make_struct_code(maker, node)
     elseif node.kind == NODE_FUNCTION_NAME && is_macro(node)
@@ -700,9 +707,9 @@ function make_constant_code(maker::M, node::Node) where {M<:CodeMaker}
     target = make_name_code(maker, node.name)
     value = node.children[1]
     if is_computed_constant(node)
-        value = get_constant_value(node)
-        if node.children[2].kind != NODE_NONE
-            target = make_code("::", Any[target, make_code(maker, node.children[2])])
+        value = get_written_value(node)
+        if get_constant_type(node).kind != NODE_NONE
+            target = make_code("::", Any[target, make_code(maker, get_constant_type(node))])
         end
     end
     return make_code("const", Any[make_code("=", Any[target, make_code(maker, value)])])

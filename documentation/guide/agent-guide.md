@@ -122,7 +122,8 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - `x += 1`, `items[find(x)] += 1`, `low <= x < high`, `for i in 1:3, j in 1:2`, `2x` and `0x1f` work as in Julia.
 - `a ? b : c`, `size = if …`, `x = begin … end`, `count = try …`, `(a; b)`, `let`, `local` and `a = b = 1` give the values that they have in Julia. The paths must give one type: `test ? 1 : "a"` is an error. In a call, an assignment as a value needs a `;`, as in `f((a = 1;))`.
 - You can write a docstring above a function, a struct, a constant or a field, but it cannot contain `$name`. `@inline`, `@inbounds`, `@simd` and `@nospecialize` are allowed and have no effect: an index is always checked.
-- `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the operator even if you wrote the name. Write `UInt8(x & 255)` instead of `x % UInt8`.
+- `[items; item]` and `T[items; item]` join lists and single values into a new list, as in Julia. `[1 2; 3 4]` and `[a b]` are not in the language.
+- `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the operator even if you wrote the name. `x % UInt8` gives the low 8 bits of a whole number, as in Julia.
 - `!test`, `f ∘ g` and `x |> f` come from the library. Prefer `f(x)` to `x |> f` and `(f ∘ g)(x)`: it is faster, and the compiler knows its type.
 - `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `filter!`, `argmax`, `first`, `last`, `append!`, `pushfirst!`, `reverse`, `resize!`, `empty!` and `sort!` for arrays come from the library, and so do `something` and `==(x)`. `for place in eachindex(items)` loops over the indices of an array.
 - These come from the library too: `sort`, `sortperm`, `filter`, `count`, `sum`, `maximum`, `minimum`, `foldl`, `foldr`, `reduce`, `unique`, `findall`, `findnext`, `findlast`, `insert!`, `deleteat!`, `vcat`, `fill`, `zeros`, `ones` and `ntuple`; for texts, `strip`, `chop`, `chopprefix`, `replace`, `findfirst` and `uppercasefirst`; for values of any type, `join`, `lpad`, `rpad` and `summary`. The compiler does not know the result type of `sum`, `foldl`, `foldr` and `reduce`, so write it: `sum(sizes)::Int`.
@@ -131,7 +132,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - Give every argument a type, even in closures: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then still works as in
   Julia, but the compiler cannot check it, so a wrong type is only found when a test runs.
 - A function that calls itself needs an explicit result type: `function count(x::Int)::Int`.
-- The top level can only contain structs, abstract types, functions and constants. A constant may have a computed value, as in `const WHITE = make_color(255, 255, 255)`. The program computes it on first use. The value can never change, so `push!(NAMES, "a")` is an error if `NAMES` is a constant. Use `copy(NAMES)` to get an array you can change.
+- The top level can only contain structs, abstract types, primitive types, functions and constants. A constant may have a computed value, as in `const WHITE = make_color(255, 255, 255)`. The program computes it on first use. The value can never change, so `push!(NAMES, "a")` is an error if `NAMES` is a constant. Use `copy(NAMES)` to get an array you can change.
 - The following work as in Julia: tuples and `a, b = pair`, named tuples, keyword arguments and default values, `items::Int...` in a method and `f(items...)` in a call, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
   `error`, and `1.5 + 1`.
 - `draw(text; options...)` takes the keyword arguments from a named tuple. In a method, `options...` as the last keyword collects all other keyword arguments, and the body can only pass them on, as in the same call.
@@ -141,10 +142,11 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - A struct can be callable, as in Julia: after `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. In a command, its name is `"(::AtLeast)(Int)"`.
 - Structs and methods can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. A type parameter can also stand for a number, as the `N` of `struct Point{N,T}` with a field `parts::NTuple{N,T}`. If a value has the type `Any`,
   the method is selected when the program runs. The compiler refuses a few of these calls and says so.
-- `[size * 2 for size in sizes if size > 1]` makes an array as in Julia, also with a type before the brackets, as in `Any[…]`. `sum(size * 2 for size in sizes)` and `Dict(name => 1 for name in names)` work as in Julia. A `for` over such a rule needs the brackets, as in `for y in [x + 1 for x in items]`. There are no broadcasts, no matrices and no modules, and no `using`.
+- `[size * 2 for size in sizes if size > 1]` makes an array as in Julia, also with a type before the brackets, as in `Any[…]`. `sum(size * 2 for size in sizes)` and `Dict(name => 1 for name in names)` work as in Julia. A `for` over such a rule needs the brackets, as in `for y in [x + 1 for x in items]`. There are no broadcasts, no matrices written as `[1 2; 3 4]` and no modules, and no `using`.
   A program can define macros and hold calls of them, but no macro runs yet, so a function that depends on one is blocked.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`. With the library, `values[2:end]` makes a new array. The loops are `for value in values`,
-  `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` and `while`. There is no `map` for arrays.
+  `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` and `while`. With the library, `map(value -> value + 1, values)` makes a new array.
+- With the library, matrices work as in Julia: `zeros(2, 3)`, `Matrix{Int}(undef, 2, 3)`, `matrix[row, column]`, `matrix[:, column]`, `matrix[1, :] = values`, `size(matrix)`, `axes(matrix, 1)` and `reduce(hcat, columns)`.
 - Build texts with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`. `*` joins texts and characters, as in Julia. `ncodeunits(text)` is the number of bytes, and `length(text)` the number of characters.
   `String(name)` for a symbol comes from the library.
 - To read a number from a text, use `parse(Int, text)`, which throws an exception if the text is wrong, or `tryparse(Int, text)`, which returns `nothing`. Both also accept the other number types, but no `base`.
@@ -155,7 +157,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   `mod`, `floor` and `ceil` for numbers. If `store/giulia list agent-a` does not show the group `library/text.gl`, add the library with two commands, where `<giulia>` is the clone of Giulia that contains this guide:
   `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`. The first command can take one to two minutes, and prints a long list of old commits under `skipped`;
   ignore the list.
-- `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse` and `tryparse` need `String(part)`.
+- `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)` and `parse(Int, part)`.
   `strip`, `replace` and `findfirst` work as in Julia.
 - `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args`. For more than one statement or definition, the head is `:toplevel`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
 - `parse_written_code(text)` returns the code as a person wrote it, for an editor: `total += 1` has the head `:+=`, and `parse_code` gives `total = total + 1`. The value always has the head `:toplevel`. It has the

@@ -5,6 +5,7 @@
 // gives back the memory of the values that the run can not reach. The other runs, the traced runs and the compiler in the process of
 // Julia, put them one after the other, and nothing becomes free before the end of the run.
 
+#include "DigitText.h"
 #include "Runtime.h"
 #include <ctype.h>
 #include <dlfcn.h>
@@ -836,13 +837,13 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_FLOAT: {
         char number[40];
         bool is_single = second % 2;
-        number[write_float_text(number, read_float(first), is_single, true, is_single ? 'f' : 'e')] = 0;
+        number[write_float_text(number, read_float(first), is_single, true, is_single ? 'f' : 'e', false)] = 0;
         set_fault(sprintf(fault_text, "the number %s does not fit into the type", number));
         break;
     }
     case FAULT_SQRT: {
         char number[40];
-        number[write_float_text(number, read_float(first), second, true, second ? 'f' : 'e')] = 0;
+        number[write_float_text(number, read_float(first), second, true, second ? 'f' : 'e', false)] = 0;
         set_fault(sprintf(fault_text, "`sqrt` of the negative number %s", number));
         break;
     }
@@ -1438,39 +1439,6 @@ static void append_text(char **table, Array *array, const Text *text) {
     array->count += text->count;
 }
 
-static void write_pair(char *bytes, uint32_t pair) {
-    static const char pairs[] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869"
-                                "707172737475767778798081828384858687888990919293949596979899";
-    memcpy(bytes, pairs + 2 * pair, 2);
-}
-
-// Writes a number with decimal digits and returns their count. Each step takes eight digits, and the processor computes the four pairs of a step side by side.
-static int64_t write_digits(char *bytes, uint64_t value) {
-    static const uint64_t powers[20] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000, 100000000000, 1000000000000,
-        10000000000000, 100000000000000, 1000000000000000, 10000000000000000, 100000000000000000, 1000000000000000000, 10000000000000000000u};
-    // 1233 / 4096 is a little more than the logarithm of 2 for the base 10. So this is the number of digits, or one less.
-    int64_t count = ((64 - __builtin_clzll(value | 1)) * 1233) >> 12;
-    count += (value | 1) >= powers[count];
-    char *end = bytes + count;
-    while (value >= 100000000) {
-        uint32_t part = (uint32_t)(value % 100000000), high = part / 10000, low = part % 10000;
-        value /= 100000000;
-        end -= 8;
-        write_pair(end, high / 100);
-        write_pair(end + 2, high % 100);
-        write_pair(end + 4, low / 100);
-        write_pair(end + 6, low % 100);
-    }
-    uint32_t rest = (uint32_t)value;
-    for (; rest >= 100; rest /= 100) write_pair(end -= 2, rest % 100);
-    if (rest >= 10) {
-        write_pair(end - 2, rest);
-    } else {
-        end[-1] = (char)('0' + rest);
-    }
-    return count;
-}
-
 // Writes the text of a value that is no text, as `string` of Julia gives it, and returns its size. The text has at most `PART_SIZE` bytes.
 enum { PART_SIZE = 32, SMALL_PART_COUNT = 16, SMALL_LINE_SIZE = 512 };
 static int64_t write_part(char *bytes, const TextPart *part) {
@@ -1478,11 +1446,15 @@ static int64_t write_part(char *bytes, const TextPart *part) {
     if (part->kind == PART_FLOAT64 || part->kind == PART_FLOAT32) {
         double value;
         memcpy(&value, &part->word, sizeof value);
-        return write_float_text(bytes, value, part->kind == PART_FLOAT32, false, 'e');
+        return write_float_text(bytes, value, part->kind == PART_FLOAT32, false, 'e', false);
     } else if (part->kind == PART_SHOWN_FLOAT32 || part->kind == PART_KNOWN_FLOAT32) {
         double value;
         memcpy(&value, &part->word, sizeof value);
-        return write_float_text(bytes, value, true, part->kind == PART_SHOWN_FLOAT32, 'f');
+        return write_float_text(bytes, value, true, part->kind == PART_SHOWN_FLOAT32, 'f', false);
+    } else if (part->kind >= PART_SHORT_FLOAT64 && part->kind <= PART_SHORT_SHOWN_FLOAT32) {
+        double value;
+        memcpy(&value, &part->word, sizeof value);
+        return write_float_text(bytes, value, part->kind != PART_SHORT_FLOAT64, false, part->kind == PART_SHORT_SHOWN_FLOAT32 ? 'f' : 'e', true);
     } else if (part->kind == PART_SHOWN_CHARACTER) {
         return write_character_text(bytes, (uint32_t)part->word);
     } else if (part->kind >= PART_HEXADECIMAL_2 && part->kind <= PART_HEXADECIMAL_16) {
@@ -1547,10 +1519,13 @@ static char *copy_parts(char *bytes, const TextPart *parts, int64_t count) {
     return bytes;
 }
 
-// The part of a plain value of an open type, for the text that `show` writes.
+// The part of a plain value of an open type, for the text that `show` writes. The only type among these values is `Union{}`: the functions of
+// `compiler/LanguagePrint.gl` ask first for the types whose print is their name.
 static TextPart make_shown_part(char **table, const char *value) {
-    static const Text NOTHING = {7, "nothing"};
-    int64_t kind = find_julia_part((const TypeDescription *)table[get_type(value)])->kind, word = 0;
+    static const Text NOTHING = {7, "nothing"}, MISSING = {7, "missing"}, EMPTY_UNION = {7, "Union{}"};
+    const TypeDescription *description = (const TypeDescription *)table[get_type(value)];
+    if (description->kind == DESCRIPTION_MISSING) return (TextPart){PART_TEXT, (int64_t)&MISSING};
+    int64_t kind = find_julia_part(description)->kind, word = 0;
     double number;
     float single;
     switch ((enum ValueKind)kind) {
@@ -1571,6 +1546,7 @@ static TextPart make_shown_part(char **table, const char *value) {
     case VALUE_CHAR: return (TextPart){PART_SHOWN_CHARACTER, *(const uint32_t *)value};
     case VALUE_BOOL: return (TextPart){PART_BOOL, *value & 1};
     case VALUE_NOTHING: return (TextPart){PART_TEXT, (int64_t)&NOTHING};
+    case VALUE_DATA_TYPE: return (TextPart){PART_TEXT, (int64_t)&EMPTY_UNION};
     default: fail("the print meets a value that is not plain");
     }
 }
@@ -1901,7 +1877,7 @@ static char *take_named_part(char **table, const Tuple *tuple, const Text *name)
 // the values in them. The numbers stand from `INT_TYPE` on in the order of `enum LanguageType`.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
                      UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, FIELD_ERROR, CONDITION_ERROR, TYPE_ERROR,
-                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, MISSING_FORM_ERROR, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, UNION_TYPE, TUPLE_TYPE, INT_TYPE,
+                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, MISSING_FORM_ERROR, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, UNION_TYPE, BOTTOM_TYPE, TUPLE_TYPE, INT_TYPE,
                      FLOAT64_TYPE = INT_TYPE + 8, FLOAT32_TYPE, BOOL_TYPE,
                      TASK_TYPE, BACKTRACE_TYPE, NUMBERS_TYPE };       // only the functions of the tasks need these three
 
@@ -2353,10 +2329,11 @@ static const int64_t HIDDEN_WINNER_MARK = (int64_t)1 << 36;
 // The bit for the call of a type in braces, such as `Held{Int}(value)`. The last type of the call is then `Vector{Held{Int}}`, which stands for this type and for no value.
 static const int64_t MADE_MARK = (int64_t)1 << 35;
 
-// The bit there when a method has a type such as `Type{Label}` or `Val{:dark}`. The numbers of `DataType`, `UnionAll`, `Union` and `Val` stand before the methods then. The key of a value that is a type is the address
+// The bit there when a method has a type such as `Type{Label}` or `Val{:dark}`. The numbers of `DataType`, `UnionAll`, `Union`, `Core.TypeofBottom` and `Val` stand before the methods then. The key of a value that is a type is the address
 // of this value, a description, with `TYPE_VALUE_MARK`, and the key of a `Val` is its 8 bytes.
 static const int64_t TYPES_MARK = (int64_t)1 << 37;
-// The bit for a call of a function with the name `map`, whose second value can be a tuple with names.
+// The bit for a call of a function with the name `map`, whose second value can be a tuple with names. The words before the methods then have the bit of each method that leaves such a tuple to
+// the language, because it also takes other values.
 static const int64_t MAP_MARK = (int64_t)1 << 38;
 // The bit there when the block has exact codes of its methods. The last word of the block is the count of the words before it that they need: for each code the place of its
 // method, its entry, and the type of each type parameter of the method.
@@ -2618,17 +2595,27 @@ static bool fits_braces(char **table, const BracesPart *braces, const BracesPart
     return true;
 }
 
-// The same for all types in the braces of an array type with elements of a type, or of a type below it. `Vector{Int}` is `Vector` and below `AbstractArray{Int,1}`.
-static bool fits_array_braces(char **table, bool is_limit, int64_t element, const BracesPart *other, TypeReads *reads) {
-    if (other->family != FAMILY_VECTOR && other->family != FAMILY_ABSTRACT_ARRAY) return false;
+// The same for all types in the braces of a `Vector` type with elements of a type, or of a type below it. `Vector{Int}` is `Array{Int,1}` and below `AbstractArray{Int,1}`.
+static bool fits_array_braces(char **table, bool is_limit, int64_t element, const TypeDescription *other_description, TypeReads *reads) {
+    const BracesPart *other = find_braces_part(other_description);
+    if (other->family != FAMILY_VECTOR && other->family != FAMILY_ABSTRACT_ARRAY && !is_array_struct(other_description)) return false;
     if (!fits_part(table, is_limit, element, other->parts[0].is_limit, other->parts[0].type, reads)) return false;
     return other->count == 1 || fits_part(table, false, PART_VALUE_NUMBER_START + 1, other->parts[1].is_limit, other->parts[1].type, reads);
 }
 
-// Whether a type is a union with members. `Any` and `Type` have the description of a union too. The list of `Any` has a 0, and the one of `Type` has `DataType`,
-// `UnionAll` and `Union`. Each value of `Type` is of one of these types, but `Type` itself is not below their union, so its part for the print has a mark.
-static bool has_members(const TypeDescription *description) {
-    return description->kind == DESCRIPTION_UNION && description->places[description->place_count] > 1 && !find_julia_part(description)->count;
+// Whether a type is a union, also `Union{}`, whose list is empty. `Any` and `Type` have the description of a union too. The list of `Any` has a 0, and the one of `Type` has
+// `DataType`, `UnionAll`, `Union` and `Core.TypeofBottom`. Each value of `Type` is of one of these types, but `Type` itself is not below their union, so its part for the print has a mark.
+static bool is_union_description(const TypeDescription *description) {
+    return description->kind == DESCRIPTION_UNION && description->places[description->place_count] != 1 && !find_julia_part(description)->count;
+}
+
+// Whether a type is `Union{}`, the type below each other one. No value has it.
+static bool is_empty_union(const TypeDescription *description) { return description->kind == DESCRIPTION_UNION && !description->places[description->place_count]; }
+
+// Whether a type is `Any`.
+static bool is_any_description(const TypeDescription *description) {
+    const int64_t *members = description->places + description->place_count;
+    return description->kind == DESCRIPTION_UNION && members[0] == 1 && members[1] == 0;
 }
 
 // Whether each value of the type `type` is also a value of the type `other`, as `is_subtype` of `compiler/Subtype.gl` says. Each type in braces has a
@@ -2639,11 +2626,11 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
     check_type_stack(table);
     const TypeDescription *other_description = read_type(table, other, reads);
     const int64_t *other_above = other_description->places + other_description->place_count;
-    if (other_description->kind == DESCRIPTION_UNION && other_above[1] == 0) return true;
+    if (is_any_description(other_description)) return true;
     if (is_part_value(type)) return false;
     const TypeDescription *description = read_type(table, type, reads);
     const int64_t *above = description->places + description->place_count;
-    if (has_members(description)) {
+    if (is_union_description(description)) {
         for (int64_t index = 1; index <= above[0]; index++)
             if (!is_type_below(table, above[index], other, reads)) return false;
         return true;
@@ -2667,9 +2654,9 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
     if (part->kind == VALUE_NAMED_TUPLE && other_part->kind == VALUE_NAMED_TUPLE) return is_named_tuple_below(table, part, other_part, reads);
     const BracesPart *other_braces = find_braces_part(other_description);
     if (!other_braces) return false;
-    if (description->kind == DESCRIPTION_ARRAY) return fits_array_braces(table, false, part->count, other_braces, reads);
+    if (description->kind == DESCRIPTION_ARRAY) return fits_array_braces(table, false, part->count, other_description, reads);
     const BracesPart *braces = find_braces_part(description);
-    if (braces && braces->family == FAMILY_VECTOR) return fits_array_braces(table, braces->parts[0].is_limit, braces->parts[0].type, other_braces, reads);
+    if (braces && braces->family == FAMILY_VECTOR) return fits_array_braces(table, braces->parts[0].is_limit, braces->parts[0].type, other_description, reads);
     if (braces && braces->family == other_braces->family) return fits_braces(table, braces, other_braces, reads);
     for (int64_t index = 1; index <= above[0]; index++) {
         // The name alone, such as `AbstractBox`, stands behind the type with its braces.
@@ -2777,6 +2764,19 @@ static RARE bool is_named_before(char **table, int64_t methods_slot, int64_t met
     return order < 0 || (order == 0 && size < other_size);
 }
 
+// Whether the key of a value is the type of a tuple with names.
+static bool is_named_tuple_key(char **table, int64_t type) {
+    return !is_type_value(type) && !is_part_value(type) && has_part_names(find_julia_part((const TypeDescription *)table[type]));
+}
+
+// The word of a block after its head and the numbers of `TYPES_MARK`, and the one of its first method.
+static const int64_t *find_first_word(const int64_t *methods) { return methods + (methods[0] & TYPES_MARK ? 8 : 3); }
+
+static const int64_t *find_first_method(const int64_t *methods) {
+    const int64_t *word = find_first_word(methods);
+    return methods[0] & MAP_MARK ? word + ((methods[0] & (LANGUAGE_MARK - 1)) + 63) / 64 : word;
+}
+
 // Ends a run at a call `map(f, size)` that no method takes, where `size` is a tuple with names. Julia makes a tuple with the same names, which only the compiler can write. The
 // name of the function decides this, so the names of the call go into the record of a test, also for another function.
 static RARE void refuse_open_map(char **table, int64_t methods_slot, bool has_map_name) {
@@ -2800,7 +2800,7 @@ static RARE void write_selection_reason(char **table, int64_t methods_slot, cons
     int call_size, first_size, second_size;
     const char *call = find_selection_name(names, 0, &call_size);
     if (first < 0 && strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
-    if (first < 0 && count == 2 && !(types[1] & TYPE_VALUE_MARK) && has_part_names(find_julia_part((const TypeDescription *)table[types[1]])))
+    if (first < 0 && count == 2 && is_named_tuple_key(table, types[1]))
         refuse_open_map(table, methods_slot, ((const int64_t *)table[methods_slot])[0] & MAP_MARK);
     if (first < 0 && strncmp(call, "setproperty!(", 13) == 0 && (!types || find_julia_part((const TypeDescription *)table[types[1]])->kind == VALUE_SYMBOL)) {
         // The general method of Julia takes each value, so no `catch` can get a `MethodError` here.
@@ -2916,7 +2916,8 @@ static bool find_list_entry(char **table, const char *called, int64_t count) {
     return true;
 }
 
-// Throws the `MethodError` of a call with keywords, whose called value takes none. `values` starts with the called one.
+// Throws the `MethodError` of a call with keywords, whose called value takes none, or of a call whose values a closure with an argument such as `rest...` does not take, where `keywords` is
+// NULL. `values` starts with the called one.
 _Noreturn static RARE void refuse_keywords(char **table, const char *const *values, int64_t count, const Tuple *keywords) {
     const char *name = get_type_name(table, (int64_t)values[0]);
     if (has_julia_keywords(name)) {
@@ -2924,7 +2925,7 @@ _Noreturn static RARE void refuse_keywords(char **table, const char *const *valu
         stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     }
     if (write_call_reason(table, (int64_t)values[0], count - 1, false) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
-    if (method_text.bytes[method_text.size - 1] == '(') {
+    if (keywords && method_text.bytes[method_text.size - 1] == '(') {
         for (int64_t index = 1; index < count; index++) add_value_argument(table, values[index]);
         add_keyword_types(table, keywords);
     }
@@ -3125,7 +3126,8 @@ static int64_t choose_winner(char **table, int64_t methods_slot, const int64_t *
 static const int64_t *compare_methods(char **table, const int64_t *methods, const int64_t *types, int64_t count, ComparedMethod *compared) {
     TypeReads *reads = is_program_fixed() ? NULL : &selection_reads;
     int64_t method_count = methods[0] & (LANGUAGE_MARK - 1);
-    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 7 : 3);
+    const int64_t *word = find_first_method(methods);
+    const int64_t *leaving = methods[0] & MAP_MARK && is_named_tuple_key(table, types[1]) ? find_first_word(methods) : NULL;
     for (int64_t method = 0; method < method_count; method++) {
         int64_t entry = *word++;
         compared[method] = (ComparedMethod){true, false, entry, word};
@@ -3140,6 +3142,8 @@ static const int64_t *compare_methods(char **table, const int64_t *methods, cons
             word += accepted_count;
         }
     }
+    for (int64_t method = 0; leaving && method < method_count; method++)
+        if (has_method_bit(leaving, 0, 0, method)) compared[method].fits = compared[method].needs_parts = false;
     return word;
 }
 
@@ -3184,7 +3188,7 @@ static RARE bool have_same_place(char **table, int64_t type, int64_t other_type)
     if (!has_placed_closure(description) || !has_placed_closure(other)) return false;
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other);
     if (part->kind != other_part->kind || part->seed != other_part->seed) return false;
-    if (part->kind == VALUE_STRUCT) return true;
+    if (is_fixed_struct_kind(part->kind)) return true;
     const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
     if (!place || !other_place || place->used_count != other_place->used_count) return false;
     const Text *text = (const Text *)&place->used[place->used_count], *other_text = (const Text *)&other_place->used[other_place->used_count];
@@ -3306,11 +3310,11 @@ static RARE bool is_same_part(char **table, int64_t type, const char *value, int
         return false;
     }
     // The type of a struct names only the types in its braces, and that of a closure or of a tuple names the type of each value in it.
-    for (int64_t index = 0; index < part->count && !(only_types && part->kind == VALUE_STRUCT); index++) {
+    for (int64_t index = 0; index < part->count && !(only_types && is_fixed_struct_kind(part->kind)); index++) {
         const char *field = value + part->fields[2 * index], *other_field = other + other_part->fields[2 * index];
         if (!is_same_part(table, part->fields[2 * index + 1], field, other_part->fields[2 * index + 1], other_field, only_types)) return false;
     }
-    if (part->kind == VALUE_STRUCT) return (type == other_type && !only_types) || have_same_braces(table, type, value, other_type, other);
+    if (is_fixed_struct_kind(part->kind)) return (type == other_type && !only_types) || have_same_braces(table, type, value, other_type, other);
     const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
     for (int64_t index = 0; place && index < place->used_count; index++)
         if (!is_same_type(table, get_used_type(place, value, index), get_used_type(other_place, other, index))) return false;
@@ -3384,8 +3388,21 @@ static RARE bool is_same_placed(char **table, const char *value, const char *oth
     return is_same_part(table, type, value, other_type, other, only_types);
 }
 
+// Whether two values at one address are the same, or with `only_types` whether Julia gives them one type. Each closure without a variable has the address of one constant for its type, so
+// two of them can use two types.
+static RARE bool is_same_empty(char **table, const char *value, bool only_types) {
+    int64_t type = get_type(value);
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (description->size > 0 || find_identity(description)[0] != IDENTITY_FIELDS) return true;
+    return is_same_part(table, type, value, type, value, only_types);
+}
+
+static bool is_same_address(char **table, const char *value, bool only_types) {
+    return !value || !has_placed_closure((const TypeDescription *)table[get_type(value)]) || is_same_empty(table, value, only_types);
+}
+
 static bool is_same_value(char **table, const char *value, const char *other) {
-    if (value == other) return true;
+    if (value == other) return is_same_address(table, value, false);
     int32_t type = get_type(value), other_type = get_type(other);
     if (type != other_type) {
         bool has_closure = has_placed_closure((const TypeDescription *)table[type]) || has_placed_closure((const TypeDescription *)table[other_type]);
@@ -3397,6 +3414,7 @@ static bool is_same_value(char **table, const char *value, const char *other) {
         return text->count == other_text->count && memcmp(text->bytes, other_text->bytes, text->count) == 0;
     }
     if (description->kind == DESCRIPTION_TUPLE) return is_same_tuple(table, (const Tuple *)value, (const Tuple *)other);
+    if (description->kind == DESCRIPTION_MISSING) return true;
     if (description->kind != DESCRIPTION_STRUCT) return false;
     int64_t identity = find_identity(description)[0];
     return identity == IDENTITY_CONTENTS ? is_same_content(table, description, value, other) : identity == IDENTITY_FIELDS && is_same_part(table, type, value, type, other, false);
@@ -3404,7 +3422,7 @@ static bool is_same_value(char **table, const char *value, const char *other) {
 
 // `typeof(value) === typeof(other)`.
 static RARE bool have_same_type(char **table, const char *value, const char *other) {
-    if (value == other) return true;
+    if (value == other) return is_same_address(table, value, true);
     int64_t type = get_type(value), other_type = get_type(other);
     if (type == other_type && is_tuple(table, value)) return have_same_parts(table, (const Tuple *)value, (const Tuple *)other, true);
     bool has_closure = has_placed_closure((const TypeDescription *)table[type]) || has_placed_closure((const TypeDescription *)table[other_type]);
@@ -3466,7 +3484,7 @@ static RARE uint64_t compute_used_type_id(char **table, int64_t type) {
     type = llabs(type);
     if (!type || is_part_value(type) || !has_placed_closure((const TypeDescription *)table[type])) return type;
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    return part->kind == VALUE_FUNCTION || part->kind == VALUE_STRUCT ? part->seed : part->kind;
+    return part->kind == VALUE_FUNCTION || is_fixed_struct_kind(part->kind) ? part->seed : part->kind;
 }
 
 static RARE uint64_t mix_used_types(char **table, const ClosurePlace *place, const char *closure, uint64_t id) {
@@ -3500,6 +3518,7 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
         return id;
     }
     case VALUE_STRUCT:
+    case VALUE_PRIMITIVE:
     case VALUE_TUPLE:
     case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION: {
@@ -3614,7 +3633,7 @@ enum { NO_WINNER = -1, PARTS_DECIDE = -2 };
 
 // The types of a call for the comparisons and for the texts. A value that is a type has the numbers of its type, such as `DataType`, and of itself there, and not its address. A `Val` keeps its key.
 static void read_type_values(char **table, const int64_t *methods, const int64_t *types, int64_t count, int64_t *found) {
-    if (methods[0] & TYPES_MARK) selected_val_type = methods[6];
+    if (methods[0] & TYPES_MARK) selected_val_type = methods[7];
     for (int64_t index = 0; index < count; index++) {
         found[index] = types[index];
         if (!is_type_value(types[index])) continue;
@@ -3627,7 +3646,7 @@ static void read_type_values(char **table, const int64_t *methods, const int64_t
 
 // The number of the type parameters of the method at a place of a block with forms.
 static int64_t count_method_parameters(const int64_t *methods, int64_t place) {
-    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 7 : 3);
+    const int64_t *word = find_first_method(methods);
     for (; place > 0; place--) word = skip_method(word + 1, methods[1]);
     return word[1];
 }
@@ -4257,8 +4276,10 @@ static int64_t find_property_code(const int64_t *list, int64_t type) {
 static int64_t get_new_type(const int64_t *methods, const char *new_value) {
     int64_t type = get_type(new_value);
     if (!(methods[0] & TYPES_MARK)) return type;
-    if (type == methods[6]) return *(const int64_t *)new_value;
-    return type == methods[3] || type == methods[4] || type == methods[5] ? *(const int64_t *)new_value | TYPE_VALUE_MARK : type;
+    if (type == methods[7]) return *(const int64_t *)new_value;
+    for (int64_t place = 3; place < 7; place++)
+        if (type == methods[place]) return *(const int64_t *)new_value | TYPE_VALUE_MARK;
+    return type;
 }
 
 static RARE char *make_symbol_value(char **table, int64_t symbol_type, const Text *name) {
@@ -4528,7 +4549,8 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
         if (is_tuple(table, asked)) return false;               // its parts have numbers and no names
         type = get_type(asked);
         // Julia hides the fields of an array.
-        if (question == FIELD_QUESTION_PROPERTY && ((const TypeDescription *)table[type])->kind == DESCRIPTION_ARRAY) return false;
+        const TypeDescription *value_description = (const TypeDescription *)table[type];
+        if (question == FIELD_QUESTION_PROPERTY && (value_description->kind == DESCRIPTION_ARRAY || is_array_struct(value_description))) return false;
     } else {
         type = find_julia_part(description)->type;
         if (lacks_fields(description)) {
@@ -4583,7 +4605,7 @@ static char *list_field_names(char **table, int64_t slot, const char *asked, int
     if (takes_value && is_named_tuple(table, asked)) return list_part_names(table, (const Tuple *)asked, tuple_type, symbol_type);
     if (takes_value && is_tuple(table, asked)) return list_part_numbers(table, count_shown_parts(table, (const Tuple *)asked), tuple_type, number_type);
     const TypeDescription *description = (const TypeDescription *)(takes_value ? table[get_type(asked)] : asked);
-    if (takes_value && description->kind == DESCRIPTION_ARRAY) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);
+    if (takes_value && (description->kind == DESCRIPTION_ARRAY || is_array_struct(description))) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);
     const JuliaPart *part = find_julia_part(description);
     if (lacks_fields(description)) stop(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
     if (part->kind == VALUE_TUPLE) return list_part_numbers(table, part->count, tuple_type, number_type);
@@ -4804,6 +4826,7 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
         if (is_sought(table, type, value)) content.is_found = true;
         if (content.sought && has_text(get_machine(table)->names[type], "ConditionError")) return number;
         __attribute__((fallthrough));
+    case VALUE_PRIMITIVE:
     case VALUE_TUPLE:
     case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION:

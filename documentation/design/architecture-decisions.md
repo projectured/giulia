@@ -275,8 +275,9 @@ other calls go through the table, also those in the copy.
   compiled nearly all of them again, and the server used more than 3 GB of memory.
 - **Rejected for now:** two kinds of code, a quick one after an edit and a fast one later. It keeps each edit
   local, but the proof must then cover both.
-- **One exception, approved by the owner on 2026-12-25:** a caller also copies the small functions that the code of an own `getproperty` or `setproperty!` for one name calls ([decision 55](#55-a-struct-can-say-what-its-fields-give)).
+- **Two exceptions.** The first one, approved by the owner on 2026-12-25: a caller also copies the small functions that the code of an own `getproperty` or `setproperty!` for one name calls ([decision 55](#55-a-struct-can-say-what-its-fields-give)).
   Without it, each `document.title` has a call of the `getindex` of its cell.
+  The second one, approved by the owner on 2026-12-30: the limit is 64 nodes for the read and the write of one item of an array ([decision 343](#343-a-loop-over-an-array-holds-a-copy-of-the-read-and-of-the-write-of-an-item)).
 - **`@noinline` before a method** says that no caller holds a copy of it, as in Julia. It is a part of the content of the method, so an agent sees it, and a new one gives the
   callers new code. The owner approved it with the design of the weak references on 2026-12-22. A test needs it: it makes values in a function that ends, and
   a copy of this function in the test could keep their addresses in the frame of the test.
@@ -1818,8 +1819,9 @@ it also fits each other one.
 
 - **The type of a variable** is the type of all its values: the wider of two types, or a union with `Nothing`. Two other types are an error, as before.
 - **The type of now** comes from the last assignment and from the tests: in the branch where `x isa T` holds, `x` has the type `T`, or its own type when that is narrower. In the
-  other branch, a union loses its members of the type `T`. `x === nothing` is `x isa Nothing`, and `!`, `&&`, `||` and a guard such as `x isa Label || return 0` combine
-  the tests. After an `if`, the branches that reach its end join. A loop gives each variable that it assigns its whole type.
+  other branch, a union loses its members of the type `T`. `x === nothing` is `x isa Nothing`, and so is `===` with each other value that is the only one of its type: `missing`,
+  a struct without fields that can not change, and a function with a name. A local function, and a value that holds one, tells no type: its variables come
+  from the check of the method around it, and that check can wait for this one. `!`, `&&`, `||` and a guard such as `x isa Label || return 0` combine the tests. After an `if`, the branches that reach its end join. A loop gives each variable that it assigns its whole type.
   A `catch`, a `finally` and the code after a `try` can start after each statement of the blocks before them, so they do the same.
   When the function has a variable with the name of a `catch`, as `failure` in `catch failure`, the `catch` assigns this variable.
 - **A test that narrows nothing:** a type that does not exist, and a type of which no value can exist, such as a struct with an error, narrow nothing. The check of
@@ -1841,7 +1843,7 @@ it also fits each other one.
 - **Shown by:** the tests "A value of an open type", "A branch whose test can never hold has no check and no result" and
   "Types and structs" of [CheckerTest.gl](../../test/CheckerTest.gl), "a use in code that never runs" of
   [BinderTest.jl](../../test/BinderTest.jl), "a variable whose name a `catch` has holds the exception behind each block around the `try`" of
-  [BlockValueTest.jl](../../test/BlockValueTest.jl), and `run_nothing`, `run_decided_tests` and `run_without_dead_code` of [LanguageProgram.gl](../../test/LanguageProgram.gl).
+  [BlockValueTest.jl](../../test/BlockValueTest.jl), "`===` with the only value of a type tells the type" of [MissingTest.jl](../../test/MissingTest.jl), and `run_nothing`, `run_decided_tests` and `run_without_dead_code` of [LanguageProgram.gl](../../test/LanguageProgram.gl).
 
 ## 103. The conditions of a method are two parts of its thing
 
@@ -3906,7 +3908,7 @@ end
 - **What a call puts into an object does not count for the changes of this call.** A summary names what the arguments hold at the start of the call. The solution keeps what each call stores apart from what the other steps store
   (`get_start_contents` in [Summary.gl](../../compiler/Summary.gl)). In a loop, the call finds what it stored in the pass before, so there it counts. **A proposal of the assistant.**
 - **What it costs:** less than 1 ns for a read in a `with`, about 1 ns for a read of the first value, and about 6 ns for a `with` with one value. Stock Julia needs 18 to 22 ns, 7 ns and 16 to 22 ns. A function without a scoped value has the same code as before.
-- **What differs from stock Julia:** `ScopedValue{Float64}(1)`, two pairs with one name, and a `with` without a pair are errors.
+- **What differs from stock Julia:** two pairs with one name, and a `with` without a pair are errors. [Decision 354](#354-a-computed-first-value-of-a-scoped-value-is-the-value-of-a-constant) has what a computed first value has.
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
 
@@ -4396,8 +4398,10 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   function that gets there. Then the code of a slot without a tree leads to the general code: `type Holder`, `type Typeof {f}`, `called f(Any)`. `make() = f` alone needs no code of `f`, and an
   error there blocks nothing.
 - **A check asks for the errors behind a call that the run selects, and not for the code of the call.** The server asks for the code of the types, because it names the calls of their values, and for the
-  result type of `select f(T)`, which asks each method that can fit. The code of `select f(T)`, and of the block and the entries behind it, waits for the first run that needs it. **Rejected:** the code
-  of each such slot at each edit. In a JSON editor with 3.4 MB of text, the first check then writes 16 % more answers into the store, and in a program of 23 MB it takes 30 % more time. The walk can
+  result type of `select f(T)`, which asks each method that can fit. The result type of `iterate` of an `Any`, of an open use of a property and of `propertynames` is `Any` without such a question. So the
+  server itself asks there for the result type of each own method that can fit. It asks which methods fit one time for each type, because the name of a property selects no method. The code of
+  `select f(T)`, and of the block and the entries behind it, waits for the first run that needs it. **Rejected:** this question for each type and each name. In a program of 23 MB with 1,380 own methods
+  of `getproperty`, the first check then needs 40 % more instructions. **Rejected:** the code of each such slot at each edit. In a JSON editor with 3.4 MB of text, the first check then writes 16 % more answers into the store, and in a program of 23 MB it takes 30 % more time. The walk can
   find more slots than the program needs, but no error of a slot that the program needs can be missing.
 - **An error counts only when a definition of now needs its slot** (`is_needed_slot` in [ShowAnswer.gl](../../server/ShowAnswer.gl)). An edit can leave an older code in the store. The search follows the
   called slots of each definition, as the server in Julia does (`get_made_slots`). The list of the errors and the count of the blocked functions use the same slots, so an answer that counts a blocked function
@@ -4724,7 +4728,7 @@ and that a `rename` runs the tests when the program finds fields by their names.
 ## 185. The signs of `div` and `rem` are other names of these functions
 
 **Built** in step 1 of [the language gets four more signs](../../plan/done/the-language-gets-four-more-signs.md) ([FixedNames.gl](../../compiler/FixedNames.gl), [Reader.gl](../../compiler/Reader.gl),
-[Printer.gl](../../compiler/Printer.gl)). **The owner** approved the design on 2026-12-23: the store shows `a ÷ b` for `div(a, b)` and `a % b` for `rem(a, b)`, and `x % UInt8` stays out of the plan. The other points are
+[Printer.gl](../../compiler/Printer.gl)). **The owner** approved the design on 2026-12-23: the store shows `a ÷ b` for `div(a, b)` and `a % b` for `rem(a, b)`, and `x % UInt8` stays out of the plan. It came with [decision 358](#358-the-low-bits-of-a-number-the-members-of-a-union-and-map-with-names-that-only-the-run-knows). The other points are
 proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#the-signs-of-div-and-rem) has the forms.
 
 - **The tree has only the function,** because `(÷) === div` and `(%) === rem` in Julia. So the checker, the code, the summaries and the own methods of a program need no rule for the signs, and one meaning has one text.
@@ -5771,8 +5775,8 @@ the work. The points about the made slots and about the order of the methods are
   walk with its own state.
 - **The facts are those of the plain loop.** The test of the length stands right before the read, so the read of a `zip` throws no `BoundsError`.
 - **Both names belong to the language now,** as `eachindex` does, and a program can not define them.
-- **Rejected:** a value for `enumerate(items)`, as in Julia. It needs a struct with a type parameter in the library and `iterate` with a tuple in each pass, which is the slow way above. It can come beside the form when a program needs the
-  value.
+- **`enumerate(items)` at another place is a value of the library,** as in Julia, for example in `map(f, enumerate(items))`. The struct `Enumerate` has a type parameter and an `iterate` with a tuple in each pass. This is the slow way above, so the loop
+  does not use it. The method of the library is the only one, because a method that the loop does not call gives other results than in Julia.
 - **Rejected:** a rewrite in the reader. The reader knows no types, so it can not know that a struct needs `iterate`, and the text of a method would get another form.
 - **Shown by:** [JoinedLoopTest.jl](../../test/JoinedLoopTest.jl), which compares each kind of list with stock Julia, with known and with open types.
 
@@ -5811,7 +5815,8 @@ The constructor of a document of the editor checks each field against its declar
   When such a union, or a tuple type with such a part, becomes a value in the run, or when it stands in the braces of a type that the run makes, the run ends. So no program gets a type that Julia does not have. The run also makes such unions
   for `isa`, for `<:` and for the type of a field. The member changes no answer there, so the run goes on.
 - **`nameof` and `supertype` of a union** are an error of the edit, or end the run. In Julia, they throw a `MethodError`.
-- **Not here:** the parts `type.a` and `type.b` of a union, `Base.uniontypes(type)`, and a union of two types that only the run knows. One method of the editor uses the first and the last one.
+- **Not here:** the parts `type.a` and `type.b` of a union, and a union of two types that only the run knows. One method of the editor uses both. `uniontypes(type)` came with
+  [decision 358](#358-the-low-bits-of-a-number-the-members-of-a-union-and-map-with-names-that-only-the-run-knows).
 - **Rejected:** a union as a value with the type `DataType`. A method for a `DataType` would then take it, and Julia selects another one.
 - **Shown by:** [UnionValueTest.jl](../../test/UnionValueTest.jl), which compares each use with stock Julia.
 
@@ -6361,7 +6366,8 @@ const NAMES::Vector{String} = String[]
   Julia, and the machine code needs no memory for the value.
 - **Rejected: a hidden variable for this value.** A `provides` has a table of variables of its own, the default value of an argument has none, and a hidden assignment in a call has the form of a keyword.
 - **Rejected: no calls in the middle of a chain.** In the packages, almost half of the chains have a call there.
-- **A `break` in a loop with more variables ends each loop of the head,** so its node has the count of the loops. The variable of an outer loop can get no new value: Julia gives it its value again in each pass, and a loop in a loop does not.
+- **A `break` in a loop with more variables ends each loop of the head,** so its node has the count of the loops. The variable of an outer loop can get no new value: Julia gives it its value again in each pass, and a loop in a loop does not. A list
+  has the same rule ([decision 350](#350-only-the-element-changes-a-variable-of-a-list-and-only-the-last-one)).
 - **A mark changes nothing.** The compiler finds itself which method it copies into a caller. An index without a check can crash the run. `@noinline` stays the one mark that the compiler obeys.
 - **Both forms are right, and the guide of the agent prefers none.** `show` and the files in git have the written form. **Rejected:** only the long form in the store, so that an author gets another text back than the one they wrote.
 - **A side part of a method keeps its form too.** The store has a `requires` as a text with a mark for each argument, and the compiler finds the marks with its own lexer. `2x` is `2(e1)` for the name `e1`, so the printer writes such a definition
@@ -6622,6 +6628,43 @@ end
   [MergeTest.jl](../../test/MergeTest.jl), "a merge gives an abstract type a method, and an agent decides about a method of a constant, as in the server in Julia" of
   [NewServerTest.jl](../../test/NewServerTest.jl), and "the methods of an abstract type are those of stock Julia" of [GeneralCodeTest.jl](../../test/GeneralCodeTest.jl).
 
+## 275. `Union{}` is a value with a type of its own
+
+**Built** in [Reader.gl](../../compiler/Reader.gl), [TypeMatch.gl](../../compiler/TypeMatch.gl) and [MadeType.h](../../runtime/MadeType.h) by step 1 of
+[a-program-has-missing-and-the-empty-union.md](../../plan/pending/a-program-has-missing-and-the-empty-union.md). **The owner** decided on 2026-12-27 that the language gets `Union{}`. **The form is a proposal.**
+
+The editor uses `Union{}` as a mark for "no document type", for example as the default value of a keyword with the type `Type`.
+
+- **It is the union without members.** Each rule for a union holds: all its members stand below each type, so `Union{} <: T` is `true`.
+- **As a value, its type is `Core.TypeofBottom`,** the fourth type below `Type`. **Rejected: the type `Union`.** `Union{} isa Union` is then `true`, and a method `pick(::Union)` takes the value. Julia has another answer for both.
+- **No program can write the name of this type.** The editor does not use it, and in Julia it is no name of `Base`.
+- **`Vector{Union{}}` and `Box{Union{}}` are types,** because `T[]` and `Box{T}` are correct in a method that gets `Union{}` for `T`. No place of a value has this type: a field, an argument, a keyword and a result with it are an error.
+- **A tuple type with such a part ends the run,** and no `catch` takes this end. Julia throws an `ErrorException` there. The message names the type, because a program that a converter wrote can make it by mistake.
+- **`Vector{<:T}` gives `T` no type for a `Vector{Union{}}`,** as in Julia: the limit has no lowest type to give. So `f(items::Vector{<:T}, value::T) where {T}` takes `f(Union{}[], 1)` with `Int` for `T`.
+- **Shown by:** [EmptyUnionTest.jl](../../test/EmptyUnionTest.jl), which compares each use with stock Julia.
+
+## 276. An operation that gives `missing` in Julia ends the run
+
+**Built** in [Type.gl](../../compiler/Type.gl), [LanguageMethod.gl](../../compiler/LanguageMethod.gl) and [OpenOperation.h](../../runtime/OpenOperation.h) by step 2 of
+[a-program-has-missing-and-the-empty-union.md](../../plan/pending/a-program-has-missing-and-the-empty-union.md). **The owner** decided on 2026-12-26 that `missing` is a value to store, to print and to compare with `===` and `isequal`, and that an
+operation on it ends the run. **The form is a proposal.**
+
+In Julia, `missing == 1` gives `missing` and no `Bool`. The editor uses `missing` as a mark that no other value can be, and it asks for it only with `===` and `ismissing`.
+
+- **`Missing` is a struct without fields that the compiler defines,** as `WeakRef`. The library has the constant `const missing = Missing()`. The run process knows the type by the kind of its description.
+- **An open `==` has the same code as before.** The code compares numbers itself, and it asks the run process for each other pair of values. The run process finds `missing` there, and it ends the run.
+- **`catch` does not take the end.** The program is correct in Julia, so an exception would give another result in silence.
+- **Rejected: all rules of Julia.** Each open comparison then gives a `Bool` or `missing`, so each `if a == b` with open values needs a second test. This way can still come later, because only an end of the run changes.
+- **Rejected: a struct of the library with own methods of `==`, `<` and `!`.** The language gives no way to end the run that no `catch` takes, and each open `==` of each program gets three more methods.
+- **`Missing` stands first in a union,** and `Nothing` next, as in Julia. So a new array of `Union{Missing,Int}` holds `missing`.
+- **A place such as `Union{Missing,Float64}` changes a number** into a `Float64`, as `Union{Nothing,Float64}` does.
+- **A type parameter beside `Missing` can stand alone** when the program has a method for `Missing` itself. `nonmissingtype(::Type{Union{Missing,T}}) where {T}` gives `T`, and only for `Missing` this `T` has no type. The method `nonmissingtype(::Type{Missing})`
+  takes this call. When an edit takes this method away, the first one has the error again. The rule holds for each function and each union.
+- **A test with `===` and the only value of a type tells the type of the variable,** as `=== nothing` does, and it holds for each such type, also for a struct without fields of a program. **The owner** on 2026-12-30: "Yes, I agree with way A". So `first = size` behind `size === Absent()` gives `first` the type
+  `Absent`, and `first = 0` after it is an error that names the form `first::Any = …`, as it is behind `size isa Absent`. *Rejected for now:* `first` gets the union type of `size` by itself, and the rule only for `nothing` and `missing`.
+- **The limit:** a program method such as `==(first::Label, second)` takes `Label(1) == missing`. In Julia, this call has no winner.
+- **Shown by:** [MissingTest.jl](../../test/MissingTest.jl), and [OperationComparison.jl](../../test/OperationComparison.jl), which gives `missing` to each operation beside each other kind of value.
+
 ## 277. The last search before a run stops empties a row of pages
 
 **Built** ([Machine.c](../../runtime/Machine.c)). **The owner** approved the build on a branch on 2026-12-27. **The way: a proposal.** When a run needs free pages in a row and a normal search gives no such row, one more search
@@ -6667,7 +6710,7 @@ only when it is the version that the server needs. [seed.md](../package/server/s
 ## 279. An executable writes the places of the calls, and the store names them
 
 **The owner** approved on 2026-12-27 that the store names the calls of a fault, and that each file has the sizes of its frames for it. **The form: a proposal** in
-[a-fault-in-an-executable-names-its-place.md](../../plan/pending/a-fault-in-an-executable-names-its-place.md).
+[a-fault-in-an-executable-names-its-place.md](../../plan/done/a-fault-in-an-executable-names-its-place.md).
 
 ```text
 editor: the index 5 is outside, the number of elements is 4
@@ -6825,6 +6868,7 @@ Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes
 [language.md](../package/compiler/language.md#an-array-without-a-written-type) has the rule.
 
 - **The compiler finds the type when it knows the types of the values, and the run process finds the others.** Both have the rule of Julia: `promote_type` from the first value to the last one, with `typejoin` for two types without an own rule.
+  `Nothing` and `Missing` stay beside the type of the other values.
 - **A value then goes to a place of this type,** as in `Shape[a, b]`. The check puts the call of `convert` around it, and the code of a run asks the run process again with the value that the method gives
   ([decision 281](#281-a-place-calls-a-method-of-convert-for-a-value-that-does-not-fit)). Only one of two arrays or one of two pairs can need this, so each other array has no code for it.
 - **The checker gets a type above each type of the run.** Two values of the type `Box{<:Shape}` give an array whose elements have the type `Box`, and not `Box{<:Shape}`, because Julia joins no parts in braces.
@@ -7275,6 +7319,12 @@ The type of a closure names the machine code that makes it, so the two calls giv
 - **Two closures that are not the same can have one `objectid` and one `hash`,** when only a closure in the type of a type parameter tells them apart. The number of such a type comes from the place of its closure alone, because one code can
   know a type of a variable that another code does not know. Two closures that are the same always have one number.
 - **`typeof(a) === typeof(b)`** has the two values, so it gives the answer of Julia. When a program compares only two types and a variable has an open type, no answer is right for each value. Then the run ends with a message, as `isbitstype` does. It never gives a wrong answer in silence.
+- **A closure can use the type of another closure,** as `() -> T[]` does in `make_typed(hold(1.5, 1))` with `hold(value, size::S) where {S} = () -> value`. Julia has another `T` for `hold(nothing, 1)`, and the type here is the same one. Then `===`, `==`, `isequal` and
+  `typeof(a) === typeof(b)` of two such closures end the run with the message too.
+  - **Price:** `f === f` ends the run for such a closure `f` without a variable, where Julia gives `true`. Each value of its type has one address, so nothing says that the two are one value. With a variable, a value of an open type at one address is
+    itself. A closure that does not use the type parameter is not concerned.
+- **A closure of a method without type parameters has no mark of its place,** because one machine code makes it. When a variable has an open type, Julia still gives two values two types. The type here is one, and `typeof(a) === typeof(b)` gives `true`
+  in silence (fault 452). `===` of two values of `struct Tag{F} end` with such a type for `F` does this too, because no field holds the closure. A mark for these closures gives the answer of Julia there, and it ends the run at each `S === T` and each `Dict` with such a type as a key. So it needs a count in the programs that people run first.
 - **Values that are no closures keep their way.** The new comparison starts only after two type numbers differ and both descriptions have the mark for such a closure.
 - **A method with one type parameter for two arguments still sees two types.** `f(a::F, b::F) where {F}` takes no two closures that two codes made, because the selection of a method reads the type numbers. `value isa F`, `S <: T` and the type of `[a, b]` read them too, so they give another answer than Julia
   ([language.md](../package/compiler/language.md#closures-and-functions-as-values)).
@@ -7522,6 +7572,21 @@ end
 - **Shown by:** [BinderTest.gl](../../test/BinderTest.gl), which gives the binder a tree that no text can give; and the kinds `reader` and `printer` of [comparison/](../../comparison/compare.jl), whose random texts
   ([RandomMacro.jl](../../test/RandomMacro.jl)) hold a macro call, a block and a short form directly beside a bracket, a comma and an operator.
 
+## 327. `Array{T,N}` is a struct that the compiler defines, and all its functions are in the library
+
+**Built** on the branch `matrix-of-the-library`. **The owner** chose a matrix as a struct of the library on 2026-12-27, and approved the start of this step on 2026-12-30. The definition in the compiler is a proposal of the assistant, and it differs from the text that the owner approved on 2026-12-27. The design is in
+[the plan](../../plan/pending/a-matrix-is-a-type-of-the-library.md#the-design-of-step-2).
+
+- **What it says:** `struct Array{T,N} <: AbstractArray{T,N}` has the fields `items::Vector{T}`, column after column, and `size::NTuple{N,Int}`. `Matrix{T}` is a name for `Array{T,2}`, and `Array{T,1}` is `Vector{T}`. The compiler makes the definition of the struct, as it makes those of `IOBuffer` and of the exceptions.
+  [library/matrix.gl](../../library/library/matrix.gl) has each function, also `Matrix{T}(undef, height, width)`.
+- **Why the compiler has the struct:** `Vector{Int}` is `Array{Int,1}` in Julia, and `Vector` is a type of the language. So the compiler must know that a `Vector{Int}` is an `Array`, for `value isa Array`, for a method with `items::Array{T,N}` and for the type of a list with a vector and a matrix.
+- **Rejected: the struct in the library, and only its name in the compiler.** The struct has four lines in both ways. But each rule for `Array` in the compiler and in the run process would first look for the thing of the library that has this name. And `value isa Array` would have no meaning in a program without the library.
+- **Only the library makes an array from its fields,** with `new{T,2}(items, size)` in its methods of `Base.Array`. So `Matrix{Int}([1, 2], (1, 2))` is an error, as in Julia, and the count of the items fits the size. The struct has no default constructor, also in a program without the library.
+- **`undef` is a value of the library,** `UndefInitializer()`, as in Julia. `Vector{T}(undef, count)` stays a form of the language.
+- **`:` alone is the function `:`,** with the type `Colon`. So `matrix[:, 1]` is `getindex(matrix, :, 1)`, and a program can write a method with `rows::Colon`.
+- **Not in this step:** a function that makes an array with three or more dimensions, and a list from a rule over a matrix, as `[x + 1 for x in matrix]`. The type `Array{Int,3}` is known. The list would be a `Vector` where Julia makes a matrix, so the compiler refuses it, and the run stops there when it alone knows the type.
+- **Shown by:** the comparison of the calls with stock Julia in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl), [MatrixPlaceTest.jl](../../test/MatrixPlaceTest.jl) and [MatrixRandomTest.jl](../../test/MatrixRandomTest.jl).
+
 ## 328. A function in code for a macro keeps its written form
 
 **Built** in [Note.gl](../../compiler/Note.gl) and [Printer.gl](../../compiler/Printer.gl). **The owner** decided on 2026-12-30 that code for a macro keeps the form that the person wrote: `->`, `function` or `do`. The rest is a proposal of the assistant.
@@ -7693,6 +7758,26 @@ get_width(label) = label.widht                # a wrong name: a warning at the e
   [Subtype.gl](../../compiler/Subtype.gl)). The rejected way is a method of the library for each count of parts: it can not take a tuple with names.
 - **Shown by:** [OpenNameTest.jl](../../test/OpenNameTest.jl) with stock Julia: each function with each kind of name and of value.
 
+## 343. A loop over an array holds a copy of the read and of the write of an item
+
+**Built** on the branch `matrix-of-the-library`. **The owner** approved it on 2026-12-30, as the second exception to [decision 18](#18-a-small-function-is-copied-into-its-callers).
+
+- **What it says:** a caller copies a `getindex` or a `setindex!` with at most 64 nodes when its first argument is an array and each index is an `Int`, as in `matrix[row, column]`, `flags[index]` and `view[index] = item`. An array is a value of a type below `AbstractArray`, also of an own type. The limit is 20 nodes for each other function.
+- **Why:** such a method tests each index before it reads the item, so it has more than 20 nodes: the read of a `Matrix` has 51. Without the copy, each item of a loop needs a call through the table, and LLVM can not take the tests out of the loop. The time for one item, on a computer with other work:
+
+  | Loop | Limit 20 | Limit 64 | Stock Julia |
+  | --- | --- | --- | --- |
+  | the sum of a `Matrix{Float64}` | 4.4 ns | 0.5 to 1.0 ns | 0.41 ns |
+  | the write into a `Matrix{Float64}` | 5.1 ns | 0.4 to 1.1 ns | 0.07 ns |
+  | the read of a `BitVector` | 1.4 to 1.6 ns | 0.3 ns | 0.24 ns |
+
+- **Cost:** an executable with one loop over a matrix has 653,409 bytes, 7,104 more than without the copy (1.1 %). Each more loop adds about 250 bytes to this difference, so an executable with 100 loops is 4.5 % larger. The compiler has few such methods: its file has 448 bytes more, and a round has 0.04 % more instructions.
+- **Rejected: a higher limit for each function.** Decision 18 has the measure: with 40 nodes, the code of the reader is 1.5 times as large.
+- **Rejected: a copy that also holds the small functions that it calls.** It gave almost no more speed. In place of this, the write has two methods: one takes an item of the type of the array and calls nothing, and the other one takes each other item.
+- **An own array** gets the copy too. So a new body of its `getindex` compiles each function that reads an item with an `Int` for each index, when the body has at most 64 nodes. `@noinline` before the method stops this.
+- **The setting `copy limit`** of the compiler replaces both numbers.
+- **Shown by:** the test of the copies in [MatrixLibraryTest.jl](../../test/MatrixLibraryTest.jl).
+
 ## 344. A test that makes types with very long names runs again
 
 **Built** ([MadeType.h](../../runtime/MadeType.h), [TestRun.c](../../runtime/TestRun.c)). **The owner** said on 2026-12-30 "I agree with way A", to the question whether the server keeps no result when the run of a test made type names of more than 256 KB in total.
@@ -7710,6 +7795,164 @@ the result still holds. For this test, the first edit needed 52 s, and each late
 - **Rejected: a lower limit for the names of one run.** Giulia then stops programs that run today, and some seconds for each request stay.
 - **Rejected: only the guide names the reasons.** An agent then sees a test in `ran` at each request, and nothing in the answer says why.
 - **Shown by:** "a result stays when its run makes types whose names have 256 KB, and with longer names the test runs again" in [GeneralAnswerServerTest.jl](../../test/GeneralAnswerServerTest.jl), in both servers, with names of 261,969 and 278,338 bytes.
+
+## 348. The key `:compact` makes the text of a float short
+
+**Built** ([FloatText.c](../../runtime/FloatText.c), [LanguagePrint.gl](../../compiler/LanguagePrint.gl), [Checker.gl](../../compiler/Checker.gl)). **The owner** said on 2026-12-30 "Yes", to the question whether a float has at most 6 digits when the output asks for `:compact`, as in Julia.
+The design is a proposal of the assistant.
+
+Before, only an own `show` could read the key, and `print(IOContext(io, :compact => true), 1.23456789)` wrote all the digits. A table of DataFrames asks for the key in each cell.
+
+- **The text is that of Julia:** at most 6 digits for a `Float64` and a `Float32` in `print` and in `show`, and no `f0` in the `show` of a `Float32`. Each kind of value gives the key to its parts, and none sets it.
+- **Only an output that can have keys is asked.** A float that goes to an `IOBuffer`, to the standard output or into a text has the same code as without this decision. A `print` with many values asks one time.
+- **The runtime makes the digits short,** between the search for the shortest digits and their text. One function writes each float, so the print of an exception and the comparison of the tests also use it.
+- **Rejected: a rule in the library,** as `show(io, value)` with `round(value; sigdigits = 6)`. The digits of Julia come from the shortest digits and not from the value, so some texts would differ in the last digit.
+- **Rejected: a refusal of the key.** A package that sets it would then need a change.
+- **Not a part of it:** the key also decides in Julia whether the name of a function has its module, and Julia throws a `TypeError` for a key whose value is no `Bool`.
+- **Shown by:** [CompactPrintTest.jl](../../test/CompactPrintTest.jl) with each kind of value and with random floats, and the random comparison `prints`, both beside stock Julia.
+
+## 350. Only the element changes a variable of a list, and only the last one
+
+**Built** in `refuse_changed_items!` of [Parser.gl](../../compiler/Parser.gl) by the repair of fault 423 in the plan
+[a-closure-gives-a-variable-its-first-value.md](../../plan/pending/a-closure-gives-a-variable-its-first-value.md). **The owner** said "Agreed" on 2026-12-30, to the question whether the edit refuses such a list with a clear message.
+
+```julia
+[(k = i; i = 9; k) for i in 1:2 for j in 1:2]     # Julia: 1 1 2 2. Refused: `i` is not the last variable.
+[i for i in 1:2 if (i = i + 5; true)]             # Julia: 1 2. Refused: a test changes `i`.
+[(i = i + 1; i) for i in 1:2]                     # 2 3, as in Julia
+```
+
+- **The rule holds for each list:** `[…]`, `Int[…]`, and a rule without brackets as in `sum(… for …)` and `Dict(… for …)`. It also holds for a new value that a closure in the element or in a test gives, and for `catch i`.
+- **The message names the variable and the way out:** `give the new value of i another name`, as in `(next = i + 1; next + j)`.
+- **Why:** Julia gives each variable of a list its value again for the next element, and a test there is a function of its own. The compiler makes loops of a list, and there a changed variable keeps its new value. The first two lists gave `1 9 2 9` and
+  `6 7`, with no message.
+- **The values of a later loop can change a variable of an earlier one,** as in `[i + j for i in 1:2 for j in (i = i + 5; 1:2)]`. Julia computes them one time for each value of `i`, and so does the loop.
+- **Price:** the rule also refuses three forms that gave the right value: a test behind the last loop that changes a variable of an earlier one, and a test of a rule without brackets that changes its variable, in a call and in a `Dict`. With one rule for
+  all lists, a program keeps its meaning when its brackets come or go.
+- **Nobody needs these forms.** No list of the packages (15,623), of ProjecturEd (1,938), of two other programs (97), and of the library of Julia (1,143) changes one of its variables. Of 774 lists in the tests of Julia, four do.
+- **Rejected: the result of Julia.** The compiler then makes a copy of each changed variable, for the element and for each test. The estimate is 60 to 100 lines, for forms that no program has.
+- **Shown by:** `test_reader_refuses_a_new_value_for_a_variable_of_a_list_in_another_place` and the test before it in [ReaderTest.gl](../../test/ReaderTest.gl), and beside stock Julia `run_changes` in [ListRuleTest.jl](../../test/ListRuleTest.jl) and six
+  calls in [GeneratorUse.jl](../../test/GeneratorUse.jl).
+
+## 353. A joined list is a call of the library, and `promote_type` is a function of the language
+
+**Built** ([Parser.gl](../../compiler/Parser.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl), `array.gl` of the library). The coordinator of the sessions gave the work in the night of 2026-12-31. The design is a proposal of the assistant.
+
+`[a; b]` stands 38 times in the editor and 791 times in the packages. The library had a `vcat` for two to four lists, but only when the items of one list could hold those of the other: `vcat([1], 2.5)` had no method.
+
+```julia
+[[1, 2]; 3.5]          # vcat([1, 2], 3.5): a Vector{Float64}
+Any[first; rest]       # typed_vcat(Any, first, rest)
+promote_type(S, T)     # the type of the items of `[x, y]`
+```
+
+- **The parser makes the call,** as Julia does. So an own method of `vcat` works for the brackets, and the check, the machine code and an instance need nothing new for the form. A note of the store keeps the text with the brackets.
+- **`promote_type` is a question about types,** as `supertype` is. Its answer is the rule of `[a, b]` ([285](#285-the-array-and-the-variable-whose-values-have-two-types)): the compiler gives it for types that it knows, and the function of the run
+  that finds the type of `[a, b]` gives it for each other type. One rule stands in one place, and a test compares both answers with stock Julia for 1,800 pairs of types.
+- **A call with a `promote_type(S, T)` that the compiler knows selects a method as a type in the text does.** So `typed_vcat(promote_type(Q, R), first, second)` runs the exact code for the type of the items, and a caller of `[items; 3]` knows `Vector{Int}`.
+- **The methods for one to four parts have the exact type, and the one for more parts an open type.** A call with many parts in a tuple has no type parameter for each part. No use in the editor has more than four parts.
+- **Rejected: a node of its own in the tree.** Each step of the compiler then needs a case for it, and a macro still sees no expression of Julia.
+- **Rejected: more methods in the library, one for each pair of types.** A method can not name the type for an `Int` and a `Float64`, so numbers of two types stay without a list.
+- **Price:** in the code for a macro, `[a; b]` is a call of `vcat`, where Julia has the expression `:vcat`.
+- **Shown by:** [JoinedListTest.jl](../../test/JoinedListTest.jl) with random parts of known and of open types beside stock Julia, the pairs of types in [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), and 10,644 forms of the text in
+  [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
+
+## 354. A computed first value of a scoped value is the value of a constant
+
+**Built** ([ScopedValue.gl](../../compiler/ScopedValue.gl), [Parser.gl](../../compiler/Parser.gl)). **A proposal of the assistant,** in the rule of the owner that the language has the forms of Julia. The library `Test` of Julia has this line:
+
+```julia
+const CURRENT_TESTSET = ScopedValue{AbstractTestSet}(FallbackTestSet())
+```
+
+Before, the first value was a literal or `nothing`, so each scoped value of a struct needed `Union{Nothing, …}` and a test at each read.
+
+- **The first value is that of a constant** ([decision 266](#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it)). The compiler makes the slot `value CURRENT_TESTSET()` from the definition, as for `const WHITE = make_color(255, 255, 255)`,
+  and the method `first CURRENT_TESTSET()` returns its value. So the reads, the `with`, the facts, the record of a test, an update of an instance and an executable need no new rule.
+- **The definition has the form of a computed constant,** and the empty list of its arguments has the name `ScopedValue`. A scoped value with a literal keeps its form and its code.
+- **The rules are those of a constant.** The program computes the value at the first read outside of each `with`, and its computation has no effect outside of the program and gives the same result each time. So it can not read a scoped value.
+- **Nothing can write into the first value,** and such a write ends the run. So [decision 48](#48-scoped-values-and-no-other-global-state) holds: a program has no state that no argument shows. The value of a `with` can change, as before.
+- **A literal changes into the written type when it is a number,** as `convert` of Julia does: `ScopedValue{Float64}(1)` has the first value `1.0`. A literal for which a method of `convert` is necessary stays an error, because the program would call the method at each read.
+- **What differs from stock Julia:** Julia computes the first value when it loads the definition, and keeps a change of it for all later reads. There, `ScopedValue(pick())` has the type of the value, and here the type that the compiler finds for `pick()`.
+- **Rejected: the method `first CURRENT_TESTSET()` computes the value at each read.** Two reads then give two objects, and each read pays for the computation.
+- **Rejected: one object for each run that a program can change,** as Julia has it. A method can then leave something for a later call, and no argument and no `with` shows it.
+- **Shown by:** "a computed first value" in [ScopedValueTest.jl](../../test/ScopedValueTest.jl) beside stock Julia, "both servers know a computed first value" and "a program that runs, an instance and an executable have a computed first value" in
+  [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl), and the comparison `scopes`.
+
+## 355. A closure with `...` has the entry of a function with `...`
+
+**Built** in [Closure.gl](../../compiler/Closure.gl), [ClosureCheck.gl](../../compiler/ClosureCheck.gl) and [SelectionCode.gl](../../compiler/SelectionCode.gl) by the plan
+[a-closure-takes-any-number-of-values.md](../../plan/pending/a-closure-takes-any-number-of-values.md). The points are choices of the assistant.
+
+```julia
+report = (first, rest...) -> (first, length(rest))
+report(1, 2, 3)                # (1, 2)
+join_all(title, texts::String...) = (title, texts)
+```
+
+- **The slot of the code ends with `Vararg`,** as `Closure {1, f(Int)}(Any, Vararg{Any})`, and the code gets the last values as one tuple. A method with `...` has the same form.
+- **The call of a closure that the compiler knows gives the tuple itself,** so `report(1, 2, 3)` calls the one code with `1` and `(2, 3)`. A method with `...` has a made method for each count of values, and a closure needs none.
+- **A call whose closure only the run knows finds the entry for each other count** in the description of the closure ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)). This entry tests the count and the types, makes the tuple and
+  calls the code. The run process reads the mark of the entry, and not the kind of the value, so it needed no new rule.
+- **With keywords, the one entry for them stays** ([decision 287](#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). It takes each count from the number of the written arguments on.
+- **The code for a call that leaves out a default value gets an empty tuple** for the argument with `...`, because no value is left for it.
+- **Rejected: a struct with a method for its call, which the reader makes.** The closure would then be no `Function`, its errors would name a thing that is not in the text, and the call of a known closure would lose the types of its values.
+- **Rejected: a code for each count.** The compiler does not know the counts of the calls that the run selects.
+- **Shown by:** [ListClosureTest.jl](../../test/ListClosureTest.jl), whose calls have the results and the exceptions of stock Julia, and the random calls of [KeywordListComparison.jl](../../test/KeywordListComparison.jl).
+
+## 357. A primitive type is a struct with hidden bits
+
+**Built in [Parser.gl](../../compiler/Parser.gl), [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) and [Runtime.h](../../runtime/Runtime.h).** This is a choice of the assistant. The owner said on 2026-12-31 that the
+conversion of ProjecturEd comes first, and its package JuliaSyntax has such a type.
+
+`primitive type Kind 16 end` is a type of Julia whose value is only a number of bits. A value of it is a struct that can not change with one hidden field: the number without a sign that has these bits.
+
+- **Why:** a struct with one `UInt16` has the size and the place of a `UInt16`. Each part of the compiler and of the run process that takes a struct takes the new type too: `===`, `hash`, arrays, unions, boxes, type parameters and
+  the print, which gives `Kind(0x0005)` as Julia does.
+- **What a program sees is the type of Julia.** The field has a name with blanks, so no text can name it, and `fieldnames`, `fieldcount`, `getfield` and `hasfield` find no field. There is no default constructor and no `new`. `isstructtype` is
+  `false`. For a type that only the run knows, the description of the type has a kind of its own, `VALUE_PRIMITIVE`.
+- **`reinterpret` is the only way in and out,** as in Julia. It takes and gives numbers and primitive types of one size.
+- **Rejected: a plain type such as `UInt16`.** The compiler knows a plain type by a fixed number, and the type of a program has none.
+- **Left out: other sizes than 8, 16, 32 and 64 bits.** The language has no number with them, so no program could make a value.
+- **Shown by:** [PrimitiveTypeTest.gl](../../test/PrimitiveTypeTest.gl), which stock Julia runs too.
+
+## 358. The low bits of a number, the members of a union, and `map` with names that only the run knows
+
+**Built** on 2026-12-31 for the conversion of ProjecturEd and of the package JuliaSyntax ([Checker.gl](../../compiler/Checker.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl),
+[TypeQuestion.h](../../runtime/TypeQuestion.h), [OpenOperation.h](../../runtime/OpenOperation.h)). The user gave the conversion the first place on 2026-12-31. The points below are proposals of the assistant.
+
+- **`x % T` is an operation of the compiler,** with the type `T` for its value. It cuts or widens the bits of the number, so it needs one instruction. A character gives the bits of its code point, and a character without one throws an `InvalidCharError`.
+- **An own method counts first.** For two values of open types, the run asks the methods of the program, such as `Base.rem(number::Int, level::Level)`, before it takes the bits. An own method for `Type{Level}` is still refused, as for each
+  function of the language.
+- **`uniontypes(T)` is a question about a type,** beside `subtypes`. The members of a union are in its description, so the run process makes the list, and the code of the program names no type.
+- **The order of the members is the one of Julia,** which sorts them when it makes the union: the types with one value, those whose values are only bits, the other ones, and last the types with a type parameter. In each group, the name of the
+  module decides and then the name of the type, so `Missing` of `Base` stands before `Nothing` of `Core`, and the types of a program stand last. A type of the library, such as `Dict`, stands there too, and in Julia it is one of `Base`.
+  The description keeps its own order, so the text of a union can still have another order than in Julia.
+- **`map(f, options)` with `options::NamedTuple`** is a method of the language with a text of its own. It calls the function for each value and makes the tuple from the names of the old one.
+- **The other functions stand in the library:** `issingletontype`, `nonnothingtype`, `category_code`, `is_id_start_char`, `is_id_char` and `unsafe_wrap` of a text. A program writes them without `Base`, as each name of the library.
+- **`unsafe_wrap(Vector{UInt8}, text)` is a copy.** The array of Julia has the memory of the text. Nobody can write into it there, so a right program sees no difference. **Rejected:** an array over the memory of a text. The search for free memory would then need
+  an array whose elements belong to another value.
+- **Rejected: `x & 255` in the converter** in place of `x % UInt8`. It needs the type of `x` and another text for each type, and the program would lose the form that a reader of Julia knows.
+- **Shown by:** [LowBitsTest.jl](../../test/LowBitsTest.jl), [UnionMemberTest.jl](../../test/UnionMemberTest.jl), [CharacterCategoryTest.jl](../../test/CharacterCategoryTest.jl) and [NamedTupleMapTest.jl](../../test/NamedTupleMapTest.jl), each one beside stock Julia.
+
+## 359. `===`, `!==`, `isa` and `<:` are values, and take no method of a program
+
+**Built** in [Reader.gl](../../compiler/Reader.gl), [SelectionCode.gl](../../compiler/SelectionCode.gl) and [LanguageMethod.gl](../../compiler/LanguageMethod.gl) by the plan
+[a-closure-takes-any-number-of-values.md](../../plan/pending/a-closure-takes-any-number-of-values.md). The points are choices of the assistant, and they follow Julia.
+
+```julia
+run(func, args, kwargs) = func(args...; kwargs...)
+run(===, (1, 1), ())       # true
+run(isa, (1, Int), ())     # true
+```
+
+- **Why:** the library `Test` of Julia gives the operator of `@test a === b` to a function, which calls it with a list. The other operators could stand there already.
+- **Each of the four is a function with one method,** which only the language has. A definition such as `Base.:(===)(first::Card, second::Card)` stays an error, as in Julia. So the compiler knows the code of each call, and no edit of a program changes it.
+- **`isa` and `<:` as values take a type that only the run knows.** Another value in its place throws the `TypeError` of Julia.
+- **The call of such a value has two values.** Another count or a keyword is an error of the edit when the compiler knows the operator. Else the run ends: Julia throws an `ArgumentError` there, which no program needs.
+- **`&&`, `||` and `::` stay out,** because they are no functions in Julia.
+- **Rejected: the reader changes `===` as a value to a closure `(a, b) -> a === b`.** The print, the type and `===` of the value would then differ from Julia.
+- **Shown by:** [OperatorValueTest.jl](../../test/OperatorValueTest.jl), whose calls have the results and the exceptions of stock Julia.
 
 ## 361. A question about the methods of a function takes each function that is a value
 

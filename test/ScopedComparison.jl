@@ -63,8 +63,8 @@ last one.
 """
 function make_scope_program(random)
     generator = ScopeGenerator(random, 0, 0, 0)
-    values = ["const NUMBER = ScopedValue($(choose(generator, -2:5)))", "const NAME = ScopedValue{String}($(repr(choose(generator, ("", "start")))))",
-              "const CHOICE = ScopedValue{Union{Int, String, Nothing}}($(choose(generator, ("nothing", "3", "\"three\""))))", "const OPEN = ScopedValue{Any}($(choose(generator, ("nothing", "8", "\"open\""))))",
+    values = ["const NUMBER = ScopedValue($(choose(generator, (string(choose(generator, -2:5)), "length([1, 2])", "1 + 2"))))", "const NAME = ScopedValue{String}($(choose(generator, ("\"\"", "\"start\"", "\"start \$(1 + 2)\""))))",
+              "const CHOICE = ScopedValue{Union{Int, String, Nothing}}($(choose(generator, ("nothing", "3", "\"three\"", "2 + 1"))))", "const OPEN = ScopedValue{Any}($(choose(generator, ("nothing", "8", "\"open\"", "Fault(8)", "[8, 9]"))))",
               "const LIST = ScopedValue{Union{Vector{Int}, Nothing}}(nothing)", "const ACTION = ScopedValue{Union{Function, Nothing}}(nothing)"]
     functions = map(1:choose(generator, 1:5)) do index
         generator.call_count = 2
@@ -86,7 +86,7 @@ function make_scope_program(random)
             return join_texts(log, "; ")
         end
         """
-    return join([values; SCOPE_START; functions; run], "\n")
+    return join([SCOPE_START; values; functions; run], "\n")
 end
 
 "A value of the type `Int`. `names` holds the variables of the text."

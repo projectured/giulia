@@ -63,7 +63,7 @@ static bool has_language_length(char **table, int64_t type) {
     mark_type(table, type);
     switch (find_julia_part(description)->kind) {
     case VALUE_POINTER: case VALUE_SYMBOL: case VALUE_NOTHING: case VALUE_DATA_TYPE: case VALUE_FUNCTION: case VALUE_VAL: return false;
-    case VALUE_STRUCT: case VALUE_MUTABLE_STRUCT: case VALUE_OPEN: break;
+    case VALUE_STRUCT: case VALUE_PRIMITIVE: case VALUE_MUTABLE_STRUCT: case VALUE_OPEN: break;
     default: return true;
     }
     if (braces && (braces->family == FAMILY_VECTOR || braces->family == FAMILY_ABSTRACT_ARRAY)) return true;
@@ -187,7 +187,7 @@ static int64_t find_asked_signature(char **table, const Array *asked, int64_t sl
         // A new method can take these types, so the result depends on the block.
         find_kept_block(table, slot);
         int64_t kind = count == 2 ? find_julia_part((const TypeDescription *)table[get_place_type(&places[1])])->kind : 0;
-        if (method == 0 && block[SIGNATURE_OF_STRUCT] && (kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT)) type = block[SIGNATURE_OF_STRUCT];
+        if (method == 0 && block[SIGNATURE_OF_STRUCT] && (kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE || kind == VALUE_MUTABLE_STRUCT)) type = block[SIGNATURE_OF_STRUCT];
         else if (method == 0 && block[SIGNATURE_LANGUAGE]) stop_field(table, "the signature of a method of the language itself is not in the language yet");
     }
     mark_type(table, type);

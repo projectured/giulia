@@ -24,6 +24,7 @@ const METHOD_PROGRAM = """
         end
     end
     struct Empty end
+    primitive type Kind 16 end
     struct Box{T}
         value::T
     end
@@ -122,6 +123,12 @@ const METHOD_CALLS = [
     "applicable(hide(nothing_here), 1)", "applicable(hide(preset), 1)", "applicable(hide(preset), 1, 2)", "applicable(hide(preset), 1, 2, 3)", "applicable(hide(make), Target)",
     "applicable(hide(make), 1)", "applicable(hide(x -> x), 1)", "applicable(hide(x -> x), 1, 2)", "applicable(hide((x::Int, y) -> x), 1, 2)",
     "applicable(hide((x::Int, y) -> x), \"a\", 2)", "applicable(hide(() -> 1))", "applicable(hide(AtLeast(3)), 4)", "applicable(hide(AtLeast(3)), \"a\")",
+    "applicable(hide((first, rest...) -> rest))", "applicable(hide((first, rest...) -> rest), 1)", "applicable(hide((first, rest...) -> rest), 1, 2, \"a\", 4)",
+    "applicable(hide((first::Int, texts::String...) -> texts), 1, \"a\", \"b\")", "applicable(hide((first::Int, texts::String...) -> texts), 1, \"a\", 2)",
+    "applicable(hide((first::Int, texts::String...) -> texts), \"a\")", "applicable(hide((rest...) -> rest))",
+    "hasmethod(hide((first::Int, texts::String...) -> texts), Tuple{Int, String})", "hasmethod(hide((first::Int, texts::String...) -> texts), Tuple{Int, Int})",
+    "applicable(hide(===), 1, \"a\")", "applicable(hide(!==), 1, 2)", "applicable(hide(isa), 1, Int)", "applicable(hide(<:), Int, Any)",
+    "applicable(hide(apply), reinterpret(Kind, 0x0005), RenderGroup())", "applicable(hide(length), reinterpret(Kind, 0x0005))", "hasmethod(hide(apply), Tuple{Kind, RenderGroup})",
     "applicable(hide(AtLeast(3)), \"a\", 1)", "applicable(hide(Label), \"a\", 1)", "applicable(hide(Label), 1, \"a\")", "applicable(hide(Label), 1)",
     "applicable(hide(Checked), 1)", "applicable(hide(Checked), \"a\")", "applicable(hide(Checked), 1.5)", "applicable(hide(Empty))", "applicable(hide(Box), 1)",
     "applicable(hide(Box), 1, 2)", "applicable(hide(1), 2)", "applicable(hide(\"a\"))", "applicable(hide(length), [1, 2])", "applicable(hide(length), 1)",
