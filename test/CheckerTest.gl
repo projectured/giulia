@@ -1120,13 +1120,13 @@ end
 # Only a call that needs no form of its own can have such a name.
 function test_checker_finds_the_errors_of_a_name_for_a_type()
     message = " gives types to a type that has a limit in its braces; write all types of Slot here"
-    array_message = " as a value is not in the language yet; write `T[]` for an empty array, and `copy(x)` for a copy"
+    array_message = "there is no function or struct Vector{Int}"      # the methods of an array are in the library
     return find_first_wrong_case([
         make_type_name_case("Bin{Label,Int}(1, 2)", "Slot takes 2 types in its braces, and not 3"),
         make_type_name_case("Low{Int}(1, 2)", combine_texts(["Slot{<:Item}{Int}", message])),
         make_type_name_case("value isa Low{Label}", combine_texts(["Slot{<:Item}{Label}", message])),
-        make_type_name_case("Row{Int}()", combine_texts(["a call of Vector{Int}", array_message])),
-        make_type_name_case("Numbers(3)", combine_texts(["a call of Vector{Int}", array_message])),
+        make_type_name_case("Row{Int}()", array_message),
+        make_type_name_case("Numbers(3)", array_message),
         make_type_name_case("Way()", "Way is a name for Ptr{UInt8}, which a call can not have; write the type itself here"),
         make_type_name_case("Job()", "Job is a name for Task, which a call can not have; write the type itself here"),
         make_type_error_case(combine_texts([make_names_for_types(), "function f(value::Low{Int})\n return 1\nend"]), "f(Low{Int})", 1,
@@ -5589,7 +5589,7 @@ function test_checker_finds_the_errors_of_methods_of_other_functions_in_a_struct
         make_valid_case(combine_texts([box, "Box.change(box::Box{T}, value) where {T} = new{T}(value)\nBox.change(box::Box) = new{Any}(1)\nfunction f(box::Box{Int})\n return change(box, 2).value + 1\nend"])),
         make_valid_case("mutable struct Raw\n size::Int\n next::Raw\n global make(size) = new(size)\nend"),
         make_valid_case("struct A\n x::Int\n global make(::Type{A}, x) = new(x)\nend\nstruct B\n x::Int\n global make(::Type{B}, x) = new(x + 1)\nend\nfunction f()\n return make(A, 1).x + make(B, 1).x\nend"),
-        make_error_case(combine_texts([raw, "function f()\n return Raw(1)\nend"]), "f()", 2, "there is no Raw(Int)"),
+        make_error_case(combine_texts([raw, "function f()\n return Raw(1)\nend"]), "f()", 2, "there is no Raw(Int); the struct Raw has a `global`, so it has no default constructor"),
         make_error_case("struct Raw\n size::Int\n global make(size::Int) = new(size, 2)\nend", "make(Int)", 1, "Raw has 1 field, it gets 2 values"),
         make_error_case(combine_texts([raw, "Raw.make(size::Int) = new(size)"]), "make(Int)", 1, "`new` makes a value of Raw in a method of make only when the struct has the line `global make`"),
         make_error_case("Gone.make(size::Int) = new(size)", "make(Int)", 1, "`new` makes a value only in a method of a struct"),

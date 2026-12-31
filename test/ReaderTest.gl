@@ -229,6 +229,11 @@ function test_reader_refuses_a_bad_global_in_a_struct()
     push!(cases, RefusedText("struct Row\n count::Int\n global Row\nend", 3, "Row is a name of the program without a `global`"))
     push!(cases, RefusedText("struct Row\n count::Int\n global Row(x) = new(x)\nend", 3, "Row is a name of the program without a `global`"))
     push!(cases, RefusedText("struct Row\n count::Int\n global length\nend", 3, "length is a function of the language"))
+    for method in ["global Other.make(x) = new(x)", "global Row.make(x) = new(x)", "global make\n Row.make(x) = new(x)"]
+        line = find_part(method, "\n", 1) != 0 ? 4 : 3
+        push!(cases, RefusedText(combine_texts(["struct Row\n count::Int\n ", method, "\nend"]), line, "write `make` alone, because a name with a struct before it stands only outside of a struct"))
+    end
+    push!(cases, RefusedText("struct Row\n count::Int\n global make{T}(x::T) = new(1)\nend", 3, "`make{…}` inside the struct Row: only the struct has types in braces behind its name"))
     push!(cases, RefusedText("struct Row\n count::Int\n make(x) = new(x)\nend", 3, "write `global make` before it for a method of the function make of the program"))
     return are_refused(cases)
 end

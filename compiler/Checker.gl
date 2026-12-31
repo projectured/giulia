@@ -6676,6 +6676,8 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
         add_check_error!(checker, node, combine_texts([name, " has no method; `reinterpret(", name, ", number)` makes a value of this primitive type"]))
     elseif length(methods) == 0 && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
         add_check_error!(checker, node, combine_texts([name, " has no method"]))
+    elseif length(methods) == 0 && has_global(ask_tree(checker.program, get_type_name(checker.program.names, node.name)))
+        add_sure_error!(checker, node, combine_texts(["there is no ", get_text(checker.program.names, slot), "; the struct ", name, " has a `global`, so it has no default constructor"]))
     elseif length(methods) == 0
         add_check_error!(checker, node, describe_unknown_name(checker, node.name, "there is no function or struct ", "function"))
     else
@@ -6693,12 +6695,12 @@ function is_constant(program::Program, name::Int)
     return tree.kind == NODE_CONSTANT
 end
 
-# Whether a call of a struct uses the checks of its fields: when it has no method, and for a type in braces also when no method fits.
+# Whether a call of a struct uses the checks of its fields: when it has no method and no `global`, and for a type in braces also when no method fits.
 function uses_default_constructor(program::Program, name::Int, types::Vector{Int})
     names = program.names
     has_method = length(ask_methods(program, name)) > 0
     if !has_braces(names, name)
-        return !has_method && !is_primitive_layout(names, ask_stored_layout(program, name))
+        return !has_method && !has_global_in_text(ask(program, ASK_TREE, name)) && !is_primitive_layout(names, ask_stored_layout(program, name))
     end
     if has_method && (names_unknown_type(names, name) || has_number(types, 0))
         return false

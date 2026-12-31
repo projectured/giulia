@@ -2727,6 +2727,7 @@ end
 - **A `struct` that can not change** must fill each field of the last two rows. The value lies in the place that holds it, so an array could not tell an empty first field from an element without a value. A field of the first two
   rows can stay without a value there too.
 - **The default constructor** needs a value for each field, as in Julia.
+- **A `new` in a method of a function that a `global` names** counts too: after `global make_cell() = new()` in the struct, a read of `cell.value` has the check.
 - **The facts.** A read of a field that a `new` can leave empty can throw an `UndefRefError`, also after a test with `isdefined`. So does `item.value` with `item::Any`, when a struct of the program has such a field with this name.
 
 ## A field of a value of an open type

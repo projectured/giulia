@@ -75,6 +75,8 @@ function remove_method_marks(definition)
         parts = map(remove_method_marks, block.args)
         check(!any(is_marked_value, parts))
         return Expr(:struct, is_mutable, head, Expr(:block, parts...))
+    elseif Meta.isexpr(definition, :global, 1)
+        return Expr(:global, remove_method_marks(definition.args[1]))
     end
     is_marked = Meta.isexpr(definition, :macrocall, 3) && definition.args[1] in (Symbol("@inline"), PROPAGATE_MARK) && is_unmarked_method(definition.args[3])
     method = is_marked ? definition.args[3] : definition
@@ -1846,7 +1848,7 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_ADD && return join_parts("add", parts...)
     kind == Compiler.NODE_EMPTY_ARRAY && return join_parts("empty", parts...)
     kind == Compiler.NODE_LAST_INDEX && return "(end)"
-    kind == Compiler.NODE_INDEX && return join_parts(length(parts) == 1 && only(children).kind == Compiler.NODE_NAME ? "empty" : "index", parts...)
+    kind == Compiler.NODE_INDEX && return join_parts(length(parts) == 1 && only(children).kind in (Compiler.NODE_NAME, Compiler.NODE_PARAMETERS) ? "empty" : "index", parts...)
     kind == Compiler.NODE_WHILE && return join_parts("while", parts...)
     kind == Compiler.NODE_FOR && return join_parts("for", name, parts...)
     kind == Compiler.NODE_BREAK && return join_parts("break", parts...)

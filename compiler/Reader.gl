@@ -1334,8 +1334,17 @@ end
 # A function inside a struct is a method of the struct, or one of a function that a `global` of the struct names. When a method of such a function makes a value of the struct with `new`,
 # it keeps the struct. Each other one means the same outside of the struct. The code for a macro has only what its text has.
 function check_struct_method!(reading::Reading, node::Node, method::Node)
-    if method.name != node.name
-        name = get_text(reading.names, node.name)
+    name = get_text(reading.names, node.name)
+    inside = find_inside(method)
+    if inside.kind != NODE_NONE
+        called = get_text(reading.names, method.name)
+        add_code_error!(reading, method, combine_texts(["`", get_text(reading.names, inside.name), ".", called, "` inside the struct ", name, ": write `", called,
+            "` alone, because a name with a struct before it stands only outside of a struct"]))
+    elseif method.name != node.name && has_name_braces(method)
+        called = get_text(reading.names, method.name)
+        add_code_error!(reading, method, combine_texts(["`", called, "{…}` inside the struct ", name, ": only the struct has types in braces behind its name; write a `where` behind the arguments of ",
+            called]))
+    elseif method.name != node.name
         if !has_global_function(node, method.name)
             called = get_text(reading.names, method.name)
             add_code_error!(reading, method, combine_texts(["a function inside the struct ", name, " is a method of it, so it has the name ", name,

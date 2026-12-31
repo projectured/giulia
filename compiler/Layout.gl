@@ -223,8 +223,8 @@ function has_fixed_size(program::Program, type::Int)
     return is_open_type(program, type) || ask_tree_kind(program, type) == NODE_MUTABLE_STRUCT
 end
 
-# How many of the first fields of a struct always have a value: the least number of values that a call of `new` gives, as in Julia. A struct that can not change has
-# no empty field that holds an address (`check_empty_fields!`), so no read of its fields needs the number.
+# How many of the first fields of a struct always have a value: the least number of values that a call of `new` gives, as in Julia. A `new` stands in a method of the struct, or in one of a
+# function that a `global` of the struct names. A struct that can not change has no empty field that holds an address (`check_empty_fields!`), so no read of its fields needs the number.
 function count_filled_fields(program::Program, tree::Node, name::Int)
     names = program.names
     count = length(get_fields(tree))
@@ -236,10 +236,21 @@ function count_filled_fields(program::Program, tree::Node, name::Int)
     if has_braces(names, name) || has_type_parameters(tree)
         push!(lists, get_braces_list_name(names, family))
     end
+    for child in tree.children
+        if child.kind == NODE_GLOBAL
+            for called in child.children
+                push!(lists, called.name)
+            end
+        end
+    end
     for list in lists
         for method in read_lines(program, ask(program, ASK_METHODS, list))
             if has_call_of_new(ask(program, ASK_TREE, method))
-                count = count_new_values(names, ask_tree(program, method), count)
+                method_tree = ask_tree(program, method)
+                inside = find_inside(method_tree)
+                if inside.kind == NODE_NONE || inside.name == family
+                    count = count_new_values(names, method_tree, count)
+                end
             end
         end
     end
