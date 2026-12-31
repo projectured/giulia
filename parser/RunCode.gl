@@ -62,7 +62,7 @@ end
 
 function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
     refuse_new_definitions(given_code)
-    refuse_value_returns(given_code, true)
+    refuse_wrong_returns(given_code, true)
     writer = make_code_writer()
     code = given_code
     used_names = Symbol[]
@@ -86,10 +86,13 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
     if length(language_names) > 0
         code = rename_given_names(code, language_names, variable)
     end
-    write_kept_value!(writer, variable, code)
     if has_own_return(code)
-        # Each path of a text ends without a value, or none does.
-        add_code_text!(writer, "\nreturn")
+        # Each path of a text ends without a value, or none does. The condition is always true, and it gives the last `return` a path also when each path of the code ends before.
+        add_code_text!(writer, combine_texts(["if ", variable, "[1] === nothing"]))
+        write_kept_body!(writer, variable, "", code)
+        add_code_text!(writer, "end\nreturn")
+    else
+        write_kept_value!(writer, variable, code)
     end
     text = make_text(writer.bytes)
     new_code = get_new_code()
@@ -594,8 +597,9 @@ function has_own_end(code::Code)::Bool
     return head == "->" || head == "function" || head == "quote" || head == "macrocall" && length(code.args) > 0 && code.args[1] == Symbol("@async")
 end
 
-# Refuse a `return` in the middle of a value, such as `y = x > 3 ? x : return 0`, because its value has no line of its own.
-function refuse_value_returns(code::Any, is_statement::Bool)
+# Refuse a `return` in the middle of a value, such as `y = x > 3 ? x : return 0`, because its value has no line of its own. The text for the compiler has a line behind each `return`, so a statement
+# that never runs has its message here.
+function refuse_wrong_returns(code::Any, is_statement::Bool)
     if !(code isa Code) || has_own_end(code)
         return
     end
@@ -604,8 +608,11 @@ function refuse_value_returns(code::Any, is_statement::Bool)
         refuse_code("`run_code` can not run a `return` in the middle of a value; write it as a statement, such as `x > 3 && return x`")
     end
     for index in 1:length(code.args)
+        if index > 1 && (head == "block" || head == "toplevel") && is_path_end(code.args[index - 1])
+            refuse_code(combine_texts(["`", write_code_text(code.args[index]), "`: ", NEVER_RUNS]))
+        end
         is_part = head == "block" || head == "toplevel" || head == "try" || index > 1 && (head == "if" || head == "for" || head == "while" || head == "let" || head == "&&" || head == "||")
-        refuse_value_returns(code.args[index], is_statement && is_part)
+        refuse_wrong_returns(code.args[index], is_statement && is_part)
     end
     return
 end
