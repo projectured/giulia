@@ -44,6 +44,33 @@ function test_need_through_first_call_of_open_type()
     return check_text(find_wrong_edit(program, edits), "")
 end
 
+# The errors of three methods that call each other name the same circle after each edit. An edit changes an answer that only one of the methods reads, so the program must find the others of its circle.
+function test_circle_after_edit_of_one_method()
+    declares(outside_effect)
+    server = make_test_server()
+    types = ["Page", "Row", "Table"]
+    texts = String[]
+    for type in types
+        push!(texts, combine_texts(["struct ", type, "\n    items\nend\nfunction count_", type, "()\n    return 1\nend\nfunction count_all(part::", type, ")\n    return count_all(part.items) + count_", type, "()\nend\n"]))
+    end
+    set_main(server, combine_texts(texts))
+    for edited in types
+        set_main(server, combine_texts(["function count_", edited, "()\n    return 1.5\nend\n"]))
+        for type in types
+            others = String[]
+            for other in types
+                if other != type
+                    push!(others, combine_texts(["count_all(", other, ")"]))
+                end
+            end
+            message = combine_texts(["\"message\": \"count_all(", type, ") calls itself through ", join_texts(others, ", "), ", and none of them has a written result type\""])
+            check_parts(ask_server(server, ["show", "main", combine_texts(["count_all(", type, ")"])]), [message])
+        end
+    end
+    end_test_server(server)
+    return true
+end
+
 # The check of `row.items` reads the result type of `count_down`. Then it drops the call, because the call is there only for the name `big`. So the program needs no code of `count_down` for a call that selects in
 # the run, and the error of this code does not count. An older version that needed the code must not change this.
 function test_error_does_not_depend_on_older_versions()

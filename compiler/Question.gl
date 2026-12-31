@@ -787,12 +787,39 @@ function answer_circle!(program::Program, place::Int)
     end_circle!(worker)
     worker.needed = 0
     clear_also_needed!(program)
+    connect_circle!(program, numbers, computations)
     while length(numbers) > 0
         number = pop!(numbers)
         computation = pop!(computations)
         push!(program.computed, number)
         set_answer!(program, number, computation.reads, computation.answer, true)
     end
+end
+
+# Let each answer of a circle read the others: the first question reads all of them, and each of them reads the first one. A computation of a circle reads only its first missing answer. Without
+# these reads, an edit marks a part of the circle, and this part gets its answers alone, as a smaller circle.
+function connect_circle!(program::Program, numbers::Vector{Int}, computations::Vector{Record})
+    others = Int[]
+    for place in 2:length(numbers)
+        computations[place] = add_circle_reads(program, computations[place], [numbers[1]])
+        push!(others, numbers[place])
+    end
+    computations[1] = add_circle_reads(program, computations[1], others)
+end
+
+# The record of an answer that also reads some questions of its circle, which have no answer yet. The last read of a record stays the last one.
+function add_circle_reads(program::Program, computation::Record, numbers::Vector{Int})::Record
+    reads = Int[]
+    for number in numbers
+        if !has_read(computation.reads, number)
+            push!(reads, number)
+            push!(reads, 0)
+        end
+    end
+    for read in computation.reads
+        push!(reads, read)
+    end
+    return Record(place_beside(program, reads), computation.answer, 0)
 end
 
 # Put the functions of a circle into the worker: those whose body is a question of the circle, in the order of the texts of their slots. A circle without a body is one of
