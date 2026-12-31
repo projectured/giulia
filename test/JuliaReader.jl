@@ -600,7 +600,7 @@ function describe_closure(name, arguments, result_type, block)
     check(all(argument -> argument isa Symbol || Meta.isexpr(argument, (:(::), :tuple, :kw, :...)), arguments))
     first_default = findfirst(argument -> Meta.isexpr(argument, :kw), arguments)
     first_default === nothing || check(all(argument -> Meta.isexpr(argument, (:kw, :...)), arguments[first_default:end]))
-    return join_parts("closure", name, join_parts(map(describe_closure_argument, arguments)..., map(describe_keyword_argument, keywords)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
+    return join_parts("closure", name, join_parts(map(describe_argument, arguments)..., map(describe_keyword_argument, keywords)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
 end
 
 """
@@ -681,13 +681,6 @@ end
 
 is_named_function(value) = Meta.isexpr(value, :function, 2) && is_call_definition(value.args[1])
 
-"An argument of a closure, which can be a tuple of names, with a type after it or without one."
-function describe_closure_argument(argument)
-    names, type = Meta.isexpr(argument, :(::), 2) ? argument.args : (argument, :Any)
-    Meta.isexpr(names, :tuple) || return describe_argument(argument)
-    return join_parts("-", describe_type(type), "-", describe_part_names(names))
-end
-
 "One name or more in parentheses, each for a part of a tuple. A part can be such a tuple itself."
 function describe_part_names(names)
     check(!isempty(names.args) && all(name -> name isa Symbol || Meta.isexpr(name, :tuple), names.args))
@@ -704,9 +697,18 @@ function describe_place(place)
     return describe_value(place)
 end
 
-"An argument is a variable, so its name is no part of a type. An argument with a default value is `(name type value)`."
+"""
+An argument is a variable, so its name is no part of a type. An argument with a default value is `(name type value)`. A tuple of names can stand in the place of the name, and then the argument is
+`(- type value names)`.
+"""
 function describe_argument(expression)
     expression = only(write_repeated_arguments([expression]))
+    whole, value = Meta.isexpr(expression, :kw, 2) ? expression.args : (expression, nothing)
+    names, type = Meta.isexpr(whole, :(::), 2) ? whole.args : (whole, :Any)
+    if Meta.isexpr(names, :tuple)
+        value_text = Meta.isexpr(expression, :kw, 2) ? describe_value(value) : "-"
+        return join_parts("-", describe_type(type), value_text, describe_part_names(names))
+    end
     if Meta.isexpr(expression, :kw, 2)
         typed, value = expression.args
         check(typed isa Symbol || Meta.isexpr(typed, :(::), 2))

@@ -1907,6 +1907,7 @@ A tuple is a list of values that can not change, and each part has its own type.
 | a value that is taken apart | `a, b = value` with a tuple, an array or [a pair](#pairs), `(a, b) = value`, `i, (a, b) = value`, `x[1], point.y = value`, and `a, = value` with the `=` in the line of the comma. A name of `_` only takes a part that nobody uses. |
 | a loop that takes each element apart | `for (a, b) in pairs`, `for (index, (name, value)) in enumerate(items)`, and so in a list from a rule and in a rule without brackets |
 | an argument of a closure that is taken apart | `((a, b),) -> a + b`, `((a, _)::Tuple{Int,Any}, c) -> a + c`, `((i, (a, b)),) -> a + i`, `do (a, b), c` … `end` |
+| an argument of a method that is taken apart | `add((a, b)) = a + b`, `get_place((_, place)::Tuple{Nothing,Any}) = place`, `add((a, (b, c)) = (1, (2, 3)), d = 4) = a + b + c + d`, and so in a constructor and in the call of a struct |
 | a part | `pair[2]`, `pair[place]`, `length(pair)`, and `for part in (1, "a")` |
 | a comparison | `==`, `!=`, `===`, `!==`, `value isa Tuple{Int,Any}`, `typeof(pair)`, `objectid(pair)` |
 
@@ -1944,7 +1945,9 @@ A tuple is a list of values that can not change, and each part has its own type.
 - **`((a, b)) -> a` has two arguments,** as in Julia, and `((a, b),) -> a` has one. `function ((a, b))` … `end` has one, as in Julia too.
 - **One printed form.** The printer writes `a, b = b, a` and `a, b = f()` without parentheses, and each other tuple with them, such as `return (a, b)`. One place alone has parentheses: `(a,) = f()`.
 - **A tuple in a tuple of names** is taken apart last, as in Julia: for `pair = ((1, 2), 3)`, `(a, b), a = pair` gives `a` the value 1. When the values stand in the text, as in `(a, b), a = (1, 2), 3`, each name gets its value from left to right, and `a` is 3.
-- **Not in the language yet:** `...` on the left side of `=`, a field or an element beside a tuple of names, as in `i, (a, x.b) = value`, and an argument of a method that is taken apart.
+- **Not in the language yet:** `...` on the left side of `=`, a field or an element beside a tuple of names, as in `i, (a, x.b) = value`, and `...` behind an argument that is taken apart.
+- **A method that takes an argument apart** has the type of the whole argument in its slot: `add(Any)` for `add((a, b))`, and `add(Tuple{Int,Int})` for `add((a, b)::Tuple{Int,Int})`. So `[1, 2]` and `1 => 2` fit the first one, and a value with too few parts throws a `BoundsError` in the
+  body, as in Julia. A default value does not see the names in the parentheses, as in Julia. A condition such as `requires(a > 0)` can not use them yet: give the argument a name there.
 - **A call selects by the types in a tuple that only the run knows** ([decision 323](../../design/architecture-decisions.md#323-a-call-selects-by-the-types-in-a-tuple-that-only-the-run-knows)). For `(1, 2)`, `use(value)` with `value::Any` runs `use(pair::Tuple{Int,Int})`, and `use((value, 1))` does so too when `value` is
   an `Int`. The run compares the types of the parts at each such call, because no row of a table keeps them. It does this only when these types can decide which method wins: a method has a tuple type at this place, or a type parameter that
   another value decides too, as in `same(first::T, second::T) where {T}`. Two methods without a winner, such as `use(::Tuple{Int,Any})` and `use(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.

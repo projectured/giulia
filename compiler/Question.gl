@@ -1556,7 +1556,41 @@ function ask_tree(program::Program, slot::Int)
     if drops_results(tree)
         drop_results!(program.names, tree.children[3])
     end
+    if tree.kind == NODE_FUNCTION
+        open_part_names!(program.names, tree)
+    end
     return tree
+end
+
+# Put an assignment such as `a, b = argument` in front of the body, behind the conditions, for each argument that a method takes apart, as in `add((a, b)) = a + b`. The argument gets a hidden name.
+function open_part_names!(names::TextTable, tree::Node)
+    arguments = tree.children[1].children
+    statements = Node[]
+    for index in 1:length(arguments)
+        argument = arguments[index]
+        if has_part_names(argument)
+            argument.name = get_argument_name(names, argument, index)
+            value = make_place_node(argument, NODE_NAME, argument.name, Node[])
+            for statement in list_part_steps(names, make_place_node(argument, NODE_ASSIGNMENT, 0, [argument.children[3], value]))
+                push!(statements, statement)
+            end
+            children = [argument.children[1]]
+            if has_default_value(argument)
+                push!(children, argument.children[2])
+            end
+            argument.children = children
+        end
+    end
+    if length(statements) == 0
+        return
+    end
+    block = tree.children[3]
+    place = 1
+    while place <= length(block.children) && is_condition(block.children[place])
+        place = place + 1
+    end
+    first = copy_nodes(block.children, 1, place - 1)
+    block.children = join_nodes(join_nodes(first, statements), copy_nodes(block.children, place, length(block.children)))
 end
 
 # The same with each value that a `return` of the text gives.

@@ -206,7 +206,7 @@ const PLACED_VALUE = 2                       # the default value of a closure fi
 
 # Whether an argument of a definition is a typed name with a default value.
 function has_default_value(argument::Node)
-    return argument.kind == NODE_TYPED_NAME && length(argument.children) == 2 && argument.children[2].kind != NODE_ATOMIC
+    return argument.kind == NODE_TYPED_NAME && length(argument.children) >= 2 && argument.children[2].kind != NODE_ATOMIC && argument.children[2].kind != NODE_NONE
 end
 
 # Whether an `@atomic` stands before a node: a field of a `mutable struct`, the read of a field, or an assignment to one.
@@ -253,7 +253,7 @@ function has_atomic(node::Node)::Bool
     return false
 end
 
-# Whether an argument of a closure is taken apart into names, as in `((a, b),) -> a + b`.
+# Whether an argument is taken apart into names, as in `((a, b),) -> a + b` and `add((a, b)) = a + b`. Its children are the type, the default value or a `NODE_NONE`, and the tuple of names.
 function has_part_names(argument::Node)
     return argument.kind == NODE_TYPED_NAME && length(argument.children) == 3
 end

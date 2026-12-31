@@ -1382,7 +1382,9 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
         typed = get_argument(node)
         if typed.kind == NODE_TYPED_NAME && typed.name == 0 && role == "argument" && node.kind != NODE_KEYWORD && length(typed.children) != 2
             check_place_type!(reading, typed.children[1], "an argument without a name")
-            if has_default && !is_repeated
+            if has_default_value(typed)
+                has_default = true
+            elseif has_default && !is_repeated
                 add_code_error!(reading, node, DEFAULT_FORM)
             end
         elseif typed.kind != NODE_TYPED_NAME || typed.name == 0
@@ -1740,18 +1742,21 @@ function check_function_set!(reading::Reading, node::Node)
 end
 
 function check_function_definition!(reading::Reading, node::Node)
+    arguments = node.children[1].children
+    for index in 1:length(arguments)
+        arguments[index] = read_tuple_argument(arguments[index])
+    end
     if has_name_braces(node)
         check_method_braces!(reading, node, node.children[4])
     end
-    arguments = node.children[1].children
     check_typed_names!(reading, arguments, "argument")
     reader = make_path_reader(reading, has_result(node.children[3]) && !drops_results(node))
     reader.drops_results = drops_results(node)
     assigned = Bool[]
     for argument in arguments
         typed = get_argument(argument)
-        # A default value sees the arguments before it.
-        if length(typed.children) == 2
+        # A default value sees the arguments before it. As in Julia, it does not see the names of an argument that is taken apart.
+        if has_default_value(typed)
             check_default_block!(reader, typed.children[2], assigned)
         end
         # An argument can be without a name.
@@ -1761,6 +1766,12 @@ function check_function_definition!(reading::Reading, node::Node)
         add_path_variable!(reader, assigned, typed.name, true)
     end
     block = node.children[3]
+    for argument in arguments
+        if has_part_names(argument)
+            add_part_variables!(reader, assigned, argument.children[3], 0)
+            check_part_conditions!(reading, block, argument.children[3])
+        end
+    end
     add_scope_variables!(reader, assigned, block, 0)
     result_type = node.children[2]
     if result_type.kind != NODE_NONE
@@ -2561,9 +2572,15 @@ function check_local_function!(reader::PathReader, node::Node, assigned::Vector{
     check_closure!(reader, node, assigned)
 end
 
-# An argument of a closure that is a tuple of names, such as `(a, b)` or `(a, b)::Tuple{Int,Int}`, as a typed name with these names.
+# An argument that is a tuple of names, such as `(a, b)`, `(a, b)::Tuple{Int,Int}` or `(a, b) = (1, 2)`, as a typed name with these names.
 function read_tuple_argument(node::Node)::Node
-    if has_only_names(node)
+    if node.kind == NODE_ASSIGNMENT
+        argument = read_tuple_argument(node.children[1])
+        if has_part_names(argument)
+            children = [argument.children[1], node.children[2], argument.children[3]]
+            return Node(NODE_TYPED_NAME, 0, children, node.first, node.last, node.line, 0, 0, 0)
+        end
+    elseif has_only_names(node)
         typed = make_any_name(node)
         return Node(NODE_TYPED_NAME, 0, [typed.children[1], make_node(NODE_NONE, 0, Node[]), node], node.first, node.last, node.line, 0, 0, 0)
     elseif node.kind == NODE_TYPED_VALUE && has_only_names(node.children[1])
@@ -2573,7 +2590,7 @@ function read_tuple_argument(node::Node)::Node
     return node
 end
 
-# Add the names of an argument that a closure takes apart. The arguments of the closure stand after the first `outer_count` variables.
+# Add the names of an argument that a method or a closure takes apart. The arguments stand after the first `outer_count` variables.
 function add_part_variables!(reader::PathReader, assigned::Vector{Bool}, names::Node, outer_count::Int)
     reading = reader.reading
     for part in list_tuple_places(names)
@@ -2586,6 +2603,23 @@ function add_part_variables!(reader::PathReader, assigned::Vector{Bool}, names::
                 end
             end
             add_path_variable!(reader, assigned, part.name, true)
+        end
+    end
+end
+
+# The names of an argument that a method takes apart get their values behind the conditions of the method, so no condition can use them.
+function check_part_conditions!(reading::Reading, block::Node, names::Node)
+    listed = Int[]
+    for part in list_tuple_places(names)
+        push!(listed, part.name)
+    end
+    for statement in block.children
+        name = 0
+        if is_condition(statement)
+            name = find_listed_name(statement, listed)
+        end
+        if name != 0
+            add_code_error!(reading, statement, combine_texts(["a condition can not use ", get_text(reading.names, name), " yet, because the method takes this name out of an argument; give the argument a name, and use it here"]))
         end
     end
 end

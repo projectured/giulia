@@ -8191,3 +8191,23 @@ lists = map(Vector{Any}, rows)
 - **Rejected: `Vector{T}(items)` as a form of the language, as `T[items...]`.** A program could then write no method for its own type, and Julia lets it do so.
 - **Shown by:** [ArrayMethodTest.gl](../../test/ArrayMethodTest.gl), which stock Julia runs too, `test_checker_checks_a_call_of_an_array_type` of [CheckerTest.gl](../../test/CheckerTest.gl), and random calls in the comparison `library` (`make_vector_body` of
   [CollectionComparison.jl](../../test/CollectionComparison.jl)).
+
+## 374. A method can take an argument apart, as in `add((a, b)) = a + b`
+
+**Built** in [Question.gl](../../compiler/Question.gl) (`open_part_names!`) and [Reader.gl](../../compiler/Reader.gl) (`read_tuple_argument`, `check_part_conditions!`) on the branch `argument-taken-apart`. **The source** is a choice of the assistant in the word of the user of
+2026-12-31: "I prefer to follow Julia if that doesn't break our main features and the cost is small as usual".
+
+```julia
+add((a, b)) = a + b
+get_place((_, place)::Tuple{Nothing,Any}) = place
+add((a, (b, c)) = (1, (2, 3)), d = 4) = a + b + c + d
+```
+
+- **The method gets the argument whole, and its body takes it apart first.** The compiler gives the argument a name that the program can not write, and puts `a, b = argument` in front of the body. So the slot has the type of the whole argument, `add(Any)` or `add(Tuple{Int,Int})`,
+  and the selection of a method has no new rule.
+- **The kept text stays as the program wrote it.** Only the question for the tree of a method makes the assignment. The printer and an edit see `(a, b)`.
+- **A value with too few parts throws a `BoundsError` in the body,** as in Julia, and `[1, 2]` and `1 => 2` fit `(a, b)`.
+- **A default value does not see the names in the parentheses,** as in Julia. A name that stands two times is an error of the text.
+- **A condition can not use such a name yet,** because the conditions run before the body. The error names the argument that needs a name.
+- **Rejected: a slot for each part.** Then `add((a, b))` and `add(a, b)` have the same slots, and a call with a list of two values finds no method.
+- **Shown by:** [ArgumentPartsTest.jl](../../test/ArgumentPartsTest.jl), which compares with stock Julia, and random methods in the comparisons `reader`, `printer` and `language`.
