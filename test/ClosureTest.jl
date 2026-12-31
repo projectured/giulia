@@ -826,7 +826,9 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         for (give, count) in pairs
             shown = join_texts([shown, give(), tell(count)], " ")
         end
-        return shown
+        last_test = pop!(tests)
+        first_test = popfirst!(tests)
+        return join_texts([shown, tell(last_test(0)), tell(first_test(3)), tell(length(tests))], " ")
     end
     function run_catch(text::String)
         try
