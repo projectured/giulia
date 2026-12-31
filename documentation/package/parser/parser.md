@@ -102,7 +102,7 @@ convert_julia_code(tree)                      # the tree of parse_code("x -> beg
   A last statement without a value, such as a loop or `println(x)`, gets none.
 - **Each short form gets its long form,** as in the table above, and a comment and a mark such as `@inbounds` go away.
 - **Convert a tree of Julia one time, and no other tree.** The tree itself does not say which form it has: `(x, y) -> f(x)` of Julia has the tree of `(x, y) -> begin f(x) end` of the language.
-- **A form that is not in the language** throws a `CodeException`, for example a tree with the head `:error`.
+- **A form that is not in the language** throws a `CodeException`. For the head `:error` of `parse_written_code`, it has the line and the message of this part.
 
 ### Comments
 
