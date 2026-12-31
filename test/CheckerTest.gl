@@ -2046,6 +2046,47 @@ function test_checker_takes_values_of_open_types_for_the_methods_of_the_language
     return find_first_wrong_case(cases) == ""
 end
 
+# The exponent `open_value(2)` is no written number, so the method for a text can take it.
+function test_checker_selects_an_own_power_for_an_open_exponent()
+    text = """
+        struct Color
+            red::Int
+        end
+        function Base.:^(color::Color, count::Int)
+            return color
+        end
+        function open_value(value)::Any
+            return value
+        end
+        function f()
+            return Color(1)^open_value(2)
+        end
+        function g(count)
+            return Color(1)^count
+        end
+        """
+    return is_each_slot_valid(text) && find_wrong_defined_result_types(text, [SlotType("^(Color, Int)", "Color"), SlotType("open_value(Any)", "Any"), SlotType("f()", "Color"), SlotType("g(Any)", "Color")]) == ""
+end
+
+# Each element of a list with a written type goes to a place of this type, as each value of `String[a, b]`.
+function test_checker_changes_each_element_of_a_list_from_a_rule()
+    text = """
+        struct Label
+            text::String
+        end
+        function Base.convert(::Type{String}, label::Label)::String
+            return label.text
+        end
+        function f(labels::Vector{Label})
+            return String[label for label in labels if label.text != ""]
+        end
+        function g(labels::Vector{Label})
+            return Int[label for label in labels]
+        end
+        """
+    return find_wrong_check_errors(text, [SlotError("g(Vector{Label})", 2, "this list needs Int, label gives Label")]) == ""
+end
+
 # A value and a written exponent, and the message of the error, or "".
 struct ExponentCase
     type::String

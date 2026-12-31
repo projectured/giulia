@@ -1641,7 +1641,7 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         type = find_value_type!(checker, statement)
         statement.target = assign_variable!(checker, statement, statement.name, get_kept_type(checker, statement, type), 0)
     elseif statement.kind == NODE_ADD
-        statement.type = find_value_type!(checker, statement.children[1])
+        statement.type = find_child_type!(checker, statement, 1)
     elseif statement.kind == NODE_REQUIRES
         check_condition!(checker, statement.children[1], "`requires`")
     elseif statement.kind == NODE_DECLARES && length(checker.open_scopes) > 0
@@ -3651,11 +3651,9 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
     variable = add_variable!(checker, 0, 0)
     node.target = variable
     added = get_added_element(loop)
-    value = node
     if added.kind == NODE_ADD
         added.target = variable
         added.type = UNSEEN_ELEMENT
-        value = added.children[1]
     end
     check_for!(checker, loop)
     check_rule_shape!(checker, node)
@@ -3669,7 +3667,9 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
     end
     if written.kind != NODE_NONE
         if element != 0 && found != 0 && !(is_address_type(names, found) && is_address_type(names, element))
-            check_placed_value!(checker, value, found, element, "this list")
+            # Each element goes to a place of the written type, as in `Item[a, b]`.
+            found = place_child!(checker, added, 1, found, element)
+            check_placed_value!(checker, get_unplaced_value(added.children[1]), found, element, "this list")
         end
     elseif has_stop(loop) && found == 0
         # Each pass stops. Without a pass, the list is a `Union{}[]` in Julia, which the language does not have, so this value never comes (`write_list_rule!`).
