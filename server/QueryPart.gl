@@ -301,7 +301,8 @@ function is_reached_type(reached::ReachedParts, type::Int, own_names::Vector{Int
         return false
     end
     name = get_type_name(names, type)
-    is_own = length(list_type_names(program, type, own_names)) > 0 && !is_plain_type(name) && !is_language_supertype(name)
+    # An array, a tuple and a function are types of the language too, so only their parts count.
+    is_own = !is_plain_type(name) && !is_language_supertype(name) && names_values(program, name)
     if is_own && find_value(reached.types.is_listed, name) == 0
         return false
     end
