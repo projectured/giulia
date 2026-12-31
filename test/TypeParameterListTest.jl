@@ -76,8 +76,8 @@ const LISTED_TYPES = ["Int", "Any", "Nothing", "Symbol", "String", "DataType", "
                       "Box{Union{Nothing,Int}}", "Box{Tuple{Int,String}}", "Slot{Int,String}", "Slot{Box{Int},Vector{Dot}}", "Holder{Int}", "Holder{Vector{Int}}", "Tag{1}", "Tag{true}", "Tag{Int}",
                       "Pick{2,3}", "Pick{Dot,false}", "Vector{Int}", "Vector{Any}", "Vector{Vector{Int}}", "Vector{Union{Nothing,Dot}}", "Matrix{Int}", "Dict{String,Int}", "Set{Symbol}", "Pair{Int,String}",
                       "UnitRange{Int}", "Tuple{}", "Tuple{Int}", "Tuple{Int,String}", "Tuple{Int,Any}", "Tuple{Union{Nothing,Int},Shape}", "Tuple{Box{Int},Tuple{Int,Dot}}", "Tuple{Int,Int,Int,Int}"]
-# The text of a union has the order of the program and not that of Julia (decision 358), so the last one is written as Julia shows it.
-const TYPES_WITHOUT_LIST = ["Box", "Vector", "Slot{Int}", "NamedTuple", "Union{Nothing,Int}", "Union{Empty,Dot}"]
+# The text of a union of two structs can have another order than in Julia (decision 358), so no union here has two of them.
+const TYPES_WITHOUT_LIST = ["Box", "Vector", "Slot{Int}", "NamedTuple", "Union{Nothing,Int}", "Union{Nothing,Dot}"]
 
 "The text of an expression with each type of a list, which only the run knows."
 write_loop(expression, types) = "text = \"\"\nfor type in Any[$(join(types, ", "))]\n text = string(text, $expression, \"; \")\nend\nreturn text"
