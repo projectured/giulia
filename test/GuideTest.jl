@@ -24,7 +24,6 @@ const MISSING_FORMS = [
     ("`@. items + 1`, `a .&& b` and `1 .< a .< 3` are not in the language", ["return @. items + 1", "return a .&& b", "return 1 .< a .< 3"], "return items .+ 1"),
     ("There are no arrays with three dimensions and no modules, and no `using`", ["return [1;;; 2]", "module Tools\nend", "using Random"],
      "matrix = zeros(2, 3)\nmatrix[1, :] = [1, 2, 3]\nreturn [item + size(matrix, 1) for item in items if item > matrix[1, 2]]"),
-    ("but no `base`", ["return parse(Int, text; base = 16)", "return tryparse(Int, text; base = 16)"], "return parse(Int, text)"),
     ("must be a statement of its own", ["result = println(count)\nreturn result"], "println(count)\nprintln(stderr, text)"),
     ("There is no `cd`", ["cd(text)"], "return readdir(text)"),
     ("There is no `Channel{Int}(8)`, `@lock`, `@sync` or `@spawn`",

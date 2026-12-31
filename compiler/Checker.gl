@@ -5804,17 +5804,18 @@ function find_number_type_argument!(checker::FunctionChecker, value::Node, user:
 end
 
 # `parse(T, text)` gives a number of the type `T` or a `Bool`, and `tryparse(T, text)` such a number or `nothing`. The run process writes the number into the room for
-# the parts of a text. Another type, and a type or a text that the compiler does not know, need a method of `Base.parse` or `Base.tryparse`.
+# the parts of a text. Another type, a type or a text that the compiler does not know, and a `base` need a method of `Base.parse` or `Base.tryparse`.
 function find_parsed_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     first = node.children[1]
     text_type = find_value_type!(checker, node.children[2])
     type = NAME_BOOL
+    has_base = length(node.children) == 3
     if first.kind == NODE_NAME && names_unknown_type(names, first.name) && !is_run_type(checker, first.name)
         # A type parameter such as `T` in the own check of a method. Each exact code has the type.
         first.type = NAME_DATA_TYPE
         return 0
-    elseif needs_parse_method(checker.program, first, text_type) && length(ask_methods(checker.program, get_open_parse_name(node.name))) > 0
+    elseif has_base || needs_parse_method(checker.program, first, text_type) && length(ask_methods(checker.program, get_open_parse_name(node.name))) > 0
         node.name = get_open_parse_name(node.name)
         return find_call_type!(checker, node)
     elseif first.kind == NODE_NAME && first.name == NAME_BOOL

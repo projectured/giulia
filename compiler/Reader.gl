@@ -2859,7 +2859,7 @@ function read_call_keywords!(reading::Reading, node::Node)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
             elseif is_list_of_names(child) && is_language_name(node.name)
                 add_code_error!(reading, child, combine_texts(["the call of `", get_text(reading.names, node.name), "` with keywords from a value is not in the language yet; write each keyword"]))
-            elseif takes_no_keyword(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && node.name != NAME_STRING_CALL || is_name_of_new(reading.names, node.name)
+            elseif takes_no_keyword(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && node.name != NAME_STRING_CALL && !is_parse_name(node.name) || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -2877,7 +2877,8 @@ function read_call_keywords!(reading::Reading, node::Node)
     end
 end
 
-# Whether a function belongs to the language and no own method of it can have a keyword. `schedule`, `repr` and `string` have keywords of the language, which only a call by the name takes.
+# Whether a function belongs to the language and no own method of it can have a keyword. `schedule`, `repr`, `string`, `parse` and `tryparse` have keywords of the language, which only a call by the name
+# takes.
 function takes_no_keyword(name::Int)
     return is_language_name(name) && (!takes_methods(name) || name >= FIRST_SIGN || is_shown_name(name) || is_property_name(name) || lists_properties(name))
 end
@@ -3383,6 +3384,10 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         end
         if !is_known
             add_code_error!(reader.reading, node, "`string` takes only the keywords `base` and `pad` with one value, as in `string(number; base = 16, pad = 2)`")
+        end
+    elseif is_parse_name(node.name) && length(node.children) > 0 && node.children[length(node.children)].kind == NODE_KEYWORD
+        if length(node.children) != 3 || get_text(reader.reading.names, node.children[3].name) != "base"
+            add_code_error!(reader.reading, node, combine_texts(["`", name, "` takes only the keyword `base`, as in `", name, "(Int, text; base = 16)`"]))
         end
     elseif takes_methods(node.name) && node.name != NAME_PRINT && !is_property_name(node.name) && !lists_properties(node.name)
         # A method of the program can take other values, so the checker counts them. It knows their types.

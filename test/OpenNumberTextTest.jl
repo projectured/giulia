@@ -1,5 +1,5 @@
 # `parse(T, value)` and `tryparse(T, value)` when only the run knows the type or the value, for a character, and for a type of the program. The library has a method for each type of numbers
-# (`library/number.gl`), and the run selects it. `NumberTextTest.jl` has the calls with a known type and a known text. Stock Julia runs the same program.
+# (`library/parse.gl`), and the run selects it. `NumberTextTest.jl` has the calls with a known type and a known text. Stock Julia runs the same program.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls")
 
@@ -80,5 +80,5 @@ const OPEN_NUMBER_BODIES = [
 forget_known_parts(text) = replace(text, "Core.TypeEgal{" => "Type{", r"(MethodError: [^\n]*)\n.*"s => s"\1")
 
 @testset "parse and tryparse select the method of the type in the run as stock Julia does" begin
-    @test compare_bodies(CALL_LIBRARY, OPEN_NUMBER_TYPES, OPEN_NUMBER_BODIES; forget = forget_known_parts) == []
+    @test compare_bodies(string(CALL_LIBRARY, "\n", read_library_group("parse.gl")), OPEN_NUMBER_TYPES, OPEN_NUMBER_BODIES; forget = forget_known_parts) == []
 end

@@ -4500,6 +4500,7 @@ assistant in the work on the step. [language.md](../package/compiler/language.md
   last bit needs more than 64 bits of the power of five.
 - **A type or a value that the compiler does not know** selects a method of `Base.parse` or `Base.tryparse` in the run. The library has one for each type, whose code is the call above. A program writes methods for its own types. So `parse` needs
   no case for a type in the run process, and a call with a known type and a known text keeps its short code. The coordinator of the sessions gave this work in the night of 2026-12-31.
+- **A `base` also selects such a method,** as in `parse(Int, text; base = 16)`. The library reads the digits, because these calls are rare. **Rejected:** a base in the call of the run process, whose short path is for decimal numbers.
 - **Rejected:** only methods of the library, also for a known type and a known text, because each such call is then a call more in the program. A table of all powers of five with 128 bits, as in Julia: 10 kB for the
   one text in 11 that the short way now gives to the C library.
 - **Cost:** three names of the language, one entry of the machine, two faults, and more bytes in the small run process of each executable

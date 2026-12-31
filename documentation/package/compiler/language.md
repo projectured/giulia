@@ -1379,7 +1379,7 @@ Stacktrace:
 
 ### A number from a text of an open type
 
-When the compiler does not know the type or does not know that the value is a text, the run selects a method of `Base.parse` or `Base.tryparse`, as in Julia. The library has these methods in the group `library/number.gl`:
+When the compiler does not know the type or does not know that the value is a text, the run selects a method of `Base.parse` or `Base.tryparse`, as in Julia. The library has these methods in the group `library/parse.gl`:
 
 ```julia
 read_number(value) = tryparse(UInt64, value)     # a text, or a `MethodError` for another value such as `nothing`
@@ -1390,6 +1390,7 @@ end
 ```
 
 - **`parse(Int, 'a')`** with a character gives its digit, so `parse(Int, '7')` is 7. Another character throws an `ArgumentError`. `tryparse` takes no character.
+- **`parse(Int, "ff"; base = 16)`** reads digits with a base from 2 to 62, and so does `tryparse(Int, "ff"; base = 16)`. A text with a base has no `0x`. Another base throws an `ArgumentError`, also in `tryparse`. These calls need the same group.
 - **A program writes the method for its own type:**
 
   ```julia
@@ -3277,7 +3278,7 @@ end
 | ``a `requires` keeps `no_outside_effect` of `condition`, and `println` has an effect outside of the program`` | a print in a condition |
 | `` `print` gives no value, and another path or the type of the result needs one`` | `return print(…)` in a function that gives a value |
 | `` `IOBuffer` takes a text or an array of bytes and no keyword `` | a keyword or two values in `IOBuffer(…)` |
-| `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Char`, a variable or a value as the first value of `parse` or `tryparse` in a program without the group `library/number.gl` |
+| `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Char`, a variable or a value as the first value of `parse` or `tryparse` in a program without the group `library/parse.gl` |
 | ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'` or `'\ud800'` |
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
 | ``a value in the braces of a new array is not in the language yet; write a function such as …`` | `Vector{typeof(a)}(undef, count)`, and `Vector{type}(undef, count)` with a variable `type` |
@@ -3820,7 +3821,6 @@ Each of them has a plan:
 - `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, and a comment in `$(…)` are refused, and
   Julia reads them. A program writes `"$(a)é"`.
 - A program can write no method of `string`, `repr` or `println`. In Julia, a method of `print` is the way to all of them.
-- `parse` and `tryparse` take no `base`.
 - `x = println(a)` is refused, where Julia gives `nothing`.
 - `print(a, b)` and `println(a, b)` without an output write all texts in one piece. So when an own `show` throws, nothing of the call goes out, and when it prints a line itself, this line comes before the
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.

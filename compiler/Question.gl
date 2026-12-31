@@ -1119,6 +1119,8 @@ function describe_missing_thing(program::Program, name::Int, start::String, role
         return combine_texts([start, text, "; `giulia merge giulia-compiler <branch> --only run_code parse_code showerror --with-used` brings it into a branch"])
     elseif is_matrix_form_name(name)
         return combine_texts([start, text, "; a matrix from values, as `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`, needs the group `library/matrix.gl` of the library"])
+    elseif is_open_parse_name(name)
+        return combine_texts([start, text, "; a `parse` or a `tryparse` with a `base`, or with a type that only the run knows, needs the group `library/parse.gl` of the library"])
     elseif is_dotted_form_name(name)
         return combine_texts([start, text, "; a call with a dot, as `f.(items)`, `a .+ b` and `items .= value`, needs the group `library/dotted.gl` of the library"])
     elseif is_form_name(name)
