@@ -1,4 +1,4 @@
-# Lists of the form `[first; second]` and `T[first; second]` in programs that also run in stock Julia, for `JoinedListTest` and `JoinedValueTest`: the library, the types and the functions of these programs,
+# Lists of the form `[first; second]` and `T[first; second]` in programs that also run in stock Julia, for `JoinedListTest`, `JoinedValueTest` and `JoinedPlaceTest`: the library, the types and the functions of these programs,
 # and random lists. The parser makes the calls `vcat(first, second)` and `typed_vcat(T, first, second)` of the forms, and the library has the methods.
 
 using Random: MersenneTwister

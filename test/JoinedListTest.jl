@@ -1,5 +1,5 @@
 # `[first; second]`, which joins lists and other values into one list. Each list of random parts is compared with the one of stock Julia: its type, its items and their types.
-# `JoinedValueTest.jl` has the lists with a written type and the places of a list in a program.
+# `JoinedValueTest.jl` has the lists with a written type, and `JoinedPlaceTest.jl` the places of a list in a program.
 
 load_helpers("JoinedListUse")
 
