@@ -260,14 +260,28 @@ function write_boxes!(writer::LlvmWriter, scope::Int)
     checker = writer.checker
     for index in 1:length(checker.box_scopes)
         if checker.box_scopes[index] == scope && checker.variable_types[index] != 0
-            content = checker.variable_types[index]
-            type = combine_texts(["{ ", get_llvm_type!(checker, content), " }"])
+            type = get_box_text!(checker, index)
             box = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_OBJECT), "(ptr %table, i64 ",
-                get_type_number!(writer, make_shared_type(checker.program.names, content)), ", i64 ", get_size(type), ")"])
+                get_type_number!(writer, get_box_type(checker, index)), ", i64 ", get_size(type), ")"])
             add_line!(writer, ["store ", type, " zeroinitializer, ptr ", box])
             write_store_box!(writer, index, box)
         end
     end
+end
+
+# The type of a box in the text for LLVM. The value of the variable is always the first field, so the address of the box is that of the value too.
+function get_box_text!(checker::FunctionChecker, variable::Int)
+    content = get_llvm_type!(checker, checker.variable_types[variable])
+    if checker.late_boxes[variable]
+        return combine_texts(["{ ", content, ", ", get_llvm_type!(checker, NAME_BOOL), " }"])
+    end
+    return combine_texts(["{ ", content, " }"])
+end
+
+# The address of the field of a late box that says whether the variable has a value.
+function write_flag_address!(writer::LlvmWriter, variable::Int)
+    box = write_load_box!(writer, variable)
+    return add_value!(writer, ["getelementptr ", get_box_text!(writer.checker, variable), ", ptr ", box, ", i32 0, i32 1"])
 end
 
 # The memory for the types of a `hasmethod` that the run process answers. It lies in the start block, so a loop does not make it again.
@@ -1113,6 +1127,9 @@ function write_store_variable!(writer::LlvmWriter, variable::Int, value::String)
         stored = write_kept!(writer, address, value, checker.variable_types[variable])
     end
     add_line!(writer, ["store ", get_volatile(writer, variable), type, " ", stored, ", ptr ", address])
+    if checker.late_boxes[variable]
+        add_line!(writer, ["store ", get_llvm_type!(checker, NAME_BOOL), " true, ptr ", write_flag_address!(writer, variable)])
+    end
 end
 
 # The address of the value of a variable: in the memory of the function, or for a shared variable in its box.
@@ -1312,7 +1329,7 @@ function write_type_value!(writer::LlvmWriter, type::Int)::String
     if names_unknown_type(writer.checker.program.names, type)
         note_each_type!(writer.checker)
     elseif has_constructor_calls(writer.checker.program, type)
-        add_slot!(writer.checker, get_type_call_block(writer.checker.program.names, type))
+        add_slot!(writer.checker, get_described_call_block(writer.checker.program.names, type))
     end
     entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_type_number!(writer, type)])
     return add_value!(writer, ["load ptr, ptr ", entry])
@@ -2449,7 +2466,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_new_text!(writer, node)
     elseif is_val_call(writer.checker.program.names, node)
         return write_val!(writer, node)
-    elseif is_vector_type(writer.checker.program.names, node.name)
+    elseif node.target == 0 && names_new_array(writer.checker.program.names, node.name)
         return write_undefined_array!(writer, node)
     end
     return write_call!(writer, node)
@@ -2477,6 +2494,9 @@ function write_name!(writer::LlvmWriter, node::Node)::String
     elseif is_shared(checker, node.target) && is_shared_type(checker.program.names, node.type)
         # A new closure gets the box of a shared variable.
         return write_load_box!(writer, node.target)
+    elseif is_late_read(node)
+        note_node!(writer, node)
+        write_check!(writer, ["load ", get_llvm_type!(checker, NAME_BOOL), ", ptr ", write_flag_address!(writer, node.target)], FAULT_UNDEFINED, make_number_text(UNDEFINED_VARIABLE), get_field_slot_number!(writer, node))
     end
     return write_converted!(writer, write_load_variable!(writer, node.target), checker.variable_types[node.target], node.type)
 end
@@ -2622,7 +2642,7 @@ function write_given_value!(writer::LlvmWriter, variable::Int, value::String, ty
     write_store_variable!(writer, variable, write_converted!(writer, value, type, variable_type))
     set_request_flag!(writer, variable)
     if writer.is_traced && is_shared(checker, variable)
-        note_write!(writer, make_shared_type(checker.program.names, variable_type), write_load_box!(writer, variable), "1")
+        note_write!(writer, get_box_type(checker, variable), write_load_box!(writer, variable), "1")
     end
 end
 

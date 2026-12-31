@@ -911,13 +911,17 @@ function print_function_name!(printer::Printer, node::Node)
         print_list!(printer, [node.children[1].children[1]], 1, 0)
         print!(printer, ")")
     elseif node.kind == NODE_FUNCTION && has_name_braces(node) && node.name == NAME_ARRAY
-        # A method of a type of the language has a `Base.` before the type. `Array{T,2}` has the name `Matrix{T}`, as each other type in the text.
+        # A method of a type of the language has a `Base.` before the type. `Array{T,1}` has the name `Vector{T}`, and `Array{T,2}` has the name `Matrix{T}`, as each
+        # other type in the text.
         texts = String[]
         for part in node.children[4].children
             push!(texts, get_name_text(printer, part.name))
         end
         name = NAME_ARRAY
-        if length(texts) == 2 && texts[2] == "2"
+        if length(texts) == 2 && texts[2] == "1"
+            name = NAME_VECTOR
+            pop!(texts)
+        elseif length(texts) == 2 && texts[2] == "2"
             name = NAME_MATRIX
             pop!(texts)
         end

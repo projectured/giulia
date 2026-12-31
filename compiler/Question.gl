@@ -1086,13 +1086,26 @@ function find_function_name(program::Program, slot::Int)
     return get_number!(program.names, get_text_part(text, 1, place - 1))
 end
 
+# The name of the definition that has the methods of a function: `Box` for `Box{#1}` and for `Box{Int}`, and the own name for a function without braces. A `Vector{Int}` is an `Array{Int,1}`, so
+# `Array` has the methods of both.
+function get_method_owner(names::TextTable, name::Int)
+    if name == 0 || !has_braces(names, name)
+        return name
+    end
+    family = get_type_family(names, name)
+    if family == NAME_VECTOR
+        return NAME_ARRAY
+    end
+    return family
+end
+
 # The name of the list that has the methods of a function. The methods of `Box{#1}` and of `Box{Int}` are in the list `Box{}`, because the type that a call names selects
 # one of them. A call of `Box` reaches none of them.
 function get_list_name(names::TextTable, name::Int)
     if name == 0 || !has_braces(names, name)
         return name
     end
-    return get_braces_list_name(names, get_type_family(names, name))
+    return get_braces_list_name(names, get_method_owner(names, name))
 end
 
 function get_braces_list_name(names::TextTable, struct_name::Int)

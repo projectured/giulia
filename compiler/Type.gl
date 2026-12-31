@@ -168,27 +168,41 @@ function get_named_function(names::TextTable, type::Int)
 end
 
 # A variable that a closure shares with the code around it lies in a box: a value of a type such as `Shared {Int}`, which is a struct that can change, with
-# one field. No program can name this type.
-const SHARED_TYPE_START = "Shared {"
+# one field. No program can name this type. When a closure can read the variable before its first value, the type is one such as `Shared late {Int}`, and a second field says whether the variable
+# has a value.
+const SHARED_TYPE_START = "Shared "
+const LATE_TYPE_START = "Shared late "
 
 function is_shared_type(names::TextTable, type::Int)
     return starts_with(get_text(names, type), SHARED_TYPE_START)
 end
 
-# The type of the box of a variable with a type.
-function make_shared_type(names::TextTable, content::Int)
-    return get_number!(names, combine_texts([SHARED_TYPE_START, get_text(names, content), "}"]))
+# Whether a type is that of a box that says whether its variable has a value.
+function is_late_type(names::TextTable, type::Int)
+    return starts_with(get_text(names, type), LATE_TYPE_START)
+end
+
+# The type of the box of a variable with a type. `is_late` says whether a closure can read the variable before its first value.
+function make_shared_type(names::TextTable, content::Int, is_late::Bool)
+    start = SHARED_TYPE_START
+    if is_late
+        start = LATE_TYPE_START
+    end
+    return get_number!(names, combine_texts([start, "{", get_text(names, content), "}"]))
 end
 
 # The type of the variable that lies in a box.
 function get_shared_content(names::TextTable, type::Int)
     text = get_text(names, type)
-    return get_number!(names, get_text_part(text, ncodeunits(SHARED_TYPE_START) + 1, ncodeunits(text) - 1))
+    return get_number!(names, get_text_part(text, find_byte(text, 123) + 1, ncodeunits(text) - 1))
 end
 
 function make_shared_tree(names::TextTable, type::Int)
     children = Node[]
     add_field!(children, names, "value", get_shared_content(names, type))
+    if is_late_type(names, type)
+        add_field!(children, names, "has_value", NAME_BOOL)
+    end
     return make_node(NODE_MUTABLE_STRUCT, type, children)
 end
 
@@ -894,9 +908,9 @@ function get_type_arguments(names::TextTable, type::Int)
     return parts
 end
 
-# The number of the dimensions that a name such as `AbstractVector`, `AbstractMatrix` or `Matrix` says.
+# The number of the dimensions that a name such as `AbstractVector`, `AbstractMatrix`, `Vector` or `Matrix` says.
 function get_dimension_count(name::Int)
-    if name == NAME_ABSTRACT_VECTOR
+    if name == NAME_ABSTRACT_VECTOR || name == NAME_VECTOR
         return 1
     end
     return 2

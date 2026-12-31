@@ -901,6 +901,10 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
             const Text *name = get_machine(table)->names[second];
             record_slot_name(table, second, name);
             write_undefined_text(table, first, name->bytes, name->count);
+        } else if (first == UNDEFINED_VARIABLE) {
+            const Text *name = get_machine(table)->names[second];
+            record_slot_name(table, second, name);
+            snprintf(fault_text, sizeof fault_text, "a closure reads the variable `%.*s` before its first write", (int)name->count, name->bytes);
         }
         else if (first != UNDEFINED_FIELD) sprintf(fault_text, "the program reads an element %s before its first write", first ? "or a field" : "of an array");
         set_fault(strlen(fault_text));

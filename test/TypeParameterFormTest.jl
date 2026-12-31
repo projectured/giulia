@@ -1222,7 +1222,7 @@ end
     @test [result.outcome for result in run_calls(compile_program(text), ["run_$index" => "" for index in eachindex(bodies)])] == fill(Giulia.stopped, length(bodies))
 end
 
-# The node of `Vector{Int}(undef, 2)` keeps only the count, and `T(2)` with `T = Vector{Int}` is another call: Julia has no method for it.
+# `Vector{Int}(undef, 2)` is a form of the language, and `T(2)` with `T = Vector{Int}` is another call: Julia has no method for it.
 @testset "a call of a type parameter whose type takes other values" begin
     calls = ["T(1)", "T(1, 2)", "T(2.5)", "T(\"a\")", "T('a')", "T(nothing)", "T(Label(1))", "T(1, \"a\")", "T()", "T([3, 4])", "T(nothing, 2)"]
     values = ["[5, 6]", "[\"a\"]", "Int[]", "[Label(1)]"]
@@ -1249,10 +1249,10 @@ end
     end
     differences = find_differences(text, ["run_$index" => "" for index in eachindex(pairs)])
     differing = [pairs[parse(Int, chopprefix(call, "run_"))] => result.text for ((call, _), _, result) in differences]
-    # Julia makes an array here. The text says what to write in place of the call.
+    # Julia makes an array here. The library has these methods, and this program has no library.
     not_yet = [(call, value) for call in ("T()", "T([3, 4])", "T(nothing, 2)") for value in values]
     @test setdiff(first.(differing), not_yet) == []
-    @test all(((pair, text),) -> occursin("as a value is not in the language yet; write `T[]` for an empty array, and `copy(x)` for a copy", text) || text == "no method", differing)
+    @test all(((pair, text),) -> occursin("there is no function or struct Vector{", text) || text == "no method", differing)
     @test count(((pair, text),) -> text == "no method", differing) == 0
 end
 

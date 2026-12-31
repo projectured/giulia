@@ -563,6 +563,11 @@ function is_language_name(name::Int)
     return name >= FIRST_SIGN && name <= LAST_SIGN || name >= FIRST_TYPE && name <= LAST_FUNCTION
 end
 
+# Whether a name is a type of the language.
+function is_language_type(name::Int)
+    return name >= FIRST_TYPE && name < FIRST_VALUE
+end
+
 # Whether a name means the same thing in each program, so that no store gives it a number: a name of the language, or the function of a form such as `[a; b]`.
 function is_shared_name(name::Int)
     return is_language_name(name) || is_form_name(name)

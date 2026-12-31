@@ -57,8 +57,6 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     types = find_argument_types!(checker, node)
     if is_unknown
         return 0
-    elseif node.name != 0 && is_vector_type(names, node.name)
-        return find_array_type_call!(checker, node)
     end
     if has_number(types, 0) && !checker.hides_types || !check_listed_name!(checker, node) || has_number(types, 0)
         return 0
@@ -435,13 +433,16 @@ function make_part_call(program::Program, call::Int, count::Int)
     names = program.names
     values = make_part_values(names, count)
     add_given_keywords!(names, values, call)
-    return make_named_call(find_function_name(program, call), values)
+    return make_named_call(names, find_function_name(program, call), values)
 end
 
-# The call of a function with some values and keywords, or the call of the first value for the function `::`.
-function make_named_call(name::Int, values::Vector{Node})
+# The call of a function with some values and keywords, or the call of the first value for the function `::`. The call of an array type is that of a type as a value, because
+# `Vector{T}(undef, count)` has the other form.
+function make_named_call(names::TextTable, name::Int, values::Vector{Node})
     if name == NAME_DECLARE
         return make_node(NODE_VALUE_CALL, 0, values)
+    elseif is_vector_type(names, name)
+        return make_node(NODE_VALUE_CALL, 0, join_nodes([make_name_node(name)], values))
     end
     return make_node(NODE_CALL, name, values)
 end
@@ -466,7 +467,7 @@ end
 function make_named_function_tree(program::Program, call::Int, tuple_type::Int, name::Int)
     names = program.names
     arguments = make_spread_arguments(names, call, tuple_type)
-    if !is_language_name(name) || joins_values(name) && length(arguments) == 1
+    if !is_language_name(name) || writes_values(name) || joins_values(name) && length(arguments) == 1
         values = [make_node(NODE_SPLAT_TUPLE, 0, [make_node(NODE_SPLAT, 1, [make_tuple_name(names)])])]
         add_given_keywords!(names, values, call)
         # The name `nothing` of the `return` says that the call can give no value.
@@ -566,7 +567,7 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     end
     for index in 1:length(counts)
         if can_fit && throwing[index]
-            counted[index] = make_named_call(name, join_nodes(make_part_values(names, counts[index]), [make_given_list(names, call)]))
+            counted[index] = make_named_call(names, name, join_nodes(make_part_values(names, counts[index]), [make_given_list(names, call)]))
         end
         test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)]), make_node(NODE_INTEGER, counts[index], Node[])])
         push!(statements, make_node(NODE_IF, 0, [test, make_last_block(counted[index], gives_value), make_node(NODE_BLOCK, 0, Node[])]))
@@ -728,8 +729,8 @@ end
 #     end
 #     println(t[1])
 #
-# `print(values...)` has a loop without an output, and tests first whether `t[1]` is one when only the run knows it. `string(values...)` prints into an `IOBuffer`, and `error(values...)` is
-# `error(string(values...))`. So each value has the text that a call with this value alone gives it.
+# Without an output, `print(values...)` is `print(string(values...))`, so the text comes in one piece. When only the run knows whether `t[1]` is an output, a test chooses one of the two.
+# `string(values...)` prints into an `IOBuffer`, and `error(values...)` is `error(string(values...))`. So each value has the text that a call with this value alone gives it.
 function make_written_list_tree(program::Program, name::Int, tuple_type::Int)
     names = program.names
     parts = read_tuple_parts(names, tuple_type)
@@ -746,9 +747,9 @@ function make_written_list_tree(program::Program, name::Int, tuple_type::Int)
         if length(parts.types) > 0 && is_subtype(program, first, NAME_IO)
             push!(lines, make_print_loop(name, "parts[1]"))
         elseif !can_meet(program, first, NAME_IO)
-            push!(lines, make_print_loop(name, ""))
+            push!(lines, make_joined_print(names, name))
         else
-            push!(lines, combine_texts(["if length(parts) > 0 && parts[1] isa IO\n", make_print_loop(name, "parts[1]"), "\nelse\n", make_print_loop(name, ""), "\nend"]))
+            push!(lines, combine_texts(["if length(parts) > 0 && parts[1] isa IO\n", make_print_loop(name, "parts[1]"), "\nelse\n", make_joined_print(names, name), "\nend"]))
         end
     end
     push!(lines, "end")
@@ -762,17 +763,18 @@ function make_written_list_tree(program::Program, name::Int, tuple_type::Int)
     return tree
 end
 
-# The loop of a print with a list, in which `rest` stands for the values, and for `println` the end of the line. `output` is the text of the output, or "" for a print without one.
+# The loop of a print with a list, in which `rest` stands for the values, and for `println` the end of the line. `output` is the text of the output.
 function make_print_loop(name::Int, output::String)
-    separator = ""
-    if output != ""
-        separator = ", "
-    end
-    loop = combine_texts(["for value in rest\nprint(", output, separator, "value)\nend"])
+    loop = combine_texts(["for value in rest\nprint(", output, ", value)\nend"])
     if name == NAME_PRINTLN
         return combine_texts([loop, "\nprintln(", output, ")"])
     end
     return loop
+end
+
+# The print of a list without an output.
+function make_joined_print(names::TextTable, name::Int)
+    return combine_texts([get_text(names, name), "(string(parts...))"])
 end
 
 # Let the loops of such a tree go over the values of the tuple, without the first one when it is the output `parts[1]`.

@@ -416,7 +416,7 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
     elseif node.kind == NODE_NAME
         return holds_value(parent.kind)
     end
-    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
+    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || names_new_array(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
 end
 
 # Whether each name in a node of a kind is a value, or in the types of `value::Type` and of `Type[value]` a type that the code asks the run process for.

@@ -19,6 +19,11 @@ function ifelse₉₆₃₁(condition::Bool, first::A, other::B)::Union{A,B} whe
     return other
 end
 
+# The call `f(values...; options...)`. Each call of a function takes its newest methods, so this one does what the plain call does. Julia needs it for a function that got a method in the run.
+function invokelatest₂₁₀₀₀(f, values...; options...)
+    return f(values...; options...)
+end
+
 # Whether the test is `true` for an item of a value that a `for` loop takes. The items after the first one of them get no test.
 function any₆₈₇₃(test::F, items::I)::Bool where {F, I}
     for item in items
