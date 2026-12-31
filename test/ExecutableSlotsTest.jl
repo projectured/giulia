@@ -785,6 +785,34 @@ const CALLED_TYPES = """
             return new(2 * count)
         end
     end
+
+    struct Leaf
+        small::Small
+        count::Int
+    end
+
+    function Leaf(; small, count = 0)
+        return Leaf(small, count)
+    end
+
+    function Leaf(count::Int; small)
+        return Leaf(small, count)
+    end
+
+    struct Pot{T}
+        value::T
+        function Pot{T}(; value) where {T}
+            return new{T}(value)
+        end
+    end
+
+    function name_missing(action)::String
+        try
+            return string(action())
+        catch exception
+            return exception isa UndefKeywordError ? string("no ", exception.var) : string(typeof(exception))
+        end
+    end
     """
 const TYPE_SOURCES = [
     ("a type in the text", "println(make_item(Small, 1), make_item(Other, \"a\"))", "<1>Other(\"a\")\n"),
@@ -797,7 +825,12 @@ const TYPE_SOURCES = [
     ("types in braces for a type that only the run knows", "kinds = Any[Box, Pocket]\n    println(make_filled(kinds[1], Small(1)), make_filled(kinds[2], 2.5))", "Box{Small}(<1>)Pocket{Float64}(2.5)\n"),
     ("a type parameter", "println(convert_one(open_value(Small), open_value(3)), convert_one(open_value(Twice), 3))", "<3>Twice(6)\n"),
     ("a type with keywords", "println(make_marked(Mark; count = 2), make_marked(Mark; small = Small(3)))", "Mark(<0>, 2)Mark(<3>, 0)\n"),
-    ("a type with a list", "println(make_from(Mark, Any[Small(1), 2]), make_from(Small, [4]))", "Mark(<1>, 2)<4>\n")]
+    ("a type with a list", "println(make_from(Mark, Any[Small(1), 2]), make_from(Small, [4]))", "Mark(<1>, 2)<4>\n"),
+    ("a type with a keyword that needs a value", "println(make_marked(Leaf; small = Small(1)), name_missing(() -> make_marked(Leaf)), \" \", name_missing(() -> make_marked(Leaf; count = 1)))\n" *
+        "    println(name_missing(() -> make_item(Leaf, 1)), \" \", name_missing(() -> make_item(Leaf, \"a\")), \" \", name_missing(() -> open_value(Leaf)()), make_from(Leaf, Any[Small(2), 3]))",
+     "Leaf(<1>, 0)no small no small\nno small MethodError no smallLeaf(<2>, 3)\n"),
+    ("a type in braces with a keyword that needs a value", "println(make_marked(Pot{Float64}; value = 1), name_missing(() -> open_value(Pot{Float64})()), \" \", name_missing(() -> make_item(Pot{Float64}, 1)))",
+     "Pot{Float64}(1.0)no value MethodError\n")]
 
 const PARSE_NUMBER = """
 
