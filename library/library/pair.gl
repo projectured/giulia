@@ -44,6 +44,16 @@ function last₇₁₇₆(pair::Pair{A,B})::B where {A, B}
     return pair.second
 end
 
+# The two values in an array, with the nearest type above them.
+function collect₇₁₂₅(pair::Pair{A,B})::Vector where {A, B}
+    return [part for part in pair]
+end
+
+# An output with one key more, as `sprint(show, value; context = :compact => true)` makes it.
+function add_context₅₇₉₅(output::IO, context::Pair{A,B})::IO where {A, B}
+    return IOContext(output, context.first::Symbol => context.second)
+end
+
 # The first values decide the order of two pairs, and the second values decide it when these are equal.
 function Base.isless(one::Pair{A,B}, other::Pair{C,D})::Bool where {A, B, C, D}
     if isequal(one.first, other.first)

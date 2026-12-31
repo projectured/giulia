@@ -131,6 +131,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition`, `product` | [a collection with a loop](#loops-over-another-collection), for `partition` a list, and for `product` any count of collections. Julia has them in the module `Base.Iterators`. |
 | | `enumerate`, `zip` | [a collection with a loop](#loops-over-another-collection), and two or three for `zip`. The loops `for (place, item) in enumerate(items)` and `for (item, other) in zip(items, others)` need no library. |
+| | `pairs(items)`, `Set(items)` | [the entries](#the-items-of-a-list-as-entries) of a list, a tuple and a tuple with names; [a set](#the-sets) from each other collection |
 | | `reverse_iterator`, `ReverseIterator` | [a list, a text, a tuple, a range, an `enumerate`, a `zip` or a rule](#a-loop-from-the-last-item), and a value of a program with an own `iterate`. Julia has them as `Iterators.reverse` and `Iterators.Reverse`. |
 | | `map` | [a function and two or three collections](#a-function-for-each-item) |
 | | `union`, `intersect` | [two lists](#the-sets), or a list and a set; `union` also one list, and three or more lists |
@@ -171,7 +172,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `Some(value)` | a value that is there also when it is `nothing` |
 | | `isnothing` | a value of each type |
 | [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing` | [a value that is not known](#missing), a type, one to four values, and a list |
-| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
+| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
 | [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a `Vector`, with the keywords `lt`, `by`, `rev` and `order` |
 | | `searchsortedfirst`, `searchsortedlast` | a list in this order and a value, with the same keywords |
 | | `Forward`, `Reverse`, `By`, `Lt`, `Perm`, `Ordering`, `ForwardOrdering`, `ReverseOrdering`, `DirectOrdering`, `lt`, `ord`, `ordtype`, `reverse` | [the values that describe an order](#the-values-that-describe-an-order) |
@@ -182,7 +183,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `isdisjoint` | [two collections](#the-sets) with a `length`: whether they have no common item |
 | | `union`, `union!`, `setdiff`, `setdiff!`, `symdiff`, `intersect`, `intersect!`, `filter`, `filter!` | one set and another one; `union!`, `union`, `setdiff!`, `setdiff` and `symdiff` also take an array |
 | | `in!`, `sizehint!` | a key and a set, and a set with a count of keys |
-| [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `pairs(items)` of a list, a tuple and a tuple with names, `IdDict{K,V}()`, `IdDict(a => b, c => d)`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `getkey` of a `Dict`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
+| [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `IdDict{K,V}()`, `IdDict(a => b, c => d)`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `getkey` of a `Dict`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
 | | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names |
 | | `get!(Type, dictionary, key)` | the type of the value that comes into the dictionary when the key has none |
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |

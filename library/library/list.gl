@@ -73,7 +73,7 @@ function collect₇₁₂₅(items::A)::Vector{T} where {T, A<:AbstractVector{T}
     return result
 end
 
-function collect₇₁₂₅(parts::P)::Vector where {P<:Union{NamedTuple,Pair,Tuple}}
+function collect₇₁₂₅(parts::P)::Vector where {P<:Union{NamedTuple,Tuple}}
     return [part for part in parts]
 end
 

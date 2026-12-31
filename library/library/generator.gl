@@ -381,3 +381,9 @@ function join_entries₉₄₇₀(keys::Vector{K}, values::Vector{V})::Dict{K,V}
     end
     return dictionary
 end
+
+# A list with more than one dimension is not in the library yet, so `check_dimensions` throws.
+function collect₇₁₂₅(rule::Generator{I,F})::Vector where {I<:ProductIterator, F}
+    check_dimensions(rule.iter)
+    return [item for item in rule]
+end
