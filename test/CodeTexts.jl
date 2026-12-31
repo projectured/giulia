@@ -7,7 +7,7 @@ foreach(name -> Base.include(CompilerInJulia, joinpath(dirname(@__DIR__), "parse
 
 "Texts with the forms of the language."
 const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\"\n  a\n  b\"\"\"", "nothing", ":size", "point.x", "a.b.c", "list[1]", "list[end]", "Int[1, 2]", "[1, 2]", "a:b", "-a", "!a",
-    "a + b + c", "a * b * c", "a + b - c", "a && b || c", "a < b", "a === nothing", "f(<:)", "f(===, <:, isa)", "(<:)(A, B)", "(A) <: B", "x -> x <: Int", "x isa Int", "f()", "f(a, b...)", "(+)(a..., 1, 2)", "+(a..., 1, 2)", "-(a...)", "-(a...)^2 * b", "!(a...).c", "f(a; b = 1, c)", "(; a.b)", "f(; a...)", "(a, b)", "(a,)", "(; a, b = 1)", "(a = 1, b = 2)",
+    "a + b + c", "a * b * c", "a + b - c", "a && b || c", "a < b", "a === nothing", "f(<:)", "f(===, <:, isa)", "(<:)(A, B)", "(<:)(A, B...)", "(A) <: B", "x -> x <: Int", "x isa Int", "f()", "f(a, b...)", "(+)(a..., 1, 2)", "+(a..., 1, 2)", "-(a...)", "-(a...)^2 * b", "!(a...).c", "f(a; b = 1, c)", "(; a.b)", "f(; a...)", "(a, b)", "(a,)", "(; a, b = 1)", "(a = 1, b = 2)",
     "x -> x + 1", "(x,) -> x", "(x, y::Int) -> x", "() -> 1", "function (x)\n return x\nend", "map(list) do x\n g(x)\nend", "f(a; b = 1) do\n 1\nend", "a = 1", "a::Int = 1", "a.b = 1", "a[1] = 2", "(a, b) = c", "f(x) = x + 1",
     "if a\n b\nend", "if a\n b\nelse\n c\nend", "if a\n b\nelseif c\n d\nelse\n e\nend", "if a\n b\nelse\nend", "while a\n break\nend", "for a in b\n continue\nend", "for (a, b) in c\n d()\nend",
     "try\n a()\ncatch b\n rethrow()\nfinally\n c()\nend", "return", "return a", "begin\n a\n\n b\nend", "@async f(x)", "@m a b", "@m(a, b)", "@m begin\n struct A end\nend", ":(a + \$b)", "quote\n \$a\n \$(f(b)...)\nend",
@@ -51,7 +51,7 @@ const WRITTEN_TEXTS = ["f(x) = x", "f(x)::Int = x", "function f(x) x end", "begi
     "let; a; end", "let a = 1,\n b = 2\n a\nend", "let f(x) = x, g(y)::Int = y\n f\nend", "let function f(x) x end\n f\nend", "f(:(let \$x; a end))", "f(:(let \$x, a = 1; a end))", "x = let a = 1; a end", "local a, b::Int", "local f(x) = x",
     "for i = 1:3\n for j in 1:2\n  c\n end\nend", "a; b\nc", ";a", "a;;b;", "a; # c\n;\nb", "(a\n); b", "", "# c", "f(; size)", "f(; size, b = 1)", "f(a, b = 1; c = 2)", "(size = 1,)",
     "(; size = 1)", "(; size, a.b)", "(; a..., b = 1)", ":(1)", ":( (1 ) )", ":(1 #= a =#)", ":(#= a =# ( # b \n 1) # c\n)", "a = # b\n 1", ":(#= a =# b, 1)", ":((1), 2)", "1:(2)", "1:(:(2)):3",
-    ":(0x1f)", "0x1f", "0xffff", "0xffffffff", "0xffffffffffffffff", "0b101", "0o17", "\"\$(\"a\")b\$c\"", ":(\"a\$b\")", "`ls \$(name) \$a`", "`a\\`b  c`", "\"a\"\nf(x) = 1",
+    ":(0x1f)", "0x1f", "0xffff", "0xffffffff", "0xffffffffffffffff", "0b101", "0o17", "\"\$(\"a\")b\$c\"", ":(\"a\$b\")", "`ls \$(name) \$a`", "`a\\`b  c`", "r\"a+\"", "r\"a\\\"b\\\\\\\\\"im", "f(r\"\\\\d\".pattern, s\"\\\\1 \\\\g<b>\")", "a -> r\"\"", "\"a\"\nf(x) = 1",
     "\"\"\"\n a\n\"\"\"\n@inline function f(x) x end", "\"a\"\nconst A = 1", "\"a\"\n\nf(x) = 1", "\"a\"; f(x)", "\"a\"\nfunction f end",
     "\"a\"\nstruct A{T<:Any,S} <: B\n \"b\"\n x::Int\n\n \"c\"\n A(x) = new(x)\nend", "\"a\"\nmacro m(a) return a end", "@inline f(x) = 1", "Base.@propagate_inbounds f(x) = 1", "@noinline f(x) = 1",
     "@inbounds a[1]", "f(@nospecialize(x), @nospecialize(y::Int)) = 1", "f(@nospecialize x) = 1", "@inbounds @simd ivdep for i in 1:2\n a\nend", "@inbounds return a[1]", "f(x::T) where {T<:Any} = 1",

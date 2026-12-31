@@ -70,7 +70,7 @@ function collect_closure_variables(names::TextTable, node::Node, outer::Vector{I
         if get_argument(argument).name != 0
             push!(variables, get_argument(argument).name)
         elseif has_part_names(argument)
-            for part in argument.children[3].children
+            for part in list_tuple_places(argument.children[3])
                 push!(variables, part.name)
             end
         end
@@ -398,8 +398,8 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
             end
         end
         return
-    elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD && length(node.children) == 2 && node.children[2].kind == NODE_PARAMETERS
-        # The function of `hasmethod` is a name.
+    elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD && length(node.children) == 2 && node.children[2].kind == NODE_PARAMETERS && node.children[2].name != 0
+        # The function is a name of the program.
         collect_block_uses!(uses, names, node.children[1], variables)
         collect_question_uses!(uses, names, node.children[2], variables)
         return

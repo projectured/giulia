@@ -107,7 +107,7 @@ function is_closed_form(value::Any)
     if head == "call"
         return length(value.args) > 0 && !is_infix_call(value) && !is_operator_code(value.args[1])
     elseif head == "macrocall"
-        return length(value.args) == 2 && (value.args[1] == Symbol("@cmd") || value.args[1] == Symbol("@NamedTuple"))
+        return length(value.args) == 2 && (value.args[1] == Symbol("@cmd") || value.args[1] == Symbol("@NamedTuple")) || is_pattern_code(value)
     elseif head == "quote"
         return length(value.args) == 1 && !(value.args[1] isa Code)
     end
@@ -488,6 +488,9 @@ function write_code_macro_call!(writer::CodeWriter, code::Code)
     if text == "@cmd" && length(code.args) == 2 && code.args[2] isa String
         write_code_command!(writer, code.args[2]::String)
         return
+    elseif is_pattern_code(code)
+        write_code_pattern!(writer, code)
+        return
     elseif ncodeunits(text) < 2 || get_byte(text, 1) != 64 || !is_written_name(writer, get_text_part(text, 2, ncodeunits(text)))
         refuse_code(combine_texts(["`", text, "` is no name of a macro"]))
     end
@@ -576,6 +579,56 @@ function write_code_command!(writer::CodeWriter, text::String)
         append_byte!(writer.bytes, get_byte(text, index))
     end
     add_code_text!(writer, "`")
+    return
+end
+
+# Whether code is a pattern such as `r"[a-z]+"i`, or the text of a change such as `s"\1"`.
+function is_pattern_code(code::Code)::Bool
+    count = length(code.args)
+    if code.head != :macrocall || count < 2 || !(code.args[2] isa String)
+        return false
+    end
+    return code.args[1] == Symbol("@r_str") && (count == 2 || count == 3 && code.args[3] isa String) || code.args[1] == Symbol("@s_str") && count == 2
+end
+
+# A pattern as its literal. Each `\` before a `"` or before the end has another one before it, and each `"` has one.
+function write_code_pattern!(writer::CodeWriter, code::Code)
+    text = code.args[2]::String
+    add_code_text!(writer, get_text_part(string(code.args[1]), 2, 2))
+    add_code_text!(writer, "\"")
+    count = 0
+    for index in 1:ncodeunits(text)
+        byte = get_byte(text, index)
+        if byte == 0 || byte == 10 || byte == 13
+            refuse_code("a pattern is a text in one line")
+        elseif byte == 34
+            append_backslashes!(writer, count + 1)
+        end
+        if byte == 92
+            count = count + 1
+        else
+            count = 0
+        end
+        append_byte!(writer.bytes, byte)
+    end
+    append_backslashes!(writer, count)
+    add_code_text!(writer, "\"")
+    if length(code.args) == 3
+        flags = code.args[3]::String
+        for index in 1:ncodeunits(flags)
+            if !is_small_letter(get_byte(flags, index))
+                refuse_code("the flags of a pattern are letters")
+            end
+        end
+        add_code_text!(writer, flags)
+    end
+    return
+end
+
+function append_backslashes!(writer::CodeWriter, count::Int)
+    for _ in 1:count
+        append_byte!(writer.bytes, 92)
+    end
     return
 end
 

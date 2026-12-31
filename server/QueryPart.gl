@@ -180,6 +180,9 @@ function follow_uses!(reached::ReachedParts)
                     add_reached_thing!(reached, used)
                 end
             end
+            if code != 0
+                add_named_methods!(reached, index, ask_tree(bound.program, code))
+            end
             add_own_methods!(reached, index)
         else
             code = codes.numbers[code_place]
@@ -366,6 +369,30 @@ function add_own_methods!(reached::ReachedParts, index::Int)
         else
             add_reached_thing!(reached, method)
         end
+    end
+end
+
+# Add the methods of each function whose name stands in the tree of a definition without a call, as in `hasmethod(weigh, Tuple{Own})`. The code calls none of them, but without one of them the answer is another one.
+function add_named_methods!(reached::ReachedParts, index::Int, tree::Node)
+    bound = reached.bound
+    names = make_distinct_numbers()
+    add_plain_names!(names, tree)
+    for used in load_thing!(bound, get_defining_thing(bound, index)).uses
+        other = load_thing!(bound, used)
+        if other.kind == NODE_FUNCTION_NAME && find_value(names.is_listed, other.number) != 0
+            for method in load_members!(bound, used)
+                add_reached_thing!(reached, method)
+            end
+        end
+    end
+end
+
+function add_plain_names!(names::DistinctNumbers, node::Node)
+    if node.kind == NODE_NAME
+        add_number!(names, node.name)
+    end
+    for child in node.children
+        add_plain_names!(names, child)
     end
 end
 

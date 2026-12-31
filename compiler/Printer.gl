@@ -702,7 +702,7 @@ function print_short_function!(printer::Printer, node::Node, rest::Int)
     print_function_name!(printer, node)
     print_signature_rest!(printer, node, 2)
     statement = node.children[3].children[1]
-    if statement.kind == NODE_RETURN && find_note(printer, statement, NOTE_MARK) == ""
+    if statement.kind == NODE_RETURN && !gives_assignment(statement) && find_note(printer, statement, NOTE_MARK) == ""
         print_assigned_value!(printer, statement.children[1], rest)
     else
         print!(printer, " = ")
@@ -1351,6 +1351,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_joined_text!(printer, node)
     elseif node.kind == NODE_COMMAND
         print_command!(printer, node)
+    elseif node.kind == NODE_PATTERN
+        print!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_RESTRICTIONS
         print!(printer, "restrictions(")
         print_list!(printer, node.children, 1, rest + 1)
@@ -1839,17 +1841,22 @@ end
 function print_short_body!(printer::Printer, statement::Node, rest::Int)
     if statement.kind == NODE_RETURN && find_note(printer, statement, NOTE_MARK) != ""
         print_simple_statement!(printer, statement, rest)
+    elseif gives_assignment(statement)
+        print_enclosed_statement!(printer, statement.children[1], rest)
     elseif statement.kind == NODE_RETURN
         print_value!(printer, statement.children[1], false, rest)
     elseif is_guard(statement)
         print_mark!(printer, statement)
         print_guard!(printer, statement, rest)
-    elseif statement.kind == NODE_ASSIGNMENT
-        print_enclosed_statement!(printer, statement, rest)
     else
         print_mark!(printer, statement)
         print_value!(printer, statement, false, rest)
     end
+end
+
+# Whether a statement returns the value of an assignment.
+function gives_assignment(statement::Node)
+    return statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.children[1].kind == NODE_ASSIGNMENT
 end
 
 # Whether the text of a method is `name(x) = value`, because it was written so. Julia has no such form for a method with a result type and type parameters.
@@ -2324,9 +2331,9 @@ function is_operation(node::Node)
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD
 end
 
-# Whether a node is the call of a comparison with one value, such as `==(x)`.
+# Whether a node is the call of a comparison or of `in` with one value, such as `==(x)` and `in(items)`.
 function is_test_call(node::Node)
-    return node.kind == NODE_CALL && length(node.children) == 1 && is_comparison_name(node.name)
+    return node.kind == NODE_CALL && length(node.children) == 1 && (is_comparison_name(node.name) || node.name == NAME_IN)
 end
 
 # Whether the text of a value starts with the sign of a comparison, as `==(x)` and `==(x).f`. Directly behind another sign, the two would be one sign.
@@ -2334,7 +2341,7 @@ function starts_with_comparison(node::Node)::Bool
     if node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_VALUE_CALL || node.kind == NODE_LIST_CALL && node.name == 0 || node.kind == NODE_TYPED_VALUE
         return starts_with_comparison(node.children[1])
     end
-    return is_test_call(node)
+    return is_test_call(node) && node.name != NAME_IN
 end
 
 # Whether the text of a value starts with a `:`. Directly behind the `:` of a range, the two would be one sign.

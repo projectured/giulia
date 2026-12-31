@@ -91,6 +91,13 @@ machine. So a block has the same bytes in each process, and its key can be the h
   ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)).
   `hasmethod(width, Tuple{typeof(item)})` gives the run process the type at each place in memory at the start of the function, and the block
   `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+- **Questions about a function value.** `applicable(f, value)` is the call `%applicable(Any[f, value])`, and `hasmethod(f, Tuple{T}, names)` is `%has_method(Any[f, names, T])`. The array has the function first. The run process
+  answers from the block of this function: `asks typeof(width)` for a function, a closure and a struct with a call, and `asks type Label` for the constructors of a type. The description of a function and the block `calls Label` have
+  the number of this block. For each count of values, the block names a slot `has width(Any)` and says which values the language takes without a method of the program. A code that does not know its function names the slot
+  `calls of questions`, and only then a run process or an executable gets the blocks of all functions
+  ([decision 361](../../design/architecture-decisions.md#361-a-question-about-the-methods-of-a-function-takes-each-function-that-is-a-value)).
+- **`which(width, Tuple{T})`** is `Base.which(%signature(Any[T]), nothing)`, a method of the library that makes the `Method`. The run process selects the method with the block `signature width(Any)`, which has the slot `has width(Any)`
+  and for each method the type of its signature.
 - **Operations with open types.** `a + b` with `a::Any` and `b::Int` calls the slot `select +(Any, Int)`. Its code goes through these ways in order:
   1. Two values of the type `Int` have their instructions in the slot.
   2. The run process computes the operation with `compute_operation` or `test_operation`, when no value has a type of the program. It gives a value of an open type, or a `Bool`.
@@ -224,6 +231,7 @@ The body of a general code can use a type parameter as a type. The code holds th
 | `Box(value)` with a value of an open type | selects the default constructor, whose general code makes the struct |
 | `Held{T}(value)` with an own method of the type in braces | selects the method, with the type `Held{T}` beside those of the values. The last one of these methods is `new Held{#1}(Any)`, the default constructor for each type in the braces. Its general code runs `return new{T}(value)` |
 | `hasmethod(f, Tuple{T})` | asks whether a method fits the type |
+| `applicable(f, value)`, `which(f, Tuple{T})` | asks the run process, with the type at the place of `T` |
 | a written type of the result, as in `f(value::T)::T` | changes the value of each `return` |
 
 For the checker, each such value has its open type: a `T[]` with `T<:Item` is a `Vector{<:Item}`.
@@ -1066,6 +1074,7 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
 | [TypeCall.gl](../../../compiler/TypeCall.gl) | the call of a type that only the run knows: the block `calls Label`, its entries, and the type `kind{V}` |
+| [MethodQuestion.gl](../../../compiler/MethodQuestion.gl), [Signature.gl](../../../compiler/Signature.gl) | the questions about the methods of a function that only the run knows: the blocks `asks typeof(f)` and `signature f(Any)` |
 | [MadeType.gl](../../../compiler/MadeType.gl) | the types that a general code asks the run process for: the block `forms Box`, the form of a type, and the code that makes and tests a value of such a type |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |
 | [Runtime.h](../../../runtime/Runtime.h), [Machine.c](../../../runtime/Machine.c), [OpenOperation.h](../../../runtime/OpenOperation.h) | the same layout of a value and the same machine, as the run process sees them |

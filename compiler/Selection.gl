@@ -802,7 +802,7 @@ function is_selection_slot(names::TextTable, slot::Int)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
         starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) || starts_with(text, REFUSED_SLOT_START) ||
         starts_with(text, PROPERTIES_SLOT_START) || starts_with(text, FIELD_SLOT_START) || starts_with(text, FORMS_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT ||
-        starts_with(text, CALLS_SLOT_START)
+        starts_with(text, CALLS_SLOT_START) || starts_with(text, ASKS_SLOT_START) || starts_with(text, SIGNATURE_SLOT_START)
 end
 
 # Whether the entry of a slot is a list of types, such as `below Item`. The record of a test has a row for each list that its run read, as for a description.
@@ -1144,7 +1144,7 @@ function compute_possible_slots(program::Program, call::Int)
 end
 
 # Add these slots. `isequal(a, b)` calls `a == b`. The tree of `==`, `isequal` and `hash` calls the same function for the elements of an array or of a tuple. No question asks for the
-# body of the tree of `==`, so the calls are named here.
+# body of the tree of `==`, so the calls are named here. The tree of another comparison only calls other functions, as `a != b` calls `a == b`, so its own function has no other method for the call.
 function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
     names = program.names
     if is_property_call(program, call)
@@ -1176,7 +1176,7 @@ function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
     if tree != 0
         add_number!(slots, tree)
         element_call = get_inner_slot(names, tree)
-        if element_call != call
+        if element_call != call && has_number([OPERATION_EQUAL, OPERATION_IS_EQUAL, OPERATION_HASH], find_call_operation(program, call))
             add_possible_slots!(slots, program, element_call)
         end
     end

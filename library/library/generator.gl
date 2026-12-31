@@ -33,12 +33,20 @@ function eltype₇₁₉₃(::Type{Filter{F,I}})::Type where {F, I}
     return eltype(I)
 end
 
-function has_item_type₉₄₅₁(::Type{Filter{F,I}})::Bool where {F, I}
-    return has_item_type(I)
+function IteratorEltype₂₀₉₇₁(::Type{Filter{F,I}})::IteratorEltype where {F, I}
+    return IteratorEltype(I)
 end
 
-function has_item_type₉₄₅₁(::Type{Generator{I,F}})::Bool where {I, F}
-    return false
+function IteratorEltype₂₀₉₇₁(::Type{Generator{I,F}})::IteratorEltype where {I, F}
+    return EltypeUnknown()
+end
+
+function IteratorSize₂₀₉₆₆(::Type{Filter{F,I}})::IteratorSize where {F, I}
+    return SizeUnknown()
+end
+
+function IteratorSize₂₀₉₆₆(::Type{Generator{I,F}})::IteratorSize where {I, F}
+    return IteratorSize(I)
 end
 
 function Base.Flatten(lists::I)::Flatten{I} where {I}
@@ -92,6 +100,15 @@ function continue_loop₈₈₂₅(rule::R, state::S) where {R<:Union{Filter,Gen
     return iterate(rule, state)
 end
 
+# The items of the rule from the last one to the first one.
+function reverse_iterator₂₀₉₆₀(rule::Generator{I,F})::Generator where {I, F}
+    return Generator(rule.f, reverse_iterator(rule.iter))
+end
+
+function reverse_iterator₂₀₉₆₀(rule::Filter{F,I})::Filter where {F, I}
+    return Filter(rule.flt, reverse_iterator(rule.itr))
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------ the items
 #
 # The functions for each collection whose items a loop computes, such as a rule or `take(items, 3)`.
@@ -107,8 +124,11 @@ function isempty₆(rule::R)::Bool where {R<:ComputedItems}
     return iterate(rule) === nothing
 end
 
-# An array with the items, whose type is the nearest one above them.
+# An array with the items. When the collection behind the loop does not say the type of its items, the type of the array is the nearest one above them.
 function collect₇₁₂₅(rule::R)::Vector where {R<:ComputedItems}
+    if IteratorEltype(R) isa HasEltype
+        return make_list_of(eltype(R), rule)
+    end
     return [item for item in rule]
 end
 
@@ -123,7 +143,7 @@ function last₇₁₇₆(rule::Generator{I,F})::Any where {I, F}
     return rule.f(last(rule.iter))
 end
 
-function last₇₁₇₆(rule::R)::Any where {R<:Union{Filter,Flatten}}
+function last₇₁₇₆(rule::R)::Any where {R<:Union{Filter,Flatten,Zip}}
     next = iterate(rule)
     if next === nothing
         throw(ArgumentError(NO_FIRST_ITEM))
@@ -260,7 +280,7 @@ function add_nothing₉₄₆₂(rule::Filter{F,I})::Any where {F, I}
 end
 
 function add_nothing₉₄₆₂(rule::R)::Any where {R<:ComputedItems}
-    if has_item_type(R)
+    if IteratorEltype(R) isa HasEltype
         return find_zero(eltype(R))
     end
     throw(ArgumentError(NO_ITEMS))
@@ -380,4 +400,10 @@ function join_entries₉₄₇₀(keys::Vector{K}, values::Vector{V})::Dict{K,V}
         dictionary[keys[place]] = values[place]
     end
     return dictionary
+end
+
+# A list with more than one dimension is not in the library yet, so `check_dimensions` throws.
+function collect₇₁₂₅(rule::Generator{I,F})::Vector where {I<:ProductIterator, F}
+    check_dimensions(rule.iter)
+    return [item for item in rule]
 end

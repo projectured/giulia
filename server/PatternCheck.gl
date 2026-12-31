@@ -1,0 +1,103 @@
+# The check of the patterns of a program, such as `r"[a-z]+"`.
+#
+# Only the library can say whether a pattern is right, so a process of the tests reads each pattern that a function of the program has, one time. The outcome stays in the store
+# as that of a test, so a later edit runs it only when a function of the library that reads the pattern changed. A wrong pattern stands in the answer of the edit with each
+# definition that has it, and `giulia build` refuses a program that can reach one.
+
+const PATTERN_FAULT_START = "PCRE compilation error: "    # what `Regex` says before the reason, as in Julia
+
+# The slots of the checks of the patterns that a program has. A slot in the list of the tests can be one that only other branches have.
+function list_pattern_checks(bound::BoundProgram, obstacles::Obstacles)
+    program = bound.program
+    checks = Int[]
+    searches = CallerSearch[]
+    for number in read_list(program.store.store, LIST_TESTS)
+        slot = load_name!(program, number)
+        if has_slot_start(program.names, slot, PATTERN_SLOT_START) && find_value(obstacles.error_slots, slot) == 0
+            if length(searches) == 0
+                push!(searches, make_caller_search(bound))
+            end
+            if length(list_reaching_callers!(searches[1], slot)) > 0
+                push!(checks, get_pattern_check(program.names, slot))
+            end
+        end
+    end
+    return checks
+end
+
+# What is wrong with a pattern, from the outcome of its check.
+function describe_wrong_pattern(bound::BoundProgram, result::TestResult)
+    names = bound.program.names
+    literal = get_slot_literal(names, result.test)
+    if result.outcome != OUTCOME_STOPPED
+        return combine_texts(["the pattern ", literal, " can not be read: ", get_outcome_name(result.outcome)])
+    end
+    reason = show_names(bound, describe_run_fault(bound, result.fault))
+    if starts_with_text(reason, PATTERN_FAULT_START)
+        reason = get_text_part(reason, ncodeunits(PATTERN_FAULT_START) + 1, ncodeunits(reason))
+    end
+    return combine_texts(["the pattern ", literal, " is wrong: ", reason])
+end
+
+# The wrong patterns of a report, each one with the definitions that have it, in the order of their names.
+function list_wrong_patterns(bound::BoundProgram, results::Vector{TestResult})
+    texts = String[]
+    slots = String[]
+    messages = String[]
+    if length(results) > 0
+        search = make_caller_search(bound)
+        for result in results
+            message = describe_wrong_pattern(bound, result)
+            for caller in list_reaching_callers!(search, get_checked_pattern(bound.program.names, result.test))
+                push!(slots, show_name(bound, caller))
+                push!(messages, message)
+                push!(texts, combine_texts([show_name(bound, caller), "\n", message]))
+            end
+        end
+    end
+    list = make_answer_list("wrong_patterns", length(texts))
+    for index in compute_text_order(texts)
+        entry = make_json_writer()
+        open_object!(entry)
+        write_text_field!(entry, "slot", slots[index])
+        write_text_field!(entry, "message", messages[index])
+        close_object!(entry)
+        add_long_entry!(list, entry)
+    end
+    return list
+end
+
+# The first wrong pattern among the slots that an executable has, with a definition that has it, or an empty text. A pattern that no process read before runs now.
+function find_wrong_pattern(bound::BoundProgram, reached::Vector{Int})
+    program = bound.program
+    known = make_name_keys()
+    waiting = Int[]
+    wrong = TestResult[]
+    for slot in reached
+        if has_slot_start(program.names, slot, PATTERN_SLOT_START)
+            check = get_pattern_check(program.names, slot)
+            result = find_kept_result(program, known, check, false)
+            if result.outcome < 0
+                push!(waiting, check)
+            elseif result.outcome != OUTCOME_PASSED
+                push!(wrong, result)
+            end
+        end
+    end
+    if length(waiting) > 0
+        for result in run_and_keep_tests!(program, waiting, false)
+            if result.outcome != OUTCOME_PASSED
+                push!(wrong, result)
+            end
+        end
+    end
+    if length(wrong) == 0
+        return ""
+    end
+    message = describe_wrong_pattern(bound, wrong[1])
+    callers = list_reaching_callers!(make_caller_search(bound), get_checked_pattern(program.names, wrong[1].test))
+    if length(callers) == 0
+        return message
+    end
+    return combine_texts([show_name(bound, callers[1]), ": ", message])
+end

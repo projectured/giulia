@@ -4515,7 +4515,7 @@ assistant in the work on the step. [language.md](../package/compiler/language.md
 of a method of the library, and the rule for the own methods of an operation gets two additions. The other points are proposals of the assistant in the work on the step.
 [language.md](../package/compiler/language.md#a-comparison-with-one-value-and-the-opposite-of-a-function) has the forms.
 
-- **`==(x)` calls a method with one argument,** which the program or its library writes. The method can take each type. The language gives the call no meaning, so the rule of
+- **`==(x)` calls a method with one argument,** which the program or its library writes, and so do `isequal(x)` and `in(items)`. The method can take each type. The language gives the call no meaning, so the rule of
   [decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs) still holds: no edit changes what a call with only types of the language means.
 - **`Function` counts as a type of the program,** so a program can write `Base.:!(test::Function)`. Each function that is a value comes from a program, and the language has only the comparison `===` for two of them. A method of
   the call of a value still takes no `Function`, because it would change what each call of a closure means.
@@ -4621,6 +4621,9 @@ tests that wrote it. The other points are proposals of the assistant. [language.
 
 - **An own `show` or `print` is one more method of a call.** So the facts of a method, an exception, a task and the search for free memory need no rule for it. **Rejected:** a print in C that calls own methods in the middle of its work.
 - **An own method takes two arguments, and only types of the program at the second place.** So no program changes the print of a number or of an array. `Function` is no such type here, in contrast to the methods of an operation: the print of a function is its name.
+- **An own `show`, `print` or `showerror` without a written result type gives no value,** and each value that it returns goes away (`drops_results` of [BlockValue.gl](../../compiler/BlockValue.gl)). So a call has its result before the check of the method, as for
+  [`hash` and `isequal`](#190-hash-and-isequal-are-functions-of-the-language-and-a-struct-with-its-own-equality-has-no-hash), and the methods for a tree of objects make no circle of result types. In the editor, about 60 methods need it. **Rejected:** an error for a returned value, as for `hash`,
+  because `return write(io, text)` is right in Julia. **Rejected:** the type of the text without the check of the body, such as `Nothing` for `(print(io, "<"); show(io, part))`: a `show` that ends with a call of another function then still waits for itself.
 - **An error in a method of the language stands at each call that reaches it** ([LanguageError.gl](../../compiler/LanguageError.gl)). No agent can edit this method, and its written result type hides its error from the callers. An example is a print of an `Any` that
   reaches a call whose method the run can not select. `ASK_FUNCTION` finds the error, and a request finds it the same way. **Rejected:** the error in `ASK_BODY`. An own `show` that prints an `Any` would wait for itself.
 - **The answer of `evaluate` and of `explain` keeps the print in C** ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). It shows each field, and no code of the program runs for it.
@@ -4823,7 +4826,7 @@ that a general code runs a condition without the check of the compiler: "Run a c
 - **Cost for an executable:** the code that matches and makes types is a part of the small run process, so each executable has it, also when its program has no general code: 273,608 bytes in place of 241,200.
 - **Rejected:** the match of the types in the general code itself. Each caller would then write a match for each method that can fit.
 - **Rejected:** the forms of the fields and of the limits in the description of each struct. Each program with a `Box{Int}` would have them, and only a general code reads them.
-- **Shown by:** [GeneralCodeTest.jl](../../test/GeneralCodeTest.jl), [MadeTypeTest.jl](../../test/MadeTypeTest.jl), [GeneralConditionTest.jl](../../test/GeneralConditionTest.jl), [HiddenComparisonTest.jl](../../test/HiddenComparisonTest.jl) and the random comparison
+- **Shown by:** [GeneralCodeTest.jl](../../test/GeneralCodeTest.jl), [MadeTypeTest.jl](../../test/MadeTypeTest.jl), [MadeTypeDescriptionTest.jl](../../test/MadeTypeDescriptionTest.jl), [GeneralConditionTest.jl](../../test/GeneralConditionTest.jl), [HiddenComparisonTest.jl](../../test/HiddenComparisonTest.jl) and the random comparison
   `type-parameters` of [run-comparisons.jl](../../test/run-comparisons.jl), beside stock Julia. A run process with `-DCHECK_MADE_TYPES` makes each type of the program again and compares its description with that of the compiler.
 
 ## 189. Two signs are operators without a meaning in the language
@@ -5777,8 +5780,8 @@ the work. The points about the made slots and about the order of the methods are
   walk with its own state.
 - **The facts are those of the plain loop.** The test of the length stands right before the read, so the read of a `zip` throws no `BoundsError`.
 - **Both names belong to the language now,** as `eachindex` does, and a program can not define them.
-- **`enumerate(items)` at another place is a value of the library,** as in Julia, for example in `map(f, enumerate(items))`. The struct `Enumerate` has a type parameter and an `iterate` with a tuple in each pass. This is the slow way above, so the loop
-  does not use it. The method of the library is the only one, because a method that the loop does not call gives other results than in Julia.
+- **`enumerate(items)` and `zip(items, others)` at another place are values of the library,** as in Julia, for example in `map(f, enumerate(items))`. The structs `Enumerate` and `Zip` have type parameters and an `iterate` with a tuple in each pass. This is
+  the slow way above, so the loop does not use them. A method for another type is an error of the edit, because the loop does not call it, and Julia does.
 - **Rejected:** a rewrite in the reader. The reader knows no types, so it can not know that a struct needs `iterate`, and the text of a method would get another form.
 - **Shown by:** [JoinedLoopTest.jl](../../test/JoinedLoopTest.jl), which compares each kind of list with stock Julia, with known and with open types.
 
@@ -6388,6 +6391,7 @@ answer was: "Yes, I agree with the proposed return rule".
 ```julia
 double(count) = 2 * count                       # one expression gives its value
 name_size(count) = count > 9 ? "many" : "few"
+set_count!(box, count) = (box.count = count)    # an assignment gives the value behind its `=`
 add_line = line -> (push!(lines, line); length(lines))
 
 area(box) = let width = box.width               # a block of lines needs a `return`
@@ -6404,6 +6408,8 @@ end
 
 - **A block of lines** is the block of a `function` and of a `do`. It is also a `begin`, an `if`, a `try` or a `let` directly behind a `=` of a function or a `->`, in parentheses too, in one line too, and with a mark such as `@inbounds` before it.
 - **One expression** is each other value there, also `a ? b : c` and `(a; b)`.
+- **An index in a line of its own** is a statement when it calls a method of the program, as in `request[]`, because it is a call as `read(request)` is. An `items[1]` that calls no method stays an error, so it still names a forgotten `return`. This point
+  is a proposal of the assistant.
 - **A block that is a part of an expression is no block of the function,** so it keeps its last value:
 
 ```julia
@@ -6499,7 +6505,7 @@ change(insert, [1, 2], 3)
 
 ## 270. Regular expressions have an own engine, and a literal has machine code of its own
 
-**The engine is built, the literals and their machine code are not** ([the design](../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45)). **The own engine and the machine code for the literals: the owner,
+**The engine and the literals are built, the machine code of the literals is not** ([the design](../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45)). **The own engine and the machine code for the literals: the owner,
 2026-12-27.** This took the place of the decision of 2026-12-17 to use PCRE2, the C library that Julia uses.
 
 - **The engine is code of the library.** It reads a pattern into a tree, writes steps from it, and goes through the steps. `Regex(text)` for a text that only the run knows uses it.
@@ -6758,7 +6764,7 @@ as that editor keeps many values of open types, and the run process found the sa
 - **Cost:** a process of an instance and a process of a small program have 4 kB more memory, because the table of the symbols has 8 kB and a process uses only some of its pages. A file of an executable gets 4 kB more when its code
   comes over the end of a page.
 - **Shown by:** "a walk over a long tuple continues where the last one stopped" in [OpenTupleTest.jl](../../test/OpenTupleTest.jl), also with a search at each allocation that moves all values, and the run of `run_refused` in
-  [MadeTypeTest.jl](../../test/MadeTypeTest.jl).
+  [MadeTypeDescriptionTest.jl](../../test/MadeTypeDescriptionTest.jl).
 
 ## 281. A place calls a method of `convert` for a value that does not fit
 
@@ -7204,7 +7210,7 @@ The other points below are proposals of the assistant.
   call that selects its method in the run knows no type before it.
 - **Rejected: a list in the place of the rule,** as the converter of ProjecturEd writes it. It computes the items behind the one at which `any` or `first` stops, and it takes memory for all of them.
 - **Rejected: a loop that the compiler writes for `sum`, `any` and each other known function.** A function of a program that takes a rule would need the value all the same.
-- **Shown by:** [GeneratorTest.jl](../../test/GeneratorTest.jl) and [GeneratorValueTest.jl](../../test/GeneratorValueTest.jl), 232 calls with several lists each beside stock Julia, 21 of them with the order in which the rule and the call compute.
+- **Shown by:** [GeneratorTest.jl](../../test/GeneratorTest.jl), [GeneratorValueTest.jl](../../test/GeneratorValueTest.jl) and [GeneratorPairTest.jl](../../test/GeneratorPairTest.jl), 232 calls with several lists each beside stock Julia, 21 of them with the order in which the rule and the call compute.
 
 ## 308. A number is a part of the type of a struct, and the definitions say what a type parameter stands for
 
@@ -7401,6 +7407,18 @@ takes the exception too, one time for each place. Without a `catch`, the program
 - **`GIULIA_MISSING_FORM=stop` ends the run in an executable too.** The random comparisons need it, and they test the same file that a person gets. **Rejected:** an option of `giulia build`, with which a comparison tests another file.
 - **The run process takes away the types that are not complete,** when a missing form or a full stack comes in the middle of the work on them. Without this, the next use found a half made type, and the same call gave another answer the second time.
 - **Shown by:** [MissingFormTest.jl](../../test/MissingFormTest.jl).
+
+## 318. A dictionary from pairs of different types has the types of a list from a rule
+
+**Built** ([dictionary.gl](../../library/library/dictionary.gl)). **The owner** approved on 2026-12-29 that `Dict(:width => 1, :title => "x")` works as in Julia. The points below are proposals of the assistant. [library.md](../package/library/library.md#the-dictionaries) has the rule.
+
+- **The keys go into one list from a rule, and the values into another one.** The types of the two lists are those of the dictionary. Julia joins the types of the entries of a `Dict` with `promote_typejoin`, one entry after the other, and it has the same rule for `[x for x in items]`. So the library needs no new
+  code in the compiler or in the run process.
+- **Rejected: the rule of an array** ([decision 285](#285-the-array-and-the-variable-whose-values-have-two-types)). `[1 => 2, 1.5 => 3]` changes the `1` into `1.0`. `Dict(1 => 2, 1.5 => 3)` keeps the key `1` in Julia, and is a `Dict{Real,Int}`.
+- **`IdDict(1 => 2, 1.5 => 3)` is an `IdDict{Any,Int}`,** because Julia joins no types there: the keys or the values have a type only when all pairs have it.
+- **Pairs of one type have a method of their own,** so the compiler knows that `Dict(:a => 1, :b => 2)` is a `Dict{Symbol,Int}`. For pairs of different types it knows only `Dict`.
+- **Rejected: one method `Dict(entries::Pair...)` for all pairs,** as Julia has it. It would also take `Dict(pairs...)` when only the run knows the count. But a method with a repeated argument and no type parameter has one code for all calls, so the compiler did not know the type for pairs of one type.
+- **Shown by:** [DictionaryTypeTest.jl](../../test/DictionaryTypeTest.jl). 150 dictionaries from random pairs, with known and with open types, have the type, the entries and the print of stock Julia, in the order in which the program put the keys in.
 
 ## 320. The search for callers goes over the readers of a name once
 
@@ -7859,7 +7877,7 @@ promote_type(S, T)     # the type of the items of `[x, y]`
 - **Rejected: a node of its own in the tree.** Each step of the compiler then needs a case for it, and a macro still sees no expression of Julia.
 - **Rejected: more methods in the library, one for each pair of types.** A method can not name the type for an `Int` and a `Float64`, so numbers of two types stay without a list.
 - **Price:** in the code for a macro, `[a; b]` is a call of `vcat`, where Julia has the expression `:vcat`.
-- **Shown by:** [JoinedListTest.jl](../../test/JoinedListTest.jl) with random parts of known and of open types beside stock Julia, the pairs of types in [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), and 10,644 forms of the text in
+- **Shown by:** [JoinedListTest.jl](../../test/JoinedListTest.jl) with random parts of known and of open types beside stock Julia, [JoinedValueTest.jl](../../test/JoinedValueTest.jl) with the types before the brackets, [JoinedPlaceTest.jl](../../test/JoinedPlaceTest.jl) with the places in a program, the pairs of types in [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), and 10,644 forms of the text in
   [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
 
 ## 354. A computed first value of a scoped value is the value of a constant
@@ -7959,6 +7977,25 @@ run(isa, (1, Int), ())     # true
 - **Rejected: the reader changes `===` as a value to a closure `(a, b) -> a === b`.** The print, the type and `===` of the value would then differ from Julia.
 - **Shown by:** [OperatorValueTest.jl](../../test/OperatorValueTest.jl), whose calls have the results and the exceptions of stock Julia.
 
+## 361. A question about the methods of a function takes each function that is a value
+
+**Built** on the branch `questions-about-methods`. The plan is
+[the-library-gets-the-functions-that-it-lacks.md](../../plan/pending/the-library-gets-the-functions-that-it-lacks.md). The form and the way to the answer are **a proposal** of the assistant.
+
+A program such as an editor asks whether a function in a variable takes a value, before it calls the function: `applicable(action, document)`. [Decision 111](#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)
+answers only a `hasmethod` with the name of a function in the text.
+
+- **The forms are those of Julia:** `applicable(f, values...)`, `hasmethod(f, Tuple{T...})`, `hasmethod(f, Tuple{T...}, names)` and `which(f, Tuple{T...}).sig`.
+- **Each function has one block of its own,** `asks typeof(f)`, with an entry for each count of values that a method takes. An entry names the slot `has f(Any)`, which decision 111 has already. So a call, a `hasmethod` and an `applicable` have
+  one rule and one table for the winner.
+- **A program without such a question pays nothing.** The blocks of all functions come in only with the slot `calls of questions`, which the code of a question about an unknown function names.
+- **`which` gives a `Method` with one field, `sig`.** The type of a signature is a tuple type. `Tuple{typeof(make),Type{Label}}` is a new kind of type, which stands only as a value.
+- **Rejected: the run process answers from the selection of a call.** The block of a call compiles the code of each method, and a question calls none of them.
+- **Rejected: `false` where the language does not know the answer,** as for `applicable(sqrt, "a")`. A wrong answer in silence is worse than a run that ends with a message.
+- **Rejected: a `Method` with the fields `name`, `file`, `line` and `module` now.** No program that Giulia converts reads them from a `which`. They can come later and change no text.
+- **Cost:** `which` is a name of the language, so a program can add methods to it only as `Base.which`. `which(name)` for the path of a program is a method of this function.
+- **Shown by:** [MethodQuestionTest.jl](../../test/MethodQuestionTest.jl): each question beside stock Julia, an edit of the methods in a server, and an executable. [RandomMethodTest.jl](../../test/RandomMethodTest.jl): random methods.
+
 ## 364. A matrix in brackets and a list with two loops are calls of the library
 
 **Built** ([Parser.gl](../../compiler/Parser.gl), [Printer.gl](../../compiler/Printer.gl), `matrix.gl` and `cartesian.gl` of the library). The coordinator of the sessions gave the work in the night of 2026-12-31. The design is a proposal of the assistant, and it follows Julia.
@@ -7974,7 +8011,7 @@ Any[1 2; 3 4]                         # Base._join_typed_rows(Any, …)
 - **Five functions have one name in each program,** `Base._join_rows`, `Base._join_typed_rows`, `Base._find_rule_shape`, `Base._shape_rule_items` and `Base._find_zip_places`. A store gives each other function of the library a number in its name, and the text of the form has no place for a number.
   The `_` says that no program calls them by their names.
 - **The values of both loops come before the first element,** as in Julia. The loops are then the loops of a list with two `for`, in the other order, because the first variable moves fastest. After the last element, the library puts the items into a matrix without a copy.
-- **The library decides between a matrix and a list** with a method of `find_item_shape` for each kind of value. `eachsplit`, `eachmatch`, `skipmissing`, `eachline` and a `Channel` know no count before their end, so the result is a list, as in Julia. A new kind of value without a method has the shape of a list with its `length`.
+- **The library decides between a matrix and a list** with the `IteratorSize` of each value, as Julia does. A collection that knows no count before its end, such as the one of `eachsplit`, gives a list.
 - **The rows are one list of values and one count for each row.** So one method takes each size, and a call needs no type for the shape. Values that are no lists have the type of the elements of `[x, y]`. Lists and matrices have the promoted type of their elements, as in Julia. The library checks the counts of the rows as Julia does and gives its texts.
 - **`CartesianIndex{N}` is a struct of the library** with a tuple of `N` numbers, and `CartesianIndices{N}` one with the ranges. A loop over the places of a matrix keeps two numbers, so it needs no memory for a place whose type is known.
 - **`end` in a row belongs to the index around the brackets,** as in `items[[1 end]]`. Without an index, the reader refuses it.

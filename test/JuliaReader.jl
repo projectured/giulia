@@ -391,7 +391,7 @@ function describe_definition(expression; has_values = false)
             value = Expr(:call, value.args[1].args..., value.args[2])
         end
         # Code for a macro can give a constant an operator.
-        is_type = value isa Symbol && !(value in LANGUAGE_VALUES) && !(IS_IN_CODE[] && value in VALUE_OPERATORS) || Meta.isexpr(value, :curly) || is_condition_type(value)
+        is_type = value isa Symbol && !(value in LANGUAGE_VALUES) && !(IS_IN_CODE[] && value in VALUE_OPERATORS) || Meta.isexpr(value, (:curly, :where)) || is_condition_type(value)
         if type !== nothing || !(value isa Symbol || is_type || is_literal(value) || has_literal_first_value(value))
             list = join_parts()
             if type === nothing && is_scoped_value(value)
@@ -486,6 +486,8 @@ end
 "The name of a type with its supertype, where `<: Any` says nothing, and its type parameters."
 function describe_head(head)
     head, supertype = Meta.isexpr(head, :(<:), 2) ? head.args : (head, :Any)
+    # The definition of a type below `Vector{T} where T` throws in Julia.
+    check(!Meta.isexpr(supertype, :where))
     name, parameters = split_braces(head)
     names = supertype === :Any ? [describe_name(name)] : [describe_name(name), string("<:", describe_type(supertype))]
     return names, describe_type_parameters(parameters)
@@ -604,7 +606,8 @@ function describe_new_variable(variable)
     is_named_function(variable) && return describe_statement(variable)
     check(Meta.isexpr(variable, :(=), 2))
     place = variable.args[1]
-    check(!Meta.isexpr(place, (:ref, :.)) && !(Meta.isexpr(place, :tuple) && !all(part -> part isa Symbol, place.args)))
+    check(!Meta.isexpr(place, (:ref, :.)))
+    Meta.isexpr(place, :tuple) && describe_part_names(place)
     return describe_statement(variable)
 end
 
@@ -617,14 +620,14 @@ function describe_closure_argument(argument)
     return join_parts("-", describe_type(type), "-", describe_part_names(names))
 end
 
-"One name or more in parentheses, each for a part of a tuple."
+"One name or more in parentheses, each for a part of a tuple. A part can be such a tuple itself."
 function describe_part_names(names)
-    check(!isempty(names.args) && all(name -> name isa Symbol, names.args))
+    check(!isempty(names.args) && all(name -> name isa Symbol || Meta.isexpr(name, :tuple), names.args))
     return join_parts("tuple", map(describe_part_name, names.args)...)
 end
 
 "A name with only the letter `_` stands for a part that nobody uses."
-describe_part_name(name) = is_unused_name(name) ? string(name) : describe_variable(name)
+describe_part_name(name) = Meta.isexpr(name, :tuple) ? describe_part_names(name) : is_unused_name(name) ? string(name) : describe_variable(name)
 is_unused_name(name) = all(==('_'), string(name))
 
 "A place that an assignment gives a value."
@@ -707,6 +710,7 @@ end
 "A type. The reader knows no variables, so `typeof(f)` is the type of a function here also when `f` is a variable."
 function describe_type(type)
     is_condition_type(type) && return "Base.Condition"
+    Meta.isexpr(type, :where) && return describe_type(open_where_type(type))
     Meta.isexpr(type, :call, 2) && type.args[1] === :typeof && (type.args[2] isa Symbol || is_condition_type(type.args[2])) && return string("Typeof {", describe_value(type.args[2]), "}")
     type isa Symbol && return (check(!(type in (:Ptr, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
     is_named_tuple_type(type) && return describe_named_tuple_type(type)
@@ -772,6 +776,33 @@ function describe_run_part(part)
     return description === nothing ? describe_value(part) : description
 end
 
+"A type with a `where` as the same type without it, or an error when the language has no such type."
+function open_where_type(type)
+    type, parameters = split_where(type)
+    check(!isempty(parameters))
+    limits = map(parameters) do parameter
+        parameter isa Symbol && return parameter => :Any
+        check(Meta.isexpr(parameter, :(<:), 2) && parameter.args[1] isa Symbol)
+        return parameter.args[1] => parameter.args[2]
+    end
+    for (name, limit) in limits
+        check(count_name(type, name) == 1 && !any(other -> count_name(last(other), name) > 0, limits))
+    end
+    return foldl(open_part, limits; init = type)
+end
+
+function open_part(type, (name, limit))
+    check(Meta.isexpr(type, :curly) && !(type.args[1] in (:Union, :NTuple, :NamedTuple, :Vararg)))
+    is_tuple = type.args[1] === :Tuple
+    parts = map(type.args[2:end]) do part
+        part === name && return is_tuple ? limit : Expr(:(<:), limit)
+        count_name(part, name) == 0 && return part
+        check(is_tuple)
+        return open_part(part, name => limit)
+    end
+    return Expr(:curly, type.args[1], parts...)
+end
+
 "The description of a type, or `nothing` for another value."
 find_description(describe, type) = try
     describe(type)
@@ -835,6 +866,8 @@ function describe_statement(statement)
     elseif head === :(=)
         if Meta.isexpr(args[1], :tuple)
             check(!isempty(args[1].args))
+            # A tuple in the tuple has a name in each place.
+            any(place -> Meta.isexpr(place, :tuple), args[1].args) && return join_parts("=", describe_part_names(args[1]), describe_value(args[2]))
             places = [place isa Symbol ? describe_part_name(place) : describe_place(place) for place in args[1].args]
             return join_parts("=", join_parts("tuple", places...), describe_value(args[2]))
         elseif Meta.isexpr(args[1], :(::), 2) && args[1].args[1] isa Symbol
@@ -876,7 +909,8 @@ function describe_statement(statement)
         block = join_parts("block", describe_statement(guarded))
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
-    check(head in (:call, :do) || is_async(statement) || is_macro_call(statement))
+    # Only the program says whether an index calls a method.
+    check(head in (:call, :do, :ref) || is_async(statement) || is_macro_call(statement))
     value = describe_value(statement)
     # A tuple that nobody uses is the value of `_`. In code for a macro, the call stays a call.
     return !IS_IN_CODE[] && head === :call && is_tuple_call(args) ? join_parts("=", "_", value) : value
@@ -923,6 +957,15 @@ const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :els
                :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa, :where)
 
 is_command(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] == GlobalRef(Core, Symbol("@cmd")) && value.args[3] isa String
+
+# The text of a pattern has one line, and its flags are small letters. The text of a change has no flags.
+is_pattern(value) = Meta.isexpr(value, :macrocall) && value.args[1] in (Symbol("@r_str"), Symbol("@s_str")) && all(part -> part isa String, value.args[3:end])
+
+"A pattern such as `r\"[a-z]+\"i`, or the text of a change such as `s\"\\1\"`, with the text that the macro of Julia gets."
+function describe_pattern(name, text, flags...)
+    check(!occursin(r"[\0\n\r]", text) && all(flag -> occursin(r"^[a-z]+$", flag), flags) && (name === Symbol("@r_str") ? length(flags) < 2 : isempty(flags)))
+    return join_parts(name, repr(text), map(repr, flags)...)
+end
 
 """
 The words of a command as `@cmd` of Julia takes them apart: a tuple with the texts and the values of each word. A text beside another text belongs to it.
@@ -1009,7 +1052,7 @@ function ends_with_action(value)
     value isa Unsigned && return true
     Meta.isexpr(value, (:&&, :||)) && return ends_with_action(value.args[2])
     Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|> || any(is_list, value.args)
-    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :block, :if, :try, :let)) || is_async(value) || is_macro_call(value)
+    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :ref, :block, :if, :try, :let)) || is_async(value) || is_macro_call(value)
 end
 
 "The functions of the language whose calls give no value."
@@ -1164,6 +1207,8 @@ function describe_value(value)
         return describe_quote(only(args))
     elseif is_macro_call(value)
         return describe_macro_call(value)
+    elseif head === :where
+        return describe_value(open_where_type(value))
     elseif head === :curly || is_named_tuple_type(value)
         return describe_value_type(value)
     elseif is_condition_type(value)
@@ -1218,6 +1263,8 @@ function describe_value(value)
         return join_parts("<:", map(describe_value, args)...)
     elseif is_command(value)
         return describe_command(args[3])
+    elseif is_pattern(value)
+        return describe_pattern(args[1], args[3:end]...)
     elseif is_async(value)
         # `@async value` holds the function `() -> value`.
         check(length(args) == 3)
@@ -1241,7 +1288,7 @@ function describe_value(value)
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
         value_count = sum(argument -> Meta.isexpr(argument, :parameters) ? length(argument.args) : 1, args[2:end]; init = 0)
         check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || value_count == 1) && (family !== :Val || length(args) == 1))
-        check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
+        check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:), 1), args[1].args))
         return describe_call(describe_value_type(args[1]), args[2:end]; has_keywords = family !== :new)
     elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
         check(!is_named_tuple_type(args[1]))
@@ -1250,16 +1297,18 @@ function describe_value(value)
     args[1] === :ccall && return describe_c_call(args)
     args == [:NamedTuple] && return "(named)"
     args[1] === :hasmethod && return describe_question(args)
+    args[1] === :applicable && check(length(args) > 1 && !any(argument -> Meta.isexpr(argument, (:kw, :parameters, :...)), args))
     args[1] === :with && return describe_with(args)
     args[1] === :disable_sigint && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     args[1] === :invoke && return describe_invoke(args)
     args[1] === :rand && return describe_random(args)
     any(argument -> Meta.isexpr(argument, :...), args) && return describe_list_call(args)
+    args[1] === :which && length(args) != 2 && return describe_signature_question(args)
     if args[1] === :isa
         check(length(args) == 3)
         # A type that only the run knows is a value, as in `x isa typeof(y)`.
         is_written = args[3] isa Symbol || Meta.isexpr(args[3], :curly) || is_condition_type(args[3]) || is_named_tuple_type(args[3])
-        return join_parts("isa", describe_value(args[2]), is_written ? describe_type(args[3]) : describe_value(args[3]))
+        return join_parts("isa", describe_value(args[2]), is_written ? describe_value_type(args[3]) : describe_value(args[3]))
     end
     args[1] === :Tuple && return describe_tuple_call(args)
     # `(<:)(a, b)` is `a <: b`.
@@ -1451,10 +1500,29 @@ function describe_named_parts(args)
     return [name === nothing ? join_parts("kw", describe_call_value(value)) : join_parts("kw", describe_name(name), describe_value(value)) for (name, value) in parts]
 end
 
-"`hasmethod(f, Tuple{T...})` with the name of a function, and with written types or `typeof(x)` of a variable."
+"`hasmethod(f, Tuple{T...})` with a function, and with types that the text or the run gives. The names of keywords can stand behind the types."
 function describe_question(args)
-    check(length(args) == 3)
-    return join_parts("hasmethod", describe_variable(args[2]), describe_question_types(args))
+    check(3 <= length(args) <= 4 && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
+    return join_parts("hasmethod", describe_value(args[2]), describe_asked_types(args[3]), map(describe_value, args[4:end])...)
+end
+
+"`which(f, Tuple{T...})` with the name of a function."
+function describe_signature_question(args)
+    check(length(args) == 3 && args[2] isa Symbol)
+    return join_parts("which", describe_variable(args[2]), describe_asked_types(args[3]))
+end
+
+"The types of a question. The tree of Julia does not show whether a name is a variable, so each part can be a type or a value that gives one."
+function describe_asked_types(tuple)
+    Meta.isexpr(tuple, :where) && return describe_asked_types(open_where_type(tuple))
+    check(Meta.isexpr(tuple, :curly) && tuple.args[1] === :Tuple)
+    return join_parts("curly", "Tuple", map(describe_asked_type, tuple.args[2:end])...)
+end
+
+function describe_asked_type(type)
+    description = find_description(describe_type, type)
+    description === nothing || return description
+    return Meta.isexpr(type, :curly, 2) && type.args[1] === :Type ? string("Type{", describe_value(type.args[2]), "}") : describe_value(type)
 end
 
 "`invoke(f, Tuple{T...}, values...)`: the call `f(values...)`, and the types."
@@ -1467,8 +1535,9 @@ function describe_invoke(args)
 end
 
 function describe_question_types(args)
-    check(args[2] isa Symbol && Meta.isexpr(args[3], :curly) && args[3].args[1] === :Tuple)
-    return join_parts("curly", "Tuple", map(describe_type, args[3].args[2:end])...)
+    tuple = Meta.isexpr(args[3], :where) ? open_where_type(args[3]) : args[3]
+    check(args[2] isa Symbol && Meta.isexpr(tuple, :curly) && tuple.args[1] === :Tuple)
+    return join_parts("curly", "Tuple", map(describe_type, tuple.args[2:end])...)
 end
 
 function describe_c_call(args)
@@ -1553,12 +1622,19 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
     kind == Compiler.NODE_COMMAND && return join_parts("command", (describe_node(names, word) for word in Compiler.read_command_words(names, name, children).words)...)
-    if kind == Compiler.NODE_JOINED_TEXT
+    if kind == Compiler.NODE_PATTERN
+        flags = Compiler.get_pattern_flags(name)
+        return join_parts("@$(first(name))_str", repr(Compiler.read_pattern_text(name)), (isempty(flags) ? () : (repr(flags),))...)
+    elseif kind == Compiler.NODE_JOINED_TEXT
         # The first part and each second one after it are fixed texts, which can be empty.
         written = [isodd(index) ? part : join_parts("\$", part) for (index, part) in enumerate(parts) if part != "\"\"" || iseven(index)]
         return join_parts("text", written...)
     end
     kind == Compiler.NODE_NAME && return name
+    if kind == Compiler.NODE_CALL && node.name in (Compiler.NAME_HASMETHOD, Compiler.NAME_WHICH) && length(children) > 1 && is_run_type(children[2])
+        # The types of a question that the run process answers.
+        parts[2] = join_parts("curly", "Tuple", (describe_asked_type(names, type) for type in children[2].children[2:end])...)
+    end
     kind in (Compiler.NODE_CALL, Compiler.NODE_PAIR) && return join_parts(name, parts...)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
@@ -1617,6 +1693,12 @@ describe_listed_type(node, text) = node.kind == Compiler.NODE_CALL ? replace(tex
 is_run_type(node) = node.kind == Compiler.NODE_PARAMETERS && node.name == 0
 has_run_type(node) = is_run_type(node) || any(has_run_type, node.children)
 describe_run_part(node, text) = length(node.children) == 1 && only(node.children).kind == Compiler.NODE_NAME ? describe_listed_type(node, text) : text
+
+"A type in a question that the run process answers. `Type{type}` with a variable keeps its braces."
+function describe_asked_type(names, node)
+    node.kind == Compiler.NODE_PARAMETERS && node.name == Compiler.NAME_TYPE_TYPE && return string("Type{", describe_node(names, only(node.children)), "}")
+    return describe_run_part(node, describe_node(names, node))
+end
 
 "The block of a closure, where one statement stands as `describe_closure_block` of `JuliaReader` gives it."
 function describe_closure_block(names, block)

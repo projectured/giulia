@@ -1636,6 +1636,8 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
     elseif statement.kind == NODE_LIST_CALL
         keep_call_type!(statement, find_list_call_type!(checker, statement))
         count_hidden_call!(checker, statement)
+    elseif statement.kind == NODE_INDEX || statement.kind == NODE_EMPTY_ARRAY
+        check_index_statement!(checker, statement)
     elseif statement.kind == NODE_CLOSURE
         # A local function is a variable that gets the closure.
         type = find_value_type!(checker, statement)
@@ -3196,6 +3198,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = find_joined_text_type!(checker, node)
     elseif node.kind == NODE_COMMAND
         type = find_command_type!(checker, node)
+    elseif node.kind == NODE_PATTERN
+        type = find_pattern_type!(checker, node)
     elseif node.kind == NODE_NAME
         type = find_name_type!(checker, node)
     elseif node.kind == NODE_CONSTANT_READ
@@ -3311,6 +3315,8 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         return NAME_FLOAT32
     elseif node.name == NAME_C_NULL
         return get_address_type(program.names, NAME_NOTHING_TYPE)
+    elseif is_signature_type(program.names, node.name)
+        return find_signature_type!(checker, node)
     elseif stands_for_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
@@ -3335,9 +3341,6 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         return find_function_value_type!(checker, node)
     elseif node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " is no value; write a closure with an index, such as `(object, index) -> object[index]`"]))
-        return 0
-    elseif node.name == NAME_ZIP
-        add_check_error!(checker, node, ZIP_FORM)
         return 0
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         name = get_text(program.names, node.name)
@@ -3613,6 +3616,14 @@ const UNSEEN_ELEMENT = -1
 
 const MATRIX_LIST_FORM = "a list from a rule with the elements of a matrix is a matrix in Julia, and this is not in the language yet; write a loop that fills a `Matrix{T}(undef, size(matrix))`"
 
+const PRODUCT_LIST_FORM = "a list from a rule with the items of `product` has a dimension for each collection in Julia, and this is not in the language yet; an `if` in the rule makes a list, as in `[f(x) for x in items if true]`"
+
+# Whether a type is a `ProductIterator` of the library, whose items have a place in each of its collections.
+function is_product_type(program::Program, type::Int)::Bool
+    family = has_braces(program.names, type) ? get_type_family(program.names, type) : type
+    return ask_shown_name(program, family) == "ProductIterator"
+end
+
 # In Julia, `[f(x) for x in matrix]` has the rows and the columns of the matrix, and an `if` or a second `for` makes a list. The run tests a value whose type it alone knows.
 function check_rule_shape!(checker::FunctionChecker, node::Node)
     loop = node.children[2]
@@ -3625,6 +3636,8 @@ function check_rule_shape!(checker::FunctionChecker, node::Node)
         return
     elseif is_subtype(checker.program, type, NAME_ABSTRACT_MATRIX)
         add_check_error!(checker, node, MATRIX_LIST_FORM)
+    elseif is_product_type(checker.program, type)
+        add_check_error!(checker, node, PRODUCT_LIST_FORM)
     elseif is_open_type(checker.program, type) && can_meet(checker.program, type, NAME_ABSTRACT_MATRIX)
         loop.type = NAME_ABSTRACT_MATRIX
     end
@@ -4059,6 +4072,19 @@ function get_method_value(node::Node, index::Int, count::Int)
     return node.children[index - 1]
 end
 
+# Check an index whose value nothing uses, as in `request[]`. A method `getindex` of the program can do something, and the element of an array does nothing.
+function check_index_statement!(checker::FunctionChecker, node::Node)
+    if node.kind == NODE_INDEX
+        keep_call_type!(node, find_index_type!(checker, node))
+    else
+        find_value_type!(checker, node)
+    end
+    if node.type != 0 && !calls_method(node)
+        add_check_error!(checker, node, UNUSED_VALUE)
+    end
+    count_hidden_call!(checker, node)
+end
+
 # The type of `object[index]`. An array and a text have one index, and a struct has the parts that its methods take. With a type before the `[`, it is an
 # array with these elements.
 function find_index_type!(checker::FunctionChecker, node::Node)
@@ -4229,6 +4255,8 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `f ∘ g` needs a method of the program, such as `function Base.:(∘)(f, g)`, or a closure `x -> f(g(x))`"
     elseif node.name == NAME_PIPE
         other = "; `value |> f` needs a method of the program, such as `function Base.:(|>)(value, f)`, or the call `f(value)`"
+    elseif node.name == NAME_IN && length(types) == 1
+        other = "; `in(items)` needs a method of the program, such as `function Base.in(items)`, which the library has, or a closure `x -> x in items`"
     elseif node.name == NAME_IN
         other = "; `item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
     elseif node.name == NAME_LASTINDEX
@@ -4236,11 +4264,13 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
     elseif node.name == NAME_PAIR
         other = "; `a => b` needs a method of the program, such as `function Base.:(=>)(first::A, second::B) where {A, B}`, which the library has"
     elseif node.name == NAME_COLON
-        other = "; `first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for numbers of the type Int and for characters"
+        other = "; `first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for whole numbers and for characters"
     elseif node.name == NAME_EACHINDEX
         other = "; `eachindex(items)` as a value needs a method of the program, such as `function Base.eachindex(items::A) where {A<:AbstractVector}`, which the library has"
     elseif node.name == NAME_ENUMERATE
         other = "; `enumerate(items)` as a value needs a method of the program, such as `function Base.enumerate(items::I) where {I}`, which the library has"
+    elseif node.name == NAME_ZIP
+        other = "; `zip(items, others)` as a value needs a method of the program, such as `function Base.zip(items::I, others::J) where {I, J}`, which the library has for two and three values"
     elseif node.name == NAME_POWER
         other = "; `x ^ y` with a float as the exponent needs a method of the program, such as `function Base.:(^)(x::Float64, y::Float64)`, which the library has"
     elseif is_rule_name(node.name)
@@ -4637,7 +4667,9 @@ end
 # The types of the arguments select the function of a call. A call of a struct selects from its methods and its default constructor. A struct without a
 # method of its own has the checks of its fields, also for a value of an open type that its field takes.
 function find_call_type!(checker::FunctionChecker, node::Node)::Int
-    if node.name == NAME_PIPE
+    if is_signature_question(node) && !make_signature_call!(checker, node)
+        return 0
+    elseif node.name == NAME_PIPE
         # A statement such as `text |> add`.
         return find_operation_type!(checker, node)
     elseif is_listed_name(node.name) || node.name == NAME_IO_BUFFER && length(node.children) <= 1
@@ -5096,6 +5128,15 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_CMD_GEN
         add_check_error!(checker, node, "a command needs the method `Base.cmd_gen(words::Tuple)`, which the library has in the group `library/command.gl`")
         return 0
+    elseif node.name == NAME_R_STR
+        add_check_error!(checker, node, "a pattern needs the method `Base.r_str(pattern::String, flags::String)`, which the library has in the group `library/pattern.gl`")
+        return 0
+    elseif node.name == NAME_S_STR
+        add_check_error!(checker, node, "the text of a change needs the method `Base.s_str(text::String)`, which the library has in the group `library/replacement.gl`")
+        return 0
+    elseif node.name == NAME_WHICH
+        add_check_error!(checker, node, "`which(name)` needs a text, and `which(f, Tuple{T...})` needs the method `Base.which(signature::Type, ::Nothing)`; the library has both")
+        return 0
     elseif node.name == NAME_HASH
         if length(types) > 2
             add_check_error!(checker, node, "`hash` needs 1 or 2 values, as in `hash(x)` and `hash(x, seed)`")
@@ -5106,7 +5147,7 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_ITERATE
         add_iterate_error!(checker, node, types)
         return 0
-    elseif node.name == NAME_LASTINDEX || node.name == NAME_EACHINDEX || node.name == NAME_ENUMERATE || is_rule_name(node.name)
+    elseif node.name == NAME_LASTINDEX || node.name == NAME_EACHINDEX || node.name == NAME_ENUMERATE || node.name == NAME_ZIP || is_rule_name(node.name)
         add_missing_operator!(checker, node, types)
         return 0
     elseif node.name == NAME_ISEQUAL && length(types) == 2
@@ -5205,8 +5246,18 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         end
         return NAME_NOTHING
     end
+    if node.name == NAME_APPLICABLE || node.name == NAME_HASMETHOD && is_function_question(checker.program, node)
+        make_question_call!(checker.program.names, node)
+    end
     if node.name == NAME_HASMETHOD
         return find_question_type!(checker, node)
+    elseif node.name == NAME_IS_APPLICABLE || node.name == NAME_HAS_METHOD
+        find_value_type!(checker, node.children[1])
+        return NAME_BOOL
+    elseif node.name == NAME_SIGNATURE
+        find_value_type!(checker, node.children[1])
+        node.target = add_slot!(checker, make_selection_slot(checker.program.names, SIGNATURE_SLOT_START, node.children[2].name))
+        return NAME_TYPE_TYPE
     elseif calls_first_value(node.name)
         return find_with_type!(checker, node)
     elseif node.name == NAME_RETHROW

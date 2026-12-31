@@ -79,6 +79,15 @@ function get_constant_name(program::Program, slot::Int)
     return find_function_name(program, get_inner_slot(program.names, slot))
 end
 
+# The definition of the constant of a slot such as `value WHITE()`, or 0 for the constant of a literal, which has none.
+function find_constant_definition(program::Program, slot::Int)::Int
+    name = get_constant_name(program, slot)
+    if is_literal_constant(get_text(program.names, name))
+        return 0
+    end
+    return name
+end
+
 # The slot with the code of a definition: that of the value for a computed constant, and the slot itself for each other definition. The slot of a method
 # says that it is no constant, so this reads no tree of a method. A definition in the call of a macro has the slot 0, because its text is no text of the program.
 function find_code_slot(program::Program, slot::Int)
@@ -117,6 +126,9 @@ end
 
 # The method that gives the value of a computed constant, or a `NODE_NONE` when the program has no such constant.
 function make_value_tree(program::Program, slot::Int)
+    if is_literal_constant(get_text(program.names, get_constant_name(program, slot)))
+        return make_literal_tree(program.names, get_constant_name(program, slot))
+    end
     tree = ask_tree(program, get_constant_name(program, slot))
     if !is_computed_constant(tree)
         return make_node(NODE_NONE, 0, Node[])

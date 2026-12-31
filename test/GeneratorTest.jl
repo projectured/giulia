@@ -1,5 +1,5 @@
-# A list from a rule without brackets, such as `sum(x * x for x in items if x > 1)`: the calls with a list of numbers or with a text, and what the language refuses. `GeneratorValueTest` has the
-# calls with other values.
+# A list from a rule without brackets, such as `sum(x * x for x in items if x > 1)`: the calls with a list of numbers or with a text, and what the language refuses. `GeneratorValueTest` and
+# `GeneratorPairTest` have the calls with other values.
 
 load_helpers("GeneratorUse")
 

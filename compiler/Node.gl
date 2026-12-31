@@ -119,6 +119,9 @@ const NODE_STEPS = 75                        # only in the checker: some stateme
                                              # give the value to, or 0. When no path comes to the value, the type is `nothing`, and a cut node has only the statements. A node with
                                              # the name `nothing` holds a call that can come without a value, and then `nothing`
 
+const NODE_PATTERN = 76                      # a pattern such as `r"[a-z]+"i`, or the text of a change such as `s"\1"`: `name` is the literal as it is written. The checker puts the read of
+                                             # its constant in its place, so no code of a function has one.
+
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
 # assignment or of a `for`, the place of a field, or the called slot of a call.
@@ -243,14 +246,42 @@ function is_counted(values::Node)
     return has_range_form(values) && values.type == 0
 end
 
-# The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple, or the one place.
+# The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple and of the tuples in it, or the one place.
 function list_given_places(node::Node)
     if node.kind == NODE_FOR
-        return node.children[3].children
+        return list_tuple_places(node.children[3])
     elseif node.children[1].kind == NODE_TUPLE
-        return node.children[1].children
+        return list_tuple_places(node.children[1])
     end
     return [node.children[1]]
+end
+
+# Whether a tuple of places has another tuple in it, as in `for (index, (name, value)) in items`. The check works on a tree without one (`open_inner_tuples!`).
+function has_inner_tuple(tuple::Node)
+    for place in tuple.children
+        if place.kind == NODE_TUPLE
+            return true
+        end
+    end
+    return false
+end
+
+# The places in a tuple and in the tuples in it, from left to right.
+function list_tuple_places(tuple::Node)::Vector{Node}
+    if !has_inner_tuple(tuple)
+        return tuple.children
+    end
+    found = Node[]
+    for place in tuple.children
+        if place.kind == NODE_TUPLE
+            for inner in list_tuple_places(place)
+                push!(found, inner)
+            end
+        else
+            push!(found, place)
+        end
+    end
+    return found
 end
 
 # Whether a node itself gives a variable a value: an assignment, a `try` with a name for its exception, or a local function. The nodes in it do not count.
@@ -311,7 +342,7 @@ end
 # The names of the variables in the parentheses of a loop or of an argument of a closure.
 function list_part_names(names::TextTable, tuple::Node)
     found = Int[]
-    for place in tuple.children
+    for place in list_tuple_places(tuple)
         if !is_unused_name(names, place.name)
             push!(found, place.name)
         end
@@ -727,10 +758,10 @@ function has_jump(node::Node)::Bool
 end
 
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
-# or `a + b`, or the read of a scoped value or of a computed constant. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
+# or `a + b`, or the read of a scoped value or of a computed constant. `target` is then the place of its slot in the called slots. A `hasmethod` and a `which` only name a slot.
 function calls_method(node::Node)
     return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_LIST_CALL || node.kind == NODE_CONSTANT_READ ||
-                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
+                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD && node.name != NAME_SIGNATURE)
 end
 
 # Whether a node is a method of the call of a value, such as `function (limit::AtLeast)(value::Int)`. The value is its first argument.
@@ -943,7 +974,7 @@ function read_node_start!(reader::TextReader, names::TextTable)
     name = 0
     if kind == NODE_INTEGER || kind == NODE_BOOL || kind == NODE_CHARACTER
         name = read_integer(reader.text, first, last - 1)
-    elseif last > first || kind == NODE_TEXT || kind == NODE_SYMBOL || kind == NODE_COMMAND
+    elseif last > first || kind == NODE_TEXT || kind == NODE_SYMBOL || kind == NODE_COMMAND || kind == NODE_PATTERN
         name = get_number!(names, get_text_part(reader.text, first, last - 1))
     end
     reader.place = last + 1

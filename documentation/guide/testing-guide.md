@@ -549,6 +549,7 @@ Some kinds of tests are special:
   an object that can have the type.
 - **A part of a program:** a plain model selects the changes of two branches by random names, groups and definitions, and `compare` gives the same changes in each form. Each function of a random program gives the same
   result in a program that has only the definitions of `--reached-by`. After a random edit, mostly with an error, each test with another result has the edit in the part of `--reached-by` for this test.
+  The reason of a `MethodError` is not a part of the result, because it also names methods that do not take the values.
 - **The lists of open uses:** each field of a random program gets a new name, in both servers. Each test that then does not pass used a definition that the answer lists with a test, and a run that stops at
   a missing field stops in such a definition. With the old name again, the tests pass again and the answer has no list.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
@@ -714,7 +715,7 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
 | --- | --- | --- | --- |
 | `names` | the names that no function can have, and the order of the operators | none | |
 | `reader` | chosen texts, and the slots of methods with type parameters | 11,000 random texts: the reader and the parser of Julia accept the same texts and give the same trees | 4 s |
-| `printer` | the texts of the compiler, of the programs of the language, and of each layout at each place | 60 random programs and 1,260 texts with another layout: the reader and the parser of Julia read the same program from the printed text, and no comment is lost | 6 s |
+| `printer` | the texts of the compiler, of the programs of the language, and of each layout at each place | 60 random programs and 1,260 texts with another layout: the reader and the parser of Julia read the same program from the printed text, and no comment is lost. Each note has the same node, kind and text; the order of the notes of two nodes has no meaning | 6 s |
 | `language` | the tests of the language in Giulia, which stock Julia runs too; each call of the program `LanguageProgram.gl`, in an executable and in an instance; programs with conditions, restrictions and declarations; and the summaries of random programs, also with faults that the check must find | 20 random programs with 6 calls each, 20 programs of objects, some of them with exceptions, `Ref`, scoped values or tasks, and 5 programs with cycles of calls: the results and the exceptions are those of stock Julia, and the compiler selects the method that `which` of stock Julia gives. What the summary of a method says holds in the run of stock Julia, and so do the depth of its calls and the bytes that it makes | 25 s |
 | `tests` | the programs of the tests that [program-groups](../../test/program-groups) names: stock Julia runs their tests, and each one ends as the test in Giulia says | none | |
 | `library` | each character | 1,250 calls of each function of the folder `library`, and 10 random programs that call them, and 25 random bodies that give them collections and texts of many types: Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results | 9 s |

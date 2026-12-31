@@ -6,7 +6,8 @@
 enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QUESTION_SUPERTYPE, TYPE_QUESTION_BELOW, TYPE_QUESTION_ABSTRACT, TYPE_QUESTION_CONCRETE,
                     TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS, TYPE_QUESTION_DATA_TYPE, TYPE_QUESTION_HOLDS,
                     TYPE_QUESTION_WITHOUT_BRACES, TYPE_QUESTION_NUMBER, TYPE_QUESTION_NEEDED, TYPE_QUESTION_OF_VALUE, TYPE_QUESTION_SELECTED, TYPE_QUESTION_SAME,
-                    TYPE_QUESTION_SAME_OF_VALUES, TYPE_QUESTION_VECTOR, TYPE_QUESTION_BRACES, TYPE_QUESTION_PROMOTED };
+                    TYPE_QUESTION_SAME_OF_VALUES, TYPE_QUESTION_VECTOR, TYPE_QUESTION_BRACES, TYPE_QUESTION_PROMOTED,
+                    TYPE_QUESTION_APPLICABLE, TYPE_QUESTION_HAS_METHOD, TYPE_QUESTION_SIGNATURE };
 
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
 static const int64_t *get_type_list(const TypeDescription *description) { return description->places + description->place_count; }
@@ -208,12 +209,12 @@ static int64_t fill_braces(char **table, int64_t family, const Array *values) {
     int64_t forms_slot = 0, count = 1;
     const int64_t *calls = find_kept_block(table, description->constructors);
     if (!is_array && calls) {
-        forms_slot = calls[1 + 2 * calls[0]];
+        forms_slot = calls[2 + 2 * calls[0]];
         if (!forms_slot) stop_field(table, "the type %s takes no types in braces, as in Julia", name_type(table, family));
         const int64_t *forms = find_kept_block(table, forms_slot);
         if (!forms) fail("a type in braces does not have the block of the type before them");
-        // The kind and the slot of the calls, and then the list of the calls of a value.
-        count = forms[3 + 2 * forms[2]];
+        // The kind and the slot of the calls, and then the list of the calls of a value with the slot of the questions about them.
+        count = forms[4 + 2 * forms[2]];
     } else if (!is_array) {
         stop_field(table, "types in the braces of %s, when only the run knows this name, are not in the language yet", name_type(table, family));
     }
@@ -227,15 +228,19 @@ static int64_t fill_braces(char **table, int64_t family, const Array *values) {
     return (int64_t)table[type];
 }
 
+static bool answer_method_question(char **table, const Array *asked, bool has_types);
+static int64_t find_asked_signature(char **table, const Array *asked, int64_t slot);
 // `promote_type` of two types (`PromotedType.h`).
 static int64_t promote_types(char **table, int64_t type, int64_t other, const int64_t *types);
 
 // `asked` and `other` are the addresses of two descriptions. `other` is the right side of `<:`, `Any` for `supertype`, `Vector` for the type without its braces, `Type` for the type as a value, and NULL for each other question.
-// For `value isa T`, `asked` is `T`, and `other` is a value of an open type.
+// For `value isa T`, `asked` is `T`, and `other` is a value of an open type. For a question about a method, `asked` is an array (`MethodQuestion.h`).
 static int64_t ask_type(char **table, int64_t question, const char *asked, const char *other) {
-    // These three ask about values, and not about a type.
+    // These six ask about values, and not about a type.
     if (question == TYPE_QUESTION_OF_VALUE) return find_exact_type(table, asked);
     if (question == TYPE_QUESTION_SAME_OF_VALUES) return have_same_type(table, asked, other);
+    if (question == TYPE_QUESTION_APPLICABLE || question == TYPE_QUESTION_HAS_METHOD) return answer_method_question(table, (const Array *)asked, question == TYPE_QUESTION_HAS_METHOD);
+    if (question == TYPE_QUESTION_SIGNATURE) return find_asked_signature(table, (const Array *)asked, (int64_t)other);
     if (question == TYPE_QUESTION_SELECTED) return (int64_t)complete_selected_types(table, (const int64_t *)asked, (const char *const *)other);
     const TypeDescription *description = (const TypeDescription *)asked;
     const JuliaPart *part = find_julia_part(description);
@@ -249,12 +254,12 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_SUPERTYPE: return find_supertype(table, part->type, other_type);
     case TYPE_QUESTION_BELOW: return is_subtype(table, part->type, other_type);
     case TYPE_QUESTION_HOLDS: return can_hold_value(table, part->type, other);
-    case TYPE_QUESTION_ABSTRACT: return (description->kind == DESCRIPTION_ABSTRACT && !is_open_struct(part)) || (description->kind == DESCRIPTION_UNION && !is_union_description(description));
+    case TYPE_QUESTION_ABSTRACT: return (description->kind == DESCRIPTION_ABSTRACT && !is_open_struct(part) && !is_signature_description(description)) || (description->kind == DESCRIPTION_UNION && !is_union_description(description));
     case TYPE_QUESTION_CONCRETE: return is_concrete_type(table, part->type);
     case TYPE_QUESTION_STRUCT:
         // The kinds up to that of a character are those of the primitive types and that of a text, which is a struct in Julia.
         if (part->kind == VALUE_PRIMITIVE || (is_open_struct(part) && part->count == OPEN_PRIMITIVE)) return false;
-        return part->kind == VALUE_TEXT || is_open_struct(part) || (part->kind > VALUE_CHAR && description->kind != DESCRIPTION_ABSTRACT && description->kind != DESCRIPTION_UNION);
+        return part->kind == VALUE_TEXT || is_open_struct(part) || is_signature_description(description) || (part->kind > VALUE_CHAR && description->kind != DESCRIPTION_ABSTRACT && description->kind != DESCRIPTION_UNION);
     case TYPE_QUESTION_MUTABLE: return is_open_struct(part) ? part->count == OPEN_MUTABLE_STRUCT : has_identity(description);
     case TYPE_QUESTION_VALUE: return make_type_value(table, part->type, other_type);
     case TYPE_QUESTION_BITS:

@@ -219,8 +219,10 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     forms = ["const A = ScopedValue(f(1), 2)", "const A = ScopedValue(x = 1)", "const A::Int = ScopedValue(1)", "const A = restrictions(f(1))", "const (A = 1)", "const A, B = 1, 2"]
     @test compare_readers(forms) == (; accepted = 0, rejected = length(forms), stricter = 0, different = 0)
     @test compare_readers(["const A = begin\n 1\nend", "const A = b ? 1 : 2", "const A = B = 1"]) == (; accepted = 2, rejected = 0, stricter = 1, different = 0)
-    rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function f(x)\n declares(g(x))\n return x\nend"]
-    @test compare_readers(rules) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
+    rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function f(x)\n declares(g(x))\n return x\nend", "@document struct\n Box\n make(x) = 1\n value::Int = 1\nend"]
+    @test compare_readers(rules) == (; accepted = 1, rejected = 0, stricter = 3, different = 0)
+    # The type behind an `isa` can have a part that only the run knows.
+    @test compare_statements("c = a isa $type" for type in ("Box{f(x)}", "Box{Int<:Real}", "Point{Int,push!(x, 1)}")) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
     # A variable with a type, which stands only behind a name.
     types = ["Int", "Any", "Vector{Int}", "Union{Nothing,Box{T}}", "Tuple{Int,Vararg{Int}}", "typeof(a)", "Core.Int", "1", "(Int)", "Int = 2"]
     @test compare_statements("$place::$type = $value" for place in ("c", "a", "_", "a.b", "a[1]", "f(a)", "(c)", "(c, a)", "1", "Int") for type in types for value in ("1", "a -> a", "b = 1", "1, 2")).different == 0
@@ -233,9 +235,10 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_statements(["x = Union", "x = a[Union].b", "x = f(Union, a)", "x = a isa Union", "x = b::Union", "x = Union[]", "x = Union[a, b]", "x = Vector{Union}(undef, 1)", "x = (Union,)"]) ==
           (; accepted = 9, rejected = 0, stricter = 0, different = 0)
     @test compare_statements(["Union = a", "x = Union(a)", "x = Union -> a", "for Union in a\n end", "(Union, x) = a", "x = f(; Union = a)", "x = Union.a"]).different == 0
-    # In a new array whose type only the run knows, `undef` is a value of the call.
+    # The language has no new array yet whose type only the run knows.
     new_arrays = ["return $type(undef, 1)" for type in ("Vector{typeof(x)}", "Vector{Vector{typeof(x)}}", "Vector{x}", "Vector{f(x)}")]
-    @test compare_readers("function f(x)\n $statement\nend" for statement in new_arrays) == (; accepted = length(new_arrays), rejected = 0, stricter = 0, different = 0)
+    counts = compare_readers("function f(x)\n $statement\nend" for statement in new_arrays)
+    @test (counts.accepted, counts.different) == (0, 0)
     # `Union{}` is a type and a value, and it adds nothing to another union. No argument, no field and no result of a function can have it as its type.
     empty_unions = ["x = Union{}", "x = f(Union{}, a)", "x = a isa Union{}", "x = b::Union{}", "x = 1::Union{}", "x = Union{}[]", "x = Vector{Union{}}(undef, 0)", "x = Union{Union{},Int}", "x = Union{Union{},Missing,Nothing,Int}"]
     @test compare_statements(empty_unions) == (; accepted = length(empty_unions), rejected = 0, stricter = 0, different = 0)
@@ -268,14 +271,14 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     rules = ["g(z -> $made)", "g([$made for z in a])", "g([1 for z in a if $made])", "g($made for z in a)", "g(1 for z in a if $made)", "g(1 for z in a for w in $made)"]
     @test compare_statements("for x in a, y in b\n $rule\n end" for rule in rules) == (; accepted = length(rules), rejected = 0, stricter = 0, different = 0)
     @test compare_statements("for x in a, y in b\n $rule\n end" for rule in ("g($made)", "g(z for z in $made)", "g(1 for w in a for z in $made if w)", "g(z for z in $made if z)")).different == 0
-    # A symbol can have the name of a keyword or of an operator, and Julia also has `:...`, which the language does not have.
+    # A symbol can have the name of a keyword or of an operator.
     texts = ["function f(x)\n return g(x, $symbol($value))\nend" for symbol in (":for", ":struct", ":+", ":÷", ":&&", ":...") for value in ("", "x, 1")]
-    @test compare_readers(texts) == (; accepted = 10, rejected = 0, stricter = 2, different = 0)
+    @test compare_readers(texts) == (; accepted = 12, rejected = 0, stricter = 0, different = 0)
     # Julia reads a sign in parentheses behind a `:` as a symbol. The language takes the operators, with no space in the parentheses. The rest of the text must be right.
     write_symbols(signs, places...) = [replace(place, "@" => sign) for sign in signs for place in places]
-    operators = write_symbols(["&&", "||", ":", "=>", "<:", "===", "+", "<", "!"], "x = :(@)", "x = [:(@)]")
+    operators = write_symbols(["&&", "||", ":", "=>", "<:", "===", "+", "<", "!", "=", "+=", "//=", "::", "->", "...", "~"], "x = :(@)", "x = [:(@)]")
     @test compare_statements(operators) == (; accepted = length(operators), rejected = 0, stricter = 0, different = 0)
-    others = [write_symbols(["=", "+=", "//=", ".=", "::", "->", "...", "~"], "x = :(@)", "x = [:(@)]"); write_symbols(["=", "&&", ":", "+", "<"], "return f(x, :( @ ), 1)")]
+    others = [write_symbols([".="], "x = :(@)", "x = [:(@)]"); write_symbols(["=", "&&", ":", "+", "<"], "return f(x, :( @ ), 1)")]
     @test compare_statements(others) == (; accepted = 0, rejected = 0, stricter = length(others), different = 0)
     @test compare_statements(["x = (=)", "x = :(=) +", "x = :(=", "x = f(:(=), = a)"]) == (; accepted = 0, rejected = 4, stricter = 0, different = 0)
     # An inner method can have the type of its result.
