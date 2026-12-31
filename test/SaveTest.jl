@@ -177,8 +177,15 @@ hide_long_numbers(text) = replace(text, r" [a-z][a-z0-9]{9}\b" => " …")
                 @test save() == refuse("model") && readdir(folder) == ["model"] && read(joinpath(other, "state.gl"), String) == "mine\n"
                 rm(joinpath(folder, "model")), write(joinpath(other, "hash"), Giulia.UNFINISHED_HASH), symlink(joinpath(other, "hash"), joinpath(folder, "hash"))
                 @test save() == refuse("hash") && readdir(folder) == ["hash"] && read(joinpath(other, "hash"), String) == Giulia.UNFINISHED_HASH
+                rm(joinpath(folder, "hash"))
+                # Nobody writes into the pipe, so a save that reads it waits without an end.
+                run(`mkfifo $(joinpath(folder, "main.gl"))`)
+                @test save() == "{\"error\": \"the folder <folder> can not have the files: main.gl is no plain file\"}\n" && readdir(folder) == ["main.gl"]
+                rm(joinpath(folder, "main.gl")), symlink(joinpath(other, "state.gl"), joinpath(folder, "main.gl"))
+                @test save() == refuse("main.gl") && readdir(folder) == ["main.gl"]
+                rm(joinpath(folder, "main.gl"))
                 # The folder of the save can be a link.
-                rm(joinpath(folder, "hash")), rm(folder), rm(joinpath(other, "hash")), rm(joinpath(other, "state.gl")), symlink(other, folder)
+                rm(folder), rm(joinpath(other, "hash")), rm(joinpath(other, "state.gl")), symlink(other, folder)
                 @test contains(save(), "\"written\": [\"hash\", \"model/state.gl\", \"numbers\"]") && isfile(joinpath(other, "model", "state.gl"))
                 rm(folder), mkdir(folder)
             end

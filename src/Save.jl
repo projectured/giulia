@@ -78,14 +78,17 @@ function delete_file(folder::String, name::String)
     end
 end
 
-"The texts of the files in a folder that belong to a program, by their names. A folder such as `.git` has none."
+"The texts of the files in a folder that belong to a program, by their names. A folder such as `.git` has none. Stop when one of them is a link, a pipe or a device."
 function read_folder(folder::String, start::String = "", files::Dict{String,String} = Dict{String,String}())
-    isdir(folder) || return files
-    for name in readdir(folder)
-        path = joinpath(folder, name)
+    isdir(joinpath(folder, start)) || return files
+    for name in readdir(joinpath(folder, start))
+        path = joinpath(folder, start, name)
         if isdir(path)
-            startswith(name, '.') || islink(path) || read_folder(path, "$start$name/", files)
+            startswith(name, '.') || islink(path) || read_folder(folder, "$start$name/", files)
         elseif is_program_file(start * name)
+            # The text of a pipe or of a device can have no end.
+            check_no_link(folder, start * name)
+            isfile(path) || throw(RequestException("the folder $folder can not have the files: $start$name is no plain file"))
             files[start * name] = read(path, String)
         end
     end

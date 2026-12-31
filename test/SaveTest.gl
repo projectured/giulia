@@ -372,7 +372,7 @@ function make_link(target::String, path::String)
     end
 end
 
-# A save writes only into its own folder, which can be a link itself. When a name that the save must write is a link, or a folder around it, no file changes.
+# A save reads and writes only in its own folder, which can be a link itself. When a file of a program is a link or a pipe there, or a folder that the save must write into is a link, no file changes.
 function test_save_stays_in_its_folder()
     declares(outside_effect)
     server = make_save_server()
@@ -394,6 +394,21 @@ function test_save_stays_in_its_folder()
     check_text(save_main(server, folder), combine_texts(["{\"error\": \"the folder <folder> can not have the files: hash", reason]))
     check_text(read_file(combine_texts([other, "/hash"])), UNFINISHED_HASH)
     delete_file(hash)
+    # Nobody writes into the pipe, so a save that reads it waits without an end.
+    for name in ["hash", "motion.gl", "model/other.gl"]
+        path = combine_texts([folder, "/", name])
+        make_folder(model)
+        if run_program(["mkfifo", path], UInt8[]).code != 0
+            error("there is no pipe")
+        end
+        check_text(save_main(server, folder), combine_texts(["{\"error\": \"the folder <folder> can not have the files: ", name, " is no plain file\"}\n"]))
+        delete_file(path)
+    end
+    make_link(combine_texts([other, "/state.gl"]), combine_texts([folder, "/other.gl"]))
+    check_text(save_main(server, folder), combine_texts(["{\"error\": \"the folder <folder> can not have the files: other.gl", reason]))
+    check_text(list_save_paths(folder), "other.gl")
+    delete_file(combine_texts([folder, "/other.gl"]))
+    delete_folder(model)
     delete_folder(folder)
     # The folder of the save is a link.
     make_folder(combine_texts([place, "/own"]))
