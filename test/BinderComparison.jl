@@ -301,7 +301,7 @@ function check_edited_program(checked)
         for name in find_content_names(text)
             any(name in names for names in values(RANDOM_NAMES)) && length(get_live_things(checked.program, name)) == 1 || continue
             # An argument, a variable, the name of a result, the name of a fact or of a value in a `declares`, a type parameter, and a symbol are no things.
-            contains(text, Regex("\\b$name(::| = | -> )|\\bdeclares\\((?:[^()\\n]|(\\((?:[^()]|(?-1))*\\)))*(?<=[(, !])$name\\b|(\\bwhere |^(struct|abstract type) \\S+)\\{$name\\b|:$name\\}", "m")) || name in find_argument_names(text) || error("$name has no thing in $text")
+            contains(text, Regex("\\b$name(::| = | -> )|\\bdeclares\\((?:[^()]|(\\((?:[^()]|(?-1))*\\)))*(?<=[(, !])$name\\b|(\\bwhere |^(struct|abstract type) \\S+)\\{$name\\b|:$name\\}", "m")) || name in find_argument_names(text) || error("$name has no thing in $text")
         end
     end
     (; names, short_numbers) = checked.program

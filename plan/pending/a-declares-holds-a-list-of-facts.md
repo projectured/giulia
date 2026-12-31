@@ -60,6 +60,9 @@ A rename of the field follows the field in `Shape.size`, because it is a use of 
 - **A report shows the fact, not the line.** A line can have three facts of which two hold, so the expression of a report is `!writes` or `ends(measure = count)`.
 - **The text for LLVM is the same, letter for letter.** 40 random programs with 338 facts ran through the compiler of the base in the old form and through this one in the new form, with one fact in each line. Their 7,195
   functions without an error have equal texts, and the same 300 functions have an error in the same line.
+- **The random comparisons show no difference:** `reader` 8 rounds, `printer` 2, `language` 2, `conditions` 8, `binder` 16, `queries` 120 and `questions` 16. A round of `conditions` or `questions` can need more than the 120 s
+  of the short run when the machine has other work, so these ran with `--limit 600`, as at GitHub.
+- **The comparison `binder` must read a `declares` over more than one line,** because the printer breaks a long one behind a comma.
 - **In a code value, the `!` is a call,** as in each other code of Julia: `:(declares(!writes))` has a call of `!`. The writer of a code value writes `!writes` without parentheses, because
   `(!writes)` is no fact.
 - **A set with `ends` needs a proof.** So the program of step 4 gives its set to a method without a cycle of calls, and `declares(ends(measure = count))` stays the promise of a method that calls itself.
