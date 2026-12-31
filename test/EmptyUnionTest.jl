@@ -106,6 +106,18 @@ const EMPTY_UNION = """
         end
         return found + length(items)
     end
+    struct Each{I}
+        items::I
+    end
+    function Base.iterate(each::Each{I}, place::Int = 1) where {I}
+        return place > length(each.items) ? nothing : (each.items[place], place + 1)
+    end
+    function Base.length(each::Each{I})::Int where {I}
+        return length(each.items)
+    end
+    function list_items(items::A) where {A}
+        return [item for item in items]
+    end
     function get_domain(format::Format)
         return format.domain
     end
@@ -184,8 +196,74 @@ end
     # The compiler refuses a call that fits no method, so such a call hides one of its values.
     filter!(call -> !contains(call, r"^get_equal\((?!hide|get_list).*Int\[\]|^take_maybe\((?!hide|get_list)"), calls)
     append!(calls, ["Vector{Union{}} <: Vector", "Vector{Union{}} <: Vector{Int}", "Vector{Union{}} <: Vector{<:Int}", "Box{Union{}} <: Box", "Box{Union{}}", "hide(Vector{Union{}}) === Vector{Union{}}",
-                    "catch_call(() -> Union{}[][1])", "Shelf{Union{}}(Union{}[])"])
+                    "typeof(list_items(Union{}[]))", "typeof(list_items(Each(Union{}[])))", "list_items(Each([1, 2]))", "catch_call(() -> Union{}[][1])", "Shelf{Union{}}(Union{}[])"])
     @test find_call_differences(EMPTY_UNION, ["string($call)" for call in calls]) == []
+end
+
+"The operations with `a`, an element of a list, and the ones with `b`, an element of another list."
+const ELEMENT_OPERATIONS = ["hash(a)", "!a", "-a", "sqrt(a)", "length(a)", "repr(a)", "copy(a)", "a.value", "a[1]", "a(1)", "pick(a)", "Box(a)", "Box{Any}(a)", "[a]", "Int(a)", "convert(Int, a)", "typeof(a)", "a isa Label",
+                            "a::Int", "push!(a, 1)", "a == 1", "1 == a", "a + 1", "a && true", "a === nothing", "isequal(a, 1)", "Symbol(a)", "ncodeunits(a)", "Any[a, 1]"]
+const PAIR_OPERATIONS = ["a == b", "a != b", "a < b", "a >= b", "a === b", "isequal(a, b)", "isless(a, b)", "a + b", "a * b", "a / b", "a ÷ b", "a & b", "xor(a, b)", "a << b", "a ^ b", "[a, b]", "string(a, b)", "(a, b) == (b, a)",
+                         "isequal((a, b), (b, a))", "a => b", "a[b]", "Box(a) == Box(b)", "[a] == [b]"]
+
+@testset "each operation on an element of a list that can have none" begin
+    # No pass of the loops comes to the operation, so each call gives 0 in Julia. The compiler still makes the code of the operation for these types.
+    functions = join("""
+        function run_items_$index(items::Vector{S}, others::Vector{T})::Int where {S, T}
+            results = Any[]
+            for index in 1:length(items)
+                a = items[index]
+                b = others[index]
+                push!(results, $operation)
+            end
+            return length(results)
+        end
+        """ for (index, operation) in enumerate([PAIR_OPERATIONS; ELEMENT_OPERATIONS]))
+    functions *= """
+        function copy_items(items::Vector{T})::Vector{T} where {T}
+            copies = Vector{T}(undef, length(items))
+            for index in 1:length(items)
+                copies[index] = items[index]
+            end
+            return copies
+        end
+        # In Julia, the change of a value into `Union{}` throws an `ArgumentError`, and no `MethodError`.
+        function add_item(items::Vector{T}, item::I)::Int where {T, I}
+            push!(items, item)
+            return length(items)
+        end
+        function set_item(items::Vector{T}, item::I)::Int where {T, I}
+            items[1] = item
+            return length(items)
+        end
+        function change_item(items::Vector{T}, item::I) where {T, I}
+            return convert(T, item)
+        end
+        function add_open_item(items::Any, item::Any)
+            push!(items, item)
+            return 1
+        end
+        # The text of the exception, the first time and after a `rethrow`.
+        function add_and_throw(items::Any, item::Any)
+            try
+                try
+                    push!(items, item)
+                catch
+                    rethrow()
+                end
+            catch exception
+                return exception isa ArgumentError ? exception.msg : "another exception"
+            end
+            return ""
+        end
+        """
+    pairs = ["Union{}[], Int[]", "Int[], Union{}[]", "Union{}[], Union{}[]", "Union{}[], Any[]", "Union{}[], Label[]", "Union{}[], String[]"]
+    calls = ["run_items_$index($lists)" for index in eachindex(PAIR_OPERATIONS) for lists in pairs]
+    append!(calls, "run_items_$index(Union{}[], Int[])" for index in length(PAIR_OPERATIONS) .+ eachindex(ELEMENT_OPERATIONS))
+    append!(calls, ["$name(Union{}[], $item)" for name in ("add_item", "set_item", "change_item", "add_open_item", "add_and_throw") for item in ("1", "\"a\"", "nothing", "Label(1)")])
+    append!(calls, ["length(copy_items(Union{}[]))", "Union{}[] == Int[]", "Int[] == Union{}[]", "Union{}[] == Union{}[]", "Union{}[] != Any[]", "isequal(Union{}[], Int[])", "hash(Union{}[]) == hash(Int[])", "Union{}[] == Label[]",
+                    "Shelf(Union{}[]) == Shelf(Int[])", "(Union{}[], 1) == (Int[], 1)", "[Union{}[]] == [Int[]]"])
+    @test find_call_differences(EMPTY_UNION * functions, ["string($call)" for call in calls]) == []
 end
 
 @testset "the text has `Union{}` where no value can stand" begin

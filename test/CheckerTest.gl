@@ -6296,3 +6296,156 @@ function test_checker_finds_the_type_through_a_long_chain_of_calls()
     answer = read_function_answer(program, get_answer_of(program, ASK_FUNCTION, "f1()"))
     return get_name_or_none(program, answer.result_type) == "Int"
 end
+
+# The readers of a part of an answer about a function
+
+function has_answer_part(parts::Int, place::Int)::Bool
+    return (parts >>> place) & 1 != 0
+end
+
+# An answer about a function. Each bit of `parts` says whether one of its lists or fields has something, and no two lists have the same count. The texts of the code look like
+# fields, so a reader that stops at a wrong place reads a wrong value.
+function make_part_answer(program::Program, parts::Int)::FunctionAnswer
+    answer = FunctionAnswer(0, Int[], String[], 0, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
+    names = Int[]
+    for slot in ["f(Int)", "g(String)", "h()", "k(Bool)", "type Typeof {f}", "type Typeof {g}"]
+        push!(names, get_number!(program.names, slot))
+    end
+    if has_answer_part(parts, 0)
+        answer.result_type = get_number!(program.names, "Vector{Int}")
+    end
+    if has_answer_part(parts, 1)
+        answer.error_nodes = [7, 12]
+        answer.error_messages = ["2:an error", ""]
+    end
+    if has_answer_part(parts, 2)
+        answer.obstacle = names[4]
+    end
+    if has_answer_part(parts, 3)
+        answer.called_slots = [names[1], names[2], names[3]]
+        answer.value_slots = [names[5], names[6], names[1], names[2], names[4]]
+    end
+    if has_answer_part(parts, 4)
+        answer.code = FunctionCode("1:3", "define i64 @f(ptr %table)", "1:11:21:31:4", ["1:5", "", "1:6", "1:7"], [21, 22, 23, 24, 25, 26])
+    end
+    if has_answer_part(parts, 5)
+        answer.field_nodes = [31]
+        answer.field_names = [0]
+    end
+    if has_answer_part(parts, 6)
+        answer.warning_nodes = [41, 42, 43]
+        answer.warning_messages = ["1:8", "a warning", "another warning"]
+        answer.closures = ["1:9"]
+    end
+    return answer
+end
+
+function describe_part_numbers(numbers::Vector{Int})::String
+    parts = String[]
+    for number in numbers
+        push!(parts, make_number_text(number))
+        push!(parts, " ")
+    end
+    return combine_texts(parts)
+end
+
+function describe_part_flag(flag::Bool)::String
+    if flag
+        return "yes"
+    end
+    return "no"
+end
+
+function describe_answer_calls(type::Int, messages::Vector{String}, obstacle::Int, called_slots::Vector{Int}, value_slots::Vector{Int})::String
+    parts = [describe_part_numbers([type, obstacle, length(messages)]), "| ", describe_part_numbers(called_slots), "| ", describe_part_numbers(value_slots)]
+    for message in messages
+        push!(parts, "| ")
+        push!(parts, message)
+    end
+    return combine_texts(parts)
+end
+
+function describe_answer_warnings(is_valid::Bool, nodes::Vector{Int}, messages::Vector{String})::String
+    parts = [describe_part_flag(is_valid), " ", describe_part_numbers(nodes)]
+    for message in messages
+        push!(parts, "| ")
+        push!(parts, message)
+    end
+    return combine_texts(parts)
+end
+
+# What each reader of a part gives for a text.
+function read_answer_part(program::Program, reader::Int, text::String)::String
+    if reader == 1
+        calls = read_function_calls(program, text)
+        return describe_answer_calls(calls.result_type, calls.error_messages, calls.obstacle, calls.called_slots, calls.value_slots)
+    elseif reader == 2
+        return describe_part_flag(is_valid_answer(text))
+    elseif reader == 3
+        return describe_part_flag(has_field_uses(text))
+    end
+    warnings = read_function_warnings(text)
+    return describe_answer_warnings(warnings.is_valid, warnings.nodes, warnings.messages)
+end
+
+# The same part of a complete answer.
+function get_answer_part(reader::Int, answer::FunctionAnswer)::String
+    if reader == 1
+        return describe_answer_calls(answer.result_type, answer.error_messages, answer.obstacle, answer.called_slots, answer.value_slots)
+    elseif reader == 2
+        return describe_part_flag(is_function_valid(answer))
+    elseif reader == 3
+        return describe_part_flag(length(answer.field_nodes) > 0)
+    end
+    return describe_answer_warnings(is_function_valid(answer), answer.warning_nodes, answer.warning_messages)
+end
+
+# The first reader that gives another value than the complete answer, or "".
+function find_wrong_answer_part(program::Program, text::String, answer::FunctionAnswer)::String
+    for reader in 1:4
+        found = read_answer_part(program, reader, text)
+        expected = get_answer_part(reader, answer)
+        if found != expected
+            return combine_texts(["the reader ", make_number_text(reader), " gives <", found, ">, not <", expected, ">"])
+        end
+    end
+    return ""
+end
+
+function test_readers_of_a_part_agree_with_the_complete_answer()
+    program = make_program()
+    for parts in 0:127
+        answer = make_part_answer(program, parts)
+        text = write_function_answer(program, answer)
+        if find_wrong_answer_part(program, text, answer) != "" || find_wrong_answer_part(program, text, read_function_answer(program, text)) != ""
+            return false
+        end
+    end
+    # A slot without a tree has an empty answer.
+    return find_wrong_answer_part(program, "", read_function_answer(program, "")) == ""
+end
+
+# A reader of a part does not read the end of the answer, so it does not see that this end is missing. It never gives a wrong value for such a text: it gives the value of the
+# whole answer, or it stops with an exception.
+function test_readers_of_a_part_give_no_wrong_value_for_a_cut_answer()
+    program = make_program()
+    answer = make_part_answer(program, 127)
+    text = write_function_answer(program, answer)
+    stop_count = 0
+    for size in 1:(ncodeunits(text) - 1)
+        cut = get_text_part(text, 1, size)
+        for reader in 1:4
+            found = try
+                read_answer_part(program, reader, cut)
+            catch
+                "stop"
+            end
+            if found == "stop"
+                stop_count = stop_count + 1
+            elseif found != get_answer_part(reader, answer)
+                return false
+            end
+        end
+    end
+    return stop_count > 0
+end

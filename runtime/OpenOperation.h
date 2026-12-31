@@ -886,6 +886,10 @@ static char *convert_value(char **table, int64_t type, char *value, const int64_
             stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
         }
     }
+    if (is_empty_union((const TypeDescription *)table[type])) {
+        // Julia has a method of `convert` for this type, which throws.
+        stop(table, FAULT_ARGUMENT, ARGUMENT_NO_VALUE, 0);
+    }
     char name[TYPE_NAME_ROOM];
     write_type_name(table, name, &operand);
     snprintf(fault_text, sizeof fault_text, "no method changes a value of %s into %s", name, name_type(table, type));

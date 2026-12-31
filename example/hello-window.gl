@@ -1,0 +1,70 @@
+# group hello-window.gl
+# A window that says hello. It ends with the key Escape, or when a person closes it. `sh example/build.sh <store> example/hello-window.gl hello-window`
+# makes an executable of it, which loads SDL2, SDL2_ttf and the font from the system.
+
+const SDL = "libSDL2-2.0.so.0"
+const TEXT = "libSDL2_ttf-2.0.so.0"
+const FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+
+const WIDTH = 640
+const HEIGHT = 240
+
+const START_VIDEO = 32                       # SDL_INIT_VIDEO
+const ANY_PLACE = 536805376                  # SDL_WINDOWPOS_UNDEFINED
+const EVENT_QUIT = 256                       # SDL_QUIT
+const EVENT_KEY_DOWN = 768                   # SDL_KEYDOWN
+const KEY_ESCAPE = 27                        # SDLK_ESCAPE
+
+function stop_with_sdl_error()
+    error(unsafe_string(ccall((:SDL_GetError, SDL), Ptr{UInt8}, ())))
+end
+
+function check_code(code::Cint)
+    code < 0 && stop_with_sdl_error()
+end
+
+function check_address(address::Ptr{Cvoid})::Ptr{Cvoid}
+    address == C_NULL && stop_with_sdl_error()
+    return address
+end
+
+function open_window()::Ptr{Cvoid}
+    check_code(ccall((:SDL_Init, SDL), Cint, (UInt32,), UInt32(START_VIDEO)))
+    return check_address(ccall((:SDL_CreateWindow, SDL), Ptr{Cvoid}, (Ptr{UInt8}, Cint, Cint, Cint, Cint, UInt32),
+        "Giulia", Cint(ANY_PLACE), Cint(ANY_PLACE), Cint(WIDTH), Cint(HEIGHT), UInt32(0)))
+end
+
+# Give a picture of a text in black. SDL2_ttf takes a color as four bytes: red, green, blue and alpha.
+function paint_text(text::String, size::Int)::Ptr{Cvoid}
+    check_code(ccall((:TTF_Init, TEXT), Cint, ()))
+    font = check_address(ccall((:TTF_OpenFont, TEXT), Ptr{Cvoid}, (Ptr{UInt8}, Cint), FONT, Cint(size)))
+    return check_address(ccall((:TTF_RenderUTF8_Blended, TEXT), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{UInt8}, UInt32), font, text, 0xff000000))
+end
+
+# Show a picture on a white window, with its top left corner at a place. The four numbers are an SDL_Rect, whose size SDL does not read here.
+function draw_window(window::Ptr{Cvoid}, picture::Ptr{Cvoid}, x::Int, y::Int)
+    screen = check_address(ccall((:SDL_GetWindowSurface, SDL), Ptr{Cvoid}, (Ptr{Cvoid},), window))
+    check_code(ccall((:SDL_FillRect, SDL), Cint, (Ptr{Cvoid}, Ptr{Cint}, UInt32), screen, C_NULL, 0xffffffff))
+    check_code(ccall((:SDL_UpperBlit, SDL), Cint, (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cvoid}, Ptr{Cint}), picture, C_NULL, screen, Cint[x, y, 0, 0]))
+    check_code(ccall((:SDL_UpdateWindowSurface, SDL), Cint, (Ptr{Cvoid},), window))
+end
+
+# Wait for the next event, and say if it ends the program. An SDL_Event has 56 bytes: the first number is its kind, and the sixth one is the key. The wait ends after
+# 200 ms without an event, because Ctrl-C has no effect while SDL waits.
+function wait_for_end()::Bool
+    event = Vector{Cint}(undef, 14)
+    ccall((:SDL_WaitEventTimeout, SDL), Cint, (Ptr{Cint}, Cint), event, Cint(200))
+    return event[1] == EVENT_QUIT || event[1] == EVENT_KEY_DOWN && event[6] == KEY_ESCAPE
+end
+
+# The executable runs this function.
+function main()
+    window = open_window()
+    picture = paint_text("Hello, world!", 64)
+    is_open = true
+    while is_open
+        draw_window(window, picture, 105, 82)
+        is_open = !wait_for_end()
+    end
+    ccall((:SDL_Quit, SDL), Cvoid, ())
+end

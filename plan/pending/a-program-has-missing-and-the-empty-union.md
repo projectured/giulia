@@ -144,6 +144,37 @@ proposal is to leave it out until a program needs it.
     - The library keeps the numbers of `main`. The things of this branch have the numbers from 9001 on.
     - `[Union{}, Int]` is a `Vector{Type}` now, as in Julia.
     - 33 near files pass, with 6,927 checks. The kinds of random comparisons, the seed and the exact measures wait for the land of `simple-spellings`.
+  - **The third join holds this step (`joined-language-3-next`, 2026-12-31).** The seed is equal in two rounds, and `CloneTest` passes with 94 % of its limit. MatrixPlaceTest passes as a whole file after its repair, with 26 checks.
+  - [x] The load of the whole editor into an empty store, the join against its base 7d9b6f60e: no error and no blocked function on both sides. The join needs 2,150 G instructions (one run), and the base 2,184 and 2,186 G (two runs), so 1.6 % less.
+    The largest memory without the pages of files is 4,507 MB with the join and 4,407 MB with the base, 2.3 % more. Nine warnings about an open call of `vcat` are gone.
+    The program is a saved one of 2026-12-31 with 841 files. Two things in it needed a new form before the join took it, and each program that `main` saved needs the same:
+    - The join prints `Missing` first in a union, so `Union{Bool,Missing}` stands in the file as `Union{Missing,Bool}`. Eight files had such a union, and `load` refuses a file that it would print in another way.
+    - An own `vcat` is `Base.vcat` now. The program has a copy of the library in it, with `vcat` as a function of the program. Without the change, the 118 places with `vcat` were errors and blocked 29,168 functions.
+  - [x] The loops over a range with a known type cost the same before and after the change of the library in caa14a02a (saved libraries of 5f8423e34 and caa14a02a, one `giulia`, three runs for each kind): 8,954 million instructions for `1:count`,
+    9,953 for `1:3:count` and 8,752 for `OneTo(count)`, with less than 0.001 % between the two libraries.
+  - [x] Three faults of the join that "Giulia adversarial" found on f5baff228 (2026-12-31), and two more that the search for their causes found. The compiler changes in two files, so the join needs a new seed.
+    - Fault 503: `min`, `max` and the functions that call them compared with `missing` by a test that was `false`, so `min(1, missing)` was 1. They end the run now. `argmin` gives the place of the first `missing`, as in Julia.
+    - Fault 504: `map` over two tuples with names, or over two numbers, gave a flat list. They give what Julia gives.
+    - Fault 505: `Union{}[] == Int[]` was a fault in the server, because the code that selects a method for an element of the type `Union{}` had no instruction in it, and LLVM refuses such a function. No call has a value of this type, so the code
+      is a stop now, as the one of the read of an element without a value.
+    - A change of a value into `Union{}`, as in `push!(Union{}[], 1)`, threw a `MethodError`. It throws the `ArgumentError` of Julia now, `cannot convert a value to Union{} for assignment`, in the open code and in the exact code.
+    - `sum(Union{}[])` was `0.0`, because `Union{}` stands below each type of numbers. `sum`, `prod`, `reduce`, `foldl`, `foldr` and `mapreduce` throw the `ArgumentError` of Julia now. 82 calls with `Union{}[]` and `Any[]`, with known and with open
+      types, give what Julia gives, or the run ends. Four small differences stay: the text of the exception of `zero(Union{})`, the end of `one(Union{})`, the type of the empty list that `findall` gives, and `maximum(abs, Any[])`, which throws an
+      `ArgumentError` where Julia throws a `MethodError`.
+    - `"a" < missing` in the exact code of a method with type parameters threw a `MethodError`, which a `catch` takes. It ends the run now, as the same comparison in an open method.
+    - `map` over two matrices or two characters gave a flat list too. Julia gives an array with their shape. The library has no such `map` yet, so the run ends and says it.
+    - The random comparisons `library` and `operations` have `missing`, `Union{}[]`, and `map` over tuples with names, numbers, characters and matrices now, so they find such a value themselves.
+    - Not done: `floor(missing)`, `any([missing])` and other functions throw a `MethodError` in place of an end. This is a part of fault 510, which has a plan of its own.
+  - [x] Twelve calls of fault 510 end the run, on 2026-12-31. A join of two changes brought them: a called type that only the run knows finds its constructors, and the call of `Symbol`, `Set` or `Dict` with values that only Julia takes threw a
+    `MethodError`, which a `catch` takes. For example, `make(Symbol, "a", 1)`, `make(Set, "aba")` and `make(Dict, 1 => 2, "a" => 4.5)`. They end the run now, as each other form that Giulia does not have.
+    - The run knows `Symbol` by its kind, and `Set` and `Dict` by their names, because they are types of the library. So `Set(value)` by its name ends the run too when only the run knows the type of the value and the library has no constructor for it.
+    - In a store, the long number of a thing stands in the place of its name, so the run process can not compare names. The compiler gives the block of methods a mark, as it does for `map`. The first form of this work compared the names in the run
+      process, so it had no effect in a store. The test runs in a store with the library now.
+    - The price is less than 400 bytes of code in `giulia` and in the run process of an executable.
+    - Not chosen: the constructors that are missing, such as `Symbol(values...)` and a `Dict` from pairs of more than one type. They are the better answer and belong to the plan of fault 510.
+  - [ ] The records of the exact measures. On 4f694f170, 38 rows are worse than their records by more than their step, and two are better. Three rows of them are more than 2 % worse than the record of the base:
+    `DictionaryCopies` with 14.0 % (fault 489, by chance), the largest memory of the compiler as a file with 3.1 %, and one of the two rows for an edit of an older program with 3.9 %. This last measure has two values, about 157 and 163 million
+    instructions: on 8c1c1d833 the row with 20 edits had the larger one, and on 4f694f170 the row with 1 edit. The records wait for the word of the owner, because many rows are more than 2 % worse than `main` with the two lands before.
 
 - [ ] **Step 5, after the lands of the joined branches: `Union{}` as the type of a result.** The owner decided it on 2026-12-31: "refuse it for now, accept it later as Julia does". *Done when* these forms give the answers of Julia 1.14:
   - `stop_now(text::String)::Union{} = throw(ArgumentError(text))` is correct, and a call of it throws the `ArgumentError`. `Base.return_types` gives `Union{}` for it, so the code after a call never runs.
@@ -287,6 +318,18 @@ error in Julia too: "Tuple field type cannot be Union{}". So the result type is 
 - *The count of the methods of ProjecturEd that the rule M7 refuses.* The load of 2026-12-28 found none. The second load comes with the final seed.
 - *The rows of the measures.* On 2026-12-28, against the `main` of that day: `set --whole` +1.43 %, `DictionaryCopies` +0.99 %, the first build +0.58 %, and `giulia` 4,248 bytes more. No row was over 2 %. The final seed gives new numbers.
 - *A fault of rule M6, repaired on 2026-12-30:* for a type parameter that only a keyword names, as in `f(item::Int; size::T) where {T}`, the branch took the method itself as the second method, and it gave no error. A new test of `main` showed it.
+- *The attack of 2026-12-31 on the joined branch, repaired there:* 153 types of the library were called with 0 to 3 values of 12 kinds, and with one value of 40 other forms, as values that only the run knows, and each result was compared with Julia (13,088 and 6,120 calls). 38 types of the library take more values in Julia. Their call threw a
+  `MethodError` that a `catch` takes, so a program could go on with a wrong answer. Now the run ends there (`FEWER_NAMES`). The rest of the differences: both throw, with another type of exception (`BitVector(1)`), or the text of the value is another one (`ComposedFunction`, `Ref`, `Event`).
+- *Constructors that take each value and fail behind their first call, repaired there:* `BitVector(1)` and `Dict((1, 2))` with a type that only the run knows threw a `MethodError` about a function of the library. `BitVector`, `BitMatrix`, `SystemError`, `IOError` and the periods take only the values
+  that they can use now, so the run ends for each other value. A `Dict` from a tuple with other entries, or with entries of more than one type, gives what Julia gives, or the `ArgumentError` of Julia. An entry is each value that gives two items, such as `"ab"`. A `BitVector` has a list of its own; before, it shared the list of its call.
+- *An edit that takes a type away gave a fault in the server (fault 512), and it is on `main` too:* the program kept a question about an exact code for a closure and this type. The comparison `library` met it in its third round. The repair of the fourth join is here now, with its comparison `lost-types`.
+- *`const A = ScopedValue(x::T)` took `T` as the type of the constant.* The comparison `reader` found it. The parser refuses the form now, as it did for a literal value.
+- *29 calls of the attack end the run in place of the right `MethodError`,* because Julia has no constructor for them either, and the run process does not know which values the constructors of Julia take. With values that only the run knows: `Date` and `DateTime` with `("ab", 1)`, `(1, "a")` and `([1], 1)`; `Dict`
+  with `(1, 2)`, `(1, 2.5)`, `("ab", 1)`, `(1, "a")` and `([1], 1)`; `Regex` with `(1, 2)`, `(1, 2.5)`, `("ab", 1)`, `(1, "a")` and `([1], 1)`; `SubString` with `(1, 2)`, `(1, 2.5)`, `(1, "a")` and `([1], 1)`. The end is loud and names the reason. The constructors of Julia in the library make these calls right,
+  which is a part of the plan of fault 510.
+- *Lists from collections without an element, repaired there:* `collect`, `unique` and `Set` of a rule, a `take`, an `enumerate` or a `zip` have the type of the items in Julia, also when they are empty. A list from a rule over a `Union{}[]` is a `Union{}[]`, as in Julia.
+- *Differences that stay, from 1,280 calls with the iterators:* `collect(x for x in Union{}[])` is an `Any[]`; `pairs("ab")` gives a `Pair{Int,Char}` in place of a `Pair{<:Any,Char}`; the item type of `partition` is `Any`; a tuple gives the types of the items that it has; and `collect(enumerate(matrix))` is a
+  list, where Julia makes a matrix. The last one gives another shape with no message, so it needs a check or the matrix.
 - *A risk:* `CloneTest` used 94 % of its limit on 2026-12-28, and 94 to 95 % on 2026-12-30 on other branches. Its number after the merge with `main` comes first of all. When the lands before this one use the rest, the test does not pass, and only the owner changes the limit.
 - *The place:* after `six-gaps` and `simple-spellings`, because the executable of ProjecturEd needs those first.
 

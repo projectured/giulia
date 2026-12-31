@@ -9,7 +9,7 @@
 #
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute, with
 # `CALLED_MARK` for a call whose first value is the called struct, with `MADE_MARK` for the call of a type in braces, whose type stands behind the types of the
-# values, and with `MAP_MARK` for a call of `map` that can get a tuple with names; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type numbers of `DataType`, `UnionAll`, `Union`, `Core.TypeofBottom` and `Val` follow. Then for each method: the slot of its entry, or in
+# values, with `FEWER_MARK` for a call of a type of `FEWER_NAMES`, and with `MAP_MARK` for a call of `map` that can get a tuple with names; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type numbers of `DataType`, `UnionAll`, `Union`, `Core.TypeofBottom` and `Val` follow. Then for each method: the slot of its entry, or in
 # the block `has f(T)` the place of the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it
 # accepts each value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each method
 # has other numbers after its entry: how many type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at
@@ -52,6 +52,9 @@ const EXACT_CODES_MARK = 549755813888
 
 # The bit there for an `invoke` whose method can have type parameters (`binds_by_values`). The types of the values then stand behind the written types of the call.
 const WRITTEN_MARK = 1099511627776
+
+# The bit there for a call of a type for which Julia has more constructors than the library (`has_fewer_constructors`). A run that finds no method for the types of the values ends then.
+const FEWER_MARK = 2199023255552
 
 # The kinds of a form, which is the type of a place of a method as a list of numbers: the kind, and then what `runtime/TypeMatch.h` says for each one.
 const TYPE_FORM_KNOWN = 0
@@ -146,6 +149,16 @@ function can_have_call(checker::FunctionChecker, types::Vector{Int}, result::Int
     return true
 end
 
+# Whether one of the types is `Union{}`, as for an element of a `Union{}[]`. No value has this type, so a call with it never starts.
+function has_empty_union(names::TextTable, types::Vector{Int})
+    for type in types
+        if is_empty_union(names, type)
+            return true
+        end
+    end
+    return false
+end
+
 # Whether the entries of the methods that can fit a call give their results in boxes: when the result has an open type, or when the methods give
 # different results, because all entries of a block have one form.
 function has_boxed_results(program::Program, call::Int, result::Int)
@@ -219,6 +232,12 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
     writer = make_slot_writer(checker, is_traced)
     llvm_result = get_result_type(checker, result)
     pointers = make_pointer_types(length(types))
+    if has_empty_union(names, types)
+        # LLVM leaves out a function that only has `unreachable`, so this one stops as the read of an element without a value.
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_UNDEFINED), ", i64 0, i64 0)"])
+        add_line!(writer, ["unreachable"])
+        return write_slot_module(program, slot, checker, writer, llvm_result, pointers, [""], is_traced)
+    end
     if is_traced
         write_call_record!(writer, pointers, llvm_result)
         add_line!(writer, ["store volatile i64 ", make_number_text(SELECTION_NODE), ", ptr %node"])
@@ -1372,6 +1391,17 @@ function compute_methods_block(program::Program, slot::Int)
             start = BOXED_SLOT_START
         end
     end
+    codes = Int[]
+    if !is_question
+        for method in methods
+            push!(codes, find_call_code(program, method, call))
+        end
+        # Each missing answer starts the work on the block again. So the block asks for those about its methods together, and before it compares the methods, which costs most.
+        ask_each(program, ASK_LINE_CALLS, list_line_methods(program, codes))
+        if program.worker.needed != 0
+            return ""
+        end
+    end
     types = get_selecting_types(names, call)
     has_key = !is_refused_block(names, slot) && has_type_key(program, call)
     if has_key
@@ -1401,6 +1431,9 @@ function compute_methods_block(program::Program, slot::Int)
     if !is_question && binds_by_values(program, call)
         count = count + WRITTEN_MARK
     end
+    if !is_question && calls_type(program, call) && has_fewer_constructors(program, find_function_name(program, call))
+        count = count + FEWER_MARK
+    end
     words = [make_number_text(count), make_number_text(place_count), ""]
     if takes_types
         count = count + TYPES_MARK
@@ -1417,13 +1450,11 @@ function compute_methods_block(program::Program, slot::Int)
         end
         append_bit_rows!(words, [leaving])
     end
-    codes = Int[]
     for index in 1:length(methods)
         method = methods[index]
         if is_question
             push!(words, make_number_text(index))
         else
-            push!(codes, find_call_code(program, method, call))
             push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, codes[index])))]))
         end
         if has_forms

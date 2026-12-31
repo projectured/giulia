@@ -23,7 +23,7 @@ end
 
 "The compiler as a program with the code of each function."
 function make_compiler_program()
-    program = ask_about(CompilerInJulia.SOURCE)
+    program = ask_about_large(CompilerInJulia.SOURCE)
     update_parts!((index, text) -> PART_CODES[text] = Compiler.get_part_code(index), program)
     return move_program!(program)
 end
@@ -750,4 +750,53 @@ function compare_answers(questions, limit)
     end
     free_questions!(expected)
     return (; answers = length(new), different = Int(kept != new))
+end
+
+# The forms of two structs with a type parameter, and of the functions that make and read them. A struct changes the number of its type parameters, or it is an abstract type or a constant, or it goes
+# away, and the program still has the questions about the exact codes for its last form. A type names a closure or another struct in its braces.
+const LOST_TYPE_FORMS = [
+    ["struct Case{T}\n    value::T\nend", "struct Case{T}\n    value::T\nend", "struct Case{T}\n    value::T\n    count::Int\nend", "struct Case\n    value::Int\nend", "struct Case{T, S}\n    value::T\nend",
+     "mutable struct Case{T}\n    value::T\nend", "abstract type Case{T}\nend", "abstract type Case\nend", "const Case = 3", ""],
+    ["struct Hold{T}\n    item::T\nend", "struct Hold{T}\n    item::T\nend", "struct Hold{T}\n    item::Case{T}\nend", "struct Hold\n    item::Int\nend", "struct Hold{T, S}\n    item::T\nend",
+     "abstract type Hold{T}\nend", "const Hold = \"a\"", ""],
+    ["function wrap_case(value::T)::Case{T} where {T}\n    return Case{T}(value)\nend", "function wrap_case(value::T) where {T}\n    return Case(value)\nend", "function wrap_case(value)\n    return value\nend", ""],
+    ["function read_case(case::T) where {T}\n    return case.value\nend", "function read_case(case::Case{T})::T where {T}\n    return case.value\nend",
+     "function read_case(case::Case)\n    return case.value\nend", "function read_case(case)\n    return 1\nend"],
+    ["function hold(item::T)::Hold{T} where {T}\n    return Hold{T}(item)\nend", "function hold(item::T) where {T}\n    return Hold(item)\nend",
+     "function hold(item::T; count = 1)::Hold{T} where {T}\n    return Hold{T}(item)\nend", "function hold(item::T, count = 1) where {T}\n    items = T[item]\n    return items[count]\nend"],
+    ["function get_item(hold::Hold{T})::T where {T}\n    return hold.item\nend", "function get_item(hold::T) where {T}\n    return hold.item\nend", "function get_item(hold)\n    return hold\nend"],
+    ["function use_closure(x::Int)\n    return read_case(wrap_case(y -> y + x))(x)\nend", "function use_closure(x::Int)\n    return read_case(get_item(hold(wrap_case(y -> y * x))))(x)\nend", ""],
+    ["function use_value(x::Int)\n    return get_item(hold(wrap_case(x)))\nend", "function use_value(x::Int)\n    return hold((wrap_case(x), [wrap_case(\"a\")]))\nend",
+     "function use_value(x::Int)\n    items = Union{Nothing, Case{Int}}[wrap_case(x)]\n    return hold(items)\nend", "function use_value(x::Int)\n    return x\nend"],
+    ["function print_value(x::Int)\n    return string(hold(wrap_case(x)), wrap_case(x) == wrap_case(x))\nend", "function print_value(x::Int)\n    return string(x)\nend"]]
+
+"""
+Make random edits of a program with the definitions of `LOST_TYPE_FORMS`. Each one gives one to three of them another form. After each edit, compare each answer and its record with those of an empty
+program. Return how many answers were compared, how many edits gave a difference, and as a sum over the edits how many exact codes for a lost type the program still has.
+"""
+function compare_lost_types(random, edit_count)
+    forms = map(first, LOST_TYPE_FORMS)
+    make_known() = Giulia.Program(Dict{String,Giulia.Definition}(get_slot(definition) => definition for definition in read_definitions(join(forms, '\n'))))
+    questions, answers, different, lost = Giulia.Questions(), 0, 0, 0
+    set_copy_limit!(questions, "")
+    Giulia.set_program!(questions, make_known())
+    for _ in 1:edit_count
+        last_forms = copy(forms)
+        foreach(place -> forms[place] = rand(random, LOST_TYPE_FORMS[place]), rand(random, eachindex(forms), rand(random, 1:3)))
+        Giulia.set_program!(questions, make_known())
+        counts = compare_answers(questions, "")
+        counts.different == 0 || println("The last edit is from\n", join(last_forms, '\n'), "\nto\n", join(forms, '\n'))
+        answers += counts.answers
+        different += counts.different
+        lost += count_lost_codes(questions.program)
+    end
+    free_questions!(questions)
+    return (; answers, different, lost)
+end
+
+"How many exact codes a program still has for a type that it lost."
+function count_lost_codes(program)
+    is_lost(question) = question.kind == Compiler.ASK_TREE && question.answer != 0 && isempty(program.answers.texts[question.answer]) &&
+                        Compiler.is_exact_slot(program.names, question.name) && Compiler.names_lost_type(program, question.name)
+    return count(is_lost, program.questions)
 end

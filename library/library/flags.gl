@@ -1,8 +1,15 @@
 # A list of `true` and `false`.
 
-# A list of `true` and `false`, as `falses` and `trues` make it.
+# A list of `true` and `false`, as `falses` and `trues` make it. It never shares the list that it gets.
 mutable struct BitVector₈₈₁₉ <: AbstractVector{Bool}
     items₈₈₂₂::Vector{Bool}
+
+    function BitVector₈₈₁₉(items::Vector{T}) where {T}
+        if items isa Vector{Bool}
+            return new(copy(items))
+        end
+        return new(Bool[item for item in items])
+    end
 end
 
 function falses₈₈₂₀(count::Int)::BitVector

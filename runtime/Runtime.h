@@ -991,7 +991,7 @@ enum ConstantFault { CONSTANT_NEEDS_ITSELF = 1, CONSTANT_IS_WRITTEN, CONSTANT_HA
 enum UndefinedRead { UNDEFINED_ELEMENT, UNDEFINED_FIELD = -1, UNDEFINED_THROWN = -2 };
 // The step 0 of a loop, a count of elements that is negative or too large, an index of an array that is no whole number, whose text the machine has, and a type
 // without a definite number of fields, as an abstract type.
-enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS };
+enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS, ARGUMENT_NO_VALUE };
 // The number `first` of `refuse_call`: the address of the called value, which is the first value then, the address of the text of the reason, or the slot of the block
 // of a call that no method fits. `compiler/LlvmHelper.gl` has the same numbers.
 //
@@ -1007,8 +1007,9 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 // `REFUSED_LIST_WITH_NAMES` is `REFUSED_LIST` for a call with keywords whose names only the run knows: `count` is the address of the tuple with them.
 enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST, REFUSED_KEYWORDS, CALL_WITH_KEYWORDS, REFUSED_LIST_WITH_NAMES };
 
-// The marks in the place of the count in a list of calls: the entry for each count without an entry of its own, and the entry for each call with keywords.
-enum CallMark { CALL_WITH_EACH_COUNT = -1, CALL_WITH_NAMES = -2 };
+// The marks in the place of the count in a list of calls: the entry for each count without an entry of its own, and the entry for each call with keywords. The last one has no entry:
+// Julia has more constructors for the type than the library.
+enum CallMark { CALL_WITH_EACH_COUNT = -1, CALL_WITH_NAMES = -2, CALL_WITH_FEWER = -3 };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -1466,6 +1467,7 @@ float compute_single_power(float x, int64_t n);
 int64_t compute_whole_power(int64_t x, int64_t p);
 void compare_test_runs(const char *code_path, const char *agent_folder);
 int run_client(int argument_count, char **arguments);
+void check_store_path(void);
 int answer_help(int count, char **words);
 const char *find_help_page(const char *command, int64_t *size);
 _Noreturn void run_program(int connection, const char *folder);

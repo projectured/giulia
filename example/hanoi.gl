@@ -1,5 +1,5 @@
 # group hanoi.gl
-# The towers of Hanoi for the command line: `./hanoi 3` prints the steps for three disks. The script `hanoi.sh` builds it.
+# The towers of Hanoi for the command line: `./hanoi 3` prints the steps for three disks. The script `build.sh` builds it.
 
 # Prints the steps that move `count` disks from one tower to another one. Each step is a line of the output.
 function print_steps(count::Int, from::String, to::String, other::String)
@@ -9,7 +9,7 @@ function print_steps(count::Int, from::String, to::String, other::String)
     print_steps(count - 1, other, to, from)
 end
 
-# `giulia build` makes a file that runs this function. The number of disks is the first argument of the command line.
+# The executable runs this function. The number of disks is the first argument of the command line.
 function solve_hanoi(arguments::Vector{String})
     print_steps(parse(Int, arguments[1]), "A", "C", "B")
 end

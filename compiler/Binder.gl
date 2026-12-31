@@ -950,7 +950,7 @@ function list_changed_field_users(bound::BoundProgram, first::Int, is_first::Boo
         if question.kind == ASK_FUNCTION && program.worker.question_marks[number] != mark && question.answer > 0
             program.worker.question_marks[number] = mark
             text = get_answer_text!(program, question.answer)
-            if text != "" && length(read_function_answer(program, text).field_nodes) > 0
+            if has_field_uses(text)
                 index = find_slot_method(bound, question.name)
                 if index != 0 && length(load_thing!(bound, index).open_fields) > 0
                     push!(others, index)

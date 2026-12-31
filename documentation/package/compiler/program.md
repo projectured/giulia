@@ -286,6 +286,10 @@ No text and no call of the test names `isless(Own, Own)`. The test reaches it on
 [MergeAnswer.gl](../../../server/MergeAnswer.gl) finds the things of a small merge, [Merge.gl](../../../compiler/Merge.gl) merges them, and
 [MergeReport.gl](../../../server/MergeReport.gl) writes these fields. Only the server in the language has this command.
 
+A merge finds what a definition uses, and what the code of a method for some types uses, only one time (`KnownUses` in [MergeReport.gl](../../../server/MergeReport.gl)). Through an open call such as `x == y`,
+many definitions reach the same codes. In the library, some hundreds of definitions reach the same group of about 900 codes. The row `merge` of `startswith` of the group `library` in
+[record.tsv](../../../measure/record.tsv) counts the instructions of such a merge.
+
 ## Limits of today
 
 - A thing that comes back without its number is another thing. The definitions that used the old one keep their error until `giulia bind`.

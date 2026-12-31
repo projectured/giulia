@@ -207,7 +207,8 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     @test compare_calls(("+", "-", "!", "~", "<:", "::")) == (; accepted = 0, rejected = 6 * length(calls), stricter = 0, different = 0)
     @test compare_statements(["x = !=(A => a, B => [a, b]) do\n g(a)\nend", "x = ==(a, b) do y\n g(y)\nend"]) == (; accepted = 0, rejected = 0, stricter = 2, different = 0)
     # The parser of Julia knows no rule of a scoped value with a type, and of a keyword as a type.
-    @test compare_readers(["const DEPTH = ScopedValue(0::T)", "function f(x, y = 1, ::String)\n return x\nend"]) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
+    forms = ["const DEPTH = ScopedValue(0::T)", "const DEPTH = ScopedValue(x::T)", "@m const DEPTH = ScopedValue((x::T))", "function f(x, y = 1, ::String)\n return x\nend"]
+    @test compare_readers(forms) == (; accepted = 0, rejected = 4, stricter = 0, different = 0)
     @test compare_readers(["function f(x)\n if x == $value$text\n  return 1\n end\n return 2\nend" for value in ("true", "false", "1") for text in ("\"\"", "\"a\"", "\"\"\"a\"\"\"")]) ==
           (; accepted = 0, rejected = 9, stricter = 0, different = 0)
     # A scoped value has any expression as its first value, and one with a literal has another tree.

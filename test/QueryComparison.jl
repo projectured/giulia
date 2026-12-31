@@ -281,7 +281,7 @@ end
 
 """
 Write a method with a type parameter that reads a field of a random struct, and two calls of it: one with a value of an open type, and one that gives the method an exact code for this struct. The run can
-then give the method a value of each struct, so its use counts for each struct that has a field with this name. Without the open call, it counts only for the struct of the exact call. The program itself
+then give the method a value of each struct, so its use counts for each struct that has a field with this name. Without the open call, it counts only for the struct of the exact call and for a struct below it. The program itself
 does not change. Return for how many other structs the use counts.
 """
 function compare_general_uses(random, checked)
@@ -307,7 +307,10 @@ function compare_general_uses(random, checked)
         name in names || continue
         answer = ask_query(find_uses, now, ["$(exact(thing)).$name"])
         is_found = haskey(answer, :open_uses) && any(entry -> startswith(entry.slot, "read_general("), only(answer.open_uses).definitions)
-        is_found == (is_open || thing == owner) ||
+        # A random struct can stand below another struct, which is an error. The exact call for the struct above then takes its values too.
+        questions = Giulia.use_questions!(now).program
+        get_number(other) = Compiler.get_number!(questions.names, get_thing_slot(now.program, other))
+        is_found == (is_open || Compiler.can_meet(questions, get_number(owner), get_number(thing))) ||
             error("the open uses of $(exact(thing)).$name $(is_found ? "have" : "do not have") the general method $(is_open ? "with" : "without") the open call:\n$text")
         count += is_open && thing != owner
     end

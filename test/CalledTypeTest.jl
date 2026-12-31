@@ -174,6 +174,53 @@ end
     @test find_messages("new(give())") == [("Wrong()", 2, "give() needs the keyword size")]
 end
 
+# The constructors in a struct, beside methods with keywords. The code of `Row(Int)` for a list of keywords only throws, and that of `Sized(Int)` calls the method with its keyword.
+const INNER_TYPES = TYPE_CALLERS * """
+    struct Row
+        x::Int
+        function Row(x::Int)
+            return new(x)
+        end
+    end
+    function Row(; size = 1)
+        return Row(size)
+    end
+    struct Loose
+        value::Any
+        other::Any
+        function Loose(value, other)
+            return new(value, other)
+        end
+    end
+    Loose(; values...) = Loose(length(values), 2)
+    struct Sized
+        x::Int
+        function Sized(x::Int; size = 1)
+            return new(x + size)
+        end
+    end
+    struct Joined
+        x::Int
+        function Joined(x::Int, y::Int = 2)
+            return new(x + y)
+        end
+    end
+    function make_keyed(type, values...; options...)
+        return type(values...; options...)
+    end
+    function make_size(type)
+        return type(size = 3)
+    end
+    """
+const INNER_CALLS = [
+    "make(Row)", "make(Row, 1)", "make(Row, \"a\")", "make(Row, 1, 2)", "make_size(Row)", "make_keyed(Row)", "make_keyed(Row, 1)", "make_keyed(Row; size = 3)", "make_keyed(Row, 1; size = 3)", "make_keyed(Row; other = 3)",
+    "make(Loose)", "make(Loose, 1, \"a\")", "make_size(Loose)", "make_keyed(Loose, 1, 2; size = 3)", "make_keyed(Loose, 1)", "make(Sized, 1)", "make_size(Sized)", "make_keyed(Sized, 1; size = 3)",
+    "make_keyed(Sized, open_value(1); other = 3)", "make(Joined, 1)", "make(Joined, 1, 3)", "make_keyed(Joined, 1; size = 3)", "Row(open_value(1))", "Sized(1)", "Joined(1)"]
+
+@testset "a type with a constructor in the struct, beside a method with keywords" begin
+    @test compare_type_calls(INNER_TYPES, INNER_CALLS) == []
+end
+
 const PARAMETER_TYPES = TYPE_CALLERS * """
     struct Label
         text::String
@@ -374,6 +421,19 @@ const TYPE_LIST_CALLS = [
 @testset "a type as a function with keywords and with a list" begin
     @test compare_type_calls(KEYWORD_CALLERS, TYPE_KEYWORD_CALLS; library = CALL_LIBRARY) == []
     @test compare_type_calls(LIST_CALLERS, TYPE_LIST_CALLS) == []
+end
+
+@testset "a call that Julia has and Giulia does not have ends the run, and no `catch` takes the end" begin
+    lists = ["Symbol, \"a\", 1", "Symbol, :a, \"b\", 'c'", "Symbol", "Dict, 1 => 2, \"a\" => 4.5", "Set, \"aba\"", "Set, 1", "Dict, 1"]
+    ends = ["make_list($(is_hidden ? replace(list, r"^\w+" => s"open_value(\0)") : list))" for list in lists for is_hidden in (false, true)]
+    append!(ends, ["make(Symbol, \"a\", 1)", "make(open_value(Dict), 1 => 2, \"a\" => 4.5)", "make(Set, \"aba\")", "make_from(Symbol, [\"a\", \"b\"])", "make_from(open_value(Symbol), [\"a\", \"b\"])"])
+    # A type of the program has the same constructors in Julia, so its call throws the `MethodError`.
+    others = ["make(Label, \"a\", 1)", "make(Label, 1)", "make_list(Label, 1, 2, 3)", "make_from(open_value(Label), [1, 2])", "make(Set) isa Set", "make(Set, [1, 1]) == Set([1])", "make(Dict, 1 => 2) == Dict(1 => 2)", "make(Symbol, \"a\")"]
+    @test compare_type_calls(LIST_CALLERS, others; library = CALL_LIBRARY) == []
+    text, runs = make_call_program(LIST_CALLERS, ["repr(open_value($call))" for call in ends])
+    results = run_calls(compile_program(CALL_LIBRARY * text), runs)
+    is_end(result) = result.outcome == Giulia.stopped && contains(result.text, r"^Giulia has no call of this type (that only the run knows yet, and Julia has one|with these values yet, and Julia can have one)$")
+    @test [call => result.text for (call, result) in zip(ends, results) if !is_end(result)] == []
 end
 
 @testset "random calls of types select the constructor as in stock Julia" begin
