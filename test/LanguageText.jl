@@ -460,6 +460,15 @@ const COMMAND_PROGRAM = """
         return success(`grep -c "\\"\\\$x\\\\" \$(names[1])/\$(limit)é`)
     end
 
+    # The first word of a line, and a pattern with each sign that a text without `\$` has.
+    const WORD = r"^\\s*(\\w+)"m
+
+    function find_words(line::String, patterns::Vector{Regex} = [WORD, r""])
+        line = replace(line, r"([a-z0-9])([A-Z])" => s"\\1 \\2", r"\\"\\\$(\\(|x)é\\\\"ix => "")
+        (r"a").pattern == "\$(match(r"a|\\"b", line))" && push!(patterns, r"\\\\")
+        return [found.match for pattern in patterns for found in eachmatch(pattern, line)]
+    end
+
     function close_input(runner::Runner)
         write(runner.in, "end")
         runner.in = stdout
