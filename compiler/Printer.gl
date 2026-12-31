@@ -1505,6 +1505,10 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, "{")
         print_list!(printer, list_written_parts(parts), 1, rest + 1)
         print!(printer, "}")
+    elseif node.kind == NODE_IS_DEFINED
+        print!(printer, "@isdefined(")
+        print_name!(printer, node.children[1].name)
+        print!(printer, ")")
     elseif node.kind == NODE_C_CALL
         print_c_call!(printer, node, rest)
     elseif node.kind == NODE_CALL || node.kind == NODE_PAIR

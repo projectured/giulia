@@ -31,7 +31,8 @@ mutable struct FunctionChecker
     whole_reads::Vector{Int}                 # the whole type of a variable when the check first read it, or `WITHOUT_TYPE`, or 0
     box_scopes::Vector{Int}                  # who makes the box of each variable: `NO_BOX`, `GIVEN_BOX`, or the number of its scope, which is `base_scope` for
                                              # the function
-    late_boxes::Vector{Bool}                 # whether the box of a variable says whether it has a value, because a closure can read it before
+    late_boxes::Vector{Bool}                 # whether a flag says whether the variable has a value, because a path can read it before. The flag of a variable with a box lies in the box
+    flag_scopes::Vector{Int}                 # the number of the scope of a variable with such a flag and without a box, or `NO_BOX`
     layout_names::Vector{Int}                # the structs that the function already asked for
     layouts::Vector{Layout}
     called_slots::Vector{Int}                # the functions that it calls, and the types whose numbers its code needs
@@ -55,10 +56,11 @@ mutable struct FunctionChecker
     closure_number::Int                      # in the code of a closure, the number of the closure in its method, else 0
     closure_method::Int                      # the slot that the types of the closures in the tree name
     closure_uses::Vector{ClosureUse}         # the closures in the tree; empty until the check finds the first one
-    shared_names::Vector{Int}                # the variables of the tree that a closure shares with the code around it
+    shared_names::Vector{Int}                # the variables of the tree that a closure shares with the code around it, or that a path reads before they have a value
     shared_scopes::Vector{Int}               # and the number of the scope of each one
-    shared_early::Vector{Bool}               # and whether a closure uses it before the place that gives it its first value
-    shared_late::Vector{Bool}                # and whether a closure can read it before
+    shared_boxed::Vector{Bool}               # and whether a closure shares it, so that its value lies in a box
+    shared_early::Vector{Bool}               # and whether a closure or a path uses it before the place that gives it its first value
+    shared_late::Vector{Bool}                # and whether a closure or a path can read it before it has a value
     shared_types::Vector{Node}               # and its type in `name::Type = value`, or a `NODE_NONE`
     base_scope::Int                          # the number of the scope of the function: 0, or that of the closure whose block is checked in its method
     closures::Vector{CheckedClosure}         # what the check found about them, now or in the last pass
@@ -696,8 +698,8 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
         # Each exact code of the method has closures of its own, so the types of the closures in the own check of the method are unknown types.
         closure_method = make_exact_slot(program.names, slot, [get_hidden_type(program.names)])
     end
-    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Bool[], Int[], Layout[], Int[], Int[],
-                           String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], Bool[], Bool[], Node[], 0,
+    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Bool[], Int[], Int[], Layout[], Int[], Int[],
+                           String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], Bool[], Bool[], Bool[], Node[], 0,
                            CheckedClosure[], Int[], has_unknown_types, has_unknown_types, 0, Node[], false, StructStep[], Node[], Int[], true)
 end
 
@@ -1028,6 +1030,7 @@ function add_variable!(checker::FunctionChecker, name::Int, type::Int)
     push!(checker.whole_reads, 0)
     push!(checker.box_scopes, NO_BOX)
     push!(checker.late_boxes, false)
+    push!(checker.flag_scopes, NO_BOX)
     return index
 end
 
@@ -1044,15 +1047,20 @@ function remove_variables!(checker::FunctionChecker, count::Int)
         pop!(checker.whole_reads)
         pop!(checker.box_scopes)
         pop!(checker.late_boxes)
+        pop!(checker.flag_scopes)
     end
 end
 
-# Give a new variable of a scope its box when a closure shares it.
+# Give a new variable of a scope its box when a closure shares it, and its flag when a path can read it before it has a value.
 function set_box!(checker::FunctionChecker, variable::Int, scope::Int)
     for index in 1:length(checker.shared_names)
         if checker.shared_names[index] == checker.variables[variable] && checker.shared_scopes[index] == scope
-            checker.box_scopes[variable] = scope
             checker.late_boxes[variable] = checker.shared_late[index]
+            if checker.shared_boxed[index]
+                checker.box_scopes[variable] = scope
+            else
+                checker.flag_scopes[variable] = scope
+            end
         end
     end
 end
@@ -1889,6 +1897,7 @@ function check_result_conditions!(checker::FunctionChecker)
             whole_reads = checker.whole_reads
             box_scopes = checker.box_scopes
             late_boxes = checker.late_boxes
+            flag_scopes = checker.flag_scopes
             checker.variables = Int[]
             checker.variable_depths = Int[]
             checker.variable_types = Int[]
@@ -1897,6 +1906,7 @@ function check_result_conditions!(checker::FunctionChecker)
             checker.whole_reads = Int[]
             checker.box_scopes = Int[]
             checker.late_boxes = Bool[]
+            checker.flag_scopes = Int[]
             for index in 1:argument_count
                 push!(checker.variables, variables[index])
                 push!(checker.variable_depths, 0)
@@ -1906,6 +1916,7 @@ function check_result_conditions!(checker::FunctionChecker)
                 push!(checker.whole_reads, whole_reads[index])
                 push!(checker.box_scopes, box_scopes[index])
                 push!(checker.late_boxes, late_boxes[index])
+                push!(checker.flag_scopes, flag_scopes[index])
             end
             if statement.name != 0
                 type = checker.result_type
@@ -1922,6 +1933,7 @@ function check_result_conditions!(checker::FunctionChecker)
                 push!(checker.whole_reads, 0)
                 push!(checker.box_scopes, NO_BOX)
                 push!(checker.late_boxes, false)
+                push!(checker.flag_scopes, NO_BOX)
             end
             check_condition!(checker, statement.children[1], "`provides`")
             for index in 1:argument_count
@@ -1935,6 +1947,7 @@ function check_result_conditions!(checker::FunctionChecker)
             checker.whole_reads = whole_reads
             checker.box_scopes = box_scopes
             checker.late_boxes = late_boxes
+            checker.flag_scopes = flag_scopes
         end
     end
     if next_node != 0
@@ -2375,6 +2388,8 @@ end
 function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
     if node.kind == NODE_STEPS
         return can_hold(checker, node.children[length(node.children)], is_true)
+    elseif node.kind == NODE_IS_DEFINED
+        return node.target == DEFINED_IN_RUN || node.target == TYPE_IN_RUN || is_true == (node.target == ALWAYS_DEFINED)
     elseif node.kind != NODE_CALL
         return true
     elseif node.name == NAME_NOT
@@ -3280,6 +3295,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = find_pattern_type!(checker, node)
     elseif node.kind == NODE_NAME
         type = find_name_type!(checker, node)
+    elseif node.kind == NODE_IS_DEFINED
+        type = find_defined_type!(checker, node)
     elseif node.kind == NODE_CONSTANT_READ
         type = find_constant_type!(checker, node)
     elseif node.kind == NODE_FIELD
@@ -3379,13 +3396,68 @@ function set_value_type!(checker::FunctionChecker, node::Node, type::Int)::Int
     return type
 end
 
+# Whether the check knows the flag that says whether the variable of the late read `name` has a value (`is_late_read`). The first pass that finds such a read finds the variables with a flag, and
+# the next one knows them. `node` gets the error of a pass that does not. A variable that gets no value in code that can run has the type `Any`.
+function has_known_flag!(checker::FunctionChecker, node::Node, name::Node)
+    if name.target == 0 || !checker.late_boxes[name.target]
+        find_closures!(checker)
+        add_check_error!(checker, node, combine_texts(["a path reads ", get_text(checker.program.names, name.name), " before it has a value"]))
+        return false
+    elseif checker.variable_types[name.target] == 0
+        checker.whole_reads[name.target] = WITHOUT_TYPE
+    end
+    return true
+end
+
+# Add the warning of the first read of a variable that a path can reach before the variable has a value.
+function add_late_warning!(checker::FunctionChecker, node::Node)
+    name = get_text(checker.program.names, node.name)
+    message = combine_texts(["a path reads ", name, " before it has a value, so the run can stop there; `@isdefined(", name, ")` says whether it has one"])
+    for other in checker.warning_messages
+        if other == message
+            return
+        end
+    end
+    push!(checker.warning_nodes, node.number)
+    push!(checker.warning_messages, message)
+end
+
+# The type of an `@isdefined(x)`. Its `target` gets the answer when the text of the program gives it: a variable that has a value on each path, or a thing of the program or of the language.
+function find_defined_type!(checker::FunctionChecker, node::Node)
+    name = node.children[1]
+    name.target = find_checked_variable(checker, name.name)
+    if is_late_read(name) && !has_known_flag!(checker, node, name)
+        return 0
+    elseif is_late_read(name)
+        name.type = checker.variable_types[name.target]
+        node.target = DEFINED_IN_RUN
+    elseif name.target == 0 && is_unknown_type(checker.program.names, name.name)
+        node.target = TYPE_IN_RUN
+    elseif name.target != 0 || has_meaning(checker.program, name.name)
+        node.target = ALWAYS_DEFINED
+    else
+        node.target = NEVER_DEFINED
+    end
+    return NAME_BOOL
+end
+
+# Whether a name that is no variable has a meaning: it is a thing of the program, of the language or of Julia.
+function has_meaning(program::Program, name::Int)
+    return stands_for_type(program, name) || is_value_function(name) || name >= FIRST_FUNCTION && name <= LAST_FUNCTION || ask_tree_kind(program, name) != NODE_NONE ||
+           length(list_methods(program, name)) > 0 || is_julia_name(get_text(program.names, name))
+end
+
 # The type of a variable, of a constant, of `nothing`, of a type or of a function as a value. The node of a constant becomes its value.
 function find_name_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     node.target = find_checked_variable(checker, node.name)
-    if node.target != 0 && is_late_read(node) && !checker.late_boxes[node.target]
-        add_check_error!(checker, node, combine_texts(["a path reads ", get_text(program.names, node.name), " before it has a value"]))
+    if is_late_read(node) && !has_known_flag!(checker, node, node)
         return 0
+    elseif is_late_read(node)
+        if checker.box_scopes[node.target] != GIVEN_BOX
+            add_late_warning!(checker, node)
+        end
+        return get_variable_type!(checker, node.target)
     elseif node.target != 0
         return get_variable_type!(checker, node.target)
     elseif node.name == NAME_NOTHING
@@ -6543,8 +6615,26 @@ function describe_unknown_name(checker::FunctionChecker, name::Int, start::Strin
     end
     if has_number(variables, name)
         return combine_texts(["a path reads ", get_text(checker.program.names, name), " before it has a value"])
+    elseif is_lost_parameter(checker, name)
+        return combine_texts(["the call leaves ", get_text(checker.program.names, name), " without a type, and this place uses it"])
     end
     return describe_missing_thing(checker.program, name, start, role)
+end
+
+# Whether a name is that of a type parameter that the call of this exact code leaves without a type.
+function is_lost_parameter(checker::FunctionChecker, name::Int)
+    names = checker.program.names
+    if !is_exact_slot(names, checker.slot)
+        return false
+    end
+    types = get_exact_types(names, checker.slot)
+    parameters = get_type_parameters(ask_tree(checker.program, get_general_slot(names, checker.slot)))
+    for index in 1:length(parameters)
+        if parameters[index].name == name && index <= length(types) && types[index] == 0
+            return true
+        end
+    end
+    return false
 end
 
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)

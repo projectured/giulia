@@ -32,6 +32,7 @@ const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with on
 const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(=)`, or `Symbol(text)` for each other text"
 const DESCRIPTION_FORM = "a text stands only above a function, a struct, a type, a constant or a field, and it holds no value: write `\\\$` for the sign"
 const MARK_FORM = "write `@inline` or `@inbounds` right before a method, a statement, a call or another operation, in the same line, and only one of them"
+const IS_DEFINED_FORM = "write `@isdefined(name)` with one name"
 const SIMD_FORM = "`@simd` stands only right before a `for` with one name, without a `break` or a `continue` in it"
 const PROPAGATE_FORM = "write `Base.@propagate_inbounds` right before a method, in the same line"
 const NOSPECIALIZE_FORM = "write `@nospecialize` only at an argument of a method, as in `f(@nospecialize(x::Int), y) = y`"
@@ -3384,6 +3385,8 @@ function parse_macro_call!(parser::Parser)::Node
         return parse_marked_value!(parser)
     elseif text == "nospecialize"
         return parse_nospecialize!(parser)
+    elseif text == "isdefined"
+        return parse_is_defined!(parser)
     elseif is_program_call_start(parser)
         return parse_program_call!(parser)
     end
@@ -3398,6 +3401,22 @@ function parse_macro_call!(parser::Parser)::Node
         return finish_other(parser, start, SYNC_FORM)
     end
     return finish_other(parser, start, NOT_IN_LANGUAGE)
+end
+
+# An `@isdefined(x)` or `@isdefined x`, which takes one name.
+function parse_is_defined!(parser::Parser)::Node
+    start = take_token!(parser)
+    word = take_token!(parser)
+    next = parser.tokens[parser.place]
+    if is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == word.last + 1
+        arguments = parse_arguments!(parser)
+    else
+        arguments = [parse_macro_value!(parser)]
+    end
+    if length(arguments) != 1 || arguments[1].kind != NODE_NAME
+        return finish_other(parser, start, IS_DEFINED_FORM)
+    end
+    return finish_node(parser, start, NODE_IS_DEFINED, 0, arguments)
 end
 
 # Whether the line has one more value after the value of an `@async`. Julia gives all values of the line to the macro, also in the condition of an `if`,

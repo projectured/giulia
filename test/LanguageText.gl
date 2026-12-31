@@ -804,6 +804,7 @@ function make_pieces()::Vector{String}
         "@async (y = 1)", "@async x ? 1 : 2", "x ? (@async 1) : 2", "x ? @async(1) : 2", "x ? @async 1 : 2", "@async x || return 1",
         "@async return 1", "@async return", "@async (return 1)", "x || @async f(x)", "x && @async f(x)", " && @async f(x)", " && @async(f(x)) == x",
         "@async f(x) do y\n f(y)\nend", "@async for y in x f(y) end", "@async while x end", "@async if x 1 end", "@async function (y) f(y) end",
+        "@isdefined(x)", "@isdefined x", "@isdefined", "@isdefined()", "@isdefined (x)", "@isdefined(x, y)", "@isdefined x.y", "@isdefined(x) && y", "@isdefined x && y", "(@isdefined x) && y", "!@isdefined(x)", "!@isdefined x", "@isdefined(x) ? 1 : 2", "@isdefined x ? 1 : 2", "f(@isdefined(x), 3)", "f(@isdefined x)", "f((@isdefined x), 3)", "[@isdefined(x)]", "@isdefined(x)::Bool", "@isdefined x, y", "@isdefined(x) == y", "@isdefined x y", "@isdefined(x).y", "@isdefined(x)[1]", "@isdefined 1", "@isdefined(Int)", "x = @isdefined(y)", "return @isdefined x", "y -> @isdefined(y)",
         "@ async f(x)", "@async\tf(x)", "@async#=c=#f(x)", "@async f(x) # c\n", "@async \$x", "@async f(\$x)", "@sync f(x)", "@lock x f(x)",
         "@async(f(x)) do y end", "@async f(x); y = 1", "@async f(x) 3", "@async x y", "@async [x -1]", "@async (x, 1)", "@async(x)(1)",
         "@async (x)(1)", "@async x'", "@async !x", "@async x.y", "@async x[1]", "@async :a", "@async \"a\"", "@async(\nf(x)\n)",

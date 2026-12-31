@@ -53,16 +53,30 @@ const TEST_ASSIGNMENTS = [
     @test find_differences(text, ["run_all" => "$count$limit" for count in 0:4 for limit in 0:3]) == []
 end
 
-@testset "a read where the second value can stay without a run is an error" begin
-    find_messages(body) = read_text("function use(item::Item, limit::Int)::Int\n$body\nend\n").error_messages
-    for body in (
-            "if limit > 0 && (size = find_size(item); size > limit)\n    return 1\nend\nreturn size",
-            "if limit > 0 && (size = find_size(item); size > limit)\n    return 1\nelse\n    return size\nend",
-            "if limit > 0 || (size = find_size(item); size > limit)\n    return size\nend\nreturn 1",
-            "if !(limit > 0 && (size = find_size(item); size > limit))\n    return size\nend\nreturn 1",
-            "while limit > 9 || (size = find_size(item); size < limit)\n    limit == 5 && break\n    limit = limit + 1\nend\nreturn size",
-            "is_more = limit > 0 && (size = find_size(item); size > limit)\nreturn size",
-            "while limit > 0 && (size = find_size(item); size > limit)\n    limit = limit - 1\nend\nreturn size")
-        @test find_messages(body) == ["a path reads size before it has a value"]
-    end
+# The bodies of a function `use_…(item::Item, limit::Int)::Int`. A run reads `size` also where the second value did not run.
+const READS_WITHOUT_A_VALUE = [
+    "behind_and" => "if limit > 0 && (size = find_size(item); size > limit)\n    return 1\nend\nreturn size",
+    "in_else" => "if limit > 0 && (size = find_size(item); size > limit)\n    return 1\nelse\n    return size\nend",
+    "in_or" => "if limit > 0 || (size = find_size(item); size > limit)\n    return size\nend\nreturn 1",
+    "in_not" => "if !(limit > 0 && (size = find_size(item); size > limit))\n    return size\nend\nreturn 1",
+    "behind_break" => "while limit > 9 || (size = find_size(item); size < limit)\n    limit == 5 && break\n    limit = limit + 1\nend\nreturn size",
+    "behind_value" => "is_more = limit > 0 && (size = find_size(item); size > limit)\nreturn size",
+    "behind_while" => "while limit > 0 && (size = find_size(item); size > limit)\n    limit = limit - 1\nend\nreturn size",
+]
+
+@testset "a read where the second value did not run is an `UndefVarError`, as in Julia" begin
+    functions = join("function use_$name(item::Item, limit::Int)::Int\n$body\nend\nfunction run_$name(item::Item, limit::Int)::String\n    try\n        return string(use_$name(item, limit))\n" *
+                     "    catch exception\n        return exception isa UndefVarError && exception.var === :size ? \"no size\" : \"other\"\n    end\nend\n" for (name, body) in READS_WITHOUT_A_VALUE)
+    calls = join("    push!(texts, run_$name(item, limit))\n" for (name, _) in READS_WITHOUT_A_VALUE)
+    text = TEST_ASSIGNMENT_HEAD * functions * """
+        # The text has the digit of the count and the digit of the limit.
+        function run_all(place::String)::String
+            item = Item("item", Any[1 for _ in 1:(Int(codeunit(place, 1)) - 48)])
+            limit = Int(codeunit(place, 2)) - 48
+            texts = String[]
+        $calls    return join_texts(texts, ", ")
+        end
+        """
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, ["run_all" => "$count$limit" for count in 0:4 for limit in 0:3]) == []
 end

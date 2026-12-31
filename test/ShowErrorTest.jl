@@ -73,7 +73,7 @@ const ERROR_CODE = [
     "div(1, get_part([0], 1))", "sqrt(-1.0)", "sqrt(-1.0f0)", "pop!(Int[])", "ncodeunits(Vector{String}(undef, 2)[1])", "hide(add_key)()", "hide(3)::String", "hide(Int)::String",
     "hide(Point)::Vector{Int}", "hide(Point(1, \"a\")).span", "hide(Empty()).span", "hide([1]).span", "error(\"a text\")", "throw(ArgumentError(\"x\"))",
     "throw(DomainError(Point(1, \"a\"), \"bad\"))", "throw(DomainError([1, 2], \"bad\"))", "throw(DomainError(\"a\", \"\"))", "throw(DomainError(collect_items(30), \"many\"))",
-    "throw(UndefKeywordError(:a))", "throw(StackOverflowError())", "throw(InterruptException())", "throw(DivideError())", "throw(UndefRefError())", "throw(OverflowError(\"too large\"))",
+    "throw(UndefKeywordError(:a))", "throw(StackOverflowError())", "throw(InterruptException())", "throw(DivideError())", "throw(UndefRefError())", "throw(UndefVarError(:a, :local))", "throw(UndefVarError(:a, :static_parameter))", "throw(OverflowError(\"too large\"))",
     "throw(3)", "throw(\"text\")", "throw(Point(1, \"a\"))", "throw(OwnError(3))", "throw(ShownError(4))", "throw(PlainError([\"a\"]))", "throw(nothing)",
     "throw(StringIndexError(\"aé€b\", 3))", "throw(StringIndexError(\"é\", 2))", "throw(StringIndexError(\"€x\", 2))", "throw(StringIndexError(\"€x\", 3))",
     "throw(StringIndexError(\"é\\n\", 2))", "throw(StringIndexError(\"é\\\"\", 2))", "throw(StringIndexError(\"é\\\\\", 2))", "throw(StringIndexError(\"\\\$é\\\$\", 3))",

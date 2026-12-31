@@ -1169,7 +1169,7 @@ function describe_missing_thing(program::Program, name::Int, start::String, role
     elseif text == "parse_code" || text == "parse_written_code"
         return combine_texts([start, text, "; `giulia merge giulia-parser <branch> --only ", text, " --with-used` brings it into a branch"])
     elseif text == "run_code"
-        return combine_texts([start, text, "; `giulia merge giulia-compiler <branch> --only run_code parse_code showerror --with-used` brings it into a branch"])
+        return combine_texts([start, text, "; `giulia merge giulia-compiler <branch> --only run_code parse_code --with-used` brings it into a branch"])
     elseif is_matrix_form_name(name)
         return combine_texts([start, text, "; a matrix from values, as `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`, needs the group `library/matrix.gl` of the library"])
     elseif is_open_parse_name(name)

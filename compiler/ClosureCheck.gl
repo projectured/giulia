@@ -95,15 +95,16 @@ function find_closure_place!(checker::FunctionChecker, node::Node)
     return place
 end
 
-# Find the closures of the tree and the variables that they use and share, when the checker does not know them yet.
+# Find the closures of the tree with the variables that they use and share, and the variables that a path reads before they have a value, when the checker does not know them yet.
 function find_closures!(checker::FunctionChecker)
-    if length(checker.closure_uses) == 0
+    if length(checker.closure_uses) == 0 && length(checker.shared_names) == 0
         scan = scan_closures(checker.program.names, checker.tree)
         checker.closure_uses = scan.uses
         for index in 1:length(scan.variables)
-            if scan.shared[index]
+            if scan.shared[index] || scan.late[index]
                 push!(checker.shared_names, scan.variables[index])
                 push!(checker.shared_scopes, scan.scopes[index])
+                push!(checker.shared_boxed, scan.shared[index])
                 push!(checker.shared_early, scan.early[index])
                 push!(checker.shared_late, scan.late[index])
                 push!(checker.shared_types, scan.types[index])
@@ -118,6 +119,7 @@ function use_closures!(checker::FunctionChecker, other::FunctionChecker)
     checker.closure_uses = other.closure_uses
     checker.shared_names = other.shared_names
     checker.shared_scopes = other.shared_scopes
+    checker.shared_boxed = other.shared_boxed
     checker.shared_early = other.shared_early
     checker.shared_late = other.shared_late
     checker.shared_types = other.shared_types

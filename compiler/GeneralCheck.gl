@@ -338,8 +338,12 @@ function always_names(names::TextTable, type::Int, name::Int, is_in_braces::Bool
     return false
 end
 
-# The first place of a method outside of the types of its arguments that uses a type parameter, or a node of the kind `NODE_NONE`.
+# The first place of a method outside of the types of its arguments that uses a type parameter, or a node of the kind `NODE_NONE`. A method that asks `@isdefined(T)` can keep
+# each use of `T` away from a call that gives it no type, so only the check of an exact code says whether it does.
 function find_parameter_use(names::TextTable, tree::Node, name::Int)
+    if asks_for_value(tree, name)
+        return make_node(NODE_NONE, 0, Node[])
+    end
     for argument in tree.children[1].children
         typed = get_argument(argument)
         if argument.kind == NODE_KEYWORD && count_uses(names, typed.children[1].name, name, USE_AT_EACH_PLACE) != 0
@@ -356,6 +360,19 @@ function find_parameter_use(names::TextTable, tree::Node, name::Int)
         return find_name_use(names, tree.children[3], name)
     end
     return use
+end
+
+# Whether a text has `@isdefined(name)`.
+function asks_for_value(node::Node, name::Int)::Bool
+    if node.kind == NODE_IS_DEFINED && node.children[1].name == name
+        return true
+    end
+    for child in node.children
+        if asks_for_value(child, name)
+            return true
+        end
+    end
+    return false
 end
 
 function find_name_use(names::TextTable, node::Node, name::Int)::Node

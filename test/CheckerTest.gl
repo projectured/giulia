@@ -5062,7 +5062,7 @@ function test_checker_takes_the_fields_of_exceptions_that_the_language_has()
     fields = [ExceptionField("BoundsError", "a"), ExceptionField("BoundsError", "i"), ExceptionField("InexactError", "func"),
               ExceptionField("InexactError", "args"), ExceptionField("MethodError", "args"), ExceptionField("StringIndexError", "index"),
               ExceptionField("DomainError", "val"), ExceptionField("DomainError", "msg"), ExceptionField("ArgumentError", "msg"),
-              ExceptionField("UndefKeywordError", "var"), ExceptionField("ConditionError", "kind"), ExceptionField("ConditionError", "value")]
+              ExceptionField("UndefKeywordError", "var"), ExceptionField("UndefVarError", "var"), ExceptionField("UndefVarError", "scope"), ExceptionField("ConditionError", "kind"), ExceptionField("ConditionError", "value")]
     cases = CheckCase[]
     for entry in fields
         push!(cases, make_valid_case(make_field_read_text(entry.exception, entry.field)))

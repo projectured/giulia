@@ -15,15 +15,6 @@ const GIVEN_VALUES = ScopedValue{Any}(nothing)  # the list whose values and type
 const CODE_HOOK = ScopedValue{Any}(nothing)     # the hook of the new code that runs in this task, or `nothing`
 const GIVEN_TYPE_LIMIT = 2000                   # the most bytes of the name of the type of a variable
 
-# A name in new code that has no given value and no definition in the program.
-struct UndefVarError <: Exception
-    var::Symbol
-end
-
-function Base.showerror(io::IO, exception::UndefVarError)
-    print(io, "UndefVarError: `", exception.var, "` not defined")
-end
-
 # Run the code of an expression or of a statement, and give its value. A loop has the value `nothing`. The code gets the given values under their names. The compiler checks all of the code
 # before the first part runs. A name that means nothing throws an `UndefVarError`, and each other error of the compiler throws a `CodeException`.
 #
@@ -301,7 +292,7 @@ function throw_code_fault(message::String)
             while last < ncodeunits(message) && get_byte(message, last + 1) != 59
                 last = last + 1
             end
-            throw(UndefVarError(Symbol(get_text_part(message, ncodeunits(start) + 1, last))))
+            throw(UndefVarError(Symbol(get_text_part(message, ncodeunits(start) + 1, last)), :global))
         end
     end
     throw(CodeException(1, message))

@@ -343,6 +343,7 @@ end
 # `struct Val key::Symbol end` is the type of each `Val{:dark}` as a value. Its 8 bytes are the key of `make_val_key` in `runtime/Machine.c`, which says what stands in the braces. They are 0
 # only in a place without a value, as for a `Symbol`.
 # A `MissingFormError` stands for a form of Julia that Giulia does not have yet, and `msg` says which one. Only the run process of an executable makes it, also for `stop_at_missing_form(text)`.
+# An `UndefVarError` has no `world`, because Giulia has no number of a world for a program. `scope` is `:local` for a variable of a method.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
 # `struct Missing end` has no field. The run process knows its description, because `missing` has a rule of its own in many operations of Julia.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
@@ -444,6 +445,9 @@ function make_defined_type_tree(names::TextTable, name::Int)
         add_field!(children, names, "text", NAME_STRING)
     elseif name == NAME_UNDEF_KEYWORD_ERROR
         add_field!(children, names, "var", NAME_SYMBOL)
+    elseif name == NAME_UNDEF_VAR_ERROR
+        add_field!(children, names, "var", NAME_SYMBOL)
+        add_field!(children, names, "scope", NAME_ANY)
     elseif name == NAME_CODE_POINT_ERROR
         add_field!(children, names, "code", NAME_UINT32)
     elseif name == NAME_INVALID_CHAR_ERROR
