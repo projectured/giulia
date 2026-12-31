@@ -2225,6 +2225,8 @@ function takes_unknown_value(checker::FunctionChecker, node::Node)
         return false
     elseif node.kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR)
         return false
+    elseif node.kind == NODE_CALL && node.name == NAME_BRACES && node.children[1].type == 0
+        return true                          # a struct with an error stands before the braces
     end
     for child in node.children
         if is_unknown_value(get_argument(child))

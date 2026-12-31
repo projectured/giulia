@@ -791,6 +791,9 @@ const ASKED_PROGRAMS = [
         @test length(printed) == 2
         @test [condition => found for condition in conditions for found in [find_messages(program, "$condition && print_text()")] if found != printed] == []
     end
+    # A type with an error can stand before the braces.
+    crate = "struct Crate{T}\n    kind::Missed\nend\n"
+    @test unique(last.(find_errors(ask_about(crate * "function use(kind::Missed)\n    requires(Crate{kind} == 1)\n    return 1\nend\n")))) == ["there is no type Missed"]
     # A value of the operation that changes an array keeps its error.
     find_changes(condition) = filter(contains("a `requires` keeps"), last.(find_errors(ask_about("function use(sizes::Vector{Int}, kind::Missed)\n    requires($condition)\n    return 1\nend\n"))))
     @test [length(find_changes(condition)) for condition in ("pop!(sizes) == kind", "sizes[1] == kind")] == [1, 0]
