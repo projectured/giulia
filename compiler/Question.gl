@@ -998,7 +998,8 @@ end
 # Whether the program has the method in a slot.
 function has_method_source!(program::Program, slot::Int)
     if has_slot_start(program.names, slot, CONSTANT_SLOT_START)
-        return is_computed_constant(read_constant(program, get_input_text!(program, ASK_SOURCE, get_constant_name(program, slot))))
+        return is_literal_constant(get_text(program.names, get_constant_name(program, slot))) ||
+               is_computed_constant(read_constant(program, get_input_text!(program, ASK_SOURCE, get_constant_name(program, slot))))
     end
     return get_input_text!(program, ASK_SOURCE, slot) != ""
 end
@@ -1074,7 +1075,9 @@ end
 # The name that a person sees for a name of a definition. The sources of a bound program have the long number of a thing in its place.
 function ask_shown_name(program::Program, name::Int)
     text = get_text(program.names, name)
-    if !is_thing_number(text)
+    if is_literal_constant(text)
+        return read_literal_name(text)
+    elseif !is_thing_number(text)
         return text
     end
     return ask(program, ASK_NAME, name)

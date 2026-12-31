@@ -3149,6 +3149,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = find_joined_text_type!(checker, node)
     elseif node.kind == NODE_COMMAND
         type = find_command_type!(checker, node)
+    elseif node.kind == NODE_PATTERN
+        type = find_pattern_type!(checker, node)
     elseif node.kind == NODE_NAME
         type = find_name_type!(checker, node)
     elseif node.kind == NODE_CONSTANT_READ
@@ -5017,6 +5019,12 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
         return NAME_BOOL
     elseif node.name == NAME_CMD_GEN
         add_check_error!(checker, node, "a command needs the method `Base.cmd_gen(words::Tuple)`, which the library has in the group `library/command.gl`")
+        return 0
+    elseif node.name == NAME_R_STR
+        add_check_error!(checker, node, "a pattern needs the method `Base.r_str(pattern::String, flags::String)`, which the library has in the group `library/pattern.gl`")
+        return 0
+    elseif node.name == NAME_S_STR
+        add_check_error!(checker, node, "the text of a change needs the method `Base.s_str(text::String)`, which the library has in the group `library/replacement.gl`")
         return 0
     elseif node.name == NAME_HASH
         if length(types) > 2

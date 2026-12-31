@@ -1,0 +1,169 @@
+# The literals of a pattern, such as `r"[a-z]+"i`, and of the text of a change, such as `s"\1 \2"`.
+#
+# A `\` in such a text stands for itself, and only `\"` is a `"`, as in each text of Julia with a name before it. The name of the node is the literal as it is written, with
+# the name before the text and the flags after it. So `giulia show` gives the literal back.
+#
+# The meaning is a method of the library, as for a command: `Base.r_str("[a-z]+", "i")` and `Base.s_str("\\1 \\2")`, for the macros `@r_str` and `@s_str` of Julia. The value is a
+# computed constant without a definition: the program computes it at the first use, one time in each process. The slot `value literal.72225b…()` has the bytes of the literal as
+# its digits, so it says the whole computation, and two equal literals are one constant.
+const LITERAL_NAME_START = "literal."
+
+const PATTERN_FORM = "write a pattern in one line between two `\"`, as `r\"[a-z]+\"i`, with `\\\"` for a `\"` in it"
+const PATTERN_FLAGS_FORM = "the flags of a pattern are letters behind the text, as in `r\"[a-z]+\"i`"
+const CHANGE_FLAGS_FORM = "the text of a change, such as `s\"\\1\"`, has no flags"
+
+# ------------------------------------------------------------------------------------------------------------------------------- the text
+
+# Whether a name directly before a text makes it a literal of this file.
+function is_literal_word(text::String)
+    return text == "r" || text == "s"
+end
+
+# The literal whose name is the token `start`. The next token is the text.
+function parse_pattern!(parser::Parser, start::Token)::Node
+    token = take_token!(parser)
+    if is_long_text(parser.text, token.first, token.last)
+        return finish_other(parser, start, PATTERN_FORM)
+    end
+    for place in token.first:token.last
+        byte = get_byte(parser.text, place)
+        if byte == 0 || byte == 10 || byte == 13
+            return finish_other(parser, start, PATTERN_FORM)
+        end
+    end
+    last = token.last
+    flags = get_token(parser)
+    if is_adjacent(parser) && (flags.kind == TOKEN_NAME || flags.kind == TOKEN_KEYWORD || flags.kind == TOKEN_INTEGER || flags.kind == TOKEN_OTHER_NUMBER || is_sign(flags, NAME_IN) ||
+                               is_sign(flags, NAME_ISA) || is_sign(flags, NAME_WHERE))
+        take_token!(parser)
+        if get_byte(parser.text, start.first) == 115
+            return finish_other(parser, start, CHANGE_FLAGS_FORM)
+        end
+        for place in flags.first:flags.last
+            if !is_small_letter(get_byte(parser.text, place))
+                return finish_other(parser, start, PATTERN_FLAGS_FORM)
+            end
+        end
+        last = flags.last
+    end
+    return finish_node(parser, start, NODE_PATTERN, get_number!(parser.names, get_text_part(parser.text, start.first, last)), Node[])
+end
+
+function is_small_letter(byte::Int)
+    return byte >= 97 && byte <= 122
+end
+
+# The place of the `"` that ends the text of a literal.
+function find_pattern_end(literal::String)::Int
+    last = ncodeunits(literal)
+    while get_byte(literal, last) != 34
+        last = last - 1
+    end
+    return last
+end
+
+# The text of a literal: each `\` before the next `"` or before the end counts half, and the one that is left makes the `"` a part of the text.
+function read_pattern_text(literal::String)::String
+    bytes = UInt8[]
+    last = find_pattern_end(literal)
+    place = 3
+    while place < last
+        count = 0
+        while get_byte(literal, place) == 92
+            count = count + 1
+            place = place + 1
+        end
+        if get_byte(literal, place) == 34
+            count = count ÷ 2
+        end
+        for _ in 1:count
+            append_byte!(bytes, 92)
+        end
+        if place < last
+            append_byte!(bytes, get_byte(literal, place))
+            place = place + 1
+        end
+    end
+    return make_text(bytes)
+end
+
+function get_pattern_flags(literal::String)::String
+    return get_text_part(literal, find_pattern_end(literal) + 1, ncodeunits(literal))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the constant
+
+# The name of the constant of a literal, with two hexadecimal digits for each byte.
+function get_literal_name!(names::TextTable, literal::String)::Int
+    bytes = UInt8[]
+    append_text!(bytes, LITERAL_NAME_START)
+    for place in 1:ncodeunits(literal)
+        byte = get_byte(literal, place)
+        append_byte!(bytes, get_byte(HEXADECIMAL_DIGITS, byte ÷ 16 + 1))
+        append_byte!(bytes, get_byte(HEXADECIMAL_DIGITS, byte % 16 + 1))
+    end
+    return get_number!(names, make_text(bytes))
+end
+
+const HEXADECIMAL_DIGITS = "0123456789abcdef"
+
+# Whether a name is that of the constant of a literal. No name of a program has a `.` in it.
+function is_literal_constant(name::String)
+    return starts_with(name, LITERAL_NAME_START)
+end
+
+# The literal that the name of its constant says.
+function read_literal_name(name::String)::String
+    bytes = UInt8[]
+    first = ncodeunits(LITERAL_NAME_START) + 1
+    for place in first:2:(ncodeunits(name) - 1)
+        append_byte!(bytes, 16 * read_hexadecimal_digit(get_byte(name, place)) + read_hexadecimal_digit(get_byte(name, place + 1)))
+    end
+    return make_text(bytes)
+end
+
+function read_hexadecimal_digit(byte::Int)::Int
+    if byte >= 97
+        return byte - 87
+    end
+    return byte - 48
+end
+
+# The call that computes the value of a literal.
+function make_literal_call(names::TextTable, literal::String)::Node
+    values = [make_node(NODE_TEXT, get_number!(names, read_pattern_text(literal)), Node[])]
+    if get_byte(literal, 1) == 115
+        return make_node(NODE_CALL, NAME_S_STR, values)
+    end
+    push!(values, make_node(NODE_TEXT, get_number!(names, get_pattern_flags(literal)), Node[]))
+    return make_node(NODE_CALL, NAME_R_STR, values)
+end
+
+# The method of the constant of a literal, as `make_value_tree` gives it for a constant with a definition.
+function make_literal_tree(names::TextTable, name::Int)::Node
+    value = make_literal_call(names, read_literal_name(get_text(names, name)))
+    return make_node(NODE_FUNCTION, name, make_constant_parts(names, value, make_node(NODE_NONE, 0, Node[])))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the check
+
+# The type of a literal. The check of its call finds what is wrong with it at the place of the literal, and the use then reads the constant.
+function find_pattern_type!(checker::FunctionChecker, node::Node)::Int
+    names = checker.program.names
+    literal = get_text(names, node.name)
+    call = make_literal_call(names, literal)
+    for value in call.children
+        value.number = node.number
+    end
+    node.kind = NODE_CALL
+    node.name = call.name
+    node.children = call.children
+    type = find_value_type!(checker, node)
+    if type == 0
+        return 0
+    end
+    node.kind = NODE_CONSTANT_READ
+    node.name = get_literal_name!(names, literal)
+    node.children = Node[]
+    return find_constant_type!(checker, node)
+end

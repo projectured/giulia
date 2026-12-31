@@ -114,6 +114,9 @@ const NODE_STEPS = 75                        # only in the checker: some stateme
                                              # give the value to, or 0. When no path comes to the value, the type is `nothing`, and a cut node has only the statements. A node with
                                              # the name `nothing` holds a call that can come without a value, and then `nothing`
 
+const NODE_PATTERN = 76                      # a pattern such as `r"[a-z]+"i`, or the text of a change such as `s"\1"`: `name` is the literal as it is written. The checker puts the read of
+                                             # its constant in its place, so no code of a function has one.
+
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
 # assignment or of a `for`, the place of a field, or the called slot of a call.
@@ -862,7 +865,7 @@ function read_node_start!(reader::TextReader, names::TextTable)
     name = 0
     if kind == NODE_INTEGER || kind == NODE_BOOL || kind == NODE_CHARACTER
         name = read_integer(reader.text, first, last - 1)
-    elseif last > first || kind == NODE_TEXT || kind == NODE_SYMBOL || kind == NODE_COMMAND
+    elseif last > first || kind == NODE_TEXT || kind == NODE_SYMBOL || kind == NODE_COMMAND || kind == NODE_PATTERN
         name = get_number!(names, get_text_part(reader.text, first, last - 1))
     end
     reader.place = last + 1

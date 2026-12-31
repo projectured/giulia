@@ -117,7 +117,8 @@ function read_token!(lexer::Lexer)
     elseif is_digit(byte) || byte == 46 && is_digit(peek(lexer, 1))
         read_number!(lexer)
     elseif byte == 34 || byte == 96
-        has_end = byte == 34 && skip_quoted!(lexer) || byte == 96 && skip_command!(lexer)
+        is_plain = byte == 34 && is_behind_name(lexer)
+        has_end = is_plain && skip_plain_text!(lexer) || byte == 34 && !is_plain && skip_quoted!(lexer) || byte == 96 && skip_command!(lexer)
         if has_end
             add_token!(lexer, TOKEN_TEXT, 0, first, line)
         else
@@ -398,6 +399,33 @@ function skip_quoted!(lexer::Lexer)::Bool
     return false
 end
 
+# Whether a name stands directly before the place of a lexer. A text after it is the literal of a macro in Julia, such as `r"[a-z]+"`.
+function is_behind_name(lexer::Lexer)::Bool
+    count = length(lexer.tokens)
+    return count > 0 && lexer.tokens[count].last + 1 == lexer.place && lexer.tokens[count].kind == TOKEN_NAME
+end
+
+# Go over a text in quotes in which a `$` stands for itself, and a `\` too. Return whether it has an end.
+function skip_plain_text!(lexer::Lexer)::Bool
+    requires(peek(lexer, 0) == 34)
+    provides(result -> lexer.place >= 1 && lexer.place <= ncodeunits(lexer.text) + 1)
+    size = 1
+    if peek(lexer, 1) == 34 && peek(lexer, 2) == 34
+        size = 3
+    end
+    lexer.place = lexer.place + size
+    while peek(lexer, 0) != -1
+        if peek(lexer, 0) == 92 && peek(lexer, 1) != -1
+            lexer.place = lexer.place + 1
+        elseif peek(lexer, 0) == 34 && (size == 1 || peek(lexer, 1) == 34 && peek(lexer, 2) == 34)
+            lexer.place = lexer.place + size
+            return true
+        end
+        skip_byte!(lexer)
+    end
+    return false
+end
+
 # Go over a command in backticks. Return whether it has an end, which is the first backtick without a `\` before it, as in Julia: also in the code of a value.
 function skip_command!(lexer::Lexer)::Bool
     requires(peek(lexer, 0) == 96)
@@ -474,13 +502,29 @@ end
 # Add the names in the code of a text to a list, in the order of the text, with those in the texts in quotes: the `name` of `"$name"`, and each name in
 # the code of `"$(…)"`. A mark of a side part, such as `var"#1"`, is a name here, though the lexer gives a fault for it.
 function list_name_tokens!(found::Vector{Token}, code::Lexer)
-    for token in code.tokens
-        if token.kind == TOKEN_NAME || token.kind == TOKEN_FAULT && has_text_at(code.text, token.first, "var\"")
+    for index in 1:length(code.tokens)
+        token = code.tokens[index]
+        if is_in_literal(code, index)
+            continue
+        elseif token.kind == TOKEN_NAME || token.kind == TOKEN_FAULT && has_text_at(code.text, token.first, "var\"")
             push!(found, token)
         elseif token.kind == TOKEN_TEXT && get_byte(code.text, token.first) != 39
             list_text_name_tokens!(found, code, token)
         end
     end
+end
+
+# Whether a token is a part of a literal such as `r"[a-z]+"i`: the name before the text, the text, or the flags. None of them is a name of the program.
+function is_in_literal(code::Lexer, index::Int)::Bool
+    tokens = code.tokens
+    for start in max(1, index - 2):index
+        if start + 1 <= length(tokens) && tokens[start].kind == TOKEN_NAME && tokens[start + 1].kind == TOKEN_TEXT && tokens[start].last + 1 == tokens[start + 1].first &&
+           get_byte(code.text, tokens[start + 1].first) == 34 &&
+           (index < start + 2 || tokens[index].kind == TOKEN_NAME && tokens[start + 1].last + 1 == tokens[index].first)
+            return true
+        end
+    end
+    return false
 end
 
 function list_text_name_tokens!(found::Vector{Token}, code::Lexer, token::Token)

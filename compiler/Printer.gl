@@ -1303,6 +1303,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_joined_text!(printer, node)
     elseif node.kind == NODE_COMMAND
         print_command!(printer, node)
+    elseif node.kind == NODE_PATTERN
+        print!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_RESTRICTIONS
         print!(printer, "restrictions(")
         print_list!(printer, node.children, 1, rest + 1)

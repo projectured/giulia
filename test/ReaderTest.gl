@@ -2205,6 +2205,26 @@ function test_reader_takes_a_space_or_a_type_after_a_bracket()
     return are_read(["function f(x)\n if ==(x, 1) g(x)\n end\n return +(x, 1)::Int\nend", "const (LIMIT) = 1"])
 end
 
+# A `\` stands for itself in a pattern, and a `$` has no value behind it. The names in it are no names of the program.
+function test_reader_takes_a_pattern_as_a_value()
+    return are_read(["const WORD = r\"\\w+\"", "f(a) = match(r\"[a-z]+\"i, a)", "f(a) = replace(a, r\"(b)\" => s\"\\1\", r\"\\\"\\\\\"m => \"\")", "f(a) = r\"\$(\".pattern", "f(r, s) = r + s",
+                     "f(a) = \"\$(r\"a\"i)\"", "f(a) = [r\"a\", r\"b\"][1]", "f(a::Regex = r\"\") = a"])
+end
+
+function test_reader_refuses_a_pattern_that_it_can_not_keep()
+    return are_refused([
+        make_refused_return("r\"\"\"a\"\"\"", PATTERN_FORM),
+        make_refused_return("s\"\"\"a\"\"\"", PATTERN_FORM),
+        make_refused_return("r\"a\nb\"", PATTERN_FORM),
+        make_refused_return("r\"a\"I", PATTERN_FLAGS_FORM),
+        make_refused_return("r\"a\"i2", PATTERN_FLAGS_FORM),
+        make_refused_return("s\"a\"i", CHANGE_FLAGS_FORM),
+        make_refused_return("raw\"a\"", NOT_IN_LANGUAGE),
+        make_refused_return("Base.r\"a\"", NOT_IN_LANGUAGE),
+        make_refused_return("r_str(\"a\", \"\")", "write a pattern as `r\"[a-z]+\"i`"),
+        make_refused_return("s_str(\"a\")", "write the text of a change as `s\"\\1\"`")])
+end
+
 # A definition keeps its comments
 
 function test_reader_keeps_the_comments_of_each_definition()

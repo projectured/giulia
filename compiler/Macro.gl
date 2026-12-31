@@ -629,7 +629,8 @@ end
 
 # Whether the name of a node is a name or a type, in which the name of a value can stand.
 function has_name_or_type(node::Node)
-    return node.name != 0 && node.kind != NODE_TEXT && node.kind != NODE_INTEGER && node.kind != NODE_BOOL && node.kind != NODE_CHARACTER && node.kind != NODE_COMMAND && node.kind != NODE_OTHER
+    return node.name != 0 && node.kind != NODE_TEXT && node.kind != NODE_INTEGER && node.kind != NODE_BOOL && node.kind != NODE_CHARACTER && node.kind != NODE_COMMAND && node.kind != NODE_PATTERN &&
+           node.kind != NODE_OTHER
 end
 
 # Add the number of each value in a tree, in the order of the tree, when it is not there yet.

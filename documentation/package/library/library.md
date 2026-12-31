@@ -46,7 +46,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `findfirst`, `findnext`, `findall`, `count`, `startswith`, `endswith`, `chopprefix`, `chopsuffix`, `split`, `eachsplit` | a `Regex` and [a text or a part of a text](#the-functions-for-texts-with-a-pattern), with the keywords that they have for a text |
 | | `found[1]`, `found["name"]`, `found[:name]`, `haskey`, `keys`, `length`, the loop with `iterate` | a `RegexMatch`, with the fields `match`, `captures`, `offset`, `offsets` and `regex` |
 | [library/replacement.gl](../../../library/library/replacement.gl) | `replace` | a text and one pair or more, of which some begin with a `Regex` |
-| | `SubstitutionString` | [a text that names the groups of a match](#the-functions-for-texts-with-a-pattern), such as `SubstitutionString("\\2, \\1")` |
+| | `SubstitutionString` | [a text that names the groups of a match](#the-functions-for-texts-with-a-pattern), such as `s"\2, \1"` |
 | | `unescape_string` | a text, alone or with the characters that keep their backslash |
 | [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isxdigit`, `isletter`, `isspace`, `isuppercase`, `islowercase`, `isascii`, `titlecase`, `lowercase`, `uppercase`, `textwidth`, `codepoint`, `isprint` | a `Char`; `isascii` also a text |
 | | `ismalformed`, `isoverlong` | a `Char`: whether its bytes are no form of UTF-8, and whether they are more than its code point needs |
@@ -268,7 +268,7 @@ end
 
 ```julia
 function read_setting(line::String)::Union{Nothing,Pair{String,String}}
-    found = match(Regex("^\\s*(?<name>\\w+)\\s*=\\s*(.*)$"), line)
+    found = match(r"^\s*(?<name>\w+)\s*=\s*(.*)$", line)
     if found === nothing
         return nothing
     end
@@ -279,8 +279,8 @@ end
 ```
 
 - **`Regex(text, flags)` reads a pattern with the rules of Julia,** which has them from the C library PCRE2. The flags are `i`, `m`, `s` and `x`. A wrong pattern throws an `ErrorException` with the text and the offset of Julia.
-- **There is no literal `r"…"` yet,** and no `s"…"`. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45) has both. Until then, make a pattern one time and keep it in a
-  field or a variable, because each `Regex(text)` reads the text again.
+- **[The literal](../compiler/language.md#a-pattern) `r"[a-z]+"i` is computed one time in each process,** and `s"\1"` is the text of a change. `Regex(text)` is for a text that only the run knows. It reads the text again at each call, so keep its value in a
+  field or a variable.
 - **A group can be `nothing`,** and it is a part of a text, so `parse`, `tryparse` and an array of texts need `String(found[2])`, as in `parse(Int, String(found[2]))`. This call throws a `MethodError` for a group without a match, as Julia does for `parse(Int, found[2])`. `"$(found[1])"` and `string(found[1])` have the text `nothing` for such a group, as in Julia. `isempty(found[1])`, `length`, `strip`, `split`, `==` and `something(found[1], "")` need no test.
 - **The library has an engine of its own** ([decision 270](../../design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own)). `library/pattern.gl` reads a pattern into a tree and writes steps from it. `library/match.gl` goes through the steps. It keeps the
   ways that are left in an array, so a long text needs no deep stack.
@@ -289,16 +289,16 @@ end
 ### The functions for texts with a pattern
 
 ```julia
-replace("Ada Lovelace", Regex("(\\w+) (\\w+)") => SubstitutionString("\\2, \\1"))     # "Lovelace, Ada"
-replace("a  b", Regex("\\s+") => " ", 'a' => "A")                                    # "A b"
-split("a, b;c", Regex("[,;]\\s*"))                                                  # ["a", "b", "c"]
-findall(Regex("[0-9]+"), "a1b22")                                                  # [2:2, 4:5]
-startswith("name = 1", Regex("\\w+ ="))                                             # true
-chopsuffix("photo.jpg", Regex("\\.\\w+"))                                           # "photo"
+replace("Ada Lovelace", r"(\w+) (\w+)" => s"\2, \1")     # "Lovelace, Ada"
+replace("a  b", r"\s+" => " ", 'a' => "A")               # "A b"
+split("a, b;c", r"[,;]\s*")                             # ["a", "b", "c"]
+findall(r"[0-9]+", "a1b22")                             # [2:2, 4:5]
+startswith("name = 1", r"\w+ =")                        # true
+chopsuffix("photo.jpg", r"\.\w+")                       # "photo"
 ```
 
-- **`SubstitutionString` names the groups of the match:** `\1` by its number, `\g<name>` by its name, and `\0` for the whole match. `\\` is a backslash, and `\n` and the other escape sequences work too. In a text of the program, each backslash needs a
-  second one. A wrong text throws the error of Julia, `Bad replacement string: …`.
+- **`s"…"` names the groups of the match:** `\1` by its number, `\g<name>` by its name, and `\0` for the whole match. `\\` is a backslash, and `\n` and the other escape sequences work too. `SubstitutionString(text)` takes a text that only
+  the run knows. A wrong text throws the error of Julia, `Bad replacement string: …`.
 - **A function after `=>` gets the text of the match,** and not the groups.
 - **`replace`, `findall` and `split` make no `RegexMatch`.** One search goes through the whole text, so a match costs only its own steps. `eachsplit` starts a search for each part.
 - **`startswith` and `chopprefix` look only at the start,** so the pattern needs no `^`. `endswith` and `chopsuffix` take the first match that ends at the end of the text.
@@ -316,7 +316,7 @@ chopsuffix("photo.jpg", Regex("\\.\\w+"))                                       
 | other escapes | `\K`, `\G`, `\N`, `\h`, `\cA`, `(?P=name)`, `\Q` in a set |
 | the sets `ascii`, `blank`, `cntrl`, `graph`, `print`, `punct` and `xdigit` by their names | `[[:punct:]]` |
 | a text before a place, when its length has a limit but is not fixed | `(?<=a{1,2})` |
-| the flag `a` | `Regex("a", "a")` |
+| the flag `a` | `r"a"a` |
 
 **The result is another one than in Julia in these cases:**
 

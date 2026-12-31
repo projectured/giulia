@@ -854,6 +854,15 @@ const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :els
 
 is_command(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] == GlobalRef(Core, Symbol("@cmd")) && value.args[3] isa String
 
+# The text of a pattern has one line, and its flags are small letters. The text of a change has no flags.
+is_pattern(value) = Meta.isexpr(value, :macrocall) && value.args[1] in (Symbol("@r_str"), Symbol("@s_str")) && all(part -> part isa String, value.args[3:end])
+
+"A pattern such as `r\"[a-z]+\"i`, or the text of a change such as `s\"\\1\"`, with the text that the macro of Julia gets."
+function describe_pattern(name, text, flags...)
+    check(!occursin(r"[\0\n\r]", text) && all(flag -> occursin(r"^[a-z]+$", flag), flags) && (name === Symbol("@r_str") ? length(flags) < 2 : isempty(flags)))
+    return join_parts(name, repr(text), map(repr, flags)...)
+end
+
 """
 The words of a command as `@cmd` of Julia takes them apart: a tuple with the texts and the values of each word. A text beside another text belongs to it.
 The language has no pipe, no file and no folder of the user in a command, and Julia puts a call in the place of each.
@@ -1139,6 +1148,8 @@ function describe_value(value)
         return join_parts("<:", map(describe_value, args)...)
     elseif is_command(value)
         return describe_command(args[3])
+    elseif is_pattern(value)
+        return describe_pattern(args[1], args[3:end]...)
     elseif is_async(value)
         # `@async value` holds the function `() -> value`.
         check(length(args) == 3)
@@ -1426,7 +1437,10 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
     kind == Compiler.NODE_COMMAND && return join_parts("command", (describe_node(names, word) for word in Compiler.read_command_words(names, name, children).words)...)
-    if kind == Compiler.NODE_JOINED_TEXT
+    if kind == Compiler.NODE_PATTERN
+        flags = Compiler.get_pattern_flags(name)
+        return join_parts("@$(first(name))_str", repr(Compiler.read_pattern_text(name)), (isempty(flags) ? () : (repr(flags),))...)
+    elseif kind == Compiler.NODE_JOINED_TEXT
         # The first part and each second one after it are fixed texts, which can be empty.
         written = [isodd(index) ? part : join_parts("\$", part) for (index, part) in enumerate(parts) if part != "\"\"" || iseven(index)]
         return join_parts("text", written...)
