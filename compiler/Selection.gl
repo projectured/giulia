@@ -1453,9 +1453,15 @@ function compute_select_result_type(program::Program, slot::Int)
     end
     errors = String[]
     has_end = false                          # whether a method never comes back
-    for method in find_possible_codes(program, call)
-        text = ask(program, ASK_RESULT_TYPE, method)
-        if program.worker.needed != 0 || text == "" || text == NO_FUNCTION
+    codes = find_possible_codes(program, call)
+    texts = ask_each(program, ASK_RESULT_TYPE, codes)
+    if program.worker.needed != 0
+        return ""
+    end
+    for index in 1:length(codes)
+        method = codes[index]
+        text = texts[index]
+        if text == "" || text == NO_FUNCTION
             return ""
         elseif is_call_error(text)
             push!(errors, get_call_error(text))

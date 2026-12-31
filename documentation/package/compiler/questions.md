@@ -127,22 +127,31 @@ the definition is a check of its own, with an unknown type in the place of each 
 
 The type of a function can depend on the next function, and so on. So the questions from `ASK_RESULT_TYPE` to `ASK_CODE`, `ASK_LOCAL_FACTS`,
 `ASK_SUMMARY`, `ASK_BODY`, `ASK_PROPERTY_BODY`, `ASK_CLOSURE`, `ASK_GROUP_CALLS` and those from `ASK_CALLS` to `ASK_NO_OUTSIDE_EFFECT` and from `ASK_ENDS` to `ASK_FRESH_RESULT` do not call each other. When such an answer is missing, the computation stops. A loop, `search_answer!`, computes the missing answer and then starts the computation
-again ([decision 27](../../design/architecture-decisions.md#27-a-question-that-waits-stops-and-a-loop-continues)). The loop also sees a circle: the
-missing question waits already. An answer from a circle of functions that call each other has no record, so the compiler computes it again each
+again ([decision 27](../../design/architecture-decisions.md#27-a-question-that-waits-stops-and-a-loop-continues)).
+
+When the missing question waits already, the two are in one circle, with each question on the way between them. The circle gets its answers only when
+it is complete ([decision 360](../../design/architecture-decisions.md#360-a-circle-of-questions-gets-its-answers-when-it-is-complete)):
+
+1. The loop goes on with each other answer that a question of the circle needs. Such an answer can wait for the circle too, and then its question is in the circle.
+2. `OpenQuestion.first` says how far back in the list of the open questions a question waits. This is the search of Tarjan for the sets of points that reach each other, as `find_call_sets` has it.
+3. When a question waits for no question before it, and no question behind it can come further, all questions from its place on are the circle. `answer_circle!` gives each one its answer.
+
+So a circle has each question that waits for itself through the others, and the question that is the first one does not change it. Each answer from outside of the circle is there before.
+Each function of the circle gets the error, and the error names all others in the order of their names.
+
+An answer from a circle of functions that call each other has no record, so the compiler computes it again each
 time that an edit can reach it. Each answer from a circle is a text that its readers can read: the answer about a method is that of the check of
 its body in the circle, and a summary says that nothing is known. A circle with an `ASK_PROPERTY_BODY` is no error: this question
-gets its empty answer, and the other questions of the circle try again (`answer_property_circle!`). Each question waits for its first missing
-answer, so the same circles come out for each question that is the first one. The computation then goes on, but `ask` gives it no other answer of
-such a question: the order of the work decides which of them are known, and the answer must not depend on it (`Worker.is_in_circle`).
+gets its empty answer, and the other questions of the circle try again (`answer_property_circle!`). A computation of a circle does not stop at a missing answer, but `ask` gives it no other answer of
+a question that can be in a circle: the order of the work decides which of them are known, and the answer must not depend on it (`Worker.is_in_circle`).
 
 The check of a body and the search for a result type do not stop at each missing answer: `find_inside!` starts the loop for this answer inside the
 computation, and the computation continues with the answer ([decision 256](../../design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)).
 In these cases the computation stops as described above, and the loop around it takes the same way:
 
 - At most 16 loops run inside each other (`INSIDE_LIMIT`), so a long chain of calls needs no deep stack.
-- The questions of a circle must stand in one list. A loop that meets an open question outside of its own list ends without an answer and hands its open questions over (`Worker.handed`). The computation around it
-  stops, and the next loop puts them behind its own ones. This goes on up to the loop with the question where the circle ends (`Worker.outer_circle`). Its list is then the same as without loops inside of computations, and
-  no loop goes over the circle again.
+- One loop must answer all questions of a circle. A loop that meets an open question of a loop around it ends without an answer (`Worker.is_handed`). All loops share one list, `Worker.open`, so the open questions
+  of this loop stay there. The computation around it stops, and its loop goes on with them. The list is then the same as without loops inside of computations, and no loop goes over the circle again.
 - A list of questions from `ask_each` goes to the loop, which chooses their order.
 
 A computation that reads many answers asks them with `ask_each`, which takes a list of names of one kind. When answers are missing, the
@@ -201,7 +210,7 @@ The state of a question is `STATE_NEW`, `STATE_MARKED` or `STATE_VALID`. It is o
 an edit in a copy of a process write few pages of memory
 ([decision 94](../../design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
 
-`Program` has the questions and their answers. The state of the computations that run now, one inside the other, is in an object of its own, `Worker` (`Program.worker`): what they read, the first question without an answer, the open circle, and the marks of a
+`Program` has the questions and their answers. The state of the computations that run now, one inside the other, is in an object of its own, `Worker` (`Program.worker`): what they read, the questions that wait for an answer, the first question without an answer, the functions of a circle, and the marks of a
 walk over many questions. So an answer does not depend on the worker, and a second worker needs only a second object.
 
 The compiler lists the questions that it computed, those that got another record or another input, and those that its caller asked and no computation (`computed`, `answered` and `asked`). A question whose answer is not newer than the last write is not in `asked`. A question is there one time, also when the caller asks it again before the next walk of a write: the check of a whole program asks each question about 13 times. A server

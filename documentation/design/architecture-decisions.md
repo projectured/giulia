@@ -2529,7 +2529,7 @@ finds each of them, one after the other, and then starts the computation again.
   closure also when no step needs it. This answer is a part of the answer about the body, so it changes only when the body changes.
 - **Only when the names do not come from the answers:** a computation that continues after a missing answer can ask a question that the real
   computation never asks. So `ask_each` gets its names before it asks, and `ask` alone names one question, as before.
-- **The chain stays:** `open` has the questions that wait for each other, so the loop sees a circle as before. The other questions that a
+- **The chain stays:** `Worker.open` has the questions that wait for an answer, so the loop sees a circle as before. The other questions that a
   computation named stand in a list beside its question, and are no part of the chain until the loop starts one of them.
 - **Rejected:** `update_program!` finds the calls of each changed slot before a question asks for the cycles. Each place that finds the answers of
   a program in an order of its own then needs the same step, such as the check of a stored program by another compiler, and the facts of a cycle
@@ -6002,8 +6002,8 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **The stack:** the check of this text uses 172 kB of the stack of 8 MB, and 164 kB without a loop inside a computation. The worst case is a chain of functions whose calls stand deep in an expression. With
   400 levels in each function, 16 loops use 1.35 MB, so 0.42 kB for each level. Another walk of the compiler needs 2 kB for each level already in one function. So, by calculation, one function fills the
   stack at about 4,000 levels, as before, and eight functions in a row at about 2,400 levels in each one.
-- **Circles:** all questions of a circle must stand in one list. A loop inside a computation that meets an open question of an outer loop ends, and hands its open questions to the loop around it. So the loop that has this
-  question gets the whole circle in one list, the same one as without loops inside of computations. A program with circles needs the same work as before: from 11.7 % less to 0.3 % more instructions in 15 programs with 100 to
+- **Circles:** one loop must answer all questions of a circle. A loop inside a computation that meets an open question of an outer loop ends, and the loop around it goes on with its open questions. So the loop that has this
+  question gets the whole circle, the same one as without loops inside of computations ([decision 360](#360-a-circle-of-questions-gets-its-answers-when-it-is-complete)). A program with circles needs the same work as before: from 11.7 % less to 0.3 % more instructions in 15 programs with 100 to
   1,500 functions.
 - **Rejected: a loop that gives up its questions.** The next loop then walks over the same chain again, and so do up to 16 loops. A ring of 300 functions without written result types needed two times as many instructions. The language
   refuses such a ring, but an agent waits for the error.
@@ -7728,3 +7728,35 @@ Before, the first value was a literal or `nothing`, so each scoped value of a st
 - **Rejected: one object for each run that a program can change,** as Julia has it. A method can then leave something for a later call, and no argument and no `with` shows it.
 - **Shown by:** "a computed first value" in [ScopedValueTest.jl](../../test/ScopedValueTest.jl) beside stock Julia, "both servers know a computed first value" and "a program that runs, an instance and an executable have a computed first value" in
   [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl), and the comparison `scopes`.
+
+## 360. A circle of questions gets its answers when it is complete
+
+**Built** ([Question.gl](../../compiler/Question.gl)). **A proposal of the assistant,** a part of the plan that the owner approved on 2026-12-22 with the rule "the compiler names all reasons and never picks one".
+It adds to [decision 27](#27-a-question-that-waits-stops-and-a-loop-continues). Here `area` calls itself through two other functions, and each of these calls has its own way back:
+
+```julia
+function area(x::Int)
+    return side(x) + edge(x)
+end
+function side(x::Int)
+    return area(x)
+end
+function edge(x::Int)
+    return area(x)
+end
+```
+
+All three wait for each other. Before, the search closed the first circle that it met, `area` and `side`, and gave these two the error. Then `edge` read an answer that was there, so it got no error of its own.
+A search that began at `edge` gave other errors for the same program. The numbers of the methods decided where a search began, and the numbers come from the history of a store.
+
+- **The rule:** a question that needs an open one waits. The search goes on with all other answers that the questions of the circle need. When none of them can come further, all of them get their answers together. So the
+  circle has each question that waits for itself through the others, which is a property of the program and not of the order.
+- **How:** the search of Tarjan for the sets of points that reach each other, as the cycles of calls have it. Each open question knows how far back it waits (`OpenQuestion.first`), and a computation starts again only when
+  an answer came that it needed (`OpenQuestion.has_news`).
+- **The error** of a function in a circle names all others in the order of their names, and it is at the first call whose type waits for the circle.
+- **A result type of a call that selects in the run** names the questions of all its methods together (`ask_each`), so all of its methods are in the circle.
+- **An answer from outside of a circle is there before.** So the check of a function in a circle never meets an answer that is there only because another search asked for it.
+- **Rejected: the search closes the first circle, and sorts its names.** The names then have a fixed order, but the set of the functions still depends on the start.
+- **Rejected: a walk over all calls of the program before the check.** A call of a method with a type parameter is known only after the check of the method that calls it.
+- **Shown by:** "gives the error to each method of a circle" in [CheckerTest.gl](../../test/CheckerTest.gl), where random methods have the errors that a simple model expects for each order of the questions, and
+  [same-answers.jl](../../probe/same-answers.jl), which gives one program to stores with other numbers.

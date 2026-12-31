@@ -1071,12 +1071,12 @@ function get_method_text(checker::FunctionChecker)
     return get_text(names, get_shown_method(names, get_positional_slot(names, checker.slot)))
 end
 
-# The next method of the program in `program.worker.circle`, for a method that the language makes, such as `language <(Color, Color)`. The error of the circle
+# The first method of the program in `program.worker.circle`, for a method that the language makes, such as `language <(Color, Color)`. The error of the circle
 # belongs to the methods of the program, because an agent can edit only them.
 function find_circle_method(program::Program)
-    for index in 2:length(program.worker.circle)
-        if !has_slot_start(program.names, program.worker.circle[index], LANGUAGE_SLOT_START) && !has_slot_start(program.names, program.worker.circle[index], SPREAD_SLOT_START)
-            return program.worker.circle[index]
+    for slot in program.worker.circle
+        if !has_slot_start(program.names, slot, LANGUAGE_SLOT_START) && !has_slot_start(program.names, slot, SPREAD_SLOT_START)
+            return slot
         end
     end
     return 0
@@ -1106,7 +1106,7 @@ function takes_closure_of(names::TextTable, slot::Int, owner::Int)
     return false
 end
 
-# Say that the functions in `program.worker.circle` wait for each other. The error is at the call that closes the circle for this function,
+# Say that the functions in `program.worker.circle` wait for each other. The error is at the first call of this function whose type waits for the circle,
 # and it goes between the other errors in the order of the nodes.
 #
 # The variables of a closure come from the check of the whole method around it, also when this method has a written result type. So a method that takes the closure
@@ -1116,8 +1116,7 @@ function add_circle_error!(checker::FunctionChecker)
     own = get_shown_method(program.names, get_positional_slot(program.names, checker.slot))
     methods = Int[]
     takers = Int[]                           # the methods that take a closure of this method
-    for index in 2:length(program.worker.circle)
-        slot = program.worker.circle[index]
+    for slot in program.worker.circle
         method = get_shown_method(program.names, get_positional_slot(program.names, slot))
         if method != own && !has_number(methods, method)
             push!(methods, method)
