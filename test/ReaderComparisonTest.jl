@@ -1,6 +1,6 @@
-# Compares the new reader with the parser of Julia.
+# Compares the new reader with the parser of Julia. `RandomReaderTest.jl` has the random texts.
 
-load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison")
+load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
 
 @testset "the reader agrees with the parser of Julia" begin
     definitions = read_compiler_definitions()
@@ -394,17 +394,4 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
              "(@atomic x.a), y = 1, 2", "@inbounds @atomic x.a", "@atomic @inbounds x.a", "f(@atomic x.a = 1)", "@atomic x.a::Int", "z = @atomic :release x.a", "@atomic :acquire x.a = 1", "@atomic :unordered x.a += 1", "z = @atomic :not_atomic x.a", "z = @atomic :other x.a",
              "@atomicswap x.a", "@atomicswap x.a += 1", "@atomicswap x = 1", "@atomicswap", "z = @atomicswap :unordered x.a = 1", "z = @atomic :acquire", "z = @atomic(:acquire, x.a, 1)"]
     @test compare_readers("function f(x, y)\n $use\n return x\nend" for use in wrong) == (; accepted = 0, rejected = length(wrong), stricter = 0, different = 0)
-    # A small round. The kind `reader` of `comparison/compare.jl` does the large rounds, with new seeds.
-    result = compare_random_texts(MersenneTwister(11), 200)
-    @test result.different == 0
-    @test result.accepted > 100
-    @test result.rejected > 400
-end
-
-@testset "two methods with type parameters have one slot when their types are equal in Julia" begin
-    result = compare_slots(MersenneTwister(11), 1500)
-    @test result.joined == 0
-    # One type with two slots: a type parameter that is one exact type, with a limit such as `Vector{S}`.
-    @test result.split < 10
-    @test result.same > 1000
 end
