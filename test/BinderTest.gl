@@ -279,6 +279,7 @@ struct Raw
 
     # A new size.
     global reset                             # why
+
     # What it does.
     @inline function reset(raw::Raw, size)
         return new(size)

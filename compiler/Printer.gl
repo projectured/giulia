@@ -924,9 +924,9 @@ function print_block!(printer::Printer, block::Node)
     printer.indent = printer.indent + 4
     is_after_global = false
     for statement in block.children
-        # A method inside a struct has an empty line before it, or before the `global` above it.
+        # Each method inside a struct has an empty line before it, and so has the first of some lines `global`.
         is_global = statement.kind == NODE_GLOBAL
-        if statement.kind == NODE_FUNCTION && !is_after_global || is_global && (statement.children[1].kind == NODE_FUNCTION || !is_after_global)
+        if statement.kind == NODE_FUNCTION || is_global && (statement.children[1].kind == NODE_FUNCTION || !is_after_global)
             end_line!(printer)
         end
         print_statement!(printer, statement)
