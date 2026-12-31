@@ -1220,33 +1220,45 @@ function open_keywords(values::Vector{Node})
     return join_nodes(copy_nodes(values, 1, count - 1), values[count].children[1].children)
 end
 
-# Whether the text of a value or of a part of a macro call ends with an `@async` or a mark without parentheses, which take what follows them. A `return` outside of a closure
-# has parentheses of its own.
-function ends_with_async(printer::Printer, node::Node)::Bool
-    if node.kind == NODE_CLOSURE && find_note(printer, node, NOTE_FORM) == "return"
-        # `(x -> return value)` has them too.
-        return false
-    elseif node.kind == NODE_CLOSURE && (is_short_closure(printer, node) || find_note(printer, node, NOTE_FORM) == "->")
-        statement = node.children[3].children[1]
-        if statement.kind == NODE_RETURN && length(statement.children) == 1 && find_note(printer, statement, NOTE_MARK) == ""
-            return ends_with_async(printer, statement.children[1])
-        end
-        return is_async_part(printer, statement)
-    elseif is_guard(node)
-        return is_async_part(printer, get_guarded_statement(node))
-    elseif is_conditional(node)
-        return is_async_part(printer, node.children[3].children[1])
-    elseif node.kind == NODE_ASSIGNMENT && find_note(printer, node, NOTE_FORM) == "="
-        return is_async_part(printer, node.children[2].children[2])
-    elseif node.kind == NODE_ASSIGNMENT
-        return is_async_part(printer, node.children[2])
-    end
-    return node.kind == NODE_CALL && node.name == NAME_ASYNC || node.kind == NODE_MARK
+# Whether the text of a value or of a part of a macro call ends with an `@async` or a mark without parentheses, which take what follows them.
+function ends_with_async(printer::Printer, node::Node)
+    last = get_last_part(printer, node)
+    return last.kind == NODE_CALL && last.name == NAME_ASYNC || last.kind == NODE_MARK || last !== node && find_note(printer, last, NOTE_MARK) != ""
 end
 
-# The same for a statement in a value. An assignment without a mark has parentheses of its own there.
-function is_async_part(printer::Printer, node::Node)::Bool
-    return find_note(printer, node, NOTE_MARK) != "" || node.kind != NODE_ASSIGNMENT && ends_with_async(printer, node)
+# Whether the text of a part of a macro call ends with an operator as a value, as in `x = ==`. Behind a space, Julia reads the next part as the second value of this operator.
+function ends_with_operator(printer::Printer, node::Node)
+    return is_operator_value(get_last_part(printer, node))
+end
+
+# The part that ends the text of a value or of a part of a macro call, such as the `c` of `x = a ? b : c`, or the node itself. A statement with a mark and an assignment in a value are such a
+# part as a whole, and so are a `return` outside of a closure and `(x -> return value)`, which have parentheses of their own.
+function get_last_part(printer::Printer, node::Node)::Node
+    part = node
+    if node.kind == NODE_CLOSURE
+        form = find_note(printer, node, NOTE_FORM)
+        if form == "return" || form != "->" && !is_short_closure(printer, node)
+            return node
+        end
+        part = node.children[3].children[1]
+        if part.kind == NODE_RETURN && length(part.children) == 1 && find_note(printer, part, NOTE_MARK) == ""
+            return get_last_part(printer, part.children[1])
+        end
+    elseif is_guard(node)
+        part = get_guarded_statement(node)
+    elseif is_conditional(node)
+        part = node.children[3].children[1]
+    elseif node.kind == NODE_ASSIGNMENT && find_note(printer, node, NOTE_FORM) == "="
+        part = node.children[2].children[2]
+    elseif node.kind == NODE_ASSIGNMENT
+        part = node.children[2]
+    else
+        return node
+    end
+    if part.kind == NODE_ASSIGNMENT || find_note(printer, part, NOTE_MARK) != ""
+        return part
+    end
+    return get_last_part(printer, part)
 end
 
 function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
