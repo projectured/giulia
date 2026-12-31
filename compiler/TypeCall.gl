@@ -69,14 +69,14 @@ function calls_made_type(program::Program, call::Int)
     return !is_closure_slot(names, call) && has_braces(names, find_function_name(program, call)) && names_unknown_type(names, find_function_name(program, call))
 end
 
-# Whether a type can have constructors that only the run finds: a struct or an abstract type of the program, a type in braces that leaves no part open, or a type of the language that the call
-# by the name makes from an open value.
+# Whether a type can have constructors that only the run finds: a struct or an abstract type of the program, a type in braces that leaves no part open or gives only its first types, such as
+# `Grid{Int}`, or a type of the language that the call by the name makes from an open value.
 function has_constructor_calls(program::Program, type::Int)
     names = program.names
     if makes_language_value(type)
         return true
     elseif is_function_type(names, type) || is_union_type(names, type) || holds_tuples(names, type) || names_unknown_type(names, type) ||
-           has_braces(names, type) && is_open_type(program, type)
+           has_braces(names, type) && is_open_type(program, type) && !gives_first_types(program, type)
         return false
     elseif type == NAME_VECTOR || is_vector_type(names, type)
         return length(ask_methods(program, type)) > 0
