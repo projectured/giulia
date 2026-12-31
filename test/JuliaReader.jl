@@ -883,7 +883,8 @@ function describe_statement(statement)
         block = join_parts("block", describe_statement(guarded))
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
-    check(head in (:call, :do) || is_async(statement) || is_macro_call(statement))
+    # `f.(x)` calls `f`, and `a .+ b` is only a value.
+    check(head in (:call, :do) || is_async(statement) || is_macro_call(statement) || head === :dotted && ends_with_action(statement))
     value = describe_value(statement)
     # A tuple that nobody uses is the value of `_`. In code for a macro, the call stays a call.
     return !IS_IN_CODE[] && head === :call && is_tuple_call(args) ? join_parts("=", "_", value) : value
@@ -1001,6 +1002,7 @@ function ends_with_action(value)
     value isa Unsigned && return true
     Meta.isexpr(value, (:&&, :||)) && return ends_with_action(value.args[2])
     Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|> || any(is_list, value.args)
+    Meta.isexpr(value, :dotted) && return ends_with_action(value.args[1])
     return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :block, :if, :try, :let)) || is_async(value) || is_macro_call(value)
 end
 
