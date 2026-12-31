@@ -39,11 +39,16 @@ load_helpers("CloneUse")
         store = joinpath(clone, "store")
         server = parse(Int, only(match(r"is ready\. To stop it: kill (\d+)\n$", run_script("start-store.sh", store))))
         try
-            @test run_script("start-store.sh", store) == "The server of $store works already.\n"
+            @test endswith(run_script("start-store.sh", store), "\n\$ $store/giulia branches\nThe server of $store works already.\n")
             # Four examples have a function `main()`, and none of them changes the branch `main`. A build needs no library of a window.
             foreach(build_example, ("hello", "zero", "hello-window", "mandelbrot"))
-            build_example("hanoi", "solve_hanoi(Vector{String})")
+            # The script prints each command that it runs.
+            commands = [match(r"giulia (\S+)", line)[1] for line in eachline(IOBuffer(build_example("hanoi", "solve_hanoi(Vector{String})"))) if startswith(line, "\$ ")]
+            @test commands == ["branch", "set", "build", "delete-branch"]
             build_example("cart", "print_sample_total()")
+            # A script edits the program of the Mandelbrot set. A build after an edit compiles only what changed, and nothing for a comment or for an older text.
+            counts = [parse(Int, line[1]) for line in eachmatch(r"compiled +(\d+) of 43 functions", run_script("edit-mandelbrot.sh", store, joinpath(folder, "edited")))]
+            @test length(counts) == 5 && counts[1] > 10 && counts[2] == 0 && counts[3] in 1:5 && counts[4] == 0 && counts[5] == 1
             @test send_command(store, "show", "main") == (0, "# program 1\n\n")
             # A program with an error gives no file, and leaves no branch.
             write(joinpath(folder, "wrong.gl"), "function main()\n    println(missing_name)\nend\n")

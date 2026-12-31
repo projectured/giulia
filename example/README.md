@@ -31,6 +31,25 @@ sh build.sh ~/store hello.gl ~/hello
 ~/hello
 ```
 
+Both scripts print each command that they run and what it is for, so you can see how Giulia works and run the same commands yourself:
+
+```
+# Make a branch for this program, so that the store can hold many programs. It starts with the program of the branch main:
+$ ~/store/giulia branch build-4711 main
+
+# Send the file to the branch. The number 1 names the program that the branch has now:
+$ ~/store/giulia set build-4711 --from 1 < hello.gl
+
+# Compile the function main() and all that it calls, and write the executable:
+$ ~/store/giulia build build-4711 'main()' ~/hello
+{"program": 3, "file": "/home/…/hello", "functions": 3, "compiled": 3, "size": 344466, "libraries": [], "safety": 2, "processor": "znver5"}
+
+# Delete the branch, because only this build needs it:
+$ ~/store/giulia delete-branch build-4711
+```
+
+[The commands](../documentation/guide/command-reference.md) describes all commands of `giulia`.
+
 `build.sh` takes the store, the program and the name of the executable. It uses the function `main()` as the start function. For a program with another start function, name it as the
 last argument:
 
@@ -60,6 +79,26 @@ program.
 
 If a library is missing, the program names it and exits, for example with `could not load library "libSDL2_ttf-2.0.so.0"`. Install the library and run the program again; there is no need to
 rebuild it.
+
+## Incremental compilation
+
+The server compiles only what an edit changed. `edit-mandelbrot.sh` demonstrates this: it edits a copy of `mandelbrot.gl` several times, and builds the executable after each edit.
+
+```
+$ sh edit-mandelbrot.sh ~/store ~/mandelbrot-edited
+the whole program                  compiled 26 of 43 functions in   87 ms
+a longer comment                   compiled  0 of 43 functions in   23 ms
+a picture with 1200 x 800 pixels   compiled  3 of 43 functions in   44 ms
+back to 900 x 600 pixels           compiled  0 of 43 functions in   25 ms
+other colors                       compiled  1 of 43 functions in   34 ms
+```
+
+The 43 functions include those of the language that the program uses, such as the ones that print a number. Returning to an earlier text compiles nothing, because the store still has the
+code. Each time covers both the edit and the build of the complete executable.
+
+Your numbers can differ. The times depend on the machine, and the first count depends on the store: functions that the store has already compiled for another program are not compiled again.
+
+The script needs no SDL2, but the executable does. `~/mandelbrot-edited` shows the set with the colors of the last edit.
 
 ## Changing an example
 
