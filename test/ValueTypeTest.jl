@@ -227,7 +227,7 @@ end
 @testset "only a question about a value of an open type asks the run process, and it breaks no other fact" begin
     @test [body => found for (body, use) in TYPE_FACTS for found in [find_type_use(body)] if found != (use, true)] == []
     # The checker refuses a restriction that a method breaks.
-    text = "$(VALUE_TYPE_PROGRAM)function f(value)::Bool\nkeeps(no_outside_effect, reads_only, ends, same_result, throws_nothing, makes_nothing)\nreturn ismutable(value) || isbits(value)\nend\n"
+    text = "$(VALUE_TYPE_PROGRAM)function f(value)::Bool\nkeeps(!outside_effect, !writes, ends, same_result, !throws, !makes)\nreturn ismutable(value) || isbits(value)\nend\n"
     @test find_errors(ask_about(text)) == []
 end
 

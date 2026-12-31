@@ -116,7 +116,7 @@ const SHAPE_TEXT = """
 # A definition with the first ones of its four side parts.
 function make_share(count::Int)::String
     texts = ["function share(row::Row, x::Int)\n"]
-    sides = ["requires(x > 0)", "provides(result -> result >= 0)", "declares(reads_only)", "keeps(no_outside_effect)"]
+    sides = ["requires(x > 0)", "provides(result -> result >= 0)", "declares(!writes)", "keeps(!outside_effect)"]
     for index in 1:count
         push!(texts, combine_texts(["    ", sides[index], "\n"]))
     end

@@ -278,12 +278,12 @@ const DECLARED_CALL_PROGRAM = """
         return value >= limit.bound
     end
     function (below::Below)(value::Int, factor::Int = 2)
-        declares(no_outside_effect)
+        declares(!outside_effect)
         below.action()
         return value * factor < below.bound
     end
     function (counter::Counter)()
-        declares(reads_only)
+        declares(!writes)
         counter.action(counter)
         return counter.count
     end
@@ -341,7 +341,7 @@ function test_declarations_of_method_of_struct()
     server = make_test_server()
     change_good(server, "main", "set", String[], DECLARED_CALL_PROGRAM)
     check_text(show_problem_outcomes(server), "change stopped, condition stopped, outside stopped")
-    for stop in [["test_condition()", "value > 0", "(::AtLeast)(Int)"], ["test_outside()", "no_outside_effect", "(::Below)(Int, Int)"], ["test_change()", "reads_only", "(::Counter)()"]]
+    for stop in [["test_condition()", "value > 0", "(::AtLeast)(Int)"], ["test_outside()", "!outside_effect", "(::Below)(Int, Int)"], ["test_change()", "!writes", "(::Counter)()"]]
         problem = ask_server(server, ["explain", "main", stop[1]])
         check_parts(problem, [stop[2], stop[3]])
         if has_text_part(problem, "::(")

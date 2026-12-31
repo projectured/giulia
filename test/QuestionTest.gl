@@ -148,7 +148,7 @@ function test_question_edit_that_lets_a_function_write_reaches_only_the_conditio
     writer = replace_text(reader, " return length", " push!(values, 0)\n return length")
     # The body of a method with a condition keeps its answer, and only the rule of its condition runs again.
     written = describe_checked_edit(program, combine_texts([writer, others]))
-    broken = "a `requires` keeps `reads_only` of `condition`, and this call can change values: "
+    broken = "a `requires` keeps `!writes` of `condition`, and this call can change values: "
     errors = [describe_slot_error(SlotError("f(Vector{Int})", 2, combine_texts([broken, "in get_count(Vector{Int}), `push!` changes a value"]))),
               describe_slot_error(SlotError("k(Vector{Int})", 2, combine_texts([broken, "is_full(Vector{Int}) calls get_count(Vector{Int}), where `push!` changes a value"])))]
     expected = describe_check_result(["get_count(Vector{Int})"], ["f(Vector{Int})", "get_count(Vector{Int})", "k(Vector{Int})"], errors)
@@ -168,7 +168,7 @@ end
 # A new method of a function with a set
 
 function make_function_set_text()::String
-    return combine_texts(["const Quiet = restrictions(no_outside_effect, reads_only)\nabstract type Shape end\nstruct Box <: Shape\n size::Int\nend\n",
+    return combine_texts(["const Quiet = restrictions(!outside_effect, !writes)\nabstract type Shape end\nstruct Box <: Shape\n size::Int\nend\n",
                           "struct Circle <: Shape\n size::Int\nend\nstruct Group <: Shape\n items::Vector{Shape}\nend\nkeeps(describe, Quiet, ends)\n",
                           "function describe(shape::Box)\n return shape.size\nend\nkeeps(use, Quiet, ends)\n",
                           "function use(shape::Shape)\n return describe(shape)\nend\n",
@@ -789,13 +789,13 @@ function make_closure_facts_text()::String
         "function get_same(value::Int)\n return value::Int\nend\n",
         "function use_while(count::Int)\n wait = () -> begin\n  while count > 0\n   count = count - 1\n  end\n  return count\n end\n return wait()\nend\n",
         "function make_while(count::Int)\n return () -> begin\n  while count > 0\n   count = count - 1\n  end\n  return count\n end\nend\n",
-        "function use_measure(count::Int)\n wait = () -> begin\n  while count > 0\n   declares(ends, measure = count)\n   count = count - 1\n  end\n",
+        "function use_measure(count::Int)\n wait = () -> begin\n  while count > 0\n   declares(ends(measure = count))\n   count = count - 1\n  end\n",
         "  return count\n end\n return wait()\nend\n",
         "function use_local(count::Int)\n function walk(rest::Int)::Int\n  if rest == 0\n   return 0\n  end\n  return walk(rest - 1)\n end\n",
         " return walk(count)\nend\n",
         "function walk_through(count::Int)::Int\n next = (rest::Int) -> walk_through(rest)\n if count == 0\n  return 0\n end\n",
         " return next(count - 1)\nend\n",
-        "function walk_measured(count::Int)::Int\n declares(ends, measure = count)\n next = (rest::Int) -> walk_measured(rest)\n if count == 0\n",
+        "function walk_measured(count::Int)::Int\n declares(ends(measure = count))\n next = (rest::Int) -> walk_measured(rest)\n if count == 0\n",
         "  return 0\n end\n return next(count - 1)\nend\n",
         "function grow_in_loop(values::Vector{Int})\n add = () -> begin\n  push!(values, 1)\n end\n for value in values\n  add()\n end\n return 1\nend\n",
         "function grow_shared(values::Vector{Int})\n list = Int[]\n add = () -> begin\n  push!(list, 1)\n end\n list = values\n",
@@ -1249,7 +1249,7 @@ end
 # For the rule of a declaration, the exception is a new value: the compiler can not say more, and the run of level 2 checks it.
 function test_question_declaration_counts_for_the_exception_of_a_catch()
     head = make_change_caught_head()
-    program = make_program_of_text(replace_text(make_catch_text(), head, combine_texts([head, "    declares(reads_only)\n"])))
+    program = make_program_of_text(replace_text(make_catch_text(), head, combine_texts([head, "    declares(!writes)\n"])))
     slot = "change_caught!(Counter, Vector{Int})"
     answer = read_function_answer(program, get_answer_of(program, ASK_FUNCTION, slot))
     if length(answer.error_messages) != 0
@@ -1337,8 +1337,8 @@ function make_block_throw_cases()::Vector{ThrowCase}
         ThrowCase("refuse_kind(kind::Kind)", " throw(kind)", "Kind", STEP_THROW),
         ThrowCase("find_first(values::Vector{Int})", " requires(values[1] > 0)\n return 1", "", 0),
         ThrowCase("limit(a::Int)", " provides(result -> div(10, result) > 0)\n return a", "ConditionError, DivideError", STEP_THROW),
-        ThrowCase("count_down(a::Int)", " while a > 0\n  declares(ends, measure = div(a, a))\n  a = a - 1\n end\n return a", "DivideError", STEP_THROW),
-        ThrowCase("walk(a::Int)::Int", " declares(ends, measure = div(10, a))\n if a > 0\n  return walk(a - 1)\n end\n return 0", "DivideError",
+        ThrowCase("count_down(a::Int)", " while a > 0\n  declares(ends(measure = div(a, a)))\n  a = a - 1\n end\n return a", "DivideError", STEP_THROW),
+        ThrowCase("walk(a::Int)::Int", " declares(ends(measure = div(10, a)))\n if a > 0\n  return walk(a - 1)\n end\n return 0", "DivideError",
                   STEP_CALL),
         ThrowCase("write!(values::Vector{Int}, i::Int)", " values[i] = 1\n return 0", "BoundsError", STEP_THROW),
         ThrowCase("add_pair(pair::Tuple{Int,Int})", " a, b = pair\n return a + b", "", 0),
@@ -1452,15 +1452,15 @@ end
 function test_question_declaration_of_exceptions_gives_each_caller_its_types()
     program = make_program_of_text(make_throw_program_text())
     both = "BoundsError, NotFound"
-    return describe_declared_throws(program, "read", "throws_nothing", "read_twice") ==
+    return describe_declared_throws(program, "read", "!throws", "read_twice") ==
            make_declared_throws_text(FACT_DECLARED_YES, "", FACT_UNKNOWN, "DivideError") &&
-           describe_declared_throws(program, "read", "throws, NotFound", "read_twice") ==
+           describe_declared_throws(program, "read", "throws(NotFound)", "read_twice") ==
            make_declared_throws_text(FACT_DECLARED_NO, "NotFound", FACT_UNKNOWN, "DivideError, NotFound") &&
-           describe_declared_throws(program, "read", "throws, Exception", "read_twice") ==
+           describe_declared_throws(program, "read", "throws(Exception)", "read_twice") ==
            make_declared_throws_text(FACT_UNKNOWN, "BoundsError", FACT_UNKNOWN, "BoundsError, DivideError") &&
-           describe_declared_throws(program, "select", "throws, NotFound, BoundsError", "select") ==
+           describe_declared_throws(program, "select", "throws(NotFound, BoundsError)", "select") ==
            make_declared_throws_text(FACT_DECLARED_NO, both, FACT_DECLARED_NO, both) &&
-           describe_declared_throws(program, "odd", "throws_nothing", "even") ==
+           describe_declared_throws(program, "odd", "!throws", "even") ==
            make_declared_throws_text(FACT_DECLARED_YES, "", FACT_UNKNOWN, "BoundsError")
 end
 
@@ -1468,8 +1468,8 @@ end
 # declaration says nothing about it.
 function test_question_declaration_of_exceptions_is_about_a_broken_provides_and_not_a_broken_requires()
     program = make_program_of_text(make_throw_program_text())
-    return describe_declared_throws(program, "limit", "throws_nothing", "use_limit") == make_declared_throws_text(FACT_DECLARED_YES, "", FACT_YES, "") &&
-           describe_declared_throws(program, "find_first", "throws_nothing", "use_first") ==
+    return describe_declared_throws(program, "limit", "!throws", "use_limit") == make_declared_throws_text(FACT_DECLARED_YES, "", FACT_YES, "") &&
+           describe_declared_throws(program, "find_first", "!throws", "use_first") ==
            make_declared_throws_text(FACT_YES, "", FACT_UNKNOWN, "BoundsError, ConditionError")
 end
 
@@ -1595,7 +1595,7 @@ end
 
 function test_question_condition_can_not_change_an_argument_through_a_struct_without_braces()
     return describe_changing_condition() ==
-           "2: a `requires` keeps `reads_only` of `condition`, and this call can change counter: in is_ready(Counter), an assignment changes a value"
+           "2: a `requires` keeps `!writes` of `condition`, and this call can change counter: in is_ready(Counter), an assignment changes a value"
 end
 
 # A declaration of an effect
@@ -1654,7 +1654,7 @@ function test_question_declaration_of_an_effect_reaches_the_callers()
     if first != describe_numbers([FACT_UNKNOWN, FACT_YES, FACT_YES, FACT_UNKNOWN])
         return first == describe_numbers([FACT_UNKNOWN, FACT_YES, FACT_YES, FACT_UNKNOWN])
     end
-    declared = describe_effect_edit(program, "leaf(Shape)", declare_word(make_leaf_shape_text(), "no_outside_effect"))
+    declared = describe_effect_edit(program, "leaf(Shape)", declare_word(make_leaf_shape_text(), "!outside_effect"))
     if declared != make_effect_edit_text("leaf(Shape)", "leaf(Shape), user(Box)", [FACT_DECLARED_YES, FACT_YES, FACT_YES, FACT_YES])
         return declared == make_effect_edit_text("leaf(Shape)", "leaf(Shape), user(Box)", [FACT_DECLARED_YES, FACT_YES, FACT_YES, FACT_YES])
     end
@@ -1671,7 +1671,7 @@ function test_question_declaration_changes_nothing_where_the_compiler_finds_the_
     program = make_effect_program()
     describe_effect_values(program)
     describe_effect_edit(program, "leaf(Shape)", declare_word(make_leaf_shape_text(), "outside_effect"))
-    other = describe_effect_edit(program, "other(Shape)", declare_word(make_other_shape_text(), "no_outside_effect"))
+    other = describe_effect_edit(program, "other(Shape)", declare_word(make_other_shape_text(), "!outside_effect"))
     if other != make_effect_edit_text("other(Shape)", "other(Shape)", [FACT_DECLARED_NO, FACT_YES, FACT_YES, FACT_NO])
         return other == make_effect_edit_text("other(Shape)", "other(Shape)", [FACT_DECLARED_NO, FACT_YES, FACT_YES, FACT_NO])
     end
@@ -1754,7 +1754,7 @@ function describe_declared_leaf(program::Program, word::String)::String
     return describe_both_facts(program)
 end
 
-# `same_result` gives both facts a yes for a caller, and `no_outside_effect` only its own. `outside_effect` says a no about both facts.
+# `same_result` gives both facts a yes for a caller, and `!outside_effect` only its own. `outside_effect` says a no about both facts.
 function test_question_declaration_of_same_result_gives_both_facts_a_yes_for_a_caller()
     program = make_same_result_program()
     yes = FACT_YES
@@ -1765,7 +1765,7 @@ function test_question_declaration_of_same_result_gives_both_facts_a_yes_for_a_c
     if same != make_both_facts_text([yes, yes, declared, yes, no, yes, no, yes], [yes, yes, declared, yes, yes, yes, no, yes])
         return false
     end
-    effect = describe_declared_leaf(program, "no_outside_effect")
+    effect = describe_declared_leaf(program, "!outside_effect")
     if effect != make_both_facts_text([yes, yes, FACT_UNKNOWN, yes, no, yes, no, FACT_UNKNOWN], [yes, yes, declared, yes, yes, yes, no, yes])
         return false
     end
@@ -1773,7 +1773,7 @@ function test_question_declaration_of_same_result_gives_both_facts_a_yes_for_a_c
     if outside != make_both_facts_text([yes, yes, refused, yes, no, yes, no, no], [yes, yes, refused, yes, yes, yes, no, no])
         return false
     end
-    describe_declared_leaf(program, "no_outside_effect")
+    describe_declared_leaf(program, "!outside_effect")
     return read_fact_value(get_answer_of(program, ASK_SAME_RESULT, "leaf(Shape)")) == FACT_UNKNOWN
 end
 
@@ -1783,7 +1783,7 @@ function test_question_no_of_one_method_of_a_cycle_reaches_each_method_of_the_cy
     program = make_same_result_program()
     yes = FACT_YES
     no = FACT_NO
-    describe_declared_leaf(program, "no_outside_effect")
+    describe_declared_leaf(program, "!outside_effect")
     set_definition!(program, get_number!(program.names, "even(Vector{Int}, Int)"),
                     "function even(values::Vector{Int}, count::Int)::Bool\n return objectid(values) == UInt64(count) || odd(values, count - 1)\nend")
     update_program!(program)
@@ -1899,7 +1899,7 @@ function test_question_declared_argument_of_writes_reaches_the_summary()
     if first != make_unknown_sum_facts()
         return first == make_unknown_sum_facts()
     end
-    declare_in!(program, "sum_shapes", ["writes, counter"])
+    declare_in!(program, "sum_shapes", ["writes(counter)"])
     counter = add_part_bits(2)
     all = add_part_bits(1) | add_part_bits(2) | add_part_bits(4)
     if read_sum_fact(program, "sum_shapes") != describe_write_fact(FACT_DECLARED_NO, counter, counter, String[])
@@ -1918,9 +1918,9 @@ end
 # The declaration of the caller says less, so it counts. The result stays the one that the compiler finds.
 function test_question_declaration_of_a_caller_that_says_less_counts()
     program = make_sum_program()
-    declare_in!(program, "sum_shapes", ["writes, counter"])
+    declare_in!(program, "sum_shapes", ["writes(counter)"])
     read_all_sum_facts(program)
-    declare_in!(program, "sum_twice", ["writes, counter"])
+    declare_in!(program, "sum_twice", ["writes(counter)"])
     counter = add_part_bits(2)
     if read_sum_fact(program, "sum_twice") != describe_write_fact(FACT_DECLARED_NO, counter, counter, String[])
         return read_sum_fact(program, "sum_twice") == describe_write_fact(FACT_DECLARED_NO, counter, counter, String[])
@@ -1937,20 +1937,20 @@ function test_question_declared_field_can_change_each_argument()
     program = make_sum_program()
     read_all_sum_facts(program)
     reached = make_reached_sum_objects()
-    declare_in!(program, "sum_shapes", ["writes, Counter.total"])
+    declare_in!(program, "sum_shapes", ["writes(Counter.total)"])
     if read_sum_fact(program, "sum_shapes") != describe_write_fact(FACT_DECLARED_NO, reached, 0, ["Counter.total"])
         return read_sum_fact(program, "sum_shapes") == describe_write_fact(FACT_DECLARED_NO, reached, 0, ["Counter.total"])
     end
-    declare_in!(program, "sum_shapes", ["writes, Counter.total, values"])
+    declare_in!(program, "sum_shapes", ["writes(Counter.total, values)"])
     return read_sum_fact(program, "sum_shapes") == describe_write_fact(FACT_DECLARED_NO, reached, add_part_bits(4), ["Counter.total"])
 end
 
-# `reads_only` says that the method changes nothing. Then its callers change only what their own steps change. Where the compiler finds no more
+# `!writes` says that the method changes nothing. Then its callers change only what their own steps change. Where the compiler finds no more
 # than the declaration, the declaration changes nothing.
 function test_question_declaration_of_reads_only_changes_the_callers()
     program = make_sum_program()
     read_all_sum_facts(program)
-    declare_in!(program, "sum_shapes", ["reads_only"])
+    declare_in!(program, "sum_shapes", ["!writes"])
     if read_sum_fact(program, "sum_shapes") != describe_write_fact(FACT_DECLARED_YES, 0, 0, String[])
         return read_sum_fact(program, "sum_shapes") == describe_write_fact(FACT_DECLARED_YES, 0, 0, String[])
     end
@@ -1962,15 +1962,15 @@ function test_question_declaration_of_reads_only_changes_the_callers()
     if read_sum_fact(program, "sum_all") != describe_write_fact(FACT_NO, parts, parts, String[])
         return read_sum_fact(program, "sum_all") == describe_write_fact(FACT_NO, parts, parts, String[])
     end
-    declare_in!(program, "sum_all", ["writes, counter"])
+    declare_in!(program, "sum_all", ["writes(counter)"])
     return read_sum_fact(program, "sum_all") == describe_write_fact(FACT_NO, parts, parts, String[])
 end
 
 # The first texts again: nothing is known.
 function test_question_first_texts_without_declarations_say_nothing()
     program = make_sum_program()
-    declare_in!(program, "sum_shapes", ["reads_only"])
-    declare_in!(program, "sum_all", ["writes, counter"])
+    declare_in!(program, "sum_shapes", ["!writes"])
+    declare_in!(program, "sum_all", ["writes(counter)"])
     read_all_sum_facts(program)
     declare_in!(program, "sum_shapes", String[])
     declare_in!(program, "sum_twice", String[])
@@ -2119,16 +2119,16 @@ function make_is_even_text(declaration::String)::String
 end
 
 function make_number_measure()::String
-    return " declares(ends, measure = number)\n"
+    return " declares(ends(measure = number))\n"
 end
 
 function make_measure_methods_text()::String
     return combine_texts([
-        "function count_nodes(depth::Int)::Int\n declares(ends, measure = depth)\n if depth == 0\n  return 1\n end\n",
+        "function count_nodes(depth::Int)::Int\n declares(ends(measure = depth))\n if depth == 0\n  return 1\n end\n",
         " return 1 + count_nodes(depth - 1)\nend\n", make_is_even_text(make_number_measure()), "\n",
         "function is_odd(number::Int)::Bool\n if number == 0\n  return false\n end\n return is_even(number - 1)\nend\n",
         "function use_cycle(number::Int)\n return is_even(number)\nend\n",
-        "function wait_even(number::Int)::Bool\n declares(ends, measure = number)\n while number > 10\n  number = number - 1\n end\n",
+        "function wait_even(number::Int)::Bool\n declares(ends(measure = number))\n while number > 10\n  number = number - 1\n end\n",
         " if number == 0\n  return true\n end\n return wait_even(number - 1)\nend\n",
         "function check(number::Int)::Bool\n requires(is_valid(number))\n return true\nend\n",
         "function is_valid(number::Int)::Bool\n if number == 0\n  return true\n end\n return check(number - 1)\nend\n",
@@ -2178,7 +2178,7 @@ function test_question_edit_of_a_measure_reaches_each_method_of_the_cycle()
        find_first_slot_without_end(program, ["use_cycle(Int)", "use_condition(Int)"], FACT_YES) != ""
         return false
     end
-    edit_method!(program, "check(Int)", "function check(number::Int)::Bool\n requires(is_valid(number))\n declares(ends, measure = number)\n return true\nend")
+    edit_method!(program, "check(Int)", "function check(number::Int)::Bool\n requires(is_valid(number))\n declares(ends(measure = number))\n return true\nend")
     return find_first_slot_without_end(program, ["check(Int)", "is_valid(Int)"], FACT_DECLARED_YES) == ""
 end
 
@@ -2190,19 +2190,19 @@ function make_count_down_text(declaration::String)::String
 end
 
 function make_loop_measure()::String
-    return "  declares(ends, measure = count)\n"
+    return "  declares(ends(measure = count))\n"
 end
 
 function make_loop_measure_text()::String
     return combine_texts([
         make_count_down_text(make_loop_measure()), "\n",
         "function use_down(count::Int)\n return count_down(count)\nend\n",
-        "function wait_twice(count::Int)\n while count > 10\n  declares(ends, measure = count)\n  count = count - 1\n end\n while count > 0\n",
+        "function wait_twice(count::Int)\n while count > 10\n  declares(ends(measure = count))\n  count = count - 1\n end\n while count > 0\n",
         "  count = count - 1\n end\n return count\nend\n",
-        "function wait_even(number::Int)::Bool\n declares(ends, measure = number)\n while number > 10\n  declares(ends, measure = number)\n",
+        "function wait_even(number::Int)::Bool\n declares(ends(measure = number))\n while number > 10\n  declares(ends(measure = number))\n",
         "  number = number - 1\n end\n if number == 0\n  return true\n end\n return wait_even(number - 1)\nend\n",
         "function get_size(number::Int)::Int\n if number <= 0\n  return 0\n end\n return wait_size(number - 1)\nend\n",
-        "function wait_size(number::Int)::Int\n while number > 3\n  declares(ends, measure = get_size(number) + number)\n  number = number - 1\n end\n",
+        "function wait_size(number::Int)::Int\n while number > 3\n  declares(ends(measure = get_size(number) + number))\n  number = number - 1\n end\n",
         " return number\nend\n"])
 end
 
@@ -2502,7 +2502,7 @@ function call_value(step::Function)::Int
 end
 const MOST_CALLS = 20
 function sum_down(count::Int)::Int
-    declares(ends, depth = 50)
+    declares(ends(depth = 50))
     if count == 0
         return add_two(count)
     end
@@ -2512,7 +2512,7 @@ function use_sum(count::Int)::Int
     return sum_down(count) + 1
 end
 function go_first(count::Int)::Int
-    declares(ends, depth = MOST_CALLS)
+    declares(ends(depth = MOST_CALLS))
     if count == 0
         return 0
     end
@@ -2525,14 +2525,14 @@ function go_third(count::Int)::Int
     return go_first(add_one(count))
 end
 function go_measured(count::Int)::Int
-    declares(ends, measure = count)
+    declares(ends(measure = count))
     if count == 0
         return 0
     end
     return go_measured(count - 1)
 end
 function walk_sizes(count::Int)::Int
-    declares(ends, depth = 5)
+    declares(ends(depth = 5))
     if count == 0
         return 0
     end
@@ -2682,7 +2682,7 @@ function sum_all()::Int
     return sum_parts(Pair(Pair(1, 2), Pair(3, 4)))
 end
 function count_parts(value::T, count::Int)::Int where {T}
-    declares(ends, depth = 2)
+    declares(ends(depth = 2))
     if count == 0
         return 1
     elseif count == 2
@@ -2794,7 +2794,7 @@ function check_room(n::Int)::Int
 end
 function measure_loop(n::Int)::Int
     while n > 0
-        declares(ends, measure = n + length([n]))
+        declares(ends(measure = n + length([n])))
         n = n - 1
     end
     return n
@@ -2866,7 +2866,7 @@ function loop_nothing(n::Int)::Int
     return sum + length([n])
 end
 function copy_items(items::Vector{Int})::Vector{Int}
-    declares(makes, bytes = 8 * length(items) + 48)
+    declares(makes(bytes = 8 * length(items) + 48))
     return copy(items)
 end
 function use_copy(n::Int)::Int
@@ -2874,7 +2874,7 @@ function use_copy(n::Int)::Int
 end
 const MOST_BYTES = 100
 function fix_items(items::Vector{Int})::Vector{Int}
-    declares(makes, bytes = MOST_BYTES)
+    declares(makes(bytes = MOST_BYTES))
     return copy(items)
 end
 function use_fixed(n::Int)::Int
@@ -2890,7 +2890,7 @@ function grow(n::Int)::Int
     return length([n]) + grow(n - 1)
 end
 function cut(n::Int)::Int
-    declares(makes, bytes = 1000)
+    declares(makes(bytes = 1000))
     if n == 0
         return 0
     end
@@ -3011,14 +3011,14 @@ end
 
 const BROKEN_SETS_TEXT = """
 function make_list(n::Int)::Int
-    keeps(makes_nothing)
+    keeps(!makes)
     return length([n])
 end
 function use_list(n::Int)::Int
     return make_list(n) + length([n, n])
 end
 function climb(n::Int)::Int
-    keeps(makes_nothing)
+    keeps(!makes)
     if n == 0
         return length([n])
     end
@@ -3040,14 +3040,14 @@ end
 
 function make_promise_methods_text()::String
     return combine_texts([
-        make_open_shapes_text(), "const Quiet = restrictions(no_outside_effect, reads_only)\n",
-        "function promise(shape::Shape)\n declares(no_outside_effect)\n declares(reads_only)\n declares(throws_nothing)\n return describe(shape)\nend\n",
+        make_open_shapes_text(), "const Quiet = restrictions(!outside_effect, !writes)\n",
+        "function promise(shape::Shape)\n declares(!outside_effect)\n declares(!writes)\n declares(!throws)\n return describe(shape)\nend\n",
         "function use(holder::Holder, box::Box)\n return promise(box)\nend\nfunction use_twice(box::Box)\n return use(Holder(1), box) + 1\nend\n",
         "function plain(box::Box)\n return describe(box)\nend\nfunction check_use(box::Box)\n requires(promise(box) == 1)\n return 1\nend\n",
         "function catch_all(box::Box)\n try\n  return promise(box)\n catch\n  return 0\n end\nend\n",
         "function throw_again(box::Box)\n try\n  return promise(box)\n catch\n  rethrow()\n end\nend\n",
         "function walk(items::Vector{Int}, box::Box)\n for item in items\n  promise(box)\n end\n return 1\nend\n",
-        "function count_down(count::Int)\n while count > 0\n  declares(ends, measure = count)\n  count = count - 1\n end\n return count\nend\n",
+        "function count_down(count::Int)\n while count > 0\n  declares(ends(measure = count))\n  count = count - 1\n end\n return count\nend\n",
         "function use_count(count::Int)\n return count_down(count)\nend\n",
         "function is_even(box::Box, count::Int)::Bool\n return count == 0 || is_odd(box, count - 1)\nend\n",
         "function is_odd(box::Box, count::Int)::Bool\n return count != 0 && promise(box) == 1 && is_even(box, count - 1)\nend\n"])
@@ -3184,11 +3184,11 @@ end
 function make_promise_cycle_methods_text()::String
     return combine_texts([
         "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction describe(shape::Box)\n return shape.size\nend\n",
-        "function promise(shape::Shape)\n declares(no_outside_effect)\n return describe(shape)\nend\n",
+        "function promise(shape::Shape)\n declares(!outside_effect)\n return describe(shape)\nend\n",
         "function search(count::Int)\n while count > 3\n  count = count - 1\n end\n return count\nend\n",
         "function a(count::Int)::Int\n return c(count - 1)\nend\n",
-        "function b(count::Int)::Int\n while count > 5\n  declares(ends, measure = count)\n  count = count - 1\n end\n return a(count)\nend\n",
-        "function c(count::Int)::Int\n declares(ends, measure = count)\n return b(count - 1) + search(count)\nend\n",
+        "function b(count::Int)::Int\n while count > 5\n  declares(ends(measure = count))\n  count = count - 1\n end\n return a(count)\nend\n",
+        "function c(count::Int)::Int\n declares(ends(measure = count))\n return b(count - 1) + search(count)\nend\n",
         "function d(box::Box, count::Int)::Int\n if count == 0 || e(box, count - 1) == 0\n  return 0\n end\n return promise(box)\nend\n",
         "function e(box::Box, count::Int)::Int\n return f(box, count)\nend\n",
         "function f(box::Box, count::Int)::Int\n return d(box, count)\nend\n"])

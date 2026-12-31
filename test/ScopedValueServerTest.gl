@@ -145,10 +145,10 @@ function test_facts_of_scoped_reads()
     with_depth = ask_server(server, ["explain", "main", "test_with()", "--facts"])
     other = ask_server(server, ["explain", "main", "test_other()", "--facts"])
     end_test_server(server)
-    return find_missing_part(depth, ["\"same_result\": {\"value\": \"no\"", "`DEPTH[]` can give another result each time", "\"no_outside_effect\": {\"value\": \"yes\"", "\"reads_only\": {\"value\": \"yes\""]) == "" &&
-        find_missing_part(names, ["\"same_result\": {\"value\": \"no\"", "`NAMES[]` can give another result each time", "\"no_outside_effect\": {\"value\": \"yes\"", "\"reads_only\": {\"value\": \"no\"",
+    return find_missing_part(depth, ["\"same_result\": {\"value\": \"no\"", "`DEPTH[]` can give another result each time", "\"!outside_effect\": {\"value\": \"yes\"", "\"!writes\": {\"value\": \"yes\""]) == "" &&
+        find_missing_part(names, ["\"same_result\": {\"value\": \"no\"", "`NAMES[]` can give another result each time", "\"!outside_effect\": {\"value\": \"yes\"", "\"!writes\": {\"value\": \"no\"",
                                   "`push!` changes a value", "\"changes\": [\"an object of a scoped value\"]"]) == "" &&
-        find_missing_part(with_depth, ["\"same_result\": {\"value\": \"no\"", "calls closure 1 of test_with()()", "calls read_depth()", "\"reads_only\": {\"value\": \"yes\""]) == "" &&
+        find_missing_part(with_depth, ["\"same_result\": {\"value\": \"no\"", "calls closure 1 of test_with()()", "calls read_depth()", "\"!writes\": {\"value\": \"yes\""]) == "" &&
         find_missing_part(other, ["\"same_result\": {\"value\": \"yes\""]) == ""
 end
 
@@ -165,14 +165,14 @@ const COUNTER_PROGRAM = """
         return shape.size
     end
     function count_shape!(shape::Shape, counter::Counter)
-        declares(writes, counter)
+        declares(writes(counter))
         counter.total = counter.total + describe(shape)
     end
     function count_box!(box::Box, counter::Counter)
         count_shape!(box, counter)
     end
     function count_twice(box::Box)
-        declares(reads_only)
+        declares(!writes)
         counter = Counter(0, Int[])
         count_box!(box, counter)
         count_box!(box, counter)
@@ -183,7 +183,7 @@ const COUNTER_PROGRAM = """
 # A call of `count_box!` can leave the object of a scoped value in the counter, and the compiler knows this from the list of the scoped values.
 function test_scoped_value_breaks_declaration()
     declares(outside_effect)
-    refused = "count_box!(Box, Counter) can change an object of a scoped value, and the method declares `reads_only`"
+    refused = "count_box!(Box, Counter) can change an object of a scoped value, and the method declares `!writes`"
     server = make_test_server()
     first = set_main(server, COUNTER_PROGRAM)
     number = set_main(server, "const CURRENT = ScopedValue(1)")

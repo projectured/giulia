@@ -307,7 +307,7 @@ the 123rd is the number of the blocks that delay a stop ([Exceptions](#exception
 | `name_values` | makes the tuple of `NamedTuple{names}(values)`: it checks the names, joins them into one symbol, and gives this symbol and the elements of the list to the code of `collect_tuple` |
 | `collect_tuple`, `collect_list` | make an open tuple and an array from values and from the elements of lists, as in `(steps..., step)` and `Cell[cell, row...]`. A list is a tuple, an array, a text, a character or a number, and a tuple can leave out its first parts. `collect_list` changes each element into the type of the array, or finds this type from the elements |
 | `holds_value` | says whether a value of an open type is one of a type such as `Tuple{Int,Vararg{String}}` |
-| `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` or `makes` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
+| `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `!makes` or `makes` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
 | `touch_value` | puts a value into the list of the values whose conditions wait for a check, and gives the number of its entry ([The condition of a struct](#the-condition-of-a-struct)) |
 | `is_given` | says whether the arguments of a call are or hold a value of this list |
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
@@ -477,7 +477,7 @@ an array or over numbers costs the same. Two loops cost more:
 
 ## The declaration that is active
 
-At the safety level 2, the run checks the declarations `no_outside_effect` and `same_result` of a method
+At the safety level 2, the run checks the declarations `!outside_effect` and `same_result` of a method
 ([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement),
 [decision 140](../../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)).
 The word `active_declaration` of the machine holds the slot of the method whose declaration is active, with the number of the fact times
@@ -486,10 +486,10 @@ The word `active_declaration` of the machine holds the slot of the method whose 
 
 | Code | What it does with the word |
 | --- | --- |
-| a method that declares `no_outside_effect` or `same_result`, and a test that does not declare `outside_effect` | `write_declaration_start!` keeps the old value at the start and writes the slot of the method with the number of its fact. The word of an active `same_result` stays when the method declares only `no_outside_effect`, because `same_result` is the stronger one. `write_end!` writes the old value back at each end, after the checks of the `provides`. |
+| a method that declares `!outside_effect` or `same_result`, and a test that does not declare `outside_effect` | `write_declaration_start!` keeps the old value at the start and writes the slot of the method with the number of its fact. The word of an active `same_result` stays when the method declares only `!outside_effect`, because `same_result` is the stronger one. `write_end!` writes the old value back at each end, after the checks of the `provides`. |
 | a C function without the pure declaration | `write_declaration_check` reads the word before the code asks for the address of the function. When the word is not 0, the run ends with the fault `FAULT_DECLARES`: the word, and the address of the name of the C function. |
 | `print` and `println` | `print_parts` of the machine reads the word after the code computed the values. When it is above 0, the run ends with the same fault, and nothing goes to the output. |
-| `call_system` | reads the word in the run process. When it is above 0, a call that changes files ends the run with the same fault. A call that reaches the outside, such as `:peekinput`, ends it also when the word is below 0, as in a test without `declares(outside_effect)`. A call that only reads files ends it when the word has the number of `same_result`, or when a `reads_only` or `writes` is active. |
+| `call_system` | reads the word in the run process. When it is above 0, a call that changes files ends the run with the same fault. A call that reaches the outside, such as `:peekinput`, ends it also when the word is below 0, as in a test without `declares(outside_effect)`. A call that only reads files ends it when the word has the number of `same_result`, or when a `!writes` or `writes` is active. |
 | `unsafe_store!` | `@check_effect` reads this word and the word `active_writes_declaration` ([The memory of C](#the-memory-of-c)) |
 | `unsafe_load` | `@check_read` looks in this word for the number of `same_result` |
 | `objectid` of a value that can change, `unsafe_string` | `check_same_result` of the machine ends the run with the same fault when the word has the number of `same_result` |
@@ -503,14 +503,14 @@ to traced code.
 
 ### The content of an argument
 
-At the safety level 2, the run also checks the declarations `reads_only` and `writes` of a method
+At the safety level 2, the run also checks the declarations `!writes` and `writes` of a method
 ([decision 123](../../design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)).
 The word `active_writes_declaration` of the machine holds the slot of the method that declares, as `active_declaration` does for the other fact.
 So a method that declares the two facts has the two words.
 
 | Code | What it does |
 | --- | --- |
-| a method that declares `reads_only` or `writes` | `write_writes_start!` writes the word, and asks `compute_content` for a number of the content of each argument that the declaration keeps and that can hold a value which can change. `write_writes_end!` asks again at each end, after the checks of the `provides`. Two different numbers end the run with the fault `FAULT_DECLARES`: the word with the place of the argument, and 0. Then the word gets its old value. |
+| a method that declares `!writes` or `writes` | `write_writes_start!` writes the word, and asks `compute_content` for a number of the content of each argument that the declaration keeps and that can hold a value which can change. `write_writes_end!` asks again at each end, after the checks of the `provides`. Two different numbers end the run with the fault `FAULT_DECLARES`: the word with the place of the argument, and 0. Then the word gets its old value. |
 | `GC.gc`, `fix_address!`, `free_address!`, and `objectid` of a value that can change | The function of the machine reads the word. When the word is not 0, the run ends with `FAULT_DECLARES`: the word, and the address of the name of the function. |
 | each other code, and all code at the levels 1 and 0 | nothing |
 
@@ -536,7 +536,7 @@ and it can move each object behind it.
 
 ### The measure of a method
 
-At the safety level 2, the run checks the measure of a method that declares `ends`, as in `declares(ends, measure = depth)`
+At the safety level 2, the run checks the measure of a method that declares `ends`, as in `declares(ends(measure = depth))`
 ([decision 138](../../design/architecture-decisions.md#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)). A method with a
 measure has a record in its frame: the slot of the method, the measure, and the address of the record of its group before it. The methods are in
 64 groups (`MEASURE_GROUP_COUNT`), by their slots modulo 64, and the machine has a word for each group, `active_measures`, with the address of the
@@ -555,7 +555,7 @@ another method of its group between two calls of the same method. With one word 
 that runs inside of 1 to 1,000 calls of another one made its program 120 times slower at the level 2, and with the groups 1.4 times. `start_run`
 gives each run words of 0, and `start_call` of a traced run gives the inner machine the words of the outer one.
 
-A method that declares a depth, as in `declares(ends, depth = 50)`, has the same record in the same groups. Its measure is how many calls of the method
+A method that declares a depth, as in `declares(ends(depth = 50))`, has the same record in the same groups. Its measure is how many calls of the method
 can still wait, with this one: the depth when the walk finds no record of the method, and else 1 less than in this record. The run ends with
 `MEASURE_NOT_SMALLER` when no call can wait any more, and the reason has the text of the depth. A new task starts with words of 0, so its first call has
 the whole depth.
@@ -577,7 +577,7 @@ reads the text of the measure at this place. A closure has code of its own, so i
 
 ### The exceptions that leave a method
 
-At the safety level 2, the run also checks the declarations `throws_nothing` and `throws` of a method
+At the safety level 2, the run also checks the declarations `!throws` and `throws` of a method
 ([decision 152](../../design/architecture-decisions.md#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown)). Such a
 method has a record in its frame: the address of a constant with its declaration, and the address of the record before it. The word `active_throws` of
 the machine has the address of the newest record, or 0. The constant (`ThrowsDeclaration`) has the slot of the method, a bit for each kind of fault
@@ -585,17 +585,17 @@ whose exception the declaration has, and the numbers of the declared types. A fa
 
 | Code | What it does |
 | --- | --- |
-| a method that declares `throws_nothing` or `throws` | `write_throws_start!` fills the record and writes its address into the word, after the measure and each `requires`, whose exceptions are a fault of the caller. `write_end!` writes the old address back at each end, after the checks of the `provides`. |
+| a method that declares `!throws` or `throws` | `write_throws_start!` fills the record and writes its address into the word, after the measure and each `requires`, whose exceptions are a fault of the caller. `write_end!` writes the old address back at each end, after the checks of the `provides`. |
 | an exception, of a `throw` or of a fault | `leave_throws` reads the record of each call that the exception leaves, as for the measures, or each record when no `try` waits. The run ends with the fault `FAULT_DECLARES` at the first declaration without the type of the exception: the slot of the method with the number of the fact, and the address of the name of the type. The run ends at the place of the throw, so the report still has the calls that wait. |
 | a full stack | takes the records away, and checks nothing, because the declaration says nothing about it |
-| a method that declares `throws, Any`, each other code, and all code at the levels 1 and 0 | nothing |
+| a method that declares `throws(Any)`, each other code, and all code at the levels 1 and 0 | nothing |
 
 A `try` in a method with a declaration that takes the exception is no fault, because the exception does not leave the method. `start_run` gives each run
 the word 0, and `start_call` of a traced run gives the inner machine the word of the outer one.
 
 ### The memory that a method takes
 
-At the safety level 2, the run also checks the declarations `makes_nothing` and `makes` of a method
+At the safety level 2, the run also checks the declarations `!makes` and `makes` of a method
 ([decision 160](../../design/architecture-decisions.md#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument),
 [decision 191](../../design/architecture-decisions.md#191-a-method-declares-how-deep-its-calls-go-and-how-many-bytes-a-call-makes)).
 `write_memory_start!` asks `count_memory` for the bytes that the run took for its values, before the boxes of the shared variables and the conditions of the
@@ -954,7 +954,7 @@ WHITE                         the address at its place: 0 calls the function `va
 value WHITE()                 start_constant(table, record), the computation, keep_constant(table, slot, a box with the result)
 ```
 
-The compiler makes the function `value WHITE()` from the definition (`make_value_tree` of [ComputedConstant.gl](../../../compiler/ComputedConstant.gl)). It declares `no_outside_effect` and `same_result`, so
+The compiler makes the function `value WHITE()` from the definition (`make_value_tree` of [ComputedConstant.gl](../../../compiler/ComputedConstant.gl)). It declares `!outside_effect` and `same_result`, so
 the word of the [active declaration](#the-declaration-that-is-active) checks it at the safety level 2. `keep_constant` copies the value into the
 [memory of the constants](../runtime/memory.md#the-values-of-the-constants), and gives the copy to the first use too. So each use has the same object.
 
@@ -1084,7 +1084,7 @@ function, so the marks of a test name each function whose code ran, also as a co
 so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, the first value of a scoped value, such as
 `first DEPTH()`, a slot with keywords and the definition of a method with keywords are never copied, so an edit of a default value, of a first value or of a keyword gives no caller another key. A function
 with a `try` is never copied either, because its handler belongs to its own frame. At the safety level 2, a method that declares `ends`,
-`throws_nothing` or `throws` is never copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames. The same holds for a method that can
+`!throws` or `throws` is never copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames. The same holds for a method that can
 break the condition of a struct.
 The word `@noinline` before a method says that no caller holds a copy of it, so an edit of the method gives no caller another key.
 

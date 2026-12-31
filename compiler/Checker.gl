@@ -1693,7 +1693,9 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
     elseif statement.kind == NODE_DECLARES && length(checker.open_scopes) > 0
         check_loop_declaration!(checker, statement)
     elseif statement.kind == NODE_DECLARES
-        check_declaration!(checker, statement)
+        for fact in statement.children
+            check_declared_fact!(checker, fact)
+        end
     elseif statement.kind == NODE_KEEPS
         check_kept_sets!(checker, statement)
     elseif statement.kind == NODE_STOP
@@ -1708,35 +1710,35 @@ end
 # what the method can change, as values without a name, and `throws` the types of the exceptions that can leave it. `ends` takes one value: one with
 # the name `measure`, which gives an `Int`, or one with the name `depth`, which is a number. `makes` takes one value with the name `bytes`, which gives an `Int`.
 # Each other word takes no value. Each other value is an expression that reads the arguments, and it has its own errors.
-function check_declaration!(checker::FunctionChecker, statement::Node)
+function check_declared_fact!(checker::FunctionChecker, node::Node)
     names = checker.program.names
-    word = get_text(names, statement.name)
+    word = get_text(names, node.name)
     fact = find_declared_fact(word)
     is_writes = word == WRITES_WORD
     is_ends = word == ENDS_WORD
     is_throws = word == THROWS_WORD
     is_makes = word == MAKES_WORD
     if word == FRESH_RESULT_WORD
-        add_check_error!(checker, statement, "a method can not declare that its result is fresh, because a wrong declaration breaks the memory; the compiler finds this fact itself")
+        add_check_error!(checker, node, "a method can not declare that its result is fresh, because a wrong declaration breaks the memory; the compiler finds this fact itself")
     elseif fact == 0
-        add_check_error!(checker, statement, combine_texts(["`", word, "` is no fact that a method can declare"]))
-    elseif is_writes && length(statement.children) == 0
-        add_check_error!(checker, statement, "`writes` names what the method can change, as in `declares(writes, counter)`")
-    elseif is_throws && length(statement.children) == 0
-        add_check_error!(checker, statement, "`throws` names the types of the exceptions that can leave the method, as in `declares(throws, BoundsError)`")
-    elseif is_ends && !has_only_value(names, statement, MEASURE_WORD) && !has_only_value(names, statement, DEPTH_WORD)
-        add_check_error!(checker, statement, "`ends` takes a measure or a depth, as in `declares(ends, measure = count)` and `declares(ends, depth = 50)`")
-    elseif is_makes && !has_only_value(names, statement, BYTES_WORD)
-        add_check_error!(checker, statement, "`makes` takes the most bytes that a call can make, as in `declares(makes, bytes = 8 * length(items) + 48)`")
-    elseif !is_writes && !is_ends && !is_throws && !is_makes && length(statement.children) > 0
-        add_check_error!(checker, statement, combine_texts(["`", word, "` takes no value"]))
-    elseif has_earlier_declaration(checker, statement, fact)
-        add_check_error!(checker, statement, combine_texts(["the method declares the fact of `", word, "` in a `declares` before this one"]))
-    elseif word == OUTSIDE_EFFECT_WORD && has_earlier_word(checker, statement, SAME_RESULT_WORD) ||
-           word == SAME_RESULT_WORD && has_earlier_word(checker, statement, OUTSIDE_EFFECT_WORD)
-        add_check_error!(checker, statement, "a method that declares `same_result` has no effect outside of the program, so it can not declare `outside_effect`")
+        add_check_error!(checker, node, combine_texts(["`", word, "` is no fact that a method can declare"]))
+    elseif is_writes && length(node.children) == 0
+        add_check_error!(checker, node, "`writes` names what the method can change, as in `declares(writes(counter))`")
+    elseif is_throws && length(node.children) == 0
+        add_check_error!(checker, node, "`throws` names the types of the exceptions that can leave the method, as in `declares(throws(BoundsError))`")
+    elseif is_ends && !has_only_value(names, node, MEASURE_WORD) && !has_only_value(names, node, DEPTH_WORD)
+        add_check_error!(checker, node, "`ends` takes a measure or a depth, as in `declares(ends(measure = count))` and `declares(ends(depth = 50))`")
+    elseif is_makes && !has_only_value(names, node, BYTES_WORD)
+        add_check_error!(checker, node, "`makes` takes the most bytes that a call can make, as in `declares(makes(bytes = 8 * length(items) + 48))`")
+    elseif !is_writes && !is_ends && !is_throws && !is_makes && length(node.children) > 0
+        add_check_error!(checker, node, combine_texts(["`", word, "` takes no value"]))
+    elseif has_earlier_declaration(checker, node, fact)
+        add_check_error!(checker, node, combine_texts(["the method declares the fact of `", word, "` before this place already"]))
+    elseif word == OUTSIDE_EFFECT_WORD && has_earlier_word(checker, node, SAME_RESULT_WORD) ||
+           word == SAME_RESULT_WORD && has_earlier_word(checker, node, OUTSIDE_EFFECT_WORD)
+        add_check_error!(checker, node, "a method that declares `same_result` has no effect outside of the program, so it can not declare `outside_effect`")
     end
-    for value in statement.children
+    for value in node.children
         if is_writes && value.kind != NODE_KEYWORD
             check_written_place!(checker, value)
         elseif is_throws && value.kind == NODE_NAME
@@ -1756,14 +1758,14 @@ function check_declaration!(checker::FunctionChecker, statement::Node)
     end
 end
 
-# Whether a value of a `declares` has a name, as the measure in `declares(ends, measure = count)`.
+# Whether a value of a fact has a name, as the measure in `ends(measure = count)`.
 function is_named_value(names::TextTable, value::Node, word::String)
     return value.kind == NODE_KEYWORD && get_text(names, value.name) == word
 end
 
-# Whether a `declares` has one value, which has a name.
-function has_only_value(names::TextTable, statement::Node, word::String)
-    return length(statement.children) == 1 && is_named_value(names, statement.children[1], word)
+# Whether a fact has one value, which has a name.
+function has_only_value(names::TextTable, fact::Node, word::String)
+    return length(fact.children) == 1 && is_named_value(names, fact.children[1], word)
 end
 
 # Check the depth that a method declares. The check of a name of a constant makes the node of its value of it.
@@ -1778,7 +1780,7 @@ function check_depth!(checker::FunctionChecker, value::Node)
     end
 end
 
-# Check the bytes that a method declares. A number, also one of a constant, is above 0, because `makes_nothing` says the 0.
+# Check the bytes that a method declares. A number, also one of a constant, is above 0, because `!makes` says the 0.
 function check_bytes!(checker::FunctionChecker, value::Node)
     type = find_value_type!(checker, value)
     check_found_type!(checker, value, type, NAME_INT, "the number of bytes")
@@ -1791,7 +1793,7 @@ end
 function check_written_place!(checker::FunctionChecker, value::Node)
     program = checker.program
     names = program.names
-    form = "`writes` names an argument, or a field of a struct, as in `declares(writes, counter, Shape.size)`"
+    form = "`writes` names an argument, or a field of a struct, as in `declares(writes(counter, Shape.size))`"
     if value.kind == NODE_NAME
         if find_value_type!(checker, value) == 0
             return
@@ -1826,26 +1828,26 @@ function check_written_place!(checker::FunctionChecker, value::Node)
     end
 end
 
-# Whether a `declares` of the method before a statement names a fact.
-function has_earlier_declaration(checker::FunctionChecker, statement::Node, fact::Int)
+# Whether a declaration of the method before a node names a fact.
+function has_earlier_declaration(checker::FunctionChecker, node::Node, fact::Int)
     names = checker.program.names
-    for other in checker.tree.children[3].children
-        if other.number == statement.number
+    for other in list_declared_facts(checker.tree.children[3])
+        if other.number == node.number
             return false
-        elseif other.kind == NODE_DECLARES && find_declared_fact(get_text(names, other.name)) == fact
+        elseif find_declared_fact(get_text(names, other.name)) == fact
             return true
         end
     end
     return false
 end
 
-# Whether a `declares` of the method before a statement has a word.
-function has_earlier_word(checker::FunctionChecker, statement::Node, word::String)
+# Whether a declaration of the method before a node has a word.
+function has_earlier_word(checker::FunctionChecker, node::Node, word::String)
     names = checker.program.names
-    for other in checker.tree.children[3].children
-        if other.number == statement.number
+    for other in list_declared_facts(checker.tree.children[3])
+        if other.number == node.number
             return false
-        elseif other.kind == NODE_DECLARES && get_text(names, other.name) == word
+        elseif get_text(names, other.name) == word
             return true
         end
     end
@@ -2247,14 +2249,16 @@ end
 # Check the `declares` of a `while`: it names only `ends`, with the measure of the loop.
 function check_loop_declaration!(checker::FunctionChecker, statement::Node)
     names = checker.program.names
-    if get_text(names, statement.name) != ENDS_WORD || !has_only_value(names, statement, MEASURE_WORD)
-        add_check_error!(checker, statement, "a `while` declares only `ends` with a measure, as in `declares(ends, measure = count)`")
+    if length(statement.children) != 1 || get_text(names, statement.children[1].name) != ENDS_WORD || !has_only_value(names, statement.children[1], MEASURE_WORD)
+        add_check_error!(checker, statement, "a `while` declares only `ends` with a measure, as in `declares(ends(measure = count))`")
     end
-    for value in statement.children
-        if is_named_value(names, value, MEASURE_WORD)
-            check_type_of!(checker, get_argument(value), NAME_INT, "the measure")
-        else
-            find_value_type!(checker, get_argument(value))
+    for fact in statement.children
+        for value in fact.children
+            if is_named_value(names, value, MEASURE_WORD)
+                check_type_of!(checker, get_argument(value), NAME_INT, "the measure")
+            else
+                find_value_type!(checker, get_argument(value))
+            end
         end
     end
 end

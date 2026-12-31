@@ -1,5 +1,5 @@
-# The proof of the conditions and of the declarations `no_outside_effect`, `same_result`, `reads_only`, `writes`, `ends`, `throws_nothing`,
-# `throws` and `makes_nothing`: random programs with conditions and declarations get random edits in the server in the language, and each test
+# The proof of the conditions and of the declarations `!outside_effect`, `same_result`, `!writes`, `writes`, `ends`, `!throws`,
+# `throws` and `!makes`: random programs with conditions and declarations get random edits in the server in the language, and each test
 # gives the outcome that the plans of the conditions and of the facts say, at the three safety levels.
 
 load_helpers("NewServerUse", "NamedProgram", "RandomEdit", "SystemComparison")
@@ -20,8 +20,8 @@ const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"e
 # `Grid` and none for a `Disk`. An edit gives `use_shape` the declaration that it makes no value.
 const OUTSIDE_PROGRAM = """
     const LIBC = "libc.so.6"
-    const Quiet = restrictions(no_outside_effect, reads_only)
-    const Careful = restrictions(throws_nothing, Quiet)
+    const Quiet = restrictions(!outside_effect, !writes)
+    const Careful = restrictions(!throws, Quiet)
     abstract type Source end
     struct Fixed <: Source
         number::Int
@@ -87,7 +87,7 @@ const OUTSIDE_PROGRAM = """
         return change_first(kind, tally)
     end
     function step_down(number::Int, step::Int)::Int
-        declares(ends, measure = number)
+        declares(ends(measure = number))
         if number <= 0
             return 0
         end
@@ -102,7 +102,7 @@ const OUTSIDE_PROGRAM = """
     function step_loop(number::Int, step::Int)
         count = 0
         while number > 0 && count < 20
-            declares(ends, measure = 20 - count)
+            declares(ends(measure = 20 - count))
             number = number - step
             count = count + 1
         end
@@ -160,40 +160,40 @@ const OUTSIDE_NAMES = ("LIBC", "Quiet", "Careful", "Source", "Fixed", "Parent", 
                        "use_tally", "step_down", "step_other", "step_loop", "Refused", "throw_by", "use_throws", "catch_throws",
                        "Shape", "Disk", "Grid", "compute_area", "use_shape")
 # What `use_tally` can declare about its changes. The compiler can not say what the method changes, so each declaration counts.
-const TALLY_DECLARATIONS = ("", "    declares(reads_only)\n", "    declares(reads_only)\n", "    declares(writes, tally)\n",
-                            "    declares(writes, Tally.total)\n", "    declares(writes, Tally.calls)\n")
+const TALLY_DECLARATIONS = ("", "    declares(!writes)\n", "    declares(!writes)\n", "    declares(writes(tally))\n",
+                            "    declares(writes(Tally.total))\n", "    declares(writes(Tally.calls))\n")
 # What `read_first` can declare about its effect and its result. The compiler can not say which method it calls, so each declaration counts.
-const READ_DECLARATIONS = ("", "    declares(no_outside_effect)\n", "    declares(no_outside_effect)\n", "    declares(same_result)\n",
+const READ_DECLARATIONS = ("", "    declares(!outside_effect)\n", "    declares(!outside_effect)\n", "    declares(same_result)\n",
                            "    declares(same_result)\n", "    declares(outside_effect)\n")
 # What `step_down` can declare about its end. Without a measure, the compiler can not say that the method ends, so a condition can not call it.
 # The measure `number` gets smaller when the step is above 0, and it is below 0 when the step goes over the 0. The measure `number * step` is
 # the same for each call when the step is 0. The measure `100 - number` gets larger when the step is above 0. The depth 2 is enough for each number up to 4
 # when the step is 1, the depth 1 only for a number that `step_other` brings to 0, and no depth for a step that is not above 0.
-const MEASURE_DECLARATIONS = ("", "", "    declares(ends, measure = number)\n", "    declares(ends, measure = number)\n",
-                              "    declares(ends, measure = number + 2)\n", "    declares(ends, measure = number * step)\n",
-                              "    declares(ends, measure = 100 - number)\n", "    declares(ends, depth = 1)\n", "    declares(ends, depth = 2)\n",
-                              "    declares(ends, depth = 100)\n")
+const MEASURE_DECLARATIONS = ("", "", "    declares(ends(measure = number))\n", "    declares(ends(measure = number))\n",
+                              "    declares(ends(measure = number + 2))\n", "    declares(ends(measure = number * step))\n",
+                              "    declares(ends(measure = 100 - number))\n", "    declares(ends(depth = 1))\n", "    declares(ends(depth = 2))\n",
+                              "    declares(ends(depth = 100))\n")
 # What the loop of `step_loop` can declare. The measure `20 - count` is right for each call, and the others are as those of `step_down`.
-const LOOP_DECLARATIONS = ("", "", "        declares(ends, measure = 20 - count)\n", "        declares(ends, measure = number)\n",
-                           "        declares(ends, measure = number * step)\n", "        declares(ends, measure = 100 - number)\n",
-                           "        declares(ends, measure = number - 2)\n")
+const LOOP_DECLARATIONS = ("", "", "        declares(ends(measure = 20 - count))\n", "        declares(ends(measure = number))\n",
+                           "        declares(ends(measure = number * step))\n", "        declares(ends(measure = 100 - number))\n",
+                           "        declares(ends(measure = number - 2))\n")
 # What `use_throws` can declare about its exceptions, with the conditions before it. A small method with a measure is one whose call the exception leaves.
-const THROWS_DECLARATIONS = ("", "    declares(throws_nothing)\n", "    declares(throws, BoundsError)\n", "    declares(throws, Refused, DivideError)\n",
-                             "    declares(throws, OverflowError)\n",
-                             "    declares(throws, Exception)\n", "    requires(kind != 4)\n    declares(throws_nothing)\n",
-                             "    provides(result -> result != 5)\n    declares(throws, DivideError)\n",
-                             "    declares(ends, measure = kind)\n", "    declares(ends, measure = kind)\n    declares(throws, Refused)\n")
+const THROWS_DECLARATIONS = ("", "    declares(!throws)\n", "    declares(throws(BoundsError))\n", "    declares(throws(Refused, DivideError))\n",
+                             "    declares(throws(OverflowError))\n",
+                             "    declares(throws(Exception))\n", "    requires(kind != 4)\n    declares(!throws)\n",
+                             "    provides(result -> result != 5)\n    declares(throws(DivideError))\n",
+                             "    declares(ends(measure = kind))\n", "    declares(ends(measure = kind))\n    declares(throws(Refused))\n")
 const THROWS_KINDS = (1, 2, 3, 4, 5, 6, 7, 8)
 # What `use_shape` can declare about the values that it makes. The area of a `Grid` makes an array with one number, which has 56 bytes. A `provides` that the
-# size 1 breaks ends the run before the check of the declaration, and the check of `reads_only` takes no memory of the program.
-const MAKES_DECLARATIONS = ("", "    declares(makes_nothing)\n", "    declares(makes, bytes = 55)\n", "    declares(makes, bytes = 56)\n",
-                            "    declares(makes, bytes = 28 * shape.size)\n", "    declares(reads_only)\n    declares(makes_nothing)\n",
-                            "    provides(area -> area > 1)\n    declares(makes_nothing)\n")
+# size 1 breaks ends the run before the check of the declaration, and the check of `!writes` takes no memory of the program.
+const MAKES_DECLARATIONS = ("", "    declares(!makes)\n", "    declares(makes(bytes = 55))\n", "    declares(makes(bytes = 56))\n",
+                            "    declares(makes(bytes = 28 * shape.size))\n", "    declares(!writes)\n    declares(!makes)\n",
+                            "    provides(area -> area > 1)\n    declares(!makes)\n")
 # What a method or a test can keep, and the restrictions of the set `Quiet`.
-const RESTRICTION_WORDS = ("no_outside_effect", "same_result", "reads_only", "throws_nothing", "ends", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result")
+const RESTRICTION_WORDS = ("!outside_effect", "same_result", "!writes", "!throws", "ends", "exact_types", "!makes", "keeps_nothing", "fresh_result")
 # The sets of the language, each with its words.
-const LANGUAGE_SETS = Dict("condition" => ["reads_only", "no_outside_effect", "ends"], "test" => ["no_outside_effect"])
-const QUIET_RESTRICTIONS = ("no_outside_effect, reads_only", "reads_only", "same_result", "no_outside_effect, ends", "condition", "test, same_result")
+const LANGUAGE_SETS = Dict("condition" => ["!writes", "!outside_effect", "ends"], "test" => ["!outside_effect"])
+const QUIET_RESTRICTIONS = ("!outside_effect, !writes", "!writes", "same_result", "!outside_effect, ends", "condition", "test, same_result")
 # The arguments of a call of `step_down` or of `step_loop` that an edit adds.
 const STEP_NUMBERS = (3, 3, 4, 5, 0, -1)
 const STEP_SIZES = (1, 1, 1, 2, 0, -1)
@@ -397,13 +397,14 @@ selects its method is valid only with the set of the function.
 """
 function declare_restrictions(text)
     program = read_shown_program(text)
-    get_fact(word) = word == "outside_effect" ? "no_outside_effect" : word == "writes" ? "reads_only" : word == "throws" ? "throws_nothing" : word
+    get_fact(word) = word == "outside_effect" ? "!outside_effect" : word == "writes" ? "!writes" : word == "throws" ? "!throws" : word
     function declare_words(definition)
         name = match(r"^function ([\w!]+)\(", definition)
         name === nothing && return definition
         head, side_statements, body = split_conditions(definition)
-        declared = [get_fact(found[1]) for found in (match(r"^ +declares\((\w+)", statement) for statement in side_statements) if found !== nothing]
-        any(contains("declares(outside_effect"), side_statements) && push!(declared, "same_result")
+        facts = [fact.word for fact in Giulia.list_declared_facts(Meta.parse.(side_statements))]
+        declared = get_fact.(facts)
+        "outside_effect" in facts && push!(declared, "same_result")
         words = union(list_restrictions(program, definition), list_function_words(program, name[1]))
         filter!(statement -> get_side_order(statement) < 4, side_statements)
         return join([head; side_statements; ["    declares($word)" for word in words if !(word in ("ends", "exact_types", "keeps_nothing", "fresh_result")) && !(word in declared)]; body], '\n')
@@ -439,11 +440,11 @@ end
 "The outcome of some tests in stock Julia, as `read_outcomes` gives them. A test that calls too deep or too often has the outcome `no end`."
 function run_condition_tests_in_julia(program, tests)
     call_count, stack_address = Ref(0), get_stack_address()
-    # Stock Julia does not check the declarations `makes_nothing` and `makes`. A test that calls `use_shape` does nothing after it, so the test ends as the method ends.
-    is_made, declaration = Ref(false), match(r"declares\((makes_nothing|makes, bytes = (.*))\)\n", program.definitions["use_shape(Shape)"].text)
+    # Stock Julia does not check the declarations `!makes` and `makes`. A test that calls `use_shape` does nothing after it, so the test ends as the method ends.
+    is_made, declaration = Ref(false), match(r"declares\((!makes|makes\(bytes = (.*)\))\)\n", program.definitions["use_shape(Shape)"].text)
     function find_made_fault(test)
         (is_made[] && declaration !== nothing) || return nothing
-        declaration[2] === nothing && return "`use_shape(Shape)` declares `makes_nothing`, and its run made a value"
+        declaration[2] === nothing && return "`use_shape(Shape)` declares `!makes`, and its run made a value"
         size = match(r"Grid\((\d+)\)", program.definitions[test].text)[1]
         limit = Meta.parse(replace(declaration[2], "shape.size" => size))
         return (limit isa Int ? limit : *(limit.args[2:end]...)) < 56 ? "`use_shape(Shape)` declares `makes`, and its run made more bytes than `$(declaration[2])`" : nothing
@@ -558,6 +559,14 @@ function change_condition(random, program, slot, text)
     return join([head; conditions; body], '\n')
 end
 
+"Give all declarations of a method one line, as `declares(!writes, throws(Refused))`."
+function join_declarations!(side_statements)
+    facts = [match(r"^ +declares\((.*)\)$"s, statement)[1] for statement in side_statements if get_side_order(statement) == 3]
+    filter!(statement -> get_side_order(statement) != 3, side_statements)
+    isempty(facts) || push!(side_statements, "    declares($(join(facts, ", ")))")
+    return side_statements
+end
+
 """
 The text of a method or of a test with other declarations, or with one call more at the start of its body. The call `read_first(1)` reaches a C
 function, and the compiler can not say so; `read_first(3)` prints, and the compiler can not say so either; `read_first(2)` does none of the two; and the
@@ -574,10 +583,11 @@ function change_declaration(random, text; can_require = false)
                 "$(rand(random, ("step_down", "step_loop")))($(rand(random, STEP_NUMBERS)), $(rand(random, STEP_SIZES)))"
     if choice < 0.42
         filter!(statement -> get_side_order(statement) != 3, side_statements)
-        word = rand(random, ("no_outside_effect", "same_result", "outside_effect", ""))
+        word = rand(random, ("!outside_effect", "same_result", "outside_effect", ""))
         isempty(word) || push!(side_statements, "    declares($word)")
-        rand(random) < 0.3 && push!(side_statements, "    declares(reads_only)")
-        rand(random) < 0.3 && push!(side_statements, "    declares($(rand(random, ("throws_nothing", "throws, Refused", "throws, ConditionError"))))")
+        rand(random) < 0.3 && push!(side_statements, "    declares(!writes)")
+        rand(random) < 0.3 && push!(side_statements, "    declares($(rand(random, ("!throws", "throws(Refused)", "throws(ConditionError)"))))")
+        rand(random) < 0.5 && join_declarations!(side_statements)
         sort!(side_statements; by = get_side_order)
     elseif choice < 0.67
         body = ["    " * rand(random, ("read_first(1)", "read_first(1)", "read_first(1)", "read_first(2)", "read_first(3)", "read_first(3)", "read_parent()", "println(\"seen\")")); body]
@@ -622,7 +632,7 @@ function make_declaration_edit(random, branch, program, choice = rand(random))
 end
 
 "The words whose facts are a yes in an answer of `explain --facts`. The type is written, because `intersect` of Julia 1.14.0-rc1 can fail for lists of different types."
-list_shown_words(answer) = String[found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", answer)]
+list_shown_words(answer) = String[found[1] for found in eachmatch(r"\"(!?\w+)\": \{\"value\": \"yes\"\}", answer)]
 
 "Some of the words that the compiler shows and of the sets of the language with such words only, or with a chance one random word or set of the language."
 function choose_restrictions(random, shown, random_chance)

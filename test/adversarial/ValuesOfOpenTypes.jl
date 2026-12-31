@@ -393,15 +393,15 @@ end
         end
         """
     make_method(word, body) = "function find(counter::Counter, other::Counter)\n    keeps($word)\n$(join("    " .* body, '\n'))\nend\n"
-    steps = [("reads_only", ["box = Box(counter)", "box.value.count = 5", "return 1"]),
-             ("reads_only", ["box = Holder(counter)", "box.value.count = 5", "return 1"]),
-             ("reads_only", ["boxes = [Box(counter)]", "boxes[1].value.count = 5", "return 1"]),
-             ("makes_nothing", ["box = Holder(1)", "return box.value"]),
+    steps = [("!writes", ["box = Box(counter)", "box.value.count = 5", "return 1"]),
+             ("!writes", ["box = Holder(counter)", "box.value.count = 5", "return 1"]),
+             ("!writes", ["boxes = [Box(counter)]", "boxes[1].value.count = 5", "return 1"]),
+             ("!makes", ["box = Holder(1)", "return box.value"]),
              ("fresh_result", ["box = Box(counter)", "return box.value"])]
     with_case("CallWithoutBraces") do send, _
         _, answer = send("set", "main"; input = program)
         # The condition changes the counter, so the compiler refuses it. A program that it takes gives the same result at each safety level.
-        @test contains(answer, "keeps `reads_only` of `condition`")
+        @test contains(answer, "keeps `!writes` of `condition`")
         @test first(send("test", "main", "--safety", "0")) == first(send("test", "main", "--safety", "2"))
         for (word, body) in steps
             braces = replace.(body, "Box(counter)" => "Box{Counter}(counter)", "Holder(counter)" => "Holder{Counter}(counter)", "Holder(1)" => "Holder{Int}(1)")

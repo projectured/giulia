@@ -532,8 +532,8 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
                 return action()
             end
             function keep_inside(action::Function)
-                declares(no_outside_effect)
-                declares(reads_only)
+                declares(!outside_effect)
+                declares(!writes)
                 return action()
             end
             function run_same(text::String)
@@ -590,7 +590,7 @@ const COMPUTED_FIRST_TEXT = TEXT_FUNCTIONS * """
     end
     # The same call for each scoped value that a method with an open call can reach.
     function call_quietly(action::Function)
-        declares(reads_only)
+        declares(!writes)
         return action()
     end
     function sum_quietly()
@@ -793,7 +793,7 @@ const SCOPED_ITEMS = """
         with(rename_current!, CURRENT => item)
     end
     function get_current()::Item
-        declares(reads_only)
+        declares(!writes)
         item = CURRENT[]
         if item isa Item
             return item
@@ -853,7 +853,7 @@ const SCOPED_ITEMS = """
     # The task holds what each scoped value has where it is made. CURRENT has the item of the `with`.
     @test describe(read_method("make_task(Item)").held) == last.(collect(places))
     @test read_method("make_task(Item)").scoped == [other]
-    # A condition can not change the object of a scoped value, also when it gets the object from a method that declares `reads_only`.
+    # A condition can not change the object of a scoped value, also when it gets the object from a method that declares `!writes`.
     find_condition_messages(call) = find_messages(SCOPED_ITEMS * """
         function is_renamed(item::Item)::Bool
             $call(item)
@@ -865,7 +865,7 @@ const SCOPED_ITEMS = """
         end
         """, "get_size(Item)")
     for (call, way) in ("rename_in_scope!" => "which calls rename_current!(), where an assignment changes a value", "rename_result!" => "where an assignment changes a value")
-        @test find_condition_messages(call) == ["a `requires` keeps `reads_only` of `condition`, and this call can change item: is_renamed(Item) calls $call(Item), $way"]
+        @test find_condition_messages(call) == ["a `requires` keeps `!writes` of `condition`, and this call can change item: is_renamed(Item) calls $call(Item), $way"]
     end
 end
 
@@ -892,12 +892,12 @@ const COUNTED_SHAPES = """
         return shape.size
     end
     function count_shape!(shape::Shape, counter::Counter)
-        declares(writes, counter)
+        declares(writes(counter))
         counter.total = counter.total + describe(shape)
         return counter.total
     end
     function add_shape!(shape::Shape, counter::Counter)
-        declares(writes, Counter.total)
+        declares(writes(Counter.total))
         counter.total = counter.total + describe(shape)
         return counter.total
     end
@@ -912,10 +912,10 @@ const COUNTED_SHAPES = """
     one_call = "    $call\n"
     two_calls = one_call * one_call
     loops = ["    for step in 1:count\n        $call\n    end\n", "    while counter.total < count\n        $call\n    end\n", "    for step in Steps(count)\n        $call\n    end\n"]
-    write_own(body) = "function f(box::Box, count::Int)\n    declares(reads_only)\n    counter = Counter(0, Int[])\n$(body)    return counter.total\nend\n"
-    write_given(body) = "function f(box::Box, counter::Counter, count::Int)\n    declares(writes, counter)\n$(body)    return counter.total\nend\n"
+    write_own(body) = "function f(box::Box, count::Int)\n    declares(!writes)\n    counter = Counter(0, Int[])\n$(body)    return counter.total\nend\n"
+    write_given(body) = "function f(box::Box, counter::Counter, count::Int)\n    declares(writes(counter))\n$(body)    return counter.total\nend\n"
     refused = "count_box!(Box, Counter) can change an object of a scoped value, and "
-    own_end, given_end = "the method declares `reads_only`", "the `writes` of the method does not have it"
+    own_end, given_end = "the method declares `!writes`", "the `writes` of the method does not have it"
     without_object = ["", "const DEPTH = ScopedValue(0)\nconst LABEL = ScopedValue(\"a\")\n"]
     with_object = "const CURRENT = ScopedValue{Union{Counter, Nothing}}(nothing)\n"
     find_all(text) = last.(find_errors(ask_about(COUNTED_SHAPES * text)))

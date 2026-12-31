@@ -393,7 +393,7 @@ typedef struct MeasureRecord {
     const struct MeasureRecord *outer;  // the record of the group before it
 } MeasureRecord;
 
-// Which exceptions can leave a method that declares `throws_nothing` or `throws`: a constant of its code.
+// Which exceptions can leave a method that declares `!throws` or `throws`: a constant of its code.
 typedef struct {
     int64_t slot;
     int64_t kinds;                      // for each kind of fault whose exception can leave the method, the bit with the number of the kind
@@ -672,13 +672,13 @@ typedef struct Machine {
     void (*arrive_at_check)(char **table);
     // `objectid` of a value of an open type uses this one.
     int64_t (*compute_open_object_id)(char **table, char *value);
-    // The declaration `no_outside_effect` or `same_result` that is active in the run, or 0: the slot of the method that declares, and the number of
+    // The declaration `!outside_effect` or `same_result` that is active in the run, or 0: the slot of the method that declares, and the number of
     // the fact times `CONDITION_PLACE_UNIT`. At the safety level 2, the code of a method that declares one of them and of a test writes the word
     // at its start and writes the old value back at its end, and the code of a C function without the pure declaration ends the run when the
     // word is not 0. `objectid` of a value that can change and a read of the value of a `WeakRef` end the run when the fact is `FACT_SAME_RESULT`.
     // A test that declares nothing about its effect can print, so its word is this number below 0.
     int64_t active_declaration;
-    // The same for the declaration of what a method changes, `reads_only` or `writes`. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
+    // The same for the declaration of what a method changes, `!writes` or `writes`. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
     // of a value that can change end the run when the word is not 0.
     int64_t active_writes_declaration;
     // The code of a method that declares what it changes uses this one, at the safety level 2. It gives a number of the content of the value
@@ -739,7 +739,7 @@ typedef struct Machine {
     char *(*write_field)(char **table, int64_t slot, char *value, char *new_value, const int64_t *types);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
-    // The code of a method that declares `makes_nothing` or `makes` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that
+    // The code of a method that declares `!makes` or `makes` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that
     // the run took for its values until now. A search for free memory does not change the number, and an array that grows in its place counts as one that moves.
     int64_t (*count_memory)(char **table);
     // `unsafe_string` uses this one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.

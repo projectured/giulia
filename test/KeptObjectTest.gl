@@ -237,7 +237,7 @@ function act!(action::Skip, item::Item)
     return nothing
 end
 function act_only!(action::Action, item::Item)
-    declares(reads_only)
+    declares(!writes)
     act!(action, item)
     return nothing
 end
@@ -481,7 +481,7 @@ struct Box
     action::Action
 end
 function act_box!(box::Box, item::Item)
-    declares(reads_only)
+    declares(!writes)
     act!(box.action, item)
     return nothing
 end

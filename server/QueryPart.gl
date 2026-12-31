@@ -420,7 +420,7 @@ end
 
 # Add what can be the reason of an error in the part although no text of the part names it: the inputs of the compiler that a new definition anywhere in the program changes. No text
 # names the function of a call such as `value[2]`, and an open value can select each of its methods. A read such as `value.size` of an open value has the types of this field in
-# each struct that has it. And a method keeps `reads_only` only when it changes no object of a scoped value.
+# each struct that has it. And a method keeps `!writes` only when it changes no object of a scoped value.
 function add_unnamed_uses!(reached::ReachedParts)
     bound = reached.bound
     fields = make_distinct_numbers()

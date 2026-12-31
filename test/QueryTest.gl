@@ -353,7 +353,7 @@ function test_uses_counts_a_struct_in_a_condition_for_its_condition()
 
         function make_in_measure(count::Int)
             while count > 0
-                declares(ends, measure = Order(count, true).count)
+                declares(ends(measure = Order(count, true).count))
                 count = count - 1
             end
             return count

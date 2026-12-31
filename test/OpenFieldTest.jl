@@ -481,10 +481,10 @@ const FIELD_WRITES = [
 
 @testset "a write of a field that only the run finds makes a value when a part of a tuple needs a box" begin
     for (type, write, values, cause) in FIELD_WRITES
-        text = "$(FIELD_WRITE_PROGRAM)function write!(x, y::$type)\n    declares(makes_nothing)\n    $write\n    return nothing\nend\n" *
+        text = "$(FIELD_WRITE_PROGRAM)function write!(x, y::$type)\n    declares(!makes)\n    $write\n    return nothing\nend\n" *
                "function run_write(text::String)\n    write!($values)\n    return text\nend\n"
         errors = [message for (slot, _, message) in find_errors(ask_about(text)) if startswith(slot, "write!(")]
-        expected = isempty(cause) ? [] : ["$cause, and the method declares `makes_nothing`"]
+        expected = isempty(cause) ? [] : ["$cause, and the method declares `!makes`"]
         @test (type, write, errors) == (type, write, expected)
         isempty(cause) || continue
         # The run at level 2 ends when a method with the declaration made a value.

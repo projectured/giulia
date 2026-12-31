@@ -69,7 +69,7 @@ calls or not, and a run stays in them or not.
 """
 function make_depth_program(random)
     function make_function(index)
-        declaration = rand(random) < 0.6 ? "    declares(ends, depth = $(rand(random, 1:5)))\n" : ""
+        declaration = rand(random) < 0.6 ? "    declares(ends(depth = $(rand(random, 1:5))))\n" : ""
         calls = ["count_$(rand(random, DEPTH_FUNCTIONS))(number - $(rand(random, 1:2)))" for _ in 1:rand(random, 0:2)]
         return "function count_$index(number::Int)::Int\n$declaration    if number <= 0\n        return 1\n    end\n    return $(join([calls; "1"], " + "))\nend\n"
     end

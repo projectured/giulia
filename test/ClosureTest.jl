@@ -1373,11 +1373,11 @@ end
             return actions[way + 1]
         end
         function call_quietly(action::Function, way::Int)
-            declares(throws_nothing)
+            declares(!throws)
             return action(way)
         end
         function call_known(cell::Cell, way::Int)
-            declares(throws, NotFound, TypeError)
+            declares(throws(NotFound, TypeError))
             return cell.compute(way)::Int
         end
         function run_quietly(text::String)
@@ -1415,7 +1415,7 @@ end
             end
         end
         function call_through(way::Int, is_caught::Bool)
-            declares(throws, NotFound)
+            declares(throws(NotFound))
             return pass_on(make_action(way), way, is_caught)
         end
         function run_through(text::String, is_caught::Bool)
@@ -1455,7 +1455,7 @@ end
             return cell.compute()
         end
         function ask_inside(cell::Cell)
-            declares(no_outside_effect)
+            declares(!outside_effect)
             return cell.compute()
         end
         function make_question(way::Int)
@@ -1475,7 +1475,7 @@ end
         end
         # The array that a closure holds is a part of the closure, and so is the box of a shared variable.
         function call_reader(action::Function)
-            declares(reads_only)
+            declares(!writes)
             return action()
         end
         function run_reader(text::String)
@@ -1501,7 +1501,7 @@ end
         end
         # A cycle of calls through a function has the measure of the method in it.
         function walk(depth::Int, next::Function)::Int
-            declares(ends, measure = depth)
+            declares(ends(measure = depth))
             if depth == 0
                 return 0
             end
@@ -1518,7 +1518,7 @@ end
             size = ncodeunits(text)
             rest = 2
             while rest > 0
-                declares(ends, measure = rest)
+                declares(ends(measure = rest))
                 rest = rest - 1
             end
             count = 3
@@ -1526,11 +1526,11 @@ end
                 passes = 0
                 inner = (other::Int) -> begin
                     while other > 0
-                        declares(ends, measure = other)
+                        declares(ends(measure = other))
                         other = other - 1
                     end
                     while count > 0
-                        declares(ends, measure = count)
+                        declares(ends(measure = count))
                         count = count - step
                         passes = passes + 1
                     end
@@ -1538,7 +1538,7 @@ end
                 end
                 found = inner(2)
                 while passes > 0
-                    declares(ends, measure = passes - step)
+                    declares(ends(measure = passes - step))
                     passes = passes - 1
                 end
                 return found
@@ -1552,7 +1552,7 @@ end
         function count_named(start::Int; step::Int = 1)
             down = () -> begin
                 while start > 0
-                    declares(ends, measure = start)
+                    declares(ends(measure = start))
                     start = start - step
                 end
                 return start
@@ -1570,11 +1570,11 @@ end
     results = Dict(call => result.text for (call, result) in zip(calls, run_calls(compile_program(text; safety_level = 2), calls)))
     list_results(name) = [results["run_$name" => "a"^count] for count in 0:4 if haskey(results, "run_$name" => "a"^count)]
     threw(method, words, name) = "`$method` declares `$words`, and its run threw `$name`"
-    quietly(name) = threw("call_quietly(Function, Int)", "throws_nothing", name)
-    known(name) = threw("call_known(Cell, Int)", "throws, NotFound, TypeError", name)
+    quietly(name) = threw("call_quietly(Function, Int)", "!throws", name)
+    known(name) = threw("call_known(Cell, Int)", "throws(NotFound, TypeError)", name)
     @test list_results("quietly") == ["a number", quietly("DivideError"), quietly("NotFound"), "another value", quietly("MethodError")]
     @test list_results("known") == ["7", known("DivideError"), "caught", "caught", known("MethodError")]
-    through(name) = threw("call_through(Int, Bool)", "throws, NotFound", name)
+    through(name) = threw("call_through(Int, Bool)", "throws(NotFound)", name)
     @test list_results("rethrow") == list_results("finally") == ["a number", through("DivideError"), "caught", "another value", through("MethodError")]
 end
 
