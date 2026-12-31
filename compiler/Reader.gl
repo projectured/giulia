@@ -2000,7 +2000,7 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         drop_made_tuple!(reader.reading, node)
     elseif node.kind == NODE_LIST_CALL
         check_list_call!(reader, node, assigned)
-    elseif node.kind == NODE_C_CALL || node.kind == NODE_MACRO_CALL || node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY
+    elseif node.kind == NODE_C_CALL || node.kind == NODE_MACRO_CALL || node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY && !is_untyped_list(reader.reading.text, node)
         # Only the checker knows whether an index calls a method of the program, and refuses each other one.
         check_expression!(reader, node, assigned)
     elseif node.kind == NODE_CALL && !is_value_operator(get_sign_function(node.name)) && !is_based_number(reader.reading.text, node) && !is_generator(node)
@@ -2025,6 +2025,11 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         add_code_error!(reader.reading, node, UNUSED_VALUE)
     end
     return true
+end
+
+# Whether an empty array has no type in the text, as `[]`. The place of its type is then that of the bracket.
+function is_untyped_list(text::String, node::Node)::Bool
+    return node.children[1].first > 0 && get_byte(text, node.children[1].first) == 91
 end
 
 # A statement such as `NamedTuple{names}(values)` or `Tuple(items)` makes a tuple that nobody uses. The run still checks the names and walks over the items, so the statement is `_ = Tuple(items)`.

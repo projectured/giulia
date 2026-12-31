@@ -1203,7 +1203,7 @@ function describe_value(value)
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
         value_count = sum(argument -> Meta.isexpr(argument, :parameters) ? length(argument.args) : 1, args[2:end]; init = 0)
         check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || value_count == 1) && (family !== :Val || length(args) == 1))
-        check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
+        check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:), 1), args[1].args))
         return describe_call(describe_value_type(args[1]), args[2:end]; has_keywords = family !== :new)
     elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
         check(!is_named_tuple_type(args[1]))
@@ -1220,8 +1220,8 @@ function describe_value(value)
     if args[1] === :isa
         check(length(args) == 3)
         # A type that only the run knows is a value, as in `x isa typeof(y)`.
-        is_written = args[3] isa Symbol || Meta.isexpr(args[3], :curly) || is_condition_type(args[3]) || is_named_tuple_type(args[3])
-        return join_parts("isa", describe_value(args[2]), is_written ? describe_type(args[3]) : describe_value(args[3]))
+        is_written = args[3] isa Symbol || is_condition_type(args[3]) || is_named_tuple_type(args[3])
+        return join_parts("isa", describe_value(args[2]), Meta.isexpr(args[3], :curly) ? describe_value_type(args[3]) : is_written ? describe_type(args[3]) : describe_value(args[3]))
     end
     args[1] === :Tuple && return describe_tuple_call(args)
     any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = !(args[1] in OPERATORS))

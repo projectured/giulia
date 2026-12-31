@@ -281,7 +281,7 @@ function get_form(reader::NoteReader, node::Node)
         return "="
     elseif kind == NODE_FOR
         return get_loop_form(reader, node)
-    elseif kind == NODE_EMPTY_ARRAY && node.children[1].first > 0 && get_byte(reader.text, node.children[1].first) == 91
+    elseif kind == NODE_EMPTY_ARRAY && is_untyped_list(reader.text, node)
         return "[]"
     end
     return ""

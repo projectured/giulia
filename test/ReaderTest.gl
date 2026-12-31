@@ -726,7 +726,7 @@ end
 function test_reader_takes_an_index_as_a_statement()
     return are_read_in_places(["VALUE", "a && VALUE", "a || VALUE", "a && a && VALUE", "@inbounds VALUE", "x = if a\n VALUE\nelse\n a && VALUE\nend", "x = begin a && VALUE end", "f(x -> VALUE)", "f(x -> a && VALUE)", "for i in a\n VALUE\nend", "(VALUE; f(a))"],
                               ["a[]", "a[1]", "a.b[]", "a[1][2]", "a[1, 2]", "a[end]", "B[]"]) &&
-           are_refused([make_refused_body("[a]\nreturn 1", 2, "nothing uses this value"), make_refused_body("a && [a]\nreturn 1", 2, "nothing uses this value"), make_refused_body("a[1] + 1\nreturn 1", 2, "nothing uses this value")])
+           are_refused([make_refused_body("[a]\nreturn 1", 2, "nothing uses this value"), make_refused_body("[]\nreturn 1", 2, "nothing uses this value"), make_refused_body("a && [a]\nreturn 1", 2, "nothing uses this value"), make_refused_body("a[1] + 1\nreturn 1", 2, "nothing uses this value")])
 end
 
 function test_reader_refuses_a_bad_statement()
