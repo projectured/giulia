@@ -1,0 +1,38 @@
+# Tests of a name for a type, such as `const GivenPath = Vector{Int}`, in the call that makes an array. Stock Julia runs the same tests (`compare_language_tests` of the folder
+# `comparison`).
+
+abstract type GivenShape end
+
+struct GivenDot <: GivenShape
+    size::Int
+end
+
+struct GivenRing <: GivenShape
+    size::Int
+end
+
+const GivenPath = Vector{Int}
+const GivenRow = Vector
+const GivenName = String
+const GivenPlace = Union{GivenDot,GivenRing}
+
+function test_language_name_for_a_type_makes_an_array()
+    path = GivenPath(undef, 1)
+    path[1] = 4
+    row = GivenRow{String}(undef, 1)
+    row[1] = "a"
+    return path isa Vector{Int} && path == [4] && length(GivenPath(undef, 0)) == 0 && row isa Vector{String} && row == ["a"]
+end
+
+function test_language_name_for_a_type_stands_in_the_braces_of_an_array()
+    paths = Vector{GivenPath}(undef, 2)
+    paths[1] = [1, 2]
+    paths[2] = Int[]
+    names = Vector{Union{Nothing,GivenName}}(undef, 1)
+    names[1] = "a"
+    places = Vector{GivenPlace}(undef, 1)
+    places[1] = GivenRing(3)
+    deep = Vector{Vector{GivenPath}}(undef, 1)
+    deep[1] = paths
+    return paths isa Vector{Vector{Int}} && names isa Vector{Union{Nothing,String}} && places isa Vector{Union{GivenDot,GivenRing}} && deep[1][1][2] == 2 && length(Vector{GivenPath}(undef, 0)) == 0
+end

@@ -2795,7 +2795,7 @@ end
 # `Vector{T}(undef, count)`, an array with `count` elements. The node keeps only the count.
 function check_new_array!(reader::PathReader, node::Node, assigned::Vector{Bool})
     values = node.children
-    if length(values) != 2 || values[1].kind != NODE_NAME || get_text(reader.reading.names, values[1].name) != "undef" || values[2].kind == NODE_KEYWORD || values[2].kind == NODE_ASSIGNMENT
+    if !makes_undefined_array(reader.reading.names, values)
         add_code_error!(reader.reading, node, NEW_ARRAY_FORM)
         return
     end
@@ -3076,6 +3076,12 @@ function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool
     else
         check_call!(reader, node, assigned)
     end
+end
+
+# Whether these are the values of `Vector{T}(undef, count)`, an array with `count` elements.
+function makes_undefined_array(names::TextTable, values::Vector{Node})
+    return length(values) == 2 && values[1].kind == NODE_NAME && get_text(names, values[1].name) == "undef" && values[2].kind != NODE_KEYWORD &&
+           values[2].kind != NODE_ASSIGNMENT
 end
 
 # `with(f, NAME => value)`: a function, and one pair or more, each with the name of a scoped value and its value for the call of the function. The parser
