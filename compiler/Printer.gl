@@ -882,7 +882,7 @@ function print_function_name!(printer::Printer, node::Node)
         print!(printer, combine_texts([get_method_name(printer.names, name), "{", join_texts(texts, ","), "}"]))
     elseif node.kind == NODE_FUNCTION && find_made_type(printer.names, node) != 0
         print_name!(printer, find_made_type(printer.names, node))
-    elseif node.kind == NODE_FUNCTION && takes_methods(node.name)
+    elseif node.kind == NODE_FUNCTION && has_base_methods(node.name)
         print!(printer, get_method_name(printer.names, node.name))
     elseif node.name != 0
         print_name!(printer, node.name)

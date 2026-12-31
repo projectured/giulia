@@ -715,7 +715,7 @@ end
 ## One list from many values
 
 - **`vcat(items, others)`** makes one new list from lists and other values, and `[items; others]` is [the same call](../compiler/language.md#a-joined-list). Each value that is no list is one item. The items have the type of Julia: `vcat([1], 2.5)` is `[1.0, 2.5]`, and
-  `vcat(steps, FieldStep("name"))` is a `Vector{Step}` when the items of `steps` are steps. `vcat()` is `Any[]`.
+  `vcat(steps, FieldStep("name"))` is a `Vector{Step}` when the items of `steps` are steps. `vcat()` is `Any[]`. A method for an own type has the name `Base.vcat`, as in Julia.
 - **`typed_vcat(T, items, others)`** is the same with the type `T` of the items, for `T[items; others]`. Julia has it as `Base.typed_vcat`.
 - **`foldr(join, items; init = last)`** joins from the end: `join(items[1], join(items[2], last))`. The result of `foldl`, `foldr` and `reduce` is open. `init` can also be `nothing`.
 - **`reduce` and `mapreduce` join a list with more than 1,024 items in halves** when the call has no `init`, as in Julia.
