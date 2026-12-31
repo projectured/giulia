@@ -2215,10 +2215,15 @@ end
 const SPLAT_RULE_FORM = "`...` can not stand behind the element of a list from a rule; write a second `for`, as in `[x for items in lists for x in items]`"
 const LOOP_SPACE_FORM = "a space must stand before the `for` of a list from a rule"
 const RULE_END_FORM = "no value can stand behind a list from a rule; put the list into parentheses of its own"
-const MATRIX_RULE_FORM = "a `,` between two loops of a list makes a matrix, which is not in the language yet; write a second `for`, which makes one list"
+const JOINED_LOOP_FORM = "a `,` between two loops of a list can stand only behind the first `for`; write a `for` in its place"
+const JOINED_GENERATOR_FORM = "a `,` between two loops needs a list in brackets, as in `sum([r * c for r in rows, c in columns])`"
+const ARRAY_RULE_FORM = "a `,` between three loops of a list makes an array with three dimensions, which is not in the language; write a second `for`, which makes one list"
+const HIDDEN_LOOP_FORM = "two loops with a `,` between them have the same variable; give one of them another name"
+const JOINED_VALUE_FORM = "the values behind a `,` come before the first element, so they do not see the variable before the `,`; give the variable another name, or write a second `for`"
+const ASSIGNED_VALUE_FORM = "the values behind a `,` give a variable a value; do this in a statement before the list"
 
 # The loops of a list from a rule, which start here with a `for`: one `for` or more, one after the other. Each one is a `NODE_FOR` whose second child is the value behind its `if`,
-# or a `NODE_NONE`. When a loop has another form, the last node is a `NODE_OTHER`.
+# or a `NODE_NONE`. The `target` of the first one is the count of the loops with a `,` between them, or 0. When a loop has another form, the last node is a `NODE_OTHER`.
 function parse_rule_loops!(parser::Parser, element::Node)::Vector{Node}
     # As in Julia, a `begin` behind the `for` starts a block, and an `end` there is no place, also when the list stands in an index.
     was_in_index = parser.is_in_index
@@ -2248,10 +2253,11 @@ function add_rule_loops!(parser::Parser, element::Node, loops::Vector{Node})
         if loop.kind != NODE_FOR
             loops[length(loops)] = finish_other(parser, start, LOOP_FORM)
             return nothing
-        elseif is_sign(get_token(parser), NAME_COMMA)
-            loops[length(loops)] = finish_other(parser, start, MATRIX_RULE_FORM)
+        elseif is_sign(get_token(parser), NAME_COMMA) && !add_joined_loops!(parser, start, loops)
             return nothing
-        elseif is_keyword(get_token(parser), NAME_IF)
+        end
+        loop = loops[length(loops)]
+        if is_keyword(get_token(parser), NAME_IF)
             take_token!(parser)
             skip_new_lines!(parser)
             loop.children[2] = parse_operation!(parser, RANK_CONDITIONAL)                # Julia takes no `=>` here
@@ -2266,14 +2272,89 @@ function add_rule_loops!(parser::Parser, element::Node, loops::Vector{Node})
     return nothing
 end
 
+# Add the loops behind the `,` that stands here, up to the next `for`, `if` or `]`. Return whether each one has a form of the language. In another case, the last node is a `NODE_OTHER`.
+function add_joined_loops!(parser::Parser, start::Token, loops::Vector{Node})::Bool
+    fault = ""
+    if length(loops) > 1
+        fault = JOINED_LOOP_FORM
+    end
+    names = get_loop_names(loops[1])
+    while fault == "" && is_sign(get_token(parser), NAME_COMMA)
+        take_token!(parser)
+        skip_new_lines!(parser)
+        loop = parse_loop_head!(parser)
+        push!(loops, loop)
+        skip_new_lines!(parser)
+        if loop.kind != NODE_FOR
+            fault = LOOP_FORM
+        else
+            fault = find_joined_fault(parser, names, loop)
+            for name in get_loop_names(loop)
+                push!(names, name)
+            end
+        end
+    end
+    if fault != ""
+        loops[length(loops)] = finish_other(parser, start, fault)
+        return false
+    end
+    loops[1].target = length(loops)
+    return true
+end
+
+# The fault of a loop behind a `,`, or "". In Julia, its values do not see the variables with the numbers `names` before the `,`, and the variables of the values belong to the code around the list.
+function find_joined_fault(parser::Parser, names::Vector{Int}, loop::Node)
+    for name in get_loop_names(loop)
+        if has_number(names, name) && !is_unused_name(parser.names, name)
+            return HIDDEN_LOOP_FORM
+        end
+    end
+    assigned = Int[]
+    collect_names!(assigned, parser.names, loop.children[1], SCOPE_NAMES)
+    if length(assigned) > 0
+        return ASSIGNED_VALUE_FORM
+    elseif has_one_name(loop.children[1], names)
+        return JOINED_VALUE_FORM
+    end
+    return ""
+end
+
+# The loops in the order in which they run, each one in the one before it. Of the loops with a `,` between them, the first one is the innermost, and the test behind them belongs to it.
+function order_loops(loops::Vector{Node})
+    ordered = Node[]
+    count = loops[1].target
+    for index in 1:length(loops)
+        place = index
+        if index <= count
+            place = count + 1 - index
+        end
+        push!(ordered, loops[place])
+    end
+    return ordered
+end
+
+# Exchange the tests of the first and of the last loop of those with a `,` between them.
+function move_joined_test!(loops::Vector{Node})
+    count = loops[1].target
+    if count > 0
+        test = loops[count].children[2]
+        loops[count].children[2] = loops[1].children[2]
+        loops[1].children[2] = test
+    end
+end
+
 # The loops of a list in brackets, which start here. The result is the outermost loop, and its innermost block adds the element, whose text stands before the loops.
 function parse_rule!(parser::Parser, element::Node)::Node
     loops = parse_rule_loops!(parser, element)
     index = length(loops)
     if loops[index].kind != NODE_FOR
         return loops[index]
+    elseif loops[1].target > 2 && loops[1].target == length(loops) && loops[index].children[2].kind == NODE_NONE
+        return Node(NODE_OTHER, get_number!(parser.names, ARRAY_RULE_FORM), Node[], element.first, loops[index].last, element.line, 0, 0, 0)
     end
-    added = refuse_changed_items!(parser, loops, element)
+    move_joined_test!(loops)
+    added = refuse_changed_items!(parser, order_loops(loops), element)
+    move_joined_test!(loops)
     inner = make_inner_statement(added, NODE_ADD, [added])
     while index > 0
         loop = loops[index]
@@ -2286,6 +2367,28 @@ function parse_rule!(parser::Parser, element::Node)::Node
         index = index - 1
     end
     return inner
+end
+
+# The list with the outermost loop `loop` and with the type `type` or a `NODE_NONE` before its `[`, whose first token is `start`. A list whose loops have only a `,` between them has a shape, and the
+# names of the functions of the library that give it this shape stand in the tree.
+function finish_list_rule(parser::Parser, start::Token, type::Node, loop::Node)
+    list = finish_node(parser, start, NODE_LIST_RULE, loop.target, [type, loop])
+    loop.target = 0
+    if list.name == 2 && list_joined_loops(list)[2].children[2].children[1].kind == NODE_ADD
+        push!(list.children, make_library_name(parser, list, "find_rule_shape"))
+        push!(list.children, make_library_name(parser, list, "shape_rule_items"))
+        for joined in list_joined_loops(list)
+            if is_joined_call(joined.children[1]) && joined.children[1].name == NAME_ZIP && length(list.children) == 4
+                push!(list.children, make_library_name(parser, list, "find_zip_places"))
+            end
+        end
+    end
+    return list
+end
+
+# The name of a function of the library that the meaning of a form calls. It has no place in the text, so it stands behind the form.
+function make_library_name(parser::Parser, form::Node, name::String)
+    return Node(NODE_NAME, get_number!(parser.names, name), Node[], form.last, form.last, form.line, 0, 0, 0)
 end
 
 # The test of a list. Julia makes a function of it, so no other part of the list sees a variable that the test makes. Such a test stands in a `let` with the name `if`, which the text does
@@ -2308,6 +2411,8 @@ function parse_generator!(parser::Parser, start::Token, element::Node)::Node
     index = length(loops)
     if loops[index].kind != NODE_FOR
         return loops[index]
+    elseif loops[1].target > 0
+        return finish_other(parser, start, JOINED_GENERATOR_FORM)
     end
     value = refuse_changed_items!(parser, loops, element)
     while index > 0
@@ -2376,7 +2481,7 @@ function parse_index!(parser::Parser, start::Token, object::Node)::Node
     if is_list && length(values) == 0 && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
         return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [object])
     elseif is_list && length(values) == 1 && is_list_loop(values[1]) && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
-        return finish_node(parser, start, NODE_LIST_RULE, 0, [object, values[1]])
+        return finish_list_rule(parser, start, object, values[1])
     elseif is_list && has_joined_parts(values)
         return finish_joined_list(parser, start, NAME_JOIN_TYPED_LISTS, join_nodes([object], values[1].children))
     elseif is_list && length(values) == 1 && is_list_loop(values[1])
@@ -2771,7 +2876,7 @@ function parse_sign_value!(parser::Parser)::Node
             # The tree is that of `Any[]`, and a note keeps the form.
             return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [Node(NODE_NAME, NAME_ANY, Node[], start.first, start.last, start.line, 0, 0, 0)])
         elseif is_list_loop(values[1])
-            return finish_node(parser, start, NODE_LIST_RULE, 0, [make_node(NODE_NONE, 0, Node[]), values[1]])
+            return finish_list_rule(parser, start, make_node(NODE_NONE, 0, Node[]), values[1])
         elseif has_joined_parts(values)
             return finish_joined_list(parser, start, NAME_JOIN_LISTS, values[1].children)
         end

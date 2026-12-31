@@ -233,12 +233,16 @@ end
 function map_rule(change, rule)
     loops = []
     while Meta.isexpr(rule, :flatten)
-        rule, loop = only(rule.args).args
-        push!(loops, [loop])
+        rule, places... = only(rule.args).args
+        push!(loops, places)
     end
     push!(loops, rule.args[2:end])
     element = change(rule.args[1])
-    change_loop(loop) = Meta.isexpr(loop, :filter) ? Expr(:filter, reverse(map(change, reverse(loop.args)))...) : change(loop)
+    function change_loop(loop)
+        Meta.isexpr(loop, :filter) || return change(loop)
+        places = map(change, loop.args[2:end])
+        return Expr(:filter, change(loop.args[1]), places...)
+    end
     loops = map(places -> map(change_loop, places), loops)
     return foldr((places, inner) -> Expr(:flatten, Expr(:generator, inner, places...)), loops[1:end-1]; init = Expr(:generator, element, loops[end]...))
 end
@@ -1164,9 +1168,9 @@ function describe_value(value)
         check(length(args) > (head === :typed_vcat) && !any(part -> Meta.isexpr(part, (:row, :parameters, :(=), :kw)), args))
         return describe_value(Expr(:call, head, args...))
     elseif head === :comprehension
-        return join_parts("rule", "-", describe_rule(only(args)))
+        return join_parts("rule", "-", describe_rule(only(args)), describe_joined_count(only(args))...)
     elseif head === :typed_comprehension
-        return join_parts("rule", describe_type(args[1]), describe_rule(args[2]))
+        return join_parts("rule", describe_type(args[1]), describe_rule(args[2]), describe_joined_count(args[2])...)
     elseif head === :flatten
         return join_parts("Base.Flatten", describe_value(only(args)))
     elseif head === :generator
@@ -1327,24 +1331,60 @@ function describe_call_keyword_name(keyword)
     return describe_name(keyword.args[1])
 end
 
-"The loops of a list from a rule: the outermost one, whose innermost block adds the element. The tree of Julia has the next loop as the element of the outer one."
-function describe_rule(rule)
-    if Meta.isexpr(rule, :flatten)
-        outer = only(rule.args)
-        return describe_rule_loop(outer.args[2:end], describe_rule(outer.args[1]))
-    end
-    check(Meta.isexpr(rule, :generator))
-    return describe_rule_loop(rule.args[2:end], join_parts("add", describe_value(rule.args[1])))
+"""
+The loops of a list from a rule: the outermost one, whose innermost block adds the element. The tree of Julia has the next loop as the element of the outer one. Only the first `for` can have loops
+with a `,` between them, and they stand in the order of the text.
+"""
+function describe_rule(rule, is_first = true)
+    is_flat = Meta.isexpr(rule, :flatten)
+    outer = is_flat ? only(rule.args) : rule
+    check(Meta.isexpr(outer, :generator))
+    heads, condition = list_rule_heads(outer)
+    check(is_first || length(heads) == 1)
+    check(length(heads) <= 2 || is_flat || condition !== nothing)          # an array with three dimensions
+    check_joined_heads(heads)
+    inner = is_flat ? describe_rule(outer.args[1], false) : join_parts("add", describe_value(outer.args[1]))
+    condition === nothing || (inner = join_parts("if", describe_value(something(condition)), join_parts("block", inner), join_parts("block")))
+    return foldr(describe_rule_loop, heads; init = inner)
 end
 
-function describe_rule_loop(heads, inner)
-    check(length(heads) == 1)                                    # two loops with a `,` between them make a matrix
-    head = only(heads)
-    if Meta.isexpr(head, :filter)
-        check(length(head.args) == 2)
-        inner = join_parts("if", describe_value(head.args[1]), join_parts("block", inner), join_parts("block"))
-        head = head.args[2]
+"The loops of one `for` in a list, and the test behind them as a `Some`, or `nothing`."
+function list_rule_heads(generator)
+    heads = generator.args[2:end]
+    length(heads) == 1 && Meta.isexpr(heads[1], :filter) || return heads, nothing
+    return heads[1].args[2:end], Some(heads[1].args[1])
+end
+
+"How many loops of a list have a `,` between them, as the last part of its description, which has none for one loop."
+function describe_joined_count(rule)
+    generator = Meta.isexpr(rule, :flatten) ? only(rule.args) : rule
+    count = length(list_rule_heads(generator)[1])
+    return count == 1 ? [] : [string(count)]
+end
+
+"The values behind a `,` see no variable before it, and give no variable a value. No two of these loops have one variable."
+function check_joined_heads(heads)
+    names = Symbol[]
+    for head in heads
+        found = filter(name -> !is_unused_name(name), Meta.isexpr(head.args[1], :tuple) ? filter(part -> part isa Symbol, head.args[1].args) : [head.args[1]])
+        check(isempty(names) || !any(name -> has_symbol(head.args[2], name), names) && !gives_variable(head.args[2]))
+        check(isempty(intersect(names, found)))
+        append!(names, found)
     end
+end
+
+has_symbol(value, name) = value === name || value isa Expr && any(part -> has_symbol(part, name), value.args)
+
+"Whether a value gives a variable of the code around it a value."
+function gives_variable(value)
+    value isa Expr && !(value.head in (:->, :function, :do, :let, :quote)) || return false
+    value.head === :comprehension && return gives_variable(last(list_rule_heads(Meta.isexpr(value.args[1], :flatten) ? only(value.args[1].args) : value.args[1])[1][1].args))
+    value.head === :typed_comprehension && return gives_variable(Expr(:comprehension, value.args[2]))
+    value.head in (:kw, :parameters) && return any(gives_variable, value.args)
+    return value.head === :(=) && value.args[1] isa Union{Symbol,Expr} && !Meta.isexpr(value.args[1], (:call, :ref, :.)) || any(gives_variable, value.args)
+end
+
+function describe_rule_loop(head, inner)
     check(Meta.isexpr(head, :(=), 2) && (head.args[1] isa Symbol || Meta.isexpr(head.args[1], :tuple)))
     name, values = head.args
     name isa Symbol || return join_parts("for", "", describe_value(values), join_parts("block", inner), describe_part_names(name))
@@ -1506,7 +1546,8 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
     kind == Compiler.NODE_ARRAY && return join_parts("array", parts...)
-    kind == Compiler.NODE_LIST_RULE && return join_parts("rule", parts...)
+    # The names of two functions of the library can stand behind the loops of a list with a shape.
+    kind == Compiler.NODE_LIST_RULE && return join_parts("rule", parts[1:2]..., (node.name == 0 ? [] : [string(node.name)])...)
     kind == Compiler.NODE_ADD && return join_parts("add", parts...)
     kind == Compiler.NODE_EMPTY_ARRAY && return join_parts("empty", parts...)
     kind == Compiler.NODE_LAST_INDEX && return "(end)"

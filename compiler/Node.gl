@@ -106,7 +106,9 @@ const NODE_QUOTE = 68                        # `quote … end` and `:( … )`: t
                                              # stands for the first value, `$2` for the second one, and so on. A variable has one number. `$(items...)` has a `NODE_SPLAT` as its value
 const NODE_MACRO = 69                        # the last child of a macro, whose tree is that of a function with a name such as `@wrap_at`; and the child of its line `macro wrap_at end`
 const NODE_LIST_RULE = 70                    # `Item[f(x) for x in items if test]`: the type before the `[` or a `NODE_NONE`, and the outermost loop. The block of a loop holds the next loop, an `if`
-                                             # or the `NODE_ADD`. In a checked function, `target` is the hidden variable that holds the list.
+                                             # or the `NODE_ADD`. In a checked function, `target` is the hidden variable that holds the list. With a `,` between the first loops, as in
+                                             # `[f(r, c) for r in rows, c in columns]`, `name` is how many loops they are, and else 0. The loops stand in the order of the text. When the
+                                             # result has a shape, the names of two functions of the library stand behind them (`BlockValue.gl`)
 const NODE_ADD = 71                          # a statement: a pass of such a list adds the value that is its child; `target` is the variable of the list
 const NODE_KEPT = 72                         # a value that a short form uses two times and that runs one time, such as the `f(x)` of `low <= f(x) < high`. The first use has the
                                              # value as its child. The second one has the same `name` and no child, and it gives the value of the first one
@@ -148,6 +150,28 @@ end
 # Whether a `for` or an `if` is a part of a list from a rule. It stands in the place of a value, and has no `end`.
 function is_list_loop(node::Node)
     return (node.kind == NODE_FOR || node.kind == NODE_IF) && get_added_element(node).kind == NODE_ADD
+end
+
+# The loops of a list from a rule that have a `,` between them, or its first loop.
+function list_joined_loops(node::Node)
+    loops = [node.children[2]]
+    while length(loops) < node.name
+        push!(loops, loops[length(loops)].children[2].children[1])
+    end
+    return loops
+end
+
+# Whether a part of a node has one of some names, as a variable or as a function that it calls.
+function has_one_name(node::Node, names::Vector{Int})::Bool
+    if node.kind != NODE_FIELD && !is_literal(node) && has_number(names, node.name)
+        return true
+    end
+    for child in node.children
+        if has_one_name(child, names)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a node is a list from a rule without brackets, such as `(f(x) for x in items if test(x))`. The parser makes these calls, so each closure in them has one argument and one value.

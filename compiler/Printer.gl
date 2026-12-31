@@ -1144,14 +1144,22 @@ function print_list_rule!(printer::Printer, node::Node, rest::Int)
     value = get_added_element(node.children[2]).children[1]
     print_first_value!(printer, value, ends_with_async(printer, value), 0, "", column)
     part = node.children[2]
+    count = 1
     while part.kind != NODE_ADD
         inner = part.children[2].children[1]
         size = 0
         if inner.kind == NODE_ADD
             size = rest + 1
+        elseif count < node.name
+            size = 1
+        end
+        if count > 1 && count <= node.name
+            print!(printer, ",")
+            part = Node(NODE_LIST, NAME_FOR, [part], part.first, part.last, part.line, 0, 0, 0)
         end
         print_next_value!(printer, part, false, size, " ", column)
         part = inner
+        count = count + 1
     end
     print!(printer, "]")
 end
@@ -1388,6 +1396,9 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         else
             print_tested_value!(printer, test, rest)
         end
+    elseif node.kind == NODE_LIST && node.name == NAME_FOR
+        # The loop of a list behind a `,`.
+        print_loop_head!(printer, node.children[1], rest)
     elseif node.kind == NODE_LIST || node.kind == NODE_TUPLE || node.kind == NODE_SPLAT_TUPLE
         print_type_list!(printer, node.children, rest)
     elseif node.kind == NODE_SPLAT

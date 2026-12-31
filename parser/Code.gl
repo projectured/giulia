@@ -569,30 +569,42 @@ end
 
 # A list from a rule, such as `Int[f(x) for x in items if test]`.
 function make_list_rule_code(maker::M, node::Node) where {M<:CodeMaker}
-    rule = make_rule_code(maker, node.children[2])
+    rule = make_rule_code(maker, node.children[2], length(list_joined_loops(node)))
     if node.children[1].kind == NODE_NONE
         return make_code("comprehension", Any[rule])
     end
     return make_code("typed_comprehension", Any[make_code(maker, node.children[1]), rule])
 end
 
-# A loop of a list and what is in it. A loop that holds another one has the code of the inner loop in the place of the element, and a `flatten` around both.
-function make_rule_code(maker::M, loop::Node)::Code where {M<:CodeMaker}
-    place = make_code("=", Any[make_loop_place(maker, loop), make_code(maker, loop.children[1])])
-    inner = loop.children[2].children[1]
+# A loop of a list and what is in it, or `count` loops with a `,` between them. A loop that holds another one has the code of the inner loop in the place of the element, and a `flatten` around both.
+function make_rule_code(maker::M, first::Node, count::Int)::Code where {M<:CodeMaker}
+    places = Any[]
+    inner = first
+    for index in 1:count
+        push!(places, make_code("=", Any[make_loop_place(maker, inner), make_code(maker, inner.children[1])]))
+        inner = inner.children[2].children[1]
+    end
     if inner.kind == NODE_IF
         condition = inner.children[1]
         if is_own_test(condition)
             # The text has no `let` there.
             condition = condition.children[2].children[1]
         end
-        place = make_code("filter", Any[make_code(maker, condition), place])
+        places = Any[make_places_code("filter", make_code(maker, condition), places)]
         inner = inner.children[2].children[1]
     end
     if inner.kind == NODE_ADD
-        return make_code("generator", Any[make_code(maker, inner.children[1]), place])
+        return make_places_code("generator", make_code(maker, inner.children[1]), places)
     end
-    return make_code("flatten", Any[make_code("generator", Any[make_rule_code(maker, inner), place])])
+    return make_code("flatten", Any[make_places_code("generator", make_rule_code(maker, inner, 1), places)])
+end
+
+function make_places_code(head::String, value::Any, places::Vector{Any})::Code
+    parts = Any[value]
+    for place in places
+        push!(parts, place)
+    end
+    return make_code(head, parts)
 end
 
 # A list from a rule without brackets, such as `(f(x) for x in items if test)`. The parser of the compiler made calls and closures from its loops.
