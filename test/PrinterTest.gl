@@ -659,7 +659,9 @@ end
 # The names of C mean the types of the language, and `Cvoid` behind an address is `Nothing`.
 function test_printer_writes_the_types_of_the_language_for_the_names_of_c()
     return print_text("function f(x::Cint, y::Ptr{Cvoid})\n return Cdouble(x) + g(Ptr{Csize_t}(y), Clong[], typeof(x) === Cint)\nend") ==
-           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n"
+           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n" &&
+           print_text("function Base.hash(box::Box, seed::UInt)::UInt\n return hash(box.size, seed)\nend") ==
+           "function Base.hash(box::Box, seed::UInt64)::UInt64\n    return hash(box.size, seed)\nend\n"
 end
 
 # `@noinline` stands in the line of its `function`.
@@ -1085,6 +1087,13 @@ function test_printer_keeps_the_form_of_a_text()
 end
 
 # The spaces in the code of a value are no spaces of a line, and a long text whose lines must stand in one line gets the form of a short one.
+# The value of another text stays in one line, so a text with two lines in it is printed as `"…"`, and one with one line keeps its `"""`.
+function test_printer_writes_a_text_with_lines_in_a_text_in_one_line()
+    long_text = "function f(a)\n return \"\"\"\n   one \$(g(\"\"\"\n    b\n   \$a\"\"\", \"\\x41\n\"))\n  two \$(\"\"\"\$a \"b\" \\x41\"\"\")\"\"\"\nend"
+    printed = "function f(a)\n    return \"\"\"\n         one \$(g(\" b\\n\$a\", \"A\\n\"))\n        two \$(\"\"\"\$a \"b\" \\x41\"\"\")\"\"\"\nend\n"
+    return print_text(long_text) == printed && find_printer_fault(long_text) == "" && find_printer_fault("f(a) = \"\$(\"\"\"\n a\n  b\"\"\")\$(\"c\n\\x41\$a\")\"") == ""
+end
+
 function test_printer_keeps_the_values_of_a_long_text()
     text = wrap_statement("x = \"\"\"\n  a \$(f(1,\n2)) \"b\"\n    \$x\n  \"\"\"")
     in_a_value = wrap_statement("x = \"\$(f(\"\"\"\n  a\n    \$x\n  \"\"\"))\"")

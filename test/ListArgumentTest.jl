@@ -365,7 +365,7 @@ const SPREAD_ERRORS = [
     "return draw((1,)...; j = 1)" => "draw(Any) has no keyword j",
     "return same((1, \"a\")...)" => "there is no same(Int, String); same exists as same(#1, #1)",
     "return Point((1,)...)" => "Point has 2 fields, it gets 1 values",
-    "error((\"a\", 1)...)" => "`error` needs 1 values",
+    "throw((\"a\", 1)...)" => "`throw` needs 1 values",
     "return (+)((1,)...)" => "`+` needs two values",
     "return (+)([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
     "return +([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",

@@ -25,13 +25,13 @@ function is_address_type(names::TextTable, type::Int)
     return starts_with(get_text(names, type), "Ptr{")
 end
 
-# The type that a name of C such as `Cint` means in Julia on Linux with an x86-64 processor. Each other name means itself.
+# The type that a name of C such as `Cint` means in Julia on Linux with an x86-64 processor, and `UInt64` for `UInt`. Each other name means itself.
 function get_c_meaning(name::Int)
     if name < FIRST_C_TYPE || name > LAST_C_TYPE
         return name
     end
     types = [NAME_INT32, NAME_UINT32, NAME_INT16, NAME_UINT16, NAME_INT, NAME_UINT64, NAME_INT, NAME_UINT64, NAME_INT8, NAME_UINT8, NAME_UINT64, NAME_INT,
-             NAME_FLOAT32, NAME_FLOAT64]
+             NAME_FLOAT32, NAME_FLOAT64, NAME_UINT64]
     return types[name - FIRST_C_TYPE + 1]
 end
 

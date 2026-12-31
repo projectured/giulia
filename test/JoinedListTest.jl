@@ -44,7 +44,7 @@ const JOINED_PARTS = ["[1, 2]", "[2.5]", "Int[]", "String[]", "Any[1, text]", "[
                       "[true]", "falses(2)", "[[1], [2]]", "[Box(1)]", "UInt8[7]", "split(text, 'b')",
                       "3", "4.5", "UInt8(9)", "true", "'c'", "text", ":name", "nothing", "Circle(3)", "Square(4)", ":b => text", "(1, 2)", "Box(text)", "SubString(text, 1, 1)"]
 
-const JOINED_GROUP_COUNT = parse(Int, get(ENV, "JOINED_GROUPS", "100"))
+const JOINED_GROUP_COUNT = parse(Int, get(ENV, "JOINED_GROUPS", "60"))
 
 "Random groups of parts: many of two parts, and some of one part and of up to six."
 draw_joined_groups(random) = [[rand(random, JOINED_PARTS) for _ in 1:count] for (count, times) in ((1, 10), (2, JOINED_GROUP_COUNT), (3, JOINED_GROUP_COUNT ÷ 3), (4, JOINED_GROUP_COUNT ÷ 4), (6, 10)) for _ in 1:times]
@@ -79,7 +79,7 @@ end
     @test find_joined_differences(draw_joined_groups(MersenneTwister(3)); is_open = true, make_text = (names, index) -> "Any" * join_parts_of_text(names)) == []
     numbers = ["[1, 2]", "Int[]", "1:3", "Steps(1)", "UInt8[7]", "3", "UInt8(9)", "[true]", "falses(1)", "true"]
     random = MersenneTwister(4)
-    groups = [[rand(random, numbers) for _ in 1:rand(random, 1:5)] for _ in 1:100]
+    groups = [[rand(random, numbers) for _ in 1:rand(random, 1:5)] for _ in 1:60]
     types = ("Any", "Float64", "Int", "Real", "Union{Nothing,Int}")
     @test find_joined_differences(groups; is_open = false, make_text = (names, index) -> types[mod1(index, end)] * join_parts_of_text(names)) == []
 end

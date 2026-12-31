@@ -42,7 +42,7 @@ const CHARACTER_PROGRAM = """
     """
 
 @testset "each character has the classes and the cases of stock Julia" begin
-    program = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, CHARACTER_PROGRAM))
+    program = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, CHARACTER_PROGRAM); starts = RUN_FUNCTIONS)
     cased = filter(character -> isvalid(character) && (lowercase(character) != character || uppercase(character) != character), Char(0):Char(0x10ffff))
     calls = [["run_classes" => string(first) for first in 0:32768:1114111]; ["run_cases" => join(part) * "\1" * join(cased) for part in Iterators.partition(cased, 200)]]
     @test find_differences(program, string(TEXT_FUNCTIONS, MAKE_EXPRESSION, CHARACTER_PROGRAM), calls; time_limit = 60.0) == []

@@ -1,9 +1,9 @@
 # The functions of the library for the items of arrays and tuples, for a comparison that waits for a value, and for a value that can be `nothing`: `append!`, `first`, `last`, `reverse`,
-# `pushfirst!`, `isassigned`, `filter!`, `argmax`, `minimum`, `==(x)` and `something`, `all`, and `in`, `any` and `map` for a tuple. The JSON window of ProjecturEd calls them, often with values of open types.
+# `pushfirst!`, `isassigned`, `filter!`, `argmax`, `minimum`, `==(x)`, `something` and `isnothing`, `all`, and `in`, `any` and `map` for a tuple. The JSON window of ProjecturEd calls them, often with values of open types.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
-const COLLECTION_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "some.gl", "number.gl"]), "\n")
+const COLLECTION_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "some.gl", "number.gl", "output.gl"]), "\n")
 
 """
 Programs that make arrays of many types of items from the numbers of a text, and describe what the functions give for them. `open_value` hides the type of a value, so that the
@@ -402,9 +402,34 @@ const COLLECTION_PROGRAM = """
         push!(parts, string(Some(1) == Some(1), Some(1) == Some(2), Some(1) isa Some{Int}, Some(1).value))
         return join_texts(parts, "; ")
     end
+    function find_role(numbers::Vector{Int}, number::Int)::Union{Nothing,Role}
+        number in numbers || return nothing
+        return Role(number, nothing)
+    end
+    function describe_role(role)::String
+        return string("role ", role.weight)
+    end
+    function run_nothing(text::String)
+        numbers = read_numbers(text)
+        parts = String[]
+        for number in -1:3
+            role = find_role(numbers, number)
+            place = findfirst(==(number), numbers)
+            push!(parts, string(isnothing(role), !isnothing(place), isnothing(open_value(place)), isnothing(number), isnothing(Some(nothing)), isnothing([])))
+            if isnothing(role) || isnothing(role.weight)
+                push!(parts, "none")
+                continue
+            end
+            push!(parts, isnothing(place) ? "no place" : string(describe_role(role), " ", role.weight + 1, " ", numbers[place]))
+        end
+        values = Any[number > 0 ? number : nothing for number in numbers]
+        push!(parts, string(any(isnothing, values), all(isnothing, values), any(!isnothing, values), count(isnothing, values), length(filter(!isnothing, values)), findfirst(isnothing, values)))
+        push!(parts, string(map(isnothing, (1, nothing)), any(isnothing, (1, :a)), findfirst(isnothing, [nothing, nothing])))
+        return join_texts(parts, "; ")
+    end
     """
 
-const COLLECTION_FUNCTIONS = ["run_arrays", "run_conversions", "run_tuples", "run_open_calls", "run_places", "run_filters", "run_changes", "run_largest", "run_waiting", "run_members", "run_tests", "run_least", "run_maps", "run_something"]
+const COLLECTION_FUNCTIONS = ["run_arrays", "run_conversions", "run_tuples", "run_open_calls", "run_places", "run_filters", "run_changes", "run_largest", "run_waiting", "run_members", "run_tests", "run_least", "run_maps", "run_something", "run_nothing"]
 
 "Random numbers as a text, with a space behind each one. Most of them are small, so that some are equal."
 draw_numbers(random) = join(string(rand(random, rand(random) < 0.8 ? (-9:20) : (-1000:1000)), " ") for _ in 1:rand(random, 0:rand(random, (3, 8, 30))))

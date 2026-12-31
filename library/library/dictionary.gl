@@ -29,11 +29,11 @@ function Dict₇₁₄₁{K,V}(entries::Dict{K,V}) where {K, V}
     return copy(entries)
 end
 
-function Dict₇₁₄₁{K,V}(entry::Pair{A,B}) where {K, V, A, B}
+function Dict₇₁₄₁{K,V}(entry::Pair{A,B})::Dict{K,V} where {K, V, A, B}
     return push!(Dict{K,V}(), entry)
 end
 
-function Dict₇₁₄₁(entry::Pair{K,V}) where {K, V}
+function Dict₇₁₄₁(entry::Pair{K,V})::Dict{K,V} where {K, V}
     return Dict{K,V}(entry)
 end
 
@@ -47,7 +47,7 @@ function Dict₇₁₄₁{K,V}(first::Pair, second::Pair, rest::Pair...) where {
     return entries
 end
 
-function Dict₇₁₄₁(first::Pair{K,V}, second::Pair{K,V}, rest::Pair{K,V}...) where {K, V}
+function Dict₇₁₄₁(first::Pair{K,V}, second::Pair{K,V}, rest::Pair{K,V}...)::Dict{K,V} where {K, V}
     entries = Dict{K,V}()
     push!(entries, first)
     push!(entries, second)
@@ -57,11 +57,11 @@ function Dict₇₁₄₁(first::Pair{K,V}, second::Pair{K,V}, rest::Pair{K,V}..
     return entries
 end
 
-function Dict₇₁₄₁(entries::Vector{Pair{K,V}}) where {K, V}
+function Dict₇₁₄₁(entries::Vector{Pair{K,V}})::Dict{K,V} where {K, V}
     return Dict{K,V}(entries)
 end
 
-function Dict₇₁₄₁(entries::Vector{Tuple{K,V}}) where {K, V}
+function Dict₇₁₄₁(entries::Vector{Tuple{K,V}})::Dict{K,V} where {K, V}
     return Dict{K,V}(entries)
 end
 
@@ -111,11 +111,11 @@ function IdDict₇₁₄₂{K,V}(entries::IdDict{K,V}) where {K, V}
     return copy(entries)
 end
 
-function IdDict₇₁₄₂{K,V}(entry::Pair{A,B}) where {K, V, A, B}
+function IdDict₇₁₄₂{K,V}(entry::Pair{A,B})::IdDict{K,V} where {K, V, A, B}
     return push!(IdDict{K,V}(), entry)
 end
 
-function IdDict₇₁₄₂(entry::Pair{K,V}) where {K, V}
+function IdDict₇₁₄₂(entry::Pair{K,V})::IdDict{K,V} where {K, V}
     return IdDict{K,V}(entry)
 end
 

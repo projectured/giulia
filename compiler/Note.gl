@@ -31,6 +31,7 @@ mutable struct NoteReader
     next::Int                                # the first comment that has no node yet
     notes::Vector{Note}
     is_in_macro_code::Bool                   # whether the walk is in the code of a `quote` or in a part of a macro call
+    is_in_text::Bool                         # whether the walk is in the value of a `$` of a text or of a command, which the printer writes in one line
 end
 
 # Read the notes of a definition, whose nodes have their numbers. `stop` is the place after its last comment.
@@ -196,12 +197,16 @@ function read_spellings!(reader::NoteReader, node::Node)
         read_marks!(reader, words, find_mark_start(reader, node))
         push!(reader.notes, Note(node.number, NOTE_MARK, join_texts(words, " ")))
     end
+    is_in_text = reader.is_in_text
     if kind == NODE_JOINED_TEXT && is_long_text(reader.text, node.first, node.last)
         read_long_text!(reader, node)
         return
     elseif kind == NODE_TEXT || kind == NODE_CHARACTER
         if is_long_text(reader.text, node.first, node.last) || has_numbered_letter(reader.text, node.first, node.last)
-            push!(reader.notes, Note(node.number, NOTE_TEXT, get_written_text(reader.text, node.first, node.last)))
+            written = get_written_text(reader.text, node.first, node.last)
+            if !is_in_text || !has_new_line(written, 1, ncodeunits(written))
+                push!(reader.notes, Note(node.number, NOTE_TEXT, written))
+            end
         end
     elseif kind == NODE_CALL && is_based_number(reader.text, node)
         push!(reader.notes, Note(node.number, NOTE_DIGITS, get_text_part(reader.text, node.first, node.last)))
@@ -218,20 +223,35 @@ function read_spellings!(reader::NoteReader, node::Node)
     for index in 1:length(node.children)
         # The first part of a `quote` is its code, and the other ones are the values of the function around it.
         reader.is_in_macro_code = is_in_macro_code || kind == NODE_MACRO_CALL || kind == NODE_QUOTE && index == 1
+        # Each second part of a text is a value, and each part of a command is one.
+        reader.is_in_text = is_in_text || kind == NODE_JOINED_TEXT && index % 2 == 0 || kind == NODE_COMMAND
         read_spellings!(reader, node.children[index])
     end
     reader.is_in_macro_code = is_in_macro_code
+    reader.is_in_text = is_in_text
 end
 
-# The notes of a `"""…"""` with values in it: that of the whole text has its quotes, and that of each part has the part without the common spaces of its lines.
+# The notes of a `"""…"""` with values in it: that of the whole text has its quotes, and that of each part has the part without the common spaces of its lines. A text with more than one
+# line in the value of another text has none, because the printer writes it as `"…"`.
 function read_long_text!(reader::NoteReader, node::Node)
-    push!(reader.notes, Note(node.number, NOTE_TEXT, "\"\"\""))
-    common = count_part_spaces(list_part_texts(reader.text, node.children))
+    texts = list_part_texts(reader.text, node.children)
+    has_lines = false
+    for text in texts
+        has_lines = has_lines || has_new_line(text, 1, ncodeunits(text))
+    end
+    is_in_text = reader.is_in_text
+    has_notes = !is_in_text || !has_lines
+    if has_notes
+        push!(reader.notes, Note(node.number, NOTE_TEXT, "\"\"\""))
+    end
+    common = count_part_spaces(texts)
     for index in 1:length(node.children)
         part = node.children[index]
         if index % 2 == 0
+            reader.is_in_text = true
             read_spellings!(reader, part)
-        elseif part.first <= part.last
+            reader.is_in_text = is_in_text
+        elseif has_notes && part.first <= part.last
             push!(reader.notes, Note(part.number, NOTE_TEXT, get_shifted_text(reader.text, part.first, part.last, common)))
         end
     end
@@ -255,7 +275,7 @@ function get_form(reader::NoteReader, node::Node)
     kind = node.kind
     if reader.is_in_macro_code && (kind == NODE_FUNCTION && is_written_function(node) || kind == NODE_CLOSURE && !is_loop_closure(node))
         return get_function_form(reader, node)
-    elseif is_joined_text(reader, node)
+    elseif is_semicolon_list(reader.text, node)
         return ";"
     elseif kind == NODE_CALL && length(node.children) == 2
         return get_operation_form(reader, node)
@@ -270,8 +290,8 @@ function get_form(reader::NoteReader, node::Node)
 end
 
 # Whether the text of a call is `[a; b]` or `T[a; b]`. The text of `vcat(a, b)` ends with a `)`.
-function is_joined_text(reader::NoteReader, node::Node)
-    return (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL) && (node.name == NAME_JOIN_LISTS || node.name == NAME_JOIN_TYPED_LISTS) && get_byte(reader.text, node.last) == 93
+function is_semicolon_list(text::String, node::Node)
+    return (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL) && (node.name == NAME_JOIN_LISTS || node.name == NAME_JOIN_TYPED_LISTS) && get_byte(text, node.last) == 93
 end
 
 # Whether the parser made a closure from the value of a loop such as `f(x) for x in items`. The value is then its whole text.
