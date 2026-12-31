@@ -1,0 +1,169 @@
+# group mandelbrot.gl
+# The Mandelbrot set in a window. The wheel of the mouse zooms at the place of the mouse, and a drag with the left button moves the picture. The program ends with
+# the key Escape, or when a person closes the window. `sh example/build.sh <store> example/mandelbrot.gl mandelbrot` makes an executable of it, which loads SDL2 from
+# the system.
+
+const SDL = "libSDL2-2.0.so.0"
+
+const WIDTH = 900
+const HEIGHT = 600
+
+const START_VIDEO = 32                       # SDL_INIT_VIDEO
+const ANY_PLACE = 536805376                  # SDL_WINDOWPOS_UNDEFINED
+const FOUR_BYTES = 372645892                 # SDL_PIXELFORMAT_ARGB8888
+const CHANGES_OFTEN = 1                      # SDL_TEXTUREACCESS_STREAMING
+const EVENT_QUIT = 256                       # SDL_QUIT
+const EVENT_KEY_DOWN = 768                   # SDL_KEYDOWN
+const EVENT_MOUSE_MOTION = 1024              # SDL_MOUSEMOTION
+const EVENT_MOUSE_WHEEL = 1027               # SDL_MOUSEWHEEL
+const KEY_ESCAPE = 27                        # SDLK_ESCAPE
+
+# ------------------------------------------------------------------------------------------------------------------------ the picture
+
+# The part of the plane that the window shows: the place of its top left pixel, and the distance between two pixels.
+struct View
+    left::Float64
+    top::Float64
+    step::Float64
+end
+
+# Make the distance between two pixels `factor` times as large. The point of the plane under the pixel (x, y) stays there.
+function zoom_view(view::View, x::Int, y::Int, factor::Float64)::View
+    step = view.step * factor
+    return View(view.left + x * (view.step - step), view.top + y * (view.step - step), step)
+end
+
+# Move the picture by a number of pixels to the right and down.
+function move_view(view::View, x::Int, y::Int)::View
+    return View(view.left - x * view.step, view.top - y * view.step, view.step)
+end
+
+function test_zoom_keeps_the_point_under_the_mouse()
+    view = zoom_view(View(-2.0, -1.0, 0.25), 4, 8, 0.5)
+    return view.left + 4 * view.step == -1.0 && view.top + 8 * view.step == 1.0
+end
+
+function test_a_move_there_and_back()
+    return move_view(move_view(View(-2.0, -1.0, 0.25), 3, 5), -3, -5) == View(-2.0, -1.0, 0.25)
+end
+
+# A deeper zoom needs more rounds to show the border of the set: 40 for each time that the picture is twice as large.
+function compute_limit(view::View)::Int
+    limit = 200
+    step = view.step
+    while step < 0.004
+        step = 2.0 * step
+        limit = limit + 40
+    end
+    return limit
+end
+
+# The number of rounds of z = z² + c until z leaves the circle with the radius 2, or `limit` for a point c of the set.
+function count_rounds(x::Float64, y::Float64, limit::Int)::Int
+    real = 0.0
+    imaginary = 0.0
+    for round in 1:limit
+        real_square = real * real
+        imaginary_square = imaginary * imaginary
+        real_square + imaginary_square > 4.0 && return round - 1
+        imaginary = 2.0 * real * imaginary + y
+        real = real_square - imaginary_square + x
+    end
+    return limit
+end
+
+# A number that goes from 0 up to 255 and back again.
+function compute_wave(value::Int)::Int
+    part = rem(value, 512)
+    return part < 256 ? part : 511 - part
+end
+
+# Red, green and blue in one number. The set is black.
+function compute_color(rounds::Int, limit::Int)::UInt32
+    rounds == limit && return UInt32(0)
+    return UInt32(compute_wave(rounds * 9) << 16 | compute_wave(rounds * 5) << 8 | compute_wave(rounds * 13 + 80))
+end
+
+function fill_pixels!(pixels::Vector{UInt32}, view::View)
+    limit = compute_limit(view)
+    for y in 0:HEIGHT-1
+        for x in 0:WIDTH-1
+            rounds = count_rounds(view.left + x * view.step, view.top + y * view.step, limit)
+            pixels[y * WIDTH + x + 1] = compute_color(rounds, limit)
+        end
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the window
+
+function stop_with_sdl_error()
+    error(unsafe_string(ccall((:SDL_GetError, SDL), Ptr{UInt8}, ())))
+end
+
+function check_code(code::Cint)
+    code < 0 && stop_with_sdl_error()
+end
+
+function check_address(address::Ptr{Cvoid})::Ptr{Cvoid}
+    address == C_NULL && stop_with_sdl_error()
+    return address
+end
+
+function open_window()::Ptr{Cvoid}
+    check_code(ccall((:SDL_Init, SDL), Cint, (UInt32,), UInt32(START_VIDEO)))
+    return check_address(ccall((:SDL_CreateWindow, SDL), Ptr{Cvoid}, (Ptr{UInt8}, Cint, Cint, Cint, Cint, UInt32),
+        "Mandelbrot", Cint(ANY_PLACE), Cint(ANY_PLACE), Cint(WIDTH), Cint(HEIGHT), UInt32(0)))
+end
+
+# Zoom at the place of the mouse: a step of the wheel away from the person shows a smaller part.
+function zoom_at_mouse(view::View, steps::Int)::View
+    x = Vector{Cint}(undef, 1)
+    y = Vector{Cint}(undef, 1)
+    ccall((:SDL_GetMouseState, SDL), UInt32, (Ptr{Cint}, Ptr{Cint}), x, y)
+    return zoom_view(view, Int(x[1]), Int(y[1]), 0.8 ^ steps)
+end
+
+# Give the view after an event. An SDL_Event has 56 bytes, and the meaning of its numbers depends on its kind, which is the first one.
+function apply_event(view::View, event::Vector{Cint})::View
+    if event[1] == EVENT_MOUSE_WHEEL
+        return zoom_at_mouse(view, Int(event[6]))
+    elseif event[1] == EVENT_MOUSE_MOTION && event[5] & 1 == 1
+        return move_view(view, Int(event[8]), Int(event[9]))
+    end
+    return view
+end
+
+function is_end_event(event::Vector{Cint})::Bool
+    return event[1] == EVENT_QUIT || event[1] == EVENT_KEY_DOWN && event[6] == KEY_ESCAPE
+end
+
+# The executable runs this function. It computes a new picture only for a new view, and after all events that wait. A wait ends after 200 ms without an event, because
+# Ctrl-C has no effect while SDL waits.
+function main()
+    window = open_window()
+    renderer = check_address(ccall((:SDL_CreateRenderer, SDL), Ptr{Cvoid}, (Ptr{Cvoid}, Cint, UInt32), window, Cint(-1), UInt32(0)))
+    texture = check_address(ccall((:SDL_CreateTexture, SDL), Ptr{Cvoid}, (Ptr{Cvoid}, UInt32, Cint, Cint, Cint),
+        renderer, UInt32(FOUR_BYTES), Cint(CHANGES_OFTEN), Cint(WIDTH), Cint(HEIGHT)))
+    pixels = Vector{UInt32}(undef, WIDTH * HEIGHT)
+    event = Vector{Cint}(undef, 14)
+    view = View(-2.45, -1.2, 0.004)
+    is_new = true
+    is_open = true
+    while is_open
+        if is_new
+            fill_pixels!(pixels, view)
+            check_code(ccall((:SDL_UpdateTexture, SDL), Cint, (Ptr{Cvoid}, Ptr{Cint}, Ptr{UInt32}, Cint), texture, C_NULL, pixels, Cint(4 * WIDTH)))
+        end
+        check_code(ccall((:SDL_RenderCopy, SDL), Cint, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cint}, Ptr{Cint}), renderer, texture, C_NULL, C_NULL))
+        ccall((:SDL_RenderPresent, SDL), Cvoid, (Ptr{Cvoid},), renderer)
+        old_view = view
+        has_event = ccall((:SDL_WaitEventTimeout, SDL), Cint, (Ptr{Cint}, Cint), event, Cint(200))
+        while has_event == 1
+            is_open = is_open && !is_end_event(event)
+            view = apply_event(view, event)
+            has_event = ccall((:SDL_PollEvent, SDL), Cint, (Ptr{Cint},), event)
+        end
+        is_new = view != old_view
+    end
+    ccall((:SDL_Quit, SDL), Cvoid, ())
+end

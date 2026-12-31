@@ -40,8 +40,8 @@ load_helpers("CloneUse")
         server = parse(Int, only(match(r"is ready\. To stop it: kill (\d+)\n$", run_script("start-store.sh", store))))
         try
             @test run_script("start-store.sh", store) == "The server of $store works already.\n"
-            # Two examples have a function `main()`, and none of them changes the branch `main`.
-            foreach(build_example, ("hello", "zero"))
+            # Four examples have a function `main()`, and none of them changes the branch `main`. A build needs no library of a window.
+            foreach(build_example, ("hello", "zero", "hello-window", "mandelbrot"))
             build_example("hanoi", "solve_hanoi(Vector{String})")
             build_example("cart", "print_sample_total()")
             @test send_command(store, "show", "main") == (0, "# program 1\n\n")

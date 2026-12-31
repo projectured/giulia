@@ -79,15 +79,8 @@ store/giulia merge library main
 
 ## A program for the command line
 
-The folder [example/](../../example/) has small programs, and two scripts that make executables of them:
-
-| File | What it is |
-| --- | --- |
-| [hello.gl](../../example/hello.gl) | prints `Hello, world!` |
-| [zero.gl](../../example/zero.gl) | returns 0, which becomes the exit status |
-| [hanoi.gl](../../example/hanoi.gl) | solves the Towers of Hanoi: it reads the number of disks from the command line with `parse`, and prints each step with `println` |
-| [start-store.sh](../../example/start-store.sh) | starts the server of a store, and returns when it is ready |
-| [build.sh](../../example/build.sh) | builds an executable of a program in one file |
+The folder [example/](../../example/README.md) has small programs, and two scripts that make executables of them. [start-store.sh](../../example/start-store.sh) starts the server of a
+store, and [build.sh](../../example/build.sh) builds an executable of a program in one file.
 
 Start a store once, and build as many programs with it as you like:
 
@@ -97,7 +90,8 @@ sh example/build.sh ~/store example/hello.gl hello
 ./hello
 ```
 
-The last command prints `Hello, world!`. The script runs the function `main()` of the program. If the program starts with another function, name it with the types of its arguments:
+The last command prints `Hello, world!`. The script runs the function `main()` of the program. If the program starts with another function, name it with the types of its arguments. For example, [hanoi.gl](../../example/hanoi.gl) solves the Towers of Hanoi for a number of
+disks:
 
 ```
 sh example/build.sh ~/store example/hanoi.gl hanoi 'solve_hanoi(Vector{String})'
