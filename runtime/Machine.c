@@ -4069,6 +4069,9 @@ static bool has_repeated_parts(char **table, const TypeDescription *description,
     return true;
 }
 
+// Whether a type is that of a signature, such as `Tuple{typeof(make),Type{Label}}`, which only stands as a value.
+static bool is_signature_description(const TypeDescription *description) { return description->kind == DESCRIPTION_ABSTRACT && find_julia_part(description)->kind == VALUE_TUPLE; }
+
 // Whether a place of a type can hold a value of an open type. The own data of a tuple says which types its parts have.
 static bool can_hold_value(char **table, int64_t place_type, const char *value) {
     if (!is_tuple(table, value) || get_type(value) == place_type) return can_hold_type(table, place_type, get_type(value));
@@ -4082,6 +4085,7 @@ static bool can_hold_value(char **table, int64_t place_type, const char *value) 
     if (description->kind == DESCRIPTION_REPEATED) return !is_named_tuple(table, value) && has_repeated_parts(table, description, value);
     const JuliaPart *place_part = find_julia_part(description);
     if (is_named_tuple(table, value)) return place_part->kind == VALUE_NAMED_TUPLE && has_written_parts(table, place_part, value);
+    if (is_signature_description(description)) stop_field(table, "the question whether a tuple is a %s is not in the language yet; compare the types in it", get_type_name(table, place_type));
     TuplePart part = {.tuple = (const Tuple *)value};
     if (place_part->kind != VALUE_TUPLE || place_part->count != part.tuple->count) return false;
     while (find_next_part(table, &part))

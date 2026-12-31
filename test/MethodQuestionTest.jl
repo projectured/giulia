@@ -158,7 +158,7 @@ end
 
 @testset "a question about methods that the language refuses" begin
     refusals = ["return applicable()" => [Compiler.APPLICABLE_FORM],
-                "return applicable(draw, value; color = :red)" => [Compiler.APPLICABLE_FORM],
+                "return applicable(draw, value; color = :red)" => ["`applicable` takes no keyword"],
                 "return hasmethod(value, Tuple{<:Int})" => [Compiler.QUESTION_FORM],
                 "return which(value, Tuple{Int}).sig" => [Compiler.WHICH_FORM],
                 "return which(draw, Int).sig" => [Compiler.WHICH_FORM],

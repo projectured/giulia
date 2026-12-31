@@ -113,11 +113,11 @@ end
 
 # Check one side of `<:`: a type in the text, or a value that can be a type. The code tests a value of an open type, and a value that is no type throws a `TypeError`, as in
 # Julia. Return whether the side is good. A type in the text can be one without all its braces, a union or a tuple type. A member of a union below another one changes no
-# answer, also when only the run knows the member, so these two are no values here.
+# answer, also when only the run knows the member, so these two are no values here. The type of a signature is a value in each place.
 function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
     program = checker.program
     is_text = side.kind == NODE_NAME && find_checked_variable(checker, side.name) == 0
-    if is_text && (is_union_type(program.names, side.name) || holds_tuples(program.names, side.name) || stands_only_in_text(program, side.name))
+    if is_text && !is_signature_type(program.names, side.name) && (is_union_type(program.names, side.name) || holds_tuples(program.names, side.name) || stands_only_in_text(program, side.name))
         side.type = NAME_DATA_TYPE
         return find_type!(checker, side.name, side) != 0
     end
@@ -294,9 +294,9 @@ end
 # ------------------------------------------------------------------------------------------------------- the answers of the compiler
 
 # The type that a question asks about: that in the text, or that of the value in a `typeof`. It is 0 when only the run knows it, and for a type with a type parameter: in the own
-# check of a method each exact code knows the type, and in a general code only the run does.
+# check of a method each exact code knows the type, and in a general code only the run does. The run answers each question about the type of a signature too.
 function get_question_type(program::Program, asked::Node)
-    if is_named_type(asked) && !names_unknown_type(program.names, asked.name)
+    if is_named_type(asked) && !names_unknown_type(program.names, asked.name) && !is_signature_type(program.names, asked.name)
         return asked.name
     elseif asked.kind == NODE_CALL && asked.name == NAME_TYPEOF && length(asked.children) == 1 && asked.children[1].type != 0 &&
            is_exact_type(program, asked.children[1].type)
@@ -560,7 +560,8 @@ function write_open_type_test!(writer::LlvmWriter, node::Node)
     end
     address = write_side_address!(writer, test, type)
     answer = ""
-    if is_exact_type(program, source.type)
+    # The run process compares the parts of a tuple, because a part `Label` is a `Type{Label}` too.
+    if is_exact_type(program, source.type) && !holds_tuples(program.names, source.type)
         answer = write_type_answer!(writer, node, TYPE_QUESTION_BELOW, write_type_value!(writer, source.type), address)
     else
         answer = write_type_answer!(writer, node, TYPE_QUESTION_HOLDS, address, write_converted!(writer, value, source.type, NAME_ANY))

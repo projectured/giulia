@@ -628,8 +628,8 @@ function compute_object_seed(program::Program, type::Int)
         return "\$0"
     elseif is_fixed_in_julia(type)
         return "1"
-    elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_type_of_type(program.names, type) || is_abstract_type(program, type) ||
-           ask_layout(program, type).is_mutable
+    elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_type_of_type(program.names, type) || is_signature_type(program.names, type) ||
+           is_abstract_type(program, type) || ask_layout(program, type).is_mutable
         return "0"
     end
     return "\$0"

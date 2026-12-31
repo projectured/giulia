@@ -246,11 +246,11 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_SUPERTYPE: return find_supertype(table, part->type, other_type);
     case TYPE_QUESTION_BELOW: return is_subtype(table, part->type, other_type);
     case TYPE_QUESTION_HOLDS: return can_hold_value(table, part->type, other);
-    case TYPE_QUESTION_ABSTRACT: return (description->kind == DESCRIPTION_ABSTRACT && !is_open_struct(part)) || (description->kind == DESCRIPTION_UNION && !has_members(description));
+    case TYPE_QUESTION_ABSTRACT: return (description->kind == DESCRIPTION_ABSTRACT && !is_open_struct(part) && !is_signature_description(description)) || (description->kind == DESCRIPTION_UNION && !has_members(description));
     case TYPE_QUESTION_CONCRETE: return is_concrete_type(table, part->type);
     case TYPE_QUESTION_STRUCT:
         // The kinds up to that of a character are those of the primitive types and that of a text, which is a struct in Julia.
-        return part->kind == VALUE_TEXT || is_open_struct(part) || (part->kind > VALUE_CHAR && description->kind != DESCRIPTION_ABSTRACT && description->kind != DESCRIPTION_UNION);
+        return part->kind == VALUE_TEXT || is_open_struct(part) || is_signature_description(description) || (part->kind > VALUE_CHAR && description->kind != DESCRIPTION_ABSTRACT && description->kind != DESCRIPTION_UNION);
     case TYPE_QUESTION_MUTABLE: return is_open_struct(part) ? part->count == OPEN_MUTABLE_STRUCT : has_identity(part);
     case TYPE_QUESTION_VALUE: return make_type_value(table, part->type, other_type);
     case TYPE_QUESTION_BITS:

@@ -3251,7 +3251,7 @@ end
 | ``no space stands between an operator and the values of its call, …`` | `- (a, b)`, which Julia does not read either |
 | ``write a call of C as `ccall((:name, LIBRARY), …)`, …`` | another form of `ccall` |
 | ``write `hasmethod(f, Tuple{T...})` with a function, and with types …`` | another form of `hasmethod`, such as one with `Tuple{<:Item}` |
-| ``write `applicable(f, values...)` with a function and its values, and without a keyword`` | `applicable()`, or a keyword in an `applicable` |
+| ``write `applicable(f, values...)` with a function and its values, and without a keyword`` | `applicable()` |
 | ``write `which(f, Tuple{T...})` with the name of a function …`` | another form of `which`, such as one with a function in a variable |
 | ``write `invoke(f, Tuple{T...}, values...)` with the name of a function …`` | another form of `invoke` |
 | ``the `Tuple` of `invoke` has 2 types, and the call has another number of values: 1`` | an `invoke` with more or fewer values than types |
