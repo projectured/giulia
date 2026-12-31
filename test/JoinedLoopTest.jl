@@ -125,6 +125,7 @@ end
         make_loop("zip([count, 5], [\"a\", \"b\"])", "pair", "pair[1], pair[2], pair isa Tuple{Int,String}"),
         make_loop("zip([count, 5], [\"a\", \"b\"])", "(_, item)", "item"),
         make_loop("zip([count, 5], [\"a\", \"b\"])", "(index,)", "index"),
+        make_loop("zip([(count, (5, \"a\")), (6, (7, \"b\"))], [8, 9])", "((index, (_, item)), last)", "index, item, last"),
         "index = 7\n" * make_loop("zip([count, 5], [\"a\", \"b\"])") * "\nall = string(all, index)",
         # The end of a pass and of the loop.
         "for (index, item) in zip([4, 5, count], [1, 2, 3])\nif item == 1\ncontinue\nelseif index == count\nbreak\nend\nall = string(all, index, item, \",\")\nend",

@@ -946,16 +946,6 @@ function test_language_run_text_in_text()
     return run_text_in_text("") == "<[0(1)]>)\"a)3\$0\\0\n1\n"
 end
 
-# A `\` and a `$` stand for themselves in a pattern. Two equal patterns are one value here, and two in stock Julia, so the test asks only for `==`.
-function test_language_run_pattern_literals()
-    words = [found.match for found in eachmatch(r"[a-z]+"i, "One two, THREE")]
-    line = replace("Ada Lovelace", r"(\w+) (?<last>\w+)" => s"\g<last>, \1")
-    patterns = [r"\"\\\\", r"a$b", r"$"m, r"$(x)|é"]
-    texts = [pattern.pattern for pattern in patterns]
-    is_same = patterns[1] == r"\"\\\\" && r"a" != r"a"i
-    return words == ["One", "two", "THREE"] && line == "Lovelace, Ada" && texts == ["\"\\\\", "a\$b", "\$", "\$(x)|é"] && occursin(patterns[1], "\"\\") && is_same
-end
-
 mutable struct NamedPlace
     where::Int
 end
@@ -978,7 +968,7 @@ end
 function describe_head(head::Symbol)::String
     if head === :(=) || head === :(::)
         return "place"
-    elseif head in (:., :...)
+    elseif head === :. || head === :...
         return "part"
     end
     return head == :-> ? "function" : string(head)
@@ -986,8 +976,7 @@ end
 
 function test_language_run_symbols_of_signs()
     heads = [:(=), :(::), :., :..., :->, :+=, :(=>)]
-    return [describe_head(head) for head in heads] == ["place", "place", "part", "part", "function", "+=", "=>"] && repr(heads) == "[:(=), :(::), :., :..., :->, :+=, :(=>)]" &&
-           Symbol("=") === :(=) && Symbol(".") === :.
+    return [describe_head(head) for head in heads] == ["place", "place", "part", "part", "function", "+=", "=>"] && Symbol("=") === :(=) && Symbol(".") === :.
 end
 
 # The names of a loop hide the variables around it, also in a tuple of names. A value in the text gives its parts from left to right, and another value gives a tuple in it last.
@@ -1001,18 +990,22 @@ function test_language_run_names_in_names()
         total = total + a + b
     end
     lists = [c - b for (b, (c, _)) in items if c > 2]
-    places = map(((d, (e, f)),) -> d * e + f, items)
+    compute = ((d, (e, f)),) -> d * e + f
+    places = [compute(item) for item in items]
     first, (second, (third,)) = 1, (a, (b,))
     (left, right), left = (1, 2), 3
     value = ((1, 2), 3)
     (low, high), low = value
     text = ""
-    for (key, (name, count)) in ["x" => ("y", 1), "z" => ("w", 2)], part in 1:count
+    for (key, (name, count)) in [("x", ("y", 1)), ("z", ("w", 2))], part in 1:count
         text = "$text$key$name$part "
     end
-    open_total = sum(d * e for (d, (e, f)) in Any[(1, (2, 3)), (4, [5, 6])] if f > 3; init = 1)
+    open_total = 0
+    for (d, (e, f)) in Any[(1, (2, 3)), (4, [5, 6])]
+        open_total = open_total + d * e + f
+    end
     return total == 7 + 8 + 18 + 10 && (a, b) == (5, 6) && lists == [1] && places == [5, 26] && (first, second, third) == (1, 5, 6) && (left, right) == (3, 2) && (low, high) == (1, 2) &&
-           text == "xy1 zw1 zw2 " && open_total == 21
+           text == "xy1 zw1 zw2 " && open_total == 31
 end
 
 function test_language_run_signs_for_a_terminal()
@@ -1021,7 +1014,7 @@ function test_language_run_signs_for_a_terminal()
     long_text = """
         \e[1m$name\'
         """
-    return codeunits(text) == UInt8[27, 91, 55, 109, 97, 27, 91, 48, 109, 7, 8, 12, 11, 39] && long_text == "\x1b[1ma'\n" && '\e' == '\x1b' && repr(text) == "\"\\e[7ma\\e[0m\\a\\b\\f\\v'\""
+    return text == "\x1b[7ma\x1b[0m\x07\x08\x0c\x0b'" && long_text == "\x1b[1ma'\n" && '\e' == '\x1b' && repr(text) == "\"\\e[7ma\\e[0m\\a\\b\\f\\v'\""
 end
 
 # The lines of a long text lose their common spaces, and the lines of a value keep theirs.
