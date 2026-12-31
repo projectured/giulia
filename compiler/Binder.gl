@@ -167,16 +167,6 @@ function find_defined_types(edits::Vector{TextEdit}, has_number::Bool)
     return types
 end
 
-# The name `wrap` of `wrap₄₁₂` and of `wrap`.
-function remove_short_number!(names::TextTable, name::Int)
-    text = get_text(names, name)
-    place = find_short_number(text)
-    if place == 0
-        return name
-    end
-    return get_number!(names, get_text_part(text, 1, place - 1))
-end
-
 # The kinds of the types of the text that a definition can be a method of. The text can have the type of a method with a number without its number.
 function find_owner_kinds(names::TextTable, types::DefinedTypes, tree::Node)
     kinds = Int[]

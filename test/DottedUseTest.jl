@@ -180,15 +180,17 @@ const DOTTED_USES = """
     function run_empty_writes(text::String)
         items = [1, 2, 3]
         empty = Int[]
+        texts = String[]
+        mixed = Any[]
         grid = make_grid(2, 2)
         value = read_number(text)
         parts = String[]
         for call in (() -> items[2:1] .= 2.5, () -> items[Int[]] .= 2.5, () -> items[[false, false, false]] .= 2.5, () -> items[items .> 9] .= 2.5, () -> grid[1:2, 2:1] .= 2.5, () -> grid[[false, false], 1] .= 2.5,
                      () -> grid[grid .> 99] .= 2.5, () -> empty .= 2.5, () -> empty .= "a", () -> empty .= nothing, () -> items[2:1] .= "a", () -> items[2:1] .= value, () -> empty .= value, () -> empty .= Ref(2.5),
-                     () -> fill!(empty, value), () -> falses(0) .= 2, () -> String[] .= 1,
-                     () -> items[2:1] .= [2.5], () -> items[2:1] .= [2.5][1:0], () -> items[2:1] .= (2.5,), () -> empty .= half.(5), () -> empty .= 2 .+ 0.5, () -> items[2:1] .= 2.0, () -> Any[] .= 2.5,
+                     () -> fill!(empty, value), () -> falses(0) .= 2, () -> texts .= 1,
+                     () -> items[2:1] .= [2.5], () -> items[2:1] .= [2.5][1:0], () -> items[2:1] .= (2.5,), () -> empty .= half.(5), () -> empty .= 2 .+ 0.5, () -> items[2:1] .= 2.0, () -> mixed .= 2.5,
                      () -> items[2:3] .= 2.5, () -> items[2:3] .= [4.0, 2.5])
-            push!(parts, describe_try(call))
+            push!(parts, describe_try(() -> collect(call())))
         end
         lists = [Float64[], Float64[]]
         lists .= Ref([1, 2])
