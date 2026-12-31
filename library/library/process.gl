@@ -50,6 +50,10 @@ const OPEN_AT_END₈₄₂₃ = 1024
 # The number of an open file, as Julia has it. The files 0, 1 and 2 are those of this process.
 struct RawFD₈₄₃₉
     fd₈₅₁₉::Int32
+
+    function RawFD₈₄₃₉(fd::Integer)
+        return new(fd)
+    end
 end
 
 # A file that a program reads or writes, with its path.

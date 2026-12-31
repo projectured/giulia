@@ -89,9 +89,9 @@ count_run_tests(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
     values = ["Symbol, \"a\", 1", "Symbol, :a, \"b\", 'c'", "Symbol", "Dict, 1 => 2, \"a\" => 4.5", "Dict, 5", "Set, \"aba\"", "Set, 1",
         "UnitRange, 1, 2.5", "UnitRange, 1.5, 3.5", "UnitRange{Int}, 2.5, 3", "BoundsError", "BoundsError, [1]", "DomainError, 1", "SystemError, \"ab\"", "DimensionMismatch", "StepRange, 1:3", "StepRange{Int,Int}, 1:3", "StepRangeLen, 1:3",
         "OneTo, 1:3", "Array, [1]", "BitVector", "BitVector, 1", "BitVector, \"12\"", "BitVector, (1, 2)", "BitMatrix, 1", "SkipMissing, 1", "CodeUnits, \"ab\"", "Date, 'a'", "DateTime, 'a'", "IdDict, [1 => 2]", "Ref, [1], 1", "Regex, \"ab\", 1, 1", "Semaphore, 2.5", "ReverseOrdering, 1", "IOStream, \"ab\"",
-        "Task, nothing", "WeakRef", "SubString{String}, \"ab\"", "Day, \"12\"", "Millisecond, \"12\""]
+        "Task, nothing", "WeakRef", "SubString{String}, \"ab\"", "Channel, true", "Timer, true", "SimpleLogger, true", "Day, \"12\"", "Millisecond, \"12\""]
     ends = [["make_list($(is_hidden ? replace(list, r"^\w+(\{[\w,]+\})?" => s"open_value(\0)") : list))" for list in values for is_hidden in (false, true)]; "make(Set, \"aba\")"; "make(open_value(Dict), 5)"; "Set(open_value(\"aba\"))"]
-    others = ["make_list(Label, 1, 2)", "make(Label, 1)", "make(open_value(Label), 'a')"]        # Julia has no method for these either
+    others = ["make_list(Label, 1, 2)", "make_list(RawFD, 1.0)", "make_list(EachStringIndex, 5)", "make(Label, 1)", "make(open_value(Label), 'a')"]        # Julia has no method for these either
     write_test(index, call) = "function test_$index()\n    try\n        $call\n    catch exception\n        return exception isa MethodError\n    end\n    return false\nend\n"
     with_library_case("CallsOfJulia") do send, _
         answer = read_json_answer(send("set", "main", "--all"; input = callers * join(write_test(index, call) for (index, call) in enumerate([ends; others])), limit = 120))
