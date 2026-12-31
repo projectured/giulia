@@ -3910,6 +3910,60 @@ function test_question_kind_and_supertype_of_a_definition_are_those_of_its_whole
     return join_texts([supertypes[2], supertypes[3], supertypes[4], supertypes[5]], ", ") == "Any, Shape, Round, Any"
 end
 
+# Methods for types with other names
+
+# A function with one method for each struct. `Cup` has the supertype that a test gives.
+function make_method_for_each_struct(supertype::String)::String
+    return make_lines(["abstract type Shape end", "const Form = Shape", "struct Box{T}", "    value::T", "end", combine_texts(["struct Cup{T}", supertype]), "    value::T", "end",
+                       "struct Plate <: Form", "    value::Int", "end",
+                       "function measure(x::Box{T}, y::T) where {T}", "    return 1", "end", "function measure(x::Cup{T}, y::T) where {T}", "    return 2", "end",
+                       "function measure(x::Plate, y::Int)", "    return 3", "end", "function measure(x::Vector{T}, y::T) where {T}", "    return 4", "end",
+                       "function measure(x::Tuple{T}, y::T) where {T}", "    return 5", "end", "function measure(x::Function, y::Int)", "    return 6", "end"])
+end
+
+# The methods whose signatures an answer read, one in each line.
+function list_read_signatures(program::Program, kind::Int, name::String)::String
+    get_answer_of(program, kind, name)
+    found = String[]
+    reads = program.questions[get_question!(program, kind, get_number!(program.names, name))].reads
+    place = 1
+    while place < length(reads)
+        question = program.questions[reads[place]]
+        if question.kind == ASK_SIGNATURE
+            push!(found, get_text(program.names, question.name))
+        end
+        place = place + 2
+    end
+    sort_texts!(found)
+    return join_texts(found, "\n")
+end
+
+# A function can have hundreds of methods, each one for its own struct. The name of the type says that a call or another method shares no value with them, so an answer reads no signature of them.
+function test_question_reads_no_signature_of_a_method_for_another_struct()
+    program = make_program_of_text(make_method_for_each_struct(""))
+    return list_read_signatures(program, ASK_POSSIBLE_METHODS, "measure(Box, Any)") == "measure(Box{#1}, #1)" &&
+           list_read_signatures(program, ASK_POSSIBLE_METHODS, "measure(Vector, Any)") == "measure(Vector{#1}, #1)" &&
+           list_read_signatures(program, ASK_POSSIBLE_METHODS, "measure(Function, Any)") == "" &&
+           list_read_signatures(program, ASK_BODY, "measure(Box{#1}, #1)") == "measure(Box{#1}, #1)"
+end
+
+# The names above a type decide too, so a new supertype and a new method give a call other methods.
+function test_question_possible_methods_follow_the_names_of_types()
+    before = make_method_for_each_struct("")
+    program = make_program_of_text(before)
+    first = get_answer_of(program, ASK_POSSIBLE_METHODS, "measure(Shape, Any)")
+    change_text!(program, before, make_method_for_each_struct(" <: Form"))
+    second = get_answer_of(program, ASK_POSSIBLE_METHODS, "measure(Shape, Any)")
+    set_definition!(program, get_number!(program.names, "measure(Shape, Int)"), "function measure(x::Shape, y::Int)\n    return 7\nend")
+    update_program!(program)
+    third = get_answer_of(program, ASK_POSSIBLE_METHODS, "measure(Shape, Any)")
+    return first == "measure(Plate, Int)" && second == "measure(Cup{#1}, #1)\nmeasure(Plate, Int)" && third == "measure(Cup{#1}, #1)\nmeasure(Plate, Int)\nmeasure(Shape, Int)" &&
+           get_answer_of(program, ASK_POSSIBLE_METHODS, "measure(Box, Any)") == "measure(Box{#1}, #1)" &&
+           get_answer_of(program, ASK_POSSIBLE_METHODS, "measure(Function, Any)") == "measure(Function, Int)" &&
+           get_answer_of(program, ASK_POSSIBLE_METHODS, "measure(Tuple, Any)") == "measure(Tuple{#1}, #1)" &&
+           get_answer_of(program, ASK_POSSIBLE_METHODS, "measure(AbstractVector, Any)") == "measure(Vector{#1}, #1)"
+end
+
 # The steps of a method that can break the condition of a struct
 
 # A function, and the text of each step of it that can break the condition, in the order of its steps.

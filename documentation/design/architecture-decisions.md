@@ -6894,13 +6894,20 @@ open type, such as `measure(value)` with `value::Any`, needs the methods of `mea
 
 - **The question reads all methods, and a body reads only the list.** After a new method of `measure`, the compiler makes the lists for the calls of `measure` again. A body whose list stays equal keeps its answer.
 - **The store keeps the list,** and not only the memory, as for `ASK_POSSIBLE_SLOTS`. The answers about the bodies read it, so their records need it, and the next holder does not compare the types again.
+- **The names of the types come first.** The search compares a call with each method of its function, and a check compares each general method with each other one. This work grows with the square of the
+  count of the methods: a library with 9 % more definitions, and with 50 methods of `iterate` in place of 37, made the search 41 % slower. For most pairs, the names of
+  the types say that no value fits both (`has_apart_type`, [decision 112](#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)), and then the search reads no signature and compares no types. An array has the names `Vector`,
+  `Array` and `AbstractArray`, each tuple `Tuple` or `NamedTuple`, and each function and closure `Function`. An open type of the call has the names of its limit, and at a place
+  of the type `Any` the search asks for no names, so an edit of a struct makes no such list again. The load of this library needs
+  17.4 G instructions in place of 19.6 G, and all its answers are equal.
 - **The search for the callers of a function goes through the lists.** A body that only reads the list for its call is no reader of `ASK_METHODS`. So `list_name_questions!` also gives the lists of a name, and those that read another list, as the list for a
   call with keywords does. Without this, the function with the call `draw(value; size = 2)` was no caller of `draw`.
 - **What it gives,** for a text of the editor with 22,401 definitions: the first check needs 862 G instructions in place of 1,456 G. An edit that adds a method of `print_document` needs 4.5 G in place of 12.6 G. All 570,744 answers that both checks have are equal.
 - **Cost:** 22,243 more answers in the store of this program, and 4 % more memory in the first check. The store is 1 % smaller, because a body reads one list in place of all methods.
 - **Rejected: a table of the lists in the memory of the process.** It makes the first check as fast. But no record says which list a body used, so an edit does not know which bodies it must check again.
 - **Shown by:** "an edit makes a list of the methods that can fit a call again only when it can change the list" and "the search for the callers of a function goes through the lists of the methods that can fit a call" in
-  [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.
+  [QuestionTest.jl](../../test/QuestionTest.jl), "a question reads no signature of a method for another struct" and "the possible methods follow the names of types" in
+  [QuestionTest.gl](../../test/QuestionTest.gl), and the random edits of the comparisons `questions` and `properties`.
 
 ## 285. The array and the variable whose values have two types
 

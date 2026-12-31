@@ -1958,7 +1958,7 @@ end
 # `Type{<:Box}`, they are those of `Box` with a sign before each one. The list of each type without such a name is empty. `own_names` are the type parameters of the method.
 #
 # Two methods that are apart at one place (`find_apart_place`) take no common call, because a name has one chain of names above it. A function can have hundreds of methods, each one for its own
-# struct, so almost each pair of them is apart. This test needs no look at the other types of a pair. A method with a part that repeats has no lists, because it takes calls with different numbers of
+# struct, so almost each pair of them is apart, and so is almost each pair of a call and a method. This test needs no look at the other types of a pair, and no signature. A method with a part that repeats has no lists, because it takes calls with different numbers of
 # values.
 function list_name_chains(program::Program, types::Vector{Int}, own_names::Vector{Int})
     names = program.names
@@ -1984,16 +1984,31 @@ function list_name_chains(program::Program, types::Vector{Int}, own_names::Vecto
     return chains
 end
 
-# The name of a type and the names above it. The list is empty for a type parameter of `own_names`, and for a type whose name does not say which values it has: `Any`, a union, a tuple, an array, a
-# function and the type of a type.
+# The name of a type and the names above it. The list is empty for a type parameter of `own_names`, and for a type whose name does not say which values it has: `Any`, a union and
+# the type of a type. Each tuple has the name `Tuple` or `NamedTuple`, and each function and closure the name `Function`, because what stands behind the name can stand for more than one type.
 function list_type_names(program::Program, type::Int, own_names::Vector{Int})
     names = program.names
     found = Int[]
-    if has_number(own_names, type) || get_byte(get_text(names, type), 1) == UNKNOWN_TYPE_START || is_function_type(names, type) || holds_tuples(names, type)
+    if has_number(own_names, type) || get_byte(get_text(names, type), 1) == UNKNOWN_TYPE_START
         return found
+    elseif type == NAME_FUNCTION_TYPE || is_function_type(names, type)
+        return [NAME_FUNCTION_TYPE]
+    elseif type == NAME_NAMED_TUPLE || is_named_tuple_type(names, type)
+        return [NAME_NAMED_TUPLE]
+    elseif holds_tuples(names, type)
+        return [NAME_TUPLE]
     end
     name = get_type_name(names, type)
-    if !names_values(program, name)
+    if is_bare_array_name(name)
+        name = get_type_family(names, name)
+    end
+    if name == NAME_VECTOR
+        return [NAME_VECTOR, NAME_ARRAY, NAME_ABSTRACT_ARRAY]
+    elseif name == NAME_ARRAY
+        return [NAME_ARRAY, NAME_ABSTRACT_ARRAY]
+    elseif name == NAME_ABSTRACT_ARRAY
+        return [NAME_ABSTRACT_ARRAY]
+    elseif !names_values(program, name)
         return found
     end
     while name != NAME_ANY && !has_number(found, name)
@@ -2033,6 +2048,20 @@ function find_apart_place(chains::Vector{Vector{Int}}, other_chains::Vector{Vect
     return 0
 end
 
+# Whether the types of a method are apart from those of a call or of another method, whose names are `chains`. It asks for the names of a type only where `chains` has a name, so the answer for a call
+# with the type `Any` at a place does not read the definitions of the types that stand there.
+function has_apart_type(program::Program, chains::Vector{Vector{Int}}, types::Vector{Int})
+    if length(chains) != length(types) || find_repeated_place(program.names, types) != 0
+        return false
+    end
+    for place in 1:length(chains)
+        if length(chains[place]) > 0 && find_apart_place([chains[place]], list_name_chains(program, [types[place]], Int[])) != 0
+            return true
+        end
+    end
+    return false
+end
+
 # The signatures of some methods for `wins_against`. A comparison of each pair of the methods makes them only one time.
 function list_compared_signatures(program::Program, methods::Vector{Int})
     signatures = MethodSignature[]
@@ -2061,9 +2090,12 @@ end
 function find_equal_method(program::Program, method::Int)
     names = program.names
     signature = write_signature_limits(program, ask_signature(program, method))
-    count = length(get_slot_types(names, method))
+    types = get_slot_types(names, method)
+    # Two methods that take the same calls take a common one, so they are not apart. The slots have the names of the types, so a method that is apart needs no signature.
+    chains = list_name_chains(program, types, Int[])
     for other in ask_methods(program, find_function_name(program, method))
-        if other != method && length(get_slot_types(names, other)) == count && !has_unchecked_type(program, other)
+        other_types = get_slot_types(names, other)
+        if other != method && length(other_types) == length(types) && !has_apart_type(program, chains, other_types) && !has_unchecked_type(program, other)
             other_signature = write_signature_limits(program, ask_signature(program, other))
             if is_covered(program, signature, other_signature) && is_covered(program, other_signature, signature)
                 return other

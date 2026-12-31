@@ -809,9 +809,12 @@ function compare_sure_losses(random, count; make_head = make_random_method)
     return differences, sure_count, winner_count
 end
 
+const LIST_TYPES = ["Vector", "Vector{Int}", "Vector{Item}", "Array", "Array{Int,3}", "Matrix", "Matrix{Int}", "AbstractVector", "AbstractArray", "AbstractMatrix{Int}", "Tuple", "Tuple{Int,Label}",
+                    "Tuple{Int,Vararg{String}}", "NamedTuple", "@NamedTuple{a::Int}", "Function", "typeof(identity)", "Type{Vector}", "Type{<:Array}", "Type{Tuple}", "Type{<:Function}", "Box{Int}", "Box"]
+
 "The text of the head of a random method without type parameters, where most arguments have a type with one name."
 make_named_head(random, name, count) =
-    string(name, "(", join(("::" * rand(random, rand(random, 1:4) == 1 ? TYPE_ARGUMENT_TYPES : PLAIN_TYPES) for _ in 1:count), ", "), ")")
+    string(name, "(", join(("::" * rand(random, rand(random, (TYPE_ARGUMENT_TYPES, LIST_TYPES, PLAIN_TYPES, PLAIN_TYPES))) for _ in 1:count), ", "), ")")
 
 """
 The pairs of random methods that `find_apart_place` says to have no common call, and for which stock Julia or the long way of the compiler says something else: the types of the two share a value,
