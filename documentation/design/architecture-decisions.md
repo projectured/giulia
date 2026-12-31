@@ -1846,6 +1846,10 @@ it also fits each other one.
   checked branch. When each result of a method is in such code, the method gives no value, as a method that ends with `error`.
 - **The check runs again** while the whole type of a variable grew after a read. Each check starts with the types that the last one found, and a type
   only grows, so this ends. After the last check, `cut_block!` takes the code that never runs out of the tree, so no later step sees it.
+- **A value that holds the value before it,** as in `n = (n, 1)` in a loop, makes the type one step deeper in each check. When such a type has more than 6 types inside each other, it loses
+  its braces (`join_variable_type`): `n` has the type `Union{Nothing,Tuple}`. The number 6 is the depth to which the layouts of the compiler follow a type (`NESTED_TYPE_LIMIT`), so a type
+  that stops to grow before it stays exact. Julia widens earlier, at about 3 types inside each other. The checked type can differ from that of Julia, but not the `typeof` of a value. A deep
+  type that the text writes stays as it is.
 - **Why:** a Julia program tests a value with `isa` or `=== nothing`, and then uses it without a cast. Julia finds the same types.
 - **Rejected:** the type of a variable from its first value only. `best = nothing` and then `best = label` is a common form in Julia.
 - **Rejected:** an error for a test that can never hold, because a Julia program with such a test must run. **Rejected:** to check the branch with the
