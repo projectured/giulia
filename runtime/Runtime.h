@@ -21,8 +21,13 @@
 #define sigev_notify_thread_id _sigev_un._tid
 #endif
 
-// A function that runs seldom. It has small code, and its callers do not hold it.
+// A function that runs seldom. It has small code, and its callers do not hold it. The C compiler also takes each path to a call of it as rare. So a function that each search calls does
+// not have this mark: with it, the whole search would get small and slow code.
 #define RARE __attribute__((noinline, cold))
+
+// The mark of a fixed table of 2,000 bytes or more, with the name of the table. The linker puts these tables behind all small variables. So the small ones lie close
+// together, and a process that writes many of them touches few pages. The tables take no bytes in the file.
+#define LARGE_TABLE(name) __attribute__((section(".lbss." #name)))
 
 // Adds the calls that wait for an instruction to a list (`WaitingCalls.c`).
 struct WaitingCalls;
@@ -30,6 +35,8 @@ typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction,
 
 enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
 enum { MADE_TYPE_LIMIT = 1 << 16 };    // the most types that one run can make; their numbers are above those of the slots
+enum { PLACE_COUNT = SLOT_LIMIT + MADE_TYPE_LIMIT + 1 };     // the entries of a program table, before the list with the values of the constants; `compiler/ComputedConstant.gl` has the same number
+enum { CONSTANT_VERSION_LIMIT = 1 << 16 };                   // the system maps no memory below this address
 enum { MADE_NAME_LIMIT = 1 << 24 };    // the most bytes of the names of these types together
 enum { KEPT_NAME_LIMIT = 1 << 18 };    // the most bytes of these names in a test whose result the server keeps
 
@@ -429,11 +436,11 @@ typedef struct {
     char *end;
 } ConstantEntry;
 
-// The computed constants of a run. The code reads the list `values`, with an address for each slot: that of the value of a constant in the form of a value of an open type, and
-// NULL before the first use. `ConstantValue.h` describes the memory.
+// The computed constants of a run. Each program table has a list of their values behind its entries, with an address for each slot: that of the value of a constant in the form of a value
+// of an open type. Before the first use, it is a number below `CONSTANT_VERSION_LIMIT`: two tables with the same number have the same constant, so the first use gives its value to both.
+// `ConstantValue.h` describes the memory.
 typedef struct {
-    char **values;
-    int64_t slot_room;                  // of the list
+    char **tables[2];                   // those of the run: both of a side of a traced run, or the one of now, beside `version_tables`
     char *memory, *end, *next;          // NULL before the first value; the entries lie before `end`, and the copies that the run makes now before `next`
     size_t size, place_size;            // of the memory, and of the places in bytes
     uint32_t *places;                   // of the copies in units of 8 bytes, one for each 8 bytes of the regions; empty but for the time of a copy
@@ -533,6 +540,8 @@ typedef struct Task {
     int64_t state;                      // a symbol: `:runnable`, `:done` or `:failed`
     char *result;                       // what the function of the task gave, or the exception that ended it
     char *exception;                    // this exception, or `nothing`
+    char *storage;                      // what the program keeps for this task, or `nothing`
+    bool is_sticky;                     // whether the task stays on the thread of its maker
     char *backtrace;                    // the calls that waited at the exception
     char *code;                         // the function, until the task ends
     TaskList waiting;                   // the tasks that wait for the end of this one
@@ -546,6 +555,28 @@ typedef struct Task {
     RandomState random;                 // of each task but the first one of a run
 } Task;
 
+// A block of `run_in_arena` or of `make_beside` that runs. `Machine` has the innermost one of the task that runs. `Arena.h` describes the memories.
+typedef struct Block {
+    struct Block *before;               // the block around it. For a record without a block, the next one of these
+    struct Block *beside;               // the innermost block of `make_beside` from this one outwards, or NULL
+    const char *frame;                  // an address behind the frame of the function that started the block, and before the frames of its later calls
+    int64_t taken;                      // the bytes that the run took at its start
+    int64_t limit;                      // the number of `search_after`, or 0
+    int64_t opens_at;                   // after its arena joined: how many bytes the run took when the block gets a new one
+    int64_t first_touch;                // the number of the newest touched value at its start
+    int64_t first_used;                 // of `make_beside`: its new values start behind so many bytes of the page `first_page`,
+    int32_t first_page, last_page;      // which can be `NO_PAGE`, and go on in the pages of its memory behind `last_page` in the chain
+    uint16_t memory;                    // the number of the memory that takes the new values while this block is the innermost one
+    uint16_t arena;                     // that of its open arena, or 0
+    uint16_t innermost_arena;           // that of the innermost open arena from this block outwards, or 0
+    bool wants_arena;                   // of `run_in_arena`
+    bool is_beside;                     // of `make_beside`
+    bool starts_chain;                  // of `make_beside`: the common memory has a chain of its new pages until the end of the block
+} Block;
+
+// The kinds of a result for `end_block` of `Machine`: the address of a value, and a value without a reference.
+enum { END_ADDRESS = -1, END_PLAIN = 0 };
+
 // The words of the machine that belong to the task that runs. `Machine` describes them.
 typedef struct {
     Handler *handler;
@@ -554,6 +585,7 @@ typedef struct {
     const MeasureRecord *active_measures[MEASURE_GROUP_COUNT];
     const ConstantRecord *active_constants;
     int64_t stop_delays;
+    Block *blocks;
 } TaskWords;
 
 // What a task has outside of the memory of the run: its stack, and the words of the machine that belong to it. A switch between two tasks saves the words
@@ -763,18 +795,27 @@ typedef struct Machine {
     // `call_system` uses the next one. `call` is the number of a function of Linux for files. The result is its number, or that of its error below 0.
     int64_t (*call_system)(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
     int64_t needed_value;
-    // The entries 148 to 152 are empty.
-    void *other_empty_entries[5];
+    // Before a write of `value` into the value `owner`, `keep_reference` gives what the write puts there: the value or its copy. `run_in_arena`, `make_beside`, `place_beside`,
+    // `search_arena` and `set_search_limit!` use the next four and the entry 186.
+    // `end_block` gets the address of the result, and the number of its type when it is a struct or a tuple with references, `END_ADDRESS` for one address, and `END_PLAIN` for a
+    // value without a reference.
+    char *(*keep_reference)(char **table, const char *owner, char *value);
+    void (*start_arena_block)(char **table, int64_t limit);
+    void (*start_beside_block)(char **table, const char *owner);
+    void (*end_block)(char **table, char *result, int64_t type);
+    void (*search_arena)(char **table);
     // The methods of `write` for an `IOBuffer` use the next one. It adds the bytes of a text to the end of an array of bytes.
     void (*append_text)(char **table, Array *array, const Text *text);
-    // The entry 154 is empty.
-    void *empty_entry;
+    // The size of `region` in a run with pages. The check of a write reads it with `region`.
+    int64_t region_size;
     // The print of a value of an open type uses the next three. `runtime/ShownValue.h` describes them.
     char *(*read_part)(char **table, char *value, int64_t index);
     int64_t (*describe_value)(char **table, int64_t question, const char *value, int64_t index);
     const TypeDescription *(*get_part_type)(char **table, const TypeDescription *type, int64_t index);
-    // The entry 158 is empty.
-    void *last_empty_entry;
+    // The check of a write, in a program that uses `run_in_arena`. While a block is open, this is the address of the numbers of the memories of all pages, and else NULL. The code
+    // calls the entry `keep_reference` only while a block is open. The entry looks here for the memories of the value and of its new owner, and calls the function only when they are
+    // different and the value has not the common one. The entry `region` has the address of the first page.
+    const uint16_t *page_memories;
     // The functions that find a field by its name, such as `getfield(x, name)`, use the next four. `name` is the symbol of a name that is a value, or NULL: then
     // `slot` is the slot `field size` of the name. `take_called_field` gives the field as `enum CalledField` says. `write_called_field` writes a value of an
     // open type and gives NULL. For a value that has not the type of the field, it writes nothing and gives this type. With `types`, it does what `write_field` does.
@@ -832,8 +873,8 @@ typedef struct Machine {
     // the values stand behind the types.
     char *(*select_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
     bool (*has_method_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
-    // The entries 186, 188 and 189 are empty.
-    void *entry_without_use;
+    // `set_search_limit!` uses this one. It gets the bytes that the run takes between two searches of the common memory, or 0. The entries 188 and 189 are empty.
+    void (*set_search_limit)(char **table, int64_t size);
     // `new{typeof(a), typeof(b)}(a, b)` uses this one: `make_type` for `count` type parameters.
     int64_t (*make_computed_type)(char **table, const int64_t *form, const int64_t *types, int64_t count);
     void *empty_entries_before_questions[2];
@@ -852,14 +893,15 @@ typedef struct Machine {
     TakeOutput *take_error_output;      // the same for the text that a program writes to `stderr`
     Text **names;                       // those of the program that runs, which the print reads
     int64_t name_count;
-    char *missing_entry;                // as in its `Program`
     Text **field_names;
     char *region;
+    char *missing_entry;                // as in its `Program`
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
     void (*switch_task)(char **table, TaskRecord *next);
     ConstantValues *constant_values;
     const ConstantRecord *active_constants;     // the innermost computation of the task that runs, or NULL
+    Block *blocks;                      // the innermost block of `run_in_arena` or of `make_beside` of the task that runs, or NULL
 } Machine;
 
 // Gets a type whose name decides something in a run, because the result of a test then depends on this name. It is NULL for a print, whose text is no part of a result.
@@ -999,6 +1041,9 @@ enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPP
 Program open_program(const char *code_path, int64_t slot_count);
 Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count);
 Program copy_program(const Program *program);
+char **copy_table(const Program *program, int64_t made_count);
+static inline char **get_constant_list(char **table) { return table + PLACE_COUNT; }
+static inline bool is_constant_value(const char *entry) { return (uintptr_t)entry >= CONSTANT_VERSION_LIMIT; }
 void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
@@ -1036,6 +1081,8 @@ void take_end_signal(void);
 void finish_end_signal(void);
 void end_at_signal(int number);
 _Noreturn void end_at_asked_signal(void);
+// The code in the empty places of the table of an executable.
+const char *get_missing_method(void);
 // The program of the last call.
 Program *get_called_program(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
@@ -1053,7 +1100,7 @@ Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
 void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void clear_touched_values(TouchedValues *touched);
-void map_constants(Machine *machine, int64_t slot_count);
+void map_constants(Machine *machine, char **table, int index);
 void clear_constants(ConstantValues *constants);
 void close_constants(ConstantValues *constants);
 int64_t find_constant_slot(const ConstantValues *constants, const char *address);
@@ -1122,6 +1169,12 @@ void start_tasks(Machine *machine, const CallStack *stack);
 void switch_task(char **table, TaskRecord *next);
 void save_task_words(const Machine *machine, TaskWords *words);
 void load_task_words(Machine *machine, const TaskWords *words);
+void switch_blocks(Machine *run, Block *blocks);
+void leave_lost_blocks(Block *blocks);
+void leave_ended_blocks(Machine *run, Block *blocks);
+char *keep_reference(char **table, const char *owner, char *value);
+uint16_t enter_common_memory(char **table);
+void leave_common_memory(char **table, uint16_t before);
 int64_t count_open_tasks(void);
 void end_tasks(char **table, bool is_complete);
 void return_to_first_task(char **table);
@@ -1249,7 +1302,10 @@ enum WayStart {
     START_C,                            // C keeps the address
     START_WORD,                         // a word of a variable that can be an address; `number` as for a variable
     START_TASK,                         // a task that waits or can run; `number` is the type of its function, or 0
-    START_STACK                         // the stack of a task; `number` is the type of its function, or 0 for the task that runs
+    START_STACK,                        // the stack of a task; `number` is the type of its function, or 0 for the task that runs
+    // Only for the list of the values that stay alive (`LiveValue.h`):
+    START_CALL,                         // a call that waits; `number` is the slot of its method
+    START_CONSTANT                      // a computed constant, with its slot
 };
 typedef struct {
     int64_t type, index;                // the type of what has the part, and the number of the part from 1 on
@@ -1279,6 +1335,39 @@ void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t b
 void start_value_samples(char **table);
 void end_value_samples(char **table);
 AddWaitingCalls add_waiting_calls;
+
+// What `LiveValue.h` gives about the runs of a function: the most bytes that lived after a search, and the bytes that the run took until then. Then the list of the second run: the calls that waited at
+// this moment, and the words that `write_live_groups` writes, or none.
+enum { LIVE_WORD_ROOM = 1 << 26 };
+typedef struct {
+    int64_t living_bytes, moment_bytes;
+    WaitingCalls calls;
+    int64_t word_count;
+    int64_t words[LIVE_WORD_ROOM];
+} LiveReport;
+void start_live_watch(char **table, LiveReport *report, bool makes_list);
+void start_register_notes(Machine *run);
+int64_t end_live_watch(char **table);
+void list_held_values(char **table, const OldTypes *held, LiveReport *report);
+
+// The frame of a function of the program on a stack. The words of the frame lie between the stack pointer and the return address.
+enum { SAVED_REGISTER_COUNT = 6 };      // `rbx`, `rbp` and `r12` to `r15`, which each function gives back as it got them
+// The registers of the code when it called the machine the last time: `rbx`, `rbp` and `r12` to `r15`, and the place on the stack with the address behind the call, as in `entry_stack`. Only a process that lists its living
+// values notes them (`Samples.c`).
+typedef struct {
+    const char *values[SAVED_REGISTER_COUNT];
+    const char *const *entry;
+} NotedRegisters;
+extern __attribute__((visibility("hidden"))) NotedRegisters noted_registers;
+typedef struct {
+    int64_t slot;                       // of the method, or 0 for made code, which belongs to its caller
+    int64_t distance;                   // the words of the frame
+    bool is_start;                      // it is the frame of the code that started the run
+    int64_t saved_depths[SAVED_REGISTER_COUNT];         // how many words before the return address the function saved each register, or 0
+} StackFrame;
+bool read_stack_frame(const char *instruction, StackFrame *frame);
+int64_t read_block_distance(const char *block, int64_t offset);
+int64_t find_executable_frame(const char *instruction, int64_t *slot);
 // The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
 // the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
 enum { SAMPLED_CALL_LIMIT = 1000, LAST_SAMPLED_CALLS = 100 };
@@ -1296,8 +1385,9 @@ void correct_type_values(char **table, const OldTypes *types);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
 size_t get_written_memory(void);
+size_t get_spare_memory(void);
 void give_back_free_memory(void);
-void delay_searches(int64_t reserve);
+void delay_searches(int64_t reserve, int64_t percent);
 void end_search_delay(void);
 void watch_free_memory(int64_t size, int64_t reserve);
 const Fault *get_fault(void);

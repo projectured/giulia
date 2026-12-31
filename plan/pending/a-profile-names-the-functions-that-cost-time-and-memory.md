@@ -303,7 +303,7 @@ no sample of it. So `BinaryTree` differed by up to 3.4 points. Now `perf` takes 
 
 ## 13. A proposal: the values that stay alive
 
-> Written on 2026-12-28 as a design without code. The owner asked for the design. Nothing of it is approved, and nobody builds it before the owner decides.
+> Written on 2026-12-28 as a design without code. The owner approved it on the same day: way 2 with the moment of 13.4, as `giulia profile <branch> <function> --live`, on the local branch `live-values`, which starts from `memory-profile`, and without a land. The list of an instance and of a server, and way 4, come later.
 
 **The problem.** `--memory` says who makes the values. A program that needs 3 GB can have two causes, and this profile does not tell them apart:
 
@@ -372,6 +372,103 @@ value, and only an instance has the names of its variables.
 
 **The checks, when it is built.** A program with a known tree of values, for which the test counts the bytes of each type itself; two runs give the same answer; the sum of `types` is the number of living bytes of the search; and ten programs that each keep one kind of value too
 long, for which the first three rows of `holders` must name the cause in at least nine.
+
+### 13.6 What is built
+
+The command works for a function of a branch (`runtime/LiveValue.h`, `server/LiveProfile.gl`). Ten programs that each keep one kind of value too long have the cause in the first three rows, and the sum of `types` is the number of living bytes.
+
+- **A walk needs 16 bytes for each value and not 32,** because the way belongs to the group of the value.
+- **A list or a tree has one group.** A value whose type is already on its way belongs to the group of the first value of this type there, with a way such as `Link.next….text`. Without this, a list with 4,000 members has 4,000 ways.
+- **A start names the call that holds the value, and not the call whose frame has the word.** A function saves the registers of its callers in its own frame. The run process reads from the code which register a frame saved, and gives its value to the call that uses the register.
+- **Changed: how the list gets the registers** (2026-12-30). The first form read them with the descriptions of the C compiler for each frame. Since 1c661307e, `giulia` has no such descriptions, so the list got no registers and gave
+  a value that only a register holds to the innermost call. No test saw it, because in each of the ten programs a frame also saved the register. Now the process that makes the list writes some code before each entry of the machine, and this code notes the
+  registers. `test_register` of `LiveProfileTest` has the case.
+- **Changed: when a search of the first run comes.** A search after each 1/32 of the taken bytes made a run of 0.4 s need 8.6 s. Now the next search comes when 1/8 more than the most living bytes can live. So the moment of the answer has at least 8/9 of the most bytes, or at most 1/256 of the
+  taken bytes less.
+
+- **An instance has the list too,** as `giulia profile <instance> --live`. A copy of its process searches and makes the list, so the instance takes its next request at once. The copy gets the entries of the types of the variables, because the table can lack the type of a value that lies in a
+  variable. The way begins with the name of the variable, as in `table.rows[…].text`.
+- **The time of a run with many living values is accepted.** The living bytes of such a run grow all the time, so the searches cost about nine times the last one. A run of 0.4 s with 4 million living values needs 6 s. With 1/4 in place of 1/8 it would need about 3 s, and the moment could have only 4/5 of the most
+  bytes.
+
+- [x] The list of a function and of an instance, the help text, `profile.md`, the guides and [decision 304](../../documentation/design/architecture-decisions.md#304-the-list-of-the-living-values-has-one-way-to-each-value).
+- [x] The near tests, with the new file `LiveProfileTest`: 7 files pass.
+- [x] `CloneTest` uses 96 % of its limit of instructions with a trial seed of this branch. With the older seed in git it uses 116 %.
+- [x] The land with a new seed, the exact run and the comparisons, on 2026-12-31. It is one land on the branch `memory-joined` with the holder that keeps the answers of a test request, and with the open arenas. The owner approved it on 2026-12-29, and also the four larger sizes that the open
+  arenas bring.
+
+The exact run of that land, against the state of `main` before it:
+
+| Measure | Change |
+| --- | --- |
+| the size of `giulia` | +8.2 % |
+| the small run process that `giulia` carries | +7.4 % |
+| the file of a small program | up to +6.9 % |
+| the seed in git | +3.9 % |
+| the compiler compiles its source, instructions | -6.6 % |
+| the compiler compiles its source, largest memory | -21.7 % |
+| a round of `CompilerRounds`, instructions | -9.6 % |
+
+The owner accepted +7.0 %, +5.9 % and +2.3 % for the first, second and fourth row on 2026-12-30. The rest came with the edits of a program that runs, and with lists and matrices of the library. A run process has about 9,500 bytes
+more for the arenas, 8,000 for the living values and 3,000 for the edits. `giulia` has this code two times, because it carries the small run process too. One copy in place of two is a possible gain for a later plan.
+
+The three parts meet at these places:
+
+- **A run with `--live` opens no arenas,** because the two runs must take the same bytes, and an arena opens and ends at another place when a search comes. An instance has no open arena between two
+  requests, because a request whose task still waits is taken back. Its list has the values that came out of an arena.
+- **The walk also takes the values that only a word of a stack names,** and at the end each value that the search kept and no start reached. So the sum of `types` stays the number of living bytes.
+- **A search notes its time and starts the walk in a function of its own** (`note_search`). The frame of `search_from` has no more words than without them, because an old word there would keep a dead value alive.
+- **A process searches before it makes copies of itself only when it has 256 MB of garbage and free pages.** The holder of the whole ProjecturEd always has more than 256 MB of living values, and a search of it needs 0.4 to 0.7 s, so a rule that counts the written pages would search in each
+  repeated test.
+
+### 13.7 The whole editor in an instance: the cause and a proposal
+
+**State:** a cause and a proposal of 2026-12-29. Nothing of it is built, and nothing is approved but the option `--profile` of `build` as a part of step 4 ([section 5.4](#54-an-executable-and-the-server)).
+
+**What happened.** Another session wanted the living values of the whole editor in an instance. Its program file had 138,318 functions, from `build --processor x86-64`. The request `evaluate` that opens a file in the new
+instance had no answer after 277 s, and its job had 8.2 GB. So `profile work --live` never ran. A child of the server had the memory, and the process of the instance had 2 MB.
+
+**The cause.** An instance never reads a program file. It takes its code from the store, and the store had no code that this instance can take:
+
+1. **Another processor.** The file has the code for each x86-64 processor. An instance, a test and a profile take only the code for the processor of this computer.
+2. **Another run process.** The key of a code holds the hash of the run process. The store was a copy from another version of Giulia, so its 144,526 codes did not count.
+3. **Another form of the calls.** A call with a value of an open type records its selection in a test and in an instance, and not in a file ([decision 161](../../documentation/design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)).
+4. **More methods.** A file leaves out the methods for which the program can make no value.
+
+The server writes the new codes into the store only when all of them are ready. So the request that was stopped left none of its codes there.
+
+**The numbers.** Later, the two tests of the same program needed the same kind of code as an instance. They give the counts:
+
+| Codes that the tests need | Count |
+| --- | ---: |
+| all | 155,619 |
+| with the same text as a code of the file: only the processor is different | 104,108 |
+| calls that record their selection | 30,549 |
+| lists of methods for these calls | 14,072 |
+| methods that the file leaves out | 6,465 |
+| others | 425 |
+
+**The memory, from the code and from the peaks of the jobs.** Nobody measured the parts:
+
+- **About 4 GB are there without a compile.** A job that added three functions to this program and built it, with one function to compile, had a peak of 4.4 GB.
+- **Each text for LLVM is in memory three times,** 446 MB for all codes each time. `get_answer_text!` keeps the answer until the end of the request. `make_code_text!` makes a copy without the list of the slots, and then the text with the
+  numbers of the slots. The list of the works keeps the last one until all codes are ready.
+- **The rest is open.** Each copy of the server that runs LLVM starts with the pages of the request, and a page that it writes becomes its own. A memory profile of the server (section 14) shows the values, and not these pages.
+
+**Proposal 1, first: the program file gives the list itself.** `giulia build … --profile` puts the whole run process into the file, as section 5.4 says. A signal then lets the running program write its living values into a
+folder, from a copy of its process, and `giulia profile <folder>` gives the names. The code of the file stays as it is, so the question compiles nothing. It also works in the window of a person. The same file gives the profiles of the time and
+of the memory. **Cost:** the file is larger, and the list needs a build with the option.
+
+**Proposal 2, after it: an instance takes the code that is there.** Three parts, each one is useful alone:
+
+- **The codes go into the store in parts,** so a request that is stopped keeps its work. The texts of a part can go away before the next one, which saves about 1 GB here. The 4 GB of the program stay.
+- **An instance takes the code for each x86-64 processor** when the store has no code for this processor. For this program that is two thirds of the codes. **Cost:** such code can be slower. So a profile of the time keeps the code for this processor.
+- **An instance takes the direct calls of a file,** because no test reads its selections. Then about 6,900 codes are left, and those that they reach. This changes decision 161, which gives an instance the code of the tests
+  because it takes a new program while it runs. So it first needs a proof with updates of an instance.
+
+**Rejected: a key without the hash of the run process.** The code depends on the layout of the values and on the functions of the run process. A key with too little gives wrong code without an error. The gain comes only at a new version of Giulia.
+
+**Until then:** the tests of the branch, run with the same Giulia, bring most of the code that an instance needs. In the trial they ran after the `evaluate`. Nobody tried the `evaluate` again.
 
 ## 14. The results of step 4, the part for the server
 
@@ -445,3 +542,58 @@ The own time of a method has the searches that start at its values. So a method 
 - **`find_place` and `compute_text_hash`** need 18.1 % together. They look up the number of a text, and 5.2 % of it comes from the lines of an answer that is a list of names. An answer with numbers in place of names would not need this.
 
 Nothing of this is repaired.
+
+## 16. Fault 402: `explain` answers "Segmentation fault" for a function without code (2026-12-30, no repair)
+
+The traced run of `explain` has machine code only for the functions that the test called in its normal run. When the traced run takes another way, it can call a function without code. Then the answer
+must say "the run called a function that the test did not call before". When this function gives a struct of more than two numbers, the answer says "Segmentation fault".
+
+```julia
+struct Four
+    a::Int
+    b::Int
+    c::Int
+    d::Int
+end
+make_new(x::Int)::Four = Four(x, x, x, x)
+
+function test_other_way()
+    declares(outside_effect)
+    if is_first_time()        # true only in the normal run: a file, a lock or a clock can do this
+        error("not yet")
+    end
+    made = make_new(5)        # only the traced run comes here
+    return false
+end
+```
+
+- **The cause:** `fill_table` in `runtime/TracedRun.c` puts `stop_unknown_function` into each slot without code. This function takes the table from its first argument. A function whose result is a larger struct
+  gets the address of the result as its first argument, and the table comes after it. So the stop reads the memory of the result as the table.
+- **The proof:** with `Int`, `String`, a mutable struct and a struct of two numbers as the result, the same test gives the right message. With `Four`, it gives the fault each time. The fault is also on
+  354cb181f, the base of `memory-joined`, and probably since `explain` exists.
+- **What is safe:** only the answer of `explain` is wrong. Each normal run has the code of all its functions. The entry of a late function (`enter_late_call` in `runtime/Call.c`) keeps all registers and does
+  not read the table.
+- **How it showed:** `test_end_of_process_of_commit()` stopped in its normal run, because the helper `change_tables` did not wait for a lock of the store. The traced run got no lock. The helper waits now.
+
+## 17. The load of one more commit
+
+The land of this plan with the arenas and the kept answers makes the row "`load` of one more commit, 10000 functions, instructions" 2.2 % larger in an exact run: 6,930 M in place of 6,780 M.
+
+**The cause is the moment of one search for free memory, and not more work.** The request makes three searches on both states. The second one leaves 7.1 MB in place of 2.6 MB, so the third one comes after 188 MB in place of
+64 MB, when 0.51 million values live in place of 0.18 million.
+
+| Measure | Before | With the land |
+| --- | --- | --- |
+| no search in the request | 6,709.8 M | 6,722.9 M (+0.2 %) |
+| an exact run | 6,780 M | 6,930 M (+2.2 %) |
+| an exact run, the second search 20 MB later | 6,905 M | |
+| normal use, where a request searches late | 6,710 M | 6,937 M (+3.4 %) |
+
+In normal use, a request searches after 512 MB in place of 1 GB. This load takes a number of bytes between the two, so it has one search in place of none. The owner accepted this row, up to 3.4 %, on 2026-12-30.
+
+**A related fact for a later plan, not a part of this one:** `giulia load <folder> <branch> <commit>` goes through each older commit of the repository, also when the store is new. For this repository, that is 6,600 commits, about six
+minutes and more than 1 GB. A new repository with only the one commit loads in some seconds within 1 GB.
+
+**This work found a fault of the arenas.** A search that gives up left a part of its marks on the new pages, and took the marks of the pages that a search of an arena left. Then a later search ended the process or freed values that
+the program still used. The two rules are in [decision 162](../../documentation/design/architecture-decisions.md). The test "a search that gives up keeps the values of the arenas" in
+[ArenaTest.jl](../../test/ArenaTest.jl) has a program for each rule, and the random comparison `arenas` finds a break of each rule in 24 rounds: 9 rounds fail without the first one and 3 without the second one.

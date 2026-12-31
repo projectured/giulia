@@ -1365,7 +1365,7 @@ function compare_called_types(random, count)
     for ((name, _), (_, expected, _), result) in find_differences(program_text, ["run_$index" => "" for index in eachindex(run_texts)])
         # A code for one type can say already that no constructor takes the values.
         expected == "no method" && startswith(result.text, "there is no ") && continue
-        if endswith(result.text, "Julia can prefer one of them, and the language does not know which one")
+        if is_no_winner(result)
             counts["no winner in the run"] += 1
         elseif startswith(result.text, "Giulia does not change a value of ")
             counts["a change of a value"] += 1

@@ -139,6 +139,8 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_facts(store, holder, parameters[1], parameters[2])
     elseif command == "profile" && (count == 1 || (count == 2 && parameters[2] == "--all")) && has_samples(parameters[1])
         return answer_samples(store, parameters[1], count == 2)
+    elseif command == "profile" && (count == 2 || (count == 3 && parameters[3] == "--all")) && parameters[2] == LIVE_OPTION
+        return answer_held_values(store, parameters[1], count == 3)
     elseif command == "profile" && count >= 2
         request = read_profile_request(get_texts_behind(parameters, 2), level)
         if request.is_valid

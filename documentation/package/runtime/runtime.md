@@ -552,7 +552,8 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 | --- | --- | --- |
 | `GIULIA_SEARCH_EACH`, `GIULIA_SEARCH_EACH_CHECKS`, `GIULIA_MOVE_ALL`, `GIULIA_CHECK_MEMORY` | each run of a function | the settings of the search for free memory for the tests ([memory.md](memory.md#the-settings-of-the-tests)) |
 | `GIULIA_SEARCH_THREADS` | each run of a function | the largest number of the threads of a search for free memory, from 1 to 64 ([memory.md](memory.md#the-threads-of-a-search)). Another value is an error at the start |
-| `GIULIA_SEARCH_REPORT` | an executable | the file to which the process adds a line about its searches at its end ([memory.md](memory.md#the-report-about-the-searches)) |
+| `GIULIA_ARENAS`, `GIULIA_JOIN_EACH` | each run of a function | the settings of the open arenas for the tests ([memory.md](memory.md#the-settings-of-the-tests)) |
+| `GIULIA_SEARCH_REPORT` | an executable | the file to which the process adds a line about its searches and its arenas at its end ([memory.md](memory.md#the-report-about-the-searches)) |
 | `GIULIA_MISSING_FORM` | an executable | with the value `stop`, a form that Giulia does not have yet ends the run, also when a `catch` waits ([executable.md](executable.md#a-form-that-giulia-does-not-have-yet)) |
 | `TMPDIR`, `TMP`, `TEMP`, `TEMPDIR` | each run of a function | the first one that exists names the folder for files that nobody needs later: that of `tempdir()`, and the one in which [the folder of a test](#the-files-of-a-test) stands |
 | `GIULIA_TEST_POINTS` | `run-instance`, only in a build with `-DTEST_POINTS` | stops the instance at the points that it names, as a kill from outside does |
@@ -579,6 +580,15 @@ hash of the files in `runtime/` and of the options that the command gives. So tw
 with the hash of these sources. The server in the language is this program itself: at its start it copies its own file into the store, when the
 file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) has the steps.
 
+### The order of the fixed variables
+
+The C runtime has about 240 small fixed variables, 8 kB together, and 27 large tables, 5.8 MB together. The system gives a process a page of 4 kB when the process first writes into
+it. So the small variables must lie close together: a new instance writes many of them, and it touches almost no table.
+
+Each fixed table of 2,000 bytes or more has the mark `LARGE_TABLE` of [Runtime.h](../../../runtime/Runtime.h), which puts it into the section `.lbss`, behind all small
+variables. Without the mark, a table that lies between small variables splits them, and each new variable can move a group of them over the border of a page. On 2026-12-30, a new
+instance had 220 kB alone with the marks, and 240 kB without them. `TestRunTest` finds a table without the mark.
+
 ## The files
 
 | File | What it does |
@@ -595,6 +605,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h), [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the samples of a run, and the runs of a function for its profile |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [TypeMatch.h](../../../runtime/TypeMatch.h) | the match of a call with a method with type parameters: a part of `Machine.c` in a file of its own |
+| [Arena.h](../../../runtime/Arena.h), [ArenaValue.h](../../../runtime/ArenaValue.h) | two parts of `Machine.c`: the memories of a run with their pages, their searches and their blocks; the check of a write, the copies, the join and the end of a block ([memory.md](memory.md#the-open-arenas)) |
 | [OpenOperation.h](../../../runtime/OpenOperation.h) | the operations of the language for values of open types, and `convert` for a place with a type |
 | [ConstantValue.h](../../../runtime/ConstantValue.h) | the values of the computed constants: the copy into read-only memory, and the report of a write into it ([memory.md](memory.md#the-values-of-the-constants)) |
 | [MadeType.h](../../../runtime/MadeType.h) | the types that only the run makes, with their descriptions and names, and the arrays and the structs of these types |

@@ -410,6 +410,33 @@ const TASK_PROGRAM = """
         end
         return (fetch(first), fetch(second))
     end
+
+    # What many tasks count.
+    mutable struct Tally{T}
+        "The finished parts."
+        @atomic count::Int
+        @atomic last::Union{Nothing,T}           # the last part
+        @atomic other
+        name::String
+    end
+
+    function count_parts(tally::Tally, items)::Int
+        for item in items
+            push!(tally.tasks, Threads.@spawn count_part(tally, item))
+            push!(tally.tasks, Threads.@spawn :interactive begin
+                wait(item)
+                @atomic find_tally(item).count += 1
+            end)
+        end
+        size = @atomic tally.count
+        @atomic tally.count += size              # one step
+        @atomic tally.count = @atomic(tally.count) + 2
+        size = (@atomicswap :monotonic tally.count = size + 1) + @atomic(:acquire, tally.count)
+        isempty(items) || @atomic tally.last = items[1]
+        task = (Threads.@spawn yield()).queue
+        ccall(:jl_set_task_tid, Cint, (Any, Cint), task, size - 1)
+        return @atomic(tally.count) == 1 ? size : @atomic tally.count
+    end
     """
 
 # Each form of a tuple with names: its types, its values, and the read of a part.
@@ -642,6 +669,12 @@ const PIECES = [
     "Tuple{Int,Int}[(1, 2)]", "Tuple{Int,Int}[(1, 2), x]", "(1, 2)[end]", "Vector{Tuple{Int,Int}}(undef, 3)", "for (y, z) in 1:2:3 end",
     "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end", "with(f, A => 1) do\nend", "with(A => 1) do y\n f(y)\nend", "with()", "with(x)", "with(x, 1)", "with", " = with",
     "with(x; A => 1)", "disable_sigint(x)", "disable_sigint() do\n f(x)\nend", " disable_sigint() do f(x) end", "disable_sigint(() -> x)", "disable_sigint()", "disable_sigint(x, 1)", "disable_sigint(x; a = 1)", "disable_sigint(a = 1)", "disable_sigint", ":disable_sigint", "disable_sigint(x)[1]", "x.disable_sigint",
+    "run_in_arena(x)", "run_in_arena() do\n f(x)\nend", " run_in_arena() do f(x) end", "run_in_arena(; search_after = 5) do\n f(x)\nend", "run_in_arena(search_after = x) do\n return x\nend",
+    "run_in_arena(x; search_after = 1)", "run_in_arena(x, search_after = 1)", "run_in_arena()", "run_in_arena(x, 1)", "run_in_arena(x; a = 1)", "run_in_arena(search_after = 1)",
+    "run_in_arena(x; search_after = 1, search_after = 2)", "run_in_arena", "x.run_in_arena", "run_in_arena(x)[1]", "make_beside(x) do\n f(x)\nend", " make_beside(x) do f(x) end",
+    "make_beside(f, x)", "make_beside(() -> x, x.y)", "make_beside(x)", "make_beside()", "make_beside(f, x, 1)", "make_beside(f, x; a = 1)", "make_beside() do\nend", "make_beside",
+    "place_beside(x, f(x))", " place_beside(x, [1])[1]", "place_beside(x)", "place_beside(x, 1, 2)", "place_beside(x, a = 1)", "place_beside", "search_arena()", " search_arena()",
+    "search_arena(1)", "search_arena", "set_search_limit!(x)", "set_search_limit!()", "set_search_limit!(1, 2)", "set_search_limit!(a = 1)", "set_search_limit!", "run_in_arena(x...)", "place_beside(x...)", "run_in_arena(x; search_after)",
     "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x..., A => 1)", "with(x, y...)", "(+)(x...)", "hasmethod(x...)", "x && f(y...)", "x || (f(1, y...))", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
     "if x => 2\n end", "if x\nelseif x => 2\nend", "while x => 2\nend", "if (x => 2)\nend", "for y in x => 2\nend", "for y in (x => 2)\nend", " x => 2 => 3", " (x => 2) => 3",
     " x =>\n2", " x\n=> 2", " x=>2", " :x=>:y", " x == 1 => y == 2", " x && y => 2", " x => y || 2", " !x => -y", " x in y => 2", " x |> f => 2", " x => y |> f", " x => (1, 2)",
@@ -668,6 +701,12 @@ const PIECES = [
     "Base.Condition += 1", "Base.Condition{Int}", "with(x, Base.Condition => 1)", "with(x; Base.Condition => 1)", "invoke(Base.Condition, Tuple{})", "hasmethod(Base.Condition, Tuple{})", "hasmethod(f, Tuple{Base.Condition})", "function Base.Condition(y) end", " do Base.Condition\nend", "ccall((:f, Base.Condition), Int, ())", "const Base.Condition = 1", "struct Base.Condition end",
     "struct B <: Base.Condition end", " where {T<:Base.Condition}", " where {Base.Condition}", "const A = ScopedValue(Base.Condition)", "const A = ScopedValue{Union{Base.Condition,Nothing}}(nothing)", "x ? @async 1 :a", "x ? @async(1) :a", "@async x +1", "@async x + -1", "@async x ? -1 : 2", "@async x :2", "@async x &1", "@async x *1", "@async x <1", "@async x !y", "@async f(x -1)", "@async (x -1)", "(@async x\n -1)",
     "@async y -> y -1", "@async f(x) || -1", "f(@async while x f(y) end)", "f(@async if x f(y) end)", "f(@async function (y) f(y) end)", "f(@async try f(x) catch end)", "@async try f(x) catch end", "@async while x\n f(x)\nend", "@async f(x) where T", "@async x ::Int",
+    "@atomic x.y", "@atomic x.y = 1", "@atomic x.y += 1", " @atomic x.y -= x", "@atomic x.y += f(x)", "@atomic(x.y)", "@atomic(x.y) + 1", "@atomic(x.y += 1)", "@atomic x.y + 1",
+    "@atomic x", "@atomic x[1].y *= 0x1f", "@atomic x[1] = 1", "@atomic f(x).y = z = 1", "x.y && @atomic x.y = 1", "@atomic y::Int", "@atomic ", " @atomic", "@atomic x.y ? 1 : 2",
+    "@atomic @inbounds x.y", "@inbounds @atomic x.y", "@atomic x.y, 1", "@atomic :monotonic x.y", "@atomic(:acquire, x.y) + 1", "@atomic x.y += 1; x", "@atomic y::Int = 1", "@atomicswap x.y = 1", "@atomic :release x.y = 1", "@atomicswap :acquire x.y = f(x)", "@atomic x.y = @atomic(x.y) + 1",
+    "Threads.@spawn f(x)", "@spawn f(x)", "Threads.@spawn :default f(x)", "Threads.@spawn :default", "Threads.@spawn :default -x", "Threads.@spawn :default - x", "Threads.@spawn :default [x]",
+    "Threads.@spawn :other f(x)", "Threads.@spawn(:default, f(x))", "Threads.@spawn(f(x)).y", "Threads.@spawn", "Threads.@spawn begin f(x) end", "Threads.@spawn :default begin\n f(x)\nend",
+    "Threads .@spawn x", "Base.@spawn x", "Threads.@threads x",
     "rand()", "rand(1:6)", "rand(1:6, 3)", "rand(x, 3)", "rand(1:2:9)", "Random.seed!(1)", " Random.seed!", "Random.rand(1)", " Base.wait", " Base.fetch", " Base.notify", " Base.schedule", "wait(x)", "fetch(x)::Int", "notify(x, 1; all = false)", "schedule(x, 1, error = true)", "schedule(x; error = true)", "yield()", "yield(x)", "Base.isempty(x)", "Base.isempty()", "Base.isempty(x) = 1", " Base.isempty", "Base.isempty(x; y = 1)", "Base._wait2(x, y)", "Base._wait2(x)", "Base._wait2(f(x), y) do z\n z\n end", "errormonitor(x)", "errormonitor(@async x)", "errormonitor()", "sleep(1)", "sleep(x, 1)", "sleep()", "time()", "time() - x", "time = 1", " = time", "time", "x.time", ":time", "time_ns()", "sleep(x; a = 1)", "time -> time()", "current_task()", "Task(x)", "Task(() -> x)", "Task()", "Task", "::Task", "wait", " = wait", "wait()", "x.wait", ":wait", ":Task", "x -> wait(x)",
     "@noinline", "@noinline ", "@noinline\n", "@ noinline ", "@noinline(", "@noinline @noinline ", "@inline ", "@noinline function g(y) return y end", "@noinline function g end\n", "@noinline g(y) = y",
     "@noinline struct B end", "@noinline f(x)", "@noinline function (y) f(y) end", "@noinline #=c=# ", "@noinline;", "x = @noinline f(x)", "noinline", "noinline ",

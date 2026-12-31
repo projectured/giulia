@@ -6,7 +6,8 @@ using .CompilerInJulia: BLOCK_ALIGNMENT, BLOCK_START_SIZE, NO_BLOCK_START, SECTI
 """
 The machine code of the compiler. The place of a function in `slots` is its number `n`, and its slot has the number
 `length(slots) + 1 - n`. The marks of the slots lie in memory in the other direction, so the mark of the function `n` is the
-byte `n` of an array. The compiler reads this array when it records which of its functions ran.
+byte `n` of an array. The compiler reads this array when it records which of its functions ran. The closures in these functions
+have the numbers after `length(slots)`, and no record names them: the function with a closure ran too.
 """
 struct CompilerCode
     slots::Vector{String}
@@ -14,6 +15,8 @@ struct CompilerCode
     other_texts::Vector{String}              # the structs and the constants, which each function can depend on
     signatures::Vector{String}               # the type of the result and those of the arguments, one in each line
     blocks::Vector{Vector{UInt8}}
+    closures::Vector{String}                 # their slots
+    closure_blocks::Vector{Vector{UInt8}}
     callers::Dict{String,Vector{UInt8}}      # for each signature, the code that calls a function of it
 end
 
@@ -35,14 +38,30 @@ function compile_compiler(compiler::Module, source::String)
     is_function(definition) = compiler.find_function_name(program, definition.slot) != 0
     functions, others = filter(is_function, reading.definitions), filter(!is_function, reading.definitions)
     slots = [program.names.texts[definition.slot] for definition in functions]
-    numbers = Dict(slot => length(slots) + 1 - index for (index, slot) in enumerate(slots))
     signatures = [compute_signature(compiler, program, definition) for definition in functions]
-    blocks, callers = with_target_machine(GENERAL_PROCESSOR) do machine
-        map(definition -> make_block(compute_llvm_text(compiler, program, definition.slot, numbers), machine), functions),
+    closures = find_closures(compiler, program, slots)
+    numbers = number_slots(slots, closures)
+    make_slot_block(slot, machine) = make_block(compute_llvm_text(compiler, program, compiler.get_number!(program.names, slot), numbers), machine)
+    blocks, closure_blocks, callers = with_target_machine(GENERAL_PROCESSOR) do machine
+        map(slot -> make_slot_block(slot, machine), slots), map(slot -> make_slot_block(slot, machine), closures),
         Dict(signature => make_block(ask_compiler(compiler, program, compiler.ASK_CALLER, compiler.get_number!(program.names, signature)), machine)
              for signature in signatures)
     end
-    return CompilerCode(slots, map(get_text, functions), map(get_text, others), signatures, blocks, callers)
+    return CompilerCode(slots, map(get_text, functions), map(get_text, others), signatures, blocks, closures, closure_blocks, callers)
+end
+
+"The number of the slot of each function and of each closure of the compiler, as `CompilerCode` describes them."
+number_slots(slots::Vector{String}, closures::Vector{String}) =
+    merge(Dict{String,Int}(slot => length(slots) + 1 - index for (index, slot) in enumerate(slots)), Dict{String,Int}(slot => length(slots) + index for (index, slot) in enumerate(closures)))
+
+"The slots of the closures that some functions call, and of those inside of these closures."
+function find_closures(compiler::Module, program, slots::Vector{String})
+    closures = String[]
+    for caller in Iterators.flatten((slots, closures))
+        called = compiler.read_code(program, ask_compiler(compiler, program, compiler.ASK_CODE, compiler.get_number!(program.names, caller))).slots
+        union!(closures, filter(startswith(compiler.CLOSURE_TYPE_START), program.names.texts[called]))
+    end
+    return closures
 end
 
 function ask_compiler(compiler::Module, program, kind::Int, name::Int)

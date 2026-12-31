@@ -14,7 +14,7 @@ enum { DOUBLE_INVERSE_COUNT = 1 - LEAST_POWER_OF_FIVE, DOUBLE_POWER_COUNT = 326,
 enum { DOUBLE_POWER_BITS = 121, DOUBLE_INVERSE_BITS = 122, SINGLE_POWER_BITS = 61, SINGLE_INVERSE_BITS = 59 };
 
 // `floor(2^k / 5^i) + 1` with `k = pow5bits(i) - 1 + inverse bits`, and `floor(5^i / 2^k)` with `k = pow5bits(i) - power bits`.
-static uint128 double_inverses[DOUBLE_INVERSE_COUNT], double_powers[DOUBLE_POWER_COUNT];
+static LARGE_TABLE(double_inverses) uint128 double_inverses[DOUBLE_INVERSE_COUNT], double_powers[DOUBLE_POWER_COUNT];
 static uint64_t single_inverses[SINGLE_INVERSE_COUNT], single_powers[SINGLE_POWER_COUNT];
 static pthread_once_t tables_once = PTHREAD_ONCE_INIT;
 

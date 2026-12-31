@@ -75,6 +75,8 @@
 //              code of its requests reached, and the fields that a run finds by a name; the count of the computed constants that have a value, and the slot of each
 //   copy:      0 and the process of the copy, which the copy sends when it takes requests, or -1 and the process of the instance; a text: why the instance
 //              can not make a copy, or nothing. The instance closes the connection, so a copy that ends before gives no answer
+//   live:      0, or -1 when the request does not fit the instance; a text: why, or nothing; the bytes of the values that live; the count of the words of their list, and the words
+//              (`LiveValue.h`). A copy of the instance answers and ends, and the instance closes the connection
 // During the code of an evaluate, the instance can send a question: -2 in the place of the outcome, and a text. Its answer is 1 when the command was
 // good, or 0; 1 when the request has an edit now, or 0; and a text. After the answer of a request with an edit, the instance waits for a word: 1 to keep
 // the edit, or 0 to drop it. Its answer to keep is 1, and to drop it is the answer of a request that failed, or 0 without a copy.
@@ -94,7 +96,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5, REQUEST_COPY = 6, REQUEST_TYPES = 7 };
+enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5, REQUEST_COPY = 6, REQUEST_TYPES = 7, REQUEST_LIVE = 8 };
 enum { REFUSED = -1 };                  // the outcome of a request that does not fit the instance
 enum { HAS_OLD_VALUES = 1 };            // the outcome of an update when a value of the instance can not stay in the newer program
 enum UpdateFlag {
@@ -927,6 +929,22 @@ static void tell_branch(void) {
 
 static bool is_type(int64_t slot) { return slot >= 1 && slot <= program.slot_count && program.names[slot] && program.table[slot]; }
 
+// Read the variables with the slots of their types, or 0 for a type without a description. Return why they do not fit the instance, or NULL.
+static const char *take_held_variables(Reader *reader, OldTypes *types) {
+    const char *refusal = NULL;
+    types->variable_count = take_count(reader, 2 * 8);
+    types->variables = allocate(types->variable_count, sizeof *types->variables);
+    for (int64_t index = 0; index < types->variable_count; index++) {
+        Text *name = take_text(reader);
+        const Variable *variable = find_variable(name);
+        free(name);
+        int64_t slot = take_number(reader);
+        if (!variable || (slot != 0 && !is_type(slot))) refusal = "the request names a variable that the instance does not have";
+        else types->variables[index] = (HeldVariable){.type = slot, .bytes = variable->bytes, .size = variable->size};
+    }
+    return refusal;
+}
+
 // Read which values can not stay in the newer program. Return why the lists do not fit the table, or NULL.
 static const char *take_old_types(Reader *reader, OldTypes *types, int64_t *flags) {
     types->slot_count = program.slot_count;
@@ -944,17 +962,8 @@ static const char *take_old_types(Reader *reader, OldTypes *types, int64_t *flag
         if (!is_type(types->pairs[index])) refusal = "a pair of types of the request is outside the table";
     }
     *flags = take_number(reader);
-    types->variable_count = take_count(reader, 2 * 8);
-    types->variables = allocate(types->variable_count, sizeof *types->variables);
-    for (int64_t index = 0; index < types->variable_count; index++) {
-        Text *name = take_text(reader);
-        const Variable *variable = find_variable(name);
-        free(name);
-        int64_t slot = take_number(reader);
-        if (!variable || (slot != 0 && !is_type(slot))) refusal = "the request names a variable that the instance does not have";
-        else types->variables[index] = (HeldVariable){.type = slot, .bytes = variable->bytes, .size = variable->size};
-    }
-    return refusal;
+    const char *variable_refusal = take_held_variables(reader, types);
+    return refusal ? refusal : variable_refusal;
 }
 
 static void free_old_types(OldTypes *types) {
@@ -1043,6 +1052,28 @@ static void answer_types(int connection) {
     send_answer(connection, &answer, 0);
 }
 
+// List the values that live. The search and the entries of the request change only this copy of the instance, so its process ends here.
+static _Noreturn void answer_live_values(int connection, Reader *reader) {
+    OldTypes held = {0};
+    LiveReport *report = map_memory(sizeof *report, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    const char *refusal = take_entries(reader);
+    if (!refusal) refusal = take_held_variables(reader, &held);
+    if (!refusal && reader->is_short) refusal = "the request is too short";
+    if (!refusal) {
+        hold_variables(NULL, 0);
+        forget_last_run(&program);
+        list_held_values(program.table, &held, report);
+    }
+    Writer answer = make_answer();
+    add_number(&answer, refusal ? REFUSED : 0);
+    add_text(&answer, refusal ? refusal : "", refusal ? (int64_t)strlen(refusal) : 0);
+    add_number(&answer, report->living_bytes);
+    add_number(&answer, report->word_count);
+    add_bytes(&answer, report->words, report->word_count * sizeof *report->words);
+    send_answer(connection, &answer, 0);
+    _exit(0);
+}
+
 static void answer_state(int connection) {
     Writer answer = make_answer();
     add_number(&answer, getpid());
@@ -1105,6 +1136,23 @@ static void forget_ended_copies(void) {
     copy_count = kept;
 }
 
+static void add_copy(pid_t copy) {
+    copies = reallocate(copies, (copy_count + 1) * sizeof *copies);
+    copies[copy_count++] = copy;
+}
+
+// Let a copy of the instance list the values that live, while the instance takes its next request. The connection closes, so a copy that ends before its answer gives none.
+static void list_live_values(int connection, Reader *reader) {
+    pid_t copy = fork();
+    if (copy == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        close(listener);
+        if (control >= 0) close(control);
+        answer_live_values(connection, reader);
+    }
+    if (copy > 0) add_copy(copy);
+}
+
 // Be an instance with a name of its own. The copy closes the sockets of the instance, and searches its memory: the instance writes into its pages from now on,
 // so each page without a live value that the copy keeps would cost the machine a page. Then the copy says that it takes requests.
 static void start_copy(int connection, Text *name, const int *files) {
@@ -1152,8 +1200,7 @@ static bool copy_instance(int connection, Reader *reader) {
     close(files[1]);
     free(name);
     if (copy > 0) {
-        copies = reallocate(copies, (copy_count + 1) * sizeof *copies);
-        copies[copy_count++] = copy;
+        add_copy(copy);
         return false;
     }
     char text[160];
@@ -1221,6 +1268,10 @@ static bool serve_connection(int connection) {
         else if (kind == REQUEST_TYPES) answer_types(connection);
         else if (kind == REQUEST_UPDATE) is_connected = update(connection, &reader);
         else if (kind == REQUEST_COPY) is_connected = copy_instance(connection, &reader);
+        else if (kind == REQUEST_LIVE) {
+            list_live_values(connection, &reader);
+            is_connected = false;
+        }
         else if (kind == REQUEST_STOP) {
             Writer answer = make_answer();
             add_number(&answer, getpid());

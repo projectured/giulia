@@ -59,11 +59,12 @@ assistant. The owner approved them with the plan on 2026-12-22.
 | P17 | **Open arenas can lie in each other and in a closed one.** A block starts no task and does not wait: both are errors. | One open arena at a time. A question of the compiler asks other questions, so the inner work would have no arena. |
 | P18 | **A probe comes first,** and it stops the step when less than one half of the bytes become free. The step waits for the JSON editor, as steps 2 to 6, and for the divided check of [the check on all processors](the-check-of-a-program-uses-all-processors.md). **The owner changed the order on 2026-12-26:** the step comes before the divided check. | The work without a probe. Each process of the divided check gives all its memory back at its end, so the gain after it can be small. |
 
-**The probe proposes a change of P14** ([section 9.9](#99-the-probe-of-the-open-arenas)), which the owner decides together with the build of step 7: a check at each write of a reference that a block reaches, and no proof. All these checks cost 0.05 % of the
+**The probe proposes a change of P14** ([section 9.9](#99-the-probe-of-the-open-arenas)): a check at each write of a reference that a block reaches, and no proof. All these checks cost 0.05 % of the
 instructions of the compiler, and a proof from the summaries costs much more than it saves. Nothing turns a check off, as the owner decided.
+The owner approved this form on 2026-12-26, as M8 of [the plan of the memory with threads](a-task-has-a-memory-of-its-own.md#2-what-is-decided).
 
 **With threads, three of these points get another form.** The owner decided on 2026-12-26 that a task can wait inside of its arena and later lend values to other tasks, so P17 does not hold any more. A proposal of the
-assistant changes P15 and P14: the arena joins the older memory at the write, and not at its end, and each write of a reference has the check. [A task has a memory of its own](a-task-has-a-memory-of-its-own.md) has both, and it takes over parts 2 and 3 of step 7 when the owner approves it.
+assistant changes P15 and P14: the arena joins the older memory at the write, and not at its end, and each write of a reference has the check. [A task has a memory of its own](a-task-has-a-memory-of-its-own.md) has both, and it takes over parts 2 and 3 of step 7. The owner approved both forms on 2026-12-26, as M2 and M8 there.
 
 ## 3. How difficult it is
 
@@ -503,8 +504,8 @@ open, these 907 places write 2.3 million references:
 | nothing | 90 | 29 % |
 
 **A check at each of the 907 places costs 0.05 % of the instructions** (14.300 and 14.307 · 10⁹, medians of 8 runs) and 1.8 % more machine code. This check compares the address of the owner with the start of the block. The runs never took the
-way of an older owner, which 4 % of the writes take, and which must also find the block of the new value. So the compiler needs no proof for a write: a check at each write of a reference is enough. This is a proposal of the assistant for
-P14, and the owner decides it together with the build.
+way of an older owner, which 4 % of the writes take, and which must also find the block of the new value. So the compiler needs no proof for a write: a check at each write of a reference is enough. The owner approved this form of
+P14 on 2026-12-26, as M8 of [the plan of the memory with threads](a-task-has-a-memory-of-its-own.md#2-what-is-decided).
 
 **4. Which questions make too little garbage.** One third of the blocks free less than 4 KB, and together 1 % of the bytes. The `set` of 11,985 functions has 261,162 blocks. At the 30 ns of measure 12, all of them cost 8 ms, so no kind needs
 an exception.

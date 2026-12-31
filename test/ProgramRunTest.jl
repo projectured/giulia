@@ -18,8 +18,8 @@ function read_message(process, position, limit)
     return line, position
 end
 
-"The memory that a process does not share, in kB."
-read_private_memory(process) = sum(parse(Int, match[1]) for match in eachmatch(r"Private_\w+: +(\d+) kB", read("/proc/$(getpid(process))/smaps_rollup", String)))
+"The memory that a process wrote and does not share, in kB. A page of a file that it only read is private when no other process has it at that moment, so it does not count."
+read_private_memory(process) = sum(parse(Int, match[1]) for match in eachmatch(r"Private_(?:Dirty|Hugetlb): +(\d+) kB", read("/proc/$(getpid(process))/smaps_rollup", String)))
 
 const NEW_FIELD = ["    speed::Int\n" => "    speed::Int\n    paused::Bool\n", "State(0, 2)" => "State(0, 2, false)",
                    "), state.speed)" => "), state.speed, state.paused)", "State(5, 2)" => "State(5, 2, false)"]

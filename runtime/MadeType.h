@@ -601,6 +601,17 @@ static const int64_t *skip_made_form(const int64_t *form) {
 
 static void write_made_description(char **table, int64_t type);
 
+// The tables of the older versions of a program that changed while it runs (`NewCode.h`). A value can go from a function of one version to that of another one, so each table has each type.
+static struct {
+    char ***items;
+    int64_t count, room;
+} version_tables;
+
+static void set_type_entry(char **table, int64_t type, char *description) {
+    table[type] = description;
+    for (int64_t index = 0; index < version_tables.count; index++) version_tables.items[index][type] = description;
+}
+
 static int64_t get_value_kind(char **table, int64_t type) {
     return is_made_type(type) ? get_made_type(type)->kind : find_julia_part((const TypeDescription *)table[type])->kind;
 }
@@ -1008,7 +1019,7 @@ static void write_made_description(char **table, int64_t type) {
     write_inner_descriptions(table, &get_made_type(type)->fields);
     TypeKey words = {0};
     write_description_words(table, type, get_made_type(type), &words);
-    table[type] = (char *)words.words;
+    set_type_entry(table, type, (char *)words.words);
 }
 
 #ifdef CHECK_MADE_TYPES
@@ -1102,7 +1113,7 @@ static void forget_new_types(char **table) {
         free(table[type]);
         if (run->names[type]) made_name_bytes -= run->names[type]->count;
         free(run->names[type]);
-        table[type] = NULL;
+        set_type_entry(table, type, NULL);
         run->names[type] = NULL;
         if (run->field_names) run->field_names[type] = NULL;
         free_made_type(&made_types[made_count]);

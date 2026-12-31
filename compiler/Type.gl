@@ -333,7 +333,7 @@ end
 # `struct Missing end` has no field. The run process knows its description, because `missing` has a rule of its own in many operations of Julia.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
 # A `Task` and a `Base.Condition` are no exceptions. `runtime/Task.c` makes them, and the fields of a `Task` are those of the struct `Task` of
-# `runtime/Runtime.h`, each one with 8 bytes. A `TaskFailedException` holds the task that failed.
+# `runtime/Runtime.h`. All but `sticky` have 8 bytes, and the next one starts at a multiple of 8. A `TaskFailedException` holds the task that failed.
 # `abstract type IO end` is above each value that takes the bytes of a print, and an `IOBuffer` keeps them in its field `data`. Its field `place` is the place of the next byte, for a read and
 # for a write, or 0 for a buffer that takes writes and stands at its end. Then `tail` is the array `data`, and else an empty array without room for a byte. `writable` is false for the buffer of `IOBuffer(text)`. An `IOContext` gives them to `io`, which is no `IOContext`. It adds one key with its value to those of `next`, and `typeinfo` is the type that the place around a
 # value already shows.
@@ -355,7 +355,11 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_TASK
         fields = Node[]
         add_field!(fields, names, "state", NAME_SYMBOL)
-        for field in ["result", "exception", "backtrace", "code", "first", "last", "next", "holder", "given"]
+        for field in ["result", "exception", "storage"]
+            add_field!(fields, names, field, NAME_ANY)
+        end
+        add_field!(fields, names, "sticky", NAME_BOOL)
+        for field in ["backtrace", "code", "first", "last", "next", "holder", "given"]
             add_field!(fields, names, field, NAME_ANY)
         end
         for field in ["wait", "is_exception", "is_ended", "has_failed", "is_monitored", "active_declaration", "active_writes_declaration", "record",
@@ -457,7 +461,12 @@ function is_fixed_in_julia(type::Int)
     return type == NAME_CONDITION || type == NAME_IO_CONTEXT
 end
 
-const TASK_FIELD_COUNT = 3                    # the first fields of a `Task`, which a program can read: `state`, `result` and `exception`
+const TASK_FIELD_COUNT = 5                    # the first fields of a `Task`, which a program can read: `state`, `result`, `exception`, `storage` and `sticky`
+
+# Whether a program can write a field of a `Task`. The run process writes the others.
+function is_written_task_field(field::String)
+    return field == "storage" || field == "sticky"
+end
 
 # The number of the fields of a type that the print and `objectid` show. The last field of a `ConditionError` is the first number of its fault,
 # which names the condition by the slot of its method. The last field of an `InexactError` and of a `MethodError` is a part of the text of `showerror`, and the second
@@ -487,8 +496,8 @@ function describe_missing_field(type::Int, field::String)
         return "is not for a program: `showerror(io, exception)` writes it"
     elseif type == NAME_BACKTRACE
         return "is not for a program: it names the calls by numbers of the store"
-    elseif type == NAME_TASK && field != "state" && field != "result" && field != "exception"
-        return "is not for a program: the fields that a program can read are `state`, `result` and `exception`"
+    elseif type == NAME_TASK && field != "state" && field != "result" && field != "exception" && !is_written_task_field(field)
+        return "is not for a program: the fields that a program can read are `state`, `result`, `exception`, `storage` and `sticky`"
     elseif type == NAME_CONDITION
         return "is not for a program: it holds the tasks that wait"
     elseif type == NAME_IO_BUFFER

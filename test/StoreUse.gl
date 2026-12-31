@@ -55,6 +55,8 @@ end
 
 function change_tables(server::TestServer, command::String)
     database = open_database(combine_texts([server.folder, "/", STORE_FILE]))
+    # A process of the server can hold a lock of the store.
+    run_commands!(database, "PRAGMA busy_timeout = 20000")
     run_commands!(database, command)
     close_database(database)
 end

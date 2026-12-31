@@ -322,10 +322,11 @@ function set_wrap_result(server::TestServer, expression::String)
     change_good(server, "main", "set", String[], combine_texts(["function wrap(x::Int)::Int\n    return ", expression, "\nend"]))
 end
 
-# The memory that a process does not share with another one, in bytes.
+# The memory that a process wrote and does not share with another one, in bytes. The pages of a file that it only read do not count: a page of the C library is private when no other process
+# has it at this moment.
 function read_private_memory(process::Int)::Int
     path = make_memory_path(process)
-    return read_memory_field(path, "Private_Clean:") + read_memory_field(path, "Private_Dirty:") + read_memory_field(path, "Private_Hugetlb:")
+    return read_memory_field(path, "Private_Dirty:") + read_memory_field(path, "Private_Hugetlb:")
 end
 
 # A step that can not end is a fault. The program keeps the state from before the step, and tries again only after an edit that the step reaches.
