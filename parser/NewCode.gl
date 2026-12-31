@@ -88,6 +88,8 @@ mutable struct NewCode
     known_addresses::Vector{Int}
     known_sizes::Vector{Int}                 # the size of the result of each one
     requests::Vector{RequestCode}
+    type_places::NumberMap                   # the place in `type_codes` of each given type, by its number
+    type_codes::Vector{Any}                  # the code that names it, or `nothing`
     is_reading::Bool                         # whether a read of the store is open
     is_editing::Bool                         # whether an edit of the program is not at its end
     versions::Vector{ProgramVersion}         # the first one is that of the file
@@ -125,7 +127,7 @@ function open_new_code()
     open_llvm()
     ccall((:add_missing_entries, RUNTIME), Cvoid, ())
     return NewCode(own, make_store(), make_no_version(), make_no_version(), make_code_machine(find_processor()), make_text_table(), make_process_code(),
-                   make_text_table(), Int[], Int[], RequestCode[], false, false, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
+                   make_text_table(), Int[], Int[], RequestCode[], make_number_map(), Any[], false, false, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
                    ChangeFacts(0, 0, 0, 0), "", 0)
 end
 

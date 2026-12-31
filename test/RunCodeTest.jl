@@ -43,7 +43,10 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "fetch(@async(mixed[1]::Int))", "fetch(@async(double(count)::Int))", "fetch(@async(fetch(@async(1 + 2))::Int))", "fetch(@async(flag ? count : 5))", "fetch(@async(2 < count < 10))", "fetch(@async(x -> x + count))(3)", "fetch(@async(flag && count > 1))",
     "fetch(@async begin\n    x = mixed[1]::Int\n    return x::Int\nend)", "fetch(Threads.@spawn begin\n    x = mixed[1]::Int\n    return x::Int\nend)", "fetch(@async (x = 3; x * count))", "wait(@async begin\n    flag && println(count)\nend)", "begin\n    task = @async for i in 1:2\n        println(i)\n    end\n    wait(task)\nend", "fetch(@async if flag\n    return 1\nelse\n    return 2\nend)",
     # A given type is a function, and so is a given function with another name.
-    "make(3, 4)", "make(count, 4).y", "T(3.0) + 1", "point isa make", "say(name)", "[make(x, x) for x in 1:2]", "begin\n    make = 3\n    make + 1\nend",
+    "make(3, 4)", "make(count, 4).y", "T(3.0) + 1", "point isa make", "say(name)", "[make(x, x) for x in 1:2]", "begin\n    make = 3\n    make + 1\nend", "Family(rho, 2.0)", "apply_all(triple, [1, 2])", "(() -> make(1, 2))()",
+    # A given type stands in the text of a type, and a name that the code gives a value is a variable of the code.
+    "((x::T) -> x + 1)(count)", "make[point]", "Family{T}(3, 4)", "Union{T,Nothing}[1, nothing]", "count isa Maybe", "make === Point{Int}", "hidden_type(point_of(deep))", "((x::Row) -> x.size)((size = 2,))", "sum_with(T -> T * 2.0, 3)",
+    "let T = x -> x + 1\n    T(3)\nend", "try\n    error(\"no\")\ncatch make\n    make.msg\nend", "begin\n    total = 0\n    for T in 1:3\n        total += T\n    end\n    total\nend", "(; make = 3).make", "((x; T = 2) -> x + T)(1)",
     # A type that only a value holds, so the file does not have the list of its constructors.
     "typeof(Any[point][1])(3, 4)", "typeof(mixed[1])(2.0)", "typeof(Any[deep.value][1])(Point{Float64}(1.0, 2.0)).value.x", "begin\n    kind = Any[Hidden][1]\n    kind{Int}(3).value\nend",
     # The test of two types as a value and in a closure.

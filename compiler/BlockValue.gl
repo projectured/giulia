@@ -302,12 +302,6 @@ end
 
 # --------------------------------------------------------------------------------------------------------------------- a method without a value
 
-# Whether the values that a method returns go away: an own `show`, `print` or `showerror` without a written result type gives no value. So a call has its result before the check of the method,
-# and the methods of `show` for a tree of objects can call each other. In Julia, no caller reads the value.
-function drops_results(tree::Node)
-    return tree.kind == NODE_FUNCTION && is_shown_name(tree.name) && tree.children[2].kind == NODE_NONE
-end
-
 # Let each `return` in a node compute its value and give none. A `return` in a closure is that of the closure.
 function drop_results!(names::TextTable, node::Node)
     for index in 1:length(node.children)

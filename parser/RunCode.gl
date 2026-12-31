@@ -54,8 +54,10 @@ end
 function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
     refuse_new_definitions(given_code)
     refuse_wrong_returns(given_code, true)
+    new_code = get_new_code()
+    refuse_in_hook(new_code, "run new code")
+    code = name_given_types!(new_code, given_code, names, values)
     writer = make_code_writer()
-    code = given_code
     used_names = Symbol[]
     given = Any[]
     push!(given, given)
@@ -67,15 +69,17 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
     end
     variable = find_free_name(write_code_text(code))
     language_names = Symbol[]
+    new_names = Any[]
     for index in 1:length(used_names)
         name = used_names[index]
         if find_number(writer.names, string(name)) != 0 && !is_operator_name(string(name))
             push!(language_names, name)
             used_names[index] = make_given_name(variable, name)
+            push!(new_names, used_names[index])
         end
     end
     if length(language_names) > 0
-        code = rename_given_names(code, language_names, variable)
+        code = rename_given_names(code, language_names, new_names)
     end
     if has_own_return(code)
         # Each path of a text ends without a value, or none does. The condition is always true, and it gives the last `return` a path also when each path of the code ends before.
@@ -86,8 +90,6 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
         write_kept_value!(writer, variable, code)
     end
     text = make_text(writer.bytes)
-    new_code = get_new_code()
-    refuse_in_hook(new_code, "run new code")
     types = list_given_types(given)
     key = make_known_key(used_names, types, text)
     number = find_number(new_code.known_codes, key)
@@ -305,6 +307,147 @@ function throw_code_fault(message::String)
     throw(CodeException(1, message))
 end
 
+# ------------------------------------------------------------------------------------------------------------------------ the types among the given values
+
+# The code with the text of each given type in the place of its name, where the code writes a type: `x::T` with `T = Point{Int}` means `x::Point{Int}`. In each other place, such as `T(3, 4)`,
+# the name is a variable. A name stays a variable in each place when the code gives it another value, as in `T = 3`, or when a name in the text of the type means something else in the code.
+function name_given_types!(new_code::NewCode, code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
+    type_names = Symbol[]
+    texts = Any[]
+    for index in 1:length(names)
+        if values[index] isa Type && has_code_name(code, names[index]) && !binds_name(code, names[index])
+            text = find_type_code!(new_code, values[index])
+            if text !== nothing && !has_hidden_name!(new_code, text, code, names, values)
+                push!(type_names, names[index])
+                push!(texts, text)
+            end
+        end
+    end
+    if length(type_names) == 0
+        return code
+    end
+    return rename_types(code, type_names, texts)
+end
+
+# The code with other code in the place of each name of the list that stands in the text of a type. The code of a `quote` stays.
+function rename_types(code::Any, names::Vector{Symbol}, codes::Vector{Any})::Any
+    if !(code isa Code)
+        return code
+    end
+    head = string(code.head)
+    if head == "quote"
+        return code
+    elseif head == "curly" || head == "<:"
+        return rename_given_names(code, names, codes)
+    end
+    parts = Any[]
+    for index in 1:length(code.args)
+        part = code.args[index]
+        # `x::T`, `T[1, 2]` and `T[x for x in list]`.
+        if head == "::" && index == length(code.args) || (head == "ref" || head == "typed_comprehension") && index == 1 && part isa Symbol
+            push!(parts, rename_given_names(part, names, codes))
+        else
+            push!(parts, rename_types(part, names, codes))
+        end
+    end
+    return Code(code.head, parts)
+end
+
+# Whether a name in the text of a type means something else in the new code: the code gives it a value, or it is another given value.
+function has_hidden_name!(new_code::NewCode, text::Any, code::Any, names::Vector{Symbol}, values::Vector{Any})::Bool
+    if text isa Code
+        for part in text.args
+            if has_hidden_name!(new_code, part, code, names, values)
+                return true
+            end
+        end
+        return false
+    elseif !(text isa Symbol)
+        return false
+    end
+    for index in 1:length(names)
+        if names[index] == text
+            return !(values[index] isa Type) || find_type_code!(new_code, values[index]) !== text
+        end
+    end
+    return binds_name(code, text)
+end
+
+# Whether the code gives a name a value: an assignment, an argument of a closure or of a local function, a variable of a loop, of a `let` or of a `catch`.
+function binds_name(code::Any, name::Symbol)::Bool
+    if !(code isa Code) || code.head == Symbol("quote")
+        return false
+    end
+    head = string(code.head)
+    if length(code.args) > 0 && (head == "=" || head == "->" || head == "function" || head == "let") && sets_name(code.args[1], name)
+        return true
+    elseif head == "try" && length(code.args) > 1 && sets_name(code.args[2], name)
+        return true
+    end
+    for part in code.args
+        if head == "local" && sets_name(part, name) || binds_name(part, name)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a name gets a value in the left side of an assignment or in an argument, such as `(a, b)`, `x::Int`, `size = 2` or `items...`.
+function sets_name(target::Any, name::Symbol)::Bool
+    if target isa Symbol
+        return target == name
+    elseif !(target isa Code)
+        return false
+    end
+    head = string(target.head)
+    if head == "=" || head == "kw" || head == "::" && length(target.args) == 2
+        return sets_name(target.args[1], name)
+    elseif head == "tuple" || head == "parameters" || head == "..." || head == "block" || head == "call" || head == "where" || head == "<:"
+        for part in target.args
+            if sets_name(part, name)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# The code that names a type of the program, or `nothing` when the type has no name in the language, such as the type of a closure.
+function find_type_code!(new_code::NewCode, type::Any)::Any
+    number = with(GIVEN_VALUES => Any[type]) do
+        return ccall((:get_described_type, RUNTIME), Int, (Int,), 1)
+    end
+    place = find_value(new_code.type_places, number)
+    if place == 0
+        push!(new_code.type_codes, read_type_code!(new_code, number))
+        place = length(new_code.type_codes)
+        set_value!(new_code.type_places, number, place)
+    end
+    return new_code.type_codes[place]
+end
+
+function read_type_code!(new_code::NewCode, number::Int)::Any
+    text = use_program!(new_code) do
+        type = find_process_type!(new_code, number)
+        if type == 0
+            return ""
+        end
+        bound = new_code.open.bound
+        return show_names(bound, show_function_types(get_text(bound.program.names, type)))
+    end::String
+    if text == "" || ncodeunits(text) > GIVEN_TYPE_LIMIT
+        return nothing
+    end
+    try
+        return parse_code(text)
+    catch exception
+        if exception isa CodeException
+            return nothing
+        end
+        rethrow()
+    end
+end
+
 # ------------------------------------------------------------------------------------------------------------------------ the value of the code
 
 # A name that a text does not have in any place.
@@ -327,12 +470,12 @@ function make_given_name(variable::String, name::Symbol)
     return Symbol(combine_texts([variable, "_", string(name)]))
 end
 
-# The code with another name for each given value of the list. The name of a field, the name before the `=` of a keyword and the code of a `quote` stay.
-function rename_given_names(code::Any, names::Vector{Symbol}, variable::String)::Any
+# The code with other code in the place of each name of the list. The name of a field, the name before the `=` of a keyword and the code of a `quote` stay.
+function rename_given_names(code::Any, names::Vector{Symbol}, codes::Vector{Any})::Any
     if code isa Symbol
-        for name in names
-            if name == code
-                return make_given_name(variable, name)
+        for index in 1:length(names)
+            if names[index] == code
+                return codes[index]
             end
         end
         return code
@@ -348,26 +491,26 @@ function rename_given_names(code::Any, names::Vector{Symbol}, variable::String):
         if code.head == :kw && index == 1
             push!(parts, part)
         elseif code.head == Symbol("quote")
-            push!(parts, rename_inserted_names(part, names, variable))
+            push!(parts, rename_inserted_names(part, names, codes))
         elseif code.head == :braces && part isa Code && length(part.args) == 2
-            push!(parts, Code(part.head, Any[part.args[1], rename_given_names(part.args[2], names, variable)]))
+            push!(parts, Code(part.head, Any[part.args[1], rename_given_names(part.args[2], names, codes)]))
         else
-            push!(parts, rename_given_names(part, names, variable))
+            push!(parts, rename_given_names(part, names, codes))
         end
     end
     return Code(code.head, parts)
 end
 
 # The code of a `quote`, in which only the values behind a `$` read a variable.
-function rename_inserted_names(code::Any, names::Vector{Symbol}, variable::String)::Any
+function rename_inserted_names(code::Any, names::Vector{Symbol}, codes::Vector{Any})::Any
     if !(code isa Code)
         return code
     elseif code.head == Symbol("\$")
-        return rename_given_names(code, names, variable)
+        return rename_given_names(code, names, codes)
     end
     parts = Any[]
     for part in code.args
-        push!(parts, rename_inserted_names(part, names, variable))
+        push!(parts, rename_inserted_names(part, names, codes))
     end
     return Code(code.head, parts)
 end
@@ -388,7 +531,7 @@ function check_closure_keywords(code::Code, names::Vector{Symbol})
             target = keyword.args[1]
         end
         for name in names
-            if has_code_name(target, name)
+            if sets_name(target, name)
                 refuse_code(combine_texts(["`", string(name), "` is a given value, a name of the language and the keyword of a closure; give the keyword or the value another name"]))
             end
         end
