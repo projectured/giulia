@@ -157,16 +157,15 @@ end
         @test find_messages(in_method(body)) == []
     end
     @test only(find_messages(in_method("for i in enumerate()\n end"))) |> contains("`enumerate` needs a value")
-    for name in ("enumerate", "zip")
-        @test only(find_messages("function $name(a::Int)\n return 1\nend")) == "$name is a function of the language"
-    end
+    @test only(find_messages("function zip(a::Int)\n return 1\nend")) == "zip is a function of the language"
+    @test only(find_messages("function enumerate(a::Int)\n return 1\nend")) |> endswith("enumerate is a function of the language; a method of it for a struct has the name `Base.enumerate`")
     @test only(find_messages("function Base.zip(a::Int)\n return 1\nend")) |> contains("`zip` of Julia takes no method of a program here")
     @test only(find_messages("function Base.enumerate(a::Int)\n return 1\nend")) |> contains("a method of `Base.enumerate` has one argument for each value")
     for body in ("for i in zip()\n end", "for i in zip(a)\n end")
         @test any(contains(zip_form), find_messages(in_method(body)))
     end
-    for (name, values) in (("enumerate", "a"), ("zip", "a, b"))
-        @test only(find_messages(in_method("for i in $name($values; c = 1)\n end"))) == "`c = 1`: `$name` takes no keyword"
+    @test only(find_messages(in_method("for i in zip(a, b; c = 1)\n end"))) == "`c = 1`: `zip` takes no keyword"
+    for name in ("enumerate", "zip")
         @test only(find_messages(in_method("for i in $name(a...)\n end"))) |> contains("the call of `$name` with a list is not in the language yet; give it each value")
     end
 
@@ -174,6 +173,7 @@ end
     make_method(values, names = "(index, item)"; arguments = "items") = "function f($arguments)\n    for $names in $values\n    end\n    return 0\nend"
     @test find_first_errors(make_method("enumerate(5)")) == ["`for` needs an array or a text, the value gives Int"]
     @test only(find_first_errors(make_method("enumerate([1], 2)"))) |> startswith("there is no method enumerate(Vector{Int}, Int); `enumerate(items)` as a value needs a method of the program")
+    @test find_first_errors(make_method("enumerate([1]; c = 1)")) == ["`enumerate` takes a keyword only with a method of the program"]
     @test find_first_errors(make_method("enumerate(Cell(1))")) == ["there is no method iterate(Cell); `for` calls it for the first element, so write `Base.iterate`"]
     @test find_first_errors(make_method("enumerate(missing_name)")) == ["there is no variable or constant missing_name"]
     @test find_first_errors(make_method("enumerate([1])", "(index, item, other)")) == ["each pass of the loop gives Tuple{Int,Int}, which has fewer than 3 parts"]

@@ -330,7 +330,8 @@ function has_mapped_tuple(program::Program, name::Int, types::Vector{Int})::Bool
     return length(types) == 2 && (types[2] == NAME_NAMED_TUPLE || is_named_tuple_type(program.names, types[2])) && is_map_name(program, name)
 end
 
-# Whether a call can be `map(f, size)` for a value of an open type that is a tuple with names. The selection has only the methods of the program, so a run that finds no method for such values ends.
+# Whether a call can be `map(f, size)` for a value of an open type that is a tuple with names. The selection has no row for the method of the language, so a run that finds no other method for such
+# values ends.
 function can_map_named_tuple(program::Program, call::Int)::Bool
     types = get_selecting_types(program.names, call)
     return length(types) == 2 && can_meet(program, types[2], NAME_NAMED_TUPLE) && has_map_name(program, call)
