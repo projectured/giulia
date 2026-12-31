@@ -1,7 +1,7 @@
 # The tree of a definition. Each node has a kind, a name and its children.
 
 const NODE_NONE = 1                          # a part that is not written
-const NODE_STRUCT = 2                        # its supertype, when it is written, and its fields
+const NODE_STRUCT = 2                        # its supertype, when it is written, and its fields. A `primitive type` has a `NODE_INTEGER` with its bits in the place of the fields
 const NODE_FUNCTION = 3                      # its arguments as a list, its written result type or none, its block, and a `NODE_BRACES`, a `NODE_TYPE_PARAMETERS`
                                              # and a `NODE_NOINLINE` when it has them
 const NODE_LIST = 4
@@ -312,6 +312,27 @@ function is_struct(node::Node)
     return node.kind == NODE_STRUCT || node.kind == NODE_MUTABLE_STRUCT
 end
 
+# The bits of a `primitive type`, or 0 for each other definition. Its tree is that of a struct that can not change, because a value of both lies in its place without an address.
+function get_primitive_bits(node::Node)
+    if node.kind == NODE_STRUCT
+        for child in node.children
+            if child.kind == NODE_INTEGER
+                return child.name
+            end
+        end
+    end
+    return 0
+end
+
+function is_primitive_type(node::Node)
+    return get_primitive_bits(node) != 0
+end
+
+# Whether a node is a struct whose fields stand in lines of their own. A `primitive type` stands in one line.
+function has_field_lines(node::Node)
+    return is_struct(node) && !is_primitive_type(node)
+end
+
 # Whether a node is a value that is written in the text: a number, a character, a symbol, a `Bool` or a text.
 function is_literal(node::Node)
     return node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || node.kind == NODE_CHARACTER || node.kind == NODE_SYMBOL || node.kind == NODE_BOOL ||
@@ -352,11 +373,11 @@ function is_type_definition(node::Node)
     return is_struct(node) || node.kind == NODE_ABSTRACT_TYPE
 end
 
-# The fields of a struct as a block. It has the number of the struct, so its notes are those of the struct.
+# The fields of a struct as a block. It has the number of the struct, so its notes are those of the struct. A `primitive type` has none.
 function get_field_block(node::Node)
     fields = Node[]
     for child in node.children
-        if child.kind != NODE_SUPERTYPE && child.kind != NODE_TYPE_PARAMETERS
+        if child.kind != NODE_SUPERTYPE && child.kind != NODE_TYPE_PARAMETERS && child.kind != NODE_INTEGER
             push!(fields, child)
         end
     end

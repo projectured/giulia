@@ -5583,7 +5583,7 @@ of `giulia merge … --only` names what a merged definition uses and the target 
   [The plan](../../plan/pending/a-merge-brings-single-definitions.md#11-what-step-3-built) has the times.
 - **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, whose model gives the same fields.
 
-## 215. `Type` is an abstract type above `DataType`, and no value
+## 215. `Type` is an abstract type above `DataType`, and as a value it is a `UnionAll`
 
 **Built** on 2026-12-24, before part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), because an exception of the cells of the editor has the field `cell_type::Type`
 ([Type.gl](../../compiler/Type.gl), [Description.gl](../../compiler/Description.gl), [FieldName.gl](../../compiler/FieldName.gl)). **The owner** ordered the field on 2026-12-24. The points below are proposals of the assistant.
@@ -5592,8 +5592,10 @@ of `giulia merge … --only` names what a merged definition uses and the target 
 - **It stands above `DataType` as `AbstractChar` stands above `Char`.** So the selection of a method, `isa`, a union, a limit of a type parameter and the change of a value in a place need no rule of their own.
 - **It is no other name for `DataType`.** Then `f(kind::Type)` and `f(kind::DataType)` would be one method, and Julia has two. And `Type{Int}`, which selects a method by the type, needs a type above it later.
 - **A place of the type `Type` holds a box,** as each place of an open type does. The value in it is the address of the description, as in a place of the type `DataType`.
-- **`Type` is no value.** The check refuses the name as a value, as it does for `Vector`. When only the run knows
-  the struct, `fieldtype` of such a field ends the run. For this, the description of `Type` has the kind of a union with the one member `DataType`.
+- **`Type` as a value has the type `UnionAll`,** as in Julia, and so have `AbstractVector` and `AbstractMatrix`. The value is the address of the description that `isa` and the selection have already, so the check of a value alone decides this.
+  The description of `Type` has the kind of a union that names `DataType`, `UnionAll` and `Union`, with a mark that it is no union. The editor needs these values: a table gives a printer for each type of a value, with a row for `Type`, and a
+  search for a place in a layout takes the type of the place, such as `AbstractVector`.
+- **`AbstractVector` and `AbstractArray{<:Any,1}` are one type** in the language, so `===` gives `true` for them. Julia gives `false`, and `true` for `==`.
 - **The functions that find fields take a value of the type `Type`,** because each such value is a type.
 - **Rejected:** a place of the type `Type` that holds the address of the description without a box. Each function of the run process that reads an open value would need a second form for this one type.
 - **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each place and each use with stock Julia, and the comparison `prints`, whose random structs and arrays have places of this type.
@@ -5610,6 +5612,8 @@ for a program.
   `ASK_SELECTION` for `f(DataType)` says so with one more line. So the first such method of `f` checks its callers again and runs their tests again, and each later one does not.
 - **The key of a value that is a type is the address of its description.** The code reads it from the value without a call and without a branch. Only the block of a function with a `Type{…}` asks for this key. Without this rule,
   each function that takes a `DataType` would make a row for each type. The block also has the numbers of `DataType` and `UnionAll`, so the run finds which of the two the type has as a value, and selects `f(::UnionAll)` for `NamedTuple`.
+- **The `Tuple{…}` of a `hasmethod` and an `invoke` takes `Type{Label}`, `Type{<:Item}` and `Type{T}` too.** The question has the same key as a call with the type as its value. An `invoke` tests the value first, and its `TypeError` names
+  `Type` without the braces, because the language has no value for `Type{Label}`. The editor copies a list with such an `invoke`, from the method of one cell type to the method of all cell types.
 - **Rejected:** a type `Type{Label}` with a number and a description, as `Box{Int}` has. The run would make one for each type that reaches such a call, and a run whose program can change makes no type.
 - **Rejected:** `Type{Label}` as the type of a variable, a field or an element. The editor has none, and each place would need the change from `Type{Label}` to `DataType`.
 - **Shown by:** [TypeSelectionTest.jl](../../test/TypeSelectionTest.jl), which compares calls with a type in the text, with a `DataType` and with a value of the type `Any` with stock Julia, and random methods with `Type{…}` in the
@@ -5656,7 +5660,7 @@ proposals of the assistant. [language.md](../package/compiler/language.md#a-type
 - **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field. The run process makes the box with the right type. The field `expected` of a `TypeError` has the type `Type`, as in Julia.
 - **The description of `Type` names each of these types,** as the one of a union names its members. A mark in it says that `Type` is no union, because `Type` is not below `Union{DataType,UnionAll}`.
 - **A type parameter as a value keeps the type `DataType` in a general code.** The run ends before such a code can use a type parameter that stands for `NamedTuple`, so no value has a wrong type.
-- **Rejected:** `NamedTuple` as no value, as `Type` is. The editor has places of the type `NamedTuple`, and `fieldtype` of such a field must give it.
+- **Rejected:** `NamedTuple` as no value. The editor has places of the type `NamedTuple`, and `fieldtype` of such a field must give it.
 - **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl) and [OpenStructTest.jl](../../test/OpenStructTest.jl), which compare each use with stock Julia, and the random comparisons `prints` and `type-parameters`, whose programs have values of this type.
 
 ## 230. A request keeps its state of the store, and writes code and results beside it
@@ -7315,6 +7319,12 @@ The type of a closure names the machine code that makes it, so the two calls giv
 - **Two closures that are not the same can have one `objectid` and one `hash`,** when only a closure in the type of a type parameter tells them apart. The number of such a type comes from the place of its closure alone, because one code can
   know a type of a variable that another code does not know. Two closures that are the same always have one number.
 - **`typeof(a) === typeof(b)`** has the two values, so it gives the answer of Julia. When a program compares only two types and a variable has an open type, no answer is right for each value. Then the run ends with a message, as `isbitstype` does. It never gives a wrong answer in silence.
+- **A closure can use the type of another closure,** as `() -> T[]` does in `make_typed(hold(1.5, 1))` with `hold(value, size::S) where {S} = () -> value`. Julia has another `T` for `hold(nothing, 1)`, and the type here is the same one. Then `===`, `==`, `isequal` and
+  `typeof(a) === typeof(b)` of two such closures end the run with the message too.
+  - **Price:** `f === f` ends the run for such a closure `f` without a variable, where Julia gives `true`. Each value of its type has one address, so nothing says that the two are one value. With a variable, a value of an open type at one address is
+    itself. A closure that does not use the type parameter is not concerned.
+- **A closure of a method without type parameters has no mark of its place,** because one machine code makes it. When a variable has an open type, Julia still gives two values two types. The type here is one, and `typeof(a) === typeof(b)` gives `true`
+  in silence (fault 452). `===` of two values of `struct Tag{F} end` with such a type for `F` does this too, because no field holds the closure. A mark for these closures gives the answer of Julia there, and it ends the run at each `S === T` and each `Dict` with such a type as a key. So it needs a count in the programs that people run first.
 - **Values that are no closures keep their way.** The new comparison starts only after two type numbers differ and both descriptions have the mark for such a closure.
 - **A method with one type parameter for two arguments still sees two types.** `f(a::F, b::F) where {F}` takes no two closures that two codes made, because the selection of a method reads the type numbers. `value isa F`, `S <: T` and the type of `[a, b]` read them too, so they give another answer than Julia
   ([language.md](../package/compiler/language.md#closures-and-functions-as-values)).
@@ -7914,6 +7924,22 @@ sizes = measure.(texts, 2) .^ base
 - **Rejected: the steps of Julia,** where `broadcasted` makes a tree of objects, and `materialize` runs it. Each step needs exact code for types that name the whole expression, and the compiler can not run a method that makes the code of such a loop.
 - **Rejected: the parser writes the list from a rule.** The number of the elements needs the types of the values, which the parser does not know.
 - **Shown by:** [DottedCallTest.jl](../../test/DottedCallTest.jl), with random calls of known and of open types beside stock Julia, and the forms of the text in [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
+
+## 357. A primitive type is a struct with hidden bits
+
+**Built in [Parser.gl](../../compiler/Parser.gl), [Layout.gl](../../compiler/Layout.gl), [Checker.gl](../../compiler/Checker.gl) and [Runtime.h](../../runtime/Runtime.h).** This is a choice of the assistant. The owner said on 2026-12-31 that the
+conversion of ProjecturEd comes first, and its package JuliaSyntax has such a type.
+
+`primitive type Kind 16 end` is a type of Julia whose value is only a number of bits. A value of it is a struct that can not change with one hidden field: the number without a sign that has these bits.
+
+- **Why:** a struct with one `UInt16` has the size and the place of a `UInt16`. Each part of the compiler and of the run process that takes a struct takes the new type too: `===`, `hash`, arrays, unions, boxes, type parameters and
+  the print, which gives `Kind(0x0005)` as Julia does.
+- **What a program sees is the type of Julia.** The field has a name with blanks, so no text can name it, and `fieldnames`, `fieldcount`, `getfield` and `hasfield` find no field. There is no default constructor and no `new`. `isstructtype` is
+  `false`. For a type that only the run knows, the description of the type has a kind of its own, `VALUE_PRIMITIVE`.
+- **`reinterpret` is the only way in and out,** as in Julia. It takes and gives numbers and primitive types of one size.
+- **Rejected: a plain type such as `UInt16`.** The compiler knows a plain type by a fixed number, and the type of a program has none.
+- **Left out: other sizes than 8, 16, 32 and 64 bits.** The language has no number with them, so no program could make a value.
+- **Shown by:** [PrimitiveTypeTest.gl](../../test/PrimitiveTypeTest.gl), which stock Julia runs too.
 
 ## 358. The low bits of a number, the members of a union, and `map` with names that only the run knows
 

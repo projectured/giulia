@@ -47,6 +47,10 @@ function test_code_of_a_definition()
         "Code(:struct, Any[false, Code(:<:, Any[:Point, :Shape]), Code(:block, Any[Code(:(::), Any[:x, :Int])])])")
 end
 
+function test_code_of_a_primitive_type()
+    return is_code("primitive type Kind 16 end", "Code(:primitive, Any[:Kind, 16])") && is_code("primitive type Kind <: Item 8 end", "Code(:primitive, Any[Code(:<:, Any[:Kind, :Item]), 8])")
+end
+
 function test_code_of_a_quote()
     return is_code(":(\$a + 1)", "Code(:quote, Any[Code(:call, Any[:+, Code(:\$, Any[:a]), 1])])")
 end

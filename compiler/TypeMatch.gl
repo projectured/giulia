@@ -553,6 +553,14 @@ function find_constructor_signature(program::Program, slot::Int)::MethodSignatur
     return MethodSignature(list_field_types(tree), get_type_parameters(tree))
 end
 
+# The types of what a value of a struct holds: those of its fields, or the number with the bits of a `primitive type`.
+function list_memory_types(tree::Node)
+    if is_primitive_type(tree)
+        return [get_bits_type(get_primitive_bits(tree))]
+    end
+    return list_field_types(tree)
+end
+
 function list_field_types(tree::Node)
     types = Int[]
     for field in tree.children

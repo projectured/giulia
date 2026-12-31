@@ -750,11 +750,11 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
             "nothing" => "Nothing is no `mutable struct`, so `setfield!` can not change its fields",
             "names" => "the language does not have all fields of Vector{Int64}",
             "exception" => "the field msg of ArgumentError can have another type in Julia, so `fieldtype` does not give it",
-            "type" => "the field type of Kind has the type `Type`, which is no value in the language", "task" => task_text, "result" => task_text]
+            "task" => task_text, "result" => task_text]
     program = compile_program(FIELD_LIMIT_PROGRAM)
     results = run_calls(program, ["run_field" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
-    @test find_differences(program, FIELD_LIMIT_PROGRAM, ["run_field" => "tuple"]) == []
+    @test find_differences(program, FIELD_LIMIT_PROGRAM, ["run_field" => "tuple", "run_field" => "type"]) == []
     @test all(result -> result.outcome == Giulia.stopped, results)
 end
 

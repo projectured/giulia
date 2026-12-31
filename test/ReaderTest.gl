@@ -47,6 +47,20 @@ function test_reader_takes_abstract_types_unions_and_guards()
         "function f(x, items)\n x && g(items...)\n x || (g(1, items...; k = 2))\n return 2\nend"])
 end
 
+# A primitive type has a number of bits in the place of the fields.
+function test_reader_takes_primitive_types()
+    return are_read([
+        "primitive type Kind 16 end", "abstract type Item end\nprimitive type Kind <: Item 8 end", "primitive type Place{T} 64 end",
+        "primitive type\nKind\n32\nend", "function f(primitive, type)\n return primitive + type\nend"])
+end
+
+function test_reader_refuses_a_wrong_primitive_type()
+    texts = ["primitive type Kind end", "primitive type Kind 7 end", "primitive type Kind 0 end", "primitive type Kind 128 end", "primitive type Kind size end", "primitive type 16 end",
+             "primitive type Kind 16\n x::Int\nend", "primitive type Kind <: 16 end", "primitive type Kind 16.0 end", "primitive type Kind 0x10 end"]
+    return are_rejected(texts, 1, "write a primitive type as `primitive type Name 16 end`") &&
+           are_rejected(["struct Kind\n 16\nend", "mutable struct Kind\n 16\nend"], 2, "write each field as")
+end
+
 function test_reader_gives_the_slot_of_each_constant()
     return read_slot_lines("const A = 1\nconst B = -5\nconst C = true\nconst D = \"text\"") == "A\nB\nC\nD"
 end

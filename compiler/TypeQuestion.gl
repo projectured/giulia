@@ -203,12 +203,12 @@ function needs_type_test(program::Program, side::Node)
     return !is_subtype(program, side.type, NAME_TYPE_TYPE)
 end
 
-# Whether a type is no value of the language, so it can stand only in the text: a type with a limit in its braces, `Type`, or a union with such a member or with a member below another
-# one, also inside of a tuple type. `Pair{Int}` for a `Pair{S,T}` is a value (`gives_first_types`).
+# Whether a type is no value of the language, so it can stand only in the text: a type with a limit in its braces, or a union with such a member or with a member below another one, also
+# inside of a tuple type. `Pair{Int}` for a `Pair{S,T}` is a value (`gives_first_types`), and so are the names `AbstractVector` and `AbstractMatrix`, which have no braces in the text.
 function stands_only_in_text(program::Program, type::Int)
     names = program.names
     for member in get_member_types(names, type)
-        if member == NAME_TYPE_TYPE || has_braces(names, member) && leaves_part_open(program, member) && !gives_first_types(program, member)
+        if has_braces(names, member) && member != NAME_ABSTRACT_VECTOR && member != NAME_ABSTRACT_MATRIX && leaves_part_open(program, member) && !gives_first_types(program, member)
             return true
         end
     end
@@ -412,7 +412,7 @@ function find_type_answer(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_ISBITSTYPE
         return make_type_answer(is_bits_type(checker, type))
     elseif node.name == NAME_ISSTRUCTTYPE
-        return make_type_answer(!has_abstract_definition(program, type) && !is_union_type(program.names, type) && !is_real_type(type) && type != NAME_CHAR &&
+        return make_type_answer(!has_abstract_definition(program, type) && !is_primitive_definition(program, type) && !is_union_type(program.names, type) && !is_real_type(type) && type != NAME_CHAR &&
                                 !is_address_type(program.names, type))
     end
     if leaves_part_open(program, type)
@@ -427,6 +427,12 @@ function has_abstract_definition(program::Program, type::Int)
         return get_definition_kind(program, type) == NODE_ABSTRACT_TYPE
     end
     return type == NAME_ANY || type != NAME_NAMED_TUPLE && !holds_tuples(program.names, type) && is_abstract_type(program, type)
+end
+
+# Whether a type is a `primitive type` of the program, also without its types in braces.
+function is_primitive_definition(program::Program, type::Int)
+    return is_own_type(program.names, type) && ask_tree_kind(program, get_type_name(program.names, type)) == NODE_STRUCT &&
+           is_primitive_type(ask_tree(program, get_type_name(program.names, type)))
 end
 
 # The kind of the definition of a type without its types in braces. Julia defines `Vector` as a struct that can change.

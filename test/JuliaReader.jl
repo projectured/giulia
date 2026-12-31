@@ -201,7 +201,7 @@ function write_long_form(expression::Expr)
     dotted_call = find_dotted_call(expression)
     dotted_call === nothing || return Expr(:dotted, write_long_form(dotted_call))
     if head === :macrocall && is_marked_value(expression)
-        check(!Meta.isexpr(args[3], (:const, :abstract, :struct)) && !(args[3] isa Symbol) && !Meta.isexpr(args[3], VALUE_HEAD) && !is_marked_value(args[3]) && !is_async(args[3]))
+        check(!Meta.isexpr(args[3], (:const, :abstract, :primitive, :struct)) && !(args[3] isa Symbol) && !Meta.isexpr(args[3], VALUE_HEAD) && !is_marked_value(args[3]) && !is_async(args[3]))
         return write_long_form(args[3])
     end
     head === :macrocall && args[1] === Symbol("@simd") && return write_long_form(find_simd_loop(args))
@@ -403,6 +403,10 @@ function describe_definition(expression; has_values = false)
     elseif head === :abstract
         name, parameters = describe_head(only(args))
         return join_parts("abstract", name..., parameters...)
+    elseif head === :primitive
+        check(args[2] isa Int && args[2] in (8, 16, 32, 64))
+        name, parameters = describe_head(args[1])
+        return join_parts("struct", name..., string(args[2]), parameters...)
     elseif head === :const
         check(Meta.isexpr(args[1], :(=), 2))
         name, value = args[1].args
@@ -1030,7 +1034,7 @@ const FUNCTIONS_WITHOUT_VALUE = (:push!, :error, :throw, :rethrow, :print, :prin
 ends_with_statement(value) = Meta.isexpr(value, (:&&, :||)) ? ends_with_statement(value.args[2]) : Meta.isexpr(value, (:(=), :return, :break, :continue)) || Meta.isexpr(value, :call) && value.args[1] in FUNCTIONS_WITHOUT_VALUE
 is_statement(value) = Meta.isexpr(value, (:(=), :block, :if, :elseif, :while, :for, :return, :break, :continue, :try, :let, :local, :&&, :||)) || is_named_function(value)
 
-is_definition(value) = Meta.isexpr(value, (:struct, :abstract, :const)) || Meta.isexpr(value, :function) && !Meta.isexpr(value.args[1], (:tuple, :...)) || find_noinline_method(value) !== nothing
+is_definition(value) = Meta.isexpr(value, (:struct, :abstract, :primitive, :const)) || Meta.isexpr(value, :function) && !Meta.isexpr(value.args[1], (:tuple, :...)) || find_noinline_method(value) !== nothing
 
 """
 What stands behind the name of a function that is a value, as `g` in `@n (function g(x) … end)`. In the language, a `function` with a name directly in the code for a macro is a definition of the

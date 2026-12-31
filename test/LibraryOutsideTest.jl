@@ -422,3 +422,14 @@ end
     # Stock Julia takes the variable `JULIA_CPU_THREADS` before the count of the system.
     @test only(run_calls(program, ["find_processor_count" => ""])).text == string(get(ENV, "JULIA_CPU_THREADS", "") == "" ? Sys.CPU_THREADS : ccall(:jl_cpu_threads, Int32, ()))
 end
+
+@testset "the number of the newest method is that of the running code, because no code of a program adds a method" begin
+    text = """
+        function describe_worlds(text::String)::String
+            return string(typeof(get_world_counter()), typeof(tls_world_age()), get_world_counter() > 0, get_world_counter() == tls_world_age())
+        end
+        """
+    program = compile_program(join((OUTSIDE_LIBRARY, text), "\n"))
+    julia_module = define_in_julia("using Base: get_world_counter, tls_world_age\n" * text)
+    @test only(run_calls(program, ["describe_worlds" => ""])).text == Base.invokelatest(() -> julia_module.describe_worlds(""))
+end

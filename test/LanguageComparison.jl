@@ -73,7 +73,7 @@ const CALLED_SYMBOL = r"^`:[^\w\s(]+\(|^`:(baremodule|begin|break|const|continue
 # The tree of Julia does not show the parentheses around a definition such as `(area(box) = 1)`, which the language does not have.
 const ENCLOSED_DEFINITION = r"^`\(.*the top level holds only"s
 # Some of these definitions get another message, because their first word is no value.
-const ENCLOSED_DEFINITION_TEXT = r"\((\s|#[^\n]*\n)*(const|mutable\s+struct|abstract\s+type)\b"
+const ENCLOSED_DEFINITION_TEXT = r"\((\s|#[^\n]*\n)*(const|mutable\s+struct|(abstract|primitive)\s+type)\b"
 
 "Whether each message is about a quoted operator at the end of a condition, with a call behind it in the same line."
 function ends_with_quoted_operator(text, messages)
@@ -395,6 +395,8 @@ function is_missing_operation(program_module, reason::AbstractString)
     found === nothing || return has_method(getglobal(Base, Symbol(found[1])), fill(Any, parse(Int, found[2]))...)
     # Two methods can differ in the types of the parts of a tuple, and only the run knows the type of a part.
     contains(reason, r"^the selection of .+ for a value of the type (Named)?Tuple\{.+\} is not in the language yet: a later part of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs\.md gives it$") && return true
+    # The type parameter `T` of `first_type(pair::Tuple{T,Int}) where {T}` for `((1, 2), 3)` (language.md, "Tuples").
+    reason == "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet" && return true
     found = match(r"^Giulia has no `([^`]+)` of `([^`]+)`(?: and `([^`]+)`)?( with \d+ values?)? yet, and Julia has one$", reason)
     found === nothing && return false
     function_value = get_type(found[1] == "Symbol" ? "Symbol" : "Base.:($(found[1]))")

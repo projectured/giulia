@@ -33,6 +33,11 @@ function is_layout_valid(layout::Layout)
     return length(layout.error_nodes) == 0 && layout.obstacle == 0
 end
 
+# Whether a layout is that of a `primitive type`.
+function is_primitive_layout(names::TextTable, layout::Layout)
+    return length(layout.field_names) == 1 && get_text(names, layout.field_names[1]) == PRIMITIVE_FIELD
+end
+
 # The type of LLVM for a value.
 function get_layout_type(layout::Layout)
     if layout.is_mutable
@@ -133,8 +138,14 @@ function compute_layout(program::Program, name::Int)
     check_supertype!(program, layout, tree, name)
     if tree.kind == NODE_ABSTRACT_TYPE
         layout.has_data = false
-    elseif !has_braces(names, name) && holds_itself(program, tree, name)
+    elseif holds_itself(program, tree, name)
         add_layout_error!(layout, tree, combine_texts([get_text(program.names, name), " holds itself"]))
+    elseif is_primitive_type(tree)
+        type = get_bits_type(get_primitive_bits(tree))
+        push!(layout.field_names, get_number!(names, PRIMITIVE_FIELD))
+        push!(layout.field_types, type)
+        set_fields_type!(layout, [add_part_type!(program, layout, type)])
+        layout.filled_count = 1
     else
         types = String[]
         shared_fields = Int[]
@@ -307,7 +318,9 @@ function check_supertype!(program::Program, layout::Layout, tree::Node, name::In
     names = program.names
     family = get_type_name(names, supertype)
     other = ask_tree(program, family)
-    if is_struct(other)
+    if is_primitive_type(other)
+        add_layout_error!(layout, node, combine_texts([get_text(names, supertype), " is a primitive type, so it can not be a supertype"]))
+    elseif is_struct(other)
         add_layout_error!(layout, node, combine_texts([get_text(names, supertype), " is a struct, so it can not be a supertype"]))
     elseif is_type_name(other)
         layout.obstacle = family
@@ -493,17 +506,35 @@ end
 
 # Whether a struct can not be a type of the program, because each value of it needs another one first, or because its definition needs another one that needs it too. A struct can hold an
 # array of itself, or a dictionary with itself as the type of the values, because both can be empty. A struct with type parameters is one definition, so `Box{Int}` in `Box` is `Box`.
+#
+# The definition `struct Tree{N} trees::NTuple{N,Tree{N}} end` is good, because a `Tree{0}` needs no other value. Only `Tree{2}` holds itself. So a type in braces with a number has a
+# check of its own, and each other one has that of its definition.
 function holds_itself(program::Program, tree::Node, name::Int)
+    names = program.names
+    if has_braces(names, name) && !has_number_part(names, name)
+        return false
+    end
     visited = Int[]
     for field in get_fields(tree)
         if needs_struct(program, field.children[1].name, name, visited)
             return true
         end
     end
-    return is_in_definition_circle(program, name)
+    return !has_braces(names, name) && is_in_definition_circle(program, name)
 end
 
-# Whether each value of a type needs a value of the struct with a name: the type itself, a tuple with it, or a struct with such a field. `visited` has the structs that are done.
+# Whether a number that a tuple can have as its count stands in the braces of a type, as the 2 of `Tree{2}`.
+function has_number_part(names::TextTable, type::Int)
+    for part in get_type_arguments(names, type)
+        if is_digit(get_byte(get_text(names, part), 1))
+            return true
+        end
+    end
+    return false
+end
+
+# Whether each value of a type needs a value of the struct with a name: the type itself, a tuple with it, or a struct with such a field. With the name `Tree`, each `Tree{N}` is the
+# struct, and with the name `Tree{2}` only this one is, or a way to longer and longer types of it. `visited` has the structs that are done.
 function needs_struct(program::Program, type::Int, name::Int, visited::Vector{Int})::Bool
     names = program.names
     if is_tuple_type(names, type)
@@ -513,17 +544,43 @@ function needs_struct(program::Program, type::Int, name::Int, visited::Vector{In
             end
         end
         return false
-    elseif get_type_name(names, type) == name
+    elseif type == name || get_type_name(names, type) == name
         return true
     elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_unknown_type(names, type) ||
-           holds_tuples(names, type) || has_number(visited, type) || has_braces(names, type) && count_nested_types(names, type) > NESTED_TYPE_LIMIT
+           holds_tuples(names, type) || has_number(visited, type)
         return false
+    elseif has_braces(names, type) && count_nested_types(names, type) > NESTED_TYPE_LIMIT + count_nested_types(names, name)
+        return has_longer_form(names, visited, name)
     end
     push!(visited, type)
     tree = ask_tree(program, type)
     if is_struct(tree)
         for field in get_fields(tree)
             if needs_struct(program, field.children[1].name, name, visited)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# Whether a list has a type of the same definition as another type, with the same numbers and with more types inside each other. With `struct Deep{N,T} parts::NTuple{N,Deep{N,Vector{T}}} end`,
+# `Deep{1,Int}` needs `Deep{1,Vector{Int}}`, and so on without an end.
+function has_longer_form(names::TextTable, types::Vector{Int}, name::Int)
+    if !has_braces(names, name)
+        return false
+    end
+    parts = get_type_arguments(names, name)
+    for type in types
+        if has_braces(names, type) && get_type_name(names, type) == get_type_name(names, name) && count_nested_types(names, type) > count_nested_types(names, name)
+            other_parts = get_type_arguments(names, type)
+            is_same = true
+            for index in 1:length(parts)
+                if is_digit(get_byte(get_text(names, parts[index]), 1)) && parts[index] != other_parts[index]
+                    is_same = false
+                end
+            end
+            if is_same
                 return true
             end
         end

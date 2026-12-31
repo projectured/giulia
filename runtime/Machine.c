@@ -3179,7 +3179,7 @@ static RARE bool have_same_place(char **table, int64_t type, int64_t other_type)
     if (!has_placed_closure(description) || !has_placed_closure(other)) return false;
     const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other);
     if (part->kind != other_part->kind || part->seed != other_part->seed) return false;
-    if (part->kind == VALUE_STRUCT) return true;
+    if (is_fixed_struct_kind(part->kind)) return true;
     const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
     if (!place || !other_place || place->used_count != other_place->used_count) return false;
     const Text *text = (const Text *)&place->used[place->used_count], *other_text = (const Text *)&other_place->used[other_place->used_count];
@@ -3301,11 +3301,11 @@ static RARE bool is_same_part(char **table, int64_t type, const char *value, int
         return false;
     }
     // The type of a struct names only the types in its braces, and that of a closure or of a tuple names the type of each value in it.
-    for (int64_t index = 0; index < part->count && !(only_types && part->kind == VALUE_STRUCT); index++) {
+    for (int64_t index = 0; index < part->count && !(only_types && is_fixed_struct_kind(part->kind)); index++) {
         const char *field = value + part->fields[2 * index], *other_field = other + other_part->fields[2 * index];
         if (!is_same_part(table, part->fields[2 * index + 1], field, other_part->fields[2 * index + 1], other_field, only_types)) return false;
     }
-    if (part->kind == VALUE_STRUCT) return (type == other_type && !only_types) || have_same_braces(table, type, value, other_type, other);
+    if (is_fixed_struct_kind(part->kind)) return (type == other_type && !only_types) || have_same_braces(table, type, value, other_type, other);
     const ClosurePlace *place = find_closure_place(part), *other_place = find_closure_place(other_part);
     for (int64_t index = 0; place && index < place->used_count; index++)
         if (!is_same_type(table, get_used_type(place, value, index), get_used_type(other_place, other, index))) return false;
@@ -3379,8 +3379,21 @@ static RARE bool is_same_placed(char **table, const char *value, const char *oth
     return is_same_part(table, type, value, other_type, other, only_types);
 }
 
+// Whether two values at one address are the same, or with `only_types` whether Julia gives them one type. Each closure without a variable has the address of one constant for its type, so
+// two of them can use two types.
+static RARE bool is_same_empty(char **table, const char *value, bool only_types) {
+    int64_t type = get_type(value);
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (description->size > 0 || find_identity(description)[0] != IDENTITY_FIELDS) return true;
+    return is_same_part(table, type, value, type, value, only_types);
+}
+
+static bool is_same_address(char **table, const char *value, bool only_types) {
+    return !value || !has_placed_closure((const TypeDescription *)table[get_type(value)]) || is_same_empty(table, value, only_types);
+}
+
 static bool is_same_value(char **table, const char *value, const char *other) {
-    if (value == other) return true;
+    if (value == other) return is_same_address(table, value, false);
     int32_t type = get_type(value), other_type = get_type(other);
     if (type != other_type) {
         bool has_closure = has_placed_closure((const TypeDescription *)table[type]) || has_placed_closure((const TypeDescription *)table[other_type]);
@@ -3400,7 +3413,7 @@ static bool is_same_value(char **table, const char *value, const char *other) {
 
 // `typeof(value) === typeof(other)`.
 static RARE bool have_same_type(char **table, const char *value, const char *other) {
-    if (value == other) return true;
+    if (value == other) return is_same_address(table, value, true);
     int64_t type = get_type(value), other_type = get_type(other);
     if (type == other_type && is_tuple(table, value)) return have_same_parts(table, (const Tuple *)value, (const Tuple *)other, true);
     bool has_closure = has_placed_closure((const TypeDescription *)table[type]) || has_placed_closure((const TypeDescription *)table[other_type]);
@@ -3462,7 +3475,7 @@ static RARE uint64_t compute_used_type_id(char **table, int64_t type) {
     type = llabs(type);
     if (!type || is_part_value(type) || !has_placed_closure((const TypeDescription *)table[type])) return type;
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    return part->kind == VALUE_FUNCTION || part->kind == VALUE_STRUCT ? part->seed : part->kind;
+    return part->kind == VALUE_FUNCTION || is_fixed_struct_kind(part->kind) ? part->seed : part->kind;
 }
 
 static RARE uint64_t mix_used_types(char **table, const ClosurePlace *place, const char *closure, uint64_t id) {
@@ -3496,6 +3509,7 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
         return id;
     }
     case VALUE_STRUCT:
+    case VALUE_PRIMITIVE:
     case VALUE_TUPLE:
     case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION: {
@@ -4498,11 +4512,7 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
     }
     int64_t field_type = ((const int64_t *)entry)[1];
     if (!field_type) stop_field(table, "the type of the field %s of %s has a `where` in Julia, and it is no value in the language yet", name->bytes, name_type(table, type));
-    const TypeDescription *description = (const TypeDescription *)table[field_type];
-    const int64_t *members = description->places + description->place_count + 1;
-    if (description->kind == DESCRIPTION_UNION && members[0] != 0 && !is_union_description(description))
-        stop_field(table, "the field %s of %s has the type `Type`, which is no value in the language", name->bytes, name_type(table, type));
-    return (int64_t)description;
+    return (int64_t)table[field_type];
 }
 
 // The type of the field with a number in a type, or of the part of a tuple, as the address of its description. An abstract type has no field.
@@ -4803,6 +4813,7 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
         if (is_sought(table, type, value)) content.is_found = true;
         if (content.sought && has_text(get_machine(table)->names[type], "ConditionError")) return number;
         __attribute__((fallthrough));
+    case VALUE_PRIMITIVE:
     case VALUE_TUPLE:
     case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION:

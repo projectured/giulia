@@ -28,38 +28,25 @@ end
 
 # ── Giulia ──────────────────────────────────────────────────────────────────
 
-"Give the program of a check to Giulia, and write into the row what Giulia did with it: `passes`, `refused` or `differs`."
+"Give the program of a check to Giulia, and write into the row what Giulia did with it ([`read_result`](@ref))."
 function ask_giulia!(row::TestRow, number)
     branch = "check-$number"
     program = read_program_number(send_command("branch", branch, "library"))
     row.result = row.message = ""
     _, text = send_request("set", branch, "--from", program, "--all"; input = row.program)
     send_command("delete-branch", branch)
-    answer = first(read_json_value(text))
-    if !(answer isa Dict) || !haskey(answer, "tests")
-        row.result, row.message = "refused", answer isa Dict && haskey(answer, "errors") ? join_messages(answer["errors"]) : first(text, 300)
-    elseif !isempty(answer["errors"])
-        row.result, row.message = "refused", join_messages(answer["errors"])
-    elseif isempty(answer["tests"]["problems"])
-        # a function of the file such as `test_old()` is a test of Giulia too
-        row.result, row.message = answer["tests"]["passed"] > 0 ? ("passes", "") : ("refused", "the test does not run")
-    else
-        problem = first(answer["tests"]["problems"])
-        row.result, row.message = "differs", strip(string(problem["outcome"], ": ", get(problem, "exception", ""), " ", get(problem, "reason", "")), [':', ' '])
-    end
+    row.result, row.message = read_result(first(read_json_value(text)), text)
     return row
 end
 
-join_messages(errors) = join(unique(String[entry["message"] for entry in errors]), MESSAGE_END)
-
 """
-Give each program of the rows to Giulia. A check can end at its time limit on a busy machine, so one that differs gets a second try alone. A row that is not asked before `end_time` keeps an empty
+Give each program of the rows to Giulia. A check can end at its time limit on a busy machine, so one that differs gets a second try alone, as does one with a fault of the server. A row that is not asked before `end_time` keeps an empty
 result.
 """
 function ask_giulia_about!(rows, end_time = Inf)
     asked = filter(row -> !isempty(row.program), rows)
     asyncmap(((number, row),) -> time() < end_time && ask_giulia!(row, number), collect(enumerate(asked)); ntasks = TASK_COUNT)
-    foreach(row -> row.result == "differs" && ask_giulia!(row, 0), asked)
+    foreach(row -> row.result in ("differs", "fault") && ask_giulia!(row, 0), asked)
     return rows
 end
 
@@ -119,9 +106,9 @@ function compare_julia_tests(folder, only; night = nothing, before = nothing, ti
     println("the report: ", joinpath(folder, "report.md"))
     line === nothing || foreach(row -> println(row.program, "\n", row.class, " ", row.reason, "\n", row.result, " ", row.message), rows)
     for row in rows
-        row.class == "counts" && row.result == "differs" && find_known_difference(row) === nothing || continue
-        println(write_place(row), " differs: ", row.check, "\n  ", row.message, "\n", write_repeat(row))
-        @test row.result != "differs"
+        row.class == "counts" && (row.result == "fault" || row.result == "differs" && find_known_difference(row) === nothing) || continue
+        println(write_place(row), row.result == "fault" ? " stops the server: " : " differs: ", row.check, "\n  ", row.message, "\n", write_repeat(row))
+        @test !(row.result in ("differs", "fault"))
     end
     change === nothing || check_change(change)
     only === nothing && check_lists(rows, night !== nothing)

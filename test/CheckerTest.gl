@@ -440,7 +440,7 @@ function find_wrong_refused_type(type::String, refused::String, slot::String, is
     if is_bare_value
         push!(values, type)
     end
-    if type != "Val{:a}"
+    if type != "Val{:a}" && type != "Type{Box}"
         push!(values, combine_texts(["hasmethod(f, Tuple{", type, "})"]))
         push!(values, combine_texts(["invoke(f, Tuple{", type, "}, x)"]))
     end
@@ -2044,6 +2044,47 @@ function test_checker_takes_values_of_open_types_for_the_methods_of_the_language
     end
     push!(cases, make_error_case(make_open_use_text("return x < p"), "f(Any, Paint)", 2, make_open_value_message("`<`", "x")))
     return find_first_wrong_case(cases) == ""
+end
+
+# The exponent `open_value(2)` is no written number, so the method for a text can take it.
+function test_checker_selects_an_own_power_for_an_open_exponent()
+    text = """
+        struct Color
+            red::Int
+        end
+        function Base.:^(color::Color, count::Int)
+            return color
+        end
+        function open_value(value)::Any
+            return value
+        end
+        function f()
+            return Color(1)^open_value(2)
+        end
+        function g(count)
+            return Color(1)^count
+        end
+        """
+    return is_each_slot_valid(text) && find_wrong_defined_result_types(text, [SlotType("^(Color, Int)", "Color"), SlotType("open_value(Any)", "Any"), SlotType("f()", "Color"), SlotType("g(Any)", "Color")]) == ""
+end
+
+# Each element of a list with a written type goes to a place of this type, as each value of `String[a, b]`.
+function test_checker_changes_each_element_of_a_list_from_a_rule()
+    text = """
+        struct Label
+            text::String
+        end
+        function Base.convert(::Type{String}, label::Label)::String
+            return label.text
+        end
+        function f(labels::Vector{Label})
+            return String[label for label in labels if label.text != ""]
+        end
+        function g(labels::Vector{Label})
+            return Int[label for label in labels]
+        end
+        """
+    return find_wrong_check_errors(text, [SlotError("g(Vector{Label})", 2, "this list needs Int, label gives Label")]) == ""
 end
 
 # A value and a written exponent, and the message of the error, or "".
@@ -4534,6 +4575,28 @@ function test_checker_finds_that_the_name_of_a_condition_is_no_struct()
                   [SlotError("Box", 2, "there is no type Gone"), make_blocked_slot("maintains(Box)", "Box")])]) == ""
 end
 
+# A primitive type has no constructor, no field and no condition, and no type stands below it.
+function test_checker_finds_the_errors_of_a_primitive_type()
+    kind = "primitive type Kind 16 end\n"
+    place = "primitive type Place{T} 64 end\n"
+    return find_first_wrong_case([
+        make_valid_case(combine_texts([kind, "function start(kind::Kind)\n return reinterpret(Kind, 0x0005) === kind\nend"])),
+        make_valid_case(combine_texts([place, "function start(number::Int)\n return reinterpret(Place{Int}, number) === reinterpret(Place{Int}, 1.5)\nend"])),
+        make_valid_case("function start(letter::Char)\n return reinterpret(Char, reinterpret(UInt32, letter)) === letter\nend"),
+        make_valid_case(combine_texts([kind, "function change(::Type{T}, value::S)::T where {T, S}\n return reinterpret(T, value)\nend\nfunction start()\n return change(Kind, 0x0005)\nend"])),
+        make_error_case(combine_texts([kind, "function start()\n return Kind(5)\nend"]), "start()", 2,
+                        "Kind has no method; `reinterpret(Kind, number)` makes a value of this primitive type"),
+        make_error_case(combine_texts([kind, "function start()\n return reinterpret(Kind, 5)\nend"]), "start()", 2,
+                        "`reinterpret` needs a number with the size of Kind, the value gives Int"),
+        make_error_case(combine_texts([kind, "function start(kind::Kind)\n return reinterpret(UInt8, kind)\nend"]), "start(Kind)", 2,
+                        "`reinterpret` needs a number with the size of UInt8, kind gives Kind"),
+        make_error_case(combine_texts([kind, "function start(kind::Kind)\n return kind.bits\nend"]), "start(Kind)", 2, "Kind has no field bits"),
+        make_error_case(combine_texts([kind, "function Kind(size::Int)\n return new(size)\nend"]), "Kind(Int)", 2, "`new` makes a value only in a method of a struct"),
+        make_error_case(combine_texts([kind, "struct Low <: Kind\n size::Int\nend"]), "Low", 1, "Kind is a primitive type, so it can not be a supertype"),
+        make_error_case(combine_texts([kind, "maintains(Kind, kind -> true)"]), "maintains(Kind)", 1, "a `maintains` names a struct, Kind is a primitive type"),
+        make_error_case(combine_texts([place, "maintains(Place, place -> true)"]), "maintains(Place)", 1, "a `maintains` names a struct, Place is a primitive type")]) == ""
+end
+
 function make_items_box_text()::String
     return "struct Box{T}\n items::Vector{T}\n size::Int\nend\n"
 end
@@ -5356,6 +5419,23 @@ function test_checker_refuses_a_struct_that_holds_itself()
                   [SlotError("A", 1, "A holds itself"), SlotError("B", 1, "B holds itself"), make_blocked_slot("C", "A"), make_blocked_slot("f(C)", "C")]),
         CheckCase("struct A\n list::Vector{B}\nend\nstruct B\n list::Vector{A}\nend", [SlotError("A", 1, "A holds itself"), SlotError("B", 1, "B holds itself")]),
         make_valid_case("struct A\n list::Vector{Vector{A}}\nend")]) == ""
+end
+
+# With a number as the count of a tuple, only some types of a definition hold themselves: `Tree{0}` has a value, and `Tree{2}` has none.
+function test_checker_refuses_a_type_with_a_number_that_holds_itself()
+    tree = "struct Tree{N}\n trees::NTuple{N,Tree{N}}\nend\n"
+    pair = "struct Row{N,T}\n parts::NTuple{N,T}\nend\nstruct Leaf{N}\n row::Row{N,Leaf{N}}\nend\n"
+    return find_first_wrong_case([
+        make_valid_case(tree), make_valid_case(pair), make_valid_case(combine_texts([tree, "function f()\n return Tree{0}(())\nend"])),
+        make_valid_case("struct Level{N}\n below::NTuple{N,Level{0}}\nend\nfunction f()\n return Level{2}((Level{0}(()), Level{0}(())))\nend"),
+        make_error_case(combine_texts([tree, "function f(x::Tree{2})\n return 1\nend"]), "f(Tree{2})", 1, "Tree{2} has no value: Tree{2} holds itself"),
+        make_error_case(combine_texts([tree, "function f()\n return fieldtype(Tree{2}, :trees)\nend"]), "f()", 2, "Tree{2} has no value: Tree{2} holds itself"),
+        make_error_case(combine_texts([pair, "function f(x::Leaf{1})\n return 1\nend"]), "f(Leaf{1})", 1, "Leaf{1} has no value: Leaf{1} holds itself"),
+        # Each type of the way has one more type in its braces, so the way has no end.
+        make_error_case("struct Deep{N,T}\n parts::NTuple{N,Deep{N,Vector{T}}}\nend\nfunction f(x::Deep{1,Int})\n return 1\nend", "f(Deep{1,Int})", 1, "Deep{1,Int} has no value: Deep{1,Int} holds itself"),
+        make_error_case("struct Row{N,T}\n parts::NTuple{N,T}\nend\nstruct Deep{N,T}\n row::Row{N,Deep{N,Vector{T}}}\nend\nfunction f(x::Deep{1,Int})\n return 1\nend", "f(Deep{1,Int})", 1, "Deep{1,Int} has no value: Deep{1,Int} holds itself"),
+        make_valid_case("struct Row{N,T}\n parts::NTuple{N,T}\nend\nstruct Far\n row::Row{1,Vector{Int}}\nend\nfunction f(x::Row{1,Row{1,Far}})\n return 1\nend"),
+        make_valid_case("struct Deep{N,T}\n parts::NTuple{N,Deep{N,Vector{T}}}\nend\nfunction f()\n return Deep{0,Int}(())\nend")]) == ""
 end
 
 # A struct in the braces of another struct belongs to the definition that names it. So `Group` does not need `A`, and a group of no values can be the first value of the field.

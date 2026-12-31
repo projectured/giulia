@@ -516,6 +516,9 @@ function write_exact_identity!(writer::LlvmWriter, left::String, right::String, 
     checker = writer.checker
     if is_open_type(checker.program, type)
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SAME_VALUE), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
+    elseif !is_pointer_type(checker.program, type) && names_placed_closure(checker.program.names, type)
+        # The description of the type says if two such values can be two types in Julia (`compares_used_types`). The layout of a closure of this method is not in the program yet.
+        return write_run_identity!(writer, write_lent_box!(writer, left, type), write_lent_box!(writer, right, type))
     elseif !has_data(checker, type)
         return "true"
     elseif type == NAME_STRING
@@ -531,9 +534,6 @@ function write_exact_identity!(writer::LlvmWriter, left::String, right::String, 
         return add_value!(writer, ["icmp eq ", get_llvm_type!(checker, type), " ", left, ", ", right])
     end
     layout = get_layout!(checker, type)
-    if is_closure_type(checker.program.names, type) && count_closure_fields(checker.program.names, layout) < length(layout.field_types)
-        return write_run_identity!(writer, write_lent_box!(writer, left, type), write_lent_box!(writer, right, type))
-    end
     result = "true"
     for index in 1:length(layout.field_types)
         field_type = layout.field_types[index]
@@ -901,11 +901,35 @@ function write_language_call!(writer::LlvmWriter, node::Node)
     elseif is_parse_name(node.name)
         return write_parse!(writer, node)
     elseif node.name == NAME_REINTERPRET
-        value = write_value!(writer, node.children[2])
-        return add_value!(writer, ["bitcast ", get_value_type(writer, node.children[2]), " ", value, " to ", get_value_type(writer, node)])
+        return write_reinterpret!(writer, node)
     end
     text = write_value!(writer, node.children[1])
     return add_value!(writer, ["load i64, ptr ", text])
+end
+
+# The type of LLVM for the bits of a number or of a value of a `primitive type`, which is a struct with one number.
+function get_bits_llvm_type(writer::LlvmWriter, type::Int)
+    if is_plain_type(type)
+        return get_llvm_type!(writer.checker, type)
+    end
+    return get_plain_llvm_type(get_layout!(writer.checker, type).field_types[1])
+end
+
+function write_reinterpret!(writer::LlvmWriter, node::Node)
+    source = node.children[2].type
+    value = write_value!(writer, node.children[2])
+    bits_type = get_bits_llvm_type(writer, source)
+    made_type = get_bits_llvm_type(writer, node.type)
+    if !is_plain_type(source)
+        value = add_value!(writer, ["extractvalue ", get_llvm_type!(writer.checker, source), " ", value, ", 0"])
+    end
+    if made_type != bits_type
+        value = add_value!(writer, ["bitcast ", bits_type, " ", value, " to ", made_type])
+    end
+    if !is_plain_type(node.type)
+        value = add_value!(writer, ["insertvalue ", get_llvm_type!(writer.checker, node.type), " poison, ", made_type, " ", value, ", 0"])
+    end
+    return value
 end
 
 # `hasmethod(f, Tuple{T...})`. The run process answers with the block of `has f(T)` when a value of `typeof(x)` has an open type: it gets
@@ -934,6 +958,8 @@ function write_question!(writer::LlvmWriter, node::Node)::String
             push!(types, write_val_in_braces!(writer, member))
         elseif member.kind == NODE_NAME && is_val_in_braces(program.names, member.name)
             push!(types, get_type_number!(writer, NAME_VAL))
+        elseif member.kind == NODE_NAME && is_type_of_type(program.names, member.name)
+            push!(types, write_type_key!(writer, member, takes_types))
         elseif member.kind == NODE_CALL
             push!(types, get_type_number!(writer, member.children[1].type))
         else
@@ -956,6 +982,20 @@ function write_question!(writer::LlvmWriter, node::Node)::String
     end
     return add_value!(writer, ["call i1 ", use_helper!(writer, helper), "(ptr %table, i64 ", block, ", i64 ", block, ", ptr %question, i64 ",
         make_number_text(length(types)), ")"])
+end
+
+# The key of the written `Type{Label}` in `member`, as that of the value `Label` in a call (`write_value_key!`): the address of its description, or the type `DataType` when no method selects
+# by the type itself.
+function write_type_key!(writer::LlvmWriter, member::Node, takes_types::Bool)
+    program = writer.checker.program
+    type = get_type_of_value(program.names, member.name)
+    if takes_types
+        address = add_value!(writer, ["ptrtoint ptr ", write_type_value!(writer, type), " to i64"])
+        return add_value!(writer, ["or i64 ", address, ", ", make_number_text(TYPE_VALUE_MARK)])
+    elseif names_unknown_type(program.names, type)
+        return write_value_type_number!(writer, write_open_type_value!(writer, member, write_type_value!(writer, type)))
+    end
+    return get_type_number!(writer, get_type_of_type(program, type))
 end
 
 # The type of a value is the address of its description. A value of an open type has the number of its type before it. A tuple of an open type has only the types of its parts, so the

@@ -793,7 +793,7 @@ end
 
 function test_printer_keeps_the_text_above_a_definition()
     pairs = FormPair[]
-    definitions = ["f(x) = x", "function f(x)\n    return x\nend", "function f end", "struct A\n    x::Int\nend", "mutable struct A\nend", "abstract type A end", "const A = \"b\"", "@noinline f(x) = x",
+    definitions = ["f(x) = x", "function f(x)\n    return x\nend", "function f end", "struct A\n    x::Int\nend", "mutable struct A\nend", "abstract type A end", "primitive type A 8 end", "const A = \"b\"", "@noinline f(x) = x",
                    "(x::A)(y) = y", "Base.length(x::A) = 1", "f(x::T) where {T} = x"]
     for description in ["\"a\"", "\"\"", "\"a \\\" \\\$b \\x41 # c\"", "\"\"\"\nThe area.\n\n    area(box)\n\"\"\"", "\"\"\"\\\"\"\"a\"\"\"", "# above\n\"a\""]
         for definition in definitions
@@ -1323,6 +1323,10 @@ function test_printer_writes_the_type_parameters_in_one_form()
            "function Base.:(==)(x::Box{T}, y::Box{S}) where {S<:Item, T}\n    return x.value == y.value\nend\n" &&
            print_text("mutable struct Pair{K,V <: Item}<:Base{K , V}; first::K ; end; abstract type Base{K,V<:Any}end;const Cell=Box{ Any }") ==
            "mutable struct Pair{K, V<:Item} <: Base{K,V}\n    first::K\nend\n\nabstract type Base{K, V} end\n\nconst Cell = Box{Any}\n"
+end
+
+function test_printer_writes_a_primitive_type_in_one_line()
+    return print_text("primitive  type\n Kind 16\nend # a\nprimitive type Place{ T }<:Base{ T } 64 end") == "primitive type Kind 16 end                   # a\n\nprimitive type Place{T} <: Base{T} 64 end\n"
 end
 
 function test_printer_keeps_a_method_of_a_type_in_braces()

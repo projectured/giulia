@@ -464,7 +464,7 @@ ismutable(NamedTuple)            # Julia: false
 ```
 
 The owner ordered the type `UnionAll` below `Type`, first only for the value `NamedTuple`, on 2026-12-25 ([decision 229](../../documentation/design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)). [The plan of the calls](a-call-selects-its-method-when-the-program-runs.md) says already that `Box` as a value has the type `UnionAll`. It needs the
-abstract type `Type`, which the language has ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). So it is a small step. The cells of the editor and their tests use no such value. Its documents and references do, for a document type with a parameter: `ReferenceEvaluation.jl` and `DocumentCopy.jl`
+abstract type `Type`, which the language has ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-as-a-value-it-is-a-unionall)). So it is a small step. The cells of the editor and their tests use no such value. Its documents and references do, for a document type with a parameter: `ReferenceEvaluation.jl` and `DocumentCopy.jl`
 make a new document from the type without its braces. So `Box` as a value comes after `NamedTuple`, in part 4 of step 4 of the plan of the calls.
 
 ## 10. The cost of an edit
