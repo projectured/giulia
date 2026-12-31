@@ -177,16 +177,17 @@ const COUNTED_METHODS = """
     count_equal(items::Vararg{T,N}) where {T,N} = N
     count_nameless(::Int, ::Vararg{Any,N}) where {N} = "a number and others"
     """
-const COUNTED_CALLS = ["stop_inside(\"a\", \"b\")", "count_texts()", "count_texts(\"a\", \"b\")", "count_texts(1)", "count_texts(\"a\", hide(\"b\"), \"c\")", "count_texts([\"a\", \"b\"]...)", "name_count(1)",
-                       "name_count(1, \"a\", \"b\"; size = 3)", "name_count(hide(1), hide(\"a\"))", "name_count(\"a\")", "add_counted(1, 2, 3)", "count_all()", "keep_texts(1, \"a\")", "count_equal(1, 2)",
-                       "count_equal(1, \"a\")", "count_nameless(1)", "count_nameless(1, 2, \"a\")", "hasmethod(count_texts, Tuple{String,String})", "hasmethod(count_texts, Tuple{Int})"]
+const COUNTED_CALLS = ["stop_inside(\"a\", \"b\")", "count_texts()", "count_texts(\"a\", \"b\")", "count_texts(hide(1))", "count_texts(\"a\", hide(\"b\"), \"c\")", "count_texts([\"a\", \"b\"]...)", "name_count(1)",
+                       "name_count(1, \"a\", \"b\"; size = 3)", "name_count(hide(1), hide(\"a\"))", "name_count(hide(\"a\"))", "add_counted(1, 2, 3)", "count_all()", "keep_texts(1, \"a\")", "count_equal(1, 2)",
+                       "count_equal(hide(1), \"a\")", "count_nameless(1)", "count_nameless(1, 2, \"a\")", "hasmethod(count_texts, Tuple{String,String})", "hasmethod(count_texts, Tuple{Int})"]
 
 @testset "an argument with the type Vararg{T,N}" begin
     @test find_call_differences(COUNTED_METHODS, COUNTED_CALLS) == []
     # A second type with the count needs a comparison of the counts.
     for text in ("function f(first::NTuple{N,Int}, items::Vararg{Int,N}) where {N}\n    return 1\nend\n", "function f(items::Vararg{Int,2})\n    return 1\nend\n",
                  "function f(items::Vararg{Int,N}) where {N}\n    return Val{N}\nend\n")
-        @test (text, occursin("write each other argument as `items::Int...`", first(find_added_errors(text)))) == (text, true)
+        message = only(Compiler.read_definitions(text, Compiler.make_program().names).error_messages)
+        @test (text, contains(message, "write each other argument as `items::Int...`")) == (text, true)
     end
 end
 
