@@ -100,17 +100,17 @@ build_editing_program(send, path) = run_commands(() -> send("set", "main"; input
     () -> send("build", "main", "answer_edits()", path; limit = 120))
 
 """
-Build the program in a copy of the prepared store, and return its folder. The branch of the server there already has the checked compiler and most of its machine code, so the build costs a fraction of
-the one before. The names of the compiler have no prefix there, and the branch gets the hash of the compiler, which `giulia merge giulia-compiler` writes in other programs.
+Build a program in a copy of the prepared store in the folder `folder`. The branch there already has the checked compiler and most of its machine code, so the build costs a fraction of the one before.
+The names of the compiler have no prefix there, and the branch gets the hash of the compiler, which `giulia merge giulia-compiler` writes in other programs. `program` is the text of the program.
 """
-function build_from_prepared_store(folder, path)
+function build_from_prepared_store(folder, path; branch = SERVER_BRANCH, program = PREPARED_EDITING_PROGRAM, start = "answer_edits()")
     with_prepared_store(() -> copy_store(joinpath(STORE_FOLDER, "files"), folder))
     hash = only(only(run_store_query(folder, "SELECT hash FROM compilers ORDER BY number DESC LIMIT 1")))
     names = setdiff(list_files("parser/compiler-groups"), list_files("server/groups"))
     sources = join("# group $name\n\n$(read_project_file(name))\n" for name in names)
     with_new_server(folder) do send
-        run_commands(() -> send("set", SERVER_BRANCH; input = "$sources\n$PREPARED_EDITING_PROGRAM\nconst COMPILER_HASH = \"$hash\"\n", limit = 120),
-                     () -> send("build", SERVER_BRANCH, "answer_edits()", path; limit = 120))
+        run_commands(() -> send("set", branch; input = "$sources\n$program\nconst COMPILER_HASH = \"$hash\"\n", limit = 120),
+                     () -> send("build", branch, start, path; limit = 120))
     end
 end
 

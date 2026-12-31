@@ -39,17 +39,17 @@ function edit_program(text::String; branch::String = "", from::Int = 0, hook::An
     if reason != ""
         throw(EditException(reason))
     end
-    return run_with_hook(() -> make_program_edit!(new_code, branch, from, text), hook)::ProgramEdit
+    return run_with_hook(() -> make_program_edit!(new_code, branch, from, EditCommand("set", String[], text)), hook)::ProgramEdit
 end
 
-function make_program_edit!(new_code::NewCode, branch::String, from::Int, text::String)::ProgramEdit
+function make_program_edit!(new_code::NewCode, branch::String, from::Int, command::EditCommand)::ProgramEdit
     store = make_own_connection(new_code.own, open_store(combine_texts([new_code.own.folder, "/"])))
     before = BranchBefore(new_code.branch, new_code.edited, 0, 0)
     is_done = false
     new_code.is_editing = true
     try
         start_reading!(store)
-        edit = write_own_edit!(new_code, store, before, branch, from, EditCommand("set", String[], text))
+        edit = write_own_edit!(new_code, store, before, branch, from, command)
         compile_edit!(new_code, edit)
         is_done = true
         return edit

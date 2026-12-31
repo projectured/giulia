@@ -1,0 +1,712 @@
+# Checks of a program that edits itself with `edit_program` and changes itself with `change_program`. The program is `ChangingProgram.gl`. Each check needs an executable with the compiler and the
+# store of its build, so it is no test `test_…()`, which the server runs itself. `ProgramChangeTest.jl` builds the program, and `run_change_checks` runs each check in a copy of the process: it
+# starts with the first version, and it makes a branch of its own.
+
+const FIRST_BRANCH = "changes-1"           # the name that the first edit of each check gives its branch: the file of the program is `changes`
+const FIRST_PICTURE = "circle 6, square 4, red, green, work 11"
+
+const OTHER_SQUARE = """
+    function describe_shape(square::Square)
+        return string("SQUARE of ", square.side * square.side)
+    end
+    """
+
+const OTHER_SCALE = """
+    function get_scale()
+        return 2.5
+    end
+    """
+
+const OTHER_MARKS = """
+    function make_marks()
+        return [5, 6]
+    end
+
+    @noinline function make_mark_cell()
+        name = string("mar", "ks")
+        return Cell(() -> name == "" ? nothing : MARKS)
+    end
+    """
+
+const TRIANGLE = """
+    struct Triangle <: Shape
+        sides::Vector{Int}
+    end
+
+    function describe_shape(triangle::Triangle)
+        return string("triangle ", length(triangle.sides))
+    end
+
+    @noinline function make_shapes()
+        return Any[Circle(3), Square(4), Triangle([3, 4, 5])]
+    end
+    """
+
+# ------------------------------------------------------------------------------------------------------------------------------ changes
+
+function check_change_of_function()
+    first = get_first_version()
+    check_text(draw_picture(), FIRST_PICTURE)
+    second = change_to_text(OTHER_SQUARE)
+    check_text(draw_picture(), "circle 6, SQUARE of 16, red, green, work 11")
+    change_and_check(first)
+    check_text(draw_picture(), FIRST_PICTURE)
+    change_and_check(second)
+    return check_text(draw_picture(), "circle 6, SQUARE of 16, red, green, work 11")
+end
+
+# `find_wrong_code` sees a function that keeps the code of another version.
+function check_comparison_of_codes()
+    change_to_text(OTHER_SQUARE)
+    table = get_new_code().process.tables[1]
+    faults = String[]
+    for number in copy(table.codes.keys)
+        code = find_value(table.codes, number)
+        if number > 0 && code > WAITING_CODE
+            set_value!(table.codes, number, CODE_OF_FILE)
+            push!(faults, find_wrong_code())
+            set_value!(table.codes, number, code)
+        end
+    end
+    check_text(find_wrong_code(), "")
+    return length(faults) > 0 && !has_text(faults, "")
+end
+
+# The callers copy the small function, and its result has another type.
+function check_change_of_copied_function()
+    first = get_first_version()
+    change_to_text(OTHER_SCALE)
+    check_text(draw_picture(), "circle 7.5, square 4, red, green, work 11")
+    change_to_text("function get_scale()\n    return 7\nend")
+    check_text(draw_picture(), "circle 21, square 4, red, green, work 11")
+    change_and_check(first)
+    return check_text(draw_picture(), FIRST_PICTURE)
+end
+
+function check_change_of_constant()
+    first = get_first_version()
+    change_to_text("function make_colors()\n    return [1, 22, 333]\nend")
+    check_text(draw_picture(), "circle 6, square 4, 1, 22, 333, work 11")
+    change_and_check(first)
+    return check_text(draw_picture(), FIRST_PICTURE)
+end
+
+# A struct that somebody deleted and wrote again is another struct, also with the same text.
+function check_change_of_struct()
+    first = get_first_version()
+    board = Board(Circle(1))
+    cell = make_board_cell(board)
+    with_struct = change_to_text(TRIANGLE)
+    board.shape = make_shapes()[3]::Shape
+    check_text(call_cell(cell), "board triangle 3")
+    change_to_text("@noinline function make_shapes()\n    return Any[Circle(3)]\nend")
+    delete_definition("describe_shape(Triangle)")
+    change_and_check(delete_definition("Triangle"))
+    check_text(call_cell(cell), "no method")
+    change_to_text(TRIANGLE)
+    check_text(draw_picture(), "circle 6, square 4, triangle 3, red, green, work 11")
+    check_text(call_cell(cell), "no method")
+    board.shape = make_shapes()[3]::Shape
+    check_text(call_cell(cell), "board triangle 3")
+    change_and_check(with_struct)
+    check_text(call_cell(cell), "no method")
+    change_and_check(first)
+    return check_text(draw_picture(), FIRST_PICTURE)
+end
+
+function check_change_to_same_version()
+    first = get_first_version()
+    change_and_check(first)
+    second = change_to_text(OTHER_SQUARE)
+    change_and_check(second)
+    return check_text(draw_picture(), "circle 6, SQUARE of 16, red, green, work 11")
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- closures
+
+# A closure whose code changed stays completely in its version, and each other one goes to the version of now.
+function check_closure_of_version()
+    first = get_first_version()
+    label = make_label_cell("ab", 3)
+    outer = make_outer_cell(label)
+    check_text(call_cell(outer), "(ab 5)")
+    second = change_to_text("function measure_title(title::String)\n    return 10 * length(title)\nend")
+    check_text(call_cell(label), "ab 5")
+    check_text(call_cell(make_label_cell("ab", 3)), "ab 23")
+    check_text(call_cell(outer), "(ab 5)")
+    change_to_text("@noinline function make_outer_cell(cell::Cell)\n    return Cell(() -> string(\"<\", cell.compute(), \">\"))\nend")
+    check_text(call_cell(outer), "(ab 5)")
+    check_text(call_cell(make_outer_cell(outer)), "<(ab 5)>")
+    change_and_check(second)
+    check_text(call_cell(make_outer_cell(make_label_cell("ab", 3))), "(ab 23)")
+    change_and_check(first)
+    check_text(call_cell(make_label_cell("ab", 3)), "ab 5")
+    return check_text(call_cell(outer), "(ab 5)")
+end
+
+# The first use of a constant can come in an old closure, after some changes.
+function check_constant_of_old_closure()
+    first = get_first_version()
+    cells = [make_mark_cell()]
+    second = change_to_text(OTHER_MARKS)
+    change_and_check(first)
+    change_and_check(second)
+    push!(cells, make_mark_cell())
+    check_text(call_cell(cells[1]), "[\"mark\"]")
+    check_text(call_cell(cells[2]), "[5, 6]")
+    change_and_check(first)
+    push!(cells, make_mark_cell())
+    check_text(call_cell(cells[3]), "[\"mark\"]")
+    check_text(call_cell(cells[2]), "[5, 6]")
+    return have_same_value(cells[1], cells[3]) && !have_same_value(cells[1], cells[2])
+end
+
+# Two closures of one place are the same when their code and their variables are the same.
+function check_same_closure()
+    first = get_first_version()
+    cells = [make_mark_cell(), make_mark_cell()]
+    change_to_text(OTHER_SCALE)
+    push!(cells, make_mark_cell())
+    change_to_text(OTHER_MARKS)
+    push!(cells, make_mark_cell())
+    push!(cells, make_mark_cell())
+    if !are_same(cells[1], cells[2]) || !are_same(cells[1], cells[3]) || are_same(cells[1], cells[4]) || !are_same(cells[4], cells[5])
+        return false
+    end
+    change_and_check(first)
+    push!(cells, make_mark_cell())
+    return are_same(cells[1], cells[6]) && !are_same(cells[5], cells[6]) && are_same(cells[4], cells[5])
+end
+
+# An old closure reads the first value of its version. The value of a `with` holds for each closure, so its type can not change.
+function check_scoped_value()
+    first = get_first_version()
+    cells = [make_level_cell()]
+    check_text(call_cell(cells[1]), "level 1")
+    second = change_to_text("const LEVEL = ScopedValue(5)\n\n@noinline function make_level_cell()\n    return Cell(() -> string(\"LEVEL \", LEVEL[]))\nend")
+    push!(cells, make_level_cell())
+    both = "string(cells[1].compute(), \", \", cells[2].compute())"
+    check_text(run_text(both, cells, 0), "level 1, LEVEL 5")
+    check_text(run_text(combine_texts(["with(() -> ", both, ", LEVEL => 9)"]), cells, 0), "level 9, LEVEL 9")
+    check_text(get_refusal(make_version("const LEVEL = ScopedValue(\"high\")")),
+               "the scoped value LEVEL has the type Int in the program that runs, and String in this version; give the new one another name")
+    check_text(get_refusal(make_version("const LEVEL = ScopedValue{Union{Int, Nothing}}(1)")),
+               "the scoped value LEVEL has the type Int in the program that runs, and Union{Nothing,Int} in this version; give the new one another name")
+    change_and_check(first)
+    return check_text(run_text(both, cells, 0), "level 1, LEVEL 5")
+end
+
+# A function as a value has the version of now, and the last version that had it when it is gone.
+function check_deleted_function()
+    first = get_first_version()
+    cells = [make_note_cell()]
+    change_to_text("@noinline function make_note_cell()\n    return Cell(() -> \"no note\")\nend")
+    change_and_check(delete_definition("get_note()"))
+    push!(cells, make_note_cell())
+    check_text(call_cell(cells[1]), "a note")
+    check_text(call_cell(cells[2]), "no note")
+    check_text(run_text("get_note()", cells, 0), "get_note has no method")
+    check_text(run_text("cells[1].compute()", cells, 0), "a note")
+    change_and_check(first)
+    check_text(call_cell(cells[1]), "a note")
+    check_text(call_cell(cells[2]), "no note")
+    return check_text(run_text("get_note()", cells, 0), "a note")
+end
+
+# The value of a function takes the counts of values that its methods of now take.
+function check_counts_of_function()
+    first = get_first_version()
+    cells = [make_note_cell()]
+    check_text(run_text("cells[1].compute(1)", cells, 0), "no method")
+    make_version("""
+        function get_note(first::Any)
+            return string("a note of ", first)
+        end
+
+        function get_note(first::Any, second::Any, rest...)
+            return string("a note of ", 2 + length(rest))
+        end
+
+        @noinline function make_note_cell()
+            return Cell(nothing)
+        end
+        """)
+    counts = delete_definition("get_note()")
+    change_and_check(counts)
+    check_text(run_text("cells[1].compute(1)", cells, 0), "a note of 1")
+    check_text(run_text("cells[1].compute(1, 2, 3)", cells, 0), "a note of 3")
+    check_text(run_text("cells[1].compute(1, 2, 3, 4, 5, 6)", cells, 0), "a note of 6")
+    check_text(run_text("cells[1].compute()", cells, 0), "no method")
+    change_to_text("function get_note(; mark::String = \"?\")\n    return string(\"a note\", mark)\nend")
+    check_text(run_text("cells[1].compute()", cells, 0), "a note?")
+    check_text(run_text("cells[1].compute(; mark = \"!\")", cells, 0), "a note!")
+    change_and_check(first)
+    check_text(run_text("cells[1].compute()", cells, 0), "a note")
+    check_text(run_text("cells[1].compute(; mark = \"!\")", cells, 0), "no method")
+    check_text(run_text("cells[1].compute(1)", cells, 0), "no method")
+    change_and_check(counts)
+    return check_text(run_text("cells[1].compute(1)", cells, 0), "a note of 1")
+end
+
+# A task that starts later runs the code of its version.
+function check_task_that_starts_later()
+    first = make_work("ab", 3)
+    second = make_work("ab", 4)
+    change_to_text("function measure_title(title::String)\n    return 10 * length(title)\nend")
+    check_text(string(fetch(schedule(first))), "work ab 5")
+    change_and_check(get_first_version())
+    check_text(string(fetch(schedule(make_work("ab", 3)))), "work ab 5")
+    return check_text(string(fetch(schedule(second))), "work ab 6")
+end
+
+# --------------------------------------------------------------------------------------------------------------------- the machine code at a first call
+
+const LAZY_MARKS = """
+    @noinline function make_mark_cell()
+        return Cell(() -> string("lazy ", compute_lazily(3)))
+    end
+
+    @noinline function compute_lazily(count::Int)
+        return count * compute_deeply(count)
+    end
+
+    @noinline function compute_deeply(count::Int)
+        return count + get_scale()
+    end
+    """
+
+function check_first_call_after_change()
+    first = get_first_version()
+    lazy = change_to_text(LAZY_MARKS)
+    cells = [make_mark_cell(), make_mark_cell()]
+    change_and_check(first)
+    check_text(call_cell(cells[1]), "lazy 15")
+    other = change_to_text(OTHER_SQUARE)
+    check_text(call_cell(cells[2]), "lazy 15")
+    change_and_check(lazy)
+    push!(cells, make_mark_cell())
+    check_text(call_cell(cells[3]), "lazy 15")
+    change_and_check(other)
+    change_and_check(lazy)
+    return check_text(call_cell(cells[1]), "lazy 15")
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ new code
+
+function check_new_code_and_changes()
+    first = get_first_version()
+    cells = Cell[]
+    check_text(run_text("describe_shape(Square(2))", cells, 0), "square 2")
+    change_to_text(OTHER_SQUARE)
+    check_text(run_text("describe_shape(Square(2))", cells, 0), "SQUARE of 4")
+    change_to_text(OTHER_SCALE)
+    check_text(run_text("get_scale() + 1", cells, 0), "3.5")
+    change_and_check(first)
+    check_text(run_text("get_scale() + 1", cells, 0), "3")
+    check_text(run_text("describe_shape(Square(2))", cells, 0), "square 2")
+    return check_text(find_wrong_code(), "")
+end
+
+function check_new_code_and_closures()
+    first = get_first_version()
+    cells = [make_mark_cell()]
+    change_to_text(OTHER_MARKS)
+    push!(cells, make_mark_cell())
+    check_text(run_text("cells[1].compute()", cells, 0), "[\"mark\"]")
+    check_text(run_text("cells[2].compute()", cells, 0), "[5, 6]")
+    check_text(run_text("make_mark_cell().compute()", cells, 0), "[5, 6]")
+    change_and_check(first)
+    check_text(run_text("cells[1].compute()", cells, 0), "[\"mark\"]")
+    check_text(run_text("cells[2].compute()", cells, 0), "[5, 6]")
+    check_text(run_text("make_mark_cell().compute()", cells, 0), "[\"mark\"]")
+    return check_text(find_wrong_code(), "")
+end
+
+# New code can make the change. When it holds a copy of a function that changed, it stops the change.
+function check_change_from_new_code()
+    first = get_first_version()
+    cells = Cell[]
+    second = make_version(OTHER_SQUARE)
+    check_text(run_text("change_program(version)", cells, second), "nothing")
+    check_text(draw_picture(), "circle 6, SQUARE of 16, red, green, work 11")
+    check_text(run_text("change_program(version)", cells, first), "nothing")
+    check_text(draw_picture(), FIRST_PICTURE)
+    third = make_version(OTHER_SCALE)
+    check_parts(run_text("change_and_give(version, get_scale())", cells, third), [" waits in the task 1"])
+    check_text(draw_picture(), FIRST_PICTURE)
+    return check_text(find_wrong_code(), "")
+end
+
+# A closure that only new code brings.
+function check_closure_of_new_code()
+    first = get_first_version()
+    cells = Cell[]
+    check_text(run_text("push!(cells, make_hidden_cell(\"a\")); length(cells)", cells, 0), "1")
+    covered = change_to_text("@noinline function make_hidden_cell(title::String)\n    count = ncodeunits(title)\n    return Cell(() -> string(\"covered \", count))\nend")
+    check_text(call_cell(cells[1]), "a is hidden")
+    check_text(run_text("push!(cells, make_hidden_cell(\"abc\")); length(cells)", cells, 0), "2")
+    check_text(call_cell(cells[2]), "covered 3")
+    check_text(run_text("cells[1].compute === cells[2].compute", cells, 0), "false")
+    change_and_check(first)
+    check_text(run_text("string(make_hidden_cell(\"b\").compute(), \", \", cells[2].compute())", cells, 0), "b is hidden, covered 3")
+    change_and_check(covered)
+    return check_text(call_cell(cells[1]), "a is hidden") && check_text(call_cell(cells[2]), "covered 3")
+end
+
+# The process keeps a struct that new code brought, so no version with other fields can run after it.
+function check_struct_of_new_code()
+    first = get_first_version()
+    cells = Cell[]
+    check_text(run_text("push!(cells, Cell(() -> describe_hidden(2))); length(cells)", cells, 0), "1")
+    change_to_text("""
+        struct Hidden
+            name::String
+            count::Int
+        end
+
+        function make_hidden(count::Int)
+            return Hidden("one", count)
+        end
+        """)
+    check_text(run_text("string(make_hidden(3))", cells, 0), "Hidden(\"one\", 3)")
+    check_text(get_refusal(first), "the struct Hidden has other fields")
+    return check_text(run_text("string(make_hidden(3))", cells, 0), "Hidden(\"one\", 3)")
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------- refused changes
+
+function check_function_that_waits()
+    version = make_version("@noinline function change_inside(version::Int)::String\n    return string(\"other: \", get_refusal(version))\nend")
+    check_text(change_inside(version), "inside: the function change_inside(Int) waits in the task 1")
+    check_text(find_wrong_code(), "")
+    check_text(draw_picture(), FIRST_PICTURE)
+    change_and_check(version)
+    return check_text(change_inside(get_first_version()), "other: the function change_inside(Int) waits in the task 1")
+end
+
+struct WaitingCase
+    start::Any                               # a function that makes the task for a gate
+    text::String
+    refusal::String
+    released::String
+end
+
+function check_tasks_that_wait()
+    cases = [WaitingCase(gate -> (@async hold_in_task(gate)), "@noinline function hold_in_task(gate::Gate)\n    return string(\"other \", wait_for_gate(gate))\nend",
+                         "the function hold_in_task(Gate) waits in the task ", "held 1"),
+             WaitingCase(gate -> (@async hold_with_step(gate)), "function get_step()\n    return 1\nend", "the function hold_with_step(Gate) waits in the task ", "step 1"),
+             WaitingCase(gate -> schedule(make_waiting_task(gate)), "@noinline function make_waiting_task(gate::Gate)\n    return Task(() -> string(\"other \", wait_for_gate(gate)))\nend",
+                         "the function closure 1 of make_waiting_task(Gate)() waits in the task ", "the closure held 1"),
+             WaitingCase(gate -> (@async hold_and_make(gate)), "function get_made_text()\n    return \"two\"\nend", "the function hold_and_make(Gate) waits in the task ", "made with one")]
+    for waiting in cases
+        gate = Gate(false)
+        task = waiting.start(gate)::Task
+        yield()
+        version = make_version(waiting.text)
+        check_parts(get_refusal(version), [waiting.refusal])
+        check_text(find_wrong_code(), "")
+        check_text(open_gate(gate, task), waiting.released)
+        change_and_check(version)
+    end
+    return check_text(draw_picture(), FIRST_PICTURE)
+end
+
+function check_struct_that_changed()
+    for text in ["struct Square <: Shape\n    side::Int\n    name::String\nend\n\n@noinline function make_shapes()\n    return Any[Circle(3), Square(4, \"s\")]\nend",
+                 "struct Square <: Shape\n    side::Float64\nend\n\n@noinline function make_shapes()\n    return Any[Circle(3), Square(4.0)]\nend",
+                 "mutable struct Square <: Shape\n    side::Int\nend\n\n@noinline function make_shapes()\n    return Any[Circle(3), Square(4)]\nend"]
+        check_text(get_refusal(make_version(text)), "the struct Square has other fields")
+        check_text(draw_picture(), FIRST_PICTURE)
+    end
+    check_text(get_refusal(make_version("abstract type Corner <: Shape end\n\nstruct Square <: Corner\n    side::Int\nend")), "the type Square has other types above it")
+    check_text(find_wrong_code(), "")
+    return check_text(draw_picture(), FIRST_PICTURE)
+end
+
+function check_version_of_other_branch()
+    store = make_own_connection(get_new_code().own, open_store(combine_texts([get_new_code().own.folder, "/"])))
+    other = get_branch_program(store, "server")
+    disconnect_store!(store)
+    check_parts(get_refusal(other), [" waits in the task 1, and the program ", " does not have it"])
+    check_text(get_refusal(999999), "the store has no program 999999")
+    check_text(get_refusal(-5), "the store has no program -5")
+    change_to_text(OTHER_SQUARE)
+    return check_text(draw_picture(), "circle 6, SQUARE of 16, red, green, work 11")
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the hook of an edit
+
+const MANY_FUNCTIONS = combine_texts([OTHER_SQUARE, "\n", OTHER_SCALE, "\n", TRIANGLE, "\nfunction make_colors()\n    return [\"white\"]\nend\n"])
+const MANY_PICTURE = "circle 7.5, SQUARE of 16, triangle 3, white, work 11"
+const FEW_FUNCTIONS = "function get_scale()\n    return 7\nend\n\nfunction make_colors()\n    return [1, 22]\nend"
+const FEW_PICTURE = "circle 21, SQUARE of 16, triangle 3, 1, 22, work 11"
+
+mutable struct HookCalls
+    count::Int
+    limit::Int                               # the call that stops the edit, or 0
+    waits_for_store::Bool                    # whether only a call after the store has the edit counts
+    before::Int                              # the last version of this process before the edit
+    messages::Vector{String}
+end
+
+struct StopOfHook <: Exception end
+
+function note_hook_call(calls::HookCalls)
+    if calls.waits_for_store && get_new_code().edited == calls.before
+        return
+    end
+    calls.count = calls.count + 1
+    if calls.count == calls.limit
+        throw(StopOfHook())
+    end
+    return
+end
+
+# Make an edit whose hook stops it at one of its calls. Return whether the hook stopped it.
+@noinline function stop_edit(text::String, limit::Int, waits_for_store::Bool)::Bool
+    calls = HookCalls(0, limit, waits_for_store, get_new_code().edited, String[])
+    try
+        edit_program(text; hook = () -> note_hook_call(calls))
+    catch exception
+        if exception isa StopOfHook
+            return true
+        end
+        rethrow()
+    end
+    return false
+end
+
+# The program of a branch, or 0 without the branch.
+@noinline function find_program_of_branch(name::String)::Int
+    own = get_new_code().own
+    store = make_own_connection(own, open_store(combine_texts([own.folder, "/"])))
+    program = find_branch(store, name)
+    disconnect_store!(store)
+    return program
+end
+
+# In the hook, the program can draw, and it can not use the compiler.
+@noinline function use_hook(calls::HookCalls)
+    calls.count = calls.count + 1
+    if calls.count == 1
+        push!(calls.messages, draw_picture())
+        push!(calls.messages, run_text("1 + 1", Cell[], 0))
+        push!(calls.messages, get_problem(() -> change_program(get_first_version())))
+        push!(calls.messages, get_problem(() -> edit_program(OTHER_SQUARE)))
+    end
+    return
+end
+
+@noinline function get_problem(work::Any)::String
+    try
+        work()
+    catch exception
+        return describe_exception(exception)
+    end
+    return "no exception"
+end
+
+function check_hook_of_edit()
+    calls = HookCalls(0, 0, false, 0, String[])
+    edit = edit_program(MANY_FUNCTIONS; hook = () -> use_hook(calls))
+    if calls.count < 2
+        return check_text(string("the hook ran ", calls.count, " times"), "")
+    end
+    check_text(join_texts(calls.messages, "; "), combine_texts([FIRST_PICTURE, "; a hook can not run new code while the compiler works; a hook can not change the program while the compiler works; ",
+                                                                "a hook can not edit the program while the compiler works"]))
+    change_and_check(edit.version)
+    count = calls.count
+    draw_picture()
+    return calls.count == count && check_text(draw_picture(), MANY_PICTURE)
+end
+
+# Stop an edit at its first call of the hook, then at the second one, and so on, until the edit comes to its end. Each stop leaves the store and the program as before. Return the count of the stops.
+@noinline function stop_at_each_call(text::String)::Int
+    branch = get_new_code().branch
+    edited = get_new_code().edited
+    picture = draw_picture()
+    count = 0
+    while stop_edit(text, count + 1, false)
+        count = count + 1
+        if get_new_code().branch != branch || get_new_code().edited != edited || find_program_of_branch(FIRST_BRANCH) != edited
+            error(string("the stop ", count, " left something"))
+        end
+        check_text(draw_picture(), picture)
+    end
+    check_text(find_wrong_code(), "")
+    return count
+end
+
+# A stop leaves the store and the program as before the edit, at each moment of the first edit and of a later one.
+function check_stop_of_edit()
+    first_count = stop_at_each_call(MANY_FUNCTIONS)
+    change_and_check(get_new_code().edited)
+    check_text(draw_picture(), MANY_PICTURE)
+    second_count = stop_at_each_call(FEW_FUNCTIONS)
+    change_and_check(get_new_code().edited)
+    check_text(draw_picture(), FEW_PICTURE)
+    change_and_check(get_first_version())
+    return check_text(draw_picture(), FIRST_PICTURE) && first_count > 1 && second_count > 0
+end
+
+# The stop comes while the compiler makes the machine code, so the store has the edit already.
+function check_stop_after_store()
+    if !stop_edit(MANY_FUNCTIONS, 1, true)
+        return check_text("no hook ran while the compiler made the machine code", "")
+    end
+    new_code = get_new_code()
+    if new_code.branch != "" || new_code.edited != 0 || find_program_of_branch(FIRST_BRANCH) != 0
+        return check_text("the store has the edit", "")
+    end
+    check_text(find_wrong_code(), "")
+    second = change_to_text(OTHER_SQUARE)
+    if !stop_edit(MANY_FUNCTIONS, 1, true)
+        return check_text("no hook ran in the later edit", "")
+    end
+    if new_code.edited != second || find_program_of_branch(new_code.branch) != second
+        return check_text("the store has the later edit", "")
+    end
+    change_to_text(MANY_FUNCTIONS)
+    return check_text(draw_picture(), MANY_PICTURE)
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------- another agent
+
+# A copy of this process that edits the branch of this process. It must start before the first use of the compiler. It reads the number of an edit in `AGENT_EDITS`, and writes it back after the edit.
+struct OtherAgent
+    process::Int
+    input::Int
+    output::Int
+end
+
+const AGENT_EDITS = ["function get_more()\n    return 1\nend", OTHER_SCALE]
+
+@noinline function start_other_agent()::OtherAgent
+    input = make_pipe()
+    output = make_pipe()
+    process = copy_process()
+    if process != 0
+        close_file(input[1])
+        close_file(output[2])
+        return OtherAgent(process, input[2], output[1])
+    end
+    close_file(input[2])
+    close_file(output[1])
+    bytes = make_bytes(1)
+    while read_bytes!(input[1], bytes, 1, 1) == 1
+        new_code = get_new_code()
+        new_code.branch = FIRST_BRANCH
+        new_code.edited = find_program_of_branch(FIRST_BRANCH)
+        problem = get_problem(() -> edit_program(AGENT_EDITS[Int(bytes[1])]))
+        if problem != "no exception"
+            write_text(1, combine_texts(["the agent: ", problem, "\n"]))
+        end
+        write_bytes(output[2], bytes)
+    end
+    end_process(0)
+    error("the agent goes on")
+end
+
+# Let the agent make one of its edits, and return the program that the branch gets.
+@noinline function ask_other_agent(agent::OtherAgent, edit::Int)::Int
+    bytes = [UInt8(edit)]
+    write_bytes(agent.input, bytes)
+    if read_bytes!(agent.output, bytes, 1, 1) != 1
+        error("the agent ended")
+    end
+    return find_program_of_branch(FIRST_BRANCH)
+end
+
+@noinline function end_other_agent(agent::OtherAgent)::Int
+    close_file(agent.input)
+    close_file(agent.output)
+    return wait_for_process(agent.process)
+end
+
+# The program changes to a version that another process wrote, and whose machine code nobody made.
+function check_version_of_other_agent()
+    agent = start_other_agent()
+    own = change_to_text(OTHER_SQUARE)
+    version = ask_other_agent(agent, 2)
+    change_and_check(version)
+    check_text(draw_picture(), "circle 7.5, SQUARE of 16, red, green, work 11")
+    change_and_check(own)
+    check_text(draw_picture(), "circle 6, SQUARE of 16, red, green, work 11")
+    return end_other_agent(agent) == 0
+end
+
+# A stopped edit stays in the branch when another agent built on it, because its edit needs it.
+function check_stop_after_edit_of_agent()
+    agent = start_other_agent()
+    made = Int[]
+    stopped = false
+    try
+        edit_program(MANY_FUNCTIONS; hook = () -> build_on_edit(agent, made))
+    catch exception
+        if !(exception isa StopOfHook)
+            rethrow()
+        end
+        stopped = true
+    end
+    if !stopped || length(made) != 1 || find_program_of_branch(FIRST_BRANCH) != made[1] || get_new_code().edited != 0
+        return check_text("the stop did not leave the branch to the agent", "")
+    end
+    check_text(draw_picture(), FIRST_PICTURE)
+    change_to_text(OTHER_SQUARE)
+    check_text(draw_picture(), "circle 6, SQUARE of 16, red, green, work 11")
+    change_and_check(made[1])
+    check_text(draw_picture(), MANY_PICTURE)
+    return end_other_agent(agent) == 0
+end
+
+@noinline function build_on_edit(agent::OtherAgent, made::Vector{Int})
+    if get_new_code().edited != 0
+        push!(made, ask_other_agent(agent, 1))
+        throw(StopOfHook())
+    end
+    return
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the run of the checks
+
+const CHANGE_CHECKS = Any[check_change_of_function, check_comparison_of_codes,
+                          check_change_of_copied_function, check_change_of_constant, check_change_of_struct, check_change_to_same_version, check_closure_of_version,
+                          check_constant_of_old_closure, check_same_closure, check_scoped_value, check_deleted_function, check_counts_of_function, check_task_that_starts_later,
+                          check_first_call_after_change, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,
+                          check_struct_of_new_code, check_function_that_waits, check_tasks_that_wait, check_struct_that_changed, check_version_of_other_branch, check_hook_of_edit,
+                          check_stop_of_edit, check_stop_after_store, check_version_of_other_agent, check_stop_after_edit_of_agent]
+
+# Run each check in a copy of this process, and print one line for each one, such as `check_same_closure passed`.
+function run_change_checks()
+    for check in CHANGE_CHECKS
+        process = copy_process()
+        if process == 0
+            write_text(1, combine_texts([string(check), " ", run_change_check(check), "\n"]))
+            end_process(0)
+        end
+        code = wait_for_process(process)
+        if code != 0
+            write_text(1, combine_texts([string(check), " ended with ", describe_process_end(code), "\n"]))
+        end
+    end
+end
+
+@noinline function run_change_check(check::Any)::String
+    try
+        if check()::Bool
+            return "passed"
+        end
+        return "failed"
+    catch exception
+        return combine_texts(["stopped: ", describe_exception(exception)])
+    finally
+        delete_first_branch()
+    end
+end
+
+# The next check makes a branch with the same name.
+@noinline function delete_first_branch()
+    database = open_database(combine_texts([get_new_code().own.folder, "/", STORE_FILE]))
+    run_commands!(database, combine_texts(["DELETE FROM branches WHERE name = '", FIRST_BRANCH, "'"]))
+    close_database(database)
+end
