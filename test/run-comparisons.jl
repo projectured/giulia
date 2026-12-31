@@ -213,10 +213,13 @@ const OUTPUT_OF_A_ROUND = 200_000
 # The memory of a process of these kinds, in GB, because it is much more than that of the other ones. A round of `reports` and `harmless` has a server with
 # the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, 1.7 GB. The program that a round edits keeps all that
 # its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
-# does not show here. A process of `harmless` and a round of `instances` need up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two
-# processes. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5.5, "questions" => 6.5, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4, "own-edits" => 3, "program-changes" => 3)
+# does not show here. A round of `instances` needs up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two processes. A process of
+# `harmless` needs up to 7.1 GB, so a runner has only one. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 8, "questions" => 6.5, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4, "own-edits" => 3, "program-changes" => 3)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
+# The most memory that a process can use, in MB, and the kinds with a limit of their own. The first check of the whole compiler takes 5.1 GB of a round of `harmless`.
+const MEMORY_LIMIT = 7000
+const MEMORY_LIMITS_OF_KINDS = Dict("harmless" => 8000)
 
 "Do a round, and say what it counted. A round that throws has a fault."
 function run_round(compare, seed)
@@ -300,8 +303,8 @@ elseif ARGS == ["jobs"]
     println(show_night_jobs())
 else
     # A test that fills the memory has 4 GB before the run process stops it.
-    options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 7000,
-                                               time = typemax(Int), full = false, part = "1/1"))
+    options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120,
+                                               memory = get(MEMORY_LIMITS_OF_KINDS, get(ARGS, 1, ""), MEMORY_LIMIT), time = typemax(Int), full = false, part = "1/1"))
     comparison = get(COMPARISONS, get(arguments, 1, ""), nothing)
     round_count = comparison === nothing || length(arguments) > 2 || length(arguments) == 2 && options.night ? nothing :
                   length(arguments) == 2 ? tryparse(Int, arguments[2]) : options.night ? comparison.night : comparison.short
