@@ -58,6 +58,14 @@ static char *const *get_given_values(void) {
 
 int64_t get_given_type(int64_t place) { return find_exact_type(get_called_program()->table, get_given_values()[place - 1]); }
 
+// The number of the type that is the value at a place.
+int64_t get_described_type(int64_t place) {
+    const TypeDescription *description = *(const TypeDescription *const *)get_given_values()[place - 1];
+    int64_t type = find_julia_part(description)->type;
+    mark_type(get_called_program()->table, type);
+    return type;
+}
+
 // Lets the scoped value of the innermost `with` keep its value after the `with`, in each task and until the process ends. The program fixes the address of the value before.
 void keep_scoped_value(void) {
     ScopedChange *change = &machine.scoped_values->changes[machine.scoped_values->change_count - 1];

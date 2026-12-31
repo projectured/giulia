@@ -33,8 +33,9 @@ This document says what `run_code` does, how a program gets it, and how it works
   ```
 
   Finished code that the new code calls still prints as before. Each other name means what it means in the program: its functions, its structs and its constants. A program can give more values than the code names.
-- **A given type and a given function are functions of the code.** With `kind = Point{Int}`, the code `kind(3, 4)` makes a point, and `point isa kind` is a question about it. In the text of a type, such as `x::kind`,
-  `Union{kind,Nothing}` or `kind[point]`, only the names of the program can stand, and the code throws a `CodeException`.
+- **A given type and a given function are functions of the code.** With `kind = Point{Int}`, the code `kind(3, 4)` makes a point, and `point isa kind` is a question about it.
+- **A given type can also stand in the text of a type,** as in `x::kind`, `Union{kind,Nothing}`, `kind[point]` or `Family{Int}(3, 4)` with `Family = Point`. When the code gives such a name a value of its own, as in `kind = 3`, the name is a variable
+  in each place.
 - **The code is one of `parse_code`,** or the program makes a `Code` of the same form. For another form, such as a tree of `parse_written_code`, call
   [`convert_julia_code`](parser.md#from-the-form-of-julia-to-the-code-of-the-language) first: `run_code(convert_julia_code(tree), names)`.
 - **The compiler checks all of the code before a part of it runs.** So an error in the last line leaves nothing half done.
@@ -123,7 +124,8 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
    ```
 
 2. The compiler reads this text as the code of a request, as `giulia evaluate` does. So there is one way into the compiler, and new code means what finished code means.
-   Each given value that the code names is a variable of the request, with the type that the value has now. A closure has its own type too, so the compiler knows what a call of it gives.
+   Each given value that the code names is a variable of the request, with the type that the value has now. Where the code writes a type, the text of a given type stands in the place of its name.
+   A closure has its own type too, so the compiler knows what a call of it gives.
    The list `given_values` holds itself in its first place and then these values, so the machine code gets all its variables from this one list.
 3. The program keeps the machine code under the text, the names and the types. The same code with other numbers compiles nothing.
 4. A function that the file does not have waits for its first call. Then the program takes its machine code from the store, or compiles it.
@@ -156,6 +158,7 @@ Only the names that a program uses have none: `Code`, `CodeException`, `UndefVar
 - When only the run finds the called function, as in `cell.compute(3)`, and it gives no value, the code throws a `MissingFormError`
   ([decision 131](../../design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
 - A keyword of a closure can not have the name of a given value that is also a name of the language, such as `length`: `run_code` throws a `CodeException`.
+- A given type can not stand in the text of a type when a name in its own text has another value in the code, as in `Point = 3; x::T` with `T = Point{Int}`. The code then throws a `CodeException`. The same is true for a type in a `quote`.
 - The code can call a function of [the library](../library/library.md) only when the store of the program has it.
 - Without a hook, only Ctrl-C stops new code that does not end.
 
