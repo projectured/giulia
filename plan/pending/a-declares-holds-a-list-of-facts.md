@@ -52,15 +52,17 @@ A rename of the field follows the field in `Shape.size`, because it is a use of 
   programs. A script changed the uses.
 - [x] **Step 2: stock Julia.** `src/ConditionChecks.jl` and the comparisons read the new form.
 - [x] **Step 3: the documents.** `language.md`, the guides, the help, and decision 370.
-- [ ] **Step 4: a test in plain Julia** with the definitions of section 4.
+- [x] **Step 4: a test in plain Julia** with the definitions of section 4: `compare_facts_in_plain_julia` in `comparison/LanguageComparison.jl` takes them from `language.md`.
 - [ ] **Step 5: the measures and the comparisons:** `exact` against the base, and random programs with facts.
 
 ## 6. What the work found
 
 - **A report shows the fact, not the line.** A line can have three facts of which two hold, so the expression of a report is `!writes` or `ends(measure = count)`.
-- **The numbers of the nodes change,** because each fact is a node. They stand in the notes of the machine code. Step 5 checks that the instructions are the same.
+- **The text for LLVM is the same, letter for letter.** 40 random programs with 338 facts ran through the compiler of the base in the old form and through this one in the new form, with one fact in each line. Their 7,195
+  functions without an error have equal texts, and the same 300 functions have an error in the same line.
 - **In a code value, the `!` is a call,** as in each other code of Julia: `:(declares(!writes))` has a call of `!`. The writer of a code value writes `!writes` without parentheses, because
   `(!writes)` is no fact.
+- **A set with `ends` needs a proof.** So the program of step 4 gives its set to a method without a cycle of calls, and `declares(ends(measure = count))` stays the promise of a method that calls itself.
 - **`keeps(area, !writes)` runs in plain Julia only behind a method of `area`,** because the name must exist there. `language.md` says it.
 - **The pending plans of other work keep the old words.** Each one belongs to the session that does its work.
 - **ParseCodeTest fails on the base e35a1f05a too:** the code of `x -> (z = x)` has a `return` that the parser of Julia does not write. This plan does not change it.

@@ -56,6 +56,63 @@ function compare_programs_without_rules()
     @test_throws "the caller broke `whole >= 0` of `get_half(Int)`" call_in_julia(program_module, :get_half, -2)
 end
 
+"A program that uses each form of a fact, behind the definitions of the section `A program with facts in plain Julia`."
+const FACTS_PROGRAM = """
+    struct NotFound <: Exception
+    end
+
+    mutable struct Shape
+        size::Int
+    end
+
+    const Query = restrictions(!outside_effect, ends)
+
+    function find_place(items::Vector{Int}, item::Int, first::Int)::Int
+        declares(!outside_effect, throws(NotFound, BoundsError), ends(measure = length(items) - first + 1))
+        # each fact without a value
+        declares(!writes, same_result)
+        first > length(items) && throw(NotFound())
+        return items[first] == item ? first : find_place(items, item, first + 1)
+    end
+
+    function grow(shape::Shape, depth::Int)::Int
+        declares(writes(shape), !throws, !makes, ends(depth = 50))
+        shape.size += 1
+        return depth == 0 ? shape.size : grow(shape, depth - 1)
+    end
+
+    function copy_places(items::Vector{Int})::Vector{Int}
+        declares(makes(bytes = 8 * length(items) + 48))
+        return copy(items)
+    end
+
+    keeps(copy_places, Query, !writes)
+
+    function test_facts()
+        declares(outside_effect)
+        return find_place([5, 6, 7], 7, 1) == 3 && grow(Shape(1), 2) == 4 && copy_places([1, 2]) == [1, 2]
+    end
+    """
+
+"The definitions that the document gives let plain Julia run a program with facts, and the field of a struct is the one form that stops there."
+function compare_facts_in_plain_julia()
+    document = read(joinpath(ROOT_FOLDER, "documentation", "package", "compiler", "language.md"), String)
+    definitions = match(r"### A program with facts in plain Julia\n.*?```julia\n(.*?)```"s, document)[1]
+    plain = Module()
+    Base.include_string(plain, definitions * FACTS_PROGRAM)
+    @test call_in_julia(plain, :test_facts)
+    @test find_errors(ask_about(FACTS_PROGRAM)) == []
+    field = "function grow_field(shape::Shape)\n    declares(writes(Shape.size))\n    shape.size += 1\n    return shape.size\nend\n"
+    @test find_errors(ask_about(FACTS_PROGRAM * field)) == []
+    Base.include_string(plain, field)
+    message = try
+        call_in_julia(plain, :grow_field, call_in_julia(plain, :Shape, 1))
+    catch exception
+        sprint(showerror, exception)
+    end
+    @test startswith(message, "FieldError: type DataType has no field `size`, available fields: ")
+end
+
 """
 An instance stops a call that needs a type which the code of its run does not name. The comparison counts this stop as `limited` and runs the call in an executable. A difference
 there still counts, which the second function of stock Julia shows, because it gives another number.
@@ -115,6 +172,7 @@ function compare_chosen_programs()
     compare_language_tests()
     compare_language_calls()
     compare_programs_without_rules()
+    compare_facts_in_plain_julia()
     compare_refused_types()
     compare_summaries()
 end
