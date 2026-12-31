@@ -44,10 +44,16 @@ const OPEN_NUMBER_TYPES = """
             return string("throws ", first(split(sprint(showerror, exception), '\\n')), "; ")
         end
     end
-    # The calls with each type, which a type parameter gives, and with a type that only the run knows.
+    # The calls with each type, which a type parameter gives, for a value whose type the compiler knows.
     function read_types(value::V)::String where {V}
         parts = String[]
         $(join(("push!(parts, try_call(() -> read_kind($type, value)))\n        push!(parts, try_call(() -> try_kind($type, value)))" for type in OPEN_TYPES), "\n        "))
+        return join(parts)
+    end
+    # The calls with each type in the text and with a type that only the run knows.
+    function read_open(value::V)::String where {V}
+        parts = String[]
+        $(join(("push!(parts, try_call(() -> parse($type, value)))\n        push!(parts, try_call(() -> tryparse($type, value)))" for type in OPEN_TYPES), "\n        "))
         for type in Any[$(join(OPEN_TYPES, ", "))]
             push!(parts, try_call(() -> parse(type, value)))
             push!(parts, try_call(() -> tryparse(type, value)))
@@ -56,10 +62,11 @@ const OPEN_NUMBER_TYPES = """
     end
     """
 
-const OPEN_VALUES = ["\"12\"", "\" 1 \"", "\"300\"", "\"-1\"", "\"1.5\"", "\"\"", "\"true\"", "\"1e999\"", "\"x\"", "SubString(\"x12\", 2)", "hide(\"12\")", "hide(SubString(\"x12\", 2))", "hide(nothing)", "hide(:a)", "hide(3)", "hide('1')", "'1'", "'x'"]
+const KNOWN_VALUES = ["\"12\"", "\"300\"", "\"-1\"", "\"1.5\"", "\"\"", "\"true\"", "\"x\"", "SubString(\"x12\", 2)", "'1'", "'x'"]
+const OPEN_VALUES = ["\" 1 \"", "\"1e999\"", "SubString(\"x12\", 2)", "hide(\"12\")", "hide(\"300\")", "hide(SubString(\"x12\", 2))", "hide(nothing)", "hide(:a)", "hide(3)", "hide('1')"]
 
 const OPEN_NUMBER_BODIES = [
-    ["return read_types($value)" for value in OPEN_VALUES];
+    ["return read_types($value)" for value in KNOWN_VALUES]; ["return read_open($value)" for value in OPEN_VALUES];
     ["return string(read_whole(\"12\"), read_whole(SubString(\"x12\", 2)), try_float(\"1.5\"), try_float(\"a\"), read_whole('7'))",
      "return describe(read_whole(nothing))", "return describe(try_float(:a))", "return describe(try_float('1'))",
      "texts = [\"1\", \"a\"]\nreturn string(tryparse(Int, find_text(texts, 1)), tryparse(Int, find_text(texts, 2)))", "return string(parse(Int, find_text([\"1\"], 2)))",
