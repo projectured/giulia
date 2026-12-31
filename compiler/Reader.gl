@@ -2815,6 +2815,28 @@ function check_rule_part!(reader::PathReader, call::Node, index::Int, assigned::
     reader.is_in_list = is_in_list
 end
 
+const ARGUMENT_NAME_START = "argument "
+
+# The name of an argument in a made tree. An argument without a name, or with a name such as `_`, gets the name `argument 1`, with its place, which no text can have.
+function get_argument_name(names::TextTable, argument::Node, place::Int)
+    if argument.name != 0 && !is_unused_name(names, argument.name)
+        return argument.name
+    end
+    return get_number!(names, combine_texts([ARGUMENT_NAME_START, make_number_text(place)]))
+end
+
+# How a message names an argument of a method or of a closure: `the argument size`, `the keyword size`, or `the argument 2` with its place for one without a name, such as `(a, b) = (1, 2)`.
+function describe_argument(names::TextTable, argument::Node, place::Int)
+    typed = get_argument(argument)
+    name = get_text(names, typed.name == 0 ? get_argument_name(names, typed, place) : typed.name)
+    if argument.kind == NODE_KEYWORD
+        return combine_texts(["the keyword ", name])
+    elseif starts_with(name, ARGUMENT_NAME_START)
+        return combine_texts(["the ", name])
+    end
+    return combine_texts(["the argument ", name])
+end
+
 # Check the default value of an argument of a closure, which sees the arguments before it. The name of another argument is a variable around the closure in Julia, and the
 # code of the closure has no place for this variable beside its argument.
 function check_default_value!(reader::PathReader, arguments::Vector{Node}, index::Int, assigned::Vector{Bool})

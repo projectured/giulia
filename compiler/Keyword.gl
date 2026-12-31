@@ -743,28 +743,6 @@ function make_function_tree(name::Int, arguments::Vector{Node}, statements::Vect
     return make_node(NODE_FUNCTION, name, [make_node(NODE_LIST, 0, arguments), make_node(NODE_NONE, 0, Node[]), make_node(NODE_BLOCK, 0, statements)])
 end
 
-const ARGUMENT_NAME_START = "argument "
-
-# The name of an argument in a made tree. An argument without a name, or with a name such as `_`, gets the name `argument 1`, with its place, which no text can have.
-function get_argument_name(names::TextTable, argument::Node, place::Int)
-    if argument.name != 0 && !is_unused_name(names, argument.name)
-        return argument.name
-    end
-    return get_number!(names, combine_texts([ARGUMENT_NAME_START, make_number_text(place)]))
-end
-
-# How a message names an argument of a method or of a closure: `the argument size`, `the keyword size`, or `the argument 2` with its place for one without a name, such as `(a, b) = (1, 2)`.
-function describe_argument(names::TextTable, argument::Node, place::Int)
-    typed = get_argument(argument)
-    name = get_text(names, typed.name == 0 ? get_argument_name(names, typed, place) : typed.name)
-    if argument.kind == NODE_KEYWORD
-        return combine_texts(["the keyword ", name])
-    elseif starts_with(name, ARGUMENT_NAME_START)
-        return combine_texts(["the ", name])
-    end
-    return combine_texts(["the argument ", name])
-end
-
 # A made function with the arguments and statements of a made tree, which ends with a call of the method `tree`: `return` when the text of the
 # method has a result or never comes back, and the call alone when it has none. The name `nothing` of the `return` says that the call can give no value.
 function make_made_function(tree::Node, arguments::Vector{Node}, statements::Vector{Node}, call::Node)
