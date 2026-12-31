@@ -136,8 +136,9 @@ A run makes three calls:
 
 `get_number` is marked `@noinline`, so its code is not copied into `main`. This matters because `main` is still running when the program changes, and a running function must keep its code.
 
-The program does not need the server, but it does need the store that built it, in the same place. Without the store, it prints the number and exits with an error. Each run leaves a branch in
-the store, named `change-itself-1`, `change-itself-2` and so on, which you can delete with `~/store/giulia delete-branch`. To start again from 0, build the example again.
+The program does not need the server, but it does need the store that built it, in the same place. Without the store, it prints the number and exits with an error. The runs save
+their versions in one branch of the store, `change-itself-1`; `~/store/giulia show change-itself-1 get_number` prints the function as it is now. To start again from 0, build the example
+again. It then uses a new branch, `change-itself-2`.
 
 ## Changing an example
 
