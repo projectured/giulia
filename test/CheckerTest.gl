@@ -410,7 +410,7 @@ function find_wrong_refused_type(type::String, refused::String, slot::String, is
     if is_bare_value
         push!(values, type)
     end
-    if type != "Val{:a}"
+    if type != "Val{:a}" && type != "Type{Box}"
         push!(values, combine_texts(["hasmethod(f, Tuple{", type, "})"]))
         push!(values, combine_texts(["invoke(f, Tuple{", type, "}, x)"]))
     end

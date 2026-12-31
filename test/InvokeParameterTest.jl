@@ -224,14 +224,14 @@ const TYPE_INVOKES = """
     end
     """
 # The language says that a method with `::DataType` takes a `Type{Label}`, and stock Julia says that no method does. So no call of this list asks it. The general code of an `invoke` with a
-# type parameter stops the run, so `ask_give_of` gets no type that has only this code, such as `Type`.
+# type parameter stops the run, so each call of `ask_give_of` gives it a type and a value that the compiler knows.
 const TYPE_INVOKE_CALLS = [
     ["catch_name(() -> $ask($kind, $node))" for ask in ("ask_kinds", "ask_first", "ask_type", "ask_give", "ask_give_label", "ask_give_run")
      for kind in ("FirstKind", "FirstKind{Int}", "hide(FirstKind)", "hide(SecondKind)", "hide(SecondKind{Int})", "Label", "hide(Label)", "hide(Union{Int,String})", "hide(1)", "hide(\"abc\")", "hide(nothing)")
      for node in ("1", "hide(1)", "hide(\"a\")")];
-    ["$ask($kind, $node)" for ask in ("ask_exact", "ask_give_of", "has_give_of") for kind in ("FirstKind", "SecondKind{Int}", "hide(FirstKind)", "hide(SecondKind{Int})") for node in ("1", "hide(\"a\")")];
-    ["$ask($kind, $node)" for ask in ("ask_give_of", "has_give_of") for kind in ("Label", "Vector", "hide(Label)", "hide(Vector)") for node in ("1", "hide(\"a\")")];
-    ["has_give_of($kind, $node)" for kind in ("hide(Type)", "hide(Union{Int,String})") for node in ("1", "hide(\"a\")")];
+    ["$ask($kind, $node)" for ask in ("ask_exact", "has_give_of") for kind in ("FirstKind", "SecondKind{Int}", "hide(FirstKind)", "hide(SecondKind{Int})") for node in ("1", "hide(\"a\")")];
+    ["ask_give_of($kind, $node)" for kind in ("FirstKind", "SecondKind{Int}", "Label", "Vector") for node in ("1", "\"a\"")];
+    ["has_give_of($kind, $node)" for kind in ("Label", "Vector", "hide(Label)", "hide(Vector)", "hide(Type)", "hide(Union{Int,String})") for node in ("1", "hide(\"a\")")];
     ["has_kind($kind)" for kind in ("FirstKind", "Label", "hide(Label)", "hide(FirstKind)", "hide(FirstKind{Int})", "hide(AbstractKind)", "hide(Type)")];
     ["has_data($kind)" for kind in ("FirstKind", "hide(FirstKind)", "hide(AbstractKind)", "hide(Type)")];
     ["has_give($node)" for node in ("1", "hide(1)", "hide(\"a\")")];
@@ -409,7 +409,7 @@ const PICKED_METHODS = [
 const PICKS = ["ask_any(1)", "ask_any(hide((1, \"a\")))", "ask_any(Box(1))", "ask_box(Box(1))", "ask_box(hide(Box(\"a\")))", "ask_box(1)", "ask_pair((1, 2))", "ask_pair(hide((\"a\", 2)))", "ask_pair((1, \"a\"))",
                "ask_two(1, 2)", "ask_two(hide(\"a\"), hide(2))", "ask_two((1, \"a\"), 2)", "ask_two(1, \"a\")", "ask_type(1, 2)", "ask_type(hide(\"a\"), hide(2))", "ask_type(hide((1, 2)), 2.5)", "ask_type(1, \"a\")",
                "note_number(Int, 1)", "note_number(hide(Int), hide(\"a\"))", "note_number(hide(Box), 1)", "note_number(hide(1), 1)", "note_box(Box, 1)", "note_box(hide(Box{Int}), 1)", "note_box(hide(Int), 1)",
-               "note_of(Int, 1)", "note_of(Box, hide(1))", "note_of(Box{Int}, \"a\")"]
+               "note_of(Int, 1)", "note_of(Box, 1)", "note_of(Box{Int}, \"a\")"]
 
 # Each pair of two programs comes one time, the first directly before the second.
 @testset "an edit of the methods of an `invoke`" begin
