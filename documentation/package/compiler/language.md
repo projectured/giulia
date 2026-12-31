@@ -114,7 +114,7 @@ end
 ```
 
 - **The size** is 8, 16, 32 or 64 bits. Julia takes each multiple of 8, but the language has no number with another size.
-- **`reinterpret(Kind, number)` makes a value, and `reinterpret(UInt16, kind)` gives its bits.** Both sides have the same size, and one primitive type changes into another one in the same way. The type has no constructor of its own, so
+- **`reinterpret(Kind, number)` makes a value, and `reinterpret(UInt16, kind)` gives its bits.** Both sides have the same size. One primitive type changes into another one in the same way, and so does a `Char`. The type has no constructor of its own, so
   `Kind(5)` needs a method of the program, and `new` is an error in it.
 - **What works without a method of the program:** `==`, `===`, `isequal`, `hash`, the print `Kind(0x0005)`, and a place in a field, an array, a tuple, a union and the braces of a type. A comparison with `<` needs a method of `isless`.
 - **The questions about the type** have the answers of Julia: `isstructtype(Kind)` is `false`, `isbitstype(Kind)` is `true`, and `fieldnames(Kind)` is `()`.
@@ -514,7 +514,7 @@ end
 | an operator | `+`, `-`, `-x`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `≤`, `≥`, `≠`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>`, `>>>`; `f ∘ g`, `x \|> f`, `a => b`, `item in items`, `first:last` and `first:step:last`, which need a method of the program or of the library ([below](#the-signs-without-a-meaning)) |
 | the order of two values | `isless(a, b)` of two numbers, where a `Bool` counts as a number, or of two characters. It puts `-0.0` before `0.0`, and `NaN` after each other float, as in Julia. |
 | a key | `isequal(a, b)` says whether two values are one key, and `hash(x)` and `hash(x, seed)` give a `UInt64` that two equal keys share ([below](#a-key-isequal-and-hash)) |
-| a function for numbers | `div` and `rem`, whose signs are `÷` and `%` ([below](#the-signs-of-div-and-rem)); `xor`; `sqrt(x)`, which gives a `Float64` for a whole number, and `round(x)`, which gives a whole number itself; `round(x; digits = 2)` ([below](#a-number-with-a-base-and-a-count-of-digits)); `round(T, x)`, which gives a whole number of the type `T`; `reinterpret(T, x)` with a number or a [primitive type](#a-type-as-a-number-of-bits) of the same size |
+| a function for numbers | `div` and `rem`, whose signs are `÷` and `%` ([below](#the-signs-of-div-and-rem)); `xor`; `sqrt(x)`, which gives a `Float64` for a whole number, and `round(x)`, which gives a whole number itself; `round(x; digits = 2)` ([below](#a-number-with-a-base-and-a-count-of-digits)); `round(T, x)`, which gives a whole number of the type `T`; `reinterpret(T, x)` with a number, a `Char` or a [primitive type](#a-type-as-a-number-of-bits) of the same size |
 | a change of the type of a number | the type as a function, such as `Int(x)`, `UInt8(x)` and `Float64(x)`. A number that does not fit ends the run, as does a float with a fraction for a type of whole numbers. A character is its code point here: `Int(c)`, `UInt32(c)` and `Float64(c)` give it, and `Char(n)` gives the character of the code point `n`. |
 | a new struct | the name of the struct with a value for each field, [which changes a number into its type](#two-kinds-of-numbers), or with the values of one of its methods; `new(...)` in a method of the struct, with a value for each field or [for the first ones](#a-field-without-a-value) |
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |

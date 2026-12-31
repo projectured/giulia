@@ -5689,21 +5689,29 @@ function find_primitive_bits(program::Program, type::Int)
     return count_number_bits(layout.field_types[1])
 end
 
-# `reinterpret(T, x)` gives the bits of `x` as a value of the type `T`. Both types have the same size, and each one is a type of numbers or a `primitive type`.
+# `reinterpret(T, x)` gives the bits of `x` as a value of the type `T`. Both types have the same size, and each one is a type of numbers, `Char` or a `primitive type`.
 function find_reinterpret_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     target = node.children[1]
     type = 0
     bits = 0
+    is_unknown = false
     if target.kind == NODE_NAME
         bits = find_primitive_bits(checker.program, target.name)
+        is_unknown = names_unknown_type(names, target.name)
     end
-    if bits != 0 && is_run_type(checker, target.name)
+    if is_unknown && is_run_type(checker, target.name)
         add_check_error!(checker, target, combine_texts(["`reinterpret` into ", show_unknown_types(get_text(names, target.name)), " in a call that selects its method in the run", NOT_IN_RUN_YET]))
-        bits = 0
+    elseif is_unknown && bits == 0
+        # A type parameter such as `T` in the own check of a method. Each exact code has the type.
+        target.type = NAME_DATA_TYPE
     elseif bits != 0
         target.type = NAME_DATA_TYPE
         type = find_type!(checker, target.name, target)
+    elseif target.kind == NODE_NAME && target.name == NAME_CHAR
+        target.type = NAME_DATA_TYPE
+        type = NAME_CHAR
+        bits = count_number_bits(type)
     else
         type = find_number_type_argument!(checker, target, "reinterpret", true)
         bits = count_number_bits(type)
@@ -5717,7 +5725,7 @@ function find_reinterpret_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     value_bits = find_primitive_bits(checker.program, value_type)
-    if is_number_type(value_type)
+    if is_number_type(value_type) || value_type == NAME_CHAR
         value_bits = count_number_bits(value_type)
     end
     if value_bits != bits

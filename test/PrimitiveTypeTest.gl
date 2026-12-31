@@ -66,6 +66,10 @@ function make_bit_place(::Type{T}, number::UInt64) where {T}
     return reinterpret(BitPlace{T}, number)
 end
 
+function change_bits(::Type{T}, value::S)::T where {T, S}
+    return reinterpret(T, value)
+end
+
 # Two values with one number of each type, as values whose types only the run knows.
 function make_bit_values()
     return Any[BitKind(5), reinterpret(BitFlag, 0x05), reinterpret(OtherBitFlag, 0x05), reinterpret(BitColor, UInt32(5)), reinterpret(BitWeight, UInt64(5)), UInt16(5)]
@@ -79,6 +83,14 @@ end
 function test_primitive_type_keeps_the_bits_of_a_float()
     return reinterpret(Float32, reinterpret(BitColor, 1.5f0)) === 1.5f0 && reinterpret(Float64, reinterpret(BitWeight, 1.5)) === 1.5 &&
            reinterpret(UInt64, reinterpret(BitWeight, 1.5)) === 0x3ff8000000000000
+end
+
+function test_primitive_type_keeps_the_bits_of_a_character()
+    return reinterpret(UInt32, 'a') === 0x61000000 && reinterpret(Char, 0xc3a90000) === 'é' && reinterpret(Char, reinterpret(BitColor, 'é')) === 'é' && reinterpret(Char, 0xffffffff) !== 'a'
+end
+
+function test_primitive_type_in_a_type_parameter_takes_the_bits()
+    return change_bits(BitKind, 0x0005) === BitKind(5) && change_bits(UInt16, BitKind(5)) === 0x0005 && change_bits(UInt32, 'a') === 0x61000000 && change_bits(BitPlace{Int}, 5) === make_bit_place(Int, UInt64(5))
 end
 
 function test_primitive_type_changes_into_another_one()

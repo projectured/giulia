@@ -4504,6 +4504,8 @@ function test_checker_finds_the_errors_of_a_primitive_type()
     return find_first_wrong_case([
         make_valid_case(combine_texts([kind, "function start(kind::Kind)\n return reinterpret(Kind, 0x0005) === kind\nend"])),
         make_valid_case(combine_texts([place, "function start(number::Int)\n return reinterpret(Place{Int}, number) === reinterpret(Place{Int}, 1.5)\nend"])),
+        make_valid_case("function start(letter::Char)\n return reinterpret(Char, reinterpret(UInt32, letter)) === letter\nend"),
+        make_valid_case(combine_texts([kind, "function change(::Type{T}, value::S)::T where {T, S}\n return reinterpret(T, value)\nend\nfunction start()\n return change(Kind, 0x0005)\nend"])),
         make_error_case(combine_texts([kind, "function start()\n return Kind(5)\nend"]), "start()", 2,
                         "Kind has no method; `reinterpret(Kind, number)` makes a value of this primitive type"),
         make_error_case(combine_texts([kind, "function start()\n return reinterpret(Kind, 5)\nend"]), "start()", 2,
