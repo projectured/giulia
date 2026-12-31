@@ -521,7 +521,7 @@ function has_number_part(names::TextTable, type::Int)
 end
 
 # Whether each value of a type needs a value of the struct with a name: the type itself, a tuple with it, or a struct with such a field. With the name `Tree`, each `Tree{N}` is the
-# struct, and with the name `Tree{2}` only this one is. `visited` has the structs that are done.
+# struct, and with the name `Tree{2}` only this one is, or a way to longer and longer types of it. `visited` has the structs that are done.
 function needs_struct(program::Program, type::Int, name::Int, visited::Vector{Int})::Bool
     names = program.names
     if is_tuple_type(names, type)
@@ -534,14 +534,40 @@ function needs_struct(program::Program, type::Int, name::Int, visited::Vector{In
     elseif type == name || get_type_name(names, type) == name
         return true
     elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_unknown_type(names, type) ||
-           holds_tuples(names, type) || has_number(visited, type) || has_braces(names, type) && count_nested_types(names, type) > NESTED_TYPE_LIMIT
+           holds_tuples(names, type) || has_number(visited, type)
         return false
+    elseif has_braces(names, type) && count_nested_types(names, type) > NESTED_TYPE_LIMIT + count_nested_types(names, name)
+        return has_longer_form(names, visited, name)
     end
     push!(visited, type)
     tree = ask_tree(program, type)
     if is_struct(tree)
         for field in get_fields(tree)
             if needs_struct(program, field.children[1].name, name, visited)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# Whether a list has a type of the same definition as another type, with the same numbers and with more types inside each other. With `struct Deep{N,T} parts::NTuple{N,Deep{N,Vector{T}}} end`,
+# `Deep{1,Int}` needs `Deep{1,Vector{Int}}`, and so on without an end.
+function has_longer_form(names::TextTable, types::Vector{Int}, name::Int)
+    if !has_braces(names, name)
+        return false
+    end
+    parts = get_type_arguments(names, name)
+    for type in types
+        if has_braces(names, type) && get_type_name(names, type) == get_type_name(names, name) && count_nested_types(names, type) > count_nested_types(names, name)
+            other_parts = get_type_arguments(names, type)
+            is_same = true
+            for index in 1:length(parts)
+                if is_digit(get_byte(get_text(names, parts[index]), 1)) && parts[index] != other_parts[index]
+                    is_same = false
+                end
+            end
+            if is_same
                 return true
             end
         end

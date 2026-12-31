@@ -5320,10 +5320,13 @@ function test_checker_refuses_a_type_with_a_number_that_holds_itself()
         make_valid_case(tree), make_valid_case(pair), make_valid_case(combine_texts([tree, "function f()\n return Tree{0}(())\nend"])),
         make_valid_case("struct Level{N}\n below::NTuple{N,Level{0}}\nend\nfunction f()\n return Level{2}((Level{0}(()), Level{0}(())))\nend"),
         make_error_case(combine_texts([tree, "function f(x::Tree{2})\n return 1\nend"]), "f(Tree{2})", 1, "Tree{2} has no value: Tree{2} holds itself"),
-        make_error_case(combine_texts([tree, "function f()\n return fieldtype(Tree{2}, 1)\nend"]), "f()", 2, "Tree{2} has no value: Tree{2} holds itself"),
+        make_error_case(combine_texts([tree, "function f()\n return fieldtype(Tree{2}, :trees)\nend"]), "f()", 2, "Tree{2} has no value: Tree{2} holds itself"),
         make_error_case(combine_texts([pair, "function f(x::Leaf{1})\n return 1\nend"]), "f(Leaf{1})", 1, "Leaf{1} has no value: Leaf{1} holds itself"),
         # Each type of the way has one more type in its braces, so the way has no end.
-        make_error_case("struct Deep{N,T}\n parts::NTuple{N,Deep{N,Vector{T}}}\nend\nfunction f(x::Deep{1,Int})\n return 1\nend", "f(Deep{1,Int})", 1, "")]) == ""
+        make_error_case("struct Deep{N,T}\n parts::NTuple{N,Deep{N,Vector{T}}}\nend\nfunction f(x::Deep{1,Int})\n return 1\nend", "f(Deep{1,Int})", 1, "Deep{1,Int} has no value: Deep{1,Int} holds itself"),
+        make_error_case("struct Row{N,T}\n parts::NTuple{N,T}\nend\nstruct Deep{N,T}\n row::Row{N,Deep{N,Vector{T}}}\nend\nfunction f(x::Deep{1,Int})\n return 1\nend", "f(Deep{1,Int})", 1, "Deep{1,Int} has no value: Deep{1,Int} holds itself"),
+        make_valid_case("struct Row{N,T}\n parts::NTuple{N,T}\nend\nstruct Far\n row::Row{1,Vector{Int}}\nend\nfunction f(x::Row{1,Row{1,Far}})\n return 1\nend"),
+        make_valid_case("struct Deep{N,T}\n parts::NTuple{N,Deep{N,Vector{T}}}\nend\nfunction f()\n return Deep{0,Int}(())\nend")]) == ""
 end
 
 # A struct in the braces of another struct belongs to the definition that names it. So `Group` does not need `A`, and a group of no values can be the first value of the field.
