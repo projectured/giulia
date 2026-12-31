@@ -565,12 +565,13 @@ function has_written_return(block::Node)
     return length(statement.children) == 0 || statement.first != statement.children[1].first
 end
 
-# Whether a value would be a statement behind the `->` of a closure (`make_value_block`). In the tree of the printer, a `NODE_MARK` is around a value with a mark.
+# Whether a value would be a statement behind the `->` of a closure (`make_value_block`), such as the call of `print` in `return print(x)`: the `return` would not be in the tree of that text. In the tree of
+# the printer, a `NODE_MARK` is around a value with a mark.
 function is_statement_behind_arrow(value::Node)::Bool
     if value.kind == NODE_MARK
         return is_statement_behind_arrow(value.children[1])
     end
-    return has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value)
+    return has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value) || gives_no_value(value) || is_guard_without_value(value)
 end
 
 # The place after the last comment before `limit` in the line of some code, whose last byte is at `last`. Without such a comment, it is `last`. The comments are in

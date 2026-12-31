@@ -582,7 +582,12 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("\"\$(x->x)\"", "\"\$(x -> x)\""),
         # A call without a value stays a statement, so its closure is no `x -> f(x)`.
         PrintedText("f(x -> begin f(x) end, 1)", "f(1) do x\n        f(x)\n    end"),
-        PrintedText("f(1, function (x) f(x) end)", "f(1, function (x)\n        f(x)\n    end)")]
+        PrintedText("f(1, function (x) f(x) end)", "f(1, function (x)\n        f(x)\n    end)"),
+        # Behind an `->`, the call of `print` is a statement without a `return`.
+        PrintedText("x -> print(x)", "x -> print(x)"),
+        PrintedText("x -> (return print(x))", "function (x)\n        return print(x)\n    end"),
+        PrintedText("function (x) return x && println(x) end", "function (x)\n        return x && println(x)\n    end"),
+        PrintedText("f(x -> begin return show(x) end, 1)", "f(1) do x\n        return show(x)\n    end")]
 end
 
 # The tests
