@@ -200,6 +200,7 @@ const CHANGING_PROGRAM = OWN_STORE_PROGRAM * """
 list_build_readers(folder) = Set(Tuple.(run_store_query(folder, "SELECT question, reader FROM build_readers")))
 
 const ASK_CLOSURE = 35
+const ASK_LAYOUT = 10
 
 """
 Which closures the codes of the last build hold, as rows of `build_readers`. A kept build has the size of each of its lists before the list: the second one has five numbers for each function, with
@@ -271,7 +272,12 @@ end
                 # The code of the selection holds a copy of the small method, so the edit gives it a second record.
                 count_versions() = only(only(run_store_query(store, "SELECT MAX(count) FROM (SELECT COUNT(*) AS count FROM records WHERE question % $KIND_ROOM = 40 GROUP BY question)")))
                 rows = list_build_readers(store)
-                @test send_all("collect") && list_build_readers(store) == rows && issubset(list_unstated_reads(store), rows) && count_versions() == 1
+                @test send_all("collect")
+                kept = list_build_readers(store)
+                @test issubset(kept, rows) && issubset(list_unstated_reads(store), kept) && count_versions() == 1
+                # The build also asks for the names of the fields of each type, for new code. No code reads these layouts, so an edit does not need them.
+                gone = last.(collect(setdiff(rows, kept)))
+                @test all(==(ASK_LAYOUT), gone .% KIND_ROOM) && isdisjoint(gone, first.(collect(kept)))
                 @test send_all("build", "main", "look_at_shapes()", path) && has_readers() == [1, 1] && count_versions() == 2
                 @test issubset(list_unstated_reads(store), list_build_readers(store))
                 @test send_all("collect") && has_readers() == [1] && count_versions() == 1

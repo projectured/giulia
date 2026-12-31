@@ -488,6 +488,8 @@ The rules follow stock Julia 1.14, from a run of 120 calls on this day.
 | rejected | this form is refused until part 6.2 | none of them |
 | rejected | a `Vector{Symbol}` | more of them, but `fieldnames(T) == (:size,)` and `isa` give another result than Julia |
 
+**The owner changed the loop on 2026-12-30:** a name in `for name in fieldnames(typeof(x))` has the type `Union{Int,Symbol}` ([decision 341](../../documentation/design/architecture-decisions.md#341-a-name-of-a-field-in-a-loop-is-a-symbol-or-a-number)).
+
 The value is the same as after part 6.2, so no program changes then: only its type gets more exact. An array breaks the rule that each accepted program gives the result of Julia.
 
 ### The parts

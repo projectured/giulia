@@ -536,9 +536,10 @@ function make_code_name(number::Int, text::String)
     return combine_texts([make_number_text(number), " ", make_number_text(compute_stored_hash(text)), " ", make_number_text(ncodeunits(text))])
 end
 
-# Whether a slot has the code of a function, which can wait for its first call. The run reads each other slot as data.
+# Whether a slot has the code of a function, which can wait for its first call. The run reads each other slot as data. The block with the calls of a type waits too, because the run asks for it
+# (`find_kept_block` in `runtime/Machine.c`).
 function is_called_slot(names::TextTable, slot::Int)
-    for start in [SELECT_SLOT_START, OPEN_SLOT_START, BOXED_SLOT_START, CALLED_SLOT_START, SPREAD_SLOT_START, NEW_SLOT_START, DEFAULT_SLOT_START, REST_SLOT_START]
+    for start in [SELECT_SLOT_START, OPEN_SLOT_START, BOXED_SLOT_START, CALLED_SLOT_START, CALLS_SLOT_START, SPREAD_SLOT_START, NEW_SLOT_START, DEFAULT_SLOT_START, REST_SLOT_START]
         if has_slot_start(names, slot, start)
             return true
         end

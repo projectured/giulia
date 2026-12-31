@@ -216,6 +216,48 @@ end
     @test find_call_differences(FAILING_FUNCTIONS * CATCH_CALL * definitions * functions, calls) == []
 end
 
+@testset "a type that only the run knows and an `invoke` with open values can lead to a method that never comes back" begin
+    definitions = """
+        struct Empty
+            size::Int
+            function Empty(size::Float64)
+                throw(ArgumentError("no size"))
+            end
+        end
+        struct Box{T}
+            value::T
+            function Box{T}(value::T, other::Int) where {T}
+                throw(ArgumentError("no box"))
+            end
+        end
+        function make(type, values...)
+            return type(values...)
+        end
+        function make_box(type::Type{T}, value) where {T}
+            return Box{T}(value, 1)
+        end
+        function make_kind(kind, value)
+            return kind{typeof(value)}(value, 1)
+        end
+        function fail_or_give(value::T, other::Int) where {T}
+            value isa String && return other
+            error(string("no ", nameof(T)))
+        end
+        function use_all(value)
+            return invoke(fail_for_each, Tuple{Any}, value)
+        end
+        function use_tuple(value)
+            return invoke(fail_for_each, Tuple{Any}, (value, 2))
+        end
+        function use_some(value)
+            return invoke(fail_or_give, Tuple{Any,Int}, value, 7)
+        end
+        """
+    calls = ["catch_call(() -> $call)" for call in ("make(hide(Empty), 1.5)", "make(Empty, 1.5)", "make(hide(Dot), 2).size", "hide(Empty)(hide(1.5))", "make_box(hide(Int), 1)", "make_kind(hide(Box), 1)", "use_all(hide(1))", "use_all(1)",
+                                                    "use_tuple(hide(1))", "use_some(hide(\"a\"))", "use_some(hide(1.5))", "invoke(fail_for_each, Tuple{Any}, hide(2)) + 1")]
+    @test find_call_differences(FAILING_FUNCTIONS * CATCH_CALL * definitions, calls) == []
+end
+
 @testset "a method that never comes back adds nothing to the result of a call" begin
     definitions = """
         function use(shape::Shape)

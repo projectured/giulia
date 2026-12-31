@@ -123,20 +123,26 @@ function list_named_slots!(known::ReachedCodes, program::Program, slot::Int)
     return known.lists[place]
 end
 
-# The slots that the code of a slot can reach, with the slot itself, or no slots when there are more than the limit.
+# The slots that the code of a slot can reach, with the slot itself, or no slots when there are more than the limit. The constructors of a type belong to them when a call can reach the type as a value.
 function list_reached_codes!(known::ReachedCodes, program::Program, slot::Int)
     reached = [slot]
     seen = make_number_map()
     set_value!(seen, slot, 1)
+    blocks = make_type_blocks()
     next = 1
     while next <= length(reached)
         for named in list_named_slots!(known, program, reached[next])
-            add_unknown_number!(reached, seen, named)
+            if !keep_type_block!(blocks, program.names, reached[next], named)
+                add_unknown_number!(reached, seen, named)
+            end
+        end
+        next = next + 1
+        if next > length(reached)
+            release_type_blocks!(blocks, program.names, seen, reached)
         end
         if length(reached) > REACHED_CODE_LIMIT
             return Int[]
         end
-        next = next + 1
     end
     return reached
 end

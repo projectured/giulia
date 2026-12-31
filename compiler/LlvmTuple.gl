@@ -214,6 +214,22 @@ function write_converted_tuple!(writer::LlvmWriter, value::String, from::Int, to
     return converted
 end
 
+# A tuple in a place of another tuple type, where a part changes (`changes_parts`). `node` is the one that throws when a part does not fit.
+function write_placed_tuple!(writer::LlvmWriter, node::Node, value::String, from::Int, to::Int)::String
+    checker = writer.checker
+    names = checker.program.names
+    needed = get_needed_type(names, to)
+    parts = get_part_types(names, from)
+    others = get_part_types(names, needed)
+    type = get_llvm_type!(checker, needed)
+    placed = "zeroinitializer"
+    for index in 1:length(parts)
+        part = write_placed!(writer, node, write_part!(writer, value, from, index), parts[index], others[index])
+        placed = write_with_part!(writer, type, placed, get_llvm_type!(checker, others[index]), part, index)
+    end
+    return write_converted!(writer, placed, needed, to)
+end
+
 # ------------------------------------------------------------------------------------------------------------------------- the open tuple
 
 # The type whose number stands before each open tuple of a tuple type.

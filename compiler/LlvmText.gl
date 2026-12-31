@@ -1210,6 +1210,8 @@ function write_placed!(writer::LlvmWriter, node::Node, value::String, from::Int,
     if needs_run_change(program, from, to)
         note_node!(writer, node)
         return write_run_change!(writer, value, from, to)
+    elseif changes_parts(program, from, to)
+        return write_placed_tuple!(writer, node, value, from, to)
     elseif type == 0
         return write_converted!(writer, value, from, to)
     end
@@ -1297,8 +1299,14 @@ function write_literal_box!(writer::LlvmWriter, value::String, type::Int, llvm_t
     return combine_texts(["getelementptr (i8, ptr @b\$0_", make_number_text(place), ", i64 8)"])
 end
 
-# A type as a value is the address of its description, which is the entry of its slot.
+# A type as a value is the address of its description, which is the entry of its slot. The slot of its calls says that the program can call the type (`TypeCall.gl`). A type that names a type
+# parameter of a general code is known only in the run, and it can be each type that a value has.
 function write_type_value!(writer::LlvmWriter, type::Int)::String
+    if names_unknown_type(writer.checker.program.names, type)
+        note_each_type!(writer.checker)
+    elseif has_constructor_calls(writer.checker.program, type)
+        add_slot!(writer.checker, get_type_call_block(writer.checker.program.names, type))
+    end
     entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_type_number!(writer, type)])
     return add_value!(writer, ["load ptr, ptr ", entry])
 end
@@ -1629,7 +1637,7 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
         note_open_write!(writer, object, make_number_text(fixed_place.place))
         return placed
     elseif struct_type == 0
-        if find_placed_type(program, type, place.type) != 0 || needs_run_change(program, type, place.type) || is_placed_call(source)
+        if find_placed_type(program, type, place.type) != 0 || needs_run_change(program, type, place.type) || changes_parts(program, type, place.type) || is_placed_call(source)
             write_field_search!(writer, HELPER_FIND_FIELD, place, object)
         end
         # A tuple with names gets the written types of the place here too.
@@ -2133,8 +2141,6 @@ function write_for!(writer::LlvmWriter, node::Node)
         write_range_loop!(writer, node)
     elseif values.type == NAME_STRING
         write_text_loop!(writer, node)
-    elseif lists_open_names(values)
-        write_names_loop!(writer, node)
     elseif holds_tuples(writer.checker.program.names, values.type)
         write_tuple_loop!(writer, node)
     elseif is_open_type(writer.checker.program, values.type) && !is_array_type(writer.checker.program.names, values.type)
@@ -3097,6 +3103,7 @@ end
 # the keywords, which is the last one of `values`. The code names the type of an empty tuple with names. So the builder of an executable sees that the program has such a call, and
 # keeps the entries for it (`add_keyword_entries!`).
 function write_keyword_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
+    note_type_call!(writer.checker, node.children[1].type, 0 - 1)
     get_type_number!(writer, make_type_of_values(writer.checker.program, Int[], Int[]))
     count = make_number_text(length(values))
     arguments = list_open_arguments!(writer, node, called, values, length(values) - 1)
@@ -3127,6 +3134,7 @@ end
 
 # The call of a value of an open type, whose code the run finds. `values` are the arguments in LLVM. The function gives a null address when it has no value.
 function write_open_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
+    note_type_call!(writer.checker, node.children[1].type, length(values))
     arguments = list_open_arguments!(writer, node, called, values, length(values))
     entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_FIND_ENTRY), "(ptr %table, ptr ", called, ", i64 ",
         make_number_text(length(node.children) - 1), ")"])

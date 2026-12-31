@@ -248,6 +248,32 @@ function check_counts_of_function()
     return check_text(run_text("cells[1].compute(1)", cells, 0), "a note of 1")
 end
 
+# A type as a value takes the counts of values that its constructors of now take. No code of the file names `Square` as a value.
+function check_call_of_type()
+    first = get_first_version()
+    cells = [Cell(Circle), Cell(Square(1))]
+    check_text(run_text("cells[1].compute(5).radius", cells, 0), "5")
+    check_text(run_text("typeof(cells[2].compute)(5).side", cells, 0), "5")
+    check_text(run_text("cells[1].compute(2, 3).radius", cells, 0), "no method")
+    second = change_to_text("""
+        function Circle(first::Int, second::Int)
+            return Circle(first + second)
+        end
+
+        function Square(first::Int, second::Int)
+            return Square(first * second)
+        end
+        """)
+    check_text(run_text("cells[1].compute(2, 3).radius", cells, 0), "5")
+    check_text(run_text("typeof(cells[2].compute)(2, 3).side", cells, 0), "6")
+    change_and_check(first)
+    check_text(run_text("cells[1].compute(2, 3).radius", cells, 0), "no method")
+    check_text(run_text("typeof(cells[2].compute)(2, 3).side", cells, 0), "no method")
+    check_text(run_text("typeof(cells[2].compute)(7).side", cells, 0), "7")
+    change_and_check(second)
+    return check_text(run_text("typeof(cells[2].compute)(2, 3).side", cells, 0), "6")
+end
+
 # A task that starts later runs the code of its version.
 function check_task_that_starts_later()
     first = make_work("ab", 3)
@@ -711,7 +737,7 @@ end
 
 const CHANGE_CHECKS = Any[check_change_of_function, check_comparison_of_codes,
                           check_change_of_copied_function, check_change_of_constant, check_change_of_struct, check_change_to_same_version, check_closure_of_version,
-                          check_constant_of_old_closure, check_same_closure, check_scoped_value, check_deleted_function, check_counts_of_function, check_task_that_starts_later,
+                          check_constant_of_old_closure, check_same_closure, check_scoped_value, check_deleted_function, check_counts_of_function, check_call_of_type, check_task_that_starts_later,
                           check_first_call_after_change, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,
                           check_struct_of_new_code, check_function_that_waits, check_tasks_that_wait, check_struct_that_changed, check_version_of_other_branch, check_hook_of_edit,
                           check_stop_of_edit, check_stop_after_store, check_version_of_other_agent, check_stop_after_edit_of_agent,

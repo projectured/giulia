@@ -205,6 +205,7 @@ _Noreturn static void stop_at_missing_method(void) {
 const char *get_missing_method(void) { return (const char *)stop_at_missing_method; }
 
 static void fill_empty_places(Program *program) {
+    program->missing_entry = (char *)stop_at_missing_method;
     for (int64_t slot = 1; slot <= program->slot_count; slot++)
         if (!program->table[slot]) program->table[slot] = (char *)stop_at_missing_method;
 }

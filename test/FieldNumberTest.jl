@@ -498,7 +498,7 @@ const PART_NUMBER_CALLS = [
     "add_parts(hide(((1, 2), hide((3, 4)))))", "has_name(name -> name === 2, fieldnames(typeof(hide((1, 2)))))", "has_name(name -> name === 2, fieldnames(typeof(hide((a = 1, b = 2)))))",
     "add_numbers(fieldnames(typeof(hide(make_long(1)))))", "add_numbers(fieldnames(typeof(hide(make_long(2)))))", "add_numbers(fieldnames(typeof(hide(make_long(3)))))",
     "add_numbers(propertynames(hide(make_long(1001))))",
-    "loop_names(hide(()))", "loop_names(hide((a = 1, b = 2)))", "loop_names(hide(Label(1, \"a\")))", "loop_properties(hide(()))", "loop_properties(hide((a = 1, b = 2)))", "loop_known(hide(1))",
+    "loop_names(hide(()))", "loop_names(hide((1, \"a\")))", "loop_names((1, 2))", "loop_properties(hide((1, \"a\")))", "loop_names(hide((a = 1, b = 2)))", "loop_names(hide(Label(1, \"a\")))", "loop_properties(hide(()))", "loop_properties(hide((a = 1, b = 2)))", "loop_known(hide(1))",
     ["ask_each(ask_open, hide($value))" for value in ("(1, 2)", "()", "(a = 1, b = 2)", "(;)", "Label(1, \"a\")", "Cell()", "fill_cell(\"b\")", "Empty()", "5", "nothing")]...,
     "ask_each(ask_label, Label(1, \"a\"))", "ask_each(ask_cell, Cell())", "ask_each(ask_cell, fill_cell(\"b\"))", "ask_each(ask_pair, (1, hide(2)))", "ask_each(ask_size, (a = 1, b = 2))",
     "ask_each(ask_maybe, Label(1, \"a\"))", "ask_each(ask_maybe, nothing)", "ask_named(hide((1, 2)), 2)", "ask_named(hide((1, 2)), :a)", "ask_named(hide(Label(1, \"a\")), :title)",
@@ -513,31 +513,4 @@ const PART_NUMBER_CALLS = [
     end
     # Only the run knows which function the argument `test` of `has_name` is.
     @test setdiff(find_memory_differences(ask_about(text)), ["has_name(Any, Any)"]) == []
-end
-
-@testset "a loop over the names themselves takes symbols, so a tuple with a part ends the run" begin
-    program = PART_NUMBER_PROGRAM * """
-        function run_loop(text::String)
-            try
-                if text == "names"
-                    return loop_names(hide((1, "a")))
-                elseif text == "known"
-                    return loop_names((1, 2))
-                end
-                return loop_properties(hide((1, "a")))
-            catch exception
-                return "a catch"
-            end
-        end
-        function run_wrong(text::String)
-            return string(ask_open(hide((1, 2)), text))
-        end
-        """
-    results = run_calls(compile_program(program), ["run_loop" => "names", "run_loop" => "known", "run_loop" => "properties", "run_wrong" => "a"])
-    stops = ["the parts of $type have numbers and no names, and a loop over the names themselves takes symbols; give the names to a variable before the loop"
-             for type in ("Tuple{Int64, String}", "Tuple{Int64, Int64}", "Tuple{Int64, String}")]
-    @test [result.text for result in results[1:3]] == stops
-    @test all(result -> result.outcome == Giulia.stopped, results[1:3])
-    @test find_differences(program, ["run_wrong" => "a"]) == []
-    @test results[4].text == "TypeError(:isdefined, \"\", Symbol, \"a\")"
 end

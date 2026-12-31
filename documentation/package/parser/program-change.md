@@ -63,6 +63,7 @@ A function in the main loop of a program always waits. So a program that changes
 - **The machine code stays in the process.** Two versions with the same code of a function share it, so a change back compiles nothing.
 - **What `run_code` brought** belongs to the version of its time. A change takes it out of the table, and the next use brings it again.
 - **A first call finds the version of its caller,** because the table of the caller goes to the compiler.
+- **A type as a value** has the constructors of the version of the caller, because the list of them has an entry in the table.
 
 **The cost.** In a small program, an edit needs 7 to 80 ms and a change less than 1 ms. The numbers of the complete ProjecturEd are in [the plan](../../../plan/pending/a-program-changes-itself.md#62-the-design-of-step-2).
 

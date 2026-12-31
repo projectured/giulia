@@ -402,10 +402,14 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
     link.written_states = Int[]
     order = order_states!(program, has_parent)
     write = StateWrite(check, line, has_parent, make_number_map(), ReaderPair[], ReaderPair[], 0)
-    for number in order
+    for number in order.numbers
         if get_question_state(program, number) == STATE_VALID && is_stored(program.questions[number].kind)
             write_state!(write, program, number)
         end
+    end
+    for marked in order.marked
+        question = program.questions[marked.number]
+        add_to_list!(link.store, LIST_TYPE_MARKS + marked.mark - 1, store_name!(program, question.name) * KIND_ROOM + question.kind)
     end
     for number in program.answered
         push!(link.unnumbered, number)
@@ -447,9 +451,19 @@ end
 # here too. A new struct can bring a new code to a use whose answer stays the same, so the answers about the bodies count as well.
 # The walk finds each slot that `find_needed_slots!` finds, and it can find more. It asks for few codes, because each code is a state in the store that the next edits carry, and a large
 # program has one for each open call and for each method behind it. The first run of a test makes the codes that it needs.
-function answer_made_slots!(program::Program, number::Int, has_own_property::Bool)
+# The block with the constructors of a type waits for a call that can reach it (`answer_type_blocks!`).
+function answer_made_slots!(program::Program, order::StateOrder, number::Int, has_own_property::Bool)
+    question = program.questions[number]
     for slot in list_reached_slots!(program, number, has_own_property)
-        answer_made_slot!(program, slot)
+        if !can_be_type_block(program.names, slot)
+            answer_made_slot!(program, slot)
+            continue
+        elseif question.kind == ASK_FUNCTION && has_number(order.marks_of_types, slot)
+            push!(order.marked, MarkedQuestion(find_number_place(order.marks_of_types, slot), number))
+        end
+        if !keep_type_block!(order.blocks, program.names, question.name, slot)
+            answer_made_slot!(program, slot)
+        end
     end
 end
 
@@ -541,13 +555,13 @@ function answer_made_slot!(program::Program, slot::Int)
 end
 
 # The kind of this question, or 0 for a slot that needs none. The function of a tree has the errors of the tree. The code of a type names the entries for the calls of its values, that of
-# such an entry names what it calls, and that of a constructor names the methods that change its values. The result type of `select f(T)` asks the codes behind this slot and behind
+# `calls Label` names the entries for the calls of the type, that of such an entry names what it calls, and that of a constructor names the methods that change its values. The result type of `select f(T)` asks the codes behind this slot and behind
 # `methods f(T)`, `open f(M)` and `boxed f(M)`. The use of a property has its codes from `list_used_codes`.
 function find_leading_kind(program::Program, slot::Int)
     names = program.names
     if has_made_tree(names, slot)
         return ASK_FUNCTION
-    elseif is_type_slot(names, slot) || has_slot_start(names, slot, CALLED_SLOT_START) || has_slot_start(names, slot, FORMS_SLOT_START) || has_slot_start(names, slot, NEW_SLOT_START)
+    elseif is_type_slot(names, slot) || has_slot_start(names, slot, CALLED_SLOT_START) || has_slot_start(names, slot, FORMS_SLOT_START) || has_slot_start(names, slot, NEW_SLOT_START) || is_type_call_block(names, slot)
         return ASK_CODE
     elseif has_slot_start(names, slot, SELECT_SLOT_START) && !is_property_call(program, get_inner_slot(names, slot))
         return ASK_RESULT_TYPE
