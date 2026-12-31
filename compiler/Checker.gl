@@ -4276,6 +4276,10 @@ function find_element_index_type!(checker::FunctionChecker, node::Node, types::V
     if types[1] != 0 && holds_tuples(checker.program.names, types[1])
         return find_part_type!(checker, node, types)
     end
+    if types[1] == NAME_TYPE_TYPE || is_type_of_types(types[1])
+        add_check_error!(checker, node, "`kind[a, b]` with a type that is a value is not in the language yet; make the list with `kind[]` and `push!`")
+        return 0
+    end
     type = find_element_of_type!(checker, node.children[1], types[1], "an index", true)
     if type != 0 && length(types) != 2
         add_check_error!(checker, node, "an array and a text have one index")

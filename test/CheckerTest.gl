@@ -1133,6 +1133,14 @@ function test_checker_finds_the_errors_of_a_name_for_a_type()
                              combine_texts(["Slot{<:Item}{Int}", message]))]) == ""
 end
 
+function test_checker_names_the_way_to_a_list_of_a_type_that_is_a_value()
+    message = "`kind[a, b]` with a type that is a value is not in the language yet; make the list with `kind[]` and `push!`"
+    return find_first_wrong_case([
+        make_type_error_case("function f(value)\n kind = typeof(value)\n return kind[value]\nend", "f(Any)", 3, message),
+        make_type_error_case("function f(value::T, kind::Type) where {T}\n return kind[1, 2]\nend", "f(Any, Type)", 2, message),
+        make_valid_type_case("function f(value, kind::Type)\n return (typeof(value)[], kind[])\nend")]) == ""
+end
+
 # A struct of a program can have the name of a type that only the compiler makes, such as that of a closure.
 function test_checker_takes_a_struct_with_the_name_of_a_type_of_the_compiler()
     cases = CheckCase[]

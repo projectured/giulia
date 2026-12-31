@@ -140,11 +140,13 @@ end
 
 "Calls where a variable holds a list type, whose constructors are methods of the library, beside a type with its first types."
 const LIST_CALLS = ["make(Vector{Int}, [1, 2])", "make(open_value(Vector{Int}), open_value([1, 2]))", "make(Vector{Float64}, [1, 2])", "make(Vector{Any}, 1:3)", "make(Vector, [1, 2])", "make_of(Vector{Int}, [1])",
-                    "make_keyed(Vector{Int}, [1])", "make(Any[Grid{Int}, Vector{Int}][2], [3])", "make(Any[Grid{Int}, Vector{Int}][1], [3])", "make(Vector{Grid{Int}}, Any[Grid{Int}([1])])", "make(Vector{Int}, [\"a\"])"]
+                    "make_keyed(Vector{Int}, [1])", "make(Any[Grid{Int}, Vector{Int}][2], [3])", "make(Any[Grid{Int}, Vector{Int}][1], [3])", "make(Vector{Grid{Int}}, Any[Grid{Int}([1])])", "make(Vector{Int}, [\"a\"])",
+                    "make_empty(Int)", "make_empty(open_value(Grid{Int}))", "make_empty(Any[Int, String][2])", "make_empty(Vector)", "make_empty(Union{Nothing,Int})", "make_empty(Grid)", "make_empty([4])", "make_empty(\"a\")"]
 
 @testset "a list type in a variable calls the methods of the library" begin
     # Julia writes the closest methods behind the first line of a `MethodError`.
-    @test compare_bodies(CALL_LIBRARY, GRIDS, write_body.(LIST_CALLS); forget = text -> replace(text, r"(MethodError: [^\n]*)\n.*"s => s"\1")) == []
+    # `make_empty` calls the method of the library for the empty list of a type that only the run knows.
+    @test compare_bodies(CALL_LIBRARY, GRIDS * "make_empty(kind) = kind[]\n", write_body.(LIST_CALLS); forget = text -> replace(text, r"(MethodError: [^\n]*)\n.*"s => s"\1")) == []
 end
 
 @testset "random calls of types with only their first types in braces select the constructor as in stock Julia" begin
