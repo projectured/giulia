@@ -301,6 +301,28 @@ end
     @test get_list("measure(Any)") == ["measure(Circle)", "measure(Label)", "measure(Square)"]
 end
 
+# A question of a later layer waits while many answers of the first layer change. The list must have it one time, because in a large program it grew to 2 GB.
+@testset "a question waits one time, although many answers that it read changed" begin
+    write_part(index, type) = "function part$index(x::Int)::$type\n    return $type(x)\nend\n"
+    parts = 1:12
+    program = ask_about(join(write_part(index, "Int") for index in parts) * "function use(x::Int)\n    return $(join(("part$index(x)" for index in parts), " + "))\nend\n")
+    get_answer(program, Compiler.ASK_CODE, "use(Int)")
+    for index in parts
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, "part$index(Int)"), write_part(index, "Float64"))
+    end
+    Compiler.update_method_groups!(program)
+    Compiler.add_input_readers!(program)
+    @test allunique(program.waiting)
+    for layer in 1:Compiler.LAYER_COUNT
+        Compiler.answer_layer!(program, layer)
+        # The questions that wait are those with a mark, so that a later change can let each other one wait.
+        @test (layer, allunique(program.waiting)) == (layer, true)
+        @test (layer, findall(program.is_waiting)) == (layer, sort(program.waiting))
+        layer < Compiler.LAYER_COUNT && @test length(program.waiting) > 1
+    end
+    @test get_answer(program, Compiler.ASK_RESULT_TYPE, "use(Int)") == "Float64"
+end
+
 @testset "the name of a type has the tree of a type call after an edit deleted its last own method" begin
     program = Compiler.make_program()
     edit_program!(program, "function Base.Vector()\n    return Any[]\nend\nfunction Base.Vector(size::Bool)\n    return Any[size]\nend\n")
