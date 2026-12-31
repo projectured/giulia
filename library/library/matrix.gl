@@ -863,6 +863,10 @@ end
 # ------------------------------------------------------------------------------------------------------------- a matrix of `true` and `false`
 mutable struct BitMatrix₉₉₂₉ <: AbstractMatrix{Bool}
     held₉₉₃₇::Matrix{Bool}
+
+    function BitMatrix₉₉₂₉(held::Matrix{Bool})
+        return new(held)
+    end
 end
 
 function check_flag_dimension₉₉₃₀(count::Int, dimension::Int)::Nothing

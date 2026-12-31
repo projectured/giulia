@@ -73,11 +73,12 @@ function Dict₇₁₄₁(entries::T) where {T<:Tuple}
     return make_dictionary(entries[1], entries)
 end
 
-function make_dictionary₈₃₄₃(first::Pair{K,V}, entries::T)::Dict{K,V} where {K, V, T<:Tuple}
+# With pairs of more than one type, the dictionary gets the nearest types above all keys and above all values.
+function make_dictionary₈₃₄₃(first::Pair{K,V}, entries::T) where {K, V, T<:Tuple}
     dictionary = Dict{K,V}()
     for entry in entries
         if !(entry isa Pair{K,V})
-            throw(ArgumentError("the pairs of a `Dict` need one type; write the types, as in `Dict{Symbol,Any}(pairs)`"))
+            return Dict(item for item in entries)
         end
         push!(dictionary, entry)
     end
@@ -849,4 +850,8 @@ function check_entry_count₈₉₅₂(converted::D, entries::E)::D where {D<:Ab
         error("key collision during dictionary conversion")
     end
     return converted
+end
+
+function make_dictionary₈₃₄₃(first::F, entries::T)::Dict where {F, T<:Tuple}
+    return Dict(item for item in entries)
 end

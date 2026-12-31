@@ -22,6 +22,9 @@ const COMPUTED_BODIES = [
     "return string(typeof(collect(enumerate(enumerate(Any[1, 2])))), typeof(collect(take(Any[1, 2], 1))), typeof(collect(x for x in Any[1, 2] if x > 1)), typeof(unique(drop(Any[1, 1], 0))), typeof(Set(take(Any[1], 1))), typeof(collect(flatten([Any[1], Any[2]]))))",
     "return string(typeof(collect(x + 1 for x in Any[1, 2])), typeof(collect(enumerate(x for x in Any[1]))), typeof(collect(take(open_value(Any[1, 2]), 1))), typeof(collect(enumerate((1, 2.5)))), typeof(collect(enumerate(Dict(1 => 2)))))",
     "return string(typeof(collect(take(Union{}[], 1))), typeof(unique(drop(Union{}[], 0))), typeof(Set(flatten([Union{}[]]))), length(collect(take(Union{}[], 1))))",
+    # The entries of a tuple give a dictionary with the nearest types above all of them.
+    "mixed = (1 => 2, \"a\" => 4)\nreturn string(typeof(Dict(mixed)), typeof(Dict(open_value(mixed))), Dict(((1, 2),))[1], typeof(open_value(Dict)(((1, 2), (3, 2.5)))), typeof(Dict((1 => 2, 3 => 4))))",
+    "return string(Dict((1, 2)))", "return string(open_value(Dict)((1, 2)))",
     # The type of the items comes from the collection behind the loop, and it gives the sum of no items.
     "return string(eltype(take([1, 2], 1)), eltype(drop([2.5], 1)), eltype(flatten([[\"a\"]])), eltype(countfrom(1)), eltype(typeof(take(drop([true], 0), 1))), eltype(flatten(Any[1])), eltype(open_value(take([1], 1))))",
     "return string(eltype(x for x in [1] if x > 1), eltype(x for x in [1]), sum(take(Int[], 2)), sum(flatten([Float64[]])), sum(x for x in drop([UInt8(3)], 1) if x > 1), mapreduce(abs, +, take([1, -2, 3], 2)))",

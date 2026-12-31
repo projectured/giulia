@@ -278,6 +278,8 @@ function add_nothing₉₄₆₂(items::T)::Any where {T<:Tuple}
     return find_zero(eltype([item for item in items]))
 end
 
+# ------------------------------------------------------------------------------------------------------------------------------ a set and a dictionary
+#
 # The items without the ones that are equal to an item before them. All items give the type of the array, as in Julia.
 function unique₈₃₀₀(rule::R)::Vector where {R<:ComputedItems}
     return unique(collect(rule))

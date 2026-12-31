@@ -804,7 +804,9 @@ write(String, Vector{UInt8}) bppop5584i
 6769(AbstractString) entmx5f0yv
 6770 q5srjh6yc6 library/file.gl
 6771 xkkwgujiob
+6771(AbstractString, Integer, Any) tn41pgr0rq
 6772 cuj78oypqx
+6772(AbstractString, Integer) ytwd9ftkcf
 6773 h9wuxz1g3k
 6774 pkdq8fvnq3
 6775 sioz4avcxm
@@ -1985,6 +1987,7 @@ write(String, Vector{UInt8}) bppop5584i
 8342(Union{AbstractVector,Tuple}) lgof15kvpa
 8343 rmy6u5nr3n
 8343(7083, Tuple) h29mlohdpd
+8343(Any, Tuple) cj7b5ru2uk
 8344 e1y3nasky1 library/command.gl
 8345 n0a6c9cm73 library/environment.gl
 8346 ib2jmj5k08 library/process.gl
@@ -2742,6 +2745,7 @@ write(String, Vector{UInt8}) bppop5584i
 8817 jgoq361tec
 8818 fxh4k8hgu7 library/flags.gl
 8819 h2sw6nmfcm
+8819(Vector) aoq1bqpsqz
 8820 fcqg8uplbx
 8820(Int) b9oxsmagda
 8820(Int, Int) tj49subepf
@@ -4068,6 +4072,7 @@ write(String, Vector{UInt8}) bppop5584i
 9928(IO, AbstractMatrix) dmv7do50ew
 9928(IO, Matrix) yvd7zampyd
 9929 iwaqkp19om
+9929(Matrix{Bool}) xuby1s8hyg
 9930 hx27dsu6ux
 9930(Int, Int) ims6ef63m4
 9931 rnctwypugb
