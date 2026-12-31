@@ -341,6 +341,11 @@ function make_made_check(questions::Questions, slot::String)
     (; program) = questions
     number = Compiler.get_number!(program.names, slot)
     called_slots, value_slots = last(get_llvm_text(questions, slot)), String[]
+    if isempty(called_slots) && startswith(slot, Compiler.SELECT_SLOT_START)
+        # A method with an error leaves the call without a code. The call still needs the codes of its other methods, and these can have errors of their own.
+        codes = Compiler.find_possible_codes(program, Compiler.get_inner_slot(program.names, number))
+        called_slots = filter(is_made_slot, program.names.texts[codes])
+    end
     errors, warnings, result_type = CodeError[], CodeError[], nothing
     code_definition = Compiler.find_code_definition(program, number)
     if has_made_tree(slot) && !isempty(get_answer_text(questions, slot))
