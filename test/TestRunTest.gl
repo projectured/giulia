@@ -417,6 +417,104 @@ function test_wrong_request_to_run_process()
     return ended.code != 0 && check_parts(ended.message, ["cannot open the code file: No such file or directory"])
 end
 
+# An error stops each function that can reach it, also through a call with a value of an open type and through a function that is a value. The search for these functions asks which methods such a
+# call can reach. The search for the needed codes looks at each function of the program, and the answers of these questions change nothing that it read. So it does not start again.
+function test_stopped_functions_need_one_search_for_the_needed_codes()
+    declares(outside_effect)
+    server = make_test_server()
+    change_main(server, "set", ["--all"], """
+        struct Box{T}
+            item::T
+        end
+        measure(box::Box{T}; scale::Int = 1) where {T} = box.wrong * scale
+        paint(box::Box{T}; scale::Int = 1) where {T} = box.missing * scale
+        fold(box::Box{T}; scale::Int = 1) where {T} = box.absent * scale
+        call(action, box) = action(box)
+        measure_first() = call(measure, Box(1))
+        paint_first() = call(paint, Box(2))
+        fold_first() = call(fold, Box("three"))
+        """)
+    store = open_test_store(server)
+    bound = open_program(store, find_branch(store, "main"))
+    program = bound.program
+    faults = list_faults(bound)
+    needed = program.store.needed_slots
+    needed.slots = find_needed_slots!(program)
+    needed.change_count = program.change_count
+    first_count = program.change_count
+    first_slots = needed.slots
+    obstacles = compute_obstacles(bound, faults)
+    is_kept = needed.slots === first_slots && needed.change_count == program.change_count
+    newest = find_needed_slots!(program)
+    is_same = newest.count == first_slots.count
+    for slot in newest.keys
+        is_same = is_same && (slot == 0 || find_value(first_slots, slot) != 0)
+    end
+    stopped = String[]
+    for slot in obstacles.slots
+        push!(stopped, show_name(bound, slot))
+    end
+    disconnect_store!(store)
+    end_test_server(server)
+    for name in ["measure_first()", "paint_first()", "fold_first()"]
+        if !has_text(stopped, name)
+            error(combine_texts([name, " is not in the list: ", join_texts(stopped, ", ")]))
+        end
+    end
+    if !is_kept
+        error("the search for the needed codes must not start again")
+    end
+    # Without a new answer the test says nothing.
+    return program.change_count > first_count && is_same
+end
+
+# Three functions with an error have the same callers through the codes that the compiler makes for a call of any function. The search for the stopped functions gets each such caller one time, and it
+# loses none: each caller of a stopped function is stopped too.
+function test_each_caller_of_a_stopped_function_is_stopped()
+    declares(outside_effect)
+    server = make_test_server()
+    change_main(server, "set", ["--all"], """
+        measure(size::Int) = size.wrong
+        paint(size::Int) = size.missing
+        fold(size::Int) = size.absent
+        double(size::Int) = 2 * size
+        const ACTIONS = Function[measure, paint, fold, double]
+        call(action::Function, size) = action(size)
+        call_action(place::Int) = call(ACTIONS[place], 3)
+        call_first() = call_action(1)
+        call_last() = call_action(4)
+        call_double() = double(4)
+        """)
+    store = open_test_store(server)
+    bound = open_program(store, find_branch(store, "main"))
+    obstacles = compute_obstacles(bound, list_faults(bound))
+    search = make_caller_search(bound)
+    count_once = 0
+    count_all = 0
+    lost = String[]
+    stopped = String[]
+    all_made = make_made_callers()
+    find_made_callers!(all_made, bound)
+    given = make_made_callers()
+    find_made_callers!(given, bound)
+    given.gives_once = true
+    for slot in obstacles.slots
+        push!(stopped, show_name(bound, slot))
+        for caller in list_reaching_callers!(search, slot)
+            if find_value(obstacles.error_slots, caller) == 0
+                push!(lost, show_name(bound, caller))
+            end
+        end
+        count_once = count_once + length(list_made_callers(given, bound.program.names, slot))
+        count_all = count_all + length(list_made_callers(all_made, bound.program.names, slot))
+    end
+    disconnect_store!(store)
+    end_test_server(server)
+    check_text(join_texts(lost, ", "), "")
+    check_text(join_texts(stopped, ", "), "fold(Int), ACTIONS, call_action(Int), call_first(), call_last(), measure(Int), paint(Int)")
+    return 0 < count_once && count_once < count_all
+end
+
 function make_server_with_example()::TestServer
     server = make_test_server()
     set_main(server, make_example_text())
