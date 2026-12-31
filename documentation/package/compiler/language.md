@@ -3948,7 +3948,7 @@ Each of them has a plan:
 - An address has no `<`, a program can not write `n + address` or `address - address`, and `Ptr{T}(n)` of a number and `pointer(values)` do not exist.
   Julia has all of them.
 - `Ref{T}()` throws the `UndefRefError` for a type such as `String`, where Julia throws it at the first read. `Ref` is a struct and no abstract type, so `string(Ref(3))` gives `Ref{Int64}(3)`,
-  and an index of an array gives no `Ref`: `Ref(values, 2)` does not exist.
+  and an index of an array gives no `Ref`: `Ref(values, 2)` does not exist. An address is no `Ref` either: `C_NULL isa Ref` is false, and `f(value::Ref{T}) where {T}` takes no `Ptr{T}`. In Julia, `Ptr{T}` is below `Ref{T}`.
 - `WeakRef(value)` needs a value. Julia also has `WeakRef()`, which is empty from the start: `WeakRef(nothing)` is the same.
 - `==`, `isequal` and `hash` of a `WeakRef` need a value whose type the compiler knows. For a value of an open type, the run ends.
 - `isequal` of a closure and `hash` of it are an error in the function that makes the closure, as `==` is, when that function has no written result type.
