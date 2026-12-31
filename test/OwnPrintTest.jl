@@ -138,7 +138,7 @@ end
                 problems = ask_json(send, "test", "main", "--all")["problems"]
                 limits = [parse(Int, problem["test"][6:end-2]) for problem in problems if contains(get(problem, "reason", ""), r"^Giulia has no call of typeof\(\w+\) with .* yet, and Julia has one$")]
                 @test length(limits) == length(problems) && all(index -> taken[index], limits)
-                @test issetequal(limits, [1, 2, 3, 5, 7, 8, 9, 11, 12])
+                @test issetequal(calls[limits], ["call_value(open_value(show), IOBuffer())", "call_value(open_value(show), 1)"])
             end
         end
     end

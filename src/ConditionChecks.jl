@@ -675,12 +675,13 @@ end
 
 """
 The name of a method as the language shows it: `get_share(Int, Int)`. The language writes no space between the types of a union. The keywords of a
-method are no part of its name.
+method are no part of its name. A function without a name, such as `function (count::Int) … end`, has only its arguments: `(Int)`.
 """
 function describe_method(head)
     call = get_head_call(head)
-    arguments = filter(argument -> !Meta.isexpr(argument, :parameters), call.args[2:end])
-    return "$(call.args[1])($(join(map(describe_argument_type, arguments), ", ")))"
+    name, values = Meta.isexpr(call, :call) ? (call.args[1], call.args[2:end]) : ("", call.args)
+    arguments = filter(argument -> !Meta.isexpr(argument, :parameters), values)
+    return "$name($(join(map(describe_argument_type, arguments), ", ")))"
 end
 
 function describe_argument_type(argument)
