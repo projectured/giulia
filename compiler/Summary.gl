@@ -2309,7 +2309,10 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         end
         object = add_indexed_steps!(facts, checker, node.children[1], name)
         if kind == NODE_INDEX
-            add_value_steps!(facts, checker, node.children[2])
+            # An object without a type can have another count of places than one: only the check of a type makes a call of it.
+            for place in 2:length(node.children)
+                add_value_steps!(facts, checker, node.children[place])
+            end
             add_index_throws!(facts, checker, node)
             add_undefined_throws!(facts, checker, node.children[1].type, node)
             type = node.children[1].type
@@ -2942,7 +2945,9 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         if name == NAME_SUBTYPES && node.type != 0 && get_question_type(program, node.children[1]) == 0
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
-        add_make!(facts, checker, node.type, node)
+        if node.type != 0
+            add_make!(facts, checker, node.type, node)
+        end
         return add_new_value!(facts, 0, node)
     elseif finds_fields(name)
         return add_field_call_steps!(facts, checker, node)
@@ -2952,7 +2957,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         return add_shown_steps!(facts, checker, node)
     elseif name == NAME_NEEDED_TYPE || name == NAME_BRACES
         add_shown_steps!(facts, checker, node)
-        if name == NAME_BRACES
+        if name == NAME_BRACES && node.children[1].type != 0
             add_type_side_steps!(facts, checker, node.children[1], node)
         end
         add_make!(facts, checker, name, node)
@@ -3038,7 +3043,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         add_step!(facts, STEP_RUN_READ, 0, name, node)
     end
     if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0 ||
-       tests_type(name) && needs_type_of_run(checker, name, node.children[1].type) || asks_type(name) && node.type != 0 && needs_type_of_question(checker, node)
+       tests_type(name) && node.children[1].type != 0 && needs_type_of_run(checker, name, node.children[1].type) || asks_type(name) && node.type != 0 && needs_type_of_question(checker, node)
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
     elseif name == NAME_TYPEOF && node.children[1].type != 0 && (is_run_tuple(program, node.children[1].type) || can_be_open_tuple(program, node.children[1].type))
         # The run process finds the type of a tuple from its parts. A tuple with a part of an open type goes into a box for this question.
