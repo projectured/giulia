@@ -332,8 +332,34 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts", "SlotComparison"
     @test compare_readers(behind_end) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
     @test compare_readers("f(x::$type) = 1" for type in ("NTuple{//,Int}", "NTuple{+,Int}", "Tuple{Vararg{Int,//}}")) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
     # No program has a macro with the name of one of Julia, and `Threads` exports two of them.
-    threads = ["function f(x)\n return @spawn g(x)\nend", "function f(x)\n return @threads g(x)\nend", "macro spawn(x)\n return x\nend"]
-    @test compare_readers(threads) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
+    threads = ["function f(x)\n return @threads g(x)\nend", "macro spawn(x)\n return x\nend"]
+    @test compare_readers(threads) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
+    # The pool of a `@spawn` is one of three symbols, with one more value behind it. Else, the symbol is the value of the task.
+    spawns = ["f(x)", "(f(x))", "x + 1", "[x]", "begin\n f(x)\n return x\n end", ":a", "-x", "+(x, 1)", "x -> x", "\"a\"", "x ? 1 : 2"]
+    texts = ["function f(x)\n return $name $before$value\nend" for name in ("@spawn", "Threads.@spawn"), before in ("", ":default ", ":interactive ", ":samepool "), value in spawns]
+    @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+    @test compare_readers("function f(x)\n return Threads.@spawn$value\nend" for value in ("(f(x))", "(:default, f(x))", " :default", "(:default)", " :other", "[x]", " :default == x", " :default - x", " :default.a", " (:default, x)", "(:default, x = 1)")) ==
+          (; accepted = 11, rejected = 0, stricter = 0, different = 0)
+    @test compare_readers("function f(x)\n return $value\nend" for value in ("@spawn", "@spawn()", "@spawn x f(x)", "@spawn :other f(x)", "@spawn(x, f(x))", "@spawn(:default, x, x)", "Base.@spawn f(x)")) ==
+          (; accepted = 0, rejected = 7, stricter = 0, different = 0)
+    set_thread(types, values; result = "Cint") = "function f(x)\n return ccall(:jl_set_task_tid, $result, $types, $values)\nend"
+    @test compare_readers([set_thread("(Any, Cint)", "x, 0"), set_thread("(Any, Int32)", "x, y - 1"; result = "Int32")]) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
+    @test compare_readers([set_thread("(Any, Int)", "x, 0"), set_thread("(Any, Cint)", "x"), set_thread("(Any, Cint)", "x, 0"; result = "Cvoid"), "function f(x)\n return ccall(:jl_threadid, Cint, ())\nend"]) ==
+          (; accepted = 0, rejected = 4, stricter = 0, different = 0)
+    # A field with an `@atomic`, its read, its write and its update.
+    fields = ["@atomic x::Int", "@atomic x", "\"a\"\n @atomic x::Vector{T}", "@atomic x::Int\n y::Int\n @atomic z::T"]
+    @test compare_readers("mutable struct A{T}\n $field\nend" for field in fields) == (; accepted = 4, rejected = 0, stricter = 0, different = 0)
+    @test compare_readers(["struct A\n @atomic x::Int\nend", "mutable struct A\n @atomic\nend", "mutable struct A\n @atomic f(x)\nend", "mutable struct A\n @atomic x::Int = 1\nend"]) ==
+          (; accepted = 0, rejected = 4, stricter = 0, different = 0)
+    uses = ["@atomic x.a = y", "@atomic x.a += y", "@atomic x.a = @atomic(x.a) + y", "@atomic f(x).a.b *= 2", "@atomic x[f(y)].a -= 0x01", "y && @atomic x.a = 1", "y || (@atomic x.a = 1)", "z = @atomic x.a", "z = (@atomic x.a).b", "z = @atomic(x.a) + 1",
+            "z = [@atomic x.a]", "f(y -> @atomic y.a)", "f(@atomic(x.a), 1)", "z = @atomic x.a = y", "(@atomic x.a) === nothing || return 1", "@atomic (x.a = 1)", "z = y ? @atomic(x.a) : 1",
+            "@atomic :monotonic x.a = y", "@atomic :acquire_release x.a += y", "z = @atomic :acquire x.a", "z = @atomic(:unordered, x.a) + 1", "@atomic :release x.a = y ? 1 : 2", "z = @atomic :sequentially_consistent x.a",
+            "(@atomic :monotonic x.a) == 0x00 || return 1", "@atomicswap x.a = 1", "z = @atomicswap x.a = f(y)", "z = @atomicswap :acquire x.a = y", "(@atomicswap x.a = f(y)) !== 0.0 || return 1", "f((@atomicswap f(x).a.b = 1;), y)", "z = (@atomic x.a = 1) + 1"]
+    @test compare_readers("function f(x, y)\n $use\n return x\nend" for use in uses) == (; accepted = length(uses), rejected = 0, stricter = 0, different = 0)
+    wrong = ["@atomic x", "@atomic x.a", "@atomic", "@atomic x.a + 1", "@atomic max(x.a, 1)", "@atomic :acquire x.a", "@atomic x[1]", "@atomic x.a += f(y)", "@atomic x = 1", "@atomic x.a, y", "(@atomic x.a) = 1", "(@atomic x.a) += 1",
+             "(@atomic x.a), y = 1, 2", "@inbounds @atomic x.a", "@atomic @inbounds x.a", "f(@atomic x.a = 1)", "@atomic x.a::Int", "z = @atomic :release x.a", "@atomic :acquire x.a = 1", "@atomic :unordered x.a += 1", "z = @atomic :not_atomic x.a", "z = @atomic :other x.a",
+             "@atomicswap x.a", "@atomicswap x.a += 1", "@atomicswap x = 1", "@atomicswap", "z = @atomicswap :unordered x.a = 1", "z = @atomic :acquire", "z = @atomic(:acquire, x.a, 1)"]
+    @test compare_readers("function f(x, y)\n $use\n return x\nend" for use in wrong) == (; accepted = 0, rejected = length(wrong), stricter = 0, different = 0)
     # A small round. The kind `reader` of `comparison/compare.jl` does the large rounds, with new seeds.
     result = compare_random_texts(MersenneTwister(11), 200)
     @test result.different == 0

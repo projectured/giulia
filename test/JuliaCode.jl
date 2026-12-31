@@ -4,7 +4,7 @@ load_helpers("JuliaReader")
 
 """
 The code of a text as `parse_code` gives it, or `nothing` for a text that Julia can not read or that has a short form outside of the language. A short form such as `x += 1` has the code of
-its long form. More than one statement is a `:toplevel` with all of them, and those of one line stand beside the others.
+its long form, without the update of a field with `@atomic`. More than one statement is a `:toplevel` with all of them, and those of one line stand beside the others.
 """
 function read_code_in_julia(text)
     statements = list_statements(Meta.parseall(text))
@@ -70,9 +70,22 @@ function change_code(value::Expr)
         return Expr(head, [index == place ? change_head(part) : change_code(part) for (index, part) in enumerate(args)]...)
     elseif head === :macrocall && args[1] == GlobalRef(Core, Symbol("@cmd"))
         return Expr(:macrocall, args[1].name, last(args))
-    elseif head === :macrocall && args[1] === Symbol("@async") && Meta.isexpr(args[end], :block)
+    elseif head === :macrocall && JuliaReader.is_async(value)
+        name = args[1] === Symbol("@async") ? args[1] : Expr(:., :Threads, Expr(:quote, Symbol("@spawn")))
         block = change_code(args[end])
-        return Expr(:macrocall, args[1], length(block.args) == 1 ? only(block.args) : block)
+        return Expr(:macrocall, name, change_codes(args[2:(end - 1)])..., Meta.isexpr(args[end], :block) && length(block.args) == 1 ? only(block.args) : block)
+    elseif head in (:atomic, :atomic_field)
+        return Expr(:macrocall, Symbol("@atomic"), map(change_code ∘ QuoteNode, args[2:end])..., change_code(first(args)))
+    elseif head === :(=) && Meta.isexpr(args[1], (:atomic, :swapped))
+        place = change_code(first(args[1].args))
+        use = Expr(:(=), place, args[2])
+        if Meta.isexpr(args[2], :call, 3) && Meta.isexpr(args[2].args[2], :updated)
+            # The object of the place is one value that runs one time.
+            Meta.isexpr(place.args[1], :kept) && (place = Expr(:., last(place.args[1].args), place.args[2]))
+            use = Expr(Symbol(args[2].args[1], "="), place, args[2].args[3])
+        end
+        name = Meta.isexpr(args[1], :swapped) ? Symbol("@atomicswap") : Symbol("@atomic")
+        return Expr(:macrocall, name, map(change_code ∘ QuoteNode, args[1].args[2:end])..., Expr(use.head, use.args[1], change_code(use.args[2])))
     end
     return Expr(head, change_codes(args)...)
 end

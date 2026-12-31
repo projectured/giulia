@@ -7617,6 +7617,31 @@ end
 - **Rejected: a call of such a function is an error, and the program writes `throw(make_error(…))`.** Code of Julia then needs a change at each of these places.
 - **Shown by:** [CallWithoutEndTest.jl](../../test/CallWithoutEndTest.jl), which compares each form of a use with stock Julia.
 
+## 332. A program has the number of threads that Julia has
+
+**The owner** chose it on 2026-12-30, with [the design of the threads](../../plan/pending/a-program-has-tasks-files-and-processes.md#24-threads-step-5). It is not built: a program has one thread.
+
+- **What it says:** without an option, a program gets the threads of Julia, one of the pool `:default` and one of the pool `:interactive`. `--threads` changes the number. A test and an instance keep one thread.
+- **Why:** a program that was written for Julia then behaves the same. The answers of `nthreads()` and `threadpooltids(pool)` decide where the editor runs a tool call.
+- **The names are there before the threads.** `Threads.@spawn`, `threadid`, `nthreads`, `threadpool`, `threadpooltids`, `Atomic` and [a field with `@atomic`](../package/compiler/language.md#atomic-fields) give the answers of Julia with `--threads=1,0`. So a program needs no other text later.
+- **`@atomic` is in the tree and no comment of it.** The struct says which of its fields are atomic, and each use has its order. The machine code for one thread is that of a plain field. The code for many threads needs both facts.
+- **An update is a form of its own in the tree,** and no read and write of the field, because another task can write between those two.
+- **An update takes a variable or a literal as its value.** Julia computes the value before it reads the field. The tree of an update has the read first, so a call there could let another task write between the two.
+- **Rejected: `@atomic` as a mark that the compiler only keeps,** as `@inbounds`. Then a plain write of an atomic field would pass, and Julia refuses it.
+- **Rejected: a hidden lock for a field of more than 8 bytes,** as Julia has it. No program of ours has such a field.
+- **Shown by:** [ThreadTest.jl](../../test/ThreadTest.jl), against stock Julia.
+
+## 333. A program gives a task to one thread with the lines of Julia
+
+**The owner** chose it on 2026-12-30.
+
+- **What it says:** `task.sticky = true` and `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)` give a task that did not start to one thread. The run process calls no function of Julia for it: the compiler knows this one name, and makes the code itself.
+- **Why:** the editor runs a tool call on a thread of its own, so that its window goes on. Julia has no public function for it.
+- **A `ccall` of each other function without a library stays an error,** because the inside of Julia is no part of a program.
+- **The number counts from 0 in this call, and from 1 in `threadid()`,** as in Julia. The answer is 1 when the thread exists. With one thread, only the number 0 gives 1.
+- **Rejected: a function of Giulia in its place,** which the converter writes. The converter would then need one more replacement.
+- **Shown by:** [ThreadTest.jl](../../test/ThreadTest.jl), against stock Julia.
+
 ## 334. A merge follows the uses through what both programs have
 
 **Built** in [QueryPart.gl](../../server/QueryPart.gl) and [MergeReport.gl](../../server/MergeReport.gl). **The owner** chose the way on 2026-12-30. The section

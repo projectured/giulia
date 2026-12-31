@@ -31,9 +31,9 @@ const MISSING_FORMS = [
     ("only `parse` and `tryparse` need `String(part)`", ["return parse(Int, strip(text))", "return tryparse(Int, strip(text))"], "return parse(Int, String(strip(text)) * text * '1') + length(text * strip(text))"),
     ("there is no `r\"…\"` yet", ["return match(r\"[a-z]+\", text)"], "return match(Regex(\"[a-z]+\"), text)"),
     ("There is no `cd`", ["cd(text)"], "return readdir(text)"),
-    ("There is no `Channel{Int}(8)`, `@lock`, `@sync` or `@spawn`",
-     ["return Channel{Int}(8)", "owned = ReentrantLock()\n@lock owned println(text)", "@sync println(text)", "return @spawn println(text)"],
-     "owned = ReentrantLock()\nlock(owned) do\n    println(text)\nend\nreturn Channel(8)"),
+    ("There is no `Channel{Int}(8)`, `@lock` or `@sync`",
+     ["return Channel{Int}(8)", "owned = ReentrantLock()\n@lock owned println(text)", "@sync println(text)"],
+     "owned = ReentrantLock()\nlock(owned) do\n    println(text)\nend\nwait(Threads.@spawn println(text))\nreturn Channel(8)"),
 ]
 
 "The definitions of a text that the reader takes, or `nothing` when it refuses the text."
