@@ -774,10 +774,10 @@ end
 # the caller says it.
 const HAS_RUN_BRACES = Ref(false)
 
-"Whether only the run can know a type in braces: it holds a value, or the type of a name that can be a variable."
+"Whether only the run can know a type in braces: it holds a value, or the type of a name that can be a variable, or a name with a small first letter, which no type of the tests has."
 function can_be_run_type(type)
     description = find_description(describe_type, type)
-    return description === nothing || occursin("Typeof {", description)
+    return description === nothing || occursin("Typeof {", description) || occursin(r"[{,]\p{Ll}", description)
 end
 
 "A type in braces that stands as a value or before the values of a call."
