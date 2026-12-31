@@ -26,7 +26,7 @@ Eight more folders belong to the system:
 | [tools/](../../tools/) | the tools of an agent: a program of Giulia that each instance runs with the program of its branch, so code can read and change the program ([agent-tools.md](agent-tools.md#code-that-changes-the-program)) |
 | [test/](../../test/) | the tests, the random comparisons, the faults and the measures ([testing-guide.md](../guide/testing-guide.md)) |
 | [comparison/](../../comparison/compare.jl) | the comparisons with stock Julia that use only the commands of `giulia` ([testing-guide.md](../guide/testing-guide.md#the-comparison-with-stock-julia-by-commands)) |
-| [example/](../../example/) | the program of the quick start on [the front page](../../README.md#quick-start), and [a program for the command line](../guide/setup-guide.md#a-program-for-the-command-line) |
+| [example/](../../example/) | the program of the quick start on [the front page](../../README.md#quick-start), [programs for the command line](../guide/setup-guide.md#a-program-for-the-command-line), and the two scripts that start a store and build an executable |
 | [probe/](../../probe/) | small scripts that measured a claim of a plan before the work on it |
 | [measure/](../../measure/) | the programs of the measure, which Giulia and stock Julia run from the same text ([the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md#6-the-programs-of-the-measure)) |
 

@@ -79,15 +79,32 @@ store/giulia merge library main
 
 ## A program for the command line
 
-[example/hanoi.gl](../../example/hanoi.gl) solves the Towers of Hanoi. It reads the number of disks from the command line with `parse`, and prints each step with `println`. The script
-[example/hanoi.sh](../../example/hanoi.sh) shows every step on the way to an executable: it starts a server in a new folder, puts the program into the branch `main`, builds the file
-`hanoi`, and runs it.
+The folder [example/](../../example/) has small programs, and two scripts that make executables of them:
+
+| File | What it is |
+| --- | --- |
+| [hello.gl](../../example/hello.gl) | prints `Hello, world!` |
+| [zero.gl](../../example/zero.gl) | returns 0, which becomes the exit status |
+| [hanoi.gl](../../example/hanoi.gl) | solves the Towers of Hanoi: it reads the number of disks from the command line with `parse`, and prints each step with `println` |
+| [start-store.sh](../../example/start-store.sh) | starts the server of a store, and returns when it is ready |
+| [build.sh](../../example/build.sh) | builds an executable of a program in one file |
+
+Start a store once, and build as many programs with it as you like:
 
 ```
-sh example/hanoi.sh ~/hanoi 3
+sh example/start-store.sh ~/store
+sh example/build.sh ~/store example/hello.gl hello
+./hello
 ```
 
-The output ends with the steps for three disks:
+The last command prints `Hello, world!`. The script runs the function `main()` of the program. If the program starts with another function, name it with the types of its arguments:
+
+```
+sh example/build.sh ~/store example/hanoi.gl hanoi 'solve_hanoi(Vector{String})'
+./hanoi 3
+```
+
+The output is the steps for three disks:
 
 ```
 Move disk 1 from A to C
@@ -99,9 +116,11 @@ Move disk 2 from B to C
 Move disk 1 from A to C
 ```
 
+- `build.sh` puts the program into a new branch, builds the executable, and deletes the branch. So the programs in one store do not affect each other, and each one can have its own `main()`.
+  The branch starts with the program of the branch `main`, so a program can use what you merged into `main`, such as [the library](#add-the-library).
 - The function that you pass to `giulia build` receives the command line arguments as a `Vector{String}`.
-- The executable needs neither a server nor Giulia. `~/hanoi/hanoi 10` still works after the script has stopped its server.
-- If the program throws an exception, the executable prints the message and exits with status 1. For example, `~/hanoi/hanoi 3x` prints `hanoi: invalid base 10 digit 'x' in "3x"`.
+- The executable needs neither a server nor Giulia. `./hanoi 10` still works after you stop the server.
+- If the program throws an exception, the executable prints the message and exits with status 1. For example, `./hanoi 3x` prints `hanoi: invalid base 10 digit 'x' in "3x"`.
 
 ## Read the program in git
 

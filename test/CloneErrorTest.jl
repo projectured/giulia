@@ -158,12 +158,12 @@ end
     end
 end
 
-@testset "the script of the example compiles a program `giulia` that is older than its source, and keeps a current one" begin
+@testset "the script that starts a store compiles a program `giulia` that is older than its source, and keeps a current one" begin
     mktempdir() do folder
-        # The server does not start, so the script ends there. `CloneTest` runs the whole script.
+        # The server does not start, so the script ends with its error. `CloneTest` starts a store with it.
         clone = make_small_clone(joinpath(folder, "clone"), SERVER_WITH_ERROR)
         program, errors = joinpath(clone, "giulia"), joinpath(folder, "errors")
-        run_script(name) = run(pipeline(ignorestatus(`sh $(joinpath(clone, "example", "hanoi.sh")) $(joinpath(folder, name))`); stdout = devnull, stderr = errors)).exitcode
+        run_script(name) = run(pipeline(ignorestatus(`sh $(joinpath(clone, "example", "start-store.sh")) $(joinpath(folder, name))`); stdout = devnull, stderr = errors)).exitcode
         write(program, "#!/bin/sh\necho the version of an older source\n")
         @test run_script("first") == 1
         @test contains(read(errors, String), "the program has errors")

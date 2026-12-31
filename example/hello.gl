@@ -1,0 +1,7 @@
+# group hello.gl
+# Prints a greeting. `sh example/build.sh <store> example/hello.gl hello` makes an executable of it.
+
+# The executable runs this function.
+function main()
+    println("Hello, world!")
+end
