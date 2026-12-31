@@ -145,15 +145,6 @@ const RUN_CODE_THINGS = """
     end
 
     const LIMIT = 40
-
-    # The compiler has a struct and a function with these names too.
-    struct Node
-        name::String
-    end
-
-    function get_text(node::Node, count::Int)
-        return string(node.name, count)
-    end
     """
 
 const GIVEN_NAMES = """(; rho = 0.8, small = 1.5f0, count = 3, byte = UInt8(200), name = "pipe", letter = 'é', flag = true, kind = :round, nil = nothing, T = Int, point = Point{Int}(1, 2),
@@ -247,34 +238,15 @@ const RUN_CODE_PROGRAM = """
     """
 
 """
-Make the program of `RUN_CODE_PROGRAM` in a new store and start it. `check` gets a function that sends a text to the program and gives its answer, a function that sends a command to the
-server, and the path of the executable. The program ends after `check`.
+Start the program of `RUN_CODE_PROGRAM` at a path. `check` gets a function that sends a text to the program and gives its answer. The program ends after `check`.
 """
-function with_run_code_program(check)
-    mktempdir() do folder
-        store, path = joinpath(folder, "store"), joinpath(folder, "run")
-        mkdir(store)
-        # Only the server searches less often. The program with the new code has the settings of the tests.
-        with_new_server(store; search_each = get_search_of_large_server()) do send
-            code, answer = send("set", "main"; input = RUN_CODE_PROGRAM, limit = 120)
-            @test code == 0 && contains(answer, "there is no function or struct run_code; `giulia merge giulia-compiler <branch> --only run_code parse_code showerror --with-used` brings it into a branch")
-            code, answer = send("merge", "giulia-compiler", "main", "--only", "run_code", "parse_code", "parse_written_code", "convert_julia_code", "showerror", "--with-used"; limit = 120)
-            @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"blocked_count\": 0")
-            code == 0 || (println(answer); return)
-            # `ParseCodeTest` checks the same number in the branch `giulia-parser`. So a program can take things from both branches.
-            @test read_struct_number(store, find_branch_program(send, "giulia-compiler"), "Code") == "~mpczwxw0sc"
-            code, answer = send("build", "main", "answer_texts()", path; limit = 120)
-            @test code == 0
-            code == 0 || (println(answer); return)
-
-            program = open(`$path`, "r+")
-            ask(text) = (write(program, text, '\x04'); flush(program); chop(with_time_limit(() -> readuntil(program, '\x04'; keep = true), program)))
-            # Each later text uses the compiler that this one starts, after the end of the arena.
-            @testset "the compiler can start in an arena" begin
-                @test ask("arena") == "4 Any[Hidden{String}(\"3pipe\"), 2]\n"
-            end
-            check(ask, send, path)
-            close(program)
-        end
+function run_code_program(check, path)
+    program = open(`$path`, "r+")
+    ask(text) = (write(program, text, '\x04'); flush(program); chop(with_time_limit(() -> readuntil(program, '\x04'; keep = true), program)))
+    # Each later text uses the compiler that this one starts, after the end of the arena.
+    @testset "the compiler can start in an arena" begin
+        @test ask("arena") == "4 Any[Hidden{String}(\"3pipe\"), 2]\n"
     end
+    check(ask)
+    close(program)
 end

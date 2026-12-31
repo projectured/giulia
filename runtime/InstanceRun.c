@@ -612,8 +612,6 @@ static void add_output(Writer *answer) {
     add_kept_output(answer, &output[1]);
 }
 
-static const Fault no_fault = {.text = ""};
-
 static void send_failure(int connection, int64_t outcome, int64_t microseconds, const Fault *fault) {
     Writer answer = make_answer();
     add_number(&answer, outcome);
@@ -636,6 +634,14 @@ typedef struct {
     Fault fault;
 } Failure;
 
+// Why an instance ended that did not say how its request ended. Its parent is another process, so the copy gets no number of a signal. The system counts
+// only the ends for a full memory, so the text names no other cause.
+static Fault describe_death(int64_t kills_before) {
+    static const char FULL[] = "the memory was full, so the system ended the process of the request", OTHER[] = "a signal or a C function ended the process of the request";
+    if (count_memory_kills() > kills_before) return (Fault){.text = FULL, .size = sizeof FULL - 1};
+    return (Fault){.text = OTHER, .size = sizeof OTHER - 1};
+}
+
 // The copy waits until the instance says how the request ended, or until the connection closes. Return only when the copy is the instance now:
 // true when it answered, and false when the connection closed. The copy writes the answer of a request that failed, so a death of the instance at
 // any time gives one answer.
@@ -644,6 +650,7 @@ typedef struct {
 // stores the edit. From `w` on, the edit can be stored, so the backup does not take the place of the instance: when the instance or the copy of the
 // holder ends before the word, the backup ends too, and the instance is gone.
 static bool wait_as_backup(int done, int connection, pid_t instance) {
+    const int64_t kills_before = count_memory_kills();
     stop_at_test_point(12);
     // A connection that closed reports `POLLHUP` with no event asked for. A client that only ends its writes still waits for the answer.
     struct pollfd sources[2] = {{.fd = done, .events = POLLIN}, {.fd = connection, .events = 0}};
@@ -676,7 +683,10 @@ static bool wait_as_backup(int done, int connection, pid_t instance) {
     if (has_failure) {
         failure.fault.text = text;
         send_failure(connection, failure.outcome, failure.microseconds, &failure.fault);
-    } else send_failure(connection, CRASHED, 0, &no_fault);
+    } else {
+        const Fault death = describe_death(kills_before);
+        send_failure(connection, CRASHED, 0, &death);
+    }
     free(text);
     return true;
 }
