@@ -2191,7 +2191,7 @@ function parse_joined_parts!(parser::Parser, first::Node)::Node
 end
 
 # Whether the values between brackets are the parts of `[a; b]`.
-function is_joined_list(values::Vector{Node})
+function has_joined_parts(values::Vector{Node})
     return length(values) == 1 && values[1].kind == NODE_LIST
 end
 
@@ -2376,7 +2376,7 @@ function parse_index!(parser::Parser, start::Token, object::Node)::Node
         return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [object])
     elseif is_list && length(values) == 1 && is_list_loop(values[1]) && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
         return finish_node(parser, start, NODE_LIST_RULE, 0, [object, values[1]])
-    elseif is_list && is_joined_list(values)
+    elseif is_list && has_joined_parts(values)
         return finish_joined_list(parser, start, NAME_JOIN_TYPED_LISTS, join_nodes([object], values[1].children))
     elseif is_list && length(values) == 1 && is_list_loop(values[1])
         return finish_other(parser, start, "only a type can stand before the `[` of a list from a rule, as in `Int[x + 1 for x in items]`")
@@ -2770,7 +2770,7 @@ function parse_sign_value!(parser::Parser)::Node
             return finish_other(parser, start, "write the type of the elements before `[]`, as `Int[]`")
         elseif is_list_loop(values[1])
             return finish_node(parser, start, NODE_LIST_RULE, 0, [make_node(NODE_NONE, 0, Node[]), values[1]])
-        elseif is_joined_list(values)
+        elseif has_joined_parts(values)
             return finish_joined_list(parser, start, NAME_JOIN_LISTS, values[1].children)
         end
         return finish_node(parser, start, NODE_ARRAY, 0, values)
