@@ -277,11 +277,46 @@ function read_name!(lexer::Lexer)
     elseif peek(lexer, 0) == 34 && (name == NAME_IN || is_after_at(lexer, first))
         # Julia reads `in"\$name"` and `@async"\$name"` as a text with the sign `\$`, and not with the value of the name.
         add_fault!(lexer, combine_texts(["write a space between `", text, "` and the text after it"]), first, lexer.line)
-    elseif name == NAME_IN || name == NAME_ISA || name == NAME_WHERE
+    elseif name == NAME_IN || name == NAME_ISA || name == NAME_WHERE && is_where_operator(lexer)
         add_token!(lexer, TOKEN_SIGN, name, first, lexer.line)
     else
         add_token!(lexer, TOKEN_NAME, name, first, lexer.line)
     end
+end
+
+# Whether the word `where`, which the lexer took, is the operator behind a value. In Julia, it is a name where a value starts, as in `where = 3`, `place.where` and `@show where`. A new
+# line before it ends the statement, but in parentheses it does not. So behind a new line, the word is the operator when a type parameter follows, because no other name follows a name.
+function is_where_operator(lexer::Lexer)
+    tokens = lexer.tokens
+    place = length(tokens)
+    while place > 0 && tokens[place].kind == TOKEN_NEW_LINE
+        place = place - 1
+    end
+    if !ends_value(tokens, place) || tokens[place].kind == TOKEN_NAME && place > 1 && tokens[place - 1].kind == TOKEN_SIGN && tokens[place - 1].name == NAME_AT
+        return false
+    elseif place == length(tokens)
+        return true
+    end
+    next = lexer.place
+    while peek_byte(lexer.text, next) == 32
+        next = next + 1
+    end
+    word = get_text_part(lexer.text, next, find_name_end(lexer.text, next))
+    return peek_byte(lexer.text, next) == 123 || word != "" && word != "in" && word != "isa"
+end
+
+# Whether the token at a place ends a value.
+function ends_value(tokens::Vector{Token}, place::Int)
+    if place == 0
+        return false
+    end
+    token = tokens[place]
+    if token.kind == TOKEN_KEYWORD
+        return token.name == NAME_END || token.name == NAME_TRUE || token.name == NAME_FALSE || token.name == NAME_NOTHING ||
+               place > 1 && tokens[place - 1].kind == TOKEN_SIGN && tokens[place - 1].name == NAME_DOT
+    end
+    return token.kind == TOKEN_NAME || token.kind == TOKEN_INTEGER || token.kind == TOKEN_OTHER_NUMBER || token.kind == TOKEN_TEXT || token.kind == TOKEN_FAULT ||
+           token.kind == TOKEN_SIGN && (token.name == NAME_RIGHT_PARENTHESIS || token.name == NAME_RIGHT_BRACKET || token.name == NAME_RIGHT_BRACE)
 end
 
 # Whether the name that starts at a place is that of a macro, such as `async` in `@async`.

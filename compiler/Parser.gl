@@ -388,14 +388,7 @@ end
 
 # Whether the token before a place ends a value.
 function is_behind_value(parser::Parser, place::Int)
-    if place == 1
-        return false
-    end
-    token = parser.tokens[place - 1]
-    if token.kind == TOKEN_KEYWORD
-        return token.name == NAME_END || token.name == NAME_TRUE || token.name == NAME_FALSE || token.name == NAME_NOTHING || place > 2 && is_sign(parser.tokens[place - 2], NAME_DOT)
-    end
-    return token.kind == TOKEN_NAME || token.kind == TOKEN_INTEGER || token.kind == TOKEN_OTHER_NUMBER || token.kind == TOKEN_TEXT || token.kind == TOKEN_FAULT || get_bracket_step(token) == -1
+    return ends_value(parser.tokens, place - 1)
 end
 
 # Whether the next token is a new line in a statement: behind a `,`, a `:` or an operator with its first value. The operator of `import Base: +` has none.
@@ -416,8 +409,7 @@ function has_open_line(parser::Parser)
     elseif token.kind == TOKEN_DOTTED_SIGN
         return true
     end
-    is_operator = token.kind == TOKEN_SIGN && (token.name == NAME_ARROW || get_rank(token.name) > 0) ||
-                  token.kind == TOKEN_NAME && (token.name == NAME_IN || token.name == NAME_ISA || token.name == NAME_WHERE)
+    is_operator = token.kind == TOKEN_SIGN && (token.name == NAME_ARROW || token.name == NAME_WHERE || get_rank(token.name) > 0)
     return is_operator && is_behind_value(parser, place)
 end
 
@@ -2808,7 +2800,7 @@ end
 
 # Whether a sign is one that `:` makes a symbol of: an operator between two values, `!`, or a word such as `in`.
 function is_symbol_sign(name::Int)
-    return is_operator(name) || name == NAME_NOT || name == NAME_WHERE
+    return is_operator(name) || name == NAME_NOT
 end
 
 # Whether a token is such a sign. `≤` is another symbol than `<=`.
@@ -3258,7 +3250,7 @@ function parse_text_value!(parser::Parser, lexer::Lexer)::Node
     last = find_name_end(parser.text, first + 1)
     lexer.place = last + 1
     name = get_number!(parser.names, get_text_part(parser.text, first + 1, last))
-    if name <= LAST_KEYWORD || name == NAME_IN || name == NAME_ISA || name == NAME_WHERE
+    if name <= LAST_KEYWORD || name == NAME_IN || name == NAME_ISA
         return Node(NODE_OTHER, get_number!(parser.names, TEXT_VALUE_FORM), Node[], first, last, line, 0, 0, 0)
     elseif continues_name(peek(lexer, 0)) && !(peek(lexer, 0) == 33 && peek(lexer, 1) == 61)
         return Node(NODE_OTHER, get_number!(parser.names, TEXT_NAME_FORM), Node[], first, last, line, 0, 0, 0)

@@ -1545,6 +1545,22 @@ get_name(_, name) = name
 - **Each such name takes its own value,** so two of them in one method can have values of two types. `_ = open(file)` computes the value and drops it.
 - **Not in the language yet:** `_::Int = value`, a keyword with the name `_`, and a field with this name. Julia permits them.
 
+## The word `where` as a name
+
+`where` starts the type parameters only behind a value, as in `area(box::T) where {T}`. At each other place it is a name, as in Julia: the name of a variable, of an argument, of a field, of a keyword or of a function.
+
+```julia
+struct Place
+    where::Int
+end
+
+function move(place::Place, where::Int)
+    return where + place.where
+end
+```
+
+A new line ends the value before it, so `where = 3` in the next line is an assignment. In parentheses, `where` can start a line of a signature when a type parameter follows it. `in` and `isa` are operators at each place, and Julia takes them as names too.
+
 ## Closures and functions as values
 
 | Construct | Form |
@@ -3488,7 +3504,7 @@ Each of them has a plan:
 - A character is no value of a call of C and of `reinterpret`, and it has no `length`, which is 1 in Julia.
 - A symbol is written as `:name`, as `:+` and `:(==)` with an operator of the language, or as `Symbol(text)`. Julia also reads a number and another sign after `:`, such as `:1` and `:≤`. A value in parentheses after `:` is
   [code for a macro](#macros).
-- `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, and a comment in `$(…)` are refused, and
+- `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, and a comment in `$(…)` are refused, and
   Julia reads them. A program writes `"$(a)é"`.
 - A program can write no method of `string`, `repr`, `println`, `parse` or `tryparse`. In Julia, a method of `print` is the way to all of them.
 - `parse` and `tryparse` take no `base`, and their type is written, not a variable. They take no text that can be `nothing`, such as `found[1]` of a match: write `parse(Int, String(found[1]))`. In Julia, `parse(Int, found[1])` throws a

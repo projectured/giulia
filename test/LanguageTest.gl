@@ -956,6 +956,24 @@ function test_language_run_pattern_literals()
     return words == ["One", "two", "THREE"] && line == "Lovelace, Ada" && texts == ["\"\\\\", "a\$b", "\$", "\$(x)|é"] && occursin(patterns[1], "\"\\") && is_same
 end
 
+mutable struct NamedPlace
+    where::Int
+end
+
+# The word is an operator only behind a value, as in Julia.
+function move_place(place::T, where::Int)::Int where {T}
+    place.where = where + place.where
+    where = 2 * place.where
+    return where
+end
+
+function test_language_run_where_as_a_name()
+    place = NamedPlace(3)
+    where = move_place(place, 4)
+    found = [where - 1 for where in [5, 6] if where > 5]
+    return where == 14 && place.where == 7 && found == [5] && "$where" == "14" && getfield(place, :where) == 7
+end
+
 # The lines of a long text lose their common spaces, and the lines of a value keep theirs.
 function test_language_run_values_in_long_text()
     name = "a\n    b"

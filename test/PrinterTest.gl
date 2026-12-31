@@ -1158,6 +1158,11 @@ function test_printer_keeps_each_form_of_a_pattern()
     return true
 end
 
+function test_printer_keeps_where_as_a_name()
+    text = "struct Place\n    where::Int\nend\n\nfunction move(place::T, where::Int)::Int where {T}\n    where = where + place.where\n    place.where = -where\n    where > 0 && return where\n    return draw(where; where = where)\nend\n"
+    return print_text(text) == text
+end
+
 function test_printer_keeps_each_form_of_a_command()
     return print_text(make_command_program()) == make_command_program()
 end
