@@ -208,7 +208,7 @@ end
 function stands_only_in_text(program::Program, type::Int)
     names = program.names
     for member in get_member_types(names, type)
-        if has_braces(names, member) && !is_abstract_array_name(member) && leaves_part_open(program, member) && !gives_first_types(program, member)
+        if has_braces(names, member) && member != NAME_ABSTRACT_VECTOR && member != NAME_ABSTRACT_MATRIX && leaves_part_open(program, member) && !gives_first_types(program, member)
             return true
         end
     end
