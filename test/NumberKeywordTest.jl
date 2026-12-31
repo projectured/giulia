@@ -208,7 +208,7 @@ end
     @test only(errors_of("a = round(y; digits = y)")) == "the keyword `digits` of `round` needs Int, y gives Float64"
     @test only(errors_of("a = round(text; digits = 1)")) == "`round` needs a number, text gives String"
     @test only(errors_of("a = round(y; sigdigits = y)")) == "the keyword `sigdigits` of `round` needs Int, y gives Float64"
-    for values in ("Int, y; digits = 1", "Int, y; sigdigits = 1", "y; base = 2", "y; digits = 1, sigdigits = 1")
+    for values in ("Int, y; digits = 1", "Int, y; sigdigits = 1", "y; base = 2", "y; digits = 1, sigdigits = 1", "; digits = 1", "; base = 2")
         @test only(errors_of("a = round($values)")) == "`round` takes only the keyword `digits` or `sigdigits` with one number, as in `round(x; digits = 2)`"
     end
     for statement in ("a = string(x; width = 2)", "a = string(x, x; base = 2)", "a = string(; base = 2)")

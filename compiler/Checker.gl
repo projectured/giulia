@@ -5490,8 +5490,11 @@ function find_rounded_type!(checker::FunctionChecker, node::Node, types::Vector{
     if can_take_unknown_call(checker, node)
         return 0
     end
-    keyword = get_text(names, node.children[2].name)
-    if length(types) != 2 || keyword != "digits" && keyword != "sigdigits"
+    keyword = ""
+    if length(types) == 2
+        keyword = get_text(names, node.children[2].name)
+    end
+    if keyword != "digits" && keyword != "sigdigits"
         add_check_error!(checker, node, "`round` takes only the keyword `digits` or `sigdigits` with one number, as in `round(x; digits = 2)`")
         return 0
     end
