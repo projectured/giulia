@@ -238,14 +238,25 @@ function finish_operator_call(parser::Parser, start::Token, arguments::Vector{No
     return finish_node(parser, start, NODE_CALL, start.name, arguments)
 end
 
-# The node of `f.(x)`, `a .+ b` or `.-a` around the call without the dot.
+# The node of `f.(x)`, `a .+ b` or `.-a` around the call without the dot. Behind the call stand the names of the functions of the library (`library/dotted.gl`) that the check calls for it, so a program finds
+# them as each name of the text. `DOTTED_VALUE` and the constants behind it in `DottedCall.gl` are their places.
 function finish_dotted_call(parser::Parser, start::Token, call::Node)
     if call.kind == NODE_OTHER
         return call
     elseif call.kind != NODE_CALL && call.kind != NODE_VALUE_CALL
         return finish_other(parser, start, DOTTED_CALL_FORM)
     end
-    return finish_node(parser, start, NODE_DOTTED_CALL, 0, [call])
+    children = [call]
+    push!(children, make_library_name(parser, call, "broadcastable"))
+    push!(children, make_library_name(parser, call, "get_dotted_item"))
+    push!(children, make_library_name(parser, call, "get_dotted_shape"))
+    push!(children, make_library_name(parser, call, "join_dotted_items"))
+    push!(children, make_library_name(parser, call, "finish_dotted_call"))
+    return finish_node(parser, start, NODE_DOTTED_CALL, 0, children)
+end
+
+function make_library_name(parser::Parser, call::Node, name::String)
+    return Node(NODE_NAME, get_number!(parser.names, name), Node[], call.last, call.last, call.line, 0, 0, 0)
 end
 
 function finish_other(parser::Parser, start::Token, message::String)

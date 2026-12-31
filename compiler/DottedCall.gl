@@ -6,8 +6,8 @@
 #     sizes = measure.(texts, 2) .^ base
 #
 #     sizes = STEPS[A = broadcastable(texts), B = broadcastable(base),
-#                   S = join_dotted_shapes(get_dotted_shape(A), get_dotted_shape(B)),
-#                   finish_dotted_call(S, [measure(get_dotted_item(A, S, place), 2) ^ get_dotted_item(B, S, place) for place in 1:count_dotted_places(S)])]
+#                   S = get_dotted_shape(A, get_dotted_shape(B)),
+#                   finish_dotted_call(S, [measure(get_dotted_item(A, S, place), 2) ^ get_dotted_item(B, S, place) for place in 1:length(S)])]
 #
 # `A`, `B` and `S` are hidden variables. The functions that this text calls are in the library (`library/dotted.gl`), so a program gives its own type a `Base.broadcastable`, as in Julia. The list from a
 # rule finds the type of its elements as each other one, also when only the run knows it. `finish_dotted_call` makes the result that has this shape: an array, a tuple, or the one value.
@@ -23,19 +23,17 @@ mutable struct DottedCall
     variables::Vector{Int}                   # the names of the variables of the whole function
     node::Node                               # the outermost call with a dot
     steps::Vector{Node}
-    lists::Vector{Int}
+    shapes::Vector{Node}                     # what gives the shapes of the values of the call that the change reads now: a hidden variable, or a call for the values of an inner call
     shape::Int
     count::Int                               # how many hidden names there are
 end
 
-const DOTTED_VALUE = "broadcastable"
-const DOTTED_ITEM = "get_dotted_item"
-const DOTTED_SHAPE = "get_dotted_shape"
-const DOTTED_SHAPES = "join_dotted_shapes"
-const DOTTED_COUNT = "count_dotted_places"
-const DOTTED_OPERATION = "join_dotted_items"
-const DOTTED_ITEMS = "list_dotted_items"
-const DOTTED_RESULT = "finish_dotted_call"
+# The places of the names of these functions in the node of a call with a dot.
+const DOTTED_VALUE = 2
+const DOTTED_ITEM = 3
+const DOTTED_SHAPE = 4
+const DOTTED_OPERATION = 5
+const DOTTED_RESULT = 6
 
 # Put the steps of each call with a dot into its place. Return whether the tree has one.
 function change_dotted_calls!(program::Program, tree::Node, is_request::Bool)
@@ -75,11 +73,11 @@ function change_inner_dotted_calls!(program::Program, variables::Vector{Int}, no
 end
 
 function make_dotted_steps(program::Program, variables::Vector{Int}, node::Node)
-    call = DottedCall(program, variables, node, Node[], Int[], 0, 0)
+    call = DottedCall(program, variables, node, Node[], Node[], 0, 0)
     if is_dotted_operation(node)
         # Only the library knows whether the values are ranges.
         value = make_dotted_operation!(call, node)
-        push!(call.steps, make_library_call(call, DOTTED_ITEMS, [value]))
+        push!(call.steps, make_library_call(call, DOTTED_RESULT, [value]))
         return make_place_node(node, NODE_STEPS, 0, call.steps)
     end
     call.shape = make_dotted_name!(call)
@@ -88,28 +86,34 @@ function make_dotted_steps(program::Program, variables::Vector{Int}, node::Node)
     if !is_value_operator(element.name) || element.kind != NODE_CALL
         element = make_place_node(node, NODE_STEPS, NAME_NOTHING, [element])
     end
-    if length(call.lists) == 0
+    if length(call.shapes) == 0
         return element
     end
     add_shape_step!(call)
     place = make_place_node(node, NODE_NAME, make_dotted_name!(call), Node[])
     replace_places!(element, call.shape, place.name)
     added = make_place_node(node, NODE_BLOCK, 0, [make_place_node(node, NODE_ADD, 0, [element])])
-    places = make_place_node(node, NODE_CALL, NAME_COLON, [make_place_node(node, NODE_INTEGER, 1, Node[]), make_library_call(call, DOTTED_COUNT, [make_hidden_node(call, call.shape)])])
+    places = make_place_node(node, NODE_CALL, NAME_COLON, [make_place_node(node, NODE_INTEGER, 1, Node[]), make_place_node(node, NODE_CALL, NAME_LENGTH, [make_hidden_node(call, call.shape)])])
     loop = make_place_node(node, NODE_FOR, place.name, [places, added])
     list = make_place_node(node, NODE_LIST_RULE, 0, [make_place_node(node, NODE_NONE, 0, Node[]), loop])
     push!(call.steps, make_library_call(call, DOTTED_RESULT, [make_hidden_node(call, call.shape), list]))
     return make_place_node(node, NODE_STEPS, 0, call.steps)
 end
 
-# The statement that joins the shapes of all lists.
+# The statement that joins the shapes of all values.
 function add_shape_step!(call::DottedCall)
-    shape = make_library_call(call, DOTTED_SHAPE, [make_hidden_node(call, call.lists[1])])
-    for index in 2:length(call.lists)
-        next = make_library_call(call, DOTTED_SHAPE, [make_hidden_node(call, call.lists[index])])
-        shape = make_library_call(call, DOTTED_SHAPES, [shape, next])
+    push!(call.steps, make_place_node(call.node, NODE_ASSIGNMENT, 0, [make_hidden_node(call, call.shape), join_dotted_values!(call)]))
+end
+
+# The call that joins the shapes of the values of one call. As in Julia, the last two come first, so the first two shapes that do not fit are the same ones.
+function join_dotted_values!(call::DottedCall)::Node
+    index = length(call.shapes)
+    shape = make_library_call(call, DOTTED_SHAPE, [call.shapes[index]])
+    while index > 1
+        index = index - 1
+        shape = make_library_call(call, DOTTED_SHAPE, [call.shapes[index], shape])
     end
-    push!(call.steps, make_place_node(call.node, NODE_ASSIGNMENT, 0, [make_hidden_node(call, call.shape), shape]))
+    return shape
 end
 
 # Give each read of an element the variable of the loop. Until the end of the change, the name of the shape stands there.
@@ -135,8 +139,9 @@ function make_hidden_node(call::DottedCall, name::Int)
     return make_place_node(call.node, NODE_NAME, name, Node[])
 end
 
-function make_library_call(call::DottedCall, name::String, values::Vector{Node})
-    return make_place_node(call.node, NODE_CALL, get_number!(call.program.names, name), values)
+# The call of a function of the library, whose name stands at `place` of the node.
+function make_library_call(call::DottedCall, place::Int, values::Vector{Node})
+    return make_place_node(call.node, NODE_CALL, call.node.children[place].name, values)
 end
 
 # Add a statement that keeps a value in a hidden variable, and return its name.
@@ -184,7 +189,14 @@ function change_dotted_value!(call::DottedCall, value::Node)::Node
         name = keep_dotted_value!(call, make_dotted_operation!(call, value))
         return make_dotted_read!(call, name)
     elseif value.kind == NODE_DOTTED_CALL
-        return change_dotted_values!(call, value.children[1])
+        others = call.shapes
+        call.shapes = Node[]
+        element = change_dotted_values!(call, value.children[1])
+        if length(call.shapes) > 0
+            push!(others, join_dotted_values!(call))
+        end
+        call.shapes = others
+        return element
     end
     name = keep_dotted_value!(call, make_library_call(call, DOTTED_VALUE, [value]))
     return make_dotted_read!(call, name)
@@ -192,7 +204,7 @@ end
 
 # The read of the element of a hidden variable. The name of the shape stands in the place of the variable of the loop, which comes later (`replace_places!`).
 function make_dotted_read!(call::DottedCall, name::Int)
-    push!(call.lists, name)
+    push!(call.shapes, make_hidden_node(call, name))
     return make_library_call(call, DOTTED_ITEM, [make_hidden_node(call, name), make_hidden_node(call, call.shape), make_hidden_node(call, call.shape)])
 end
 
