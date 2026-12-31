@@ -415,7 +415,7 @@ Any[first_step; steps]               # a list with a written type
 - **The items have the type of `[x, y]`** for an item `x` of `a` and an item `y` of `b`, by the table above. The compiler knows this type for at most four parts whose types it knows. With more parts, only the run knows it.
 - **A tuple, a text and a set are one item.** Write `[items...; b]` for their elements.
 - **When the first part is a `BitVector`** and each item is a `Bool`, the result is a `BitVector`, as in Julia.
-- **A matrix as a part** stands above or below the others, as in Julia: `[matrix; other]` for two or three matrices.
+- **A matrix as a part** stands above or below the others, as in Julia: `[matrix; other]` for two or three parts, of which each is a matrix or a list. A list is a matrix with one column there, so `[matrix; list]` needs a matrix with one column.
 - **Not in the language:** `[a;; b]`. An assignment as a part needs its `;`, as `[(a = 1;); b]`.
 
 ### A matrix in brackets
