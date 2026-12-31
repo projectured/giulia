@@ -2842,8 +2842,13 @@ end
 
 function write_array!(writer::LlvmWriter, node::Node)
     if node.kind == NODE_EMPTY_ARRAY
-        note_node!(writer, node)
-        number = write_type_number!(writer, get_vector_type(writer.checker.program.names, node.children[1].name))
+        number = ""
+        if makes_list_of_value(node)
+            number = write_type_answer!(writer, node, TYPE_QUESTION_VECTOR, write_side!(writer, node.children[1]), "null")
+        else
+            note_node!(writer, node)
+            number = write_type_number!(writer, get_vector_type(writer.checker.program.names, node.children[1].name))
+        end
         return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_ARRAY), "(ptr %table, i64 ", number, ", i64 0, i64 0)"])
     elseif is_open_type(writer.checker.program, node.type)
         return write_run_array!(writer, node)

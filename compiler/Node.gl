@@ -632,6 +632,11 @@ function is_value_operator(name::Int)
     return name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_PIPE
 end
 
+# Whether a checked node is the empty list `kind[]` of a type that is a value, such as `typeof(item)[]`. The first child is this value, and in each other empty list it is a type.
+function makes_list_of_value(node::Node)
+    return node.kind == NODE_EMPTY_ARRAY && node.name == NAME_TYPE_TYPE
+end
+
 # Whether a node is a call whose `name` says what it calls, such as `f(1)` and `Box{T}(1)`. A call with the elements of a list, such as `Box{T}(values...)`, is one too.
 function is_named_call(node::Node)
     return node.name != 0 && (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL)

@@ -1,5 +1,5 @@
-# Tests of a name for a type, such as `const GivenPath = Vector{Int}`, in the call that makes an array. Stock Julia runs the same tests (`compare_language_tests` of the folder
-# `comparison`).
+# Tests of a name for a type, such as `const GivenPath = Vector{Int}`, in the call that makes an array, and of an empty list of a type that is a value, such as `typeof(node)[]`. Stock
+# Julia runs the same tests (`compare_language_tests` of the folder `comparison`).
 
 abstract type GivenShape end
 
@@ -35,4 +35,54 @@ function test_language_name_for_a_type_stands_in_the_braces_of_an_array()
     deep = Vector{Vector{GivenPath}}(undef, 1)
     deep[1] = paths
     return paths isa Vector{Vector{Int}} && names isa Vector{Union{Nothing,String}} && places isa Vector{Union{GivenDot,GivenRing}} && deep[1][1][2] == 2 && length(Vector{GivenPath}(undef, 0)) == 0
+end
+
+struct GivenNode{T}
+    head::T
+    children::Union{Nothing,Vector{GivenNode{T}}}
+end
+
+# The value, with no type that the compiler knows.
+@noinline function hide_named(value)::Any
+    return value
+end
+
+function grow_given_node(head)
+    T = typeof(head)
+    children = GivenNode{T}[]
+    push!(children, GivenNode{T}(head, nothing))
+    return GivenNode{T}(head, children)
+end
+
+function copy_given_node(node::GivenNode)::GivenNode
+    children = node.children === nothing ? nothing : typeof(node)[]
+    copied = typeof(node)(node.head, children)
+    if children !== nothing
+        for child in node.children
+            push!(children, copy_given_node(child))
+        end
+    end
+    return copied
+end
+
+function make_given_list(kind::Type)
+    return kind[]
+end
+
+function test_language_type_as_a_value_makes_an_empty_list()
+    known = 1.5
+    floats = typeof(known)[]
+    push!(floats, 2)
+    kinds = Any[Int, String, GivenShape]
+    shapes = make_given_list(kinds[3])
+    push!(shapes, GivenDot(1))
+    push!(shapes, GivenRing(2))
+    return floats isa Vector{Float64} && floats == [2.0] && make_given_list(String) isa Vector{String} && shapes isa Vector{GivenShape} && length(shapes) == 2
+end
+
+function test_language_type_of_the_run_in_braces_makes_an_empty_list()
+    node = grow_given_node(hide_named(3))
+    copied = copy_given_node(node)
+    return node isa GivenNode{Int} && node.children isa Vector{GivenNode{Int}} && copied !== node && copied.children isa Vector{GivenNode{Int}} && length(copied.children) == 1 &&
+           copied.children[1].head === 3 && typeof(grow_given_node("a").children) === Vector{GivenNode{String}}
 end

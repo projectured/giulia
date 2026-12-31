@@ -4097,6 +4097,13 @@ function find_index_type!(checker::FunctionChecker, node::Node)
         return find_typed_array_type!(checker, node)
     end
     types = find_index_types!(checker, node)
+    if length(types) == 1 && (types[1] == NAME_TYPE_TYPE || is_type_of_types(types[1]))
+        # `kind[]` is an empty list with elements of the type. The next pass of the check takes this back, because the type of the value can grow.
+        node.kind = NODE_EMPTY_ARRAY
+        node.name = NAME_TYPE_TYPE
+        node.target = 0
+        return NAME_VECTOR
+    end
     type = find_method_type!(checker, node, NAME_GETINDEX, types)
     if type != NO_METHOD
         return type
