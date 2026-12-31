@@ -1,0 +1,85 @@
+# Definitions of a session that later code uses, and closures that the program keeps, with a compiler that forgets after each code. The rows also have the times of a session with many definitions.
+
+function show_session_check(name::String, found::Any, expected::String)
+    text = string(found)
+    mark = "ok   "
+    if text != expected
+        mark = "WRONG"
+    end
+    println(mark, " ", name, " gives ", text)
+    return
+end
+
+function ask_session!(new_code::NewCode, text::String)
+    get_new_code_values()[2] = "nothing came"
+    try
+        run_new_code!(new_code, combine_texts(["get_new_code_values()[2] = (", text, ")\n"]))
+    catch exception
+        get_new_code_values()[2] = describe_new_code_fault(exception)
+    end
+    return get_new_code_values()[2]
+end
+
+# The program calls a value that new code left, as the handler of a button.
+function call_kept_value(argument::Any)
+    kept = get_new_code_values()[3]
+    return kept(argument)
+end
+
+function run_session_trial(arguments::Vector{String})
+    with(NEW_CODE_VALUES => make_new_code_values()) do
+        run_session(arguments)
+        return nothing
+    end
+    return
+end
+
+function run_session(arguments::Vector{String})
+    new_code = open_new_code(arguments[1], read_program_number(arguments[2]), true)
+    if has_word_in(arguments, "calls")
+        wait_for_calls!(new_code)
+    end
+    define_new_code!(new_code, "function session_twice(x)\n    return 2 * x\nend\n")
+    forget_program!(new_code)
+    show_session_check("a function of an earlier code", ask_session!(new_code, "session_twice(21)"), "42")
+    forget_program!(new_code)
+    show_session_check("the same with another type", ask_session!(new_code, "session_twice(1.5)"), "3.0")
+    forget_program!(new_code)
+    compiled = new_code.compiled
+    show_session_check("the same call again", ask_session!(new_code, "session_twice(21)"), "42")
+    println("      functions that compiled for this: ", new_code.compiled - compiled)
+    define_new_code!(new_code, "function session_four(x)\n    return session_twice(session_twice(x))\nend\n")
+    forget_program!(new_code)
+    show_session_check("a function that calls the first one", ask_session!(new_code, "session_four(5)"), "20")
+    define_new_code!(new_code, "struct SessionItem\n    size::Int\n    name::String\nend\n")
+    forget_program!(new_code)
+    run_new_code!(new_code, "get_new_code_values()[4] = SessionItem(7, \"seven\")\n")
+    forget_program!(new_code)
+    GC.gc()
+    show_session_check("a value of a type of the session", ask_session!(new_code, "(get_new_code_values()[4]::SessionItem).size + 1"), "8")
+    show_session_check("its type in the program", typeof(get_new_code_values()[4]), "SessionItem")
+    get_new_code_values()[1] = 2.5
+    run_new_code!(new_code, "rho = get_new_code_values()[1]::Float64\nget_new_code_values()[3] = (x -> string(\"kept \", (x::Float64) * rho))\n")
+    forget_program!(new_code)
+    GC.gc()
+    show_session_check("a closure that the program keeps", call_kept_value(2.0), "kept 5.0")
+    forget_program!(new_code)
+    run_new_code!(new_code, "get_new_code_values()[3] = (x -> session_four(x::Int) + length(\"abc\"))\n")
+    forget_program!(new_code)
+    show_session_check("a closure that calls a function of the session", call_kept_value(2), "11")
+    show_session_check("a function with an error", ask_session!(new_code, "session_twice(1, 2)"), "line 1: there is no session_twice(Int, Int); session_twice exists as session_twice(Any)")
+    for count in [6, 10, 100]
+        while length(new_code.definitions) < count
+            number = make_number_text(length(new_code.definitions) + 1)
+            define_new_code!(new_code, combine_texts(["function session_step_", number, "(x::Int)\n    return session_twice(x) + ", number, "\nend\n"]))
+        end
+        for text in ["session_twice(3)", "session_four(3)"]
+            start = read_measure_time()
+            forget_program!(new_code)
+            middle = read_measure_time()
+            found = ask_session!(new_code, text)
+            println(count, " definitions: read them again ", round((middle - start) / 1000000; digits = 2), " ms (bind ", div(new_code.edit_times[1], 1000), " us, finish ", div(new_code.edit_times[2], 1000), " us), then ", text, " = ", found, " in ", round((read_measure_time() - middle) / 1000000; digits = 2), " ms")
+        end
+    end
+    return
+end

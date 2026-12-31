@@ -720,6 +720,73 @@ const LANGUAGE_VALUES = [
     ("a step over a symbol", "@noinline function Base.iterate(value::Symbol)\n    return (1, 2)\nend\n", "values = Any[Small(1), :a]\n    println(iterate(values[2]))", "(1, 2)\n"),
     ("the places of a number", "@noinline function Base.eachindex(value::Int)\n    return value\nend\n", "values = Any[Small(1), 2]\n    println(eachindex(values[2]))", "2\n")]
 
+# The call of a type that only the run knows. Each program gets the type in another way, and the file then needs the constructors of this type.
+const CALLED_TYPES = """
+    function open_value(value)::Any
+        return value
+    end
+
+    function make_item(type, value)::Any
+        return type(value)
+    end
+
+    function make_marked(type; options...)::Any
+        return type(; options...)
+    end
+
+    function make_from(type, values)::Any
+        return type(values...)
+    end
+
+    function convert_one(::Type{T}, value)::Any where {T}
+        return T(value)
+    end
+
+    function make_filled(kind, value)::Any
+        return kind{typeof(value)}(value)
+    end
+
+    struct Box{T}
+        value::T
+    end
+
+    struct Pocket{T}
+        value::T
+    end
+
+    struct Outer
+        small::Small
+    end
+
+    struct Mark
+        small::Small
+        count::Int
+    end
+
+    function Mark(; small = Small(0), count = 0)
+        return Mark(small, count)
+    end
+
+    struct Twice
+        count::Int
+        function Twice(count)
+            return new(2 * count)
+        end
+    end
+    """
+const TYPE_SOURCES = [
+    ("a type in the text", "println(make_item(Small, 1), make_item(Other, \"a\"))", "<1>Other(\"a\")\n"),
+    ("a type in an array", "for type in Any[Small, Twice]\n        println(make_item(type, 1))\n    end", "<1>\nTwice(2)\n"),
+    ("a type of the language", "println(make_item(Int, 2.0), make_item(open_value(Float64), 1))", "21.0\n"),
+    ("the type of a value", "values = Any[Small(1), Twice(1)]\n    println(make_item(typeof(values[1]), 5), make_item(typeof(values[2]), 5))", "<5>Twice(10)\n"),
+    ("the type of a field", "println(make_item(fieldtype(typeof(open_value(Outer(Small(1)))), :small), 5))", "<5>\n"),
+    ("a type with its braces", "println(make_item(Box{Float64}, 1), make_item(Box, 1))", "Box{Float64}(1.0)Box{Int64}(1)\n"),
+    ("a type that the run makes", "println(make_item(typeof(Box(open_value(Small(1)))), Small(2)))", "Box{Small}(<2>)\n"),
+    ("types in braces for a type that only the run knows", "kinds = Any[Box, Pocket]\n    println(make_filled(kinds[1], Small(1)), make_filled(kinds[2], 2.5))", "Box{Small}(<1>)Pocket{Float64}(2.5)\n"),
+    ("a type parameter", "println(convert_one(open_value(Small), open_value(3)), convert_one(open_value(Twice), 3))", "<3>Twice(6)\n"),
+    ("a type with keywords", "println(make_marked(Mark; count = 2), make_marked(Mark; small = Small(3)))", "Mark(<0>, 2)Mark(<3>, 0)\n"),
+    ("a type with a list", "println(make_from(Mark, Any[Small(1), 2]), make_from(Small, [4]))", "Mark(<1>, 2)<4>\n")]
+
 const PARSE_NUMBER = """
 
     function parse_number(arguments::Vector{String})::Int
@@ -847,6 +914,64 @@ const ENDS = """
                         @test run_file(path) == (0, output, "")
                     end
                 end
+            end
+        end
+    end
+
+    @testset "an executable has the constructors of a type that only the run knows" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                for (index, (name, body, output)) in enumerate(TYPE_SOURCES)
+                    @testset "$name" begin
+                        _, path = build_main(send, folder, "type-$index", make_program(CALLED_TYPES, body))
+                        @test run_file(path) == (0, output, "")
+                    end
+                end
+                # The constructor of `Slow` calls three functions that nothing else calls. It is in the file only when the program can call a type, and when `Slow` can be this type.
+                definitions = """
+                    struct Slow
+                        count::Int
+                        function Slow(count)
+                            return new(compute_first(count) + compute_second(count) + compute_third(count))
+                        end
+                    end
+
+                    struct Wide
+                        count::Int
+                    end
+
+                    function Wide(first, second)
+                        return Wide(compute_first(first) + compute_second(second) + compute_third(second))
+                    end
+
+                    function make_two(type, first, second)::Any
+                        return type(first, second)
+                    end
+
+                    $(join(("""
+                    @noinline function compute_$name(count)::Int
+                        result = 0
+                        for index in 1:3
+                            result += index * $factor
+                        end
+                        return result + Int(count)
+                    end
+                    """ for (name, factor) in (("first", 2), ("second", 3), ("third", 5))), "\n"))
+                    """
+                count_functions(name, body) = ((answer, path) = build_main(send, folder, name, make_program(CALLED_TYPES * definitions, body)); (read_number_field(answer, "functions"), run_file(path)))
+                without_call, result = count_functions("type-without-call", "println(open_value(Slow), open_value(Small(1)))")
+                @test result == (0, "Slow<1>\n", "")
+                other_type, result = count_functions("type-of-another", "println(make_item(Small, 1))")
+                @test result == (0, "<1>\n", "")
+                with_call, result = count_functions("type-with-call", "println(make_item(Slow, 1), make_item(Small, 1))")
+                @test result == (0, "Slow(63)<1>\n", "")
+                @test with_call >= other_type + 4 && with_call >= without_call + 4
+                # The constructor with two values is in the file only with a call with two values.
+                one_value, result = count_functions("type-with-one-value", "println(make_item(Wide, 1))")
+                @test result == (0, "Wide(1)\n", "")
+                two_values, result = count_functions("type-with-two-values", "println(make_item(Wide, 1), make_two(Wide, 1, 2))")
+                @test result == (0, "Wide(1)Wide(65)\n", "")
+                @test two_values >= one_value + 5
             end
         end
     end

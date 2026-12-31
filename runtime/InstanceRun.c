@@ -464,7 +464,8 @@ static Names take_names(Reader *reader) {
     return names;
 }
 
-// The slots of the types of functions and structs that a variable can keep in a place of an open type, as the server says with each request.
+// The slots of the types of functions and structs that a variable can keep in a place of an open type, as the server says with each request. A slot with a minus sign is that of the block with the
+// constructors of a type that a variable can hold as a value, which the table does not always have.
 static int64_t *kept_types;
 static int64_t kept_type_count;
 
@@ -501,7 +502,7 @@ static const char *find_entries_refusal(const char *entries, int64_t entry_count
     for (int64_t index = 0; index < kept_count; index++) {
         int64_t slot;
         memcpy(&slot, kept + index * sizeof slot, sizeof slot);
-        if (slot < 1 || slot > slot_count) return "a kept type of the request is outside the table";
+        if (!slot || slot > slot_count || slot < -SLOT_LIMIT) return "a kept type of the request is outside the table";
     }
     return NULL;
 }
@@ -1063,7 +1064,7 @@ static void answer_state(int connection) {
     add_number(&answer, kept_type_count);
     for (int64_t index = 0; index < kept_type_count; index++) {
         add_number(&answer, kept_types[index]);
-        add_number(&answer, ((const TypeDescription *)program.table[kept_types[index]])->calls_place != 0);
+        add_number(&answer, kept_types[index] > 0 && ((const TypeDescription *)program.table[kept_types[index]])->calls_place != 0);
     }
     send_answer(connection, &answer, 0);
 }

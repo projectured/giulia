@@ -7,6 +7,8 @@
 # For a tuple, `getfield(pair, i)` is `pair[i]`.
 #
 # In `getfield(x, name)` with a `name` of an open type, only the run knows whether it is a number or a name. The checker gives the call the type that it has for a number.
+#
+# `getproperty(pair, i)` is `pair[i]` too, and `getproperty` takes no other number. `fieldtype(T, i)` calls a method of the language.
 
 # The symbol that names the field of a call such as `getfield(x, :size)`: the one in the text, or the one that the checker gave to a number in the text. For another name or number,
 # it is the second value itself.
@@ -23,9 +25,9 @@ function has_field_symbol(call::Node)
     return get_field_symbol(call).kind == NODE_FIELD_NAME
 end
 
-# Whether a function of the language finds a field by its number too.
+# Whether a checked call can find a field by its number.
 function takes_field_number(name::Int)
-    return name == NAME_GETFIELD || name == NAME_ISDEFINED
+    return name == NAME_GETFIELD || name == NAME_ISDEFINED || name == NAME_SETFIELD || name == NAME_GETPROPERTY
 end
 
 # Whether a checked call finds a field by a number. A symbol in the text has the type of its field.
@@ -37,7 +39,7 @@ end
 function reads_part(names::TextTable, node::Node)
     type = node.children[1].type
     number = node.children[2]
-    if node.name != NAME_GETFIELD || type == 0 || !holds_tuples(names, type)
+    if node.name != NAME_GETFIELD && node.name != NAME_GETPROPERTY || type == 0 || !holds_tuples(names, type)
         return false
     end
     return number.kind != NODE_INTEGER || is_open_tuple_type(names, type) || number.name >= 1 && number.name <= length(get_part_types(names, type))
@@ -143,6 +145,7 @@ end
 const FIELD_USE_VALUE = 0                    # the field as a value of an open type
 const FIELD_USE_ADDRESS = 1
 const FIELD_USE_DEFINED = 2                  # whether the field has a value
+const FIELD_USE_NAME = 3                     # the symbol of the name of the field, or 0 for a part of a tuple
 
 # Write the search of the run process for the field of `node` at a place, and return its address.
 function write_field_at!(writer::LlvmWriter, node::Node, object::String, number::String, use::Int)

@@ -326,7 +326,7 @@ const PROGRAM_CALLS = ["use_cache(hide(V), 1, hide(V))", "use_cache(hide(V), hid
     "eltype(typeof([hide(V)]))", "eltype([(1, hide(V))])", "isempty(make_options(hide(V)))", "string(fill_dictionary(hide(V), 1))", "repr(Shape(hide(V)))"]
 
 # A stop with a clear limit is no fault, because the language gives the result of Julia or an error.
-has_limit(result) = result.outcome != Giulia.passed && (contains(result.text, "not in the language yet") || contains(result.text, "Giulia has no call of a type that only the run knows yet"))
+has_limit(result) = result.outcome != Giulia.passed && contains(result.text, "not in the language yet")
 
 "The calls whose result is not that of stock Julia, with both results, and the count of the calls that a limit of the language stops."
 function find_faults(program, text, calls)

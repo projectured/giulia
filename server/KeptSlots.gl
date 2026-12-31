@@ -36,7 +36,7 @@ end
 function is_plain_slot(names::TextTable, slot::Int)
     return !has_slot_start(names, slot, SELECT_SLOT_START) && !has_slot_start(names, slot, METHODS_SLOT_START) && !has_slot_start(names, slot, PROPERTIES_SLOT_START) &&
            !has_slot_start(names, slot, HAS_SLOT_START) && !has_slot_start(names, slot, FORMS_SLOT_START) && !has_slot_start(names, slot, ENDED_SLOT_START) &&
-           !is_type_slot(names, slot) && !is_type_list_slot(names, slot)
+           !is_type_slot(names, slot) && !is_type_list_slot(names, slot) && !is_type_call_block(names, slot)
 end
 
 # Whether a slot has the code of an open call. This code has a copy of each small method, so another body of such a method changes it. The methods of the call stay as long as no method comes or goes.
@@ -87,7 +87,7 @@ function add_changed_slots!(program::Program, slots::ExecutableSlots, changed::V
     while index < length(waiting)
         index = index + 1
         slot = waiting[index]
-        if index > length(changed) && !is_plain_slot(program.names, slot)
+        if index > length(changed) && !is_plain_slot(program.names, slot) || is_type_call_block(program.names, slot)
             return false
         end
         code = find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
@@ -104,6 +104,15 @@ function add_changed_slots!(program::Program, slots::ExecutableSlots, changed::V
         end
         for kept in needed.kept
             if find_value(slots.kept, kept) == 0
+                if is_type_call_mark(program.names, kept)
+                    return false
+                elseif is_type_call_block(program.names, kept)
+                    # The constructors of a type stay out of the file while no code calls a type. `has_same_left_out` tests that the old code named them too.
+                    if index > length(changed) || find_value(slots.kept, get_number!(program.names, TYPE_CALL_SLOT)) != 0
+                        return false
+                    end
+                    continue
+                end
                 set_value!(slots.kept, kept, slot)
                 push!(slots.reached, kept)
                 push!(waiting, kept)
@@ -170,28 +179,27 @@ function has_needed_type(needs::SlotNeeds, type::Int)
     return has_number(needs.made, type) || has_number(needs.made_names, type)
 end
 
-# Whether the changed codes of open calls name the same slots as before that the file does not hold, such as those of a method for a type that the program never makes. The table of the file has a
-# place for each of them.
+# Whether the changed codes name the same slots as before that the file does not hold. The code of an open call can name a method for a type that the program never makes, and a code with a type as a
+# value names the block with the constructors of the type. The table of the file has a place for each of them.
 function has_same_left_out(old_bound::BoundProgram, bound::BoundProgram, slots::ExecutableSlots, changed::Vector{Int})
     for slot in changed
-        if is_open_call(bound.program, slot)
-            old = list_left_out(old_bound, move_name(bound, old_bound, slot), bound, slots)
-            new = list_left_out(bound, slot, bound, slots)
-            if !has_same_numbers(sort_numbers(old), sort_numbers(new))
-                return false
-            end
+        old = list_left_out(old_bound, move_name(bound, old_bound, slot), bound, slots)
+        new = list_left_out(bound, slot, bound, slots)
+        if !has_same_numbers(sort_numbers(old), sort_numbers(new))
+            return false
         end
     end
     return true
 end
 
-# The slots that the code of an open call names in a program and that the lists do not have, with their names in the program of the lists.
-function list_left_out(call_bound::BoundProgram, call::Int, bound::BoundProgram, slots::ExecutableSlots)
+# The slots that a code names in a program and that the lists do not have, with their names in the program of the lists.
+function list_left_out(code_bound::BoundProgram, slot::Int, bound::BoundProgram, slots::ExecutableSlots)
+    program = code_bound.program
     left_out = Int[]
-    for named in read_code_slots(call_bound.program, find_question_text!(call_bound.program, ASK_DIRECT_CODE, call))
-        slot = move_name(call_bound, bound, named)
-        if find_value(slots.kept, slot) == 0 && find_value(slots.named, slot) == 0 && !has_number(left_out, slot)
-            push!(left_out, slot)
+    for name in read_code_slots(program, find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot))
+        named = move_name(code_bound, bound, name)
+        if find_value(slots.kept, named) == 0 && find_value(slots.named, named) == 0 && !has_number(left_out, named)
+            push!(left_out, named)
         end
     end
     return left_out
