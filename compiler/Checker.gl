@@ -6705,11 +6705,13 @@ end
 function find_struct_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     type = find_type!(checker, name, node)
-    layout = get_layout!(checker, name)
     if type == 0 && has_braces(program.names, name)
-        # The definition has the error, or the types in the braces do not fit it, so the layout has no fields.
+        # The definition has the error, or the types in the braces do not fit it, so the layout has no fields. A type in the braces can also not exist: an edit took its struct
+        # away, and the check is that of an exact code from before the edit. Then the program has no layout for it.
         return 0
-    elseif length(node.children) > length(layout.field_names) || length(node.children) < length(layout.field_names) && !is_name_of_new(program.names, node.name)
+    end
+    layout = get_layout!(checker, name)
+    if length(node.children) > length(layout.field_names) || length(node.children) < length(layout.field_names) && !is_name_of_new(program.names, node.name)
         add_sure_error!(checker, node, combine_texts([get_text(program.names, name), " has ", make_number_text(length(layout.field_names)),
             " fields, it gets ", make_number_text(length(node.children)), " values"]))
         return 0
