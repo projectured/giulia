@@ -4,7 +4,7 @@
 using Random: MersenneTwister
 load_helpers("CallComparison", "Example", "InstanceUse", "LanguageRun", "LanguageText", "GeneratorUse")
 
-const JOINED_LIBRARY = string(join(map(read_library_group, ["pair.gl", "array.gl", "function.gl", "order.gl", "text.gl", "number.gl", "character.gl", "range.gl", "flags.gl", "substring.gl"]), "\n"), "\n")
+const JOINED_LIBRARY = string(GENERATOR_LIBRARY, "\n", join(map(read_library_group, ["flags.gl", "substring.gl"]), "\n"), "\n")
 
 const JOINED_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Shape end
@@ -59,7 +59,7 @@ function find_joined_differences(groups; is_open, make_text)
     program = JOINED_PROGRAM * join(functions)
     @test find_errors(ask_about(JOINED_LIBRARY * program)) == []
     # In stock Julia, a program gives its method to the function of `Base`.
-    for_julia = replace(program, "function size(" => "function Base.size(")
+    for_julia = replace(program, r"function (size|vcat)\(" => s"function Base.\1(")
     found = find_differences(compile_program(JOINED_LIBRARY * program), for_julia, ["run_$index" => "ab" for index in eachindex(groups)]; time_limit = 60.0)
     return [(groups[parse(Int, chopprefix(call[1], "run_"))], expected[2], result.text) for (call, expected, result) in found]
 end
@@ -92,7 +92,7 @@ const JOINED_USES = """
         lines::Vector{String}
         rows::Int
     end
-    function Base.vcat(page::Page, others::Page...)
+    function vcat(page::Page, others::Page...)
         lines = copy(page.lines)
         for other in others
             append!(lines, other.lines)
@@ -156,7 +156,7 @@ end
 print_joined(value) = Compiler.print_definitions(read_text("function f(a, b)\n return $value\nend\n"))
 
 @testset "a joined list keeps its form in the print" begin
-    for value in ("[a; b]", "Int[a; b]", "[a;]", "Vector{Int}[a; b; a]", "[[a; b]; [a, b]]", "[f(a); b + 1]", "vcat(a, b)", "[a; b][1]", "f([a; b]; key = [b; a])", "[a; (b; a)]")
+    for value in ("[a; b]", "Int[a; b]", "[a;]", "Vector{Int}[a; b; a]", "[[a; b]; [a, b]]", "[f(a); b + 1]", "vcat(a, b)", "[a; b][1]", "f([a; b]; key = [b; a])", "[a; (c = b; a)]")
         @test print_joined(value) == "function f(a, b)\n    return $value\nend\n"
     end
     # A new line divides two parts as the `;` does.
