@@ -1514,8 +1514,9 @@ optimizations that change a result.
 cells, and searches of the memory at each new value. It also compares the machine code of a program without a set, with and without the group in the program.
 
 [DictionaryTest.jl](../../../test/DictionaryTest.jl) makes 10,080 random series of edits, also in loops, with a `Dict`, an `IdDict`, a `Set` and an `IdSet` and with nine kinds of keys. It compares them with a model in stock Julia that keeps the
-order of the new keys. [DictionaryUseTest.jl](../../../test/DictionaryUseTest.jl) compares small programs with the dictionaries of stock Julia: each function, the prints, the exceptions, and own methods of `hash` that throw. A dictionary with 2,000 keys
-that all have one hash has a limit of time.
+order of the new keys. [DictionaryUseTest.jl](../../../test/DictionaryUseTest.jl) compares small programs with the dictionaries of stock Julia: each function, the prints, and own methods of `hash` that
+throw. [DictionaryErrorTest.jl](../../../test/DictionaryErrorTest.jl) has the exceptions, the calls that an edit refuses, and the constructors of a program for these types. A dictionary with 2,000 keys that all
+have one hash has a limit of time.
 
 [RangeFormTest.jl](../../../test/RangeFormTest.jl) compares each form of `range`, and `Fix1`, with stock Julia.
 [RangeTypeTest.jl](../../../test/RangeTypeTest.jl) compares the types and the sums of the same ranges. [FloatRangeTest.jl](../../../test/FloatRangeTest.jl) makes 7,512 ranges of `Float64`, with random and with hard numbers. It compares the bits of the

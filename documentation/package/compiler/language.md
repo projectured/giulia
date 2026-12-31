@@ -434,6 +434,9 @@ end
 `entry::Entry`, `pair::Tuple{Int,Entry}` and `box::Box{Entry}` with `struct Box{T} value::T end` are the error "Entry holds itself", because each value needs another one first. Two structs whose definitions name each other are the same error,
 because Julia needs each of them before the other one: `struct A items::Vector{B} end` and `struct B items::Vector{A} end`. `Union{Nothing,B}` does not count there.
 
+A number in the braces can decide it: with `struct Tree{N} trees::NTuple{N,Tree{N}} end`, `Tree{0}(())` is a value, and `Tree{2}` is the error "Tree{2} has no value: Tree{2} holds itself". In Julia the type `Tree{2}` exists,
+but a value of it needs two other ones first.
+
 ### The abstract types of the arrays
 
 `AbstractArray{T,N}` stands above each array with elements of the type `T` and `N` dimensions. `AbstractVector{T}` is a name for `AbstractArray{T,1}`, and `AbstractMatrix{T}` for `AbstractArray{T,2}`
@@ -1704,6 +1707,10 @@ type of a closure: `Held(value -> value < limit)` holds the variables of the clo
 - `value isa F`, `S <: T` and `typeof(a) <: typeof(b)` for two such types give `false`, and Julia gives `true`;
 - `[make(1), make("a")]` is a `Vector{Function}`, and Julia gives an array of the type of the closure.
 
+**A type that names a closure can also be one type here and two in Julia.** In Julia, the type of a closure names the type of the value in each variable. With `hold(value) = () -> value`, `typeof(hold(1)) === typeof(hold("a"))` is `false` in Julia and `true` here.
+The same holds for each closure of a method without type parameters that has a variable of an open type, and `make(hold(1)) === make(hold("a"))` is `true` too
+when `make(value::T) where {T}` returns `() -> T[]`.
+
 **The result of a call of a value:**
 
 - **When the compiler knows the function,** the result has its type. This is so for `add = x -> x + 1` and then `add(1)`, or for `measure = width` and then `measure(box)`.
@@ -2555,6 +2562,7 @@ end
     the same;
   - `isbitstype` of the type of a closure that uses a variable of an open type. In Julia, this type names the type of the value in the variable. `isbits(value)` gives the answer;
   - `S === T` of two types that name one closure of the text, when it uses a variable of an open type. `typeof(a) === typeof(b)` with the two values gives the answer, but for a closure in a struct that can change and in an array;
+  - `a === b`, `a == b` and `isequal(a, b)` of two closures that use such a type as a type parameter, as `() -> T[]` does when `T` is the type of `() -> value` with a `value::Any`. A comparison of such a closure with itself can end the run too;
   - `nameof` and `supertype` of the type of a `catch_backtrace()`, and `nameof(f)` of a closure;
   - `nameof` and `supertype` of a union, which throw a `MethodError` in Julia, and `get_type_without_braces` of a union;
   - `get_type_without_braces` of a type such as `Tuple{Vararg{Int}}` that only the run knows, of a `Ptr{T}`, of the type of a `catch_backtrace()`, and of an abstract type of the arrays that only the run knows;
@@ -3451,6 +3459,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | `last(rule)` with an `if` calls the test for the items from the first one on. Julia starts at the last one. | [library.md, the rules without brackets](../library/library.md#the-rules-without-brackets) | no decision yet |
 | A struct with a method inside it that does not call `new` keeps its default constructor. | [Limits of today](#limits-of-today) | [110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text) |
 | A default value of a method in a struct can call `new`. Julia throws an `UndefVarError` when the program needs the value. | [Limits of today](#limits-of-today) | no decision yet |
+| `typeof(a) === typeof(b)` is `true` for two closures of a method without type parameters whose variable of an open type holds values of two types. | [Closures and functions as values](#closures-and-functions-as-values) | no decision yet |
 | The closures of all passes of a loop share a variable of the function. Julia gives another value in some forms. | [Closures and functions as values](#closures-and-functions-as-values) | no decision yet |
 | Two types that name closures of one place in the text, which two machine codes made, are two types for the selection of a method such as `f(a::F, b::F) where {F}`, for `value isa F`, for `S <: T` and for the type of `[a, b]`. | [Closures and functions as values](#closures-and-functions-as-values) | [314](../../design/architecture-decisions.md#314-two-closures-of-one-place-in-the-text-are-the-same) |
 | In `a, b = items`, `a` keeps its old value when `iterate` throws at the second element or has none. | [A loop over a value of the program: `iterate`](#a-loop-over-a-value-of-the-program-iterate) | no decision yet |
