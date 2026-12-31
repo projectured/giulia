@@ -1,8 +1,9 @@
-# An operator with a list whose count only the run knows, such as `|(flags...)`: it stands between the values from left to right, as in Julia. Each run is compared with stock Julia.
+# A function of the language with a list, such as `|(flags...)` and `error("no row ", texts...)`, also when only the run knows the count. An operator stands between the values from left to right, as in
+# Julia. Each run is compared with stock Julia.
 
 load_helpers("KeptObjects", "LanguageRun", "LanguageText")
 
-const OPERATOR_LIST_HEAD = TEXT_FUNCTIONS * """
+const LANGUAGE_LIST_HEAD = TEXT_FUNCTIONS * """
     @noinline function hide(value)
         return value
     end
@@ -31,10 +32,47 @@ const OPERATOR_LIST_HEAD = TEXT_FUNCTIONS * """
     add_checks(values::Bool...) = +(values...)
     join_words(values::String...) = *(values...)
     join_flags(first::Flags, second::Flags, flags::Flags...) = |(first, second, flags...)
-    remove_flags(flags::UInt16, others...) = UInt16(flags & ~(UInt16(|(others...))))
+    remove_flags(flags::UInt16, others...) = UInt16(flags & xor(0xffff, UInt16(|(others...))))
     add_lengths(lengths::Length...) = +(lengths...)
     add_behind(flags::Flags, values::Vector{Int}) = +(flags, values...)
     call_with(func, values) = func(values...)
+    add_flag(flag::UInt16, others::UInt16...) = |(flag, others...)
+    write_all(values...) = string(values...)
+    write_words(words::String...) = string("words ", words...)
+    write_lengths(lengths::Length...) = string(lengths...)
+    function print_all(io::IO, values...)
+        print(io, values...)
+        println(io, values...)
+        print(io, "<", values..., ">")
+        return
+    end
+    function print_to_text(values)
+        io = IOBuffer()
+        print_all(io, values...)
+        return String(take!(io))
+    end
+    stop_with(texts::String...) = error("Internal error: ", texts...)
+    function find_message(values)::String
+        try
+            stop_with(values...)
+        catch exception
+            return exception isa ErrorException ? exception.msg : "another exception"
+        end
+    end
+    function find_open_message(values)::String
+        try
+            error(values...)
+        catch exception
+            return exception isa ErrorException ? exception.msg : "another exception"
+        end
+    end
+    function pick_or_stop(size::Int, texts::String...)::Int
+        if size > 0
+            return size
+        end
+        error("no size ", texts...)
+    end
+    Base.show(io::IO, mile::Mile) = print(io, mile.count, " miles")
     function show_error(exception)
         if exception isa MethodError
             return "MethodError"
@@ -44,7 +82,7 @@ const OPERATOR_LIST_HEAD = TEXT_FUNCTIONS * """
     """
 
 # The statements of a function `run_…(text::String)`, whose variable `size` is the length of the text, 2.
-const OPERATOR_LISTS = [
+const LANGUAGE_LISTS = [
     "numbers" => "return string(join_plus(1, size), join_plus(1, 2, size), join_plus(1, 2, 3, 4, size), join_times(2, 3, size, 5), join_plus(size), join_times(size))",
     "changed_types" => "return string(join_plus(1, 2.5, size), join_plus(1, size, 0x01, 2.0f0), join_times(true, size, 1.5), typeof(join_plus(0x01, 0x02, size)), typeof(join_plus(true, true)))",
     "one_check" => "return string(join_plus(true), typeof(join_plus(true)), join_times(true), typeof(join_times(true)), join_bars(true), add_checks(true), add_checks(true, true, false))",
@@ -55,11 +93,16 @@ const OPERATOR_LISTS = [
     "parser" => "return string(remove_flags(0x00ff, 0x0001, 0x0010), remove_flags(0x00ff, 0x0001), remove_flags(0x00ff, 0x0001, 0x0002, 0x0004, 0x0100))",
     "selected_methods" => "return string(repr(add_lengths(Meter(1), Meter(size), Meter(3))), repr(add_lengths(Meter(1), Mile(size), Meter(3))), repr(add_lengths(Meter(1), Meter(size))))",
     "written_values" => "return string(add_behind(Flags(size), [1, 2, 3]).bits, add_behind(Flags(size), [1]).bits, +(1, (hide([1, 2]))...), *(size, 2, [3, 4]...))",
+    "known_counts" => "return string(|((1, 2, 4)...), &((7, 6, size)...), xor((1, size, 8)...), +((size,)...), +((true,)...), *((text,)...), |(((1, 2)..., size)...), *(2, (3, size)..., 5))",
+    "first_value" => "return string(add_flag(0x0001), add_flag(0x0001, 0x0002, 0x0010), *(text, hide([text, \"b\"])...), |(size, [8, 16]...))",
+    "string" => "return string(write_all(1, 'a', text, 2.5, nothing, :b, [size]), write_all(), write_all(text), write_words(), write_words(text, text), write_lengths(Meter(1), Mile(size)))",
+    "prints" => "return print_to_text((1, 'a', text, 2.5, nothing, Mile(size))) * print_to_text(()) * print_to_text([size])",
+    "errors" => "return string(find_message(()), find_message((text, \"c\")), find_open_message((1, text, :c)), find_open_message(()), find_open_message([text]), pick_or_stop(size, text))",
     "called_values" => "return string(call_with(+, [1, 2, size]), call_with(|, (1, 2, 4)), call_with(*, (text, text, text)), call_with(+, hide([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])))",
 ]
 
 # The statements that throw.
-const OPERATOR_LIST_ERRORS = [
+const LANGUAGE_LIST_ERRORS = [
     "no_value" => "return string(join_plus())",
     "no_number" => "return string(add_numbers())",
     "no_method" => "return string(join_plus(1, 2, text))",
@@ -67,24 +110,27 @@ const OPERATOR_LIST_ERRORS = [
     "no_word" => "return string(join_words())",
 ]
 
-@testset "an operator with a list stands between its values, as in Julia" begin
-    functions = join("function run_$name(text::String)\n    size = length(text)\n    $statement\nend\n" for (name, statement) in OPERATOR_LISTS)
-    errors = join("function run_$name(text::String)\n    try\n        $statement\n    catch exception\n        return show_error(exception)\n    end\nend\n" for (name, statement) in OPERATOR_LIST_ERRORS)
-    text = OPERATOR_LIST_HEAD * functions * errors
+@testset "a function of the language with a list does what Julia does" begin
+    functions = join("function run_$name(text::String)\n    size = length(text)\n    $statement\nend\n" for (name, statement) in LANGUAGE_LISTS)
+    errors = join("function run_$name(text::String)\n    try\n        $statement\n    catch exception\n        return show_error(exception)\n    end\nend\n" for (name, statement) in LANGUAGE_LIST_ERRORS)
+    text = LANGUAGE_LIST_HEAD * functions * errors
     @test isempty(find_errors(ask_about(text)))
     program = compile_program(text)
     stock = Module()
     Base.include_string(stock, text)
-    names = ["run_$name" for (name, _) in [OPERATOR_LISTS; OPERATOR_LIST_ERRORS]]
+    names = ["run_$name" for (name, _) in [LANGUAGE_LISTS; LANGUAGE_LIST_ERRORS]]
     for (name, result) in zip(names, run_calls(program, [name => "ab" for name in names]))
         @test (name, result.text) == (name, Base.invokelatest(getfield(stock, Symbol(name)), "ab"))
     end
 end
 
 @testset "the values that an operator with a list does not take yet" begin
-    program = compile_program(OPERATOR_LIST_HEAD * "function use(text::String)\n    return string(join_plus(Flags(1)))\nend\n")
+    program = compile_program(LANGUAGE_LIST_HEAD * "function use(text::String)\n    return string(join_plus(Flags(1)))\nend\n")
     result = only(run_calls(program, ["use" => "ab"]))
     @test result.outcome == Giulia.stopped && contains(result.text, "with a list of one value that is no number is not in the language yet")
     find_messages(statement) = last.(find_errors(ask_about("function use(values::Int...)\n    return $statement\nend\n")))
     @test find_messages("-(values...)") == ["the call of `-` with a list whose count only the run knows is not in the language yet"]
+    # The first value of a print can be the output here, and only the run knows whether it is.
+    message = "the call of `print` with a list whose count only the run knows is not in the language yet"
+    @test last.(find_errors(ask_about("function use(values...)\n    print(values...)\n    return 1\nend\n"))) == [message]
 end

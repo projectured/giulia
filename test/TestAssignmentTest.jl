@@ -1,7 +1,7 @@
 # A variable that the second value of `&&` or `||` gives a value, as in `if is_open && (size = find_size(); size > 0)`. It has a value where the test says that this second value ran. Each run is
 # compared with stock Julia.
 
-load_helpers("KeptObjects", "LanguageRun", "LanguageText")
+load_helpers("KeptObjects", "LanguageRun", "LanguageText", "LanguageComparison")
 
 const TEST_ASSIGNMENT_HEAD = TEXT_FUNCTIONS * """
     struct Item
@@ -63,6 +63,7 @@ end
             "if limit > 0 && (size = find_size(item); size > limit)\n    return 1\nelse\n    return size\nend",
             "if limit > 0 || (size = find_size(item); size > limit)\n    return size\nend\nreturn 1",
             "if !(limit > 0 && (size = find_size(item); size > limit))\n    return size\nend\nreturn 1",
+            "while limit > 9 || (size = find_size(item); size < limit)\n    limit == 5 && break\n    limit = limit + 1\nend\nreturn size",
             "is_more = limit > 0 && (size = find_size(item); size > limit)\nreturn size",
             "while limit > 0 && (size = find_size(item); size > limit)\n    limit = limit - 1\nend\nreturn size")
         @test find_messages(body) == ["a path reads size before it has a value"]

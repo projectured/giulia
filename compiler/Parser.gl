@@ -1782,7 +1782,7 @@ function parse_prefix!(parser::Parser)::Node
     if (start.name == NAME_AND || start.name == NAME_OR) && !parser.has_fault
         return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
     end
-    if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser) && start.name != NAME_AMPERSAND
+    if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         # `+(a, b)` is a call, and `-(a)` is the operator before a value in parentheses. Julia reads `-(a; b) -> a` as the operator before a closure, and `-(a, b) -> a` as an arrow after a call.
         place = parser.place
         kept_count = parser.kept_count
