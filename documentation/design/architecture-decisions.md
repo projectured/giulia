@@ -5767,8 +5767,8 @@ the work. The points about the made slots and about the order of the methods are
   walk with its own state.
 - **The facts are those of the plain loop.** The test of the length stands right before the read, so the read of a `zip` throws no `BoundsError`.
 - **Both names belong to the language now,** as `eachindex` does, and a program can not define them.
-- **`enumerate(items)` at another place is a value of the library,** as in Julia, for example in `map(f, enumerate(items))`. The struct `Enumerate` has a type parameter and an `iterate` with a tuple in each pass. This is the slow way above, so the loop
-  does not use it. The method of the library is the only one, because a method that the loop does not call gives other results than in Julia.
+- **`enumerate(items)` and `zip(items, others)` at another place are values of the library,** as in Julia, for example in `map(f, enumerate(items))`. The structs `Enumerate` and `Zip` have type parameters and an `iterate` with a tuple in each pass. This is
+  the slow way above, so the loop does not use them. A method for another type is an error of the edit, because the loop does not call it, and Julia does.
 - **Rejected:** a rewrite in the reader. The reader knows no types, so it can not know that a struct needs `iterate`, and the text of a method would get another form.
 - **Shown by:** [JoinedLoopTest.jl](../../test/JoinedLoopTest.jl), which compares each kind of list with stock Julia, with known and with open types.
 

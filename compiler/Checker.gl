@@ -3289,9 +3289,6 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " is no value; write a closure with an index, such as `(object, index) -> object[index]`"]))
         return 0
-    elseif node.name == NAME_ZIP
-        add_check_error!(checker, node, ZIP_FORM)
-        return 0
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         name = get_text(program.names, node.name)
         add_check_error!(checker, node, combine_texts([name, " is a function of the language, which is no value; write a closure that calls it, such as `value -> ",
@@ -4169,6 +4166,8 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `eachindex(items)` as a value needs a method of the program, such as `function Base.eachindex(items::A) where {A<:AbstractVector}`, which the library has"
     elseif node.name == NAME_ENUMERATE
         other = "; `enumerate(items)` as a value needs a method of the program, such as `function Base.enumerate(items::I) where {I}`, which the library has"
+    elseif node.name == NAME_ZIP
+        other = "; `zip(items, others)` as a value needs a method of the program, such as `function Base.zip(items::I, others::J) where {I, J}`, which the library has for two and three values"
     elseif node.name == NAME_POWER
         other = "; `x ^ y` with a float as the exponent needs a method of the program, such as `function Base.:(^)(x::Float64, y::Float64)`, which the library has"
     elseif is_rule_name(node.name)
@@ -5031,7 +5030,7 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_ITERATE
         add_iterate_error!(checker, node, types)
         return 0
-    elseif node.name == NAME_LASTINDEX || node.name == NAME_EACHINDEX || node.name == NAME_ENUMERATE || is_rule_name(node.name)
+    elseif node.name == NAME_LASTINDEX || node.name == NAME_EACHINDEX || node.name == NAME_ENUMERATE || node.name == NAME_ZIP || is_rule_name(node.name)
         add_missing_operator!(checker, node, types)
         return 0
     elseif node.name == NAME_ISEQUAL && length(types) == 2

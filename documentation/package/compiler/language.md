@@ -1461,9 +1461,10 @@ end
 - **`enumerate` takes each value that a `for` takes:** an array, a text, a tuple, a range, `eachindex(items)`, a value of an open type, and a struct with an [`iterate`](#a-loop-over-a-value-of-the-program-iterate).
 - **`zip` takes two lists or more, and the shortest one ends the loop.** The first list is each value that a `for` takes. A range there is a value of the library. Each other list is an array or a tuple, and the compiler must know this. Julia also takes
   a text and a struct there.
-- **`enumerate(items)` is a value at each other place,** as in `map(f, enumerate(items))`: an `Enumerate` of the [library](../library/library.md#loops-over-another-collection). A `for` over `enumerate(items)` never makes this value.
-- **`zip` has no other use,** because the language has no value for it yet: `pairs = zip(items, others)` and `enumerate(zip(items, others))` are errors.
-- **A program has no method of its own for them,** because the loop calls none. The library has the one method of `enumerate`, which takes each value.
+- **Both are values at each other place,** as in `map(f, enumerate(items))` and `pairs = zip(items, others)`: an `Enumerate` and a `Zip` of the [library](../library/library.md#loops-over-another-collection). A `for` over `enumerate(items)` or
+  `zip(items, others)` never makes this value.
+- **The value of a `zip` holds two or three collections,** and each one can be a text or a struct with an `iterate`. So `pairs = zip(items, "ab")` is right, and a `for` over `pairs` then has the elements of both.
+- **A program has no method of its own for them,** because the loop calls none. The library has the methods, which take each value.
 
 ## Operations with open types
 
@@ -3157,7 +3158,8 @@ end
 | ``there is no type Condition; the condition on which tasks wait is `Base.Condition` `` | `Condition` without its `Base.` in a program that has no struct with this name |
 | ``only the library can call `Base._new_struct`, in its method of `deepcopy_internal` for each value`` | `Base._new_struct` in a program. `deepcopy(value)` makes [a copy of a struct](../library/library.md#a-copy-with-all-that-a-value-holds) |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
-| ``` `zip(items, others)` with two values or more stands only behind the `in` of a `for`, …``` | another use of `zip` |
+| ``there is no method zip(Vector{Int}, Vector{Bool}); `zip(items, others)` as a value needs a method of the program, …`` | `zip(items, others)` outside of the `in` of a `for` in a program without the library, or a call with one value or with four |
+| ``a method of `Base.zip` takes each value at each place, …`` | an own method such as `Base.zip(label::Label, others)` |
 | ``there is no method enumerate(Vector{Int}); `enumerate(items)` as a value needs a method of the program, …`` | `enumerate(items)` outside of the `in` of a `for` in a program without the library, or a call with two values |
 | ``a method of `Base.enumerate` has one argument for each value, …`` | an own method such as `Base.enumerate(label::Label)` |
 | ``` `zip` takes an array or a tuple behind its first list, …``` | `zip(items, "text")`, where a later list is a text, a number or a struct |
@@ -3417,7 +3419,7 @@ Each of them has a plan:
 - `isless` and `<` of two texts, two symbols, two arrays or two tuples need [the library](../library/library.md#the-order-of-values). `isless` of two tuples with the same names has no method. Julia has it.
 - `push!(value, item)` gives no value when only the run knows the type of `value`.
 - The sum of a list with 16 floats or more can differ from Julia in its last bits: Giulia always adds rows of 8 floats, and stock Julia has two orders, also on one computer.
-- `zip(items, others)` is only the list of a `for`, and it takes only arrays and tuples behind its first list
+- A `for` over `zip(items, others)` takes only arrays and tuples behind its first list, and `zip` as a value takes two or three collections
   ([the count and the element](#the-count-and-the-element-and-two-lists-together)).
 - A range has items of the type `Int`, `Char`, `Int32`, `UInt8` or `Float64`. `Int8(1):Int8(3)` and `1:0x03` are errors of the edit. Julia has them.
 - `1:2.5` and `1:2:7.5` are errors of the edit, and Julia has them. Write `1.0:2.5` and `1.0:2:7.5`: the start or the step says that the items are of the type `Float64`. The reason is a loop over `1:count`, where `count` has an open type. Such a

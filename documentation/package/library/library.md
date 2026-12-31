@@ -114,7 +114,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | [library/iterator.gl](../../../library/library/iterator.gl) | `take`, `drop`, `flatten`, `countfrom`, `partition` | [a collection with a loop](#loops-over-another-collection), for `partition` a list. Julia has them in the module `Base.Iterators`. |
-| | `enumerate` | [a collection with a loop](#loops-over-another-collection). The loop `for (place, item) in enumerate(items)` needs no library. |
+| | `enumerate`, `zip` | [a collection with a loop](#loops-over-another-collection), and two or three for `zip`. The loops `for (place, item) in enumerate(items)` and `for (item, other) in zip(items, others)` need no library. |
 | | `map` | [a function and two or three collections](#a-function-for-each-item) |
 | | `union`, `intersect` | [two lists](#the-sets), or a list and a set; `union` also one list, and three or more lists |
 | | `isempty` | a tuple, a number and a character |
@@ -422,9 +422,15 @@ sums = map((first, second) -> first + second, [1, 2], [3, 4, 5])      # [4, 6]
 names = map(((place, name),) -> string(place, ". ", name), enumerate(["a", "b"]))      # ["1. a", "2. b"]
 ```
 
-- **A `for` over `enumerate(items)` makes no such value.** It is [a form of the language](../compiler/language.md#the-count-and-the-element-and-two-lists-together), and it is faster.
+`zip(items, others)` and `zip(items, others, more)` give a `Zip` with the field `is`, a tuple with the collections. Its loop gives a tuple with an item of each one, and the shortest collection ends it:
+
+```julia
+places = Dict(zip(["a", "b"], 1:2))      # Dict("a" => 1, "b" => 2)
+```
+
+- **A `for` over `enumerate(items)` or `zip(items, others)` makes no such value.** It is [a form of the language](../compiler/language.md#the-count-and-the-element-and-two-lists-together), and it is faster.
 - **What differs from Julia:** `eltype(enumerate((1, "a")))` throws, as `eltype` of each tuple does. `collect(enumerate(5))` is an array with one item, which has no dimension in Julia. For another collection than an array, `collect` gives
-  the nearest type above the items, and Julia takes the type of the collection.
+  the nearest type above the items, and Julia takes the type of the collection. `zip` takes no list of one collection and none of four, and its `length` needs a length of each collection, so `length(zip(items, countfrom(1)))` throws.
 
 ## A value without a place
 

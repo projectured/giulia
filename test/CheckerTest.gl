@@ -113,6 +113,14 @@ function test_checker_needs_a_method_for_enumerate_as_a_value()
            get_slot_result_type(combine_texts([method, text]), "g(Vector{Int})") == "Counted{Vector{Int}}"
 end
 
+function test_checker_needs_a_method_for_zip_as_a_value()
+    text = "function g(items::Vector{Int}, others::Vector{Bool})\n return zip(items, others)\nend"
+    method = "struct Joined{I, J}\n items::I\n others::J\nend\nfunction Base.zip(items::I, others::J)::Joined{I,J} where {I, J}\n return Joined{I,J}(items, others)\nend\n"
+    return find_first_wrong_case([make_error_case(text, "g(Vector{Int}, Vector{Bool})", 2, combine_texts(["there is no method zip(Vector{Int}, Vector{Bool}); `zip(items, others)` as a value needs a method ",
+                                                 "of the program, such as `function Base.zip(items::I, others::J) where {I, J}`, which the library has for two and three values"]))]) == "" &&
+           get_slot_result_type(combine_texts([method, text]), "g(Vector{Int}, Vector{Bool})") == "Joined{Vector{Int},Vector{Bool}}"
+end
+
 # In Julia, the method of `Base` for a tuple with names accepts fewer types than a method for each collection.
 function test_checker_gives_a_tuple_with_names_only_to_a_method_for_such_tuples()
     text = "function add(value::Int)\n return value + 1\nend\nfunction g()\n return map(add, (a = 1,))\nend\nfunction h()\n return map(add, [1])\nend\n"

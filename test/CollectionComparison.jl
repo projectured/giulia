@@ -61,6 +61,19 @@ function make_enumerate_body(random)
     return write_value_body("items = enumerate($items)", use)
 end
 
+const ZIP_USES = ["collect(items)", "isempty(items)", "first(items)", "last(items)", "length(items)", "string(items)", "eltype(items)", "[items...]", "Tuple(items)", "map(pair -> pair[2], items)", "length(Dict(items))",
+                  "[(other, item) for (item, other) in items]", "collect(enumerate(items))", "[(count, pair) for (count, pair) in enumerate(items)]", "any(pair -> pair[1] == pair[2], items)",
+                  "count(pair -> pair[1] isa Int, items)", "(1, 1) in items", "collect(pair for pair in items if pair[1] != 2)"]
+
+"A use of `zip(…)` with two or three collections as a value. An empty list of another type than an array, and one that a closure makes, get another type than in Julia."
+function make_zip_body(random)
+    items, use = [draw_collection(random, LISTS) for _ in 1:rand(random, [2, 2, 2, 3])], rand(random, ZIP_USES)
+    is_limit = contains(use, "eltype") && any(contains(r"^\(\d|\(\(\d"), items) || any(in(EMPTY_LISTS), items) && contains(use, r"collect|map|\[") || contains(use, "enumerate") && any(contains("Union{"), items) ||
+               contains(use, "Dict") && length(items) == 3
+    is_limit && return make_zip_body(random)
+    return write_value_body("items = zip($(join(items, ", ")))", use)
+end
+
 const CLOSURES = ["x -> x", "x -> (x, 1)", "x -> string(x)", "x -> x isa Int ? x + 1 : 0.5", "x -> x isa Int ? nothing : x", "x -> nothing", "x -> [x]", "x -> x isa Int && x > 1 ? error(string(\"no \", x)) : true"]
 const PAIR_CLOSURES = ["(x, y) -> (x, y)", "(x, y) -> string(x, y)", "(x, y) -> x isa Int ? x : y", "(x, y) -> x == y"]
 
@@ -89,7 +102,7 @@ function make_map_body(random)
     return write_value_body("map($change, $lists)")
 end
 
-const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_map_body]
+const BODY_MAKERS = [make_parse_body, make_enumerate_body, make_zip_body, make_map_body]
 
 """
 Compare the texts that `count` random bodies give in Giulia with those of stock Julia. Return how many bodies there are, and how many of them have another text. They run in an executable: an

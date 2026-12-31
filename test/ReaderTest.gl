@@ -471,6 +471,14 @@ function test_reader_takes_only_a_method_of_enumerate_for_each_value()
         make_refused_signature("Base.enumerate(items...)", part)])
 end
 
+# The same is true for `zip(items, others)`, whose methods can have different counts of arguments.
+function test_reader_takes_only_a_method_of_zip_for_each_value()
+    part = "a method of `Base.zip` takes each value at each place"
+    return are_read([make_signature_text("Base.zip(items::I, others::J) where {I, J}"), make_signature_text("Base.zip(items, others, more::Any)"), make_signature_text("Base.zip(items)")]) && are_refused([
+        make_refused_signature("Base.zip(row::Row, others)", part), make_refused_signature("Base.zip(items::I, others::J) where {I, J<:AbstractVector}", part),
+        make_refused_signature("Base.zip(items, others::Vector{T}) where {T}", part), make_refused_signature("Base.zip(items...)", part)])
+end
+
 # The language writes only into an `IO`, so a `write` with a path first has no meaning in the language.
 function test_reader_takes_a_method_of_write_with_a_path_first()
     return are_read([make_signature_text("Base.write(path::String, text::String)"), make_signature_text("Base.write(path::String, bytes::Vector{UInt8})"),
@@ -878,7 +886,8 @@ function test_reader_refuses_a_call_of_the_language_with_a_wrong_count_of_values
         make_refused_return("Ptr{UInt8}()", "`Ptr{UInt8}` needs 1 value"), make_refused_return("Ptr{UInt8}(a, a)", "`Ptr{UInt8}` needs 1 value"),
         make_refused_return("Ptr{UInt8}(a; b = 1)", "`Ptr{UInt8}` takes no keyword"),
         make_refused_return("objectid()", "`objectid` needs 1 value"), make_refused_return("objectid(a, b)", "`objectid` needs 1 value"),
-        make_refused_return("eachindex()", "`eachindex` needs a value"), make_refused_return("enumerate()", "`enumerate` needs a value"), make_refused_return("ismutable()", "`ismutable` needs 1 value"), make_refused_return("isbits(a, b)", "`isbits` needs 1 value"),
+        make_refused_return("eachindex()", "`eachindex` needs a value"), make_refused_return("enumerate()", "`enumerate` needs a value"), make_refused_return("zip()", "`zip` needs a value"),
+        make_refused_return("ismutable()", "`ismutable` needs 1 value"), make_refused_return("isbits(a, b)", "`isbits` needs 1 value"),
         make_refused_body("GC.gc(true, true)\nreturn 1", 2, "`GC.gc` needs 0 or 1 values")])
 end
 
