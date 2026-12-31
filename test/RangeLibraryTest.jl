@@ -410,10 +410,10 @@ end
 find_range_errors(head, body; library = "") = unique(last.(find_errors(ask_about("$library\nfunction f($head)\n $body\nend"))))
 
 @testset "a range without a method that takes its values is an error" begin
-    range = "`first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for numbers of the type Int and for characters"
+    range = "`first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for whole numbers and for characters"
     @test find_range_errors("", "return 1:3") == ["there is no method :(Int, Int); $range"]
     @test find_range_errors("last::Float64", "return 1.5:last"; library = RANGE_LIBRARY) == ["there is no method :(Float64, Float64); $range"]
-    @test find_range_errors("last::UInt8", "return 1:last"; library = RANGE_LIBRARY) == ["there is no method :(Int, UInt8); $range"]
+    @test find_range_errors("last::Char", "return 1:last"; library = RANGE_LIBRARY) == ["there is no method :(Int, Char); $range"]
     places = "`eachindex(items)` as a value needs a method of the program, such as `function Base.eachindex(items::A) where {A<:AbstractVector}`, which the library has"
     @test find_range_errors("items::Vector{Int}", "return eachindex(items)") == ["there is no method eachindex(Vector{Int}); $places"]
     @test find_range_errors("items::Vector{Int}", "return eachindex(items, items)"; library = RANGE_LIBRARY) == ["there is no method eachindex(Vector{Int}, Vector{Int}); $places"]
@@ -421,5 +421,5 @@ find_range_errors(head, body; library = "") = unique(last.(find_errors(ask_about
     @test find_range_errors("items::Vector{Int}", "for place in eachindex(items)\n  return place:0\n end\n for place in 1:2:3\n end\n return 0") == ["there is no method :(Int, Int); $range"]
     @test find_range_errors("last::Char", "for letter in 'a':last\n end\n return 0") == ["`for` needs Int, the value gives Char", "`for` needs Int, last gives Char"]
     @test find_range_errors("items::Vector{Int}", "return items[1:2]"; library = replace(RANGE_LIBRARY, r"function Base\.getindex(?=\(items::A, places::[RP]\))" => "function read_places")) ==
-          ["there is no getindex(Vector{Int}, UnitRange{Int}); the methods for these values are getindex(AbstractString, AbstractUnitRange{Int}), getindex(AbstractUnitRange{Int}, AbstractUnitRange{Int}), getindex(StepRange{<:Any,Int}, AbstractRange{Int}), getindex(Tuple, AbstractRange{Int})"]
+          ["there is no getindex(Vector{Int}, UnitRange{Int}); the methods for these values are getindex(AbstractString, AbstractUnitRange{Int}), getindex(AbstractUnitRange{<:OtherInteger}, AbstractUnitRange{Int}), getindex(AbstractUnitRange{Int}, AbstractUnitRange{Int}), getindex(StepRange{<:Any,Int}, AbstractRange{Int}), getindex(Tuple, AbstractRange{Int})"]
 end

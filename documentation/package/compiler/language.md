@@ -638,7 +638,7 @@ end
 | a scoped value | `DEPTH[]`, and `with(DEPTH => 1) do` … `end` or `with(f, DEPTH => 1)` ([below](#scoped-values)) |
 | a task | `@async value`, `Task(f)`, `schedule(task)`, `wait(task)`, `fetch(task)`, `yield()`, `current_task()` ([below](#tasks)) |
 | the clock | `sleep(seconds)`, `time()`, `time_ns()` ([below](#the-clock)) |
-| random numbers | `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `Random.seed!(number)` ([below](#random-numbers)) |
+| random numbers | `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `rand(UInt32)`, `Random.seed!(number)` ([below](#random-numbers)) |
 | a function of Linux for files | `call_system(:mkdir, path, mode)` ([below](#a-call-of-the-system)). A program uses the functions of the library, such as `mkdir(path)`. |
 | a call that a stop does not end | `disable_sigint(f)` and `disable_sigint() do … end` ([below](#the-stop-by-a-person)) |
 | a condition on which tasks wait | `Base.Condition()`, `wait(condition)`, `notify(condition)`, `Base.isempty(condition)` |
@@ -1555,7 +1555,7 @@ end
 - **Each sign is a value too,** as in `reduce(∘, turns)`. `∘(f)`, `∘(f, g, h)` and `in(items)` are errors. Julia has them.
 - **`in(item, items)` is the same call** as `item in items`, and the printer writes the second form. The name in a definition is `Base.in`. The methods of the library take an array or a tuple
   ([library.md](../library/library.md#the-functions-for-arrays)).
-- **`first:last` and `first:step:last` are calls of `:`,** and [the library](../library/library.md#the-ranges) has the methods for numbers of the types `Int` and `Float64` and for characters: `2:5` is a `UnitRange{Int}`, `'a':'e'` is a
+- **`first:last` and `first:step:last` are calls of `:`,** and [the library](../library/library.md#the-ranges) has the methods for whole numbers of each type, for `Float64` and for characters: `2:5` is a `UnitRange{Int}`, `'a':'e'` is a
   `StepRange{Char,Int}`, and `0.5:2.5` is a `StepRangeLen`. A method of a program has the name `Base.:(:)`. A `for` over `first:last` with two values of the type `Int` only counts, so it makes no range and needs no method.
 - **Without a method,** a call is an error that names the method and the text without the sign. When only the run knows that no method takes the values, the run ends as at each operation that only Julia has.
 
@@ -1999,8 +1999,10 @@ end
 - **Of two methods that fit, the one wins that wins in Julia,** as `f(a::Int, b::Int)` before `f(a::Int, b...)`, and `f(::Box...)` before `f(::Any)`. Julia compares the types from the
   first place on. When both methods have a part that repeats, a type that is a member of a union there does not win against the union. So `f(::Union{Int,String}...)` wins against `f(::Any, ::String...)` for `f("a")`. Against a method with
   `Any` at each place, `f(::Vector{T}...) where {T}` and `f(::T, ::T...) where {T}` win, and `f(::T...) where {T}` loses. In a method where no part repeats, a type parameter without a limit that stands in
-  one argument counts as `Any`, so `f(::Int, ::Int...)` wins against `f(::A, ::B) where {A, B}`. The type in the braces of a constructor is the place before the first value, so `Table{K,V}(::Pair...) where {K,V}`
-  wins against `Table{K,V}(::Any) where {K,V}`. When Julia needs another rule for a type parameter or for a union to find its winner, the call is an error that names both methods.
+  one argument counts as `Any`, so `f(::Int, ::Int...)` wins against `f(::A, ::B) where {A, B}`. A type that names a type parameter counts like each other type, when no other argument names
+  this type parameter: `f(::Vector{T}, ::Any...) where {T<:Item}` wins against `f(::Vector{T}) where {T}`. The type in the braces of a constructor is the place before the first value, so
+  `Table{K,V}(::Pair...) where {K,V}` wins against `Table{K,V}(::Any) where {K,V}`. When Julia needs another rule for a type parameter or for a union to find its winner, the call is an error that names both
+  methods.
 - **A union wins against a type that is above one of its members,** as in Julia, when the types at the other places do not say the opposite. So `f(::List, ::Union{Nothing,List})` wins against `f(::Doc, ::Doc)` and against `f(::Doc...)`
   for two lists, with `List <: Doc`.
 - **A method wins only when it wins against each other method that fits,** as in Julia. Three methods with a part that repeats can have no winner although one of them loses against none.
@@ -2205,6 +2207,7 @@ rand()               # a Float64 from 0 to below 1
 rand(3)              # a Vector{Float64} with 3 of them
 rand(1:6)            # an Int from 1 to 6
 rand(names)          # an element of an array
+rand(UInt32)         # a number of a type, or a Bool
 rand(1:6, 3)         # a Vector{Int} with 3 numbers
 rand(names, 3)       # an array with 3 elements
 Random.seed!(1234)   # starts the numbers again, and gives no value
@@ -2216,7 +2219,7 @@ Random.seed!(1234)   # starts the numbers again, and gives no value
   for the later requests too.
 - **The facts of a method.** A random number is no effect outside of the program. But each one is another one, so a method with `rand` or `Random.seed!` can keep neither `reads_only` nor `same_result`.
 
-**Differences from Julia.** The numbers of a range have the type `Int`, and the range has no step. There is no `rand(Bool)`, `randn`, `shuffle` or `Xoshiro`, and `Random.seed!` needs a number. A program writes no `using Random`.
+**Differences from Julia.** The numbers of a range have the type `Int`, and the range has no step. `rand(T)` takes each type of numbers and `Bool`, but no count behind it. There is no `randn`, `shuffle` or `Xoshiro`, and `Random.seed!` needs a number. A program writes no `using Random`.
 
 ### A call of the system
 
@@ -3724,7 +3727,7 @@ Each of them has a plan:
   `OutOfMemoryError`.
 - `hasmethod` ends the run for two methods without a winner where Julia can have one. For other pairs, it gives `false` as in Julia. With written types, the compiler refuses each question
   that two methods fit without a winner.
-- A `which` of a type, such as `which(Label, Tuple{Int})`, and of a function in a variable is refused. The run ends when the method has a type parameter at two places, as `same(first::T, second::T) where {T}`, has a `Val{:dark}`, or is one of the language itself.
+- A `which` of a type, such as `which(Label, Tuple{Int})`, and of a function in a variable is refused. The run ends when the method has a type parameter at two places, as `same(first::T, second::T) where {T}`, or in a part that repeats, as `join_all(items::T...) where {T}`. It also ends when the method has a `Val{:dark}`, or is one of the language itself, but for the `show` of a struct.
 - A `hasmethod` or an `invoke` with `typeof` of a value of an open type takes no union and no `Type{<:Item}` at another place.
 - An `invoke` with `Type{Label}` in its `Tuple{…}` throws a `TypeError` for another value, and the exception names `Type` without the braces.
 - `invoke` of a struct with the default constructor is refused.

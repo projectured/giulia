@@ -1520,6 +1520,8 @@ end
 #   `f(::Any, ::String...)` for `f("a")`.
 # - The method whose arguments end first wins, also when the types at all places are the same, and so does the one with more arguments before two parts that repeat.
 # - A type parameter without a limit that stands in one argument counts as `Any` in a method where no part repeats. So `f(::Int, ::Int...)` wins against `f(::A, ::B) where {A, B}`.
+# - A type that names type parameters counts like each other type when no other argument names them, also not through the limit of another one (`stands_alone`). So
+#   `f(::Vector{T}, ::Any...) where {T<:Item}` wins against `f(::Vector{T}) where {T}`.
 # - A method with type parameters and a part that repeats loses against one with `Any` at each place when it takes each value there too (`takes_each_value_at_places`), and wins when it does not.
 # - The type in the braces of a constructor is the place before the first value. So `Table{K,V}(::Pair...)` wins against `Table{K,V}(::Any)`, and has no order with `Table{Int,V}(::Any)`.
 #
@@ -1535,7 +1537,7 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
     if repeated + other_repeated != 0 && count_last_types(names, signature, other) != 0
         called = get_called_signature(signature)
         other_called = get_called_signature(other)
-        if !is_covered(program, called, other_called) || shares_parameter(program, signature) || shares_parameter(program, other)
+        if !is_covered(program, called, other_called) || shares_parameter(names, signature) || shares_parameter(names, other)
             return false
         end
         is_below = !is_covered(program, other_called, called)
@@ -1561,7 +1563,15 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
             other_type = NAME_ANY
         end
         if uses_own_parameter(program, type, signature) || uses_own_parameter(program, other_type, other)
-            return false
+            if !stands_alone(names, signature, index) || !stands_alone(names, other, index)
+                return false
+            end
+            single = MethodSignature([type], signature.parameters)
+            other_single = MethodSignature([other_type], other.parameters)
+            if !is_covered(program, single, other_single)
+                return false
+            end
+            is_below = is_below || !is_covered(program, other_single, single) && !is_union_type(names, other_type)
         elseif is_subtype(program, type, other_type)
             is_below = is_below || !is_subtype(program, other_type, type) && !is_union_type(names, other_type)
         elseif is_preferred_union(program, type, other_type)
@@ -1584,11 +1594,11 @@ function drop_called_type(names::TextTable, signature::MethodSignature)
     pop!(types)
     parameters = Node[]
     for parameter in signature.parameters
-        count = 0
+        is_used = false
         for type in types
-            count = count + count_uses(names, type, parameter.name, USE_AT_EACH_PLACE)
+            is_used = is_used || has_number(list_used_parameters(names, signature, type), parameter.name)
         end
-        if count > 0
+        if is_used
             push!(parameters, parameter)
         end
     end
@@ -1596,15 +1606,53 @@ function drop_called_type(names::TextTable, signature::MethodSignature)
 end
 
 # Whether a value of a constructor names a type parameter that stands in the type that it makes too, as in `Table{K,V}(::K...)`.
-function shares_parameter(program::Program, signature::MethodSignature)
-    names = program.names
-    called = signature.types[length(signature.types)]
+function shares_parameter(names::TextTable, signature::MethodSignature)
+    used = list_used_parameters(names, signature, signature.types[length(signature.types)])
     for parameter in drop_called_type(names, signature).parameters
-        if count_uses(names, called, parameter.name, USE_AT_EACH_PLACE) > 0
+        if has_number(used, parameter.name)
             return true
         end
     end
     return false
+end
+
+# Whether no other value of a signature has a type parameter that the type of the value `place` names. A part that repeats gives a type to more than one value.
+function stands_alone(names::TextTable, signature::MethodSignature, place::Int)
+    used = list_used_parameters(names, signature, get_value_type(names, signature.types, place))
+    if length(used) == 0
+        return true
+    end
+    repeated = find_repeated_place(names, signature.types)
+    if repeated != 0 && place >= repeated
+        return false
+    end
+    for index in 1:length(signature.types)
+        if index != place
+            for name in list_used_parameters(names, signature, signature.types[index])
+                if has_number(used, name)
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+
+# The type parameters of a signature that a type names, and those that their limits name.
+function list_used_parameters(names::TextTable, signature::MethodSignature, type::Int)
+    used = Int[]
+    types = [type]
+    place = 1
+    while place <= length(types)
+        for parameter in signature.parameters
+            if !has_number(used, parameter.name) && count_uses(names, types[place], parameter.name, USE_AT_EACH_PLACE) > 0
+                push!(used, parameter.name)
+                push!(types, parameter.children[1].name)
+            end
+        end
+        place = place + 1
+    end
+    return used
 end
 
 function has_only_any(types::Vector{Int})

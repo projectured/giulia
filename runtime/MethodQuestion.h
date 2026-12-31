@@ -183,12 +183,12 @@ static int64_t find_asked_signature(char **table, const Array *asked, int64_t sl
     int64_t method = block[SIGNATURE_METHODS] ? select_asked_method(table, block[SIGNATURE_METHODS], NULL, places, count) : 0;
     int64_t type = method > 0 ? block[SIGNATURE_START + method - 1] : block[SIGNATURE_NOTHING];
     if (method > 0 && !type) stop_field(table, "the signature of a method with a `Val{:name}`, or with a type parameter at two places, is not in the language yet");
-    if (method <= 0) {
-        // A new method can take these types, so the result depends on the block.
-        find_kept_block(table, slot);
+    // A new method can take these types, so the result depends on the block.
+    if (method <= 0) find_kept_block(table, slot);
+    if (method == 0 || type < 0) {
         int64_t kind = count == 2 ? find_julia_part((const TypeDescription *)table[get_place_type(&places[1])])->kind : 0;
-        if (method == 0 && block[SIGNATURE_OF_STRUCT] && (kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE || kind == VALUE_MUTABLE_STRUCT)) type = block[SIGNATURE_OF_STRUCT];
-        else if (method == 0 && block[SIGNATURE_LANGUAGE]) stop_field(table, "the signature of a method of the language itself is not in the language yet");
+        if (block[SIGNATURE_OF_STRUCT] && (kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE || kind == VALUE_MUTABLE_STRUCT)) type = block[SIGNATURE_OF_STRUCT];
+        else if (type < 0 || block[SIGNATURE_LANGUAGE]) stop_field(table, "the signature of a method of the language itself is not in the language yet");
     }
     mark_type(table, type);
     return (int64_t)find_unmarked_block(table, type);
