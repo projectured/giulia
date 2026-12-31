@@ -97,6 +97,10 @@ mutable struct ExecutableLists
     named_made::MadeTypes
     waiting_ends::Vector{Int}                # the slots `ended T` whose function for the text is not in `kept` yet
     waiting_entries::Vector{Int}             # the entries for calls with keywords, while the program has no such call
+    waiting_blocks::Vector{Int}              # the blocks of the calls of the types that the program has as values, such as `calls Label`, while no call can reach a type
+    waiting_counts::Vector{Int}              # the entries of these blocks such as `called Label(Any, Any)`, while no such call has their count of values
+    waiting_forms::Vector{Int}               # the blocks such as `forms Box` that only a `calls Box` names, while no code has a type before braces that only the run knows
+    waiting_questions::Vector{Int}           # the blocks such as `asks type Label` that only a `calls Label` or a `forms Box` names, while no code asks for the methods of a value
     ended::Vector{Int}
     seen::Vector{Int}                        # the slots that a code in the file names
     seen_places::NumberMap
@@ -188,16 +192,17 @@ end
 
 # The types that stand in a type: the elements of an array, the parts of a tuple, the types of a union, what an address points to, the types in braces, and the type above it, which
 # can have braces of its own. A method with type parameters takes such a type out of the type of a value: `make_list(kind::Kind{T}) where {T}` makes a `Vector{T}(undef, 1)`,
-# and its element is a `T` that no code made before. `Type` stands for `DataType`, `UnionAll` and `Union`: the run process makes the box of a type that only the run knows, as in
+# and its element is a `T` that no code made before. `Type` stands for `DataType`, `UnionAll`, `Union` and `Core.TypeofBottom`: the run process makes the box of a type that only the run knows, as in
 # `fieldtype(typeof(value), name)`, and the code then names only `Type`. In the same way, a method with `::Val{K}` gets the value in the braces as `K`, and the code names only `Val`.
 function list_inner_types(program::Program, type::Int)
     names = program.names
     inner = Int[]
     if type == NAME_TYPE_TYPE
-        return [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION]
+        return [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TYPE_OF_BOTTOM]
     elseif type == NAME_VAL
         return [NAME_SYMBOL, NAME_INT, NAME_BOOL]
-    elseif type == NAME_ANY || type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_plain_type(type) || is_language_supertype(type) || is_function_type(names, type)
+    elseif type == NAME_ANY || type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_plain_type(type) || is_language_supertype(type) || is_function_type(names, type) ||
+           is_type_of_type(names, type) || is_signature_type(names, type)
         return inner
     elseif is_union_type(names, type)
         return get_member_types(names, type)
@@ -225,16 +230,16 @@ end
 # description. A tuple can also become an open tuple.
 function list_made_field_types(program::Program, type::Int)
     names = program.names
-    if type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_language_supertype(type)
+    if type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_language_supertype(type) || is_type_of_type(names, type) || is_signature_type(names, type)
         return Int[]
     elseif is_own_type(names, type) && !is_function_type(names, type) && is_open_type(program, type)
         # The name of a struct with type parameters. The program makes the value of a field with such a type before it makes the struct.
-        return list_field_types(ask_tree(program, type))
+        return list_memory_types(ask_tree(program, type))
     end
     kind = get_value_kind(program, type)
     if kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
         return [get_form_type(names, type)]
-    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION
+    elseif kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION
         return copy(ask_layout(program, type).field_types)
     end
     return Int[]
@@ -289,6 +294,69 @@ function add_keyword_entries!(program::Program, lists::ExecutableLists)
             add_kept!(lists, slot)
         end
         lists.waiting_entries = Int[]
+    end
+    return
+end
+
+# Move the blocks of the calls of types into the lists when a kept code has a call of a value that can be a type. When a code takes the type of a value that only the run knows, each type
+# whose description is in the file can come to this call.
+function add_type_blocks!(program::Program, lists::ExecutableLists)
+    names = program.names
+    add_question_blocks!(program, lists)
+    if find_value(lists.kept_reasons, get_number!(names, TYPE_CALL_SLOT)) == 0
+        return
+    end
+    for block in lists.waiting_blocks
+        add_kept!(lists, block)
+    end
+    lists.waiting_blocks = Int[]
+    waiting = lists.waiting_counts
+    lists.waiting_counts = Int[]
+    for entry in waiting
+        if find_value(lists.kept_reasons, get_counted_mark(names, count_entry_values(names, get_inner_slot(names, entry)))) != 0
+            add_kept!(lists, entry)
+        else
+            push!(lists.waiting_counts, entry)
+        end
+    end
+    if find_value(lists.kept_reasons, get_number!(names, BRACES_CALL_SLOT)) != 0
+        for block in lists.waiting_forms
+            add_kept!(lists, block)
+        end
+        lists.waiting_forms = Int[]
+    end
+    if find_value(lists.kept_reasons, get_number!(names, EACH_TYPE_SLOT)) != 0
+        for named in lists.named
+            if is_type_slot(names, named)
+                for block in list_direct_names!(program, lists, named)
+                    if is_type_call_block(names, block)
+                        add_kept!(lists, block)
+                    end
+                end
+            end
+        end
+    end
+    return
+end
+
+# Move the blocks of the questions about methods into the lists when a kept code asks for the methods of a value. Each function whose description is in the file can be this value.
+function add_question_blocks!(program::Program, lists::ExecutableLists)
+    names = program.names
+    if find_value(lists.kept_reasons, get_number!(names, QUESTION_SLOT)) == 0
+        return
+    end
+    for block in lists.waiting_questions
+        add_kept!(lists, block)
+    end
+    lists.waiting_questions = Int[]
+    for named in lists.named
+        if is_type_slot(names, named)
+            for block in list_direct_names!(program, lists, named)
+                if is_question_block(names, block)
+                    add_kept!(lists, block)
+                end
+            end
+        end
     end
     return
 end
@@ -737,6 +805,18 @@ function read_type_list!(program::Program, needs::SlotNeeds, slot::Int, direct::
     return
 end
 
+# The blocks `asks typeof(f)` and `signature f(Any)` name the lists of methods that select, and types. A question calls no method and makes no value.
+function read_question_block!(needs::SlotNeeds, names::TextTable, direct::Vector{Int})
+    for named in direct
+        if is_type_slot(names, named)
+            push!(needs.named, named)
+        else
+            push!(needs.kept, named)
+        end
+    end
+    return
+end
+
 # Whether only the run knows the types of a code: that of a method with type parameters for all types, or of a closure in it.
 function has_run_types(program::Program, slot::Int)
     method = slot
@@ -790,6 +870,8 @@ function find_slot_needs(program::Program, slot::Int, direct::Vector{Int})
         read_type_list!(program, needs, slot, direct)
     elseif has_slot_start(names, slot, FORMS_SLOT_START)
         read_forms!(program, needs, slot, direct)
+    elseif is_question_block(names, slot) || is_signature_block(names, slot)
+        read_question_block!(needs, names, direct)
     else
         read_code!(program, needs, slot, direct)
     end
@@ -813,7 +895,19 @@ function read_kept_slot!(program::Program, lists::ExecutableLists, slot::Int)
     end
     lists.reason = slot
     for kept in needs.kept
-        add_kept!(lists, kept)
+        if is_type_call_block(program.names, kept)
+            push!(lists.waiting_blocks, kept)
+        elseif is_question_block(program.names, kept) && (is_type_call_block(program.names, slot) || has_slot_start(program.names, slot, FORMS_SLOT_START))
+            push!(lists.waiting_questions, kept)
+        elseif is_type_call_block(program.names, slot) && has_slot_start(program.names, kept, FORMS_SLOT_START)
+            push!(lists.waiting_forms, kept)
+        elseif is_type_call_block(program.names, slot) && has_keyword_part(program.names, get_inner_slot(program.names, kept))
+            push!(lists.waiting_entries, kept)
+        elseif is_type_call_block(program.names, slot) && count_entry_values(program.names, get_inner_slot(program.names, kept)) >= 0
+            push!(lists.waiting_counts, kept)
+        else
+            add_kept!(lists, kept)
+        end
     end
     for named in needs.named
         add_named!(program, lists, named)
@@ -892,7 +986,7 @@ end
 function find_executable_slots(program::Program, starts::Vector{Int})
     names = program.names
     lists = ExecutableLists(Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), REASON_OTHER, WaitingMethod[], PlaceSearch[],
-                            make_number_map(), make_number_map(), MadeTypes(Vector{Int}[], make_number_map(), 0), Int[], Int[], Int[], Int[], make_number_map(),
+                            make_number_map(), make_number_map(), MadeTypes(Vector{Int}[], make_number_map(), 0), Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], make_number_map(),
                             Vector{Int}[], make_number_map(), make_number_map(), true)
     for slot in starts
         if is_type_slot(names, slot)
@@ -921,6 +1015,7 @@ function find_executable_slots(program::Program, starts::Vector{Int})
             end
         end
         accept_methods!(program, lists)
+        add_type_blocks!(program, lists)
         add_keyword_entries!(program, lists)
         if kept_count == length(lists.kept) && made_count == length(lists.made) && outer_count == length(lists.outer)
             add_end_texts!(program, lists)

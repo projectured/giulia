@@ -15,7 +15,7 @@ enum OpenOperation {
     OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_COMPOSE, OPERATION_PIPE, OPERATION_OTHER_COUNT,
     OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_IS_EQUAL,
     OPERATION_HASH, OPERATION_LAST_INDEX, OPERATION_IN, OPERATION_PAIR, OPERATION_ITERATE, OPERATION_RANGE,
-    OPERATION_PLACES, OPERATION_GENERATOR
+    OPERATION_PLACES, OPERATION_GENERATOR, OPERATION_ENUMERATE, OPERATION_ZIP
 };
 // The code adds the first number to the number of an operation when no method of the program takes the values. The function then computes the operation or ends the run. Without it, the code
 // looks for a method when a value can have an own one, and when the language computes nothing for the kinds of the values. The code adds the second number to a comparison that also has
@@ -35,7 +35,7 @@ static const char *const operation_names[] = {
     [OPERATION_EQUAL] = "==", [OPERATION_NOT_EQUAL] = "!=", [OPERATION_LESS] = "<", [OPERATION_LESS_EQUAL] = "<=", [OPERATION_GREATER] = ">",
     [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless", [OPERATION_IS_EQUAL] = "isequal", [OPERATION_HASH] = "hash",
     [OPERATION_LAST_INDEX] = "lastindex", [OPERATION_IN] = "in", [OPERATION_PAIR] = "=>", [OPERATION_ITERATE] = "iterate",
-    [OPERATION_RANGE] = ":", [OPERATION_PLACES] = "eachindex", [OPERATION_GENERATOR] = "Base.Generator"};
+    [OPERATION_RANGE] = ":", [OPERATION_PLACES] = "eachindex", [OPERATION_GENERATOR] = "Base.Generator", [OPERATION_ENUMERATE] = "enumerate", [OPERATION_ZIP] = "zip"};
 
 // The places of the types in the list that the code gives, as `write_language_types!` of the compiler writes it: the types of numbers and characters, `Symbol`
 // and `Bool`, in their order, four abstract types above a struct, `String`, and `Integer` and `AbstractFloat`, which are above a struct too.
@@ -51,7 +51,7 @@ typedef struct {
     bool is_signed, is_float;
     int8_t type;                        // an `enum LanguageType`
 } NumberKind;
-static const NumberKind number_kinds[VALUE_VAL + 1] = {
+static const NumberKind number_kinds[VALUE_PRIMITIVE + 1] = {
     [VALUE_INT] = {64, true, false, TYPE_INT},        [VALUE_UINT8] = {8, false, false, TYPE_UINT8},     [VALUE_INT32] = {32, true, false, TYPE_INT32},
     [VALUE_UINT32] = {32, false, false, TYPE_UINT32}, [VALUE_UINT64] = {64, false, false, TYPE_UINT64},  [VALUE_INT8] = {8, true, false, TYPE_INT8},
     [VALUE_INT16] = {16, true, false, TYPE_INT16},    [VALUE_UINT16] = {16, false, false, TYPE_UINT16},  [VALUE_FLOAT64] = {64, true, true, TYPE_FLOAT64},
@@ -81,7 +81,7 @@ static bool is_number_kind(int64_t kind) { return number_kinds[kind].bits != 0; 
 static bool is_whole_kind(int64_t kind) { return is_number_kind(kind) && !number_kinds[kind].is_float; }
 static bool is_float_kind(int64_t kind) { return number_kinds[kind].is_float; }
 
-static bool is_struct_kind(int64_t kind) { return kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT; }
+static bool is_struct_kind(int64_t kind) { return is_fixed_struct_kind(kind) || kind == VALUE_MUTABLE_STRUCT; }
 
 // Whether the type of a value can stand in the types of a method of the program. The exceptions are structs too, and the table of selections then finds no
 // method for them.
@@ -89,6 +89,9 @@ static bool can_have_method(const Operand *operand) { return is_struct_kind(oper
 
 // Whether a value is a weak reference, which Julia compares by the value that it holds.
 static bool is_weak(char **table, const Operand *operand) { return ((const TypeDescription *)table[operand->type])->kind == DESCRIPTION_WEAK; }
+
+// Whether a value is `missing`. In Julia, many operations give `missing` for it. The language has no such result, so the run ends there.
+static bool is_missing(char **table, const Operand *operand) { return ((const TypeDescription *)table[operand->type])->kind == DESCRIPTION_MISSING; }
 
 static Number read_whole_or_real(int64_t kind, const void *place) {
     Number number = {.kind = kind};
@@ -346,10 +349,30 @@ static bool are_own_arrays(char **table, const Operand *first, const Operand *se
     return (is_struct_kind(first->kind) || is_struct_kind(second->kind)) && is_julia_array(table, first) && is_julia_array(table, second);
 }
 
+// Whether Julia gives `missing` for an operation on two values, at least one of which is `missing`. The other one can be a number, for `*` also a text or a character, and for `&`, `|` and `xor`
+// only a whole number.
+static RARE bool gives_missing(char **table, int64_t operation, const Operand *first, const Operand *second, const int64_t *types) {
+    bool is_first = is_missing(table, first), is_second = is_missing(table, second);
+    if (!is_first && !is_second) return false;
+    const Operand *other = is_first ? second : first;
+    switch (operation) {
+    case OPERATION_MULTIPLY:
+        if (is_julia_text(table, other, types)) return true;
+        // fall through
+    case OPERATION_ADD: case OPERATION_SUBTRACT: case OPERATION_DIVIDE: case OPERATION_POWER: case OPERATION_WRITTEN_POWER: case OPERATION_QUOTIENT: case OPERATION_REST:
+        return (is_first && is_second) || is_julia_number(table, other, types);
+    case OPERATION_AND: case OPERATION_OR: case OPERATION_XOR:
+        return (is_first && is_second) || is_julia_whole(table, other, types);
+    default:
+        return false;
+    }
+}
+
 // Whether Julia takes two values for an operation that the language does not compute for them. Julia adds and subtracts two arrays, and multiplies and divides an array by a
 // number, one element after the other. So an empty array gives an empty one, also when its elements are no numbers.
 static RARE bool takes_two_values(char **table, int64_t operation, const Operand *first, const Operand *second, const int64_t *types) {
     int64_t kind = first->kind, other = second->kind;
+    if (gives_missing(table, operation, first, second, types)) return true;
     bool are_numbers = is_julia_number(table, first, types) && is_julia_number(table, second, types);
     bool is_array = is_julia_array(table, first), is_other_array = is_julia_array(table, second);
     switch (operation) {
@@ -371,7 +394,9 @@ static RARE bool takes_two_values(char **table, int64_t operation, const Operand
     case OPERATION_QUOTIENT:
         return first->type != second->type && kind != VALUE_BOOL && other != VALUE_BOOL && are_own_reals(table, first, second, types);
     case OPERATION_REST:
-        return are_own_reals(table, first, second, types) || ((is_whole_kind(kind) || kind == VALUE_CHAR) && other == VALUE_DATA_TYPE);
+        // `x % Signed` and `x % T` for an own type `T` of whole numbers have a method in Julia.
+        return are_own_reals(table, first, second, types) ||
+               ((is_whole_kind(kind) || kind == VALUE_CHAR) && other == VALUE_DATA_TYPE && is_subtype(table, find_julia_part(*(const TypeDescription *const *)second->value)->type, types[TYPE_INTEGER]));
     default:
         return false;
     }
@@ -505,6 +530,18 @@ static char *box_result(char **table, Number number, const int64_t *types) { ret
 
 static bool are_two_floats(const Operand *first, const Operand *second) { return first->kind == VALUE_FLOAT64 && second->kind == VALUE_FLOAT64; }
 
+// `x % T`: the low bits of a whole number or of the code point of a character, as a number of the type `T`. The result is NULL for a type that is no whole number of the language.
+static char *compute_low_bits(char **table, const Operand *value, const Operand *type, const int64_t *types) {
+    int place = 0;
+    if (!is_whole_kind(value->kind) && value->kind != VALUE_CHAR) return NULL;
+    while (place <= TYPE_BOOL && table[types[place]] != *(char *const *)type->value) place++;
+    if (place > TYPE_BOOL) return NULL;
+    int64_t kind = find_julia_part((const TypeDescription *)table[types[place]])->kind;
+    if (!is_whole_kind(kind)) return NULL;
+    int64_t whole = value->kind == VALUE_CHAR ? read_code_point(table, *(const uint32_t *)value->value) : read_operand_number(value).whole;
+    return box_number(table, types[place], make_whole(kind, whole));
+}
+
 // `+` and the operations like it. Each function with `has_method` gives NULL for kinds of values for which the language computes nothing, when the code can then look for a method.
 static char *compute_two_values(char **table, int64_t operation, bool has_method, const Operand *first, const Operand *second, const int64_t *types) {
     int64_t kind = first->kind, other = second->kind;
@@ -531,6 +568,8 @@ static char *compute_two_values(char **table, int64_t operation, bool has_method
         }
     }
     if (has_method) return NULL;
+    char *bits = operation == OPERATION_REST && other == VALUE_DATA_TYPE ? compute_low_bits(table, first, second, types) : NULL;
+    if (bits) return bits;
     refuse_two_values(table, operation, first, second, types);
 }
 
@@ -615,7 +654,7 @@ static bool has_missing_equality(char **table, const Operand *first, const Opera
         if (place == TYPE_REAL || (place == TYPE_NUMBER && first->type == second->type)) continue;
         if (is_below(table, first->type, types[place]) && is_below(table, second->type, types[place])) return true;
     }
-    return is_weak(table, first) || is_weak(table, second) || are_own_arrays(table, first, second);
+    return is_weak(table, first) || is_weak(table, second) || is_missing(table, first) || is_missing(table, second) || are_own_arrays(table, first, second);
 }
 
 // `==` of two values. Without a method of the program, two values of a struct are equal when they are the same.
@@ -638,6 +677,7 @@ static bool has_minus_sign(Number number) { return is_float_kind(number.kind) ? 
 // `isequal` of two values. It is `==` but for floats, for addresses of two types, and for an array, which is equal to itself. The code makes the call `==` for a struct, which
 // can have a method of the program.
 static int64_t test_isequal(char **table, const Operand *first, const Operand *second, bool has_own, const int64_t *types) {
+    if (is_missing(table, first) || is_missing(table, second)) return first->type == second->type;
     if (has_own) {
         // Julia asks for the sign of two values below `Real` when one of them is a float, and no program can write how.
         bool has_float = is_julia_float(table, first, types) || is_julia_float(table, second, types);
@@ -757,6 +797,12 @@ static int64_t test_operation(char **table, int64_t operation, char *first_value
     if (first.kind == VALUE_CHAR && second.kind == VALUE_CHAR) {
         uint32_t character = *(const uint32_t *)first.value, other = *(const uint32_t *)second.value;
         return holds_order(operation == OPERATION_IS_LESS ? OPERATION_LESS : operation, character < other ? ORDER_LESS : character > other ? ORDER_GREATER : ORDER_EQUAL);
+    }
+    if (is_missing(table, &first) || is_missing(table, &second)) {
+        // `missing` stands behind each other value in the order of `isless`.
+        if (operation == OPERATION_IS_LESS) return !is_missing(table, &first);
+        // The other comparisons of a struct call `<` and `==`, and the program can have these two for `Missing`.
+        if (!has_own || operation == OPERATION_LESS) stop_operation(table, operation, &first, &second);
     }
     if (has_own && operation != OPERATION_IS_LESS) {
         // Julia changes two values below `Real` into one type for `<` and `<=`, and no program can write how.
@@ -1400,11 +1446,11 @@ static char *compute_one_value(char **table, int64_t operation, bool has_method,
             if (is_float_kind(kind)) return box_result(table, make_real(kind, -number.real), types);
             return box_result(table, make_whole(kind == VALUE_BOOL ? VALUE_INT : kind, (int64_t)-(uint64_t)number.whole), types);
         }
-        takes_value = is_julia_array(table, operand);
+        takes_value = is_julia_array(table, operand) || is_missing(table, operand);
         break;
     case OPERATION_NOT:
         if (kind == VALUE_BOOL) return box_result(table, make_whole(VALUE_BOOL, !read_operand_number(operand).whole), types);
-        takes_value = kind == VALUE_FUNCTION;
+        takes_value = kind == VALUE_FUNCTION || is_missing(table, operand);
         break;
     case OPERATION_SQRT:
         if (is_number) {
@@ -1414,11 +1460,12 @@ static char *compute_one_value(char **table, int64_t operation, bool has_method,
             // The nearest `Float64` of the root of a `Float32` gives the nearest `Float32`.
             return box_result(table, make_real(result, result == VALUE_FLOAT32 ? (double)(float)compute_square_root(real) : compute_square_root(real)), types);
         }
+        takes_value = is_missing(table, operand);
         break;
     case OPERATION_ROUND:
         if (is_float_kind(kind)) return box_result(table, make_real(kind, round_real(read_operand_number(operand).real)), types);
         if (is_number) return operand->value;
-        takes_value = is_julia_whole(table, operand, types);
+        takes_value = is_julia_whole(table, operand, types) || is_missing(table, operand);
         break;
     case OPERATION_LENGTH:
         if (kind == VALUE_ARRAY || is_open_tuple_kind(kind)) return box_result(table, make_whole(VALUE_INT, count_elements(table, operand)), types);
@@ -1502,6 +1549,8 @@ static char *compute_round_to(char **table, bool has_method, const Operand *firs
     int place = 0;
     bool is_known = first->kind == VALUE_DATA_TYPE && is_number_kind(second->kind);
     if (!is_known && has_method) return NULL;
+    // Julia throws a `MissingException` or gives `missing`.
+    if (first->kind == VALUE_DATA_TYPE && is_missing(table, second)) stop_operation(table, OPERATION_ROUND_TO, first, second);
     if (!is_known) throw_missing_method(table, OPERATION_ROUND_TO, first, second);
     while (place <= TYPE_BOOL && table[types[place]] != *(char *const *)first->value) place++;
     if (place > TYPE_BOOL || place == TYPE_SYMBOL) throw_missing_method(table, OPERATION_ROUND_TO, first, second);
@@ -1518,13 +1567,13 @@ static RARE char *refuse_count(char **table, int64_t operation, int64_t count, c
     bool takes_value = false;
     switch (operation) {
     case OPERATION_BYTE: takes_value = kind == VALUE_TEXT; break;
-    case OPERATION_AND: case OPERATION_OR: case OPERATION_XOR: takes_value = is_julia_whole(table, first, types); break;
-    case OPERATION_ADD: takes_value = is_julia_number(table, first, types) || (count == 1 && is_julia_array(table, first)); break;
-    case OPERATION_MULTIPLY: takes_value = is_julia_number(table, first, types) || is_julia_text(table, first, types); break;
+    case OPERATION_AND: case OPERATION_OR: case OPERATION_XOR: takes_value = is_julia_whole(table, first, types) || is_missing(table, first); break;
+    case OPERATION_ADD: takes_value = is_julia_number(table, first, types) || is_missing(table, first) || (count == 1 && is_julia_array(table, first)); break;
+    case OPERATION_MULTIPLY: takes_value = is_julia_number(table, first, types) || is_missing(table, first) || is_julia_text(table, first, types); break;
     case OPERATION_READ: takes_value = is_julia_array(table, first) || is_number_kind(kind) || kind == VALUE_CHAR; break;
     case OPERATION_PUSH: takes_value = is_julia_array(table, first) || count == 1; break;
     case OPERATION_PIPE: case OPERATION_IN: case OPERATION_PAIR: takes_value = count == 2; break;
-    case OPERATION_GENERATOR: takes_value = true; break;
+    case OPERATION_GENERATOR: case OPERATION_ENUMERATE: case OPERATION_ZIP: takes_value = true; break;
     case OPERATION_RANGE: break;        // `refuse_range` says it when it has each value
     case OPERATION_PLACES: takes_value = is_julia_array(table, first) || is_julia_text(table, first, types) || is_open_tuple_kind(kind) || is_number_kind(kind); break;
     // `==(x)`, `isequal(x)` and `f ∘ g` give a function in Julia, for values of each type.

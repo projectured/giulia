@@ -70,7 +70,7 @@ function collect_closure_variables(names::TextTable, node::Node, outer::Vector{I
         if get_argument(argument).name != 0
             push!(variables, get_argument(argument).name)
         elseif has_part_names(argument)
-            for part in argument.children[3].children
+            for part in list_tuple_places(argument.children[3])
                 push!(variables, part.name)
             end
         end
@@ -268,7 +268,7 @@ end
 # Add the function of a `precompile`, and the names in the types of its list.
 function add_precompile_uses!(uses::Vector{Use}, names::TextTable, arguments::Vector{Node})
     called = arguments[1].children[1]
-    if !has_braces(names, called.name) && !is_language_name(called.name)
+    if !has_braces(names, called.name) && !is_shared_name(called.name)
         push!(uses, make_use(called, USE_NAME))
     elseif has_braces(names, called.name)
         add_type_uses!(uses, names, called, Int[])
@@ -337,7 +337,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
     elseif node.kind == NODE_NAME
         if has_braces(names, node.name)
             add_type_uses!(uses, names, node, variables)
-        elseif !has_number(variables, node.name) && !is_language_name(node.name) && !is_unused_name(names, node.name)
+        elseif !has_number(variables, node.name) && !is_shared_name(node.name) && !is_unused_name(names, node.name)
             push!(uses, make_use(node, USE_NAME))
         end
     elseif node.kind == NODE_KEEPS || node.kind == NODE_RESTRICTIONS
@@ -398,12 +398,12 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
             end
         end
         return
-    elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD && length(node.children) == 2 && node.children[2].kind == NODE_PARAMETERS
-        # The function of `hasmethod` is a name.
+    elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD && length(node.children) == 2 && node.children[2].kind == NODE_PARAMETERS && node.children[2].name != 0
+        # The function is a name of the program.
         collect_block_uses!(uses, names, node.children[1], variables)
         collect_question_uses!(uses, names, node.children[2], variables)
         return
-    elseif node.kind == NODE_PARAMETERS && !has_computed_names(node)
+    elseif node.kind == NODE_PARAMETERS && node.name != 0 && !has_computed_names(node)
         # The types of `new{typeof(a), T}`.
         collect_question_uses!(uses, names, node, variables)
         return
@@ -439,12 +439,12 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         # A method in the call of a macro defines no function. So its name is a use.
         if node.kind != NODE_FUNCTION
             push!(uses, make_use(node, USE_DEFINED))
-        elseif !is_language_name(node.name) && !has_number(variables, node.name)
+        elseif !is_shared_name(node.name) && !has_number(variables, node.name)
             push!(uses, make_use(node, USE_NAME))
         end
         add_definition_uses!(uses, names, node, variables)
         return
-    elseif node.kind == NODE_MACRO_CALL || is_named_call(node) && !is_language_name(node.name) && !has_number(variables, node.name)
+    elseif node.kind == NODE_MACRO_CALL || is_named_call(node) && !is_shared_name(node.name) && !has_number(variables, node.name)
         # In the code of a macro, a call of a variable has no node of its own.
         push!(uses, make_use(node, USE_CALL))
     elseif node.kind == NODE_PROVIDES && node.name != 0
@@ -561,6 +561,11 @@ end
 # Whether a name is an operator, or a type or a function of the language.
 function is_language_name(name::Int)
     return name >= FIRST_SIGN && name <= LAST_SIGN || name >= FIRST_TYPE && name <= LAST_FUNCTION
+end
+
+# Whether a name means the same thing in each program, so that no store gives it a number: a name of the language, or the function of a form such as `[a; b]`.
+function is_shared_name(name::Int)
+    return is_language_name(name) || is_form_name(name)
 end
 
 # Whether an argument of the methods of a function can have a type such as `Type{Label}`: of a function whose methods are all of the program, of the call of a struct, and of `convert`.

@@ -1,0 +1,196 @@
+# The numbers of the types that the run makes, with new code in the process: section 6 of the plan. The program makes values of types that none of its texts names, and new code then names these
+# types. Other new code names a type first, and the program makes it later.
+
+abstract type TrialThing end
+
+struct TrialItem <: TrialThing
+    value::Int
+end
+
+struct TrialLabel <: TrialThing
+    text::String
+end
+
+struct TrialBox{T}
+    value::T
+end
+
+mutable struct TrialCell{T}
+    value::T
+end
+
+struct TrialPair{K,V}
+    first::K
+    second::V
+end
+
+function trial_box(value::T) where {T}
+    return TrialBox{T}(value)
+end
+
+function trial_cell(value::T) where {T}
+    return TrialCell{T}(value)
+end
+
+function trial_list(value::T) where {T}
+    return T[value]
+end
+
+function trial_pair(first::K, second::V) where {K,V}
+    return TrialPair{K,V}(first, second)
+end
+
+function make_trial_value(form::String)::Any
+    value::Any = TrialItem(7)
+    for index in 1:ncodeunits(form)
+        step = Int(codeunit(form, index))
+        if step == 98
+            value = trial_box(value)
+        elseif step == 99
+            value = trial_cell(value)
+        elseif step == 108
+            value = trial_list(value)
+        elseif step == 112
+            value = trial_pair(value, index)
+        elseif step == 116
+            value = trial_box((value, "text"))
+        elseif step == 110
+            value = trial_box((; size = index, inner = value))
+        elseif step == 120
+            value = TrialLabel("label")
+        end
+    end
+    return value
+end
+
+function has_same_type(first::Any, second::Any)
+    return typeof(first) == typeof(second)
+end
+
+# A function that the program of the trial never calls, so its executable does not have it. A test gives the store its code, with the numbers of the store.
+function name_stored_types(value::Any)
+    if value isa TrialBox{TrialBox{TrialBox{TrialItem}}}
+        return "three boxes"
+    elseif value isa TrialCell{TrialBox{TrialItem}}
+        return "a cell with a box"
+    end
+    return "something else"
+end
+
+function test_name_stored_types()
+    return name_stored_types(TrialBox(TrialBox(TrialBox(TrialItem(1))))) == "three boxes" && name_stored_types(TrialCell(TrialBox(TrialItem(1)))) == "a cell with a box" &&
+        name_stored_types(1) == "something else"
+end
+
+# Functions that the program never calls. Their arguments fill the registers and go on the stack, and a new text among them lives only there.
+function mix_values(a::Int, b::Float64, c::String, d::Int, e::Float64, f::String, g::Int, h::Float64, i::String, j::Float64, k::Int, l::Float64, m::Float64, n::Float64, o::Float64,
+                    p::Float64, q::Float64, r::String)
+    return string(a, " ", b, " ", c, " ", d, " ", e, " ", f, " ", g, " ", h, " ", i, " ", j, " ", k, " ", l, " ", m, " ", n, " ", o, " ", p, " ", q, " ", r)
+end
+
+function test_mix_values()
+    return mix_values(1, 1.5, "a", 2, 2.5, "b", 3, 3.5, "c", 4.5, 4, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, "d") == "1 1.5 a 2 2.5 b 3 3.5 c 4.5 4 5.5 6.5 7.5 8.5 9.5 10.5 d"
+end
+
+function twice_later(number::Int)
+    return combine_texts(["a value ", make_number_text(number + add_later(number, 0))])
+end
+
+function add_later(number::Int, other::Int)::Int
+    if number > 100
+        return add_later(number - 1, other + 1) + 1
+    end
+    return number + other
+end
+
+function throw_at_first_call(number::Int)
+    if number > 5
+        error(combine_texts(["the fault ", make_number_text(number)]))
+    end
+    return number
+end
+
+function run_trial_code!(new_code::NewCode, name::String, text::String, expected::String)
+    result = "stopped"
+    try
+        run_new_code!(new_code, combine_texts(["get_new_code_values()[2] = string(", text, ")\n"]))
+        found = get_new_code_values()[2]
+        if found isa String
+            result = found
+        end
+    catch exception
+        result = describe_new_code_fault(exception)
+    end
+    mark = "ok   "
+    if result != expected
+        mark = "WRONG"
+    end
+    println(mark, " ", name, ": ", text, " gives ", result)
+end
+
+function run_new_code_trial(arguments::Vector{String})
+    with(NEW_CODE_VALUES => make_new_code_values()) do
+        run_fixed_trial(arguments)
+        return nothing
+    end
+    return
+end
+
+function run_fixed_trial(arguments::Vector{String})
+    new_code = open_new_code(arguments[1], read_program_number(arguments[2]), arguments[3] == "run")
+    if length(arguments) > 3
+        wait_for_calls!(new_code)
+    end
+    # The program makes the types first.
+    forms = ["bbb", "cb", "l", "bl", "lb", "p", "bp", "t", "n", "xbb"]
+    types = ["TrialBox{TrialBox{TrialBox{TrialItem}}}", "TrialBox{TrialCell{TrialItem}}", "Vector{TrialItem}", "Vector{TrialBox{TrialItem}}", "TrialBox{Vector{TrialItem}}",
+             "TrialPair{TrialItem, Int}", "TrialPair{TrialBox{TrialItem}, Int}", "TrialBox{Tuple{TrialItem, String}}", "TrialBox{@NamedTuple{size::Int, inner::TrialItem}}",
+             "TrialBox{TrialBox{TrialLabel}}"]
+    shown = copy(types)
+    shown[6] = "TrialPair{TrialItem, Int64}"
+    shown[7] = "TrialPair{TrialBox{TrialItem}, Int64}"
+    shown[9] = "TrialBox{@NamedTuple{size::Int64, inner::TrialItem}}"
+    for index in 1:length(forms)
+        get_new_code_values()[1] = make_trial_value(forms[index])
+        run_trial_code!(new_code, "the run first", combine_texts(["get_new_code_values()[1] isa ", types[index]]), "true")
+        run_trial_code!(new_code, "the run first", combine_texts(["typeof(get_new_code_values()[1]) == ", types[index]]), "true")
+        run_trial_code!(new_code, "the run first", combine_texts(["typeof((get_new_code_values()[1]::", types[index], "))"]), shown[index])
+    end
+    get_new_code_values()[1] = make_trial_value("bbb")
+    run_trial_code!(new_code, "a field", "(get_new_code_values()[1]::TrialBox{TrialBox{TrialBox{TrialItem}}}).value.value.value.value + 1", "8")
+    run_trial_code!(new_code, "a value of new code", "get_new_code_values()[1] == TrialBox(TrialBox(TrialBox(TrialItem(7))))", "true")
+    run_trial_code!(new_code, "code of the store", "name_stored_types(get_new_code_values()[1])", "three boxes")
+    get_new_code_values()[1] = make_trial_value("bc")
+    run_trial_code!(new_code, "code of the store", "name_stored_types(get_new_code_values()[1])", "a cell with a box")
+    # The first call of a function keeps its arguments, also when the search for free memory runs before it, and its exception reaches the program.
+    get_new_code_values()[4] = true
+    run_trial_code!(new_code, "a first call", "mix_values(1, 1.5, string(\"a\", 1), 2, 2.5, string(\"b\", 2), 3, 3.5, string(\"c\", 3), 4.5, 4, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, string(\"d\", 4))",
+                    "1 1.5 a1 2 2.5 b2 3 3.5 c3 4.5 4 5.5 6.5 7.5 8.5 9.5 10.5 d4")
+    run_trial_code!(new_code, "a first call", "throw_at_first_call(7)", "the fault 7")
+    run_trial_code!(new_code, "a first call", "throw_at_first_call(8)", "the fault 8")
+    # A compile that fails at a first call is an exception of this call, and the next call tries again.
+    if length(arguments) > 3
+        get_new_code_values()[4] = false
+        run_trial_code!(new_code, "a compile that fails", "twice_later(7)", "LLVM: the trial lets this compile fail")
+        run_trial_code!(new_code, "a compile that fails", "twice_later(8)", "LLVM: the trial lets this compile fail")
+    end
+    get_new_code_values()[4] = nothing
+    run_trial_code!(new_code, "a compile after a failure", "twice_later(9)", "a value 18")
+    # New code makes the types first.
+    later = ["ccb", "xl", "pp", "xt", "cn"]
+    values = ["TrialBox(TrialCell(TrialCell(TrialItem(7))))", "[TrialLabel(\"label\")]", "TrialPair(TrialPair(TrialItem(7), 1), 2)", "TrialBox((TrialLabel(\"label\"), \"text\"))",
+              "TrialBox((; size = 2, inner = TrialCell(TrialItem(7))))"]
+    for index in 1:length(later)
+        run_new_code!(new_code, combine_texts(["get_new_code_values()[3] = ", values[index], "\n"]))
+        made = make_trial_value(later[index])
+        get_new_code_values()[1] = made
+        found = has_same_type(made, get_new_code_values()[3])
+        if found
+            println("ok    new code first: the program makes the same type for ", later[index])
+        else
+            println("WRONG new code first: the program makes another type for ", later[index], ": ", typeof(made), " and ", typeof(get_new_code_values()[3]))
+        end
+    end
+    println("slots with the number of the run: ", new_code.from_run, "; blocks from the store: ", new_code.from_store, ", compiled: ", new_code.compiled, ", of these again: ",
+            new_code.compiled_again)
+end

@@ -1,7 +1,7 @@
 # The tree of a definition. Each node has a kind, a name and its children.
 
 const NODE_NONE = 1                          # a part that is not written
-const NODE_STRUCT = 2                        # its supertype, when it is written, and its fields
+const NODE_STRUCT = 2                        # its supertype, when it is written, and its fields. A `primitive type` has a `NODE_INTEGER` with its bits in the place of the fields
 const NODE_FUNCTION = 3                      # its arguments as a list, its written result type or none, its block, and a `NODE_BRACES`, a `NODE_TYPE_PARAMETERS`
                                              # and a `NODE_NOINLINE` when it has them
 const NODE_LIST = 4
@@ -21,7 +21,8 @@ const NODE_FIELD = 14                        # the object; `name` is the field
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
 const NODE_CONSTANT = 17                     # its value, which is a literal, a type or a set of restrictions; for a computed constant, the children of a method without arguments; for a scoped value, a call of
-                                             # `ScopedValue` with a literal or `nothing`, or with a typed value when its type is written
+                                             # `ScopedValue` with a literal or `nothing`, or with a typed value when its type is written, or the
+                                             # children of a computed constant when its first value is no literal (`ScopedValue.gl`)
 const NODE_TEXT = 18                         # `name` is the number of the text itself
 const NODE_ARRAY = 19                        # the elements, at least one; the checker gives `Float64[1, 2]` the name of the type of its elements
 const NODE_EMPTY_ARRAY = 20                  # the type of its elements; or the name of a scoped value, and then `DEPTH[]` is its value and calls a method
@@ -34,11 +35,13 @@ const NODE_FOR = 23                          # the array, or a call of `:` with 
                                              # In a checked loop that calls `iterate`, the first child is a `NODE_LIST` with the parts of `Iteration.gl` and the values.
                                              # A checked `for (a, b) in values` can have the call that takes the elements of a value as its fourth child.
                                              # In one over an `enumerate` or a `zip`, it is a `NODE_LIST` with the parts of `JoinedLoop.gl` and the call.
+                                             # The checker makes `type` the type `AbstractMatrix` when the run must test the values (`check_rule_shape!`).
 const NODE_BREAK = 24
 const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments
-const NODE_PARAMETERS = 27                   # a name with what stands in its braces, such as `Vector{Int}`; after the reader only `Tuple{...}` of `hasmethod` and `invoke`, and
-                                             # `new{typeof(a), T}` as the called value of a `NODE_VALUE_CALL`
+const NODE_PARAMETERS = 27                   # a name with what stands in its braces, such as `Vector{Int}`; after the reader only `Tuple{...}` of `hasmethod` and `invoke`,
+                                             # `new{typeof(a), T}` as the called value of a `NODE_VALUE_CALL`, and `kind{V}` with a part that only the run knows, which has no name and the
+                                             # type before the braces as its first child
 const NODE_FUNCTION_NAME = 28                # the line of a function: `function wrap end`, without a child; or `keeps(wrap, Algorithm)`, and then the
                                              # child is a `NODE_KEEPS` with the set of the function
 const NODE_ABSTRACT_TYPE = 30                # its supertype, when it is written; the kind 29 is that of a group of things
@@ -108,11 +111,15 @@ const NODE_ADD = 71                          # a statement: a pass of such a lis
 const NODE_KEPT = 72                         # a value that a short form uses two times and that runs one time, such as the `f(x)` of `low <= f(x) < high`. The first use has the
                                              # value as its child. The second one has the same `name` and no child, and it gives the value of the first one
 const NODE_LET = 73                          # `let count = 1, other` … `end`: its new variables as a `NODE_LIST`, and its block. A new variable is a name, a typed name without a value, an assignment, or a
-                                             # local function. The check works on a `NODE_BLOCK` with the name `let` in its place (`make_let_block`).
+                                             # local function. `name` is `if` around the test of a list (`is_own_test`), and else 0. The check works on a `NODE_BLOCK` with the name
+                                             # `let` in its place (`make_let_block`).
 const NODE_LOCAL = 74                        # `local count = 1`: its new variables, as those of a `let`. For the check, `name` is that of one new variable, and the child is its written type, or it has none.
 const NODE_STEPS = 75                        # only in the checker: some statements, and then a value, in the place of a value (`BlockValue.gl`). `name` is the hidden variable that the statements
                                              # give the value to, or 0. When no path comes to the value, the type is `nothing`, and a cut node has only the statements. A node with
                                              # the name `nothing` holds a call that can come without a value, and then `nothing`
+
+const NODE_PATTERN = 76                      # a pattern such as `r"[a-z]+"i`, or the text of a change such as `s"\1"`: `name` is the literal as it is written. The checker puts the read of
+                                             # its constant in its place, so no code of a function has one.
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -216,14 +223,42 @@ function is_counted(values::Node)
     return has_range_form(values) && values.type == 0
 end
 
-# The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple, or the one place.
+# The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple and of the tuples in it, or the one place.
 function list_given_places(node::Node)
     if node.kind == NODE_FOR
-        return node.children[3].children
+        return list_tuple_places(node.children[3])
     elseif node.children[1].kind == NODE_TUPLE
-        return node.children[1].children
+        return list_tuple_places(node.children[1])
     end
     return [node.children[1]]
+end
+
+# Whether a tuple of places has another tuple in it, as in `for (index, (name, value)) in items`. The check works on a tree without one (`open_inner_tuples!`).
+function has_inner_tuple(tuple::Node)
+    for place in tuple.children
+        if place.kind == NODE_TUPLE
+            return true
+        end
+    end
+    return false
+end
+
+# The places in a tuple and in the tuples in it, from left to right.
+function list_tuple_places(tuple::Node)::Vector{Node}
+    if !has_inner_tuple(tuple)
+        return tuple.children
+    end
+    found = Node[]
+    for place in tuple.children
+        if place.kind == NODE_TUPLE
+            for inner in list_tuple_places(place)
+                push!(found, inner)
+            end
+        else
+            push!(found, place)
+        end
+    end
+    return found
 end
 
 # Whether a node itself gives a variable a value: an assignment, a `try` with a name for its exception, or a local function. The nodes in it do not count.
@@ -284,7 +319,7 @@ end
 # The names of the variables in the parentheses of a loop or of an argument of a closure.
 function list_part_names(names::TextTable, tuple::Node)
     found = Int[]
-    for place in tuple.children
+    for place in list_tuple_places(tuple)
         if !is_unused_name(names, place.name)
             push!(found, place.name)
         end
@@ -304,6 +339,27 @@ end
 
 function is_struct(node::Node)
     return node.kind == NODE_STRUCT || node.kind == NODE_MUTABLE_STRUCT
+end
+
+# The bits of a `primitive type`, or 0 for each other definition. Its tree is that of a struct that can not change, because a value of both lies in its place without an address.
+function get_primitive_bits(node::Node)
+    if node.kind == NODE_STRUCT
+        for child in node.children
+            if child.kind == NODE_INTEGER
+                return child.name
+            end
+        end
+    end
+    return 0
+end
+
+function is_primitive_type(node::Node)
+    return get_primitive_bits(node) != 0
+end
+
+# Whether a node is a struct whose fields stand in lines of their own. A `primitive type` stands in one line.
+function has_field_lines(node::Node)
+    return is_struct(node) && !is_primitive_type(node)
 end
 
 # Whether a node is a value that is written in the text: a number, a character, a symbol, a `Bool` or a text.
@@ -346,11 +402,11 @@ function is_type_definition(node::Node)
     return is_struct(node) || node.kind == NODE_ABSTRACT_TYPE
 end
 
-# The fields of a struct as a block. It has the number of the struct, so its notes are those of the struct.
+# The fields of a struct as a block. It has the number of the struct, so its notes are those of the struct. A `primitive type` has none.
 function get_field_block(node::Node)
     fields = Node[]
     for child in node.children
-        if child.kind != NODE_SUPERTYPE && child.kind != NODE_TYPE_PARAMETERS
+        if child.kind != NODE_SUPERTYPE && child.kind != NODE_TYPE_PARAMETERS && child.kind != NODE_INTEGER
             push!(fields, child)
         end
     end
@@ -439,6 +495,11 @@ function has_paths(node::Node)
     return node.kind == NODE_BLOCK || node.kind == NODE_TRY || node.kind == NODE_LET || node.kind == NODE_IF && !is_guard(node)
 end
 
+# Whether a node is the `let` that the parser puts around the test of a list which makes a variable. The text has only the test, which is the one statement of the block.
+function is_own_test(node::Node)
+    return node.kind == NODE_LET && node.name == NAME_IF
+end
+
 # Whether a block is the one that stands for a `let` in the check. It is a scope with variables of its own.
 function is_let_block(node::Node)
     return node.kind == NODE_BLOCK && node.name == NAME_LET
@@ -460,6 +521,16 @@ function list_new_names(names::TextTable, variable::Node)
         return Int[]
     end
     return [variable.name]
+end
+
+# Whether a `let` or a `local` makes a variable with a name.
+function makes_variable(names::TextTable, node::Node, name::Int)
+    for variable in get_new_variables(node)
+        if has_number(list_new_names(names, variable), name)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a part of a node is a scope of its own: the block of a loop, and each block of a `try`.
@@ -567,14 +638,24 @@ function asks_type_fields(name::Int)
     return name == NAME_HASFIELD || name == NAME_FIELDTYPE || name == NAME_FIELDNAMES || name == NAME_FIELDCOUNT
 end
 
-# Whether a name is a function of the language that asks a question about a type, such as `supertype`. `S <: T` is an operator.
+# Whether a name is a function of the language that asks a question about a type, such as `supertype`, or about more than one, as `promote_type`. `S <: T` is an operator.
 function asks_type(name::Int)
     return name >= NAME_NAMEOF && name <= NAME_ISBITSTYPE
 end
 
-# Whether a name is a function of the language that gives an array of types: `subtypes` or `list_argument_types`.
+# Whether a name is a function of the language that gives an array of types: `subtypes`, `list_argument_types` or `uniontypes`.
 function lists_types(name::Int)
-    return name == NAME_SUBTYPES || name == NAME_LIST_ARGUMENT_TYPES
+    return name >= NAME_SUBTYPES && name <= NAME_UNIONTYPES
+end
+
+# Whether a name is a function that gives an array of the types that belong to one type: `subtypes` or `uniontypes`.
+function lists_types_of_type(name::Int)
+    return name == NAME_SUBTYPES || name == NAME_UNIONTYPES
+end
+
+# Whether a call of `rem` is `x % T` with a type of whole numbers in the text, which gives the low bits of `x` as a number of this type.
+function gives_low_bits(node::Node)
+    return node.name == NAME_REM && length(node.children) == 2 && node.children[2].kind == NODE_NAME && is_integer_type(node.children[2].name)
 end
 
 # Whether a name tests which kind of type a type is, such as `isabstracttype`.
@@ -646,10 +727,10 @@ function has_jump(node::Node)::Bool
 end
 
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
-# or `a + b`, or the read of a scoped value or of a computed constant. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
+# or `a + b`, or the read of a scoped value or of a computed constant. `target` is then the place of its slot in the called slots. A `hasmethod` and a `which` only name a slot.
 function calls_method(node::Node)
     return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_LIST_CALL || node.kind == NODE_CONSTANT_READ ||
-                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
+                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD && node.name != NAME_SIGNATURE)
 end
 
 # Whether a node is a method of the call of a value, such as `function (limit::AtLeast)(value::Int)`. The value is its first argument.
@@ -862,7 +943,7 @@ function read_node_start!(reader::TextReader, names::TextTable)
     name = 0
     if kind == NODE_INTEGER || kind == NODE_BOOL || kind == NODE_CHARACTER
         name = read_integer(reader.text, first, last - 1)
-    elseif last > first || kind == NODE_TEXT || kind == NODE_SYMBOL || kind == NODE_COMMAND
+    elseif last > first || kind == NODE_TEXT || kind == NODE_SYMBOL || kind == NODE_COMMAND || kind == NODE_PATTERN
         name = get_number!(names, get_text_part(reader.text, first, last - 1))
     end
     reader.place = last + 1

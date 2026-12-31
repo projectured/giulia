@@ -167,11 +167,13 @@ function test_constant_in_code_has_each_value()
            are_rejected(["const A = +"], 1, CONSTANT_FORM)
 end
 
-function test_scoped_value_in_code_has_each_first_value()
+function test_scoped_value_has_each_first_value()
     return find_wrong_form([
+        ExpectedText("const A = ScopedValue( f( b ) )", "const A = ScopedValue(f(b))\n"), ExpectedText("const A = ScopedValue{Int}( 1+2 )", "const A = ScopedValue{Int}(1 + 2)\n"),
+        ExpectedText("const A = ScopedValue{Any}(x -> x)", "const A = ScopedValue{Any}(x -> x)\n"), ExpectedText("const A = ScopedValue([1]) # one", "const A = ScopedValue([1])                   # one\n"),
         ExpectedText("@m const A = ScopedValue( 0 )", "@m const A = ScopedValue(0)\n"), ExpectedText("@m const A = ScopedValue{Int}(f(b))", "@m const A = ScopedValue{Int}(f(b))\n")], "", "", "", "") == "" &&
            are_read(make_quote_texts([":(const A = ScopedValue(\$a))", ":(const \$a = ScopedValue{\$b}(\$(f(a))))"])) &&
-           are_rejected(["@m const A = ScopedValue()", "@m const A = ScopedValue{Int}(; b)", "@m const A = ScopedValue{Int}(; b = 1)", "@m const A = ScopedValue(1, 2)", "@m ScopedValue(1)", "const A = ScopedValue(f(b))"], 1, SCOPED_VALUE_FORM)
+           are_rejected(["@m const A = ScopedValue()", "@m const A = ScopedValue{Int}(; b)", "@m const A = ScopedValue{Int}(; b = 1)", "@m const A = ScopedValue(1, 2)", "@m const A = ScopedValue(b::Int)", "const A = ScopedValue(b::Int)", "@m ScopedValue(1)", "const A = ScopedValue(f(b), 1)", "const A::Int = ScopedValue(f(b))"], 1, SCOPED_VALUE_FORM)
 end
 
 function test_macro_call_refuses_a_macro_of_julia_and_of_a_module()

@@ -110,7 +110,7 @@ const OPEN_STRUCTS = """
     end
     """
 
-const OPEN_STRUCT_NAMES = ["Box", "AbstractBox", "AbstractPair", "Cell", "Two", "Fixed", "Vector", "NamedTuple", "Bin", "Label", "Box{Int}", "Item"]
+const OPEN_STRUCT_NAMES = ["Box", "AbstractBox", "AbstractPair", "Cell", "Two", "Fixed", "Vector", "NamedTuple", "Bin", "Label", "Box{Int}", "Item", "Type", "AbstractVector", "AbstractMatrix"]
 
 @testset "a struct type without its type parameters is a value" begin
     questions = ["pick(#)", "name(#)", "typeof(#)", "string(#)", "ask(#)", "compare_boxes(#)", "# isa DataType", "# isa UnionAll", "# isa Type", "ismutable(#)", "isbits(#)",
@@ -125,6 +125,7 @@ const OPEN_STRUCT_NAMES = ["Box", "AbstractBox", "AbstractPair", "Cell", "Two", 
                     "get_kind(Cell{Label}) === Cell", "count_types([Box, Cell])", "count_types(UnionAll[Box, hide(Box), Vector])", "typeof([Box])", "typeof(Type[Box, Int])",
                     "typeof([Box, Int])", "Kinds(Box, Cell)", "Kinds(hide(Cell), hide(Int)).type === Cell", "catch_call(() -> Kinds(hide(Int), Int))", "catch_call(() -> DataType[hide(Box)])",
                     "hasfield(AbstractBox, :value)", "hasfield(hide(AbstractBox)::Type, :value)", "catch_call(() -> fieldcount(hide(AbstractBox)::Type))",
+                    "catch_call(() -> call_value(Label, 1))", "catch_call(() -> call_value(hide(Box), 1))",
                     "supertype(Cell)", "supertype(Fixed)", "supertype(AbstractBox)",
                     "supertype(hide(Cell)::Type)", "supertype(hide(Fixed)::Type)", "supertype(hide(AbstractPair)::Type)",
                     "get_itself(Box)", "get_itself(Vector)", "get_itself(hide(Box))", "get_itself(hide(Vector))", "get_itself(hide(Box{Int}))", "get_itself(hide(Label))",
@@ -182,7 +183,7 @@ const CELL_KINDS = """
     calls = ["$call($kind, $value)" for kind in kinds for (call, items) in ("wrap" => values, "copy_cell" => ["MutableCell(1)", "hide(ReactiveCell{Any}(1))"], "copy_items" => ["[1, 2]", "hide(Any[1, \"a\"])"])
              for value in items]
     append!(calls, ["copy_same($cell)" for name in ("MutableCell(1)", "ReactiveCell(1)", "MutableCell{Any}(1)", "ReactiveCell{Any}(\"a\")") for cell in (name, "hide($name)")])
-    types = [filter(!=("NamedTuple"), OPEN_STRUCT_NAMES); "Two{Int,String}"; "Fixed{Vector{Box{Int}}}"; "ReactiveCell{Int}"; "Vector{Int}"; "Any"; "Int"; "Bool"; "String"; "Symbol"; "Nothing"; "DataType"; "UnionAll"; "Number";
+    types = [filter(!in(("NamedTuple", "Type", "AbstractVector", "AbstractMatrix")), OPEN_STRUCT_NAMES); "Two{Int,String}"; "Fixed{Vector{Box{Int}}}"; "ReactiveCell{Int}"; "Vector{Int}"; "Any"; "Int"; "Bool"; "String"; "Symbol"; "Nothing"; "DataType"; "UnionAll"; "Number";
              "ErrorException"; "typeof(hide)"]
     append!(calls, ["$call($type)" for name in types for type in (name, "hide($name)") for call in ("find_kind", "describe_kind")])
     tuple_types = ["Tuple{Int,Int}", "Tuple{}", "Tuple", "@NamedTuple{a::Int}", "@NamedTuple{}", "NamedTuple", "Tuple{Int,Any}", "@NamedTuple{a}", "typeof((1, \"a\"))", "typeof(hide((1, \"a\")))", "typeof(hide((a = 1,)))"]
@@ -190,7 +191,7 @@ const CELL_KINDS = """
     @test find_call_differences(OPEN_STRUCTS * CELL_KINDS, ["string($call)" for call in calls]) == []
 end
 
-# `Type` and `Val` stand for other types too, so their type is `UnionAll`. In a text they are no values yet, and only a run gets them from the braces of a value.
+# `Type` and `Val` stand for other types too, so their type is `UnionAll`. In a text `Val` is no value yet, and only a run gets it from the braces of a value.
 const HELD_TYPES = """
     function ask_held(::Fixed{K}) where {K}
         return string(hide(K), " ", K isa DataType, K isa UnionAll, K isa Type, " ", nameof(K), isabstracttype(K), isconcretetype(K), isstructtype(K), ismutabletype(K), isbitstype(K))
@@ -232,9 +233,6 @@ end
     ends = ["get_type_without_braces(hide(Tuple{Vararg{Int}})::Type)" => "`get_type_without_braces` takes no Tuple{Vararg{Int64}} yet",
             "get_type_without_braces(hide(Ptr{Int})::Type)" => "`get_type_without_braces` takes no Ptr{Int64} yet",
             "get_type_without_braces(hide(Union{Int,String})::Type)" => "`get_type_without_braces` takes no union, as in Julia",
-            # No `catch` takes this end, because Julia makes the struct.
-            "catch_call(() -> call_value(Label, 1))" => "Giulia has no call of a type that only the run knows yet, and Julia has one",
-            "catch_call(() -> call_value(hide(Box), 1))" => "Giulia has no call of a type that only the run knows yet, and Julia has one",
             "supertype(hide(Vector)::Type)" => "`supertype` takes no Vector, because the type above it in Julia is a `DenseVector`, which is no value in the language",
             "supertype(hide(Two)::Type)" => "`supertype` takes no Two, because the type above it in Julia is AbstractPair with the type parameters of Two, which is no value in the language"]
     text, runs = make_call_program(OPEN_STRUCTS, ["string($(first(pair)))" for pair in ends])

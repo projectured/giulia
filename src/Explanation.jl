@@ -142,7 +142,7 @@ end
 # The kinds of types in `runtime/TracedRun.h`.
 const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3, "Int32" => 4, "UInt32" => 5, "UInt64" => 6, "Int8" => 7, "Int16" => 8,
                         "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
-                        "DataType" => 21, "UnionAll" => 21, "Union" => 21, "Val" => 27)
+                        "DataType" => 21, "UnionAll" => 21, "Union" => 21, "Core.TypeofBottom" => 21, "Val" => 27)
 const KIND_ADDRESS = 16
 const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION, KIND_TUPLE, KIND_OPEN_TUPLE, KIND_NAMED_TUPLE, KIND_OPEN_NAMED_TUPLE =
     17, 18, 19, 20, 22, 23, 24, 25, 26
@@ -243,10 +243,10 @@ end
 
 is_select_slot(slot::String) = startswith(slot, Compiler.SELECT_SLOT_START)
 
-"Whether a slot is data that code reads: the description of a type, a block `methods f(T)`, `has f(T)`, `properties f(T)` or `forms Box`, the name of a field, or the names of calls."
+"Whether a slot is data that code reads: the description of a type, a block such as `methods f(T)` or `forms Box`, the name of a field, the calls of a type and the questions about them, or the names of calls."
 is_data_slot(slot::String) = is_type_slot(slot) || is_block_slot(slot) ||
                               startswith(slot, Compiler.FIELD_SLOT_START) || startswith(slot, Compiler.FORMS_SLOT_START) || startswith(slot, Compiler.ENDED_SLOT_START) ||
-                              is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
+                              is_type_list_slot(slot) || startswith(slot, Compiler.CALLS_SLOT_START) || startswith(slot, Compiler.ASKS_SLOT_START) || startswith(slot, Compiler.SIGNATURE_SLOT_START) || slot == Compiler.CALL_NAMES_SLOT
 
 "Whether a slot is a block with methods, which only the run process reads: `methods f(T)`, `has f(T)` or `properties f(T)`."
 is_block_slot(slot::String) = any(start -> startswith(slot, start), (Compiler.METHODS_SLOT_START, Compiler.HAS_SLOT_START, Compiler.PROPERTIES_SLOT_START))

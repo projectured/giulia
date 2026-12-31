@@ -128,6 +128,11 @@ const COMPUTED_TYPES = """
     function show_named(first, second)::String
         return string(show_type(Named(first, second)), " ", show_type(Named(first, 3)))
     end
+    # The braces of a call hold the type of a value too, and not only those of `new`.
+    function show_called(first, second)::String
+        cell = Cell{typeof(first)}(first)
+        return string(show_type(cell), " ", cell.value === first, " ", show_type(Constant{typeof(second)}(second)))
+    end
     function show_wide(first, second)::String
         wide = Wide(first, second, second, first)
         return string(show_type(wide), " ", wide.a === first, " ", wide.b === second, " ", wide.i, " ", wide.j, " ", length(wide.k))
@@ -159,7 +164,7 @@ const COMPUTED_TYPES = """
     """
 const COMPUTED_VALUES = ["1", "2.5", "\"x\"", "nothing", "true", "'a'", ":name", "UInt8(7)", "Label(1)", "Tag(\"a\")", "[1]", "Any[1, \"x\"]", "Item[Label(1)]", "Cell{Int}(1)", "Cell{Any}(1)",
                          "Constant{String}(\"x\")", "Pair2(1, \"x\")", "Link(1)"]
-const COMPUTED_FUNCTIONS = ["show_pair", "show_nested", "show_document", "show_held", "show_link", "show_empty", "show_wide", "show_selected", "show_many"]
+const COMPUTED_FUNCTIONS = ["show_pair", "show_nested", "show_document", "show_held", "show_link", "show_empty", "show_called", "show_wide", "show_selected", "show_many"]
 
 @testset "`new` computes the types of a struct from its values" begin
     pairs = [(value, other) for value in COMPUTED_VALUES for (place, other) in enumerate(COMPUTED_VALUES) if value == other || place % 5 == length(value) % 5]
@@ -279,8 +284,7 @@ end
     limited_box = "struct Box{T<:Item}\n value::T\n function Box(value)\n return new{typeof(value)}(value)\n end\nend"
     make_text(call) = "struct Box{T}\n value::T\n function Box(value)\n return $call\n end\nend"
     for (call, message) in ("new{typeof(1)}(value)" => form, "new{typeof(value, value)}(value)" => form, "new{string(value)}(value)" => form,
-                            "new{typeof(value)}(value; size = 1)" => "`new` takes no keyword",
-                            "Box{typeof(value)}(value)" => "only `new` takes `typeof` of a variable in its braces, as in `new{typeof(value)}(value)`")
+                            "new{typeof(value)}(value; size = 1)" => "`new` takes no keyword")
         reading = CompilerInJulia.read_definitions(make_text(call), CompilerInJulia.make_names())
         @test (call, [last(split(text, "`: "; limit = 2)) for text in unique(reading.error_messages)]) == (call, [message])
     end

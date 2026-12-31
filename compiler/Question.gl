@@ -1004,7 +1004,8 @@ end
 # Whether the program has the method in a slot.
 function has_method_source!(program::Program, slot::Int)
     if has_slot_start(program.names, slot, CONSTANT_SLOT_START)
-        return is_computed_constant(read_constant(program, get_input_text!(program, ASK_SOURCE, get_constant_name(program, slot))))
+        return is_literal_constant(get_text(program.names, get_constant_name(program, slot))) ||
+               is_computed_constant(read_constant(program, get_input_text!(program, ASK_SOURCE, get_constant_name(program, slot))))
     end
     return get_input_text!(program, ASK_SOURCE, slot) != ""
 end
@@ -1080,7 +1081,9 @@ end
 # The name that a person sees for a name of a definition. The sources of a bound program have the long number of a thing in its place.
 function ask_shown_name(program::Program, name::Int)
     text = get_text(program.names, name)
-    if !is_thing_number(text)
+    if is_literal_constant(text)
+        return read_literal_name(text)
+    elseif !is_thing_number(text)
         return text
     end
     return ask(program, ASK_NAME, name)
@@ -1118,6 +1121,8 @@ function describe_missing_thing(program::Program, name::Int, start::String, role
         return combine_texts([start, text, "; the condition on which tasks wait is `Base.Condition`"])
     elseif text == "parse_code" || text == "parse_written_code"
         return combine_texts([start, text, "; `giulia merge giulia-parser <branch> --only ", text, " --with-used` brings it into a branch"])
+    elseif text == "run_code"
+        return combine_texts([start, text, "; `giulia merge giulia-compiler <branch> --only run_code parse_code showerror --with-used` brings it into a branch"])
     elseif !is_thing_number(text)
         return combine_texts([start, text])
     elseif !has_thing(program, name)
@@ -1498,8 +1503,17 @@ function read_source(program::Program, source::String)
     return reading.definitions[1].tree
 end
 
-# The tree in a slot, or a `NODE_NONE`. Each call gives a new tree, so the caller can change it.
+# The tree in a slot, or a `NODE_NONE`. Each call gives a new tree, so the caller can change it. A method of `show` gives no value in it.
 function ask_tree(program::Program, slot::Int)
+    tree = ask_whole_tree(program, slot)
+    if drops_results(tree)
+        drop_results!(program.names, tree.children[3])
+    end
+    return tree
+end
+
+# The same with each value that a `return` of the text gives.
+function ask_whole_tree(program::Program, slot::Int)
     text = ask(program, ASK_TREE, slot)
     if text == ""
         return make_node(NODE_NONE, 0, Node[])
@@ -1512,7 +1526,7 @@ end
 # The tree of a definition of the program as its text writes it, with each name for a type. In a program without such names it is the tree that the checker reads, but not
 # for the condition of a struct with type parameters, whose text does not have them.
 function ask_written_tree(program::Program, slot::Int)
-    tree = ask_tree(program, slot)
+    tree = ask_whole_tree(program, slot)
     if length(ask_type_names(program)) == 0 && !(is_maintained_condition(tree) && has_type_parameters(tree))
         return tree
     end

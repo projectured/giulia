@@ -6,15 +6,26 @@ mutable struct StateOrder
     answered_count::Int                      # `place_new_answers!` looked at so many questions of `program.answered`
     asked_count::Int                         # and at so many of `program.asked`
     numbers::Vector{Int}                     # the questions in their order
+    blocks::TypeBlocks                       # the blocks with the constructors of types that wait for a call of a type which only the run knows
+    marks_of_types::Vector{Int}              # `list_type_marks`
+    reached::NumberMap                       # those of these marks that the program has, and the blocks that wait no more
+    marked::Vector{MarkedQuestion}
+    used_properties::NumberMap               # the open uses of properties whose codes the walk has: the slots `select f(T)`, and the calls without the name of the property
+end
+
+# A question whose answer names a mark, by the place of the mark in `list_type_marks`.
+struct MarkedQuestion
+    mark::Int
+    number::Int
 end
 
 const NEW_NAME = 36028797018963968           # 2^55, more than each number of a name in the store
 
 # Give each question that got another record or another input a place, and answer the functions of the slots with a tree that the compiler makes. A computation that stops can ask a question that its
 # last run does not ask. When no record names such a question, it gets no place, and it keeps its mark: the memory of a holder keeps the answer, and a record of a later write can name the question.
-function order_states!(program::Program, has_parent::Bool)::Vector{Int}
+function order_states!(program::Program, has_parent::Bool)::StateOrder
     mix_new_answers!(program)
-    order = StateOrder(has_parent, program.order_marks, 0, 0, Int[])
+    order = StateOrder(has_parent, program.order_marks, 0, 0, Int[], make_type_blocks(), list_type_marks(program.names), make_number_map(), MarkedQuestion[], make_number_map())
     for family in list_called_families(program)
         answer_made_slot!(program, make_selection_slot(program.names, FORMS_SLOT_START, family))
     end
@@ -26,10 +37,14 @@ function order_states!(program::Program, has_parent::Bool)::Vector{Int}
     index = 1
     while index <= length(order.numbers)
         while index <= length(order.numbers)
-            answer_made_slots!(program, order.numbers[index], has_own_property)
+            answer_made_slots!(program, order, order.numbers[index], has_own_property)
             index = index + 1
         end
         place_new_answers!(order, program)
+        if index > length(order.numbers)
+            answer_type_blocks!(order, program)
+            place_new_answers!(order, program)
+        end
     end
     for number in order.numbers
         order.marks[number] = UInt8(0)
@@ -39,7 +54,50 @@ function order_states!(program::Program, has_parent::Bool)::Vector{Int}
             order.marks[number] = UInt8(0)
         end
     end
-    return order.numbers
+    return order
+end
+
+# Answer the questions about the blocks that wait, when the program has a call that can reach them. A program without such a call has no answer about a constructor that nothing calls. When an edit
+# brings the first call, each definition that did not change can name a block too, and only a walk over the whole program finds these blocks.
+function answer_type_blocks!(order::StateOrder, program::Program)
+    marks = order.marks_of_types
+    is_new = false
+    for index in 1:length(marks)
+        is_noted = false
+        for marked in order.marked
+            is_noted = is_noted || marked.mark == index
+        end
+        if find_value(order.reached, marks[index]) == 0 && (is_noted || has_waiting_blocks(order.blocks)) && (is_noted || order.has_parent && has_type_mark(program, marks, index, false))
+            set_value!(order.reached, marks[index], 1)
+            is_new = is_new || order.has_parent && !has_type_mark(program, marks, index, true)
+        end
+    end
+    if is_new
+        find_needed_slots!(program)
+    end
+    blocks = Int[]
+    release_type_blocks!(order.blocks, program.names, order.reached, blocks)
+    for slot in blocks
+        answer_made_slot!(program, slot)
+    end
+end
+
+# Whether an answer of the program names the mark at a place of `marks`, or an answer of the program before the edit.
+function has_type_mark(program::Program, marks::Vector{Int}, index::Int, is_before::Bool)
+    link = program.store
+    for item in read_list(link.store, LIST_TYPE_MARKS + index - 1)
+        number = load_stored_question!(program, item)
+        answer = 0
+        if is_before
+            answer = link.questions[number].answer
+        elseif get_question_state(program, number) == STATE_VALID
+            answer = program.questions[number].answer
+        end
+        if answer != 0 && has_number(read_reached_slots(program, get_answer_text!(program, answer)), marks[index])
+            return true
+        end
+    end
+    return false
 end
 
 # The questions with a new record that a build asked, or that an answer for it read, in the order of the names. Most answers of a build come from records of the store, so a build without an edit has

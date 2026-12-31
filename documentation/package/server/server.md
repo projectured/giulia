@@ -396,6 +396,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [LateCode.gl](../../../server/LateCode.gl) | the machine code that the server makes only when a test calls its function |
 | [WaitingCalls.gl](../../../server/WaitingCalls.gl) | the calls that waited when a run ended, with the expression of each one, for the answers |
 | [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
+| [PatternCheck.gl](../../../server/PatternCheck.gl) | reads each pattern of a program such as `r"[a-z]+"` one time, as a test runs, and reports a wrong one |
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
 | [VersionAnswer.gl](../../../server/VersionAnswer.gl) | the versions in the changes of an answer; `versions`; `show --version` |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
@@ -410,10 +411,12 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [BranchRule.gl](../../../server/BranchRule.gl) | the setting `tests`: the candidate, and what its tests must show |
 | [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
 | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl), [KeptBuild.gl](../../../server/KeptBuild.gl), [KeptSlots.gl](../../../server/KeptSlots.gl), [ExecutableSlots.gl](../../../server/ExecutableSlots.gl) | the seed; an executable; the parts that a build takes from an earlier one; when the list of the slots stays; which slots an executable has |
+| [OwnStore.gl](../../../server/OwnStore.gl), [OwnStoreBuild.gl](../../../server/OwnStoreBuild.gl) | the store of a program that compiles new code: how the program finds it, and which builds `collect` keeps ([executable.md](../runtime/executable.md#the-own-store-of-a-program)) |
 | [FaultPlace.gl](../../../server/FaultPlace.gl) | the names of the calls that waited at its fault, for `explain-fault` |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
 | [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl), [InstanceUpdate.gl](../../../server/InstanceUpdate.gl) | the keeper; the loop of the server; the holders; the instances; an update of an instance |
 | [Tools.gl](../../../server/Tools.gl) | the branch `tools`, the merge of an instance, and the answers to the questions of the code of a request |
+| [ParserBranch.gl](../../../server/ParserBranch.gl) | the branches `giulia-parser` and `giulia-compiler`, with a prefix on each name of the compiler ([run-code.md](../parser/run-code.md#the-names-of-the-compiler)) |
 | [Usage.gl](../../../server/Usage.gl), [Command.gl](../../../server/Command.gl) | the page of the [help](../runtime/runtime.md#the-help) that an agent reads after a wrong command; the answer to each command |
 | [groups](../../../server/groups) | the files of the server in their order. A file uses only the files above it. |
 | [build.jl](../../../server/build.jl) | builds the server with the Julia package, for the tests ([build-guide.md](../../guide/build-guide.md)) |
@@ -430,6 +433,10 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [HashTest.gl](../../../test/HashTest.gl) | SHA-256 and SHA-1 of the texts of the standard, and of one list of bytes for each length from 0 to 200, with the answers of stock Julia |
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [CollectBesideRunTest.jl](../../../test/CollectBesideRunTest.jl) | `build`, `test`, `profile` and `explain` give the right answer when a `collect` ends in the middle of them, and the store keeps no wrong result |
+| [RunCodeTest.jl](../../../test/RunCodeTest.jl) | a program takes the compiler from the branch `giulia-compiler` and runs new code: the values are those of stock Julia |
+| [RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) | in such a program, an error leaves the program in work, an edit and a `collect` of the store do not hurt it, and `build` refuses the compiler of another version |
+| [NewValueTest.jl](../../../test/NewValueTest.jl) | finished code shows, compares and hashes a value whose type only new code makes, as stock Julia does, and no such value ends the program |
+| [OwnStoreTest.jl](../../../test/OwnStoreTest.jl) | a program finds the store that built it, also after an edit, a new build and a `collect`, and it gives the reason when there is no store or another one |
 | [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |
 | [BuildTest.jl](../../../test/BuildTest.jl), [KeptBuildTest.jl](../../../test/KeptBuildTest.jl), [ExecutableSlotsTest.jl](../../../test/ExecutableSlotsTest.jl), [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl), [FaultPlaceTest.jl](../../../test/FaultPlaceTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the parts of the last build that the next one takes; the functions that an executable has; an executable with tasks and files; the seed; the start of a clone; a clone whose server has an error, or whose first start ends early |
 

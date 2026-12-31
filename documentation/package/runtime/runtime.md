@@ -211,6 +211,8 @@ The process keeps a table of the types that its code names and of those that it 
 [Description.gl](../../../compiler/Description.gl) writes, so the search, the print, `===` and the selection work with such a type as with each other one. For a struct, the block `forms Box` says how each type
 with the name `Box` looks: the calls of its values, the limits of the type parameters, the types above it, and the types of the fields.
 
+- **`kind{V}` takes the same way** when only the run knows the type in `kind`. The question `%braces` of [TypeQuestion.h](../../../runtime/TypeQuestion.h) gets the type and an array with the values of the braces (`fill_braces`). The search in the table of the known
+  types comes first, and then the block `forms Box`, which the block `calls Box` names.
 - **`make_type` keeps the last types that it gave,** by the address of the form and the address of the list, because equal lists have one address. A loop that makes the same types again reads no form, which takes about half of the
   instructions away. The list has 256 places with two types each, and the older one of the two goes away first. The place follows from an address, which is another one in each run. So two types of one loop can
   get the same place, and with one type in each place they push each other out at each turn. An update of an instance empties this list and the table of the known types, so the next use finds the types of the new program.
@@ -257,7 +259,12 @@ All tuples with names have another number, and the first part of each one is a s
 `hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
 gives `false`, and the row gets the entry 0, so a call with these types stops as on a miss ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
 
-`invoke` with `typeof` of such a value asks `select_method` as a call does. At the place of a written type, it gives this type in place of the type of the value
+`applicable`, a `hasmethod` about a function value and `which` ask `answer_type_question` with the array of the function and the values or the types. [MethodQuestion.h](../../../runtime/MethodQuestion.h) finds the block `asks typeof(f)`
+in the description of the function, reads the entry for this count of values, and asks `has_method` with the types of the values. When no method of the program fits, the entry says whether the language takes the
+values itself ([decision 361](../../design/architecture-decisions.md#361-a-question-about-the-methods-of-a-function-takes-each-function-that-is-a-value)).
+
+`invoke` with `typeof` of such a value asks `select_method` as a call does. At the place of a written type, it gives this type in place of the type of the value.
+When the method can have type parameters, the block has `WRITTEN_MARK`, and the types of the values stand behind these types: they give the type parameters of the method that the first ones select
 ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
 
 ## The operations with open types
@@ -611,10 +618,12 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
 | [InstanceRun.c](../../../runtime/InstanceRun.c) | `giulia run-instance`: an instance; `giulia_send_question` and `giulia_read_answer`, which the tools of an agent call to ask the server, and the word that keeps or drops the edit of a request |
 | [FloatText.c](../../../runtime/FloatText.c) | the shortest text of a float that reads back as the same float, as `show` and `string` of Julia write it; the first 64 bits of a power of five |
+| [DigitText.h](../../../runtime/DigitText.h) | the decimal digits of a whole number, for the text of a number in `Machine.c` and for the digits of a float |
 | [NumberText.c](../../../runtime/NumberText.c) | reads the number in a text, for `parse` and `tryparse`, and makes the messages of the exceptions of Julia |
 | [FloatArithmetic.c](../../../runtime/FloatArithmetic.c) | `^` of floats and of whole numbers as Julia computes it, and an exact `fma` and remainder, so that the run process needs no `libm` |
 | [ShownValue.h](../../../runtime/ShownValue.h) | a part of `Machine.c`: what the print in the language asks about a value of an open type, and the names in a text ([The print of a value](../compiler/machine-code.md#the-print-of-a-value)) |
 | [TypeQuestion.h](../../../runtime/TypeQuestion.h) | a part of `Machine.c`: the answers to the questions about a type that only the run knows, the names of types and functions as symbols, and the arrays of `subtypes` and `list_argument_types` ([A question about a type](../compiler/machine-code.md#a-question-about-a-type)) |
+| [MethodQuestion.h](../../../runtime/MethodQuestion.h) | a part of `Machine.c`: the answers to `applicable`, to a `hasmethod` about a function value and to `which`, from the blocks `asks typeof(f)` and `signature f(Any)` |
 | [JoinedType.h](../../../runtime/JoinedType.h) | a part of `Machine.c`: the nearest type above two types that only the run knows, as `typejoin` of Julia |
 | [PromotedType.h](../../../runtime/PromotedType.h) | a part of `Machine.c`: the type of the elements of `[a, b]` for values whose types only the run knows, as `promote_type` of Julia, and that of a list from a rule, as `promote_typejoin` |
 | [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value that ends a run in `giulia`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol; `is_space` says what `isspace` of Julia says |

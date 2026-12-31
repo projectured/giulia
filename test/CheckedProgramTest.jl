@@ -95,7 +95,7 @@ end
     @testset "the check of an exact code does not depend on the questions before" begin
         slot = "count_items(Int) where {_}"
         # The limit of `P` blocks the method, and the exact code has an error of its own. In the second program the method has the error, so it blocks the exact code.
-        item_text = "struct Item\n size::Missing\nend\nfunction count_items(size::Int) where {P<:Item}\n return count_items(8)\nend\n"
+        item_text = "struct Item\n size::Absent\nend\nfunction count_items(size::Int) where {P<:Item}\n return count_items(8)\nend\n"
         error_text = "function count_items(size::Int) where {P}\n count_items(8)\n return missing_name(size)\nend\n"
         for (text, messages, obstacle, first_error) in ((item_text, ["count_items(Int) calls itself and has no written result type"], nothing, "Item"),
                                                         (error_text, [], "count_items(Int)", "count_items(Int)"))
@@ -117,7 +117,7 @@ end
         @test checks["test_all()"].blocked_by == "count_all(Any) where {Box{Int}}"
         @test Giulia.find_obstacles(checks)["test_all()"] == "count_all(Any)"
         # The type is right first, and an edit brings the error.
-        before = make_checked_program(make_program(replace(item_text, "Missing" => "Int")))
+        before = make_checked_program(make_program(replace(item_text, "Absent" => "Int")))
         program = make_program_like(before.program, item_text)
         @test is_same(make_checked_program(program, before), make_checked_program(program))
     end

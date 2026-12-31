@@ -42,8 +42,9 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 12 get the setting `copy limit=0`. They say which
-functions an edit compiles, so they hold only when no function is copied into another. The command gives the files the setting in the variable
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 15 get the setting `copy limit=0`. 12 of them say which
+functions an edit compiles, so they hold only when no function is copied into another. `RunCodeTest`, `RunCodeProgramTest` and `NewValueTest` compile most of the compiler as a program under
+test, and without copies this costs fewer instructions. The command gives the files the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer with fewer cores or with less than 2 GB of free memory for each one. In a job with a memory limit, the free memory is that of the job. A file has limits:
 [429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` can use 490 G instructions, because it compiles the whole server and grows with it. `KeptAnswerTest` and `KeptBoundTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
@@ -280,7 +281,7 @@ When a run is red, read its summary on the page that `gh run view <number> --web
 Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
 [night.yml](../../.github/workflows/night.yml). It has a job for each [random comparison](#the-random-comparisons), with the count of a
 night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, a job with three processes for 40 minutes for each kind of
-[the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands), one for [the faults](#the-faults), with a report for each part of the compiler, one for `CloneTest` with a frequent search for free memory, and one for [the tests of Julia](#the-tests-of-julia-in-each-night). The first seed of a night is its date
+[the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands), one for [the faults](#the-faults), with a report for each part of the compiler, one for `CloneTest`, `RunCodeTest` and `RunCodeProgramTest` with a frequent search for free memory in the server, and one for [the tests of Julia](#the-tests-of-julia-in-each-night). The first seed of a night is its date
 and four digits, such as `202612230000`, so each night does new work.
 
 - **A timer on the machine of the owner starts the run at 02:17,** so that it ends before the lands of the morning. The timer calls
@@ -309,10 +310,11 @@ the summary of the job. Read it from the top:
 1. **The share:** how many of the checks that count pass. A low number is no fault.
 2. **Since the night before:** how many more or fewer checks pass, each check that passed in the night before and does not pass now, and each one that passed in an earlier night, with the first
    night in which it did not pass.
-3. **The differences without a known cause.** Each one is a fault of Giulia, or it needs a line in `KNOWN_DIFFERENCES`.
-4. **The files, and the reasons for a refused check** with the plan that brings the feature.
+3. **The faults of the server.** The server stopped its work at such a check, and gave no answer about the program. Each one is a fault of Giulia.
+4. **The differences without a known cause.** Each one is a fault of Giulia, or it needs a line in `KNOWN_DIFFERENCES`.
+5. **The files, and the reasons for a refused check** with the plan that brings the feature.
 
-- **The job is red for three reasons,** and then it opens an issue as each other job: a check gives another result than in Julia and has no known cause; Giulia refuses a check that passed in the night
+- **The job is red for four reasons,** and then it opens an issue as each other job: a check stops the server with a fault; a check gives another result than in Julia and has no known cause; Giulia refuses a check that passed in the night
   before; or a check that passed there has no row now, with the same version of Julia. A refused check makes one night red. After that it is only in the list, until it passes again.
 - **A change can take a check away on purpose.** Then close the issue with the reason. When the check is about the implementation of Julia, add it to `IMPLEMENTATION_CHECKS`.
 - **The night before** is the last night run on `main` that has a record, up to 30 days back. [find-julia-tests.sh](../../.github/find-julia-tests.sh) gets it. Without one, the report has no comparison, and this is no
@@ -388,6 +390,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `SmallFunctionUse.jl` | the programs of `SmallFunctionTest`, `OrderFunctionTest`, `PartFunctionTest` and `CollectionFunctionTest`: random calls in a text, and the first difference of each kind from stock Julia |
 | `PatternComparison.jl` | the regular expressions of the library against stock Julia: random patterns that draw the texts which they find, and PCRE2 without the parts that change a result |
 | `DateComparison.jl` | the days and the moments of the library against the package `Dates` of stock Julia: random days, moments, periods, formats and texts, many of them on the last day of a month, on the 29th of February or before 1970 |
+| `MatrixComparison.jl` | the matrices of the library against stock Julia: random sizes and items, reads, writes and views with a place, a range, a list of places or `:`, and the texts of the exceptions |
 | `RandomListCall.jl` | the methods of `RandomLanguageProgram.jl` that take each number of values, and their calls with lists |
 | `RandomShortForm.jl` | the short forms of `RandomLanguageProgram.jl`, such as `items[f(x)] += 1`, with a log of the steps that ran |
 | `RandomConstant.jl` | the constants of `RandomLanguageProgram.jl` whose values a run computes, and the run that reads them |
@@ -547,6 +550,7 @@ Some kinds of tests are special:
   an object that can have the type.
 - **A part of a program:** a plain model selects the changes of two branches by random names, groups and definitions, and `compare` gives the same changes in each form. Each function of a random program gives the same
   result in a program that has only the definitions of `--reached-by`. After a random edit, mostly with an error, each test with another result has the edit in the part of `--reached-by` for this test.
+  The reason of a `MethodError` is not a part of the result, because it also names methods that do not take the values.
 - **The lists of open uses:** each field of a random program gets a new name, in both servers. Each test that then does not pass used a definition that the answer lists with a test, and a run that stops at
   a missing field stops in such a definition. With the old name again, the tests pass again and the answer has no list.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
@@ -712,10 +716,10 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
 | --- | --- | --- | --- |
 | `names` | the names that no function can have, and the order of the operators | none | |
 | `reader` | chosen texts, and the slots of methods with type parameters | 11,000 random texts: the reader and the parser of Julia accept the same texts and give the same trees | 4 s |
-| `printer` | the texts of the compiler, of the programs of the language, and of each layout at each place | 60 random programs and 1,260 texts with another layout: the reader and the parser of Julia read the same program from the printed text, and no comment is lost | 6 s |
+| `printer` | the texts of the compiler, of the programs of the language, and of each layout at each place | 60 random programs and 1,260 texts with another layout: the reader and the parser of Julia read the same program from the printed text, and no comment is lost. Each note has the same node, kind and text; the order of the notes of two nodes has no meaning | 6 s |
 | `language` | the tests of the language in Giulia, which stock Julia runs too; each call of the program `LanguageProgram.gl`, in an executable and in an instance; programs with conditions, restrictions and declarations; and the summaries of random programs, also with faults that the check must find | 20 random programs with 6 calls each, 20 programs of objects, some of them with exceptions, `Ref`, scoped values or tasks, and 5 programs with cycles of calls: the results and the exceptions are those of stock Julia, and the compiler selects the method that `which` of stock Julia gives. What the summary of a method says holds in the run of stock Julia, and so do the depth of its calls and the bytes that it makes | 25 s |
 | `tests` | the programs of the tests that [program-groups](../../test/program-groups) names: stock Julia runs their tests, and each one ends as the test in Giulia says | none | |
-| `library` | each character | 1,250 calls of each function of the folder `library`, and 10 random programs that call them: Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results | 9 s |
+| `library` | each character | 1,250 calls of each function of the folder `library`, and 10 random programs that call them, and 25 random bodies that give them collections and texts of many types: Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results | 9 s |
 | `types` | programs with branches that never run, with keywords, and with arrays; methods for each value that are ambiguous for an array; and the requests of `RequestTest.jl` | 4,000 random changes of a program: stock Julia finds the same types of the results for each one that the compiler accepts | 1 s |
 | `code` | an example, large structs, and structs without data | 20 random programs: 5 calls of each function give the values of stock Julia, in an executable and in an instance | 6 s |
 | `compiler` | the source of the compiler, the program of the language, and a text with errors | 20 random programs, and 2,000 random changes of definitions of the compiler: the machine code of the compiler and its source in stock Julia read, print and check them in the same way, and make the same text for LLVM | 6 s |
@@ -752,7 +756,7 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
   test file with the definitions that it needs, and runs it and its opposite. A check counts when stock Julia passes it, and it is about the language and not about the implementation of Julia. Giulia
   then gets the same text. The folder `build/julia-tests` has the results: `report.md` with the two numbers, the checks of each file, and the reasons why Giulia refuses a check with the plan that changes
   this; `record.tsv` with a line for each check; and `night.tsv` with what a night keeps for the next one. Two runs of the same commit write the same report and record. A low number is no fault. The run fails
-  when a check gives another answer than in Julia and `KNOWN_DIFFERENCES` in [TestLists.jl](../../comparison/julia-tests/TestLists.jl) does not name it, when an entry of a list there fits no
+  when a check gives another answer than in Julia and `KNOWN_DIFFERENCES` in [TestLists.jl](../../comparison/julia-tests/TestLists.jl) does not name it, when a check stops the server with a fault, when an entry of a list there fits no
   check any more, or when a check of the small test file does not give its known answer. When a difference is wanted, add the check to the list with the place in the documents that describes
   it. `IMPLEMENTATION_CHECKS` in the same file names the checks that only a person can see to be about the implementation.
 - **What it does not compare:** the test `test_language_fail_deep_calls`, because stock Julia has another rule for a full stack ([language.md](../package/compiler/language.md)).
@@ -948,7 +952,7 @@ solved runs, Fisher's exact test says whether one way is less safe.
 | `GIULIA_SETTINGS` | the settings of the compiler for a test file, such as `copy limit=0` |
 | `GIULIA_TEST_SERVER` | the path of the server that a run of all files built before the test files |
 | `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH`, `GIULIA_MOVE_ALL` | the settings of the search for free memory, which `Setup.jl` sets |
-| `GIULIA_SEARCH_IN_CLONE` | with `1`, the server of a clone in `CloneTest` also gets `GIULIA_SEARCH_EACH`, as in [the run of each night](#the-run-of-each-night). Without it, the test needs 54 G instructions less |
+| `GIULIA_SEARCH_IN_SERVER` | with `1`, the servers of `CloneTest`, `RunCodeTest` and `RunCodeProgramTest` also get `GIULIA_SEARCH_EACH`, as in [the run of each night](#the-run-of-each-night). Without it, `CloneTest` needs 54 G instructions less, and `RunCodeTest` 69 G |
 | `GIULIA_SEARCH_EACH_CHECKS` | a search at the checks of the code, for the test of the checks and the random comparison `memory` |
 | `GIULIA_SEED` | gives the server in the language the random numbers of the server in Julia, for the comparisons |
 | `GIULIA_LATE_CODE` | lets the tests of a program wait for the machine code of a function at its first call, for the comparison `late-code`. A server of the tests takes it from the environment, so a test file can also run with it. |

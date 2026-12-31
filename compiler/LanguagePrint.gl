@@ -18,6 +18,8 @@ const PRINT_FUNCTIONS = """
             write(io, quote_symbol(value))
         elseif value isa Bool
             show(io, value)
+        elseif value isa Float64
+            show(io, value)
         elseif value isa Float32
             show(io, value)
         elseif value isa DataType
@@ -57,6 +59,10 @@ const PRINT_FUNCTIONS = """
             write(io, value)
         elseif value isa Symbol
             write(io, string(value))
+        elseif value isa Float64
+            print(io, value)
+        elseif value isa Float32
+            print(io, value)
         elseif value isa DataType
             write(io, string(value))
         elseif value isa UnionAll
@@ -80,9 +86,9 @@ const PRINT_FUNCTIONS = """
 
     function show(io::IO, value::Float32)
         if is_known_type(io, Float32)
-            write(io, string(shown(value, true)))
+            write(io, string(short(shown(value, true), io isa IOContext && is_compact(io))))
         else
-            write(io, string(shown(value)))
+            write(io, string(short(shown(value), io isa IOContext && is_compact(io))))
         end
     end
 
@@ -262,6 +268,8 @@ const PRINT_FUNCTIONS = """
             write(io, string("Type{", got, "}"))
         elseif got isa Union
             write(io, string("Type{", got, "}"))
+        elseif got === Union{}
+            write(io, "Type{Union{}}")
         else
             write(io, string("a value of type ", type_name(got)))
         end
@@ -304,6 +312,14 @@ const PRINT_FUNCTIONS = """
             write(io, string(length(value)::Int, "-element ", type_name(value)))
         elseif ask(1, value, 0) == 11
             write(io, string(count_items(value), "-element ", type_name(value)))
+        elseif ask(10, value, 0) > 0
+            for dimension in 1:ask(10, value, 0)
+                if dimension > 1
+                    write(io, "×")
+                end
+                write(io, string(ask(10, value, dimension)))
+            end
+            write(io, string(" ", type_name(value)))
         else
             write(io, string(type_name(value)))
         end
@@ -358,7 +374,7 @@ const PRINT_FUNCTIONS = """
         while place <= ncodeunits(name) && codeunit(name, place) != 123
             place = place + 1
         end
-        if place == 7 && has_bytes(name, 1, "Vector", 1, 6)
+        if place == 7 && (has_bytes(name, 1, "Vector", 1, 6) || has_bytes(name, 1, "Matrix", 1, 6))
             return "Array"
         end
         bytes = UInt8[]
@@ -461,6 +477,18 @@ const PRINT_FUNCTIONS = """
         context = io
         while context isa IOContext
             if context.key === :limit
+                return context.value === true
+            end
+            context = context.next
+        end
+        return false
+    end
+
+    function is_compact(io::IO)::Bool
+        key = :compact
+        context = io
+        while context isa IOContext
+            if context.key === key
                 return context.value === true
             end
             context = context.next
@@ -1127,11 +1155,12 @@ end
 # ---------------------------------------------------------------------------------------------------------------- the functions for exact types
 
 # The text of a function that the compiler makes for a type. Its names `Type1`, `Type2`, … stand for the types in `types`, and `field1`, `field2`, … for the
-# fields of the first one. The parts that stand side by side go to the output with one `write`.
+# fields of the first one. The parts that stand side by side go to the output with one `write`. `has_floats` says that a part asks whether the output wants short floats.
 mutable struct PrintBody
     lines::Vector{String}
     parts::Vector{String}
     types::Vector{Int}
+    has_floats::Bool
 end
 
 function add_print_text!(body::PrintBody, text::String)
@@ -1155,6 +1184,12 @@ end
 # Whether the print of a value is a part of a text, which needs no function of its own.
 function is_text_type(names::TextTable, type::Int)
     return is_basic_type(type) || type == NAME_NOTHING_TYPE || is_type_of_types(type) || type == NAME_VAL || is_address_type(names, type) || is_function_type(names, type)
+end
+
+# Add a float, which has at most six digits when the output asks for it. The first line of the function computes `is_short` one time.
+function add_float_part!(body::PrintBody, value::String)
+    body.has_floats = true
+    push!(body.parts, combine_texts(["short(", value, ", is_short)"]))
 end
 
 # The part of a text for a value of such a type. `is_known` says that the value stands where its type is known.
@@ -1218,7 +1253,9 @@ end
 
 # Add the print of a value whose print is the same in each place.
 function add_print_value!(body::PrintBody, names::TextTable, value::String, type::Int, is_known::Bool)
-    if is_text_type(names, type)
+    if is_float_type(type)
+        add_float_part!(body, make_print_part(names, value, type, is_known))
+    elseif is_text_type(names, type)
         push!(body.parts, make_print_part(names, value, type, is_known))
     else
         add_print_line!(body, combine_texts(["show(io, ", value, ")"]))
@@ -1233,6 +1270,10 @@ function add_undefined_lines!(body::PrintBody, index::String)
 end
 
 function add_struct_lines!(body::PrintBody, program::Program, type::Int)
+    if type == NAME_MISSING
+        add_print_text!(body, "missing")
+        return
+    end
     checker = make_slot_checker(program, type)
     push!(body.parts, "type_name(value)")
     add_print_text!(body, "(")
@@ -1315,10 +1356,10 @@ function add_array_lines!(body::PrintBody, program::Program, type::Int)
     add_print_text!(body, "]")
 end
 
-# Whether a type has only one value: `Nothing`, and a struct that can not change, a function or a tuple whose parts all have such types.
+# Whether a type has only one value: `Nothing`, the type of `Union{}`, and a struct that can not change, a function or a tuple whose parts all have such types.
 function has_one_value(program::Program, type::Int)::Bool
     names = program.names
-    if type == NAME_NOTHING_TYPE
+    if type == NAME_NOTHING_TYPE || type == NAME_TYPE_OF_BOTTOM
         return true
     elseif is_basic_type(type) || is_vector_type(names, type) || is_address_type(names, type) || is_open_type(program, type)
         return false
@@ -1359,6 +1400,8 @@ function is_implicit_type(program::Program, type::Int)::Bool
     names = program.names
     if is_vector_type(names, type)
         return is_implicit_type(program, get_element_type(names, type))
+    elseif get_type_name(names, type) == NAME_ARRAY && !leaves_part_open(program, type)
+        return is_implicit_type(program, get_type_arguments(names, type)[1])
     elseif is_pair_type(program, type) || is_dictionary_type(program, type)
         parts = get_type_arguments(names, type)
         return is_implicit_type(program, parts[1]) && is_implicit_type(program, parts[2])
@@ -1456,7 +1499,9 @@ end
 # The lines of `show(io::IO, value::T)` for an exact type `T`, or for a union of exact types.
 function add_show_lines!(body::PrintBody, program::Program, type::Int)
     names = program.names
-    if is_text_type(names, type)
+    if is_float_type(type)
+        add_float_part!(body, make_print_part(names, "value", type, false))
+    elseif is_text_type(names, type)
         push!(body.parts, make_print_part(names, "value", type, false))
     elseif is_union_type(names, type)
         add_member_lines!(body, names, type, "show")
@@ -1504,9 +1549,12 @@ function make_open_keys_tree(program::Program, name::Int, count::Int)
     return tree
 end
 
-# A test for each member of a union, so that each call has a value of an exact type.
+# A test for each member of a union, so that each call has a value of an exact type. No value has the type `Union{}`, so its print has no line.
 function add_member_lines!(body::PrintBody, names::TextTable, type::Int, name::String)
     members = get_member_types(names, type)
+    if length(members) == 0
+        return
+    end
     start = "if"
     for index in 1:(length(members) - 1)
         add_print_line!(body, combine_texts([start, " value isa ", name_print_type!(body, members[index]), "\n", name, "(io, value)"]))
@@ -1520,7 +1568,7 @@ end
 # `%end_text`, which gives the text of an exception and catches each exception of its own.
 function make_print_tree(program::Program, name::Int, types::Vector{Int})
     names = program.names
-    body = PrintBody(String[], String[], copy(types))
+    body = PrintBody(String[], String[], copy(types), false)
     head = "(io::IO, value::Type1)"
     if name == NAME_TEXT || name == NAME_REPR
         head = "(value::Type1)::String"
@@ -1559,7 +1607,9 @@ function make_print_tree(program::Program, name::Int, types::Vector{Int})
         for index in 2:length(types)
             number = make_number_text(index)
             push!(arguments, combine_texts(["value", number, "::Type", number]))
-            if is_text_type(names, types[index]) && !is_function_type(names, types[index]) && !is_address_type(names, types[index])
+            if is_float_type(types[index])
+                add_float_part!(body, combine_texts(["value", number]))
+            elseif is_text_type(names, types[index]) && !is_function_type(names, types[index]) && !is_address_type(names, types[index])
                 push!(body.parts, combine_texts(["value", number]))
             else
                 add_print_line!(body, combine_texts(["print(io, value", number, ")"]))
@@ -1574,6 +1624,8 @@ function make_print_tree(program::Program, name::Int, types::Vector{Int})
             return make_node(NODE_NONE, 0, Node[])
         elseif name != NAME_SHOW && is_union_type(names, type)
             add_member_lines!(body, names, type, get_text(names, name))
+        elseif name == NAME_PRINT && is_float_type(type)
+            add_float_part!(body, "value")
         elseif name == NAME_PRINT
             add_print_line!(body, "write(io, string(value))")
         else
@@ -1581,7 +1633,11 @@ function make_print_tree(program::Program, name::Int, types::Vector{Int})
         end
     end
     add_print_line!(body, "")
-    tree = read_source(program, combine_texts(["function compute", head, "\n", join_texts(body.lines, "\n"), "\nend"]))
+    lines = join_texts(body.lines, "\n")
+    if body.has_floats
+        lines = combine_texts(["is_short = io isa IOContext && is_compact(io)\n", lines])
+    end
+    tree = read_source(program, combine_texts(["function compute", head, "\n", lines, "\nend"]))
     fields = Int[]
     if length(types) == 2 && has_layout(program, types[2])
         fields = ask_layout(program, types[2]).field_names

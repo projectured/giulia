@@ -46,7 +46,7 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
         end
         return LANGUAGE_TREE
     elseif name == NAME_ISLESS
-        if first == NAME_CHAR && second == NAME_CHAR || is_real_type(first) && is_real_type(second)
+        if first == NAME_CHAR && second == NAME_CHAR || is_real_type(first) && is_real_type(second) || first == NAME_MISSING || second == NAME_MISSING
             return LANGUAGE_TREE
         end
         return LANGUAGE_NONE
@@ -116,6 +116,11 @@ function find_stopping_supertype(program::Program, name::Int, types::Vector{Int}
         end
     end
     return 0
+end
+
+# Whether Julia gives `missing` for a comparison, because one of the values is `missing`. The language has no such result, so the call is an error.
+function gives_missing(name::Int, types::Vector{Int})
+    return (name == NAME_EQUAL || name == NAME_NOT_EQUAL || name >= NAME_LESS && name <= NAME_GREATER_EQUAL) && has_number(types, NAME_MISSING)
 end
 
 # The method of the program that says when two values of a type are equal, or 0 when the language does: the `==` or the `isequal` for two values of the type, also one
@@ -309,15 +314,24 @@ function make_tuple_hash_body(names::TextTable, type::Int)
 end
 
 # Whether a call is `map(f, size)` for a tuple with names that no method of the program takes. The language has this method, because only the compiler can write a tuple with the
-# same names. The methods for the other types stand in the library, so the compiler finds the function by its name of now.
+# same names. The methods for the other types stand in the library, so the compiler finds the function by its name of now. A method that also takes other values leaves the tuple to the language
+# (`leaves_named_tuple`).
 function maps_named_tuple(program::Program, call::Int, types::Vector{Int})::Bool
-    if length(types) != 2 || types[2] != NAME_NAMED_TUPLE && !is_named_tuple_type(program.names, types[2])
-        return false
-    end
-    return has_map_name(program, call) && length(find_possible_methods(program, call)) == 0
+    return has_mapped_tuple(program, find_function_name(program, call), types) && length(find_possible_methods(program, call)) == 0
 end
 
-# Whether a call can be `map(f, size)` for a tuple with names whose type only the run knows. No code can write the new tuple then, so a run that finds no method for such values ends.
+# Whether a method of a function `map` for two values leaves a tuple with names to the language: it takes other values too. In Julia, the method of `Base` for a `NamedTuple` accepts fewer types.
+function leaves_named_tuple(program::Program, method::Int)::Bool
+    return !is_subtype(program, find_widest_types(program, method)[2], NAME_NAMED_TUPLE)
+end
+
+# Whether the types of a call of a function, or those before its `;`, are those of a `map(f, size)` for a tuple with names.
+function has_mapped_tuple(program::Program, name::Int, types::Vector{Int})::Bool
+    return length(types) == 2 && (types[2] == NAME_NAMED_TUPLE || is_named_tuple_type(program.names, types[2])) && is_map_name(program, name)
+end
+
+# Whether a call can be `map(f, size)` for a value of an open type that is a tuple with names. The selection has no row for the method of the language, so a run that finds no other method for such
+# values ends.
 function can_map_named_tuple(program::Program, call::Int)::Bool
     types = get_selecting_types(program.names, call)
     return length(types) == 2 && can_meet(program, types[2], NAME_NAMED_TUPLE) && has_map_name(program, call)
@@ -325,12 +339,21 @@ end
 
 # Whether the function of a slot has the name `map` now.
 function has_map_name(program::Program, slot::Int)::Bool
-    name = find_function_name(program, slot)
+    return is_map_name(program, find_function_name(program, slot))
+end
+
+function is_map_name(program::Program, name::Int)::Bool
     return !is_language_name(name) && ask_shown_name(program, name) == "map"
 end
 
+# The body of `map(a, b)` for a tuple whose names only the run knows.
+const MAP_OPEN_BODY = "results = Any[]\nindex = 1\nwhile index <= length(b)\npush!(results, a(b[index]))\nindex = index + 1\nend\nreturn NamedTuple{fieldnames(typeof(b))::Tuple}((results...,))"
+
 # Each part of the new tuple is the result of the function for the part with the same name.
 function make_map_body(names::TextTable, type::Int)
+    if type == NAME_NAMED_TUPLE
+        return MAP_OPEN_BODY
+    end
     parts = String[]
     for part_name in get_part_names(names, type)
         name = get_text(names, part_name)
@@ -355,6 +378,8 @@ function make_language_result(program::Program, name::Int, types::Vector{Int})::
         return result
     elseif is_language_name(name) || !is_closure_type(names, types[1])
         return 0
+    elseif types[2] == NAME_NAMED_TUPLE
+        return NAME_NAMED_TUPLE
     end
     part_names = get_part_names(names, types[2])
     part_types = Int[]
@@ -403,6 +428,8 @@ end
 function get_isequal_body(names::TextTable, type::Int, other::Int)
     if type == NAME_ANY
         return ISEQUAL_OPEN_BODY
+    elseif type == NAME_MISSING || other == NAME_MISSING
+        return make_answer_body(type == other)
     elseif is_vector_type(names, type) && is_vector_type(names, other)
         return ISEQUAL_ARRAYS_BODY
     elseif is_tuple_type(names, type) && is_tuple_type(names, other)
@@ -458,8 +485,17 @@ function get_language_body(names::TextTable, name::Int, types::Vector{Int})
     return get_operator_body(names, name, types[1], types[2])
 end
 
+function make_answer_body(is_true::Bool)
+    if is_true
+        return "return true"
+    end
+    return "return false"
+end
+
 function get_operator_body(names::TextTable, name::Int, type::Int, other::Int)
-    if name == NAME_EQUAL && is_vector_type(names, type) && is_vector_type(names, other)
+    if is_fixed_operator(name)
+        return combine_texts(["return a ", get_text(names, name), " b"])
+    elseif name == NAME_EQUAL && is_vector_type(names, type) && is_vector_type(names, other)
         return EQUAL_ARRAYS_BODY
     elseif name == NAME_EQUAL && is_tuple_type(names, type) && is_tuple_type(names, other)
         return make_equal_tuples_body(names, type, other, "a[", "] == b[", "]")
@@ -471,6 +507,8 @@ function get_operator_body(names::TextTable, name::Int, type::Int, other::Int)
         return EQUAL_VALUE_REFERENCE_BODY
     elseif name == NAME_EQUAL && type == NAME_ANY
         return EQUAL_OPEN_BODY
+    elseif name == NAME_ISLESS && (type == NAME_MISSING || other == NAME_MISSING)
+        return make_answer_body(type != NAME_MISSING)         # `missing` stands behind each other value
     elseif name == NAME_EQUAL
         return EQUAL_VALUES_BODY
     elseif name == NAME_NOT_EQUAL
@@ -510,6 +548,12 @@ function make_language_tree(program::Program, slot::Int)
     name = find_function_name(program, call)
     source = find_language_definition(names, name, call)
     types = get_slot_types(names, call)
+    if source == "" && !is_language_name(name) && get_text(names, name) == ADD_OPEN_KEYS
+        return make_open_keys_tree(program, name, length(types))
+    elseif source == "" && (calls_type(program, call) || !is_language_name(name) && !has_map_name(program, call))
+        # Each name of the program but `map` is that of a type here, also when an edit removed the type.
+        return make_type_call_tree(program, call)
+    end
     if reads_own_lists(names, slot) && !has_printed_list(program, NAME_ABSTRACT_ARRAY, has_slot_start(names, slot, "language %read_item("))
         # Without such a list no print calls these two functions, so they need no method of the program.
         return read_language_tree(program, name, get_empty_list_text(names, slot))
@@ -517,8 +561,6 @@ function make_language_tree(program::Program, slot::Int)
         return read_language_tree(program, name, source)
     elseif is_shown_name(name) || name == NAME_TEXT || name == NAME_REPR || name == NAME_END_TEXT
         return make_print_tree(program, name, types)
-    elseif get_text(names, name) == ADD_OPEN_KEYS
-        return make_open_keys_tree(program, name, length(types))
     end
     head = "(a::Int, b::Int)"
     if length(types) == 1

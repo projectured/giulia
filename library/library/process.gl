@@ -224,10 +224,17 @@ function open_program_file₈₄₅₁(target::FileRedirect, is_read::Bool)::Pro
     return ProgramFile(result, true, nothing)
 end
 
+# An end of a pipe that is open. The program waits for its data, as in Julia, so the pipe loses the mode that never waits. This mode belongs to the open file, which the
+# two processes share.
+function share_pipe_end₂₀₉₁₇(state::StreamState)::ProgramFile
+    ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int), Int32(state.file), Int32(SET_FILE_FLAGS), 0)
+    return ProgramFile(state.file, false, nothing)
+end
+
 # A new end of a pipe gets the end of this process, and the program gets the other one.
 function open_program_file₈₄₅₁(target::PipeEndpoint, is_read::Bool)::ProgramFile
     if target.state.status !== :init
-        return ProgramFile(target.state.file, false, nothing)
+        return share_pipe_end(target.state)
     elseif is_read
         files = make_pipe_files(WRITER_IS_OURS)
         open_stream!(target.state, files[2], false, true)
@@ -243,9 +250,9 @@ function open_program_file₈₄₅₁(target::Pipe, is_read::Bool)::ProgramFile
         link_pipe!(target)
     end
     if is_read
-        return ProgramFile(target.out.state.file, false, nothing)
+        return share_pipe_end(target.out.state)
     end
-    return ProgramFile(target.in.state.file, false, nothing)
+    return share_pipe_end(target.in.state)
 end
 
 function open_program_file₈₄₅₁(target::T, is_read::Bool)::ProgramFile where {T<:AbstractPipe}

@@ -125,9 +125,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 
 | Faults | The repair is on | It comes with |
 | --- | --- | --- |
-| 325 | `new-code-in-a-program` | place 26 |
 | 340 | `merge-brings-reached-methods` | place 22 |
-| 384, 394 (which is also 124), 395, 406, 407 | `joined-language-2` | place 24 |
 | 265, 358 | in work by "Giulia ranges and lists" | its land |
 | 399 | `choice-in-a-default` | its land |
 | 401 | in work by "Giulia compatibility" | its land |
@@ -142,6 +140,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | --- | --- | --- |
 | 342 | with `Round <: Shape`, `pick(::Union{Type{<:Shape},Type{Round}})` wins against `pick(::Type{<:Union{Round,String}})` for `pick(Circle)`, and Julia takes the other one. The cause: Julia leaves out a member of a union that is below another member. The owner chose the rule of Julia on 2026-12-30, and the repair is in work on `short-unions`. | a program from "Giulia server faults" |
 | 405 | `[(k = i; try; error("three"); catch i; end; k) for j in 1:2]`, where `i` has the type `Int` before: the second element is an address of the memory as a number. The other forms of a `catch` with the name of a variable that the tests have are right. The repair comes on `first-value-from-a-closure`. | programs from "Giulia text and number" |
+| 467 | `f(::Box{<:T}) where {T<:Vector}` wins against `f(::Box{<:S}) where {T, S<:Union{Nothing,Vector{T}}}` for `f(Box{Vector{Int}}([1]))`. Julia finds no winner and throws a `MethodError`. The repair of fault 460 on `limit-in-braces` covers it. | the random pairs of `make_random_method` in [TypeParameterComparison.jl](../../test/TypeParameterComparison.jl) |
 | 407 | a test whose process a function of C ends has a wrong outcome: `ccall(:exit, …)` with the number 0 counts as passed | a program from "Giulia server faults" |
 | 401 | `Some([1]) == Some([1])` is `false`, and Julia gives `true`: the library has no `==`, `isequal` and `hash` for `Some` | a call of one line from "Giulia compatibility" |
 | 380 | `Vector{<:Any} === Vector` is true, and Julia gives false. `==` is right. | a program from "Giulia memory profiler" |
@@ -184,6 +183,7 @@ A file name is a program in the folder `test/adversarial/` of the branch `advers
 | 273 | a constructor with a default value does not take the place of the shorter one | |
 | 276 | the reader refuses `program. .. , slot` | |
 | 326 | a method of an operator such as `+` waits for another method of it that never fits, when that one has a type that is not in the language yet. With a plain name in place of the operator, it does not wait. | `OperatorBesideMissingType.jl` |
+| 395 | in code, so in `parse_code`, in a `quote` and in the parts of a macro call, a `begin` block takes `h(y) = y` and refuses `function h(y) … end`: `f(x) = begin; function h(y) return y end; return h(x) end`. A program takes both. It holds for the `begin` of a function with `=`, also of a local one and of one in the head of a `let`, and for a `begin` that stands alone in a `quote` block. For `y = begin` in a function, the message speaks about the call of a macro. A `begin` behind an `->` is right. | 8 forms at 7 places from "Giulia executable" |
 | 404 | in code for a macro, the call of a function before a later `local` with the same name is refused | a program from "Giulia adversarial" |
 
 **A message, a report or an order that is not right.** The program itself is right.

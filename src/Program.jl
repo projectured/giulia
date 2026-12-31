@@ -311,17 +311,44 @@ function get_code_slot(checks::Dict{String,Check}, slot::String)
     return check isa StructCheck ? something(check.value_slot, slot) : slot
 end
 
+# The marks in the code of a call of a value that can be a type, of a question for the type of an open value, of a type before braces that only the run knows (`compiler/TypeCall.gl`), and of a
+# question about the methods of a function that only the run knows (`compiler/MethodQuestion.gl`).
+const TYPE_CALL_MARK, EACH_TYPE_MARK, BRACES_CALL_MARK, QUESTION_MARK = "calls of types", "calls of each type", "calls of types in braces", "calls of questions"
+
+is_type_call_block(slot) = startswith(slot, "calls ") && !startswith(slot, "calls of ")
+
+"""
+The marks that the code of a run must have before it needs the slot `slot`, which the code of `caller` names. A block with the constructors of a type waits for a call that can reach the type, and a
+block `asks X` behind the calls of a type waits for a question.
+"""
+function list_needed_marks(caller, slot)
+    startswith(slot, "asks ") && return startswith(caller, "type ") || startswith(caller, "forms ") || is_type_call_block(caller) ? [QUESTION_MARK] : String[]
+    is_type_call_block(slot) && return startswith(caller, "type ") ? [TYPE_CALL_MARK, EACH_TYPE_MARK] : [TYPE_CALL_MARK]
+    return is_type_call_block(caller) && startswith(slot, "forms ") ? [TYPE_CALL_MARK, BRACES_CALL_MARK] : String[]
+end
+
 """
 Each function that a run from some slots can reach through its calls, with these slots.
 """
 function find_reached_slots(checks::Dict{String,Check}, slots)
     reached = Set{String}(slots)
     waiting = collect(String, reached)
+    held = Pair{String,Vector{String}}[]
     while !isempty(waiting)
-        for slot in (checks[pop!(waiting)]::FunctionCheck).called_slots
+        caller = pop!(waiting)
+        for slot in (checks[caller]::FunctionCheck).called_slots
             slot in reached && continue
-            push!(reached, slot)
-            push!(waiting, slot)
+            marks = list_needed_marks(caller, slot)
+            if issubset(marks, reached)
+                push!(reached, slot)
+                push!(waiting, slot)
+            else
+                push!(held, slot => marks)
+            end
+        end
+        if isempty(waiting)
+            append!(waiting, unique(slot for (slot, marks) in held if !(slot in reached) && issubset(marks, reached)))
+            union!(reached, waiting)
         end
     end
     return reached

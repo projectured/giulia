@@ -1,5 +1,5 @@
 # Random types with own methods of `show` and `print`, and random values of them: `show`, `print`, `repr` and `string` give the texts of stock Julia, for an exact
-# type and for `Any`. For types without own methods, the print of an answer to an agent, which is code in C, gives the text of `repr` with `:limit`.
+# type and for `Any`, also with the key `:compact`. For types without own methods, the print of an answer to an agent, which is code in C, gives the text of `repr` with `:limit`.
 #
 # The programs also ask about pairs of random types, in the text and as values that only the run knows: `<:`, the names, the four tests, the types above, the types without their
 # braces, `subtypes` and `list_argument_types`.
@@ -19,7 +19,7 @@ choose(generator::PrintGenerator, values) = rand(generator.random, values)
 has_chance(generator::PrintGenerator, part) = rand(generator.random) < part
 
 const PRINTED_NUMBER_TYPES = ["Int", "Int8", "Int16", "Int32", "UInt8", "UInt16", "UInt32", "UInt64", "Float64", "Float32", "Bool"]
-const PRINTED_FLOATS = ["0.0", "-0.0", "1.0", "0.1", "1.0e10", "1.5e-7", "123456.0", "1.0e6", "NaN", "Inf", "-Inf", "100000.0", "2.5"]
+const PRINTED_FLOATS = ["0.0", "-0.0", "1.0", "0.1", "1.0e10", "1.5e-7", "123456.0", "1.0e6", "NaN", "Inf", "-Inf", "100000.0", "2.5", "0.123456789", "1234567.891", "9.9999995"]
 const PRINTED_CHARACTERS = ["a", "Z", "0", " ", "\\n", "\\t", "\\\"", "\\\\", "\\\$", "'", "é", "α", "😀", "₁", "\\x01", "\\x1b", "\\x7f", "\\u200b", "\\u0301", "\\x07", "=", "+", "!", ":", "#"]
 const PRINTED_SYMBOLS = ["name", "x1", "a!", "", "+", "+₁", "==", "::", ":", "two words", "end", "true", "1a", "é", "α₁", "!", "'", ".+", "...", "&&", "∈", "=", "=>", "∘", "√", "@at", "a.b", "->", "\\\$", "in"]
 
@@ -175,8 +175,8 @@ function add_type_questions!(generator::PrintGenerator, count::Int)
     """)
 end
 
-"A program with random types, and with functions that print random values: `run_1` with each function of the language. Without own methods, `limit_1` gives `repr` with
-`:limit`, and `throw_1` throws the value, so that its print in C is the reason of the end of the run."
+"A program with random types, and with functions that print random values: `run_1` with each function of the language, and `compact_1` with the key `:compact`. Without own methods, `limit_1`
+gives `repr` with `:limit`, and `throw_1` throws the value, so that its print in C is the reason of the end of the run."
 function make_print_program(random, count::Int; has_methods::Bool)
     generator = PrintGenerator(random, [], String[], has_methods, rand(random) < 0.5, String[])
     push!(generator.lines, """
@@ -224,6 +224,7 @@ function make_print_program(random, count::Int; has_methods::Bool)
         push!(generator.lines, make_function("run", string("        io = IOBuffer()\n        holder = Ring(\"h\", value, Any[])\n        print(io, $(orders[1]))\n        println(io, string($(orders[2])))\n        show(io, value)\n        println(io)\n        print(io, value)\n        println(io, \"|\", value, true, value)\n",
             "        return string(String(Base.take!(io)), repr(value), \"|\", value, \"\\n\", show_each(hide(value), 1.5f0),\n",
             "                      ismutable(value), isbits(value), ismutable(hide(value)), isbits(hide(value)))\n")))
+        push!(generator.lines, make_function("compact", "        io = IOBuffer()\n        print(IOContext(io, :compact => true), value, ' ', hide(value))\n        return string(String(Base.take!(io)), repr(value; context = IOContext(io, :compact => true)))\n"))
         has_methods || push!(generator.lines, make_function("limit", "        return repr(value; context = IOContext(IOBuffer(), :limit => true))\n"),
                              make_function("throw", "        throw(hide(value))\n"))
     end
@@ -243,7 +244,7 @@ function compare_prints(random, program_count::Int, value_count::Int)
     for number in 1:program_count
         has_methods = isodd(number)
         text = make_print_program(random, value_count; has_methods)
-        calls = ["run_$index" => "" for index in 1:value_count]
+        calls = ["$(name)_$index" => "" for name in ("run", "compact") for index in 1:value_count]
         append!(calls, ["type_$index" => "" for index in 1:value_count ÷ 4], ["list_types" => ""])
         differences = find_differences(text, calls; is_interpreted = true)
         has_methods || append!(differences, find_other_prints(text, value_count))

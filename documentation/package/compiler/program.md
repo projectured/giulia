@@ -53,7 +53,7 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
 - **A use needs the name and the number of one thing.** `warp₄₁₂` is an error when 412 is `wrap`. In a definition, another name before the number is a new name.
 - **The numbers of a store** come from one counter, so no two things of a store have the same one, and the number of a thing stays. Two stores can give one
   number to two things. When a merge brings these together, the one of the source gets a new number.
-- **A long number** comes by chance, with two exceptions. In a branch that the server makes from its own files, such as `giulia-parser`, the number of each thing comes from the names of the branch and
+- **A long number** comes by chance, with two exceptions. In a branch that the server makes from its own files, such as `giulia-parser` and `giulia-compiler`, the number of each thing comes from the names of the branch and
   of the thing (`make_named_number!` in [Thing.gl](../../../compiler/Thing.gl)). So two stores have the same things there.
 - **The long number of a group** comes from its name in the same way. So two branches that make a group
   with one name, such as `motion.gl`, make the same group. Each branch gives it a small number of its own, and a merge then takes one of them.
@@ -277,6 +277,7 @@ No text and no call of the test names `isless(Own, Own)`. The test reaches it on
 - **A method comes only when the search reaches the types of its arguments.** The call `isless(a, b)` can select each `isless` of the source. The test reaches `Own`, so `isless(Own, Own)` comes. It reaches no `Other`, so
   `isless(Other, Other)` stays away. One type of a union is enough, a type parameter counts with its limit, and a type of the language is always there.
 - **A definition that a text of the target names** and that only the source has comes too, when the search reaches it.
+- **The name of a function without a call counts too,** as in `hasmethod(weigh, Tuple{Own})`. No code calls the method there, but without the method the answer is another one.
 - **It can bring a method that the test never calls:** the search reaches a type and a call with open values, and the run never brings the two together. The answer lists each such method under `changes`.
 - **For the text of a decision, the answer names only what the text of the source reaches too** (fault 419). An agent decides a conflict with `weigh(Own(1))`. The target has `weigh(Any)`, and only the source has `weigh(Own)`. The program then calls `weigh(Any)`, and `missing` does not
   name `weigh(Own)`. When no method fits in the target, an error of the definition or of a test shows it.

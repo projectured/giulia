@@ -1,7 +1,7 @@
 # The questions about types: `nameof`, `supertype`, `<:`, `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype` and `isbitstype`. Each run is compared with stock
 # Julia, for a type in the text, for the `typeof` of a value, and for a type that only the run knows.
 
-load_helpers("LanguageRun", "LanguageText", "OpenStep")
+load_helpers("LanguageRun", "LanguageText", "OpenStep", "InstanceUse", "GeneratorUse")
 
 const TYPE_QUESTION_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end
@@ -612,6 +612,8 @@ const TYPE_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
             return string(nameof(supertype(typeof(get_open([1])))))
         elseif text == "address"
             return string(nameof(supertype(get_open(Ptr{UInt8})::DataType)))
+        elseif text == "matrix"
+            return string(nameof(supertype(get_open(Matrix{Int})::DataType)))
         elseif text == "context"
             return string(nameof(supertype(typeof(get_open(IOContext(IOBuffer(), :compact => true))))))
         end
@@ -636,7 +638,7 @@ const TYPE_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
 
 @testset "a question ends the run when the language does not have the answer of Julia" begin
     above(name, type) = "`supertype` takes no $name, because the type above it in Julia is $type, which is no value in the language"
-    ends = ["vector" => above("Vector{Int64}", "a `DenseVector`"), "address" => above("Ptr{UInt8}", "a `Ref`"), "context" => above("IOContext", "`Base.AbstractPipe`"),
+    ends = ["vector" => above("Vector{Int64}", "a `DenseVector`"), "address" => above("Ptr{UInt8}", "a `Ref`"), "matrix" => above("Matrix{Int64}", "a `DenseArray`"), "context" => above("IOContext", "`Base.AbstractPipe`"),
             "backtrace" => "`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia",
             "above a backtrace" => "`supertype` takes no type of a `catch_backtrace()`, because it is another one in Julia"]
     results = run_calls(compile_program(TYPE_LIMIT_PROGRAM), ["run_limit" => first(pair) for pair in ends])
@@ -667,6 +669,10 @@ const GOOD_BODIES = [
     "return get_type_without_braces(Label)" => "DataType",
     "return get_type_without_braces(Box{Int})" => "UnionAll",
     "return get_type_without_braces(type)" => "Type",
+    "return promote_type(Int, Float64)" => "DataType",
+    "return promote_type(Label, Sheet, typeof(label))" => "DataType",
+    "return promote_type(type, Int)" => "Type",
+    "return promote_type(value, other)" => "Type",
     "return type <: other" => "Bool",
     "return type <: Union{Label,Sheet}" => "Bool",
     "return Label <: Vector" => "Bool",
@@ -695,8 +701,8 @@ const NEEDS_PLACE = "`list_argument_types` needs the place of an argument as a n
 
 # The questions about a value that can be a type and another thing. `kind` gives a value of the type `Any`, because the `K` of a `Tag{K}` can be a type and a number.
 const OPEN_QUESTIONS = ["nameof(VALUE)", "supertype(VALUE)", "get_type_without_braces(VALUE)", "isabstracttype(VALUE)", "isconcretetype(VALUE)", "isstructtype(VALUE)", "ismutabletype(VALUE)", "isbitstype(VALUE)",
-                        "fieldnames(VALUE)", "fieldcount(VALUE)", "hasfield(VALUE, :size)", "fieldtype(VALUE, :size)", "subtypes(VALUE)"]
-const OPEN_TYPES = ["Label", "Sheet", "Item", "Holder{Int}", "Box{Int}", "Box", "Tag{3}", "Tuple{Int,Item}", "Int", "String"]
+                        "fieldnames(VALUE)", "fieldcount(VALUE)", "hasfield(VALUE, :size)", "fieldtype(VALUE, :size)", "subtypes(VALUE)", "promote_type(VALUE, Int)", "promote_type(Label, VALUE)", "promote_type(Int8, VALUE, Float64)"]
+const OPEN_TYPES = ["Label", "Sheet", "Item", "Holder{Int}", "Box{Int}", "Box", "Tag{3}", "Tuple{Int,Item}", "Int", "String", "Type", "AbstractVector"]
 const OTHER_VALUES = ["3", "2.5", "true", "\"a\"", ":b", "nothing", "Label(1)", "width", "(1, 2)", "[1]"]
 const OPEN_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
     struct Tag{K}
@@ -715,8 +721,10 @@ const OPEN_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
     end
     """ * join("function ask_$index(value)\n    return string($(replace(question, "VALUE" => "value")))\nend\n" for (index, question) in enumerate(OPEN_QUESTIONS))
 
-# `subtypes` takes only an abstract type of the program without braces. The text of a `TypeError` shows a function as its type, and the `FieldError` of Julia shows `Box{T}` for `Box`.
-has_other_text(question, value) = startswith(question, "subtypes") && value in OPEN_TYPES && value != "Item" || startswith(question, r"field(count|type)") && value == "width" || startswith(question, "fieldtype") && value == "Box"
+# `subtypes` takes only an abstract type of the program without braces, and `get_type_without_braces` no type of the language that has braces in stock Julia. The text of a `TypeError` shows a
+# function as its type, and the `FieldError` of Julia shows `Box{T}` for `Box` and `Type{T}` for `Type`.
+has_other_text(question, value) = startswith(question, "subtypes") && value in OPEN_TYPES && value != "Item" || startswith(question, r"field(count|type)") && value == "width" || startswith(question, "fieldtype") && value in ("Box", "Type") ||
+                                  startswith(question, "get_type_without_braces") && value in ("Type", "AbstractVector")
 
 @testset "a question tests in the run whether its value is a type, as in stock Julia" begin
     calls = ["ask_$index($value)" for (index, question) in enumerate(OPEN_QUESTIONS) for type in [OPEN_TYPES; OTHER_VALUES] if !has_other_text(question, type) for value in (type, "get_open($type)")]
@@ -727,6 +735,29 @@ has_other_text(question, value) = startswith(question, "subtypes") && value in O
     @test differences == []
 end
 
+# The types of two and three parts of a list, and the type that `promote_type` gives for them.
+const PROMOTED_TYPES = ["Int", "Int8", "UInt8", "Float64", "Float32", "Bool", "Char", "String", "Symbol", "Nothing", "Label", "Sheet", "Item", "Shape", "Holder{Int}", "Held{Int}", "Box{Int}", "Box{String}", "Vector{Int}", "Vector{Float64}",
+                        "Vector{Any}", "Vector{Vector{Int}}", "Union{Nothing,Int}", "Union{Nothing,Float32}", "Union{Nothing,Label}", "Union{Int,String}", "Any", "Number", "Real", "Integer", "Signed", "AbstractString", "Tuple{Int,Int}",
+                        "Tuple{Int,Float64}", "Tuple{Int}", "Pair{Symbol,Int}", "Pair{Symbol,Float64}", "Pair{Symbol,Any}", "Pair{String,Int}", "Function", "Exception", "BoundsError", "DataType"]
+
+@testset "promote_type gives the type of the elements for the types of two or more values, as in stock Julia" begin
+    joins = Tuple[(first, second) for first in PROMOTED_TYPES for second in PROMOTED_TYPES]
+    append!(joins, [(PROMOTED_TYPES[mod1(index, end)], PROMOTED_TYPES[mod1(5index + 2, end)], PROMOTED_TYPES[mod1(7index + 3, end)]) for index in 1:200])
+    append!(joins, [(PROMOTED_TYPES[mod1(3index, end)], PROMOTED_TYPES[mod1(5index + 1, end)], PROMOTED_TYPES[mod1(7index, end)], PROMOTED_TYPES[mod1(11index, end)]) for index in 1:50])
+    calls = ["promote_type($(join(types, ", ")))" for types in joins]
+    open_calls = ["promote_type($(join((isodd(index + place) ? "get_open($type)" : type for (place, type) in enumerate(types)), ", ")))" for (index, types) in enumerate(joins)]
+    all_calls = [calls; open_calls]
+    groups = collect(Iterators.partition(all_calls, 50))
+    text = TYPE_QUESTION_PROGRAM * join("function run_$index(text::String)\n    return join_texts([$(join(("string($call)" for call in group), ", "))], \"; \")\nend\n" for (index, group) in enumerate(groups))
+    for ((run, _), expected, result) in find_differences(text, ["run_$index" => "" for index in eachindex(groups)]; known_text = GENERATOR_LIBRARY * "\n")
+        group = groups[parse(Int, chopprefix(run, "run_"))]
+        texts = split(result.text, "; ")
+        @test length(texts) == length(group)
+        differences = [group[index] => texts[index] for (index, line) in enumerate(split(expected[2], "; ")) if line != texts[index]]
+        @test differences == []
+    end
+end
+
 const WRONG_BODIES = [
     "return nameof(label)" => ["`nameof` needs a type, label gives Label"],
     "return nameof(x -> x)" => ["`nameof` has no name for a closure; it takes a type or a function with a definition"],
@@ -734,7 +765,8 @@ const WRONG_BODIES = [
     "return nameof(supertype(label))" => ["`supertype` needs a type, label gives Label"],
     "return nameof(label <: Item)" => ["`<:` needs a type, label gives Label"],
     "return supertype(Vector{Int})" => ["`supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, which is no value in the language"],
-    "return nameof(Type)" => ["the type Type as a value" * Compiler.NOT_CHECKED_YET],
+    "return supertype(Matrix{Int})" => ["`supertype` takes no Matrix{Int}, because the type above it in Julia is a `DenseArray`, which is no value in the language"],
+    "return nameof(Type{Label})" => ["the type Type{Label}" * Compiler.NOT_CHECKED_YET],
     "return label <: Item" => ["`<:` needs a type, label gives Label"],
     "return value isa label" => ["`isa` needs a type, label gives Label"],
     "return value isa label.size" => ["`isa` needs a type, the value gives Int"],
@@ -743,6 +775,8 @@ const WRONG_BODIES = [
     "try\nwidth(label)\ncatch\nreturn nameof(typeof(catch_backtrace()))\nend\nreturn :a" => ["`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia"],
     "return isabstracttype(5)" => ["`isabstracttype` needs a type, the value gives Int"],
     "return subtypes(label)" => ["`subtypes` needs a type, label gives Label"],
+    "return promote_type(Int, label)" => ["`promote_type` needs a type, label gives Label"],
+    "return promote_type(type, other, Int, Int, value)" => ["`promote_type` of a value that can be another thing than a type takes at most 4 values; write a call in a call, as in `promote_type(promote_type(a, b), c)`"],
     "return subtypes(Label)" => ["$(NEEDS_ABSTRACT_TYPE)Label is no abstract type; test it with `isabstracttype` first"],
     "return subtypes(Box)" => ["$(NEEDS_ABSTRACT_TYPE)Box is no abstract type; test it with `isabstracttype` first"],
     "return subtypes(Union{Shape,Item})" => ["$(NEEDS_ABSTRACT_TYPE)Union{Item,Shape} is no abstract type; test it with `isabstracttype` first"],
@@ -760,6 +794,7 @@ const WRONG_COUNTS = [
     "return supertype(Label, Item)" => "`supertype(Label, Item)`: `supertype` needs 1 values",
     "return isabstracttype()" => "`isabstracttype()`: `isabstracttype` needs 1 values",
     "return subtypes(Label, Item)" => "`subtypes(Label, Item)`: `subtypes` needs 1 values",
+    "return promote_type()" => "`promote_type()`: `promote_type` needs a type, as in `promote_type(S, T)`",
     "return list_argument_types(width)" => "`list_argument_types(width)`: `list_argument_types` needs 2 values"]
 
 @testset "the checker of the questions about types" begin
@@ -777,6 +812,8 @@ const OPEN_BODIES = [
     "return nameof(f)" => "nameof",
     "return supertype(type)" => "supertype",
     "return get_type_without_braces(type)" => "get_type_without_braces",
+    "return promote_type(type, Int)" => "promote_type",
+    "return promote_type(Int, typeof(value))" => "typeof",
     "return type <: other" => "<:",
     "return value <: Any" => "<:",
     "return value isa type" => "isa",
@@ -791,7 +828,7 @@ const OPEN_BODIES = [
     "return value isa Tuple{Vararg{Int}}" => "isa",
     "return value isa Union{Nothing,Tuple{Int,Vararg}}" => "isa"]
 const EXACT_BODIES = [
-    "return nameof(Label)", "return nameof(width)", "return nameof(typeof(label))", "return supertype(Label)", "return get_type_without_braces(typeof(label))", "return Label <: Item", "return type <: Any", "return isabstracttype(Item)",
+    "return nameof(Label)", "return nameof(width)", "return nameof(typeof(label))", "return supertype(Label)", "return get_type_without_braces(typeof(label))", "return promote_type(Int, typeof(label))", "return promote_type(Int, UInt8, Nothing)", "return Label <: Item", "return type <: Any", "return isabstracttype(Item)",
     "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)", "return isbitstype(Label)", "return subtypes(Item)", "return list_argument_types(width, 1)",
     "return value isa Tuple", "return value isa Tuple{Int,Label}", "return label isa Tuple{Vararg{Int}}"]
 

@@ -14,6 +14,7 @@ mutable struct RequestReading
     reading::Reading
     tree::Node                               # a `NODE_FUNCTION` when the reading has no error
     arguments::Vector{Int}                   # the place of each argument in the list of the variables of the instance
+    has_boxed_arguments::Bool                # each argument comes as the address of a value of an open type
 end
 
 # The answer about a request. It has errors, or all other fields.
@@ -32,9 +33,23 @@ function make_request_answer()
     return RequestAnswer(Int[], String[], Int[], make_request_layout(), 0, Int[], Int[], "")
 end
 
-# The text of a request, which is the name of its question: the count of the variables of the instance, the name and the type of each, and the code.
+# The text of a request, which is the name of its question: the form of its arguments, the count of the variables of the instance, the name and the type of each, and the code.
 function make_request_text(names::Vector{String}, types::Vector{String}, code::String)
+    return make_formed_request_text(names, types, code, false)
+end
+
+# The text of a request whose arguments are the elements of a list with the type `Any`: the first variable is the first element.
+function make_boxed_request_text(names::Vector{String}, types::Vector{String}, code::String)
+    return make_formed_request_text(names, types, code, true)
+end
+
+function make_formed_request_text(names::Vector{String}, types::Vector{String}, code::String, has_boxed_arguments::Bool)
     bytes = UInt8[]
+    form = 0
+    if has_boxed_arguments
+        form = 1
+    end
+    append_number_field!(bytes, form)
     append_number_field!(bytes, length(names))
     for index in 1:length(names)
         append_field!(bytes, names[index])
@@ -51,6 +66,7 @@ function read_request_text(program::Program, text::String)
     reader = TextReader(text, 1)
     variables = Int[]
     types = Int[]
+    has_boxed_arguments = read_number_field!(reader) == 1
     count = read_number_field!(reader)
     for index in 1:count
         push!(variables, read_name_field!(reader, program))
@@ -58,6 +74,7 @@ function read_request_text(program::Program, text::String)
     end
     code = read_field!(reader)
     request = read_request(code, names, variables, types)
+    request.has_boxed_arguments = has_boxed_arguments
     if length(request.reading.error_lines) == 0
         put_type_meanings!(program, request.tree)
     end
@@ -68,7 +85,7 @@ function read_request_text(program::Program, text::String)
             push!(used_names, get_text(names, variables[index]))
             push!(used_types, get_text(names, types[index]))
         end
-        request.tree.name = make_request_method(names, make_request_text(used_names, used_types, code))
+        request.tree.name = make_request_method(names, make_formed_request_text(used_names, used_types, code, has_boxed_arguments))
     end
     return request
 end
@@ -126,7 +143,7 @@ function compute_request(program::Program, name::Int)
         end
         if length(reading.error_lines) == 0
             answer.arguments = request.arguments
-            answer.layout = compute_request_layout(program, checker, length(request.arguments))
+            answer.layout = compute_request_layout(program, checker, request)
             if checker.result_type != NAME_NOTHING
                 answer.value_type = checker.result_type
                 add_slot!(checker, get_type_slot(program.names, checker.result_type))
@@ -222,7 +239,7 @@ end
 
 function read_request(code::String, names::TextTable, variables::Vector{Int}, types::Vector{Int})
     reading = Reading(code, names, "", Definition[], Int[], String[], Int[], Int[], Int[], false, false, true)
-    request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[])
+    request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[], false)
     lexer = read_tokens(code, names)
     parser = make_parser(code, names, lexer.tokens)
     block = parse_block!(parser)
@@ -369,22 +386,25 @@ end
 
 # Mark each variable of the instance that a part of the code uses before the request assigns it. A type and the name of a library are no use. A call
 # with the name of a variable calls its value, `total::Int` is the value of a variable with its type, and `scale` in `draw(text; scale)` and in `(; scale)` is
-# a use. The arguments of a closure hide the variables with their names.
+# a use. An argument and a keyword of a closure hide the variable with their name in the body and in the default values behind them.
 function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector{Int})
     if node.kind == NODE_CLOSURE
-        before = copy(states)
-        for argument in node.children[1].children
+        hidden = Int[]
+        kept_states = Int[]
+        for part in node.children[1].children
+            argument = get_argument(read_argument(part))
             if has_default_value(argument)
                 mark_used_variables!(states, argument.children[2], variables)
+                restore_hidden_states!(states, hidden, kept_states)
+            end
+            place = find_number_place(variables, argument.name)
+            if place != 0
+                push!(hidden, place)
+                push!(kept_states, states[place])
             end
         end
         mark_used_variables!(states, node.children[3], variables)
-        for argument in node.children[1].children
-            place = find_number_place(variables, argument.name)
-            if place != 0
-                states[place] = before[place]
-            end
-        end
+        restore_hidden_states!(states, hidden, kept_states)
         return
     elseif node.kind == NODE_LIST_RULE
         mark_rule_variables!(states, node, variables)
@@ -413,6 +433,12 @@ function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector
     end
 end
 
+function restore_hidden_states!(states::Vector{Int}, hidden::Vector{Int}, kept_states::Vector{Int})
+    for index in 1:length(hidden)
+        states[hidden[index]] = kept_states[index]
+    end
+end
+
 # The place of a number in a list, or 0.
 function find_number_place(numbers::Vector{Int}, number::Int)
     for index in 1:length(numbers)
@@ -436,7 +462,7 @@ function check_request_paths!(reading::Reading, tree::Node)
     count = length(block.children)
     for index in 1:count
         statement = block.children[index]
-        if index == count && (is_request_value(statement) || gives_path_value(statement))
+        if index == count && (is_request_value(statement) || is_semicolon_list(reading.text, statement) || gives_path_value(statement))
             check_expression!(reader, statement, assigned)
         elseif !check_statement!(reader, statement, assigned)
             if index < count
@@ -450,7 +476,7 @@ end
 # Whether a statement is a value, which only the last statement of a request can be.
 function is_request_value(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || node.kind == NODE_CHARACTER || node.kind == NODE_SYMBOL ||
-           node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_JOINED_TEXT || node.kind == NODE_COMMAND || node.kind == NODE_FIELD ||
+           node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_JOINED_TEXT || node.kind == NODE_COMMAND || node.kind == NODE_PATTERN || node.kind == NODE_FIELD ||
            node.kind == NODE_INDEX || node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE || node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TYPED_VALUE ||
            node.kind == NODE_INVOKE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE || node.kind == NODE_LIST_CALL || node.kind == NODE_LIST_ARRAY || node.kind == NODE_LIST_RULE ||
            (node.kind == NODE_TYPED_NAME && node.name != 0) || node.kind == NODE_CLOSURE && node.name == 0 ||
@@ -663,10 +689,18 @@ function round_up(size::Int, alignment::Int)
     return div(size + alignment - 1, alignment) * alignment
 end
 
-function compute_request_layout(program::Program, checker::FunctionChecker, argument_count::Int)
+function compute_request_layout(program::Program, checker::FunctionChecker, request::RequestReading)
     layout = make_request_layout()
+    layout.has_boxed_arguments = request.has_boxed_arguments
     size = 0
-    for index in 1:argument_count
+    if request.has_boxed_arguments
+        for place in request.arguments
+            push!(layout.argument_offsets, 8 * (place - 1))
+            push!(layout.argument_sizes, 8)
+            size = 8 * place
+        end
+    end
+    for index in (length(layout.argument_offsets) + 1):length(request.arguments)
         memory = compute_memory_layout(program, checker.argument_types[index])
         size = round_up(size, memory.alignment)
         push!(layout.argument_offsets, size)

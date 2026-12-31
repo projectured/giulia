@@ -32,15 +32,20 @@ function find_needed_slots!(program::Program)
             push!(waiting, method)
         end
     end
+    # A program without a call of a type that only the run knows needs no constructor of a type that it only has as a value.
+    blocks = make_type_blocks()
     while length(waiting) > 0
         slot = pop!(waiting)
         for called in list_needed_made_slots(program, slot)
-            if find_value(needed, called) == 0
+            if find_value(needed, called) == 0 && !keep_type_block!(blocks, names, slot, called)
                 set_value!(needed, called, 1)
                 if !is_c_slot(names, called)
                     push!(waiting, called)
                 end
             end
+        end
+        if length(waiting) == 0
+            release_type_blocks!(blocks, names, needed, waiting)
         end
     end
     return needed
@@ -84,4 +89,66 @@ function list_needed_made_slots(program::Program, slot::Int)
         push!(needed, answer.obstacle)
     end
     return needed
+end
+
+# The blocks with the constructors of types that a walk over the slots of a run found, such as `calls Label` (`compiler/TypeCall.gl`), and the blocks such as `forms Box` that only these blocks name.
+# They come into the list of the walk when it has a call of a value that can be a type. The blocks such as `asks typeof(f)` come in when it has a question about a value (`compiler/MethodQuestion.gl`).
+struct TypeBlocks
+    named::Vector{Int}                       # those of the types that a code has as values
+    described::Vector{Int}                   # those of the types whose descriptions are in the list
+    forms::Vector{Int}
+    questions::Vector{Int}                   # those that only the description of a type or another one of these blocks names
+end
+
+function make_type_blocks()
+    return TypeBlocks(Int[], Int[], Int[], Int[])
+end
+
+# Keep a slot that the slot `caller` names, when it is the block of a type or a block that only such a block names. Return whether it is one.
+function keep_type_block!(blocks::TypeBlocks, names::TextTable, caller::Int, named::Int)
+    if !can_be_type_block(names, named)
+        return false
+    elseif has_slot_start(names, named, FORMS_SLOT_START) && is_type_call_block(names, caller)
+        push!(blocks.forms, named)
+    elseif is_question_block(names, named) && (is_type_slot(names, caller) || is_type_call_block(names, caller) || has_slot_start(names, caller, FORMS_SLOT_START))
+        push!(blocks.questions, named)
+    elseif !is_type_call_block(names, named)
+        return false
+    elseif is_type_slot(names, caller)
+        push!(blocks.described, named)
+    else
+        push!(blocks.named, named)
+    end
+    return true
+end
+
+function has_waiting_blocks(blocks::TypeBlocks)
+    return length(blocks.named) > 0 || length(blocks.described) > 0 || length(blocks.forms) > 0 || length(blocks.questions) > 0
+end
+
+# Add the kept blocks to a walk that has a call or a question which can reach them.
+function release_type_blocks!(blocks::TypeBlocks, names::TextTable, reached::NumberMap, list::Vector{Int})
+    if find_value(reached, get_number!(names, QUESTION_SLOT)) != 0
+        add_new_slots!(blocks.questions, reached, list)
+    end
+    if find_value(reached, get_number!(names, TYPE_CALL_SLOT)) == 0
+        return
+    end
+    add_new_slots!(blocks.named, reached, list)
+    if find_value(reached, get_number!(names, EACH_TYPE_SLOT)) != 0
+        add_new_slots!(blocks.described, reached, list)
+    end
+    if find_value(reached, get_number!(names, BRACES_CALL_SLOT)) != 0
+        add_new_slots!(blocks.forms, reached, list)
+    end
+    return
+end
+
+function add_new_slots!(slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
+    for slot in slots
+        if find_value(reached, slot) == 0
+            set_value!(reached, slot, 1)
+            push!(list, slot)
+        end
+    end
 end

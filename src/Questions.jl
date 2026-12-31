@@ -220,7 +220,8 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START, Compiler.PROPERTIES_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.FORMS_SLOT_START, Compiler.ENDED_SLOT_START)) ||
+                                          Compiler.HAS_SLOT_START, Compiler.PROPERTIES_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.FORMS_SLOT_START, Compiler.ENDED_SLOT_START, Compiler.CALLS_SLOT_START,
+                                          Compiler.ASKS_SLOT_START, Compiler.SIGNATURE_SLOT_START)) ||
     is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
 
 "Whether the entry of a slot is a list of types that only the run process reads, such as `below Item`."
@@ -310,15 +311,32 @@ is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)
 The slots without a definition that the functions and the constants in some slots need, and the slots without a definition that the code of these needs in turn, such as
 the block and the entries behind a call with values of open types.
 """
-function get_made_slots(checks::Dict{String,Check}, slots)
+get_made_slots(checks::Dict{String,Check}, slots) = walk_made_slots(slot -> get(checks, slot, nothing), slots)
+
+"""
+The same walk, for which `find_check` gives the check of a slot. The blocks with the constructors of the types that are values wait until the walk has a call of a type that only the run knows.
+"""
+function walk_made_slots(find_check, slots)
     found = Set{String}()
-    waiting = [made_slot for slot in slots for made_slot in get_needed_made_slots(checks[slot])]
+    held = Pair{String,Vector{String}}[]
+    waiting = collect(String, slots)
     while !isempty(waiting)
-        slot = pop!(waiting)
-        slot in found && continue
-        push!(found, slot)
-        check = get(checks, slot, nothing)
-        check isa FunctionCheck && append!(waiting, get_needed_made_slots(check))
+        caller = pop!(waiting)
+        check = find_check(caller)
+        for slot in (check === nothing ? String[] : get_needed_made_slots(check))
+            slot in found && continue
+            marks = list_needed_marks(caller, slot)
+            if issubset(marks, found)
+                push!(found, slot)
+                push!(waiting, slot)
+            else
+                push!(held, slot => marks)
+            end
+        end
+        if isempty(waiting)
+            append!(waiting, unique(slot for (slot, marks) in held if !(slot in found) && issubset(marks, found)))
+            union!(found, waiting)
+        end
     end
     return found
 end
@@ -385,13 +403,9 @@ key and a slot too. Return the slots of the new checks.
 """
 function add_made_checks!(checks::Dict{String,Check}, questions::Questions, slots)
     added = String[]
-    waiting = collect(get_made_slots(checks, slots))
-    while !isempty(waiting)
-        slot = pop!(waiting)
-        haskey(checks, slot) && continue
-        check = checks[slot] = make_made_check(questions, slot)
-        push!(added, slot)
-        append!(waiting, get_needed_made_slots(check))
+    walk_made_slots(slots) do slot
+        haskey(checks, slot) || push!(added, slot)
+        return get!(() -> make_made_check(questions, slot), checks, slot)
     end
     return added
 end

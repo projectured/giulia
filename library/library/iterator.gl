@@ -108,6 +108,288 @@ function Base.iterate(items::Drop{I}, state::S) where {I, S}
     return continue_loop(items.xs, state)
 end
 
+# The items of a collection, each one with its count. A `for` over `enumerate(items)` makes no such value.
+struct Enumerate₂₀₉₁₂{I} <: ComputedItems
+    itr₂₀₉₁₅::I
+end
+
+function Base.enumerate(items::I)::Enumerate{I} where {I}
+    return Enumerate{I}(items)
+end
+
+function Base.iterate(items::Enumerate{I}) where {I}
+    found = start_loop(items.itr)
+    if found === nothing
+        return nothing
+    end
+    return ((1, found[1]), (2, found[2]))
+end
+
+function Base.iterate(items::Enumerate{I}, state::S) where {I, S}
+    found = continue_loop(items.itr, state[2])
+    if found === nothing
+        return nothing
+    end
+    return ((state[1], found[1]), (state[1] + 1, found[2]))
+end
+
+function Base.length(items::Enumerate{I})::Int where {I}
+    return length(items.itr)
+end
+
+function last₇₁₇₆(items::Enumerate{I})::Any where {I}
+    return (length(items.itr), last(items.itr))
+end
+
+function Base.show(io::IO, items::Enumerate{I})::Nothing where {I}
+    print(io, "enumerate(")
+    show(io, items.itr)
+    print(io, ")")
+    return nothing
+end
+
+# The type of the parts is that of the list, as in Julia, also when the items have a narrower one.
+function collect₇₁₂₅(items::Enumerate{I})::Vector{Tuple{Int,T}} where {T, I<:AbstractVector{T}}
+    result = Tuple{Int,T}[]
+    for (count, item) in enumerate(items.itr)
+        push!(result, (count, item))
+    end
+    return result
+end
+
+# The items of a collection from the last one to the first one, without a new list. In Julia it is `Iterators.Reverse`. A program can write `iterate` for the `ReverseIterator` of its own type.
+struct ReverseIterator₂₀₉₅₉{I} <: ComputedItems
+    itr₂₀₉₆₄::I
+end
+
+function reverse_iterator₂₀₉₆₀ end
+
+# The value for a loop from the last item to the first one, which Julia writes `Iterators.reverse(items)`.
+function reverse_iterator₂₀₉₆₀(items::I)::ReverseIterator{I} where {I}
+    return ReverseIterator{I}(items)
+end
+
+function reverse_iterator₂₀₉₆₀(items::ReverseIterator{I})::I where {I}
+    return items.itr
+end
+
+function reverse_iterator₂₀₉₆₀(range::R) where {R<:AbstractRange}
+    return reverse(range)
+end
+
+# A range from the last number to the first one needs a step below 0, which only a range of `Int` has.
+function reverse_iterator₂₀₉₆₀(range::R)::ReverseIterator{R} where {T<:Union{Bool,OtherInteger},
+        R<:AbstractUnitRange{T}}
+    return ReverseIterator{R}(range)
+end
+
+function Base.iterate(items::ReverseIterator{R})::Union{Nothing,Tuple{T,T}} where {T<:OtherInteger,
+        R<:AbstractUnitRange{T}}
+    if isempty(items.itr)
+        return nothing
+    end
+    return (last(items.itr), last(items.itr))
+end
+
+function Base.iterate(items::ReverseIterator{R},
+                      item::T)::Union{Nothing,Tuple{T,T}} where {T<:OtherInteger,
+        R<:AbstractUnitRange{T}}
+    if item == first(items.itr)
+        return nothing
+    end
+    return (item - T(1), item - T(1))
+end
+
+function reverse_iterator₂₀₉₆₀(value::V)::V where {V<:Union{Char,Number}}
+    return value
+end
+
+# The last items of two collections stand at one place only when the collections have equal lengths.
+function reverse_iterator₂₀₉₆₀(items::Zip{Tuple{A,B}})::Zip where {A, B}
+    check_equal_lengths(length(items.is[1]), length(items.is[2]))
+    return make_zip(reverse_iterator(items.is[1]), reverse_iterator(items.is[2]))
+end
+
+function reverse_iterator₂₀₉₆₀(items::Zip{Tuple{A,B,C}})::Zip where {A, B, C}
+    check_equal_lengths(length(items.is[1]), length(items.is[2]))
+    check_equal_lengths(length(items.is[1]), length(items.is[3]))
+    return make_zip(reverse_iterator(items.is[1]), reverse_iterator(items.is[2]),
+                    reverse_iterator(items.is[3]))
+end
+
+function check_equal_lengths₂₀₉₆₁(count::Int, other::Int)::Nothing
+    if count != other
+        throw(ArgumentError("Cannot reverse zipped iterators of unknown, infinite, or unequal lengths"))
+    end
+    return nothing
+end
+
+function make_zip₂₀₉₆₂(items::A, others::B)::Zip{Tuple{A,B}} where {A, B}
+    return Zip{Tuple{A,B}}((items, others))
+end
+
+function make_zip₂₀₉₆₂(items::A, others::B, more::C)::Zip{Tuple{A,B,C}} where {A, B, C}
+    return Zip{Tuple{A,B,C}}((items, others, more))
+end
+
+# The state is the place of the next item.
+function Base.iterate(items::ReverseIterator{I})::Union{Nothing,Tuple{T,Int}} where {T,
+        I<:AbstractVector{T}}
+    return iterate(items, length(items.itr))
+end
+
+function Base.iterate(items::ReverseIterator{I}, place::Int)::Union{Nothing,Tuple{T,Int}} where {T,
+        I<:AbstractVector{T}}
+    if place < 1
+        return nothing
+    end
+    return (items.itr[place], place - 1)
+end
+
+function Base.iterate(items::ReverseIterator{I}) where {I<:Union{NamedTuple,Tuple}}
+    return iterate(items, length(items.itr))
+end
+
+function Base.iterate(items::ReverseIterator{I}, place::Int) where {I<:Union{NamedTuple,Tuple}}
+    if place < 1
+        return nothing
+    end
+    return (items.itr[place], place - 1)
+end
+
+# The state is the place of the last character that the loop had.
+function Base.iterate(items::ReverseIterator{I})::Union{Nothing,Tuple{Char,Int}} where {I<:AbstractString}
+    return iterate(items, ncodeunits(items.itr) + 1)
+end
+
+function Base.iterate(items::ReverseIterator{I},
+                      place::Int)::Union{Nothing,Tuple{Char,Int}} where {I<:AbstractString}
+    if place <= 1
+        return nothing
+    end
+    before = prevind(items.itr, place)
+    return (items.itr[before], before)
+end
+
+# The count of an item of a list is its place, so it is the state too.
+function Base.iterate(items::ReverseIterator{Enumerate{I}})::Union{Nothing,Tuple{Tuple{Int,T},Int}} where {T,
+        I<:AbstractVector{T}}
+    return iterate(items, length(items.itr.itr))
+end
+
+function Base.iterate(items::ReverseIterator{Enumerate{I}},
+                      place::Int)::Union{Nothing,Tuple{Tuple{Int,T},Int}} where {T,
+        I<:AbstractVector{T}}
+    if place < 1
+        return nothing
+    end
+    return ((place, items.itr.itr[place]), place - 1)
+end
+
+# Another collection has a state of its own. It can be one of this group, whose loop then calls this method again, so the type of the result is written.
+function Base.iterate(items::ReverseIterator{Enumerate{I}})::Any where {I}
+    return find_counted_item(length(items.itr.itr), start_loop(reverse_iterator(items.itr.itr)))
+end
+
+function Base.iterate(items::ReverseIterator{Enumerate{I}}, state::S)::Any where {I, S<:Tuple}
+    return find_counted_item(state[1], continue_loop(reverse_iterator(items.itr.itr), state[2]))
+end
+
+function find_counted_item₂₀₉₆₃(count::Int, found::F)::Any where {F}
+    if found === nothing
+        return nothing
+    end
+    return ((count, found[1]), (count - 1, found[2]))
+end
+
+function Base.length(items::ReverseIterator{I})::Int where {I}
+    return length(items.itr)
+end
+
+function last₇₁₇₆(items::ReverseIterator{I})::Any where {I}
+    return first(items.itr)
+end
+
+# The items of two or three collections at one place, as `map` takes them. The shortest collection ends the loop. A `for` over `zip(items, others)` makes no such value.
+struct Zip₂₀₉₁₃{I<:Tuple} <: ComputedItems
+    is₂₀₉₁₆::I
+end
+
+function Base.iterate(items::Zip{Tuple{A,B}}) where {A, B}
+    first = start_loop(items.is[1])
+    if first === nothing
+        return nothing
+    end
+    second = start_loop(items.is[2])
+    if second === nothing
+        return nothing
+    end
+    return ((first[1], second[1]), (first[2], second[2]))
+end
+
+function Base.iterate(items::Zip{Tuple{A,B}}, state::S) where {A, B, S}
+    first = continue_loop(items.is[1], state[1])
+    if first === nothing
+        return nothing
+    end
+    second = continue_loop(items.is[2], state[2])
+    if second === nothing
+        return nothing
+    end
+    return ((first[1], second[1]), (first[2], second[2]))
+end
+
+function Base.iterate(items::Zip{Tuple{A,B,C}}) where {A, B, C}
+    first = start_loop(items.is[1])
+    if first === nothing
+        return nothing
+    end
+    second = start_loop(items.is[2])
+    if second === nothing
+        return nothing
+    end
+    third = start_loop(items.is[3])
+    if third === nothing
+        return nothing
+    end
+    return ((first[1], second[1], third[1]), (first[2], second[2], third[2]))
+end
+
+function Base.iterate(items::Zip{Tuple{A,B,C}}, state::S) where {A, B, C, S}
+    first = continue_loop(items.is[1], state[1])
+    if first === nothing
+        return nothing
+    end
+    second = continue_loop(items.is[2], state[2])
+    if second === nothing
+        return nothing
+    end
+    third = continue_loop(items.is[3], state[3])
+    if third === nothing
+        return nothing
+    end
+    return ((first[1], second[1], third[1]), (first[2], second[2], third[2]))
+end
+
+# The results for the items of two or three collections at one place. The shortest collection ends the array.
+function map₇₂₀₃(change::F, items::A, others::B)::Vector where {F, A, B}
+    return [change(item, other) for (item, other) in Zip{Tuple{A,B}}((items, others))]
+end
+
+function map₇₂₀₃(change::F, items::A, others::B, more::C)::Vector where {F, A, B, C}
+    return [change(item, other, next)
+            for (item, other, next) in Zip{Tuple{A,B,C}}((items, others, more))]
+end
+
+# As in Julia, `map` over a set or a dictionary is an error, because its result has no order.
+function map₇₂₀₃(change::F, items::S)::Vector where {F, S<:AbstractSet}
+    error("map is not defined on sets")
+end
+
+function map₇₂₀₃(change::F, items::D)::Vector where {F, D<:AbstractDict}
+    error("map is not defined on dictionaries")
+end
+
 # The items of each collection in a collection, one after the other.
 struct Flatten₈₈₃₀{I} <: ComputedItems
     it₈₈₄₂::I
@@ -224,6 +506,19 @@ function eltype₇₁₉₃(::Type{Drop{I}})::Type where {I}
     return eltype(I)
 end
 
+function eltype₇₁₉₃(::Type{ReverseIterator{I}})::Type where {I}
+    return eltype(I)
+end
+
+function eltype₇₁₉₃(::Type{Enumerate{I}})::Type where {I}
+    return add_count_type(eltype(I))
+end
+
+# The type of an item with its count.
+function add_count_type₂₀₉₁₄(::Type{T})::Type where {T}
+    return Tuple{Int,T}
+end
+
 function eltype₇₁₉₃(::Type{Flatten{I}})::Type where {I}
     return eltype(eltype(I))
 end
@@ -248,6 +543,14 @@ function has_item_type₉₄₅₁(::Type{Take{I}})::Bool where {I}
 end
 
 function has_item_type₉₄₅₁(::Type{Drop{I}})::Bool where {I}
+    return has_item_type(I)
+end
+
+function has_item_type₉₄₅₁(::Type{ReverseIterator{I}})::Bool where {I}
+    return has_item_type(I)
+end
+
+function has_item_type₉₄₅₁(::Type{Enumerate{I}})::Bool where {I}
     return has_item_type(I)
 end
 
@@ -297,15 +600,11 @@ end
 function union₇₁₁₇(first::A, second::B, third::C,
                    others::AbstractVector...)::Vector where {A<:AbstractVector, B<:AbstractVector,
         C<:AbstractVector}
-    items = vcat(first, second, third)
-    for other in others
-        items = vcat(items, other)
-    end
-    return unique(items)
+    return unique(join_list_parts((first, second, third, others...)))
 end
 
-# The items of a list or a tuple that stand in the other collection too, each one time and in the order of the first collection. The type of the items of the one contains the
-# type of the items of the other, as for `vcat`.
+# The items of a list or a tuple that stand in the other collection too, each one time and in the order of the first collection. Its items have the type
+# that `vcat` gives.
 function intersect₇₁₂₁(items::A, others::B) where {A<:Union{AbstractVector,Tuple},
         B<:Union{AbstractSet,AbstractVector,Tuple}}
     return push_common!(vcat(make_empty_list(items), make_empty_list(others)), items, others)

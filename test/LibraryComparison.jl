@@ -2,18 +2,19 @@
 # ways: in Giulia with the code of the library, in stock Julia with the same code, and in stock Julia with its own functions. The three results
 # must be equal, also the type of an exception. Random programs of the whole language also call the functions of the library.
 
-load_helpers("DateComparison", "LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguageProgram")
+load_helpers("DateComparison", "LanguageComparison", "LanguageRun", "LanguageText", "MatrixComparison", "RandomLanguageProgram")
 
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
 # These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryOutsideTest` has the standard streams and the environment, `ProcessTest` has the commands and the programs, `SocketTest` has the connections, `MonitorTest` has the watched folders, `LibraryFunctionTest` has `Ref`,
 # `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest`, `ListLibraryTest` and `RangeLibraryTest` have the functions for arrays, `SetLibraryTest` has the sets, `PairTest` and `DictionaryUseTest` have the pairs and the dictionaries,
 # `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `OrderFunctionTest` has `foldl`, `sort` and `isuppercase`, `CollectionFunctionTest` has the functions for values of any type, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
+# `MissingLibraryTest` has `missing` and its functions.
 # `PowerTest` has `^`, `log10` and `exp10`, and `AngleFunctionTest` has the angles, `log` and `cbrt`: these are functions of Julia that the comparison would replace. `TextFunctionTest`, `ListPartTest`, `FlagListTest`, `IteratorFunctionTest`,
-# `DeepCopyTest`, `EncodingFunctionTest`, `ClockTest`, `FloatRangeTest` and `LogTest` have the groups that their names say.
-# `PatternTest` has the regular expressions. `DateComparison` has the days and the moments, and a round of this comparison runs its random calls.
-const OTHER_GROUPS = ("library/generator.gl", "library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/pipe.gl", "library/process.gl", "library/address.gl", "library/socket.gl", "library/monitor.gl", "library/channel.gl", "library/asyncmap.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/floatrange.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl", "library/pattern.gl", "library/match.gl", "library/replacement.gl",
-                      "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl", "library/exception.gl", "library/clock.gl", "library/date.gl", "library/encoding.gl", "library/operator.gl", "library/write.gl", "library/log.gl")
+# `DeepCopyTest`, `EncodingFunctionTest`, `ClockTest`, `FloatRangeTest`, `LogTest` and `VersionNumberTest` have the groups that their names say.
+# `PatternTest` has the regular expressions. `DateComparison` has the days and the moments, and a round of this comparison runs its random calls. The same holds for `MatrixComparison` with the matrices.
+const OTHER_GROUPS = ("library/generator.gl", "library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/pipe.gl", "library/process.gl", "library/address.gl", "library/socket.gl", "library/monitor.gl", "library/channel.gl", "library/asyncmap.gl", "library/reference.gl", "library/missing.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/floatrange.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl", "library/pattern.gl", "library/match.gl", "library/replacement.gl",
+                      "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl", "library/exception.gl", "library/clock.gl", "library/date.gl", "library/encoding.gl", "library/operator.gl", "library/write.gl", "library/log.gl", "library/matrix.gl", "library/version.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -115,6 +116,7 @@ const LIBRARY_CALLS = [
     LibraryCall("prevind", ["String", "Int"], "Int", with_text((random, text) -> (text, draw_place(random, text)))),
     LibraryCall("isvalid", ["String", "Int"], "Bool", with_text((random, text) -> (text, draw_place(random, text)))),
     LibraryCall("isvalid", ["String"], "Bool", random -> (rand(random, Bool) ? draw_text(random) : draw_pattern(random),)),
+    LibraryCall("isvalid", ["Char"], "Bool", random -> (draw_any_character(random),)),
     LibraryCall("sizeof", ["String"], "Int", random -> (draw_text(random),)),
     LibraryCall("startswith", ["String", "String"], "Bool", with_text((random, text) -> (text, draw_end(random, text, true)))),
     LibraryCall("startswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : first(text)))),
@@ -180,15 +182,15 @@ describe_call(call::LibraryCall) = "$(call.name)($(join(call.argument_types, ", 
 
 """
 The kinds of calls that the library has a method for, by the heads of its methods. A type below `AbstractString` counts as `String`, and `PartFunctionTest` has the parts of texts. A helper has no function
-that Julia exports, `OrderFunctionTest`, `TypeFunctionTest` and `TextFunctionTest` have the methods for a number of each type `N`, and `PartFunctionTest` has those with a function of the type `F`. `CollectionFunctionTest` has the methods for a value of
-any type `V`, those for items of the type `I`, those with a `Float32`, and the keywords. `GeneratorTest` has the methods of `max` and `min` with the type `V` and with a `Float32`.
+that Julia exports, `OrderFunctionTest`, `TypeFunctionTest` and `TextFunctionTest` have the methods for a number of each type `N`, `NumberRangeTest` has those for a place of
+another whole number of the type `I`, and `PartFunctionTest` has those with a function of the type `F`. `CollectionFunctionTest` has the methods for a value of any type `V`, those for items of the type `I`, those with a `Float32`, and the keywords. `GeneratorTest` has the methods of `max` and `min` with the type `V` and with a `Float32`.
 """
 function list_library_methods()
     heads = eachmatch(r"^function (\w+)\(([^()]*)\)(.*(?:\n.*<:.*)*)"m, LIBRARY_TEXT)
     write_type(argument, limits) = replace(first(split(last(split(argument, "::")), " = ")), r"\b[A-Z]\b" => letter -> occursin("$letter<:AbstractString", limits) ? "String" : letter)
     methods = [(name, split(first(split(arguments, ";")), r",\s+"), limits) for (name, arguments, limits) in heads]
     typed_methods = [(name, write_type.(arguments, limits)) for (name, arguments, limits) in methods if all(contains("::"), arguments)]
-    return unique("$name($(join(types, ", ")))" for (name, types) in typed_methods if Base.isexported(Base, Symbol(name)) && last(types) != "N" && !(first(types) in ("F", "I", "V")) && !("Float32" in types))
+    return unique("$name($(join(types, ", ")))" for (name, types) in typed_methods if Base.isexported(Base, Symbol(name)) && !(last(types) in ("I", "N")) && !(first(types) in ("F", "I", "V")) && !("Float32" in types))
 end
 
 # A program in the language that reads the arguments of many calls from one text, makes the calls, and writes the results into one text.
@@ -507,6 +509,7 @@ end
 "A round of the comparison `library`."
 function compare_library(random, call_count, program_count)
     direct, dates, programs = compare_library_calls(random, call_count), compare_random_dates(random, 4 * call_count), compare_library_programs(random, program_count)
-    return (; calls = direct.calls + dates.calls, direct.thrown, direct.other_nan_bits, program_calls = programs.calls, programs.no_winner, programs.limited,
-            different = direct.different + dates.different + programs.different)
+    matrices = compare_random_matrices(random, 4 * call_count)
+    return (; calls = direct.calls + dates.calls + matrices.calls, direct.thrown, direct.other_nan_bits, program_calls = programs.calls, programs.no_winner, programs.limited,
+            different = direct.different + dates.different + matrices.different + programs.different)
 end

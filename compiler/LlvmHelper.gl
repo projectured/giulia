@@ -161,8 +161,8 @@
 #                                                        `write_field` does
 #   161    ask_fields(table, slot, question, asked, name)   gives the answer of a `FIELD_QUESTION_` of `FieldName.gl`
 #   162    list_field_names(table, slot, asked, tuple_type, symbol_type, takes_value, number_type)   gives an open tuple with the names of all fields of a type, or
-#                                                        with the names of the properties of the value `asked`. Those of a tuple are the numbers of its parts, and
-#                                                        the run ends for them when `number_type` is 0
+#                                                        with the names of the properties of the value `asked`. Those of a tuple are the numbers of its parts,
+#                                                        of the type `number_type`
 # `getfield(x, i)` and `isdefined(x, i)` with a number use the next one:
 #   163    take_field_at(table, slot, value, number, use)   gives the field at a place, as a `FIELD_USE_` of `FieldNumber.gl` says
 # The code of a method with type parameters that compiles one time for each type uses the next five and the entry 170. The entries 171 to 178 are empty.
@@ -193,7 +193,7 @@
 #   187    make_computed_type(table, form, types, count)   gives the same as `make_type` for `count` type parameters
 # The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 186, 188 and 189 are empty.
 #   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
-#   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot
+#   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot, or for the slot 0 that of `uniontypes(T)`
 # The use of a computed constant uses the next one, and the method that computes the value the two others:
 #   192    the list of the values: one address for each slot, which is null before the first use
 #   193    start_constant(table, slot, record)           starts the computation of a constant, or ends the run when the same one did not end yet
@@ -254,7 +254,7 @@ const FAULT_MAINTAINS = 35                   # a condition of a struct that is f
                                              # times `CONDITION_PLACE_UNIT`, and the address of the value
 const FAULT_NO_NUMBER = 36                   # a text that is no number of the type of a `parse`: 0 and 0, because the machine has the text
 const FAULT_OVERFLOW = 37                    # a text with a number that does not fit into the type of a `parse`: the same
-const FAULT_FIELD_BOUNDS = 38                # the number of a field that a value does not have: this number, and the address of the value
+const FAULT_FIELD_BOUNDS = 38                # the number of a field that a value does not have: this number, and the address of the value, or the negative address of a type
 const FAULT_KIND_COUNT = 38                  # of the kinds that can be an exception
 const FAULT_FILE = 39                        # a test that did with a file what no test can do, an `exit`, or a C function that ended the process: 0 and 0, because the machine has the text. It is no exception
 const FAULT_CONSTANT = 40                    # what a run can not do with a computed constant: the slot of its method, and a number of `enum ConstantFault`. It is no exception

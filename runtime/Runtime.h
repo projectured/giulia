@@ -40,6 +40,7 @@ typedef struct {
     size_t code_space;                  // the size of the range of addresses that is for the code
     char **table;
     int64_t slot_count;
+    char *missing_entry;                // what stands in the table for a slot without code, or NULL
     char *marks;                        // the first page of the marks
     size_t marks_size;
     struct Text **names;                // the names of some slots, which the server gives: the name that Julia prints of a type, and for a
@@ -78,30 +79,36 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
 // place and the size of each part. Only `isa`, a call with values of open types, a write into a field that the run finds, `===` and the walk over a
 // tuple read what follows the places. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT` or `DESCRIPTION_UNION`. The second one
-// is a union, `Any` or `Type`: it has the type numbers of its members in the place of the supertypes, `Any` has a 0 there, and `Type` has `DataType`, `UnionAll` and `Union`. `DESCRIPTION_TUPLE` is the kind
-// of two descriptions only, those of the slots `type Tuple` and `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
-// `DESCRIPTION_TASK` is `Task`, a struct whose stack keeps values alive too. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value
-// has: the types of its parts are in the place of the supertypes, and the last one is that of each part from there on. The description of `Tuple` has the type number of
-// `Any` at its end, which is the type of each part.
+// is a union, `Any` or `Type`: it has the type numbers of its members in the place of the supertypes. `Any` has a 0 there, `Union{}` has none, and `Type`
+// has `DataType`, `UnionAll`, `Union` and `Core.TypeofBottom`. `DESCRIPTION_TUPLE` is the kind of two descriptions only, those of the slots `type Tuple` and
+// `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive. `DESCRIPTION_TASK` is `Task`, a struct whose stack
+// keeps values alive too. `DESCRIPTION_MISSING` is `Missing`, a struct without fields. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value has: the types of its parts are in the place of
+// the supertypes, and the last one is that of each part from there on. The description of `Tuple` has the type number of `Any` at its end, which is the type
+// of each part.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK,
-                       DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_REPEATED = 10 };
-// `IDENTITY_FIELDS` is that of a closure of a general code that uses a type parameter, and of a struct with such a closure in a field: the closure has the list of the types that a
-// selection found, and only the types that its text uses count. So `===` walks over the fields. The size of a part that is a type, the address of its description, is `TYPE_PART_SIZE`,
-// because two types at two addresses can be one type in Julia.
+                       DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_MISSING, DESCRIPTION_REPEATED };
+// `IDENTITY_FIELDS` is that of a closure that uses a type parameter which its type does not tell, and of a struct with such a closure in a field. A closure of a general code has the
+// list of the types that a selection found, and only the types that its text uses count. In an exact code, the type can be that of a closure with a variable of an open type. So `===`
+// walks over the fields and over these types. The size of a part that is a type, the address of its description, is `TYPE_PART_SIZE`, because two types at two addresses can be one type
+// in Julia.
 enum { TYPE_PART_SIZE = -8 };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS, IDENTITY_FIELDS };
 typedef struct {
-    int64_t kind;
+    int32_t kind;
+    int32_t constructors;               // the number of the slot with the calls of the type itself, such as `calls Label`, or 0. The program has this block only when it can call the type
     int64_t size;                       // of a struct or a box, or of one element of an array
     int32_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0 for a value that no call takes; only the code reads the list
-    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0, and `PLACED_CLOSURE_MARK`
+    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0, and the marks `PLACED_CLOSURE_MARK` and `ARRAY_MARK`
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
 // Added to `braces_place` for the type of a closure with a place in the text (`ClosurePlace`), and for a type with such a type in its braces or as its elements. Two such types can be one
 // type in Julia. For each other type, two descriptions at two addresses are two types.
-enum { PLACED_CLOSURE_MARK = 1 };
+//
+// `ARRAY_MARK` stands in the description of `Array` and of each type of it, such as `Matrix{Int}` and `Array{Int}`. `Vector{Int}` is `Array{Int,1}` for these types, and it has no such mark.
+enum { PLACED_CLOSURE_MARK = 1, ARRAY_MARK = 2 };
+static inline bool is_array_struct(const TypeDescription *description) { return description->braces_place & ARRAY_MARK; }
 static inline bool has_placed_closure(const TypeDescription *description) { return description->braces_place & PLACED_CLOSURE_MARK; }
 
 // The names of the language in the place of a type number before the types in braces. The number of a slot is 1 or more, and the slot with the number 1 can be a type too.
@@ -127,7 +134,7 @@ typedef struct {
 static inline bool is_part_value(int64_t word) { return word >= PART_VALUE_SYMBOL_START; }
 
 static inline const BracesPart *find_braces_part(const TypeDescription *description) {
-    int32_t place = description->braces_place & ~PLACED_CLOSURE_MARK;
+    int32_t place = description->braces_place & ~(PLACED_CLOSURE_MARK | ARRAY_MARK);
     return place ? (const BracesPart *)((const char *)description + place) : NULL;
 }
 
@@ -148,7 +155,8 @@ enum ValueKind {
     VALUE_TUPLE,                        // a tuple in a field, in an array or as a result: as a struct whose type names its parts
     VALUE_OPEN_TUPLE,                   // a tuple in the place of an open type: the address of a `Tuple`
     VALUE_NAMED_TUPLE,                  // as `VALUE_TUPLE`, for a tuple whose parts have names
-    VALUE_VAL                           // a `Val`: 8 bytes that hold a symbol, a whole number or a `Bool`; its part has the count 0, and then the type numbers of these three types
+    VALUE_VAL,                          // a `Val`: 8 bytes that hold a symbol, a whole number or a `Bool`; its part has the count 0, and then the type numbers of these three types
+    VALUE_PRIMITIVE                     // a value of a `primitive type`: as a struct with one field, its bits, which Julia does not have
 };
 
 // The 8 bytes of a `Val`, which are also its key in a selection: the bit 62, 2 bits that say what stands in the braces, a 0, and 59 bits with the address of the symbol, the whole
@@ -165,19 +173,22 @@ static inline bool is_address_kind(int64_t kind) {
     return kind == VALUE_TEXT || kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_OPEN_TUPLE;
 }
 
+// Whether a value of a kind has the form of a struct that can not change.
+static inline bool is_fixed_struct_kind(int64_t kind) { return kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE; }
+
 // Whether the parts of a value of a kind lie in the value itself: the fields of a struct that can not change, the variables of a closure, or the parts of a tuple whose type names them.
 static inline bool has_inline_parts(int64_t kind) {
-    return kind == VALUE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE;
+    return is_fixed_struct_kind(kind) || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE;
 }
 
 // The definition behind a type such as `Box` without all its types in braces, whose kind is `VALUE_OPEN` as that of an abstract type. `Vector` is a struct that can change.
-enum OpenStruct { OPEN_STRUCT = 2, OPEN_MUTABLE_STRUCT };
+enum OpenStruct { OPEN_STRUCT = 2, OPEN_MUTABLE_STRUCT, OPEN_PRIMITIVE };
 
 typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
     int64_t seed;                       // the number with which `objectid` starts for the type; for a struct that can change 1 when it can not change in Julia, and else 0
-    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll`, `Union` and `Type`;
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll`, `Union` and `Type`; 2 for `Core.TypeofBottom`;
                                         // for a struct that leaves a type parameter open, an `OpenStruct`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
@@ -203,7 +214,7 @@ static inline const JuliaPart *find_julia_part(const TypeDescription *descriptio
     return (const JuliaPart *)word;
 }
 
-// The type beside `Nothing` of a place: the type of the place, or the only other type in a union. It is 0 for a union with more types and for `Any`.
+// The type beside `Nothing` and `Missing` of a place: the type of the place, or the only other type in a union. It is 0 for a union with more types and for `Any`.
 static inline int64_t find_needed_type(char *const *table, int64_t type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     if (description->kind != DESCRIPTION_UNION) return type;
@@ -211,17 +222,21 @@ static inline int64_t find_needed_type(char *const *table, int64_t type) {
     int64_t needed = 0;
     for (int64_t index = 0; index < members[-1]; index++) {
         if (!members[index]) return 0;
-        if (find_julia_part((const TypeDescription *)table[members[index]])->kind == VALUE_NOTHING) continue;
+        const TypeDescription *member = (const TypeDescription *)table[members[index]];
+        if (member->kind == DESCRIPTION_MISSING || find_julia_part(member)->kind == VALUE_NOTHING) continue;
         if (needed) return 0;
         needed = members[index];
     }
     return needed;
 }
 
-// Whether a type has only one value: `Nothing`, and a struct that can not change, a function or a tuple whose parts all have such types.
+// Whether a type is `Core.TypeofBottom`, whose only value is `Union{}`.
+static inline bool is_type_of_empty_union(const JuliaPart *part) { return part->kind == VALUE_DATA_TYPE && part->count == 2; }
+
+// Whether a type has only one value: `Nothing`, the type of `Union{}`, and a struct that can not change, a function or a tuple whose parts all have such types.
 static inline bool has_one_value(char *const *table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (part->kind == VALUE_NOTHING) return true;
+    if (part->kind == VALUE_NOTHING || is_type_of_empty_union(part)) return true;
     if (!has_inline_parts(part->kind)) return false;
     for (int64_t index = 0; index < part->count; index++)
         if (!has_one_value(table, part->fields[2 * index + 1])) return false;
@@ -439,6 +454,8 @@ enum PartKind {
     PART_HEXADECIMAL_2, PART_HEXADECIMAL_4, PART_HEXADECIMAL_8, PART_HEXADECIMAL_16,
     PART_SHOWN_FLOAT32, PART_KNOWN_FLOAT32,     // as `1.0f0`, and as `1.0` where the type is known
     PART_SHOWN_CHARACTER,
+    PART_SHORT_FLOAT64, PART_SHORT_FLOAT32, PART_SHORT_SHOWN_FLOAT32,       // the floats above with at most six digits, and without `f0`
+    // The machine makes the text of each of the next ones before it joins the texts.
     PART_SHOWN_VALUE,                   // a plain value of an open type
     PART_TYPE,                          // the name of the type at an address of a description
     PART_VALUE_TYPE,                    // the name of the type of a value of an open type, or the name of a function
@@ -766,14 +783,13 @@ typedef struct Machine {
     // `slot` is the slot `field size` of the name. `take_called_field` gives the field as `enum CalledField` says. `write_called_field` writes a value of an
     // open type and gives NULL. For a value that has not the type of the field, it writes nothing and gives this type. With `types`, it does what `write_field` does.
     // `ask_fields` answers an `enum FieldQuestion` about the type `asked`, or about a value. `list_field_names` gives an open tuple with the names of all fields of a type, as
-    // symbols, or with the names of the properties of the value `asked`. The names of the parts of a tuple are their numbers, of the type `number_type`. It is 0 in a loop, which takes
-    // only symbols.
+    // symbols, or with the names of the properties of the value `asked`. The names of the parts of a tuple are their numbers, of the type `number_type`.
     char *(*take_called_field)(char **table, int64_t slot, char *value, const Text *name, int64_t form);
     const char *(*write_called_field)(char **table, int64_t slot, char *value, const Text *name, char *new_value, const int64_t *types);
     int64_t (*ask_fields)(char **table, int64_t slot, int64_t question, const char *asked, const Text *name);
     char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value, int64_t number_type);
     // `getfield(x, i)` and `isdefined(x, i)` with a number use the next one. It gives the field at this place, as `enum FieldUse` says: as a value of an open type, as
-    // its address, or NULL for a field that Julia calls undefined. `slot` is the slot `field ()`.
+    // its address, or NULL for a field that Julia calls undefined, or as the symbol of its name. `slot` is the slot `field ()`.
     char *(*take_field_at)(char **table, int64_t slot, char *value, int64_t number, int64_t use);
     // The code of a method with type parameters that compiles one time for each type uses the next six. `make_type` gives the number of the type of a form of
     // `MadeType.h`, in which the type parameters have the types at `types`. `make_struct` gives a struct of a type from the `count` values of its first fields, which are
@@ -782,7 +798,7 @@ typedef struct Machine {
     // `selected_types` has the types that the last selection of a method found for its type parameters, a 0 for one without a type, or it is NULL.
     int64_t (*make_type)(char **table, const int64_t *form, const int64_t *types);
     char *(*make_struct)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
-    Array *(*make_array)(char **table, int64_t type, int64_t count, const char *filler);
+    Array *(*make_array)(char **table, int64_t type, int64_t count, char *nothing);
     Array *(*collect_values)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
     // `holds_value` says whether a value is one of a type.
     const int64_t *selected_types;
@@ -827,7 +843,7 @@ typedef struct Machine {
     void *empty_entries_before_questions[2];
     // The questions about a type that only the run knows, such as `supertype(T)`, use the next one. `runtime/TypeQuestion.h` describes it.
     int64_t (*ask_type)(char **table, int64_t question, const char *asked, const char *other);
-    // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`.
+    // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`, or that of `uniontypes(T)` for the slot 0.
     char *(*list_types)(char **table, int64_t slot, const char *asked, int64_t array_type, int64_t element_type);
     // The use of a computed constant reads the first word, a list with an address for each slot, and calls the method of the constant when the address is NULL. The method
     // uses the two others. `start_constant` puts its record in the frame into the list of the computations, and ends the run when the same one waits already. `keep_constant`
@@ -840,6 +856,7 @@ typedef struct Machine {
     TakeOutput *take_error_output;      // the same for the text that a program writes to `stderr`
     Text **names;                       // those of the program that runs, which the print reads
     int64_t name_count;
+    char *missing_entry;                // as in its `Program`
     Text **field_names;
     char *region;
     void (*leave)(void);
@@ -864,10 +881,19 @@ static inline bool is_entry_type(char **table, int64_t type, const JuliaPart *pa
     return name->count > 7 && (memcmp(name->bytes, "Dict{", 5) == 0 || memcmp(name->bytes, "IdDict{", 7) == 0);
 }
 
+// The number of the dimensions of an array with a size, such as 2 for a `Matrix{Int}`, or 0 for a value of each other type, also for a `Vector{Int}`.
+static inline int64_t count_dimensions(const TypeDescription *description) {
+    return is_array_struct(description) && find_julia_part(description)->kind == VALUE_STRUCT ? find_braces_part(description)->parts[1].type - PART_VALUE_NUMBER_START : 0;
+}
+
+// The size of such an array in each dimension, which is its second field.
+static inline const int64_t *get_array_size(const JuliaPart *part, const char *value) { return (const int64_t *)(value + part->fields[2]); }
+
 // Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
 static inline bool is_implicit_type(char **table, int64_t type, RecordName *record) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (part->kind == VALUE_ARRAY) return is_implicit_type(table, part->count, record);
+    if (count_dimensions((const TypeDescription *)table[type])) return is_implicit_type(table, part->fields[1], record);
     if (is_entry_type(table, type, part, record)) return is_implicit_type(table, part->fields[1], record) && is_implicit_type(table, part->fields[3], record);
     if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE)
         return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT || has_one_value(table, type);
@@ -897,7 +923,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //                                                      the value, whose print is the text of the fault
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 //   FAULT_NOT_YET                                      the address of the text of the reason
-//   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value
+//   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value. For a type, the negative address of its description
 //   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, an `exit`, or a C function that ended the process, and the machine has the text
 //   FAULT_CONSTANT                                     the slot of the method of a computed constant, and a number of `enum ConstantFault`. The fault has the sum: the number
 //                                                      times `CONDITION_PLACE_UNIT`, and the slot
@@ -933,7 +959,8 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 // others.
 //
 // `REFUSED_KEYWORDS` is for the call of a value with keywords. `first` is the address of the list of the values, the called one first, `count` is their count, and `called` is the address
-// of the tuple with the keywords. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry of the called value for such a call, so only a value without this entry refuses it.
+// of the tuple with the keywords, or 0 for a call without keywords that a closure with an argument such as `rest...` refuses. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry
+// of the called value for such a call, so only a value without this entry refuses it.
 //
 // `REFUSED_LIST_WITH_NAMES` is `REFUSED_LIST` for a call with keywords whose names only the run knows: `count` is the address of the tuple with them.
 enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST, REFUSED_KEYWORDS, CALL_WITH_KEYWORDS, REFUSED_LIST_WITH_NAMES };
@@ -1013,6 +1040,8 @@ void take_end_signal(void);
 void finish_end_signal(void);
 void end_at_signal(int number);
 _Noreturn void end_at_asked_signal(void);
+// The program of the last call.
+Program *get_called_program(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 int64_t call_end_functions(bool is_of_last_run);
 bool was_stack_full(void);
@@ -1315,7 +1344,7 @@ void free_answer_print(AnswerPrint *print);
 const Array *find_backtrace_calls(char **table, int64_t type, const char *place);
 // The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
 // `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
-size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);
+size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark, bool is_short);
 // The 64 highest bits of 5^exponent.
 enum { LEAST_POWER_OF_FIVE = -291, MOST_POWER_OF_FIVE = 308 };
 uint64_t get_power_of_five(int64_t exponent);

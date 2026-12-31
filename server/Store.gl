@@ -36,6 +36,7 @@
 # The system computed the data of the other tables, so a new version can change their form. `ComputedTables.gl` makes them again.
 #
 #   slots      the number in the program table for a slot
+#   builds     the files of `giulia build` whose programs compile new code (`OwnStoreBuild.gl`)
 #   contents   what a content says: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that
 #              no thing had, and whether it has a use of a field without a number
 #   users      which thing used another one, or a name, in any program; a method uses its function, and a struct its fields
@@ -78,6 +79,7 @@ CREATE INDEX saves_by_program ON saves (program);
 CREATE INDEX changes_by_version ON changes (part, version, thing);
 CREATE INDEX changes_by_program ON changes (program);
 CREATE TABLE slots (number INTEGER PRIMARY KEY, slot INTEGER NOT NULL UNIQUE);
+CREATE TABLE builds (number INTEGER PRIMARY KEY AUTOINCREMENT, build INTEGER NOT NULL, path TEXT NOT NULL, program INTEGER NOT NULL, compiler INTEGER NOT NULL, machine INTEGER NOT NULL);
 CREATE TABLE contents (content INTEGER, requires INTEGER, provides INTEGER, declares INTEGER, keeps INTEGER, kind INTEGER NOT NULL, slot INTEGER NOT NULL,
     owner INTEGER NOT NULL, uses BLOB, members BLOB, open_names BLOB, open_fields BLOB,
     PRIMARY KEY (content, requires, provides, declares, keeps)) WITHOUT ROWID;
@@ -113,6 +115,7 @@ const LIST_TESTS = 3                         # the slots of functions without ar
 const LIST_LIBRARIES = 4                     # the names of the files of libraries of C that a check read
 const LIST_COLLECTS = 5                      # one item for each `collect`
 const LIST_WARNINGS = 6                      # questions whose answer had a warning
+const LIST_TYPE_MARKS = 7                    # this number and the next three: questions whose answer named one of the four marks of `list_type_marks`
 
 # The statements that a request prepared. Each constant is the place of one query.
 const QUERY_TEXT = 1
@@ -258,7 +261,12 @@ const QUERY_HAD_DEFINITION = 141
 const QUERY_VERSION_PROGRAM = 142
 const QUERY_DEFINING_PROGRAMS = 143
 const QUERY_FORMER_PROGRAMS = 144
-const QUERY_COUNT = 144
+const QUERY_LAST_BUILD = 145
+const QUERY_ADD_BUILD = 146
+const QUERY_LAST_BUILDS = 147
+const QUERY_SLOT_NAME = 148
+const QUERY_COMPILER_HASH = 149
+const QUERY_COUNT = 149
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer
@@ -357,17 +365,6 @@ end
 function connect_again!(store::Store)
     forget_connections!(store)
     store.database = open_store()
-end
-
-# The first number of the first row of a query that has no values, or 0.
-function read_first_number(database::Int, query::String)
-    statement = prepare_statement(database, query)
-    number = 0
-    if next_row!(statement)
-        number = read_number_column(statement, 1)
-    end
-    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
-    return number
 end
 
 # The first column of the next row of a statement, or 0. The statement is then at its end.

@@ -1,7 +1,7 @@
 # A matrix is a type of the library
 
-> **Status (2026-12-29):** step 1 is in work on the local branch `number-in-a-type`. The owner approved the design on 2026-12-27, and the build of step 1 on 2026-12-29: "Yes, to building matrices", for a build on a branch with no land. The land and each later step need a word of
-> their own. The words of the owner are "yes to all three, matrices in the library" for way A with the two additions for the speed and the limit of
+> **Status (2026-12-30):** step 1 is on `main` since 10d9e584c. Step 2 is in work on the local branch `matrix-of-the-library`: the owner said "yes to all" on 2026-12-30 to the build of step 2 on a branch with no land. The land and each later step need a word of
+> their own. The owner approved the design on 2026-12-27. The words of the owner are "yes to all three, matrices in the library" for way A with the two additions for the speed and the limit of
 > [section 5](#5-the-recommendation), and "yes to all four, matrices as in Julia" for the types, the forms and the six steps of this text. The answers are in [section 8](#8-the-questions-to-the-owner). This plan is part 4.5 of [the plan of the values](the-language-gets-the-values-of-julia.md), for the matrices alone.
 
 ## 1. The problem
@@ -143,7 +143,8 @@ Each of the seven files changes to a list of lists, or to a list with a computed
    sizes can not change, so LLVM can take the check of the row out of a loop over all rows. This is a part of step 2.
 2. **A block that can not grow,** like `Memory{T}` of Julia, in place of the `Vector{T}` in `items`. Today a program can call `push!(matrix.items, x)` and break the matrix, and a loop must read the place of the elements again after a write. This is step 6, because no program changes with it.
 
-**The limit:** the sum over all elements of a large matrix is at most 10 % slower than in Julia. Nobody measured it yet. If it is slower, step 2 stops and asks the owner.
+**The limit:** the sum over all elements of a large matrix is at most 10 % slower than in Julia. If it is slower, step 2 stops and asks the owner. It was slower, and the owner chose the copy of the read and of the write on 2026-12-30
+([decision 343](../../documentation/design/architecture-decisions.md#343-a-loop-over-an-array-holds-a-copy-of-the-read-and-of-the-write-of-an-item)). With it, the sum of a `Matrix{Float64}` needs 0.5 to 1.0 ns for one item, and Julia needs 0.41 ns. [The speed of step 2](#the-design-of-step-2) has each number.
 
 **The types are those of Julia,** because a program can see each of them:
 
@@ -177,11 +178,11 @@ Each of the seven files changes to a list of lists, or to a list with a computed
 
 The number of steps is fixed. Each step lands alone, and each start and each land need the word of the owner. All steps except step 3 need a new seed.
 
-- [ ] **Step 1: a struct takes a number as a type parameter.** `struct Point{N,T}` with a field `parts::NTuple{N,T}`, `Point{2,Int}` as a type, and methods with `where {N}` that read `N` as a value. *Done when* 10,000 random structs and calls agree with stock Julia, also with a value whose
+- [x] **Step 1: a struct takes a number as a type parameter.** `struct Point{N,T}` with a field `parts::NTuple{N,T}`, `Point{2,Int}` as a type, and methods with `where {N}` that read `N` as a value. *Done when* 10,000 random structs and calls agree with stock Julia, also with a value whose
   type only the run knows, and the print of such a type is that of Julia. [What it costs](#what-step-1-costs) stands below.
 - [ ] **Step 2: the matrix.** The library gets `Array{T,N}` with `Matrix`, and `BitMatrix`: `size`, `length`, `axes`, `getindex`, `setindex!`, the loop, `==`, `isequal`, `hash`, `copy`, `print`, `show`, `zeros`, `fill`, `falses` and `trues` with two sizes, `hcat`, and `reduce(hcat, lists)`. The
   language gets `Matrix{T}(undef, m, n)` and `:` as an index. *Done when* 10,000 random calls agree with stock Julia, the matrix code of `PivotChartView.jl`, `CellTable.jl`, `ChartDocument.jl` and `OllamaLlm.jl` runs with the results of Julia, and the sum over all elements of a large matrix is at
-  most 10 % slower than in Julia, with one check for each element. *Needs* step 1.
+  most 10 % slower than in Julia, with one check for each element. The last point changed: the measure gave 0.5 to 1.0 ns for one item against 0.41 ns in Julia, and the owner took this with decision 343. *Needs* step 1.
 - [ ] **Step 3: `CartesianIndex` and `CartesianIndices`,** as code of the library. *Done when* random calls with one, two and three dimensions agree with stock Julia. *Needs* step 2.
 - [ ] **Step 4: the list from a rule with two `for`, and the text of a matrix,** `["name" "age"; "Alice" 30]`. The parser, the printer and the notes learn both. *Done when* random rules and texts give the result of stock Julia, also with an empty list and with values of two types, `CellMatrix.jl`
   runs, and the example and the three test files with a text of a matrix run as they are. *Needs* steps 2 and 3.
@@ -267,7 +268,7 @@ Giulia refuses this call, or ends the run with "the language does not know which
   stopped in 842 of these calls with "is not in the language yet". The compiler refused 2,294 more calls: 1,724 of them throw in Julia too, and 570 have a limit that the next list names. The kind `type-parameters` makes 10 more such structs in each round.
 - [x] *Part 5:* the questions about a type, such as `nameof(kind(x))`, take a value that only the run knows ([decision 316](../../documentation/design/architecture-decisions.md#316-a-question-about-a-type-takes-a-value-of-an-open-type-and-the-run-tests-it)). On 2026-12-29, 40 more random
   programs with 800 structs and 10,797 calls had no difference from stock Julia, also with uses of a `K` that can be a type and a number. Of 87 texts that use the `K` of a `Tag{K}` in a general code, none is worse than before step 1.
-- [ ] *Before the land:* the merge of `main`, the near tests, the seed, `CloneTest`, `SeedTest`, the exact measures, the kinds, and the word of the owner.
+- [x] *Before the land:* the merge of `main`, the near tests, the seed, `CloneTest`, `SeedTest`, the exact measures, the kinds, and the word of the owner. It landed on 2026-12-30 with the joined branch `language-joined`.
 
 **What the build showed,** beside the design:
 
@@ -284,6 +285,114 @@ Giulia refuses this call, or ends the run with "the language does not know which
 - *A number at the place of a type,* as in `x::K` and `Box{K}(1)`, stops the run with a message, in the exact code and in the general code. Julia throws a `TypeError` or an `ArgumentError` there.
 - *The known limits in the random comparison* are those of each type with parameters today: a call that selects its method by the types in a tuple, two methods without an order by their types, and a tuple or an array that Julia changes into one of another type.
 - *The print of a list with points of two lengths* is `Point{<:Any, Int64}[…]`, and Julia writes `Point{N, Int64} where N[…]`. The language has this difference for each struct with two type parameters today, such as `Duo{<:Any, Int64}`. Step 1 does not change it.
+
+### The design of step 2
+
+This is a proposal of the assistant of 2026-12-30, from the code of `main` and from about 150 small calls in stock Julia. It adds no rule to the language: each case follows Julia. It is [decision 327](../../documentation/design/architecture-decisions.md#327-arraytn-is-a-struct-that-the-compiler-defines-and-all-its-functions-are-in-the-library).
+
+**The struct has a definition from the compiler, and all its functions are in the library.** `Vector{T}` is a type of the language, and Julia says that it is `Array{T,1}`. So the compiler must know the name `Array` in any case:
+
+- *The texts of a type:* `Array{Int,1}` is `Vector{Int}`, `Array{Int,2}` is `Matrix{Int}`, and `Array{Int,3}` stays. `Matrix{T}` is no name of its own, as `AbstractMatrix{T}` today.
+- *An open number of dimensions:* `value isa Array`, `f(items::Array{T,N}) where {T,N}` and `Array{Int}` take a `Vector` too, as in Julia. The editor has four places with `value isa Array`. The compiler and the run process have this rule for `AbstractArray` today,
+  so `Array` gets it at the same places.
+- *The tree of the struct* comes from the function that makes the trees of `IOBuffer` and of the exceptions, as `Core` of Julia has `Array`. It is `struct Array{T,N} <: AbstractArray{T,N}` with the fields `items::Vector{T}` and `size::NTuple{N,Int}`. A program reads `matrix.size` in Julia too.
+- *The library has the rest,* also `Matrix{T}(undef, m, n)`: a method `Base.Array{T,N}(::UndefInitializer, sizes::Int...)`, as it has methods of `IOBuffer` today.
+- *Only the library makes an array from its fields.* The two methods of `Base.Array` for `undef` use `new{T,N}(items, sizes)`, as an inner method of a struct does. So there is no `Matrix{Int}([1, 2], (1, 2))`, as in Julia, and the count of the elements always fits the sizes.
+  A later read without a check needs this.
+- *A list with two arrays* follows the rule of two vectors: `[ints, texts]` of a `Vector{Int}` and a `Matrix{Int}` is a `Vector{Array{Int}}`. For a `Matrix{Int}` and a `Matrix{Float64}`, Julia changes the first one, and Giulia refuses it, as it does for two vectors today.
+
+**`undef` is a value,** `UndefInitializer()`, as in Julia. The editor needs this too: `CellVector(undef, 3)` calls a method of `CellVector` with an argument of this type. `Vector{T}(undef, count)` stays the form of the language that it is today.
+
+**`:` as an index is the function `:`,** and its type `typeof(:)` has the name `Colon`, as in Julia. So `matrix[:, 1]` is `getindex(matrix, :, 1)`, and a method takes it with `::Colon`. This replaces the struct without fields of [section 6](#6-what-a-program-writes-and-what-happens): in Julia, `:` is a `Function`,
+and `(:)(1, 3)` is `1:3`. The parser takes a `:` alone before `,`, `)`, `]` and `;`, so also in a call, as `view(matrix, :, 1)`, and as `(:)`. The printer writes `(:)` where no list is around it. `DataFrames` has the type `Colon` in 49 lines, and the editor has it in none.
+
+**What stock Julia does, and the library copies:**
+
+| Case | Result |
+| --- | --- |
+| `print` and `repr` | `[1 2 3; 4 5 6]`, `Float32[0.0 0.0]`, `Any[1 "a"; :b nothing]`, `Bool[0 0 0; 0 0 0]` for a `BitMatrix`, `[1; 2;;]` for one column, `Matrix{Float64}(undef, 0, 3)` without elements, `0×2 BitMatrix`, and `[1 3; 2 4;;; 5 7; 6 8]` for three dimensions |
+| `matrix[3, 1]` outside | `BoundsError: attempt to access 2×3 Matrix{Int64} at index [3, 1]` |
+| `matrix[1, 1, 1]` | the element: a place 1 behind the last dimension is right |
+| `matrix[4]`, `matrix[1:3]`, `matrix[:]` | the places column after column |
+| `matrix[1, :] = [7, 8]` with a wrong size | `DimensionMismatch: tried to assign 2 elements to 3 destinations` |
+| `matrix[:, 1] = 5` | an `ArgumentError` that names `.=` |
+| `size(matrix, 3)`, `axes(matrix, 3)` | 1 and `Base.OneTo(1)` |
+| `[1 2] == [1.0 2.0]`, `matrix == [1, 4, 2]` | `true`, and `false` for another number of dimensions |
+| `hash(matrix)` | not the hash of the list with the same elements. Whether it has the bits of Julia follows the hash of a list in Giulia today. |
+| `reduce(hcat, [[1, 2], [3]])` | a `DimensionMismatch` |
+| `zeros(-1, 2)` | `ArgumentError: invalid Array dimensions` |
+
+**What stays out of step 2,** each with a clear message or a missing method: a vector of `Bool` as an index, `CartesianIndex` (step 3), `[1 2; 3 4]` and two `for` (step 4), `.=` (step 5), `reshape` and `matrix'` (step 6), and `sum(matrix; dims = 1)`.
+
+**The speed comes first.** A probe measures a sum over the rows, over the columns and a write of each element, with a struct of the program as it can be today and with a `Matrix` of stock Julia. If the second check of `items` costs more than 10 %, the library gets a read and a write without a check.
+If the sum is still more than 10 % slower, the work stops, and the owner decides.
+
+**The build** has five parts, each with a commit:
+
+- [x] *Part 1:* `Array{T,N}` and `Matrix{T}` as types, above `Vector{T}` where the number is open; `undef` as a value; the methods of `Base.Array`.
+- [x] *Part 2:* the file `matrix.gl` of the library: the size, the index with numbers, the loop, `==`, `isequal`, `hash`, `copy`, the print, `zeros`, `ones`, `fill`, `hcat` and `reduce(hcat, lists)`, and `BitMatrix` with `falses` and `trues`.
+- [x] *Part 3:* `:` and lists of places as an index, for the read and the write, in the parser, the printer and the library.
+- [x] *Part 4:* the measure against Julia, and the copy of the read and of the write (decision 343). The second check stays, because the code without it was not faster.
+- [x] *Part 5:* the random comparison with 10,000 calls, the code of the four files of the editor, the documents and the decision. On 2026-12-30, 120,000 random reads, writes and views had no difference from stock Julia, with the seeds 1 to 6 and 11 to 16.
+
+**What the build decided and found:**
+
+- **An array with three or more dimensions is a type, and no function makes one.** `Array{Int,3}` stands in a text and in a method, and `zeros(2, 3, 4)` has no method. No code of the editor needs one, and each function of the library would need a second form.
+- **The fields of a matrix have a fixed place** in each `Array{T,N}`. So the run process finds the size of a matrix for its print, for a `BoundsError` and for `ismutable` without a function of the library.
+- **A list from a rule over a matrix stays out,** as `[x + 1 for x in matrix]`, because it is a matrix in Julia. The compiler refuses it, and the run stops when it alone knows the type of the values. Step 4 has the list with two `for`, so it can take this one too.
+- **`@view` belongs to other work.** It is a macro for each array, and not for matrices alone. The function `view(matrix, rows, columns)` is in the library.
+- **A view of rows and columns has the type `SubMatrix`,** where Julia writes `SubArray`. The struct `SubArray` of the library has one dimension.
+- **The printer writes a `Base.` in front of a method of an array.** It wrote `Matrix{T}(…)`, which the reader does not take, so the server could not store the constructors of the library. `main` does not have this fault: its reader refuses each method of `Array` with an error.
+- **`Array` has no default constructor,** also in a program without the library. Before this rule, `Matrix{Int}([1, 2], (1, 2))` made a matrix in such a program, and in Julia it is a `MethodError`. The general code of this constructor also had a stop and no method.
+  So the server could not load a commit that takes `library/matrix.gl` away: "a fault in the server: the index 0 is outside". An own struct does not reach this fault: eight forms of structs with type parameters compile on `main`.
+- **`Base.Matrix{T}(rows::Rows)` and `Base.Array{T,2}(rows::Rows)` are two texts for one method,** as in Julia, and both have the tree of the second one. So a program has no second definition of the same method, and a merge finds the conflict. The printer writes `Base.Matrix{T}`, as it writes `Matrix{T}` for each type `Array{T,2}`.
+  `Base.Matrix(rows::Rows)` is a method of its own, as `Base.Array(rows::Rows)`. DataFrames has these four forms.
+  They cost the ten small programs nothing: each file has the same size and each round the same instructions. A round of the compiler needs 0.52 % more, and `load` of one more commit 0.00 %.
+- **`Base.Array{T}(rows::Rows) where {T} = Matrix{T}(rows)` calls the method for two dimensions, and not itself,** also when only the run knows the type of `rows`. For this, a call of a type in braces compares each part of the braces
+  that it knows (fault 413). The user approved on 2026-12-30, 20:59 UTC, that this repair lands together with the matrices.
+- **The braces of a method of an array follow the rules of the type.** `Base.Array{T,2,3}(rows::Rows)` came through the reader and stopped the checker with an exception. Now it is an error with a message.
+- **`Vector{Int}(rows)` of a value of the program is no call yet.** The reader takes only `Vector{T}(undef, count)`, so a method `Base.Vector{T}(rows::Rows)` would have no caller. DataFrames writes this method for a row and for the key of a group.
+- **One exact row is more than 2 % worse than its record: `load` of one more commit, +2.04 %.** The cause is the searches for free memory, and not more work of the compiler. The searches cost 0.072 G instructions on `main` and 0.211 G here. This fits one more search in the load, but no count of the searches shows it.
+  When the searches wait, the same load needs 6,717,120,078 instructions, and 6,709,412,298 on `main` 32b635df9, which is +0.11 %. The other rows of `load` are at most 0.23 % worse than on `main`.
+
+**A fault of `main` that the tests of this step found.** Fault 394: the compiler ends with an exception for an `IOContext` around an output whose type nobody knows.
+
+```julia
+function show_short(io, x::Int)
+    show(IOContext(io, :limit => true), x)         # the print of the language has no function %add_key(Any, Symbol, Bool)
+    return nothing
+end
+```
+
+With `io::IO` the function compiles, and in Julia both work. `sprint(io -> show(IOContext(io, :limit => true), x))` has the same fault. The code of the editor has the form at four places. The repair is on the branch `context-of-open-output`. The tests of this
+step use `repr(x; context = IOContext(IOBuffer(), :limit => true))`.
+
+**The speed of step 2, on 2026-12-30.** Each number is the time for one item in ns, in a loop over 200,000 items. The computer had other work, so a number can change by a third. Stock Julia ran in a process of its own, because the process of the tests has no optimization.
+
+| Loop | Copy limit 20 | With a copy | Stock Julia |
+| --- | --- | --- | --- |
+| the sum of a `Matrix{Float64}` | 4.4 | 0.5 to 1.0 | 0.41 |
+| the write into a `Matrix{Float64}` | 5.1 | 0.4 to 1.1 | 0.07 |
+| the sum of a `Matrix{Int}` | 1.6 to 4 | 0.7 to 1.3 | 0.06 |
+| `for item in matrix`, `for place in eachindex(matrix)` | 10 to 17 | the same | 0.43 |
+| for comparison: the sum of a `Vector{Float64}` | 0.45 | the same | 0.41 |
+| for comparison: the sum of a `Vector{Int}` | 0.2 to 0.4 | the same | 0.05 |
+
+- **The call is the cost, not the matrix.** `getindex` of a matrix has 51 nodes with its test of the place, and the compiler copies a function into its callers only up to 20 nodes. With the copy, the loop is near the same loop over a list.
+- **`setindex!` has two methods for this:** one takes an item of the type `T`, and the other one takes each other item, which the list converts. A copy with a call in it counts down for each item, which costs 1 ns more.
+- **The second check gives little.** The machine code without it has no other instructions for many items at once, so the read without a check, the first addition of section 5, is not built.
+- **The limit of 10 % is not reached.** For `Int`, Julia adds many items with one instruction, and Giulia does this for no list. The owner chose the copy on 2026-12-30: the limit is 64 nodes for a `getindex` or a `setindex!` of an array with an `Int` for each dimension
+  ([decision 343](../../documentation/design/architecture-decisions.md#343-a-loop-over-an-array-holds-a-copy-of-the-read-and-of-the-write-of-an-item)).
+  Its price against `main`: 448 bytes more in the file of the compiler, 0.04 % more instructions in a round of the compiler, and 7,104 bytes more in an executable with one loop over a matrix (1.1 %).
+
+**Two subjects of their own came out, and no part of step 2 waits for them:**
+
+1. **A loop over an array or a range that is a value** (`for item in matrix`, `for place in eachindex(matrix)`) needs 10 to 17 ns for each step, and stock Julia 0.43. The loop calls `iterate` for each step, which gives a tuple or `nothing`. A loop over `1:n`, and one over the
+   places of a `Vector`, make no such call. The code of the compiler shows the same call for each `UnitRange` and `OneTo` in a variable, also without a matrix.
+2. **Many items with one instruction.** Julia adds the items of a `Vector{Int}` in 0.05 ns for each one, and Giulia needs 0.2 to 0.4 ns. The test of the place and the count-down in each block of 1,024 steps stand between the additions. It is the same for a list and for a matrix.
+
+**A read of a value whose type only the run knows** costs 54 to 88 ns in Giulia: 57 for a `Vector`, 54 for an own struct, 77 to 84 with type parameters, 84 to 88 below `AbstractArray{T,N}`. Stock Julia needs 12 to 13 ns for the read alone, and 19 to 20 ns with the
+sum of an open value. But Julia compiles such a loop for the type of its argument, and then a read needs 0.4 ns.
 
 ### A computed number in a type
 

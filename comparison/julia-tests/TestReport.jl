@@ -32,10 +32,13 @@ function print_report(output, rows, commit, change = nothing)
     passed = count_result(counted, "passes")
     println(output, "# The tests of Julia in Giulia\n")
     println(output, "**The language: ", write_number(passed), " of ", write_number(length(counted)), " checks pass, ", write_share(passed, length(counted)), ".** Julia ", VERSION, ", Giulia ", commit, ".\n")
-    println(output, write_number(count_result(counted, "refused")), " checks are refused, because Giulia does not have a feature, and ", write_number(count_result(counted, "differs")),
-        " give another result than in Julia.\n")
+    println(output, write_number(count_result(counted, "refused")), " checks are refused, because Giulia does not have a feature, ", write_number(count_result(counted, "differs")),
+        " give another result than in Julia, and ", write_number(count_result(counted, "fault")), " stop the server with a fault.\n")
     change === nothing || print_change(output, change, passed)
 
+    faults = filter(row -> row.result == "fault", counted)
+    println(output, "## Faults of the server: ", length(faults), "\n")
+    print_table(output, ["Check", "Code", "Giulia"], [[write_place(row), write_code(row.check), row.message] for row in faults])
     differing = filter(row -> row.result == "differs", counted)
     unknown, known = filter(row -> find_known_difference(row) === nothing, differing), filter(row -> find_known_difference(row) !== nothing, differing)
     println(output, "## Differences without a known cause: ", length(unknown), "\n")
@@ -45,9 +48,9 @@ function print_report(output, rows, commit, change = nothing)
 
     println(output, "## The files\n")
     names = unique(row.file for row in rows)
-    print_table(output, ["File", "Checks that count", "Pass", "Refused", "Differ", "Share", "Not in the number"], map(names) do name
+    print_table(output, ["File", "Checks that count", "Pass", "Refused", "Differ", "Fault", "Share", "Not in the number"], map(names) do name
         own = filter(row -> row.file == name, counted)
-        ["`$name.jl`", length(own), count_result(own, "passes"), count_result(own, "refused"), count_result(own, "differs"), write_share(count_result(own, "passes"), length(own)),
+        ["`$name.jl`", length(own), count_result(own, "passes"), count_result(own, "refused"), count_result(own, "differs"), count_result(own, "fault"), write_share(count_result(own, "passes"), length(own)),
             count(row -> row.file == name, rows) - length(own)]
     end)
 

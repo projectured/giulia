@@ -68,7 +68,7 @@ list_helper_files(program) = get(program, :helpers, String[])
 function read_helpers(name)
     text = replace(read_project_file(name), r"^(?:#[^\n]*\n)*function test_\w+\(\)\n.*?^end\n"ms => "")
     text = replace(text, r"(?:^(?:#[^\n]*)?\n)+\z"m => "")
-    return occursin(r"^(?:function|const|struct|mutable struct|abstract type) "m, text) ? text : ""
+    return occursin(r"^(?:function|const|struct|mutable struct|abstract type|primitive type) "m, text) ? text : ""
 end
 
 "The number of the program in the answer of a command, as a text, or `0` when the answer has none."

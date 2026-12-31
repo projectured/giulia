@@ -80,7 +80,7 @@ function read_braces_type!(reading::Reading, node::Node)::Int
     names = reading.names
     family = node.name
     parts = node.children
-    if family == NAME_UNION && length(parts) > 0
+    if family == NAME_UNION
         members = Int[]
         for member in parts
             check_type!(reading, member)
@@ -99,9 +99,9 @@ function read_braces_type!(reading::Reading, node::Node)::Int
         return 0
     end
     text = get_text(names, family)
-    if family == NAME_ABSTRACT_ARRAY && (length(parts) == 1 || length(parts) == 2)
-        return read_abstract_array_type!(reading, parts)
-    elseif length(parts) == 0 || is_family_name(family) && length(parts) != 1 || family == NAME_UNION || family == NAME_PTR
+    if (family == NAME_ABSTRACT_ARRAY || family == NAME_ARRAY) && (length(parts) == 1 || length(parts) == 2)
+        return make_braces_type(names, family, read_array_parts!(reading, parts))
+    elseif length(parts) == 0 || is_family_name(family) && length(parts) != 1 || family == NAME_PTR
         add_code_error!(reading, node, TYPES_ARE)
         return 0
     elseif !is_family_name(family) && is_language_name(family)
@@ -109,13 +109,13 @@ function read_braces_type!(reading::Reading, node::Node)::Int
         return 0
     end
     check_name!(reading, family, node.line)
-    return make_braces_type(names, family, read_type_parts!(reading, node))
+    return make_braces_type(names, family, read_type_parts!(reading, family, parts))
 end
 
 const DIMENSIONS_ARE = "the number of the dimensions of an array is a whole number in the text, as in `AbstractArray{Int,1}`, which is `AbstractVector{Int}`, or a type parameter; `AbstractArray{Int}` has each number of dimensions"
 
-# The type `AbstractArray{Int}` or `AbstractArray{Int,2}`, from what stands in its braces.
-function read_abstract_array_type!(reading::Reading, nodes::Vector{Node})
+# What stands in the braces of `AbstractArray{Int}`, `AbstractArray{Int,2}` or `Array{Int,2}`: the type of the elements, and the number of the dimensions when the text has one.
+function read_array_parts!(reading::Reading, nodes::Vector{Node})::Vector{Int}
     names = reading.names
     parts = [read_type_part!(reading, nodes[1], NAME_ABSTRACT_ARRAY)]
     if length(nodes) == 2
@@ -128,21 +128,21 @@ function read_abstract_array_type!(reading::Reading, nodes::Vector{Node})
             add_code_error!(reading, dimensions, DIMENSIONS_ARE)
         end
     end
-    return make_braces_type(names, NAME_ABSTRACT_ARRAY, parts)
+    return parts
 end
 
 # The parts in the braces of a type.
-function read_type_parts!(reading::Reading, node::Node)
+function read_type_parts!(reading::Reading, family::Int, nodes::Vector{Node})
     parts = Int[]
-    for part in node.children
-        push!(parts, read_type_part!(reading, part, node.name))
+    for node in nodes
+        push!(parts, read_type_part!(reading, node, family))
     end
     return parts
 end
 
-# Whether the braces behind a name take a whole number or a `Bool` beside a type: those of a type of a program, and those of `new`.
+# Whether the braces behind a name take a whole number or a `Bool` beside a type: those of a type of a program, of `Array`, and those of `new`.
 function takes_number(family::Int)
-    return !is_language_name(family) || family == NAME_NEW
+    return !is_language_name(family) || family == NAME_NEW || family == NAME_ARRAY
 end
 
 # The name of a part in the braces behind the name `family`: a type, a limit or a value.
@@ -185,14 +185,14 @@ function read_type_part!(reading::Reading, node::Node, family::Int)::Int
     return node.name
 end
 
-# Add the names that stand for a number in a tree that the reader did not check yet: `N` of `NTuple{N,T}`, of `Vararg{T,N}` and of `AbstractArray{T,N}`.
+# Add the names that stand for a number in a tree that the reader did not check yet: `N` of `NTuple{N,T}`, of `Vararg{T,N}` of `AbstractArray{T,N}` and of `Array{T,N}`.
 function collect_count_names!(found::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_PARAMETERS && length(node.children) == 2
         count = node.children[2]
         if node.name == NAME_NTUPLE
             count = node.children[1]
         end
-        if count.kind == NODE_NAME && (node.name == NAME_NTUPLE || node.name == NAME_ABSTRACT_ARRAY || is_repeated_form(names, node))
+        if count.kind == NODE_NAME && (node.name == NAME_NTUPLE || node.name == NAME_ABSTRACT_ARRAY || node.name == NAME_ARRAY || is_repeated_form(names, node))
             add_number!(found, count.name)
         end
     end
@@ -267,7 +267,7 @@ function check_made_type!(reader::PathReader, type::Node)
         for part in type.children
             check_written_names!(reader, part)
         end
-        type.name = make_braces_type(reading.names, NAME_NEW, read_type_parts!(reading, type))
+        type.name = make_braces_type(reading.names, NAME_NEW, read_type_parts!(reading, type.name, type.children))
         type.kind = NODE_NAME
         type.children = Node[]
         return

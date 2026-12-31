@@ -53,7 +53,7 @@ const TYPE_DEFINITIONS = """
     const Bin = Slot{Int}
     """
 
-const PLAIN_TYPES = ["Int", "Int", "String", "String", "Any", "Any", "Nothing", "Nothing", "Item", "Item", "Label", "Label", "Image", "Image", "Tray", "Tray", "Score",
+const PLAIN_TYPES = ["Int", "Int", "String", "String", "Any", "Any", "Nothing", "Nothing", "Missing", "Item", "Item", "Label", "Label", "Image", "Image", "Tray", "Tray", "Score",
                      "UInt8", "Bool", "Signed", "Integer", "Real", "Number", "AbstractString", "DataType", "UnionAll", "Type"]
 const TYPE_COUNTS = ["Vector" => 1, "Vector" => 1, "Holder" => 1, "Holder" => 1, "NamedHolder" => 2, "Box" => 1, "Box" => 1, "Slot" => 2, "Shelf" => 1, "Track" => 1, "Grid" => 1, "Block" => 1,
                      "AbstractVector" => 1, "AbstractVector" => 1, "AbstractArray" => 1, "AbstractMatrix" => 1]
@@ -75,8 +75,8 @@ end
 function make_random_type(random, depth)
     choice = rand(random, 1:16)
     (depth <= 1 || choice <= 3) && return rand(random, PLAIN_TYPES)
-    choice == 4 && return rand(random, ["Cell", "Row", "Bin", "Bin{String}", "Bin{<:Item}", "AbstractArray{Int,1}", "AbstractArray{<:Item,2}", "AbstractArray{Any,3}", "AbstractArray{<:Any,3}"])
-    choice == 5 && return string("Union{Nothing,", rand(random, ["Int", "Label", "Box{Int}", "Vector{Int}"]), "}")
+    choice == 4 && return rand(random, ["Cell", "Row", "Bin", "Bin{String}", "Bin{<:Item}", "AbstractArray{Int,1}", "AbstractArray{<:Item,2}", "AbstractArray{Any,3}", "AbstractArray{<:Any,3}", "Vector{Union{}}", "Vector{Union{}}", "AbstractVector{Union{}}"])
+    choice == 5 && return string("Union{", rand(random, ["Nothing", "Nothing", "Missing", "Missing,Nothing"]), ",", rand(random, ["Int", "Label", "Box{Int}", "Vector{Int}"]), "}")
     choice == 6 && return make_random_tuple_type(() -> make_random_type(random, depth - 1), random)
     choice == 7 && return string("ItemBox", rand(random, ["", "{Item}", "{Label}", "{<:Label}", "{Image}"]))
     choice >= 15 && return rand(random, 1:5) == 1 ? "NamedTuple" : make_random_named_type(() -> make_random_type(random, depth - 1), random)
@@ -143,7 +143,7 @@ function compare_random_types(random, count)
         shared = typeintersect(julia_type, julia_other)
         can_meet = Compiler.can_meet(program, type, other)
         if !can_meet
-            # The compiler has no type without a value, such as `Box{Union{}}`.
+            # Two types such as `Box{<:Int}` and `Box{<:String}` share only `Box{Union{}}`, which has no value, and the compiler does not say it. `Vector{Union{}}` has one value there.
             shared === Union{} || occursin("Union{}", string(shared)) || push!(differences, "$text and $other_text share $shared")
         else
             narrowed = program.names.texts[Compiler.narrow_type(program, type, other)]
@@ -156,7 +156,7 @@ end
 
 # ----------------------------------------------------------------------------------------------------------------------- the test of the run process
 
-const PLAIN_VALUES = Dict("Int" => "3", "UInt8" => "UInt8(7)", "Bool" => "true", "String" => "\"a\"", "Nothing" => "nothing", "Any" => "2.5", "Item" => "Label(1)", "Label" => "Label(1)",
+const PLAIN_VALUES = Dict("Int" => "3", "UInt8" => "UInt8(7)", "Bool" => "true", "String" => "\"a\"", "Nothing" => "nothing", "Missing" => "Missing()", "Any" => "2.5", "Item" => "Label(1)", "Label" => "Label(1)",
                           "Image" => "Image(\"b\")", "Tray" => "Tray(Label(2))", "Signed" => "3", "Integer" => "UInt8(7)", "Real" => "2.5", "Number" => "3", "AbstractString" => "\"a\"",
                           "Score" => "Score(3)", "Track" => "Track{Int}([1])", "Grid" => "Grid{Int}([1])", "Block" => "Block{Int}([1])", "AbstractVector" => "Score(2)", "AbstractArray" => "Grid{String}([\"a\"])",
                           "AbstractMatrix" => "Grid{Any}(Any[1])", "Vector" => "String[]", "Box" => "Box{Int}(3)", "Holder" => "Tray(Label(2))", "NamedHolder" => "Slot{Int,Any}(1, 2)", "Slot" => "Slot{Any,Int}(1, 2)",
@@ -251,7 +251,7 @@ const PLAIN_ARGUMENT_TYPES = ["Any", "Int", "String", "Item", "Label", "Vector{I
                               "Union{Nothing,Int}", "Union{Int,String}", "Cell", "UInt8", "Integer", "Real", "Vector{<:Integer}", "NamedTuple", "@NamedTuple{a::Int}",
                               "AbstractVector", "AbstractVector{Int}", "AbstractArray", "AbstractVector{<:Item}", "Score"]
 const OPEN_ARGUMENT_TYPES = ["T", "T", "T", "Vector{T}", "Vector{T}", "Vector{<:T}", "Box{T}", "Box{<:T}", "Holder{T}", "Holder{Vector{T}}", "Slot{T}", "Slot{T,T}",
-                             "NamedHolder{T,Int}", "Union{Nothing,T}", "Union{Int,T}", "Vector{Union{Nothing,T}}", "Union{Nothing,Vector{T}}", "Vector{Vector{T}}",
+                             "NamedHolder{T,Int}", "Union{Nothing,T}", "Union{Missing,T}", "Union{Int,T}", "Vector{Union{Nothing,T}}", "Vector{Union{Missing,T}}", "Union{Nothing,Vector{T}}", "Vector{Vector{T}}",
                              "Vector{<:Vector{T}}", "Tuple{T,T}", "Tuple{T,Int}", "Vector{Tuple{T,Int}}", "Vector{Box{T}}", "@NamedTuple{a::T}", "@NamedTuple{a::T,b::Int}",
                              "Vector{@NamedTuple{a::T}}", "@NamedTuple{a::Vector{T}}", "Tuple{Vararg{T}}", "Tuple{Int,Vararg{T}}", "Vector{Tuple{Int,Vararg{T}}}",
                              "Box{Tuple{T,Vararg{T}}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T}}", "Box{<:Tuple{T,Vector{<:T}}}",
@@ -261,9 +261,9 @@ const OPEN_ARGUMENT_TYPES = ["T", "T", "T", "Vector{T}", "Vector{T}", "Vector{<:
 "Types of an argument that takes a type as its value. The first ones have no type parameter."
 const TYPE_ARGUMENT_TYPES = ["Type", "DataType", "Type{Int}", "Type{Int}", "Type{Label}", "Type{Item}", "Type{Any}", "Type{Vector{Int}}", "Type{Box{Int}}", "Type{<:Item}", "Type{<:Item}",
                              "Type{<:Integer}", "Type{<:Vector}", "Type{<:Holder}", "Type{<:Union{Item,String}}", "Union{Int,Type{Int}}", "Union{Nothing,Type{<:Item}}",
-                             "Union{Type{Label},Type{Int}}"]
+                             "Union{Type{Label},Type{Int}}", "Type{Union{}}", "Type{Missing}"]
 const OPEN_TYPE_ARGUMENT_TYPES = ["Type{T}", "Type{T}", "Type{T}", "Type{T}", "Type{<:T}", "Type{Vector{T}}", "Type{Box{T}}", "Type{Slot{T,T}}", "Type{<:Holder{T}}", "Type{<:Vector{T}}",
-                                  "Type{<:Vector{<:T}}", "Union{Nothing,Type{T}}", "Union{T,Type{T}}", "Type{<:Box{T}}"]
+                                  "Type{<:Vector{<:T}}", "Union{Nothing,Type{T}}", "Union{T,Type{T}}", "Type{<:Box{T}}", "Type{Union{Missing,T}}", "Type{Union{Missing,T}}"]
 const TWO_NAME_TYPES = ["Slot{T,S}", "Slot{S,T}", "NamedHolder{T,S}", "Tuple{T,S}", "Vector{Slot{T,S}}", "Union{T,Vector{S}}", "Union{T,AbstractVector{S}}", "@NamedTuple{a::T,b::S}", "@NamedTuple{b::S,a::T}"]
 
 "The text of the head of a random method, such as `f(::T, ::Vector{S}) where {T<:Item,S}`. With `takes_types`, many arguments take a type as their value, such as `::Type{T}`."
@@ -298,7 +298,7 @@ end
 "The text of the type of a random value. What stands in its braces can be open."
 function make_random_value_type(random, depth)
     choice = rand(random, 1:14)
-    (depth <= 1 || choice <= 4) && return rand(random, ["Int", "Int", "Int", "UInt8", "String", "String", "Label", "Label", "Image", "Image", "Nothing", "Tray", "Score"])
+    (depth <= 1 || choice <= 4) && return rand(random, ["Int", "Int", "Int", "UInt8", "String", "String", "Label", "Label", "Image", "Image", "Nothing", "Missing", "Tray", "Score"])
     choice == 14 && return string(rand(random, ["Track", "Track", "Grid"]), "{", make_random_part(random, depth - 1), "}")
     choice <= 6 && return string("Vector{", make_random_part(random, depth - 1), "}")
     choice <= 8 && return string("Box{", make_random_part(random, depth - 1), "}")
@@ -312,6 +312,7 @@ end
 "The text of the type of a random value of a call, which can also be a type: `Type{Label}` for the value `Label`."
 function make_random_call_type(random, depth, takes_types)
     type = make_random_value_type(random, depth)
+    takes_types && rand(random, 1:20) == 1 && return rand(random, ["Type{Union{}}", "Type{Union{}}", "Type{Missing}", "Type{Union{Missing,Int}}"])
     return takes_types && rand(random, 1:3) == 1 ? "Type{$type}" : type
 end
 
@@ -327,6 +328,8 @@ function make_fitting_type(random, text, names)
     text == "DataType" && return "Type{Image}"
     # A type in the braces is the value itself, and a limit there takes the types below it.
     startswith(text, "Type{<:") && return string("Type{", make_fitting_type(random, text[8:(end - 1)], names), "}")
+    # Only the call with `Missing` gives the `T` of `Type{Union{Missing,T}}` no type.
+    startswith(text, "Type{Union{Missing,") && rand(random, 1:4) == 1 && return "Type{Missing}"
     startswith(text, "Type{") && return text
     # A value of the type `Vector{<:Tuple{Vararg{Int}}}` can be a `Vector{Tuple{Int,Int}}`, and each tuple has a count of parts.
     startswith(text, "Vector{<:Tuple{") && rand(random, Bool) && return string("Vector{", repeat_last_part(random, text[10:(end - 1)]), "}")
@@ -373,7 +376,7 @@ make_random_part(random, depth) = rand(random, 1:4) == 1 ? make_random_type(rand
 
 """
 The line of the method that stock Julia selects for some types, with the type of each type parameter. The line is 0 when no method fits, and -1 when two fit and none
-wins. A type parameter without a type is `nothing`; `Union{}` of Julia, which has no value, counts as none. `name` is a function, or a type that the call names.
+wins. A type parameter without a type is `nothing`. `name` is a function, or a type that the call names.
 """
 function find_julia_method(program_module, name, types)
     called = name isa Type ? name : Core.eval(program_module, name)
@@ -413,11 +416,15 @@ function get_parameter_type(type)
         type[1].lb == type[1].ub || return missing
         type = type[1].lb
     end
-    return type isa Type && type !== Union{} ? get_stored_type(type) : nothing
+    return type isa Type ? get_stored_type(type) : nothing
 end
 
-"Whether the compiler finds the types of Julia for the type parameters."
-has_same_types(found_types, julia_types) = length(found_types) == length(julia_types) && all(((found, type),) -> type === missing || found == type, zip(found_types, julia_types))
+"""
+Whether the compiler finds the types of Julia for the type parameters. When a limit leaves only `Union{}`, as for the `T` of `f(::Type{Union{Missing,T}}) where {T<:Item}` and the call `f(Missing)`,
+Julia gives `T` this type, and here `T` has no type. The compiler then refuses each use of `T`, so no program gets another result.
+"""
+has_same_types(found_types, julia_types) =
+    length(found_types) == length(julia_types) && all(((found, type),) -> type === missing || found == type || (found === nothing && type === Union{}), zip(found_types, julia_types))
 
 "The type that a method sees for the `T` of `f(x::T)`: `DataType` for the call `f(Label)`, whose value has the type `Type{Label}` for the selection."
 get_stored_type(type) = type
@@ -552,7 +559,7 @@ function compare_run_selections(random, count; takes_types = false)
             any(value -> occursin("ItemBox{Any}", value) || occursin(r"\{Tuple\{.*@NamedTuple", value) || occursin(r"@NamedTuple.*::(Tuple|@NamedTuple|NamedTuple)", value), values) && continue
             push!(calls, "$name($(join(values, ", ")))")
             # A call with only exact values is another one, which the compiler selects.
-            forms = [startswith(type, "Type{") ? rand(random, ["hide(", "keep(", "("]) : "hide(" for type in types]
+            forms = [startswith(type, "Type{Union{") ? rand(random, ["hide(", "("]) : startswith(type, "Type{") ? rand(random, ["hide(", "keep(", "("]) : "hide(" for type in types]
             "hide(" in forms || (forms[rand(random, eachindex(forms))] = "hide(")
             push!(run_texts, "function run_$(length(calls))(text::String)\n try\n  return $name($(join(("$form$value)" for (form, value) in zip(forms, values)), ", ")))\n catch exception\n" *
                              "  if exception isa MethodError\n   return \"no method\"\n  end\n  return \"another\"\n end\nend\n")
@@ -675,6 +682,19 @@ const OPEN_LIMIT_HEADS = [
     "(::Tuple{Vararg{T}}, ::Int) where {T<:Vector}", "(::Tuple{Vararg{Vector{S}}}, ::Any) where {S}", "(::T, ::Int) where {T<:Entry}", "(::Entry{K,V}, ::Integer) where {K,V}",
     "(::Entry{K}, ::K) where {K}", "(::T, ::Int) where {T<:Amount}", "(::Amount{S}, ::Integer) where {S}", "(::Amount{S}, ::Integer) where {S<:Real}", "(::Amount, ::S) where {S<:Integer}"]
 
+"Heads of methods where a type parameter with a limit stands as a limit or as a type in braces, or is the type of a value. The type `Vector` can stand in braces, and it is below no `Vector{T}`."
+const BRACES_LIMIT_HEADS = [
+    "(::Type{<:S}) where {T,S<:Union{Nothing,Vector{T}}}", "(::Type{<:S}) where {T,S<:Vector{T}}", "(::Type{<:Vector})", "(::Type{<:Vector{T}}) where {T}", "(::Type{Vector{T}}) where {T}", "(::Type{Vector})",
+    "(::Type{S}) where {T,S<:Vector{T}}", "(::Type{S}) where {S<:Vector}", "(::Type{S}) where {T,S<:Union{Nothing,Vector{T}}}", "(::Type{Vector{Int}})", "(::Type{Nothing})",
+    "(::Type{<:Union{Nothing,Vector}})", "(::Type)", "(::Vector{<:S}) where {T,S<:Union{Nothing,Vector{T}}}", "(::Vector{<:S}) where {T,S<:Vector{T}}", "(::Vector{<:Vector})",
+    "(::Vector{<:Vector{T}}) where {T}", "(::Vector{Vector{T}}) where {T}", "(::Vector{Vector})", "(::Vector{S}) where {T,S<:Vector{T}}", "(::Vector{S}) where {S<:Vector}",
+    "(::Vector{<:Union{Nothing,Vector}})", "(::Vector{Vector{Int}})", "(::Vector{Nothing})", "(::Vector{<:R}) where {T,S<:Vector{T},R<:S}", "(::Vector{R}) where {T,S<:Vector{T},R<:S}",
+    "(::R) where {T,S<:Vector{T},R<:S}", "(::S) where {T,S<:Union{Nothing,Vector{T}}}", "(::S) where {T,S<:Vector{T}}", "(::Vector)", "(::Vector{T}) where {T}", "(::Union{Nothing,Vector})",
+    "(::Union{Nothing,Vector{T}}) where {T}", "(::Union{Nothing,S}) where {T,S<:Vector{T}}", "(::Nothing)", "(::Tuple{S,Int}) where {T,S<:Vector{T}}", "(::Tuple{Vector,Int})",
+    "(::Tuple{S,Int}) where {T,S<:Union{Nothing,Vector{T}}}", "(::Tuple{Vector{T},Int}) where {T}", "(::Vector{Tuple{S,Int}}) where {T,S<:Vector{T}}", "(::Vector{Tuple{Vector,Int}})",
+    "(::Vector{<:Tuple{S,Int}}) where {T,S<:Vector{T}}", "(::Vector{<:Tuple{Vector,Int}})", "(::Vector{<:Tuple{S,S}}) where {T,S<:Vector{T}}", "(::Tuple{Vararg{S}}) where {T,S<:Vector{T}}",
+    "(::Tuple{Vararg{Vector}})", "(::Vector{<:Vector{<:S}}) where {T,S<:Vector{T}}", "(::Vector{<:Vector{<:Vector}})"]
+
 """
 The pairs of some heads of methods for which stock Julia and the compiler do not say the same about the two methods: whether each call of the first one fits the
 second one. The second value is the count of the pairs that have an order.
@@ -712,8 +732,11 @@ function define_random_methods!(program, program_module, random, name, make_head
     for _ in 1:12
         head = make_head(random, name, argument_count)
         parameters = match(r" where .*$", head)
+        called = first(split(head, "("))
+        types = replace.(list_argument_types(head), r"^(.*)\.\.\.$" => s"Vararg{\1}")
+        occursin("{", called) && pushfirst!(types, "Type{$called}")
         julia_signature = try
-            Core.eval(program_module, Meta.parse(string("Tuple{", join(replace.(list_argument_types(head), r"^(.*)\.\.\.$" => s"Vararg{\1}"), ","), "}", isnothing(parameters) ? "" : parameters.match)))
+            Core.eval(program_module, Meta.parse(string("Tuple{", join(types, ","), "}", isnothing(parameters) ? "" : parameters.match)))
         catch exception
             exception isa TypeError || rethrow()
             continue
@@ -750,6 +773,19 @@ function make_tuple_head(random, name, count)
 end
 
 """
+Whether two signatures of stock Julia share a call. For a few pairs, such as `Tuple{Vector{<:T},AbstractVector{T},Vector{Vector{T}}} where {T}` and
+`Tuple{Union{Nothing,S},Vector{S},Union{Int,S}} where {T,S<:Union{Nothing,Vector{T}}}`, the intersection of Julia 1.12 and 1.14 fills the stack. Such a pair says nothing, so the answer is `false`.
+"""
+function share_call(first, second)
+    try
+        return typeintersect(first, second) !== Union{}
+    catch exception
+        exception isa StackOverflowError || rethrow()
+        return false
+    end
+end
+
+"""
 The pairs of random methods for which the compiler says that the first one surely does not win against the second one, and stock Julia lets it win. The other values are the counts of
 the pairs without an order in the compiler: where it says that none of the two wins, and where Julia has a winner. Julia also gives an order to two methods that take no call together, such as `f(::Score)` and `f(::AbstractVector{<:Item})`, and it means nothing.
 """
@@ -764,8 +800,7 @@ function compare_sure_losses(random, count; make_head = make_random_method)
             place == other && continue
             wins = Base.morespecific(julia_signatures[place], julia_signatures[other])
             loses = Compiler.loses_surely(program, signatures[place], signatures[other])
-            share_call = typeintersect(julia_signatures[place], julia_signatures[other]) !== Union{}
-            wins && loses && share_call && push!(differences, "$(heads[place]) wins against $(heads[other]) in Julia")
+            wins && loses && share_call(julia_signatures[place], julia_signatures[other]) && push!(differences, "$(heads[place]) wins against $(heads[other]) in Julia")
             (place > other || Compiler.accepts_fewer_types(program, signatures[place], signatures[other]) || Compiler.accepts_fewer_types(program, signatures[other], signatures[place])) && continue
             sure_count += loses && Compiler.loses_surely(program, signatures[other], signatures[place])
             winner_count += wins || Base.morespecific(julia_signatures[other], julia_signatures[place])
@@ -839,6 +874,27 @@ function make_union_head(random, name, count)
 end
 
 """
+The head of a random method of `make_random_method` with 0 to 3 arguments, whose last one often takes each number of values. The language refuses some heads, such as `f(::T, ::T, ::Vector{T}...)`, so the
+function draws another one then.
+"""
+function make_list_head(random, name, _)
+    while true
+        count = rand(random, 0:3)
+        head = make_random_method(random, name, max(count, 1))
+        types = list_argument_types(head)[1:count]
+        repeats = count > 0 && rand(random, 1:3) > 1
+        repeats && rand(random, 1:3) > 1 && (types[end] = rand(random, ["Any", "Any", "Int", "Item", "Label"]))
+        limits = match(r" where \{(T.*?)??,?(S.*)?\}$", head)
+        parameters = isnothing(limits) ? String[] : [String(limit) for limit in limits.captures if !isnothing(limit)]
+        is_named(parameter, texts) = any(text -> occursin(Regex("\\b$(first(parameter))\\b"), text), texts)
+        filter!(parameter -> is_named(parameter, [types; [other[2:end] for other in parameters if is_named(other, types)]]), parameters)
+        head = string(name, "(", join(("::" * type for type in types), ", "), repeats ? "...)" : ")", isempty(parameters) ? "" : string(" where {", join(parameters, ","), "}"))
+        reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), Compiler.make_program().names)
+        isempty(reading.error_messages) && return head
+    end
+end
+
+"""
 The pairs of random methods where the compiler has a winner, and stock Julia has no winner or the other one. The second value is the count of the pairs with a winner. A pair that takes no
 call together is not there.
 """
@@ -857,6 +913,19 @@ function compare_winners(random, count, make_head)
         end
     end
     return differences, order_count
+end
+
+"The types of the values of the random constructors that `make_list_constructor` writes. `T` is a type parameter that only a value names, and `K` one that the braces can name too."
+const LIST_VALUE_TYPES = ["Any", "Any", "Int", "Real", "Item", "Label", "Box", "Box{Int}", "Vector", "Vector{Int}", "Union{Nothing,Int}", "T", "Vector{T}", "Box{T}", "K", "Vector{K}"]
+
+"The head of a random constructor of the type `Slot` with both types in its braces, where the last value repeats in the half of the heads, such as `Slot{K,V}(::Box...) where {K,V}`."
+function make_list_constructor(random, _, count)
+    called = string("Slot{", rand(random, ["K,V", "K,V", "K,V", "K,V", "Int,V", "K,Int", "Int,String", "K,K", "Vector{K},V"]), "}")
+    repeats = rand(random, Bool) ? "..." : ""
+    types = [rand(random, LIST_VALUE_TYPES) for _ in 1:(isempty(repeats) ? count : rand(random, 1:count))]
+    parameters = filter(name -> occursin(Regex("\\b$name\\b"), string(called, join(types, " "))), ["K", "V", "T"])
+    head = string(called, "(", join(("::" * type for type in types), ", "), repeats, ")")
+    return isempty(parameters) ? head : string(head, " where {", join(parameters, ","), "}")
 end
 
 const STRUCT_HEADS = ["{P}" => ["P"], "{P}" => ["P", "Int"], "{P}" => ["Vector{P}", "P"], "{P<:Item}" => ["P"], "{P<:Item}" => ["P", "String"], "{P,Q}" => ["P", "Q"],
@@ -1233,6 +1302,130 @@ function compare_value_selections(random, count, definitions, argument_types, ma
     return differences, counts
 end
 
+const CALLED_FIELDS = ["Int", "Float64", "Any", "String", "Union{Nothing,Int}", "P", "Vector{P}"]
+const CALLED_ARGUMENTS = ["Int", "Float64", "Any", "Any", "String", "Real", "Union{Nothing,Int}", "K", "K", "Vector{K}", "Vector"]
+const CALLED_VALUES = ["1", "2", "3.0", "2.5", "\"a\"", "nothing", "[1]", "[\"a\"]", "[2.5]"]
+
+"The functions that call a type, which a variable or a type parameter holds."
+const TYPE_CALLS = """
+    function call_type(type, values...)
+        return type(values...)
+    end
+    function call_type(type, a)
+        return type(a)
+    end
+    function call_type(type, a, b)
+        return type(a, b)
+    end
+    function call_with_list(type, values)
+        return type(values...)
+    end
+    function call_parameter(::Type{T}, a) where {T}
+        return T(a)
+    end
+    function call_parameter(::Type{T}, a, b) where {T}
+        return T(a, b)
+    end
+    function call_parameter(::Type{T}, a, b, c) where {T}
+        return T(a, b, c)
+    end
+    function call_filled(kind, value, values...)
+        return kind{typeof(value)}(value, values...)
+    end
+    """
+
+"The types of values without their type parameters. Two methods whose types are equal then can have the same signature."
+forget_parameters(types) = replace.(types, r"\{[KP]\}" => "", r"^[KP]$" => "Any")
+
+"""
+A struct with random fields and random constructors, as texts of definitions. A constructor in the struct makes a value from some of its arguments, and each other constructor gives a text with
+its place, and whether its type parameters are `Int` or `String`. None of these has the types of the fields, because Giulia gives this place to the constructor in the struct.
+"""
+function make_called_struct(random, name)
+    fields = rand(random, CALLED_FIELDS, rand(random, 1:3))
+    has_parameter = any(contains("P"), fields)
+    braces = has_parameter ? "{P}" : ""
+    text = string("struct ", name, braces, "\n", (("    field$place::$field\n" for (place, field) in pairs(fields))...))
+    if rand(random, 1:4) == 1
+        arguments = ["a$place" for place in 1:rand(random, 1:3)]
+        made = join(rand(random, arguments, length(fields)), ", ")
+        text *= string("    function ", name, braces, "(", join(arguments, ", "), ")", has_parameter ? " where {P}" : "", "\n        return new", braces, "(", made, ")\n    end\n")
+    end
+    constructors = map(1:rand(random, 0:3)) do place
+        types = rand(random, CALLED_ARGUMENTS, rand(random, 1:3))
+        while forget_parameters(types) == forget_parameters(fields)
+            types = rand(random, CALLED_ARGUMENTS, rand(random, 1:3))
+        end
+        filled = has_parameter && rand(random, 1:3) == 1 ? rand(random, ["{Int}", "{P}", "{P}", "{Any}"]) : ""
+        names = [filled == "{P}" ? ["P"] : []; any(contains("K"), types) ? ["K"] : []]
+        shown = join(["\"constructor $place\""; ["$name === Int, $name === String" for name in names]], ", \" \", ")
+        string("function ", name, filled, "(", join(("a$index::$type" for (index, type) in pairs(types)), ", "), ")", isempty(names) ? "" : " where {$(join(names, ","))}", "\n    return string(", shown, ")\nend\n")
+    end
+    return [string(text, "end\n"); constructors], length(fields), has_parameter
+end
+
+"""
+The random calls of a type that only the run knows that give another value than in stock Julia. A variable or a type parameter holds the type, and the values stand in the text or in a list. The
+other value has the counts of the calls, of those where the run finds no winner, and of those with a value for a field that Giulia does not change for the call by the name either.
+"""
+function compare_called_types(random, count)
+    program_module = Module()
+    text = "function hide(value::Any)::Any\n return value\nend\n" * TYPE_CALLS
+    run_texts, shown_texts = String[], String[]
+    for number in 1:count
+        name = "Called$number"
+        definitions, field_count, has_parameter = make_called_struct(random, name)
+        Core.eval(program_module, Meta.parseall(definitions[1]))
+        # Two definitions of one method, also of a default constructor, are no test of the selection.
+        count_methods() = length(Base._methods_by_ftype(Tuple{Type{<:Core.eval(program_module, Symbol(name))},Vararg}, -1, Base.get_world_counter()))
+        method_count = count_methods()
+        foreach(definition -> Core.eval(program_module, Meta.parseall(definition)), definitions[2:end])
+        count_methods() == method_count + length(definitions) - 1 || continue
+        text *= join(definitions)
+        for _ in 1:8
+            values = rand(random, CALLED_VALUES, rand(random, 1:4) == 1 ? rand(random, 1:3) : field_count)
+            values = [rand(random, Bool) ? value : "hide($value)" for value in values]
+            called = has_parameter ? rand(random, [name, name, "$name{Int}", "$name{Any}", "$name{Float64}", "$name{String}"]) : name
+            called = rand(random, Bool) ? called : "hide($called)"
+            list = join(values, ", ")
+            call = rand(random, ["call_type($called, $list)", "call_type($called, $list)", "call_with_list($called, Any[$list])", "call_with_list($called, ($list,))", "call_parameter($called, $list)"])
+            has_parameter && rand(random, 1:5) == 1 && (call = "call_filled(hide($name), $list)")
+            push!(shown_texts, string(replace(join(definitions, "; "), "\n" => " "), " with ", call))
+            push!(run_texts, """
+                function run_$(length(run_texts) + 1)(text::String)
+                    try
+                        return repr(hide($call))
+                    catch exception
+                        if exception isa MethodError
+                            return "no method"
+                        elseif exception isa InexactError
+                            return "inexact"
+                        end
+                        return "another"
+                    end
+                end
+                """)
+        end
+    end
+    program_text = string(text, run_texts...)
+    errors = find_errors(ask_about(program_text))
+    isempty(errors) || error(join((string(slot, ": ", message) for (slot, _, message) in first(errors, 5)), "\n"))
+    counts = Dict("a call" => length(run_texts), "no winner in the run" => 0, "a change of a value" => 0)
+    differences = String[]
+    for ((name, _), (_, expected, _), result) in find_differences(program_text, ["run_$index" => "" for index in eachindex(run_texts)])
+        # A code for one type can say already that no constructor takes the values.
+        expected == "no method" && startswith(result.text, "there is no ") && continue
+        if endswith(result.text, "Julia can prefer one of them, and the language does not know which one")
+            counts["no winner in the run"] += 1
+        elseif startswith(result.text, "Giulia does not change a value of ")
+            counts["a change of a value"] += 1
+        else
+            push!(differences, "$(shown_texts[parse(Int, chopprefix(name, "run_"))]): Julia gives $expected, and the run $(result.text)")
+        end
+    end
+    return differences, counts
+end
+
 const PART_TYPES = ["T", "T", "T", "S", "S", "Any", "Int", "String", "Real", "Nothing", "Item", "Label", "Holder", "Holder{T}", "Holder{S}", "Holder{Int}", "Box{T}"]
 const NEAR_VALUES = Dict("Int" => ["1"], "String" => ["\"a\""], "Real" => ["1", "2.5"], "Nothing" => ["nothing"], "Item" => ["Label(1)", "Image(\"b\")"], "Label" => ["Label(1)"],
                          "Holder" => ["Box(1)", "Tray(Label(2))"])
@@ -1339,14 +1532,15 @@ function compare_type_parameters(random, count)
     tuple_differences, tuple_counts = compare_tuple_selections(random, count ÷ 5)
     open_tuple_differences, open_tuple_counts = compare_open_tuple_selections(random, count ÷ 3)
     lost_tuple_differences, _ = compare_sure_losses(random, count ÷ 3; make_head = make_tuple_head)
+    called_differences, called_counts = compare_called_types(random, count ÷ 3)
     differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; value_differences; run_value_differences;
                           run_type_differences; empty_differences; sure_differences; apart_differences; val_differences; function_differences;
-                          number_differences; tuple_differences; open_tuple_differences; lost_tuple_differences])
+                          number_differences; tuple_differences; open_tuple_differences; lost_tuple_differences; called_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"], without_julia = made["no answer of Julia"], selected_in_run = run_selections["a call"],
             types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count, apart = apart_count, calls_with_val = val_counts["a call"],
             calls_with_function = function_counts["a call"], calls_with_number = number_counts["calls"], calls_with_tuple = tuple_counts["a call"] - tuple_counts["refused"],
-            calls_with_open_tuple = open_tuple_counts["a call"])
+            calls_with_open_tuple = open_tuple_counts["a call"], calls_of_types = called_counts["a call"])
 end

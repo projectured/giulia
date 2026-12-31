@@ -85,7 +85,7 @@ mutable struct BoundProgram
     double_methods::Vector{Int}              # the methods that the last merge dropped, each with the one that has the same types behind it
     emptied_structs::Vector{Int}             # the structs that go away at the end of a merge, while it reads the text of the decision
     chance::UInt64                           # the state of the random numbers
-    number_source::String                    # "" when the long numbers of new things come by chance; else the branch whose name, with that of the thing, gives them
+    number_source::String                    # "" when the long numbers of new things come by chance; else a name that gives them, with that of the thing, such as `giulia-parser`
     fault::String                            # why the last edit is refused, or ""
     error_lines::Vector{Int}                 # the errors in the text of the last edit
     error_messages::Vector{String}
@@ -127,7 +127,7 @@ function get_thing!(bound::BoundProgram, number::Int)
     if index == 0
         push!(bound.things, Thing(number, 0, 0, 0, "", "", "", "", "", "", KIND_NONE, 0, Int[], 0, Int[], Int[], Int[], Int[], false, UInt64(0)))
         index = length(bound.things)
-        if takes_methods(number)
+        if has_base_methods(number)
             bound.things[index].name = number
             bound.things[index].kind = NODE_FUNCTION_NAME
         end
@@ -155,7 +155,7 @@ end
 # Whether a thing is a function of the language, such as `length`, which has the methods of the program as its members. Its number is its name, because
 # this name never changes. It has no content and no place, so it is no part of a program, and two branches with new methods of it have no conflict.
 function is_language_thing(thing::Thing)
-    return takes_methods(thing.number)
+    return has_base_methods(thing.number)
 end
 
 # Whether a name alone can mean a thing. The struct of an object gives the name of a field its meaning.

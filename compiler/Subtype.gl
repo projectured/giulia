@@ -101,16 +101,17 @@ end
 
 # The type of numbers to which a value of the type `found` changes in a place of the type `type`, as `convert` of Julia does, or 0 when it does not change.
 # A place is a field, an element of an array, or the result of a method with a written type. A number, a `Bool` and a `Char` change into each of these types,
-# also in a place that takes `nothing` too.
+# also in a place that takes `nothing` or `missing` too.
 function find_placed_type(program::Program, found::Int, type::Int)
     if type == 0 || !(is_real_type(found) || found == NAME_CHAR) || is_subtype(program, found, type)
         return 0
     end
     needed = 0
     for member in get_member_types(program.names, type)
-        if member != NAME_NOTHING_TYPE && needed != 0
-            return 0
-        elseif member != NAME_NOTHING_TYPE
+        if member != NAME_NOTHING_TYPE && member != NAME_MISSING
+            if needed != 0
+                return 0
+            end
             needed = member
         end
     end
@@ -120,18 +121,47 @@ function find_placed_type(program::Program, found::Int, type::Int)
     return 0
 end
 
-# The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing`, or the type itself.
+# The type that a value needs in a place of a type, as `convert` of Julia says: a union without `Nothing` and `Missing`, or the type itself.
 function get_needed_type(names::TextTable, type::Int)
+    return take_type_out(names, take_type_out(names, type, NAME_NOTHING_TYPE), NAME_MISSING)
+end
+
+# A union without one of its types, or the type itself.
+function take_type_out(names::TextTable, type::Int, other::Int)
     members = get_member_types(names, type)
-    if length(members) < 2 || !has_number(members, NAME_NOTHING_TYPE)
+    if length(members) < 2 || !has_number(members, other)
         return type
     end
-    return make_union_type(names, remove_member(members, NAME_NOTHING_TYPE))
+    return make_union_type(names, remove_member(members, other))
 end
 
 # Whether a place of a type takes a value of the type `found`, which can change there.
-function fits_place(program::Program, found::Int, type::Int)
-    return can_take(program, type, found) || find_placed_type(program, found, type) != 0 || needs_run_change(program, found, type)
+function fits_place(program::Program, found::Int, type::Int)::Bool
+    return can_take(program, type, found) || find_placed_type(program, found, type) != 0 || needs_run_change(program, found, type) || changes_parts(program, found, type)
+end
+
+# Whether a value of the type `found` is a tuple of which a part changes in a place of a type. As in Julia, the place changes each part: `(a = 1,)` is `(a = 1.0,)` in a place of the type
+# `@NamedTuple{a::Float64}`. A part that a method of `convert` can change is not in the language yet: the code of the place calls no method for a part.
+function changes_parts(program::Program, found::Int, type::Int)::Bool
+    names = program.names
+    if found == 0 || type == 0 || !is_tuple_type(names, found) || can_take(program, type, found)
+        return false
+    end
+    needed = get_needed_type(names, type)
+    if !is_tuple_type(names, needed) || is_named_tuple_type(names, needed) != is_named_tuple_type(names, found) || is_named_tuple_type(names, found) && !has_same_names(names, needed, found)
+        return false
+    end
+    parts = get_part_types(names, needed)
+    found_parts = get_part_types(names, found)
+    if length(parts) != length(found_parts)
+        return false
+    end
+    for index in 1:length(parts)
+        if !fits_place(program, found_parts[index], parts[index]) || converts_by_method(program, found_parts[index], parts[index])
+            return false
+        end
+    end
+    return true
 end
 
 # Whether only the run knows if a value of the open type `found` fits a place of a type, or changes there as `convert` of Julia does. For an open type of which
@@ -163,6 +193,16 @@ function fits_places(program::Program, types::Vector{Int}, field_types::Vector{I
     return true
 end
 
+# Whether one of the values of a call is a tuple of which a part changes in its field. The lists have the same length.
+function has_changed_tuple(program::Program, types::Vector{Int}, field_types::Vector{Int})::Bool
+    for index in 1:length(types)
+        if changes_parts(program, types[index], field_types[index])
+            return true
+        end
+    end
+    return false
+end
+
 # The type of a variable that gets values of two types, or 0 when it can have no type: the wider of two types, or a type with `Nothing`. Two functions
 # have the type `Function`, because no program can write the type of a closure. Two tuples join part by part or have the type `Tuple`, and two tuples with different names
 # have the type `NamedTuple`. Two other types give 0, because the language takes no union that a variable makes.
@@ -175,8 +215,8 @@ function join_types(program::Program, type::Int, other::Int)::Int
         return make_union_type(program.names, [type, other])
     end
     # `Nothing` stays beside the type of the other parts: `Vector` and `Union{Nothing,Vector{Int}}` give `Union{Nothing,Vector}`.
-    needed = get_needed_type(program.names, type)
-    other_needed = get_needed_type(program.names, other)
+    needed = take_type_out(program.names, type, NAME_NOTHING_TYPE)
+    other_needed = take_type_out(program.names, other, NAME_NOTHING_TYPE)
     if needed != type || other_needed != other
         joined = join_types(program, needed, other_needed)
         if joined == 0

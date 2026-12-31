@@ -314,9 +314,7 @@ end
 # The type of the elements that a `for` over the values of a node gets one after the other. The values have the type `type`. An error names the value `shown`.
 function find_loop_type!(checker::FunctionChecker, values::Node, shown::Node, type::Int)
     names = checker.program.names
-    if lists_open_names(values)
-        return NAME_SYMBOL
-    elseif type != 0 && is_open_tuple_type(names, type)
+    if type != 0 && is_open_tuple_type(names, type)
         return find_chosen_type(checker, list_tuple_types(names, type))
     elseif type != 0 && is_array_type(names, type)
         return find_item_type(names, type)
@@ -497,10 +495,10 @@ function add_loop_parts!(checker::FunctionChecker, loop::Node, type::Int)
 end
 
 # The parts of an argument of a closure, such as `((a, b)::Tuple{Int,Int}, c) -> a + b`, are variables that an assignment gives their values at the start of the
-# code: `a, b = argument 1`. The tree of the code of the closure has the same statement.
-function make_part_statement(names::TextTable, argument::Node, place::Int)
+# code: `a, b = argument 1`. The tree of the code of the closure has the same statements. A tuple in the tuple has a statement of its own (`list_part_steps`).
+function make_part_statements(names::TextTable, argument::Node, place::Int)
     value = make_node(NODE_NAME, get_argument_name(names, argument, place), Node[])
-    return make_node(NODE_ASSIGNMENT, 0, [argument.children[3], value])
+    return list_part_steps(names, make_node(NODE_ASSIGNMENT, 0, [argument.children[3], value]))
 end
 
 # -------------------------------------------------------------------------------------------------------- the types that only the run knows
@@ -660,14 +658,22 @@ end
 
 # Refuse the slot of a call that has a tuple with a part of an open type as a value of a known type, when only the run knows the types that select the method or that give it its type
 # parameters. The run looks at the types in a value of an open type (`selects_by_parts`), so such a value is no error, and `open_tuple_types` makes one of each such tuple. So this error says
-# that a call does not do this. A written type of an `invoke` selects itself. Return whether the check found no error.
+# that a call does not do this. A written type of an `invoke` selects itself. When the types of its values give the type parameters (`binds_by_values`), or when the compiler knows its method,
+# the run looks at the types in each such value.
+# Return whether the check found no error.
 function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     names = program.names
     types = get_selecting_types(names, call)
     written = list_written_places(names, call)
+    if find_known_method(program, call) != 0
+        return true
+    end
+    has_values = binds_by_values(program, call)
     for place in 1:length(types)
-        if types[place] != 0 && is_run_tuple(program, types[place]) && !is_open_type(program, types[place])
+        if has_values && has_number(written, place)
+            continue
+        elseif types[place] != 0 && is_run_tuple(program, types[place]) && !is_open_type(program, types[place])
             for possible in find_possible_methods(program, call)
                 method = get_positional_slot(names, possible)
                 method_type = get_method_types(program, method)[place]
@@ -748,12 +754,34 @@ function selects_by_parts(program::Program, call::Int, methods::Vector{Int})
         return false
     end
     written = list_written_places(program.names, call)
+    has_values = find_known_method(program, call) != 0 || binds_by_values(program, call)
     for method in methods
         positional = get_positional_slot(program.names, method)
         for place in 1:length(types)
-            if !has_number(written, place) && is_open_type(program, types[place]) && reads_parts(program, positional, place, types[place])
+            if !is_open_type(program, types[place]) && !has_values
+                continue
+            elseif has_number(written, place) && can_hold_tuple(program.names, types[place]) && gives_part_types(program, positional, place)
+                return true
+            elseif !has_number(written, place) && reads_parts(program, positional, place, types[place])
                 return true
             end
+        end
+    end
+    return false
+end
+
+# Whether the types in a tuple at the place of a written type of an `invoke` give a type parameter of a method, as `T` in `f(pair::Tuple{T,Int}) where {T}`.
+function gives_part_types(program::Program, method::Int, place::Int)
+    names = program.names
+    signature = ask_signature(program, method)
+    if shares_parameter(program, method, place)
+        return true
+    elseif !names_tuple(names, signature.types[place])
+        return false
+    end
+    for parameter in signature.parameters
+        if count_uses(names, signature.types[place], parameter.name, USE_AT_EACH_PLACE) != 0
+            return true
         end
     end
     return false

@@ -2,12 +2,14 @@
 
 load_helpers("JuliaReader")
 
+using Base: JuliaSyntax
+
 """
 The code of a text as `parse_code` gives it, or `nothing` for a text that Julia can not read or that has a short form outside of the language. A short form such as `x += 1` has the code of
-its long form. More than one statement is a `:toplevel` with all of them, and those of one line stand beside the others.
+its long form, and `x -> x` is a function with `return x`. More than one statement is a `:toplevel` with all of them, and those of one line stand beside the others.
 """
 function read_code_in_julia(text)
-    statements = list_statements(Meta.parseall(text))
+    statements = list_statements(Meta.parseall(add_returns(text)))
     any(statement -> Meta.isexpr(statement, (:error, :incomplete)), statements) && return nothing
     long_form = try
         JuliaReader.write_long_forms(length(statements) == 1 ? only(statements) : Expr(:toplevel, statements...))
@@ -17,11 +19,49 @@ function read_code_in_julia(text)
     return Some(change_code(long_form))
 end
 
+"""
+The text with a `return` before the one expression behind each `->` and behind the `=` of a function. A block of lines gets none, also with a mark before it or in parentheses: it is a `begin`, an `if`, a `try` or a `let`.
+The tree of `Meta.parse` has one block for `x -> (a; b)` and `x -> begin a; b end`, so only the text shows the difference.
+"""
+function add_returns(text)
+    parts = Tuple{Int,Int,String}[]
+    add_returns!(parts, text, JuliaSyntax.parseall(JuliaSyntax.SyntaxNode, text; ignore_errors = true, keep_parens = true))
+    bytes = collect(codeunits(text))
+    foreach(((place, _, part),) -> splice!(bytes, place:(place - 1), codeunits(part)), sort!(parts; rev = true))
+    return String(bytes)
+end
+
+function add_returns!(parts, text, node)
+    JuliaSyntax.is_leaf(node) && return
+    children = JuliaSyntax.children(node)
+    kind = string(JuliaSyntax.kind(node))
+    if kind == "->" || kind == "function" && JuliaSyntax.has_flags(JuliaSyntax.head(node), JuliaSyntax.SHORT_FORM_FUNCTION_FLAG)
+        value = children[end]
+        range = JuliaSyntax.byte_range(value)
+        # At one place, the part of the outer value stands outside.
+        gets_return(text, value) && push!(parts, (first(range), last(range), "(return ("), (last(range) + 1, -first(range), "))"))
+    end
+    foreach(child -> add_returns!(parts, text, child), children)
+end
+
+function gets_return(text, value)
+    kind(node) = string(JuliaSyntax.kind(node))
+    while kind(value) == "parens" || kind(value) == "macrocall" && any(mark -> startswith(String(codeunits(text)[JuliaSyntax.byte_range(value)]), mark), ("@inline", "@inbounds"))
+        value = JuliaSyntax.children(value)[end]
+    end
+    is_block = kind(value) == "block" && !JuliaSyntax.has_flags(JuliaSyntax.head(value), JuliaSyntax.PARENS_FLAG)
+    (is_block || kind(value) in ("if", "let", "try")) && return false
+    return !is_only_statement(Meta.parse(String(codeunits(text)[JuliaSyntax.byte_range(value)]); raise = false))
+end
+
+is_only_statement(value) = Meta.isexpr(value, :if, 3) ? all(is_only_statement, value.args[2:3]) :
+                           Meta.isexpr(value, (:for, :while, :local, :struct, keys(JuliaReader.UPDATES)...)) || JuliaReader.is_named_function(value) || JuliaReader.is_short_method(value) || JuliaReader.ends_with_statement(value)
+
 list_statements(tree) = Meta.isexpr(tree, :toplevel) ? reduce(vcat, map(list_statements, filter(!is_line, tree.args)); init = Any[]) : Any[tree]
 
 """
 A part of a tree of Julia in the forms of `parse_code`. The tree has no numbers of lines, and one form where Julia has two for one meaning: a closure and a `do` block, the keywords of a closure, a function with
-a `=`, an `elseif`, `a + b + c`, `f(; size)`, a tuple with names, `where {S} where {T}`, `T<:Any`, a symbol, and a condition with its default level.
+a `=`, an `elseif`, `a + b + c`, `(<:)(a, b)`, `f(; size)`, a tuple with names, `where {S} where {T}`, `T<:Any`, a symbol, and a condition with its default level.
 """
 change_code(value) = value
 # A number such as `0x1f` is a call. One that no `Int` holds has the bits of a negative number.
@@ -65,14 +105,11 @@ function change_code(value::Expr)
         return Expr(:kept, parse(Int, last(split(args[1]))), change_codes(args[2:end])...)
     elseif head === :curly
         return Expr(:curly, change_codes(args)...)
-    elseif head in (:struct, :abstract)
+    elseif head in (:struct, :abstract, :primitive)
         place = head === :struct ? 2 : 1
         return Expr(head, [index == place ? change_head(part) : change_code(part) for (index, part) in enumerate(args)]...)
     elseif head === :macrocall && args[1] == GlobalRef(Core, Symbol("@cmd"))
         return Expr(:macrocall, args[1].name, last(args))
-    elseif head === :macrocall && args[1] === Symbol("@async") && Meta.isexpr(args[end], :block)
-        block = change_code(args[end])
-        return Expr(:macrocall, args[1], length(block.args) == 1 ? only(block.args) : block)
     end
     return Expr(head, change_codes(args)...)
 end
@@ -80,6 +117,8 @@ end
 function change_call(args)
     if args[1] in (:+, :*) && length(args) > 3 && !any(part -> Meta.isexpr(part, :...), args)
         return foldl((left, right) -> Expr(:call, args[1], left, right), change_codes(args[2:end]))
+    elseif args[1] === :(<:) && length(args) == 3 && !any(part -> Meta.isexpr(part, :...), args)
+        return Expr(:(<:), change_codes(args[2:end])...)
     elseif args[1] in (:requires, :provides) && length(args) == 3 && args[3] == (args[1] === :requires ? 1 : 2)
         args = args[1:2]
     end
@@ -165,4 +204,18 @@ function compare_codes(parse_code, texts, read_code = read_code_in_julia)
         end
     end
     return (; same, rejected, wrong, different)
+end
+
+"The code of a text as the parser of Giulia gives it, in stock Julia."
+parse_code_in_julia(text) = invokelatest(CompilerInJulia.parse_code, text)
+
+"The text of each definition of a program, with the comment above it."
+function split_expressions(program)
+    texts, place = String[], 1
+    while true
+        expression, next = Meta.parse(program, place)
+        expression === nothing && return texts
+        push!(texts, program[place:prevind(program, next)])
+        place = next
+    end
 end
