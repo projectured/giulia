@@ -3,7 +3,7 @@
 # (`runtime/MadeType.h`). For the checker, a value of such a type has the open type of all values that it can be: `Vector{<:Item}` for `Vector{T}` with `T<:Item`.
 #
 # The block `forms Box` says how each type with the name `Box` looks, for a struct or an abstract type with type parameters. It is a list of numbers of 8 bytes: the kind of a
-# value of such a type, where `VALUE_OPEN` is an abstract type; the list of the calls of such a value, as in the description of a type; the number of the type
+# value of such a type, where `VALUE_OPEN` is an abstract type; the slot of the block with the calls of such a type itself (`TypeCall.gl`), or 0; the list of the calls of such a value, as in the description of a type; the number of the type
 # parameters, and the form of the limit of each one; the number of the types above the type, and their forms; and the number of the fields, and the form of the type of
 # each one; and the numbers of the fields in the order of the memory. In these forms, a type parameter is one of the type. Only the code that makes such a type reaches the block, so a program without general code has none.
 
@@ -36,7 +36,12 @@ function compute_forms_block(program::Program, slot::Int)
         # The type of the called value selects the method in the run too.
         calls = list_called_calls(program, open_unknown_type(names, filled))
     end
-    words = [make_number_text(kind), make_number_text(length(calls))]
+    constructors = "0"
+    block = find_made_type_block(program, filled)
+    if block != 0
+        constructors = combine_texts(["\$", make_number_text(add_slot!(checker, block))])
+    end
+    words = [make_number_text(kind), constructors, make_number_text(length(calls))]
     for call in calls
         push!(words, make_number_text(count_entry_values(names, call)))
         push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, CALLED_SLOT_START, call)))]))

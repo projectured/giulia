@@ -105,6 +105,21 @@ const TYPE_TEST_FUNCTION = """
     end
     """
 
+# Functions that call a type which only the run knows.
+const TYPE_CALL_FUNCTIONS = """
+    function make_with_type(type)
+        return type()
+    end
+
+    function make_with_type(type, value)
+        return type(value)
+    end
+
+    function make_with_type(type, values...)
+        return type(values...)
+    end
+    """
+
 # Functions that find a field with a name that only the run knows, also whether the name is a symbol. The last one describes a struct by all its fields.
 const FIELD_NAME_FUNCTIONS = """
     function take_field(value, name::Symbol)
@@ -209,7 +224,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    if isdefined(options, name) && options[name] === getfield(options, name)\n        return options[name]\n    end\n" *
                                             "    return getfield(options, name)\nend\n")
     any(owner -> !isempty(owner.field_types), generator.structs) && push!(parts, FIELD_NAME_FUNCTIONS)
-    push!(parts, TYPE_TEST_FUNCTION)
+    push!(parts, TYPE_TEST_FUNCTION, TYPE_CALL_FUNCTIONS)
     operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
     heads = shuffle(random, [fill(nothing, function_count); [make_operation(generator) for _ in 1:operation_count]])
     # Each method of an operator must give a value for a call with a value of an open type.
@@ -1188,6 +1203,12 @@ end
 "A number that the text of the values of a loop gives. It chooses the form of the loop, so a program is the same in all other parts."
 choose_by_text(text, count) = rem(foldl((code, byte) -> rem(31code + byte, 1000003), codeunits(text); init = 0), count)
 
+"The call of a type with some values, or in a fifth of the calls the same call in a function that gets the type. The text of the call chooses, so a program is the same in all other parts."
+function write_type_call(type, values)
+    call = "$type($(join(values, ", ")))"
+    return choose_by_text(call, 5) == 0 ? "(make_with_type($(join([type; values], ", ")))::$type)" : call
+end
+
 """
 The head of a loop over some values, or in half of the loops one with `enumerate` or `zip`, which has a second variable. `make_other` gives another array with the type of its elements
 for a `zip`, or `nothing`.
@@ -1629,9 +1650,10 @@ function make_value(generator, variables, type, depth)
         is_open_tuple(type) && append!(choices, fill(() -> make_list_tuple(generator, type, part), 4))
     elseif !(type in NUMBER_TYPES || type in FLOAT_TYPES || type in ADDRESS_TYPES || type == "Char" || type == "Symbol")
         (; field_types, supertypes, filled_count) = find_struct_of(generator, type)
-        filled_count >= 0 && push!(choices, () -> "$type($(join(map(placed, field_types[1:filled_count]), ", ")))")
+        filled_count >= 0 && push!(choices, () -> write_type_call(type, map(placed, field_types[1:filled_count])))
         make_field_value = length(field_types) == 1 && has_own_maker(generator, supertypes) ? part : placed
-        append!(choices, fill(() -> "$type($(join(map(make_field_value, field_types), ", ")))", 2))
+        write_call = has_own_maker(generator, supertypes) ? (type, values) -> "$type($(join(values, ", ")))" : write_type_call
+        append!(choices, fill(() -> write_call(type, map(make_field_value, field_types)), 2))
     end
     return choose(generator, choices)()
 end

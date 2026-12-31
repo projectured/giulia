@@ -877,7 +877,7 @@ const WRONG_BODIES = [
     "return getfield((1, 2), :a)" => ["`getfield` needs a value whose fields have names, the value gives Tuple{Int,Int}; write a part as `pair[1]`"],
     "options = get_options(x)\noptions.width = 3\nreturn 1" => ["the parts of a tuple can not change; make a new tuple"],
     "size = nothing\nif x > 1\nsize = (a = x,)\nend\nreturn size.b" => ["a value of Union{Nothing,@NamedTuple{a::Int}} can be no struct with a field b"],
-    "return @NamedTuple{a::Float64}[(a = 1,)]" => ["this array needs @NamedTuple{a::Float64}, the value gives @NamedTuple{a::Int}"],
+    "return @NamedTuple{a::Float64}[(a = \"a\",)]" => ["this array needs @NamedTuple{a::Float64}, the value gives @NamedTuple{a::String}"],
     "return (a = 1, b = 2)[3]" => ["the value gives @NamedTuple{a::Int,b::Int}, which has no part 3"],
     "return get_size()[UInt8(1)]" => ["the index of a tuple with names needs Int, UInt8 gives UInt8"],
     "return get_size()[1.0]" => ["the index of a tuple with names needs Int, the value gives Float64"],

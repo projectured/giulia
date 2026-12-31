@@ -74,7 +74,7 @@ function get₅₇₉₃(environment::EnvDict, name::String, default)
     return default
 end
 
-function get₅₇₉₃(make_default::Function, environment::EnvDict, name::String)
+function get₅₇₉₃(make_default::Union{Function,Type}, environment::EnvDict, name::String)
     value = find_variable(name)
     if value isa String
         return value

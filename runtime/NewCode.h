@@ -73,8 +73,8 @@ void set_table_entries(int64_t table, const int64_t *slots, const int64_t *addre
     machine.name_count = get_called_program()->slot_count;
 }
 
-// Makes the machine code of the function whose first call waits, and gives its address. `enter_waiting_slot` calls it. The table is that of the caller, which can be one of an older version. The code
-// that answers always runs with the table of now.
+// Makes the machine code of the function whose first call waits, and gives its address. `enter_waiting_slot` calls it, and `find_kept_block` for a block of data. The table is that of the caller,
+// which can be one of an older version. The code that answers always runs with the table of now.
 __attribute__((used)) char *fill_waiting_slot(int64_t slot, char **table) {
     if (is_waiting_entry(table[slot])) {
         char **own_table = get_called_program()->table;
@@ -147,7 +147,10 @@ void add_missing_entries(void) {
         if (!has_file_slot(slot)) table[slot] = (char *)add_waiting_entry(slot);
 }
 
-void set_waiting_answer(int64_t address) { new_code.answer = (char *)address; }
+void set_waiting_answer(int64_t address) {
+    new_code.answer = (char *)address;
+    fill_entry = fill_waiting_slot;
+}
 
 int64_t get_asked_slot(void) { return new_code.asked_slot; }
 

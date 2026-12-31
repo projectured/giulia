@@ -1,0 +1,348 @@
+# The call of a type that only the run knows, such as `type(value)` with `type = Label`. The run selects the constructor by the type and its values, as the call by the name does.
+#
+# The entry of a slot `calls Label` is a block with the list of the calls of the type, in the form of the list of the calls of a function value (`add_calls!` in `Description.gl`):
+# one entry `called Label(Any)` for each count of values that a constructor takes, one for `...`, and one for keywords. The code of `called Label(Any)` calls the made function
+# `language Label(Any)`, whose tree is `function (first::Any) return Label(first) end`. So the choice of the constructor, the change of a value into the type of a field and each
+# exception are those of the call by the name. A type in braces such as `Box{Int}` has a block of its own. Each type with the name `Box` that only the run makes has the block of
+# `Box{#T {Any}}`, which the block `forms Box` names. Its entries select with the type, as the call `Box{T}(value)` in a general code (`compute_made_type_call`).
+#
+# The description of `Label` has the number of the slot `calls Label` in its first word, and the run process finds the block with it. The number alone does not bring the block into a
+# program. A code that has `Label` as a value names the slot too, and the block comes in when the program also has a call of a value that can be a type, whose code names the slot
+# `calls of types` and one such as `calls of types with 2 values`. A code that takes the type of an open value, such as `typeof(value)`, names the slot `calls of each type`: then each type with a description has its block.
+# A type before braces that only the run knows, as in `kind{V}(value)`, needs the block `forms Box` too. The block `calls Box` has its number, and the block comes in when the code of such a
+# type names the slot `calls of types in braces`.
+const CALLS_SLOT_START = "calls "
+
+# The entries of the slots that start with this text hold nothing, because only the walk over the slots of a program reads their names. No type has a name with a space.
+const CALL_MARK_START = "calls of "
+const TYPE_CALL_SLOT = "calls of types"
+const EACH_TYPE_SLOT = "calls of each type"
+const BRACES_CALL_SLOT = "calls of types in braces"
+
+# The marks for which a block waits, in the order of `LIST_TYPE_MARKS` in the store.
+function list_type_marks(names::TextTable)
+    return [get_number!(names, TYPE_CALL_SLOT), get_number!(names, EACH_TYPE_SLOT), get_number!(names, BRACES_CALL_SLOT)]
+end
+
+# Whether the name of a slot starts with the letter of `calls Label`, of `calls of types` or of `forms Box`. A walk over all slots that a program calls asks this first, because almost no slot is
+# one of them.
+function can_be_type_block(names::TextTable, slot::Int)
+    first = peek_byte(get_text(names, slot), 1)
+    return first == 99 || first == 102
+end
+
+function is_type_call_mark(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, CALL_MARK_START)
+end
+
+# The mark `calls of types with 2 values`, for a call with a count of values. An executable has only the entries of a type for the counts of its calls.
+function get_counted_mark(names::TextTable, count::Int)
+    return get_number!(names, combine_texts([TYPE_CALL_SLOT, " with ", make_number_text(count), " values"]))
+end
+
+# Whether a slot is the block of the calls of a type, such as `calls Label`.
+function is_type_call_block(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, CALLS_SLOT_START) && !is_type_call_mark(names, slot)
+end
+
+function get_type_call_block(names::TextTable, type::Int)
+    return make_selection_slot(names, CALLS_SLOT_START, type)
+end
+
+# Whether the call behind an entry `called Label(Any)` is that of a type.
+function calls_type(program::Program, call::Int)
+    return !is_closure_slot(program.names, call) && has_constructor_calls(program, find_function_name(program, call))
+end
+
+# Whether it is that of a type that only the run makes, such as `Box{#T {Any}}(Any)`.
+function calls_made_type(program::Program, call::Int)
+    names = program.names
+    return !is_closure_slot(names, call) && has_braces(names, find_function_name(program, call)) && names_unknown_type(names, find_function_name(program, call))
+end
+
+# Whether a type can have constructors that only the run finds: a struct or an abstract type of the program, a type in braces that leaves no part open, or a type of the language that the call
+# by the name makes from an open value.
+function has_constructor_calls(program::Program, type::Int)
+    names = program.names
+    if makes_language_value(type)
+        return true
+    elseif is_function_type(names, type) || is_union_type(names, type) || holds_tuples(names, type) || type == NAME_VECTOR || is_vector_type(names, type) || names_unknown_type(names, type) ||
+           has_braces(names, type) && is_open_type(program, type)
+        return false
+    end
+    kind = get_definition_kind(program, type)
+    if type <= LAST_SIGN
+        return (kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT) && describe_missing_constructor(type) == ""
+    elseif has_braces(names, type) && !has_type(program, type)
+        # A running instance can hold `Held{Label}` after an edit removed `Label`.
+        return false
+    end
+    return kind != NODE_NONE
+end
+
+function makes_language_value(type::Int)
+    return is_number_type(type) || type == NAME_CHAR || type == NAME_STRING || type == NAME_SYMBOL || type == NAME_IO_BUFFER
+end
+
+# The calls behind the entries of a type.
+function list_type_calls(program::Program, type::Int)
+    names = program.names
+    calls = Int[]
+    if !has_constructor_calls(program, type)
+        return calls
+    elseif makes_language_value(type)
+        if type == NAME_IO_BUFFER
+            push!(calls, get_slot!(names, type, Int[]))
+        end
+        push!(calls, get_slot!(names, type, [NAME_ANY]))
+        return calls
+    end
+    add_counted_calls!(program, calls, type)
+    if takes_each_count(program, type, Int[])
+        push!(calls, get_list_call!(names, type, Int[]))
+    end
+    if takes_keywords(program, type, Int[])
+        push!(calls, make_keyword_slot(names, get_list_call!(names, type, Int[]), [NAME_DOTS], [NAME_NAMED_TUPLE]))
+    end
+    return calls
+end
+
+# Add a call for each count of values that a constructor of a type can take. The methods of `Box{Int}` and of `Box{String}` are in one list, so a count can have only a method of the other type.
+function add_counted_calls!(program::Program, calls::Vector{Int}, type::Int)
+    names = program.names
+    counts = list_call_counts(program, type, Int[])
+    constructor = find_default_constructor(program, type)
+    if constructor != 0
+        count = length(get_slot_types(names, get_inner_slot(names, constructor)))
+        if !has_number(counts, count)
+            push!(counts, count)
+        end
+    end
+    for count in counts
+        types = Int[]
+        while length(types) < count
+            push!(types, NAME_ANY)
+        end
+        call = get_slot!(names, type, types)
+        if has_possible_method(program, call)
+            push!(calls, call)
+        end
+    end
+    return
+end
+
+# The block of the calls of each type with the name `Box` that the run makes: that of `Box{#T {Any}}`, or 0 when no constructor takes a value.
+function find_made_type_block(program::Program, filled::Int)
+    calls = Int[]
+    add_counted_calls!(program, calls, filled)
+    if length(calls) == 0
+        return 0
+    end
+    return get_type_call_block(program.names, filled)
+end
+
+# The code of a slot such as `calls Label`.
+function compute_type_call_block(program::Program, slot::Int)
+    names = program.names
+    slots = [slot]
+    words = String[]
+    type = get_inner_slot(names, slot)
+    calls = Int[]
+    # No value of a type with an error exists, and the limit of such a type can be no type of the program.
+    is_wrong = !names_unknown_type(names, type) && is_own_type(names, type) && has_type(program, type) && is_wrong_type(program, type)
+    if !is_wrong
+        calls = list_type_calls(program, type)
+    end
+    if names_unknown_type(names, type)
+        add_counted_calls!(program, calls, type)
+    end
+    add_calls!(names, calls, slots, words)
+    # The block of a type that takes types in braces ends with the slot of the block for such a type, and each other one with a 0.
+    if type > LAST_SIGN && !has_braces(names, type) && takes_type_parts(program, type) && !is_wrong
+        push!(slots, make_selection_slot(names, FORMS_SLOT_START, type))
+        push!(words, combine_texts(["\$", make_number_text(length(slots) - 1)]))
+    else
+        push!(words, "0")
+    end
+    if program.worker.needed != 0
+        return ""
+    end
+    values = String[]
+    for word in words
+        push!(values, combine_texts(["i64 ", word]))
+    end
+    return write_code(program, slots, combine_texts(["; the ", get_text(names, slot), "\n@f\$0 = constant ", write_list(values), ", align 8\n"]))
+end
+
+# The tree of `language Label(Any, Any)`: a function that gives its values to the constructor. It has the name `calls Label`, because a method with the name of the type is a constructor.
+function make_type_call_tree(program::Program, call::Int)
+    names = program.names
+    type = find_function_name(program, call)
+    arguments = Node[]
+    values = Node[]
+    for value_type in get_slot_types(names, call)
+        name = get_number!(names, combine_texts([ARGUMENT_NAME_START, make_number_text(length(arguments) + 1)]))
+        push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, value_type, Node[])]))
+        push!(values, make_node(NODE_NAME, name, Node[]))
+    end
+    return make_function_tree(get_type_call_block(names, type), arguments, [make_node(NODE_RETURN, NAME_NOTHING, [make_node(NODE_CALL, type, values)])])
+end
+
+# The code of `called Box{#T {Any}}(Any)`, an entry of each type with the name `Box` that the run makes. The called value is the type, and the selection gets it as that of a call in a general
+# code does (`pass_types!`).
+function compute_made_type_call(program::Program, slot::Int, call::Int, is_traced::Bool)
+    names = program.names
+    selection = make_selection_slot(names, SELECT_SLOT_START, call)
+    result = find_known_result_type(program, selection)
+    if program.worker.needed != 0
+        return ""
+    end
+    checker = make_slot_checker(program, slot)
+    writer = make_slot_writer(checker, false)
+    count = length(get_slot_types(names, call))
+    pointers = make_pointer_types(count + 1)
+    write_slot_mark!(writer)
+    if result == 0
+        write_wrong_methods!(writer, find_possible_codes(program, call))
+        return write_slot_module(program, slot, checker, writer, "ptr", pointers, String[], is_traced)
+    end
+    target = make_number_text(add_slot!(checker, selection))
+    type = add_value!(writer, ["load ptr, ptr %a1"])
+    number = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ASK_TYPE), "(ptr %table, i64 ", make_number_text(TYPE_QUESTION_VECTOR), ", ptr ", type, ", ptr null)"])
+    address = add_value!(writer, ["inttoptr i64 ", number, " to ptr"])
+    machine = add_value!(writer, ["load ptr, ptr %table"])
+    place = add_value!(writer, ["getelementptr ptr, ptr ", machine, ", i64 ", make_number_text(SELECTED_TYPES_PLACE - 1)])
+    add_line!(writer, ["store ptr ", address, ", ptr ", place])
+    arguments = String["(ptr %table"]
+    for pointer in list_pointer_names(2, count + 1)
+        push!(arguments, combine_texts([", ptr ", pointer]))
+    end
+    push!(arguments, ")")
+    caller = write_called_result!(writer, target, result, combine_texts(arguments), make_pointer_types(count))
+    return write_slot_module(program, slot, checker, writer, "ptr", pointers, [caller], is_traced)
+end
+
+# Whether a value of a type can be a type itself, such as the value of `type::Type{<:Item}`. `can_be_function` already says it for a value of the type `Any`.
+function holds_type_value(names::TextTable, type::Int)
+    for member in list_members(names, type)
+        if member == NAME_TYPE_TYPE || is_type_of_types(member)
+            return true
+        end
+    end
+    return false
+end
+
+# Note that the code calls a value of the type `type` with some values, when it can be a type. A call with keywords has the count -1.
+function note_type_call!(checker::FunctionChecker, type::Int, count::Int)
+    names = checker.program.names
+    if type == NAME_ANY || holds_type_value(names, type)
+        add_slot!(checker, get_number!(names, TYPE_CALL_SLOT))
+        if count >= 0
+            add_slot!(checker, get_counted_mark(names, count))
+        end
+    end
+end
+
+# Note that the code takes the type of a value that only the run knows.
+function note_each_type!(checker::FunctionChecker)
+    if !shows_types(checker)
+        add_slot!(checker, get_number!(checker.program.names, EACH_TYPE_SLOT))
+    end
+end
+
+# Whether the function is one of the language that only shows or compares the types that it takes, such as `language show(IO, Any)`. The ones that give a type, such as `supertype(value)`, have it
+# as their written result.
+function shows_types(checker::FunctionChecker)
+    if !has_slot_start(checker.program.names, checker.slot, LANGUAGE_SLOT_START)
+        return false
+    end
+    result = checker.tree.children[2]
+    return result.kind == NODE_NONE || result.name != NAME_ANY && !holds_type_value(checker.program.names, result.name)
+end
+
+# ---------------------------------------------------------------------------------------------------------------------- a type whose braces only the run fills
+
+const LIMIT_IN_RUN_PARTS = "a limit such as `<:Item` in the braces of a type that only the run knows is not in the language yet"
+
+# The word in the `TypeError` of Julia for a value before braces that takes no types.
+const BRACES_WORD = "Type{...} expression"
+
+# Whether a node is a type in braces with a part that only the run knows: a variable or a type parameter before the braces, or a variable, a call or another expression in them, as in
+# `kind{typeof(value)}`. The name of `new` and each type of the language but `Vector` take only types there.
+function has_run_parts(reader::PathReader, node::Node)::Bool
+    if node.kind != NODE_PARAMETERS
+        return false
+    elseif node.name == 0 || find_variable(reader, node.name) != 0 || has_number(reader.reading.type_parameters, node.name)
+        return true
+    elseif is_name_of_new(reader.reading.names, node.name) || node.name <= LAST_SIGN && node.name != NAME_VECTOR
+        return false
+    end
+    for part in node.children
+        if stands_for_run_part(reader, part)
+            return true
+        end
+    end
+    return false
+end
+
+function stands_for_run_part(reader::PathReader, part::Node)
+    if part.kind == NODE_NAME
+        return find_variable(reader, part.name) != 0
+    elseif part.kind == NODE_CALL
+        return !is_limit_node(part) && !is_function_type_node(reader, part)
+    end
+    return part.kind == NODE_VALUE_CALL || part.kind == NODE_FIELD || part.kind == NODE_INDEX || has_paths(part) || has_run_parts(reader, part)
+end
+
+# Check such a type. The type before the braces becomes the first child, and the node has no name.
+function check_run_parts!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if node.name != 0
+        last = node.first + ncodeunits(get_text(reader.reading.names, node.name)) - 1
+        node.children = join_nodes([Node(NODE_NAME, node.name, Node[], node.first, last, node.line, 0, 0, 0)], node.children)
+        node.name = 0
+    end
+    for child in node.children
+        if is_limit_node(child)
+            add_code_error!(reader.reading, child, LIMIT_IN_RUN_PARTS)
+        else
+            check_expression!(reader, child, assigned)
+        end
+    end
+end
+
+# Make the call `%braces(kind, Any[V])` of the type `kind{V}`.
+function make_braces_call!(node::Node)
+    parts = make_node(NODE_TYPED_ARRAY, NAME_ANY, copy_nodes(node.children, 2, length(node.children)))
+    parts.line = node.line
+    parts.number = node.number
+    node.kind = NODE_CALL
+    node.name = NAME_BRACES
+    node.children = [node.children[1], parts]
+end
+
+function find_braces_call_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    if types[1] == 0 || types[2] == 0
+        return 0
+    elseif !can_be_type(checker.program, types[1])
+        add_sure_error!(checker, node, combine_texts(["the braces need a type before them, ", describe_value(checker, node.children[1]), " gives ", get_text(checker.program.names, types[1])]))
+        return 0
+    end
+    return NAME_TYPE_TYPE
+end
+
+# The type `kind{V}`. The code tests that the value before the braces is a type, and the run process tests that it takes types in braces. The answer can be a type whose constructors no other
+# code names, so each type with a description has its block.
+function write_braces_call!(writer::LlvmWriter, node::Node)
+    family = node.children[1]
+    value = write_side_value!(writer, family)
+    parts = write_value!(writer, node.children[2])
+    note_node!(writer, node)
+    if needs_type_test(writer.checker.program, family)
+        write_shown_type_error_test!(writer, BRACES_WORD, value, family.type, NAME_TYPE_TYPE, NAME_UNION_ALL)
+    end
+    for mark in list_type_marks(writer.checker.program.names)
+        add_slot!(writer.checker, mark)
+    end
+    found = write_type_answer!(writer, node, TYPE_QUESTION_BRACES, write_side_address!(writer, family, value), parts)
+    return write_open_type_value!(writer, node, add_value!(writer, ["inttoptr i64 ", found, " to ptr"]))
+end

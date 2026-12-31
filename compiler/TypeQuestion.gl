@@ -81,7 +81,9 @@ end
 function find_open_question_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     types = [NAME_ANY]
-    if takes_field_name(node.name)
+    if takes_field_name(node.name) && has_open_name(node)
+        push!(types, NAME_ANY)
+    elseif takes_field_name(node.name)
         push!(types, NAME_SYMBOL)
     end
     return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, node.name, types)))
@@ -468,6 +470,8 @@ const TYPE_QUESTION_OF_VALUE = 16            # the number of the exact type of a
 const TYPE_QUESTION_SELECTED = 17            # the types of the type parameters of a call, when one of them stands for a tuple in the place of an open type
 const TYPE_QUESTION_SAME = 18                # whether a type is the type `other`, for two types that can name one closure of the text in two codes of its method
 const TYPE_QUESTION_SAME_OF_VALUES = 19      # whether two values of open types have one type
+const TYPE_QUESTION_VECTOR = 20              # the number of `Vector{T}` for the type `T`
+const TYPE_QUESTION_BRACES = 21              # the type `Box{V}` for the type `Box` and the array `other` with the values in the braces
 
 function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     requires(asks_type(node.name))
@@ -493,6 +497,7 @@ function write_type_question_call!(writer::LlvmWriter, node::Node)::String
         return write_type_answer!(writer, node, TYPE_QUESTION_NAME, write_side!(writer, asked), "null")
     end
     value = write_side!(writer, asked)
+    note_each_type!(writer.checker)
     if node.name == NAME_GET_TYPE_WITHOUT_BRACES
         found = write_type_answer!(writer, node, TYPE_QUESTION_WITHOUT_BRACES, value, write_type_value!(writer, NAME_VECTOR))
         return write_open_type_value!(writer, node, add_value!(writer, ["inttoptr i64 ", found, " to ptr"]))
@@ -656,6 +661,7 @@ function write_type_list!(writer::LlvmWriter, node::Node)::String
         element = get_type_number!(writer, NAME_TYPE_TYPE)
     end
     note_node!(writer, node)
+    note_each_type!(writer.checker)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_LIST_TYPES), "(ptr %table, i64 \$", make_number_text(add_slot!(writer.checker, slot)), ", ptr ", value,
         ", i64 ", get_type_number!(writer, node.type), ", i64 ", element, ")"])
 end

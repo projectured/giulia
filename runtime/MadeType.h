@@ -12,7 +12,7 @@
 //   the number of the forms in the braces; and these forms
 // - TYPE_FORM_MADE_TUPLE: the type number of `Tuple`; the number of the parts, and their forms. The last one can be a `TYPE_FORM_REPEATED` or a `TYPE_FORM_COUNTED`.
 //
-// The block `forms Box` says how a type with the name `Box` looks. It is a list of words of 8 bytes: the kind of a value of such a type as an `enum ValueKind`, where
+// The block `forms Box` says how a type with the name `Box` looks. It is a list of words of 8 bytes: the kind of a value of such a type as an `enum ValueKind`, the slot with the calls of the type itself or 0, where
 // `VALUE_OPEN` is an abstract type; whether the program can call such a value; the number of the type parameters, and the form of the limit of each one; the number of the
 // types above the type, and their forms; the number of the fields, and the form of the type of each one; and the numbers of the fields in the order of the memory, from 1 on.
 // `compiler/MadeType.gl` writes it.
@@ -43,6 +43,7 @@ typedef struct {
     int64_t family;                     // the type number of the name before the braces, `FAMILY_VECTOR` or `FAMILY_ABSTRACT_ARRAY`
     int64_t open_struct;                // an `enum OpenStruct` for a struct or an array that leaves a type parameter open, or 0
     int64_t forms_slot;                 // the slot of the block `forms Box`, or 0
+    int64_t constructors;               // the slot of the block with the calls of the type itself, or 0
     const int64_t *calls;               // the list of the calls of a value in this block, or NULL
     const int64_t *limits;              // the forms of the limits of the type parameters in this block, or NULL
     const JuliaPart *names;             // the part for Julia of a tuple type with the same names, or NULL
@@ -99,8 +100,8 @@ static int64_t get_program_type(int64_t type) { return is_made_type(type) ? get_
 // Whether a slot is that of a type. The server gives each type a name. A block of methods can have names too, with a line end between two, and the slot of a field has no description.
 static bool is_type_number(char **table, Text *const *names, int64_t slot) {
     const Text *name = names[slot];
-    const int64_t *words = (const int64_t *)table[slot];
-    return name && words && words[0] >= DESCRIPTION_STRUCT && words[0] <= DESCRIPTION_REPEATED && !memchr(name->bytes, '\n', name->count);
+    const TypeDescription *description = (const TypeDescription *)table[slot];
+    return name && description && description->kind >= DESCRIPTION_STRUCT && description->kind <= DESCRIPTION_REPEATED && !memchr(name->bytes, '\n', name->count);
 }
 
 // The words of a union do not depend on the order of its members.
@@ -452,11 +453,11 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
     }
     mark_type(table, forms_slot);
     const int64_t *word = (const int64_t *)table[forms_slot];
-    int64_t kind = *word++;
+    int64_t kind = *word++, constructors = *word++;
     const int64_t *calls = word;
     word += 1 + 2 * calls[0];
     // The limits stand behind the number of the type parameters.
-    MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .calls = calls, .limits = word + 1, .parts = *parts};
+    MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .constructors = constructors, .calls = calls, .limits = word + 1, .parts = *parts};
     if (leaves_open && kind != VALUE_OPEN) made.open_struct = kind == VALUE_STRUCT ? OPEN_STRUCT : OPEN_MUTABLE_STRUCT;
     int64_t type = find_or_add_type(table, &made, &is_new);
     if (!is_new) return (FormType){is_open, type};
@@ -949,7 +950,8 @@ static void write_description_words(char **table, int64_t number, const MadeType
         size = (size + alignment - 1) / alignment * alignment;
         if (type->kind == VALUE_MUTABLE_STRUCT) parts.count = 0;
     }
-    add_word(words, kind);
+    // A type that leaves a part open has no constructor of its own.
+    add_word(words, kind | (type->kind == VALUE_OPEN ? 0 : type->constructors << 32));
     add_word(words, size);
     add_word(words, 0);
     add_word(words, places.count);
@@ -1022,12 +1024,14 @@ static void check_program_type(char **table, MadeType *type, int64_t number) {
     TypeKey words = {0};
     write_description_words(table, number, type, &words);
     const int64_t *known = (const int64_t *)table[number];
+    // The first word also has the number of the slot with the calls of the type itself, and a made type has the one for all types with its name.
+    int64_t kind = ((const TypeDescription *)known)->kind;
     int64_t calls_place = (words.words[2] & 0xffffffff) / 8, calls_end = calls_place ? calls_place + 2 * type->calls[0] : 0;
     char reason[500];
     for (int64_t index = 0; index < words.count; index++) {
         // The compiler names the call for the type itself, and a made type has the one for all types with its name.
         bool is_call_slot = index > calls_place && index <= calls_end && (index - calls_place) % 2 == 0;
-        if (words.words[index] == known[index] || is_call_slot) continue;
+        if ((index == 0 ? (int32_t)words.words[0] == kind : words.words[index] == known[index]) || is_call_slot) continue;
         snprintf(reason, sizeof reason, "the type %s, whose word %lld is %lld and not the %lld of the compiler,", run->names[number]->bytes, (long long)index,
                  (long long)words.words[index], (long long)known[index]);
         stop_match(table, reason);
