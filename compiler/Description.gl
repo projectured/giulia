@@ -475,29 +475,38 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
         for count in 1:2
             operation = find_open_operation(name, count)
             if operation != 0 || name == NAME_HASH || count == 2 && is_fixed_operator(name)
-                push!(counts, count)
+                add_call_count!(counts, count)
             end
         end
     end
     # The methods of `write`, `show`, `print` and `showerror` that the language has.
     for method in list_language_methods(program.names, name)
-        count = length(get_slot_types(program.names, method))
-        if !has_number(counts, count)
-            push!(counts, count)
-        end
+        add_call_count!(counts, length(get_slot_types(program.names, method)))
     end
     for method in ask_methods(program, name)
         # The type of the called value does not say whether a method such as `(box::Box{T})(other::T)` takes the values, so its count is always there.
         types = find_widest_types(program, method)
         if length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
             for count in count_required_arguments(program.names, ask_tree(program, method)):count_fixed_arguments(program.names, types)
-                if !has_number(counts, count)
-                    push!(counts, count)
-                end
+                add_call_count!(counts, count)
             end
         end
     end
     return counts
+end
+
+# Add a count to a list in the order of the counts, one time. The list does not depend on the order of the methods, which follows their names, and in a store these are random numbers.
+function add_call_count!(counts::Vector{Int}, count::Int)
+    if has_number(counts, count)
+        return
+    end
+    push!(counts, count)
+    place = length(counts)
+    while place > 1 && counts[place - 1] > count
+        counts[place] = counts[place - 1]
+        place = place - 1
+    end
+    counts[place] = count
 end
 
 # The words of the part of a description for the print and for `objectid`, each a constant of LLVM without its type: the kind of a value, the

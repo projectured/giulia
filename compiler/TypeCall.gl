@@ -113,10 +113,7 @@ function add_counted_calls!(program::Program, calls::Vector{Int}, type::Int)
     counts = list_call_counts(program, type, Int[])
     constructor = find_default_constructor(program, type)
     if constructor != 0
-        count = length(get_slot_types(names, get_inner_slot(names, constructor)))
-        if !has_number(counts, count)
-            push!(counts, count)
-        end
+        add_call_count!(counts, length(get_slot_types(names, get_inner_slot(names, constructor))))
     end
     for count in counts
         types = Int[]

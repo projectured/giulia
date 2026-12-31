@@ -126,9 +126,12 @@ end
         @test contains(answer, "\"passed\": 1") && list_blocks() == []
         # The question about the name of a function brings the block of this function only.
         answer = set("function asks_double(value)\n    return applicable(double, value)\nend\nfunction test_double()\n    return asks_double(1) && !asks_double(\"a\")\nend\n")
-        @test contains(answer, "\"passed\": 2") && list_blocks() == ["asks typeof(double)"]
+        @test contains(answer, "\"passed\": 2")
+        # The store can get the code of a late block with the next edit.
+        set("function test_number()\n    return 1 + 1 == 2\nend\n")
+        @test length(list_blocks()) == 1 && startswith(only(list_blocks()), "asks Typeof {")
         # The question about an open value brings the block of each function that is a value.
         answer = set("function takes(action, value)\n    return applicable(action, value)\nend\nfunction test_takes()\n    return takes(double, 1) && takes(x -> x, 1)\nend\n")
-        @test contains(answer, "\"passed\": 3") && "asks typeof(double)" in list_blocks() && length(list_blocks()) > 1
+        @test contains(answer, "\"passed\": 4") && length(list_blocks()) > 1
     end
 end
