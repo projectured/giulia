@@ -209,6 +209,10 @@ end
 
 function set_definitions!(edits::Vector{TextEdit})
     requires(has_thing_for_each_definition(edits))
+    # A method of the program can wait for a type that the text defines. It gets the type here, so the text of this method finds it by its types and makes no second one.
+    if length(edits) > 0 && edits[1].bound.fault == ""
+        bind_open_names!(edits[1].bound)
+    end
     for edit in edits
         for index in 1:length(edit.reading.definitions)
             if edit.bound.fault == ""
