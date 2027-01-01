@@ -475,17 +475,23 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | 674 | a call of a value, such as `f(7, 2)`, ends the run when an own method of the function with the same count of arguments gives no value, also when another method takes the values. It is the rule of decision 131 | a limit in `language.md`. Nothing is built |
 | 675 | `xor(a, b, c)` was an error, and Julia computes `xor(xor(a, b), c)` | the checker joins the values when no own method takes all of them. Test: `LanguageListTest` |
 
-**The parts that wait for the next seed of the sixth join,** in this order. None of them is in the trial seed.
+**The parts that came after the trial seed of the sixth join.** None of them is in this seed.
 
-| Part | Commit | What the merge needs |
+| Part | Commit | State |
 | --- | --- | --- |
-| the newer repair of fault 653 | 79969a5b1 | its near files and its price are not done yet. The final seed needs it |
-| `forms-of-the-print-of-julia` | ef7ce5590 | conflicts only in `library/hash` and `library/numbers` |
-| `an-element-becomes-empty` | 0aa833c10 | conflicts in `library/hash`, `library/numbers` and `test/TestFiles.jl`. Its helper has the number 150, which the join uses already, so it gets 151. It also has the repair of fault 681 |
-| `editor-forms` | 53646d598 has fault 673 | one more commit comes |
-| `gaps-of-the-last-stops` | not ready | fault 682 and small functions of the library |
-| `forms-of-the-parser-of-julia` | not ready | `isgraphemebreak!`, faults 678 and 679 |
-| the comparison `program-changes` with a rename | not ready | only files of the tests |
+| `forms-of-the-print-of-julia`: `haskey(io, key)`, `UnitRange(x)`, `printstyled`, a loop over `io.dict` | ef7ce5590 | merged, 163cc3e96 |
+| `an-element-becomes-empty`: `_unsetindex!`, a longer `resize!`, `sizeof`, `sizehint!` of a dictionary, fault 681 | 32d059994 | merged, 1b120410d. Its helper keeps the number 150, because no other branch uses it |
+| `forms-of-the-parser-of-julia`: `isgraphemebreak!`, faults 676, 678, 679 and 684 | 1542f327b | merged, 13b786b3c |
+| `forms-of-the-tool-server`: `repr` with a context, the type `Text` | be337918e | merged, 1c172b191 |
+| `editor-forms`: fault 673, `~` as a function with one value | 0c2d20a17 | merged, 95ebba98d. The parser changes, so the 42 rounds of `reader` belong to the final check |
+| `gaps-of-the-last-stops`: fault 682, small functions of the library | | not ready |
+| `types-with-parts-of-the-run`: fault 670 | | not ready |
+| the comparison `program-changes` with a rename | | not ready, only files of the tests |
+| `tests-after-a-collect`, fault 665 | | not ready |
+| the last repair of fault 653 | 08e94eb7c or later | not ready. The final seed needs it |
+
+**The second trial run at GitHub,** 53148104588, tests 2f425df40 with a new trial seed (e48064f6e). `CollectionSizeTest` was red: its table has each type of the library with a method of `Base.iterate`, and `SimpleVector` had no entry.
+3ab473c13 adds the entry. So a new type of the library with such a method has `CollectionSizeTest` in its list of near files.
 
 Before the final seed, the `set` of one small function in the library needs a measure on the whole join. With 0aa833c10 alone it is 1.2 % slower. The small changes of all parts together must stay within 5 %.
 
