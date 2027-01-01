@@ -789,6 +789,8 @@ unsafe_store!(rows, Row(row.count + Cint(1), row.next), 2)
 - **No check.** A read of a wrong address ends the run with the outcome `crashed`, as a fault in a C function does. Only `unsafe_string` of the null address is
   an exception, the `ArgumentError` of Julia. The address can be at each byte.
 - **The result is a value of the program.** A text and a struct are copies, and they keep no memory of C alive.
+- **A method can take each address,** with a type parameter as in `read_first(address::Ptr{T}) where {T}`. The check must know the type of the address. A call that selects such a method by an
+  address in the place of an open type ends the run, because the process does not know the `T`. A plain `Ptr` is no type.
 - **The result of a test that reached one of the three functions can be old,** as that of one that reached a C function without the pure declaration
   ([decision 147](../../design/architecture-decisions.md#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
 - **The facts.** A read changes nothing and is no effect outside. `unsafe_store!` changes the memory of C, where a value of the program can be too. So a method

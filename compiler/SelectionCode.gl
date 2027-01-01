@@ -757,6 +757,11 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
     if result != 0
         types = list_stored_types(program, get_method_types(program, method))
     end
+    for index in 1:length(types)
+        if leaves_address_open(names, types[index])
+            types[index] = NAME_ANY              # as in the general code of the method (`put_open_types!`)
+        end
+    end
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
     target = make_number_text(add_slot!(checker, method))
