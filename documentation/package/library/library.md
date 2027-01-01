@@ -183,7 +183,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `signed` | the same, in the type with a sign. A `Bool` gives an `Int`. |
 | [library/some.gl](../../../library/library/some.gl) | `something`, `Some` with `==`, `isequal` and `hash` | one to four values, of which `something` gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
-| [library/code.gl](../../../library/library/code.gl) | `GlobalRef` with `mod`, `name`, `==` and `hash` | [a name of a module](#a-name-of-a-module), as in `GlobalRef(Core, :x)` of Julia |
+| [library/core.gl](../../../library/library/core.gl) | `GlobalRef` with `mod`, `name`, `==` and `hash` | [a name of a module](#a-name-of-a-module), as in `GlobalRef(Core, :x)` of Julia |
 | | `svec`, `SimpleVector` with `length`, `isempty`, an index, a loop, `keys`, `eltype` and `==` | [a list that does not change](#a-list-that-is-no-tuple), as `Core.svec` of Julia makes it |
 | | `isnothing` | a value of each type |
 | [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing` | [a value that is not known](#missing), a type, one to four values, and a list |

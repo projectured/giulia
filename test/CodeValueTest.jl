@@ -3,7 +3,7 @@
 load_helpers("LibraryCalls")
 
 # The library has no type for a module, so this program gives its own value for `Core` and for `Base`. Stock Julia has the modules.
-const CODE_LIBRARY = CALL_LIBRARY * read_groups("operator.gl", "codeunits.gl", "encoding.gl", "iterator.gl", "code.gl") * """
+const CODE_LIBRARY = CALL_LIBRARY * read_groups("operator.gl", "codeunits.gl", "encoding.gl", "iterator.gl", "core.gl") * """
     struct NamedModule
         name::Symbol
     end

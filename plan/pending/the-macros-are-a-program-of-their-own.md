@@ -629,6 +629,7 @@ the fourth trial of the converted editor, where 177 methods stop with a message.
 - **A proposal, not decided: the converter takes the parser of Julia itself.** `JuliaSyntax` is Julia code with 11,137 lines in 18 files, and it uses only `Base`. Then the 71 methods of the first four
   rows keep their text, and the result is that of Julia. `Expr`, `QuoteNode` and `GlobalRef` are then structs of the library of the converter. The parser has a `primitive type` of 16 bits, 6 lines
   with `ccall` and 30 with `unsafe_…`. Nobody counted yet how many of its functions Giulia accepts.
+- **The library has `GlobalRef` with the two parts of Julia,** `mod` and `name`, in `library/core.gl`. When the library of the macros comes, its `GlobalRef` with one part becomes this one.
 - **`parse_code` and `Code` stay for the macros of Giulia** and for a program that reads code of Giulia.
 - **The names of the parser of Giulia meet five names of the editor:** `Parser`, `parse_statement!`, `peek`, `is_before` and `find_shared_type`. The parser has 2,930 names in its 41 files, and the editor has
   11,995. `Node` meets none. A merge keeps both things with one name, because each has its own number. Only a text that is read later needs the number. The converter already writes `peek_SqlModule` when two

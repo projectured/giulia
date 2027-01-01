@@ -1,4 +1,4 @@
-# Values that Julia has for code: a name of a module, and a list of values that does not change.
+# Values that Julia has in its module `Core`: a name of a module, and a list of values that does not change.
 
 # The name `name` of the module `mod`, as in `GlobalRef(Core, :x)` of Julia. The library has no type for a module, so `mod` takes each value.
 struct GlobalRef₅₈₉₄₅
