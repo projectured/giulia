@@ -799,7 +799,8 @@ function test_reader_takes_where_as_a_name()
              "for where in xs\n a = where\nend", "a = map(where -> where + 1, xs)", "a = map(xs) do where\n return where\nend", "(where, a) = xs", "try\n a = 1\ncatch where\n a = where\nend"]
     texts = [combine_texts(["function f(a, xs)\n", line, "\nreturn a\nend"]) for line in lines]
     definitions = ["struct Place\n where::Int\n next::Int\nend", "function where(where::T, b) where {T}\n return where\nend", "f(where) = where", "f(a::T,\n where::S) where {T,\n S} = where",
-                   "struct Place\n next\n where end", "struct Place{T}\n next::T\n where end", "function f(a, where)\n b = if a\n  a = 1\n  where else\n  2 end\n return b\nend"]
+                   "struct Place\n next\n where end", "struct Place{T}\n next::T\n where end", "abstract type where end", "abstract type where{K, V} end", "abstract type\nwhere <: Item end",
+                   "primitive type where 8 end", "primitive type where{T} 8 end", "function f(a, where)\n b = if a\n  a = 1\n  where else\n  2 end\n return b\nend"]
     unused = "`where`: nothing uses this value"
     return are_read(texts) && are_read(definitions) &&
            are_refused([RefusedText("function f(a, where)\n a = 1\n where end", 3, unused), RefusedText("function f(a, where)\n if a\n  a = 1\n  where else\n  a = 2\n end\n return a\nend", 4, unused),
