@@ -1,15 +1,20 @@
 # Writes the tables of characters of the library. Those of `library/character.gl` come from the functions of Julia: which characters are letters, which ones have no width or a
 # double width, the other case of a character, which ones are large or small letters, which ones a name can have, and the category of each one. Those of `library/pattern.gl` come from the regular expressions of Julia, whose
 # library PCRE2 has other tables: the kind of each character, and which characters are equal without the case. That of `library/grapheme.gl` comes from `isgraphemebreak!` of Julia: which
-# characters belong to the letter before them. That of `library/operator.gl` comes from the parser of Julia: how strong each operator binds. Run it with the version of Julia that the tests compare with, and give the output to the
+# characters belong to the letter before them. Those of `library/normalform.gl` come from `Unicode.normalize` and from utf8proc. That of `library/operator.gl` comes from the parser of Julia: how strong each operator binds. Run it with the version of Julia that the tests compare with, and give the output to the
 # branch `library` of a store:
 #
 #   julia test/make-character-tables.jl | store/giulia set library --from <program>
 #
 # The test of the library compares each character with Julia, so it fails when a new version of Julia has other tables.
 
+using Unicode: normalize
+
 # `Char(code)` exists up to this number. The last code point of Unicode is lower, and Julia answers for each number.
 const LAST_CODE = 0x1fffff
+
+# The last code point of Unicode.
+const LAST_UNICODE = 0x10ffff
 
 "A number as 5 digits. A digit is one of the 32 characters from `0` to `O`, so it needs no table to read it."
 write_number(number) = join('0' + (number >> shift & 31) for shift in 20:-5:0)
@@ -117,6 +122,33 @@ function make_grapheme_classes()
     return join(string(write_number(code), '0' + digits[code+1]) for code in 0:LAST_CODE if code == 0 || digits[code+1] != digits[code])
 end
 
+"The class of a mark behind a letter, or 0 for each other character: the second number of 16 bits in the properties of utf8proc."
+find_mark_class(code) = Int(unsafe_load(Ptr{Int16}(ccall(:utf8proc_get_property, Ptr{Cvoid}, (Int32,), code)), 2))
+
+"""
+The tables of `normalize`: the parts of each character, the characters that two parts give, and the classes of the marks. The parts of a Korean syllable are no entries, because the
+library computes them. Julia gives only all parts of a character, so the first part is the character that has all of them without the last one.
+"""
+function make_normal_form_tables()
+    all_parts = Dict(code => normalize(string(Char(code)), :NFD) for code in 0x80:LAST_UNICODE if isvalid(Char(code)) && !(0xac00 <= code <= 0xd7a3))
+    filter!(((code, parts),) -> parts != string(Char(code)), all_parts)
+    codes = sort!(collect(keys(all_parts)))
+    first_codes = Dict(all_parts[code] => code for code in reverse(codes))
+    entries = map(codes) do code
+        parts = all_parts[code]
+        length(parts) == 1 && return (code, Int(only(parts)), 0)
+        start = normalize(chop(parts), :NFC)
+        return (code, length(start) == 1 ? Int(only(start)) : first_codes[chop(parts)], Int(last(parts)))
+    end
+    joined = [(one, other, place)
+              for (place, (code, one, other)) in enumerate(entries) if other != 0 && normalize(string(Char(one), Char(other))) == string(Char(code))]
+    classes = [(code, find_mark_class(code)) for code in 0:LAST_UNICODE+1 if code == 0 || find_mark_class(code) != find_mark_class(code - 1)]
+    return (join(write_number(number) for entry in entries for number in entry), join(write_number(last(pair)) for pair in sort!(joined)),
+            join(write_number(number) for entry in classes for number in entry))
+end
+
+const CANONICAL_PARTS, JOINED_PARTS, MARK_CLASSES = make_normal_form_tables()
+
 print("""
     # group library/character.gl
 
@@ -156,6 +188,18 @@ print("""
     # Where the class of the characters for `isgraphemebreak!` changes. An entry has 5 digits for a code point and one digit for the characters from there on: the class, and 20 times their part in the scripts of India.
     # `test/make-character-tables.jl` writes the table from the answers of Julia.
     const GRAPHEME_CLASSES = "$(make_grapheme_classes())"
+
+    # group library/normalform.gl
+
+    # The parts of each character that Unicode also writes with other characters, such as `e` and an accent for `é`. An entry has the character, its first part, and the second one or 0. The first part can have parts too.
+    # `test/make-character-tables.jl` writes the three tables from the answers of Julia.
+    const CANONICAL_PARTS = "$CANONICAL_PARTS"
+
+    # The characters that two parts give, in the order of the two parts. An entry is the number of the entry of the character in `CANONICAL_PARTS`.
+    const JOINED_PARTS = "$JOINED_PARTS"
+
+    # Where the class of the marks changes, and the class from there on. Marks with other classes stand at other sides of their letter, so their order has no meaning. A character that is no such mark has the class 0.
+    const MARK_CLASSES = "$MARK_CLASSES"
 
     # group library/pattern.gl
 

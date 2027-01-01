@@ -55,6 +55,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `ismalformed`, `isoverlong` | a `Char`: whether its bytes are no form of UTF-8, and whether they are more than its code point needs |
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
 | [library/grapheme.gl](../../../library/library/grapheme.gl) | `isgraphemebreak!` | a state and two characters that stand behind each other: [whether a new letter starts](#where-a-new-letter-starts) between them. Julia has it in `Base.Unicode` and does not export it. |
+| [library/normalform.gl](../../../library/library/normalform.gl) | `normalize` | a text and `:NFC` or `:NFD`, or a text with the keywords `compose`, `decompose`, `stable` and `stripmark`: [the normal form of a text](#the-normal-form-of-a-text). Julia has it as `Unicode.normalize`. |
 | [library/operator.gl](../../../library/library/operator.gl) | `isoperator` | a `Symbol` or a text: whether it is an operator of the parser of Julia. Julia does not export this name and the next one. |
 | | `operator_precedence` | a `Symbol`: 1 to 17 for an operator between two values, from `=` to `.`, and 0 for each other name |
 | [library/version.gl](../../../library/library/version.gl) | `VersionNumber` | [the version of a program or of a package](#the-versions) from one, two or three numbers, from three numbers and the parts of a pre-release and of a build, from a tuple with these values, or from a text |
@@ -464,6 +465,25 @@ isgraphemebreak!(state, '\u0301', 'a')       # true
   calls the function gets 11.3 KB larger.
 - **The comparison:** the results and the states are those of stock Julia for each code point behind a letter, and for 3,000,000 random series of seven characters.
 - **What is missing:** `graphemes(text)` and `isgraphemebreak(one, other)`.
+
+## The normal form of a text
+
+Unicode can write one letter in two ways: `é` is one character, or an `e` with an accent behind it. Both look the same, but `==` says that they are two texts. `normalize` gives both the same characters, as
+`Unicode.normalize` of Julia does:
+
+```julia
+normalize("e\u0301", :NFC) == "é"             # true: the short way
+normalize("é", :NFD) == "e\u0301"             # true: the long way
+normalize("é"; stripmark = true)              # e
+```
+
+- **The keywords are those of Julia.** `compose = true` is the default and gives `:NFC`, `decompose = true` gives `:NFD`, and `stripmark = true` takes the accents and the other marks away. `stable` changes nothing, as in Julia.
+- **A text with only ASCII** comes back at once. Bytes that are no UTF-8 throw the `ErrorException` of Julia.
+- **The tables** have 42.3 KB: the parts of 2,081 characters, the 961 characters that two parts give, and the classes of the marks. They come from [the script of the other tables](#the-tables-of-characters). An
+  executable has them only when it calls the function. The parts of a Korean syllable come from its number.
+- **The comparison:** the results are those of stock Julia for each character of Unicode with a mark behind it, for each pair of parts, and for 10,000 random texts with marks in a wrong order.
+- **What is missing:** `:NFKC`, `:NFKD`, `compat = true` and `casefold = true` throw an `ArgumentError` that names the form, because they need more tables. The other keywords of Julia, such as `stripcc` and
+  `newline2lf`, are not there.
 
 ## The versions
 
