@@ -443,3 +443,26 @@ The runs tested a merge with `main`, and its content is equal to the content of 
 2. The fourth join: it has the whole third join since the merge of 2e6213676, so the land of the third join gives no conflict in the seed. The merge keeps the seed of bd46b0ca9, because no source of the seed changed. It took three records of the third join.
    When `main` has more than the third join, merge `main` once, under the same condition for the seed. Then write the records.
 3. The records of both joins come only at the land, with `--owner` and one reason for each group of rows. The rows of the table above need the word of the owner first, so the fourth join has the records of the third join until then.
+
+## 9. The sixth join on 2027-01-01
+
+The branch `joined-language-6-next` has the fourth join and the parts of other sessions that came after it. It is a preparation: nothing of it goes to `main` before the third and the fourth join. It has no seed of its own yet. The branch `joined-language-6-trial` has a seed of one round for runs at GitHub, and no measure comes from it.
+
+**The first complete run at GitHub,** 53127245773, tested 87a64deb2 with the trial seed. 11 jobs were red. The last column names the test that finds the cause on this computer before a run.
+
+| Job | Cause | Repair | The test here |
+| --- | --- | --- | --- |
+| `library`, seed 7003 | fault 668: the server stops with "the index 0 is outside" in `set program --whole --all` | open | `comparison/compare.jl library 1 --seed 7003` |
+| `language`, seed 7001 | fault 668 | open | `comparison/compare.jl language 1 --seed 7001` |
+| test files 1 of 15 | `GeneralAnswerServerTest`: fault 653, the count of the blocked functions after a load | comes with the repair of 653 | `GeneralAnswerServerTest` |
+| test files 2 of 15 | `LibraryOutsideTest` reads a group of the library that uses `range.gl`, and its list of groups did not have it | 42e385df6 | `LibraryOutsideTest` |
+| test files 3 of 15 | `LoadTest.gl` expected a wrong number of a program, and `CollectTest.gl` counted rows of answers without a state, which `collect` deletes since fault 573 | 937249d70 | `ServerSaveProgramTest` |
+| test files 6 of 15 | `ProcessTest`: the list of groups, as in job 2 | 42e385df6 | `ProcessTest` |
+| the same job, `patterns`, seed 1006 | fault 669: PCRE2 10.50 finds no line start directly behind a line end where a search starts ([issue 1209](https://github.com/PCRE2Project/pcre2/issues/1209)). The Julia at GitHub has 10.50, and the one on this computer has 10.49 | 53d4a3bdb: the difference has a known cause, only for this version and only when stock Julia gives the answer of Giulia for the same pattern with its line starts in another form | `PatternTest`, which gives the version to the check |
+| test files 7 of 15 | `ListConstructorTest`: a call of a type that only the run knows works now when its constructor takes a fixed number of values | 0985bf600, 937249d70: six of the seven calls are in the comparison with stock Julia, and the seventh still ends the run | `ListConstructorTest` |
+| test files 9 of 15 | `PatternTest`: fault 669. `ReaderComparisonTest`: behind `...` in a row, a sign with a space on both sides starts the next value in Julia, so `[a... + c]` is `[a... +c]`, and here it did not | 53d4a3bdb, 8fbfad39a | `PatternTest`, `ReaderComparisonTest` |
+| test files 14 of 15 | `StopTest`: `fetch` of a value that is no task gives the value since 086099fc0, and the test had it as an example of a stop | ac7961e7d | `StopTest` |
+| test files 15 of 15 | `ParseCodeTest`: `is_same_tree` was in a file that the parser as a library does not have | e640f9f2e | `ParseCodeTest` |
+| `reader` with `program-changes` | `[a... + c]`, as in test files 9 | 8fbfad39a | `ReaderComparisonTest` |
+
+**How the list of the near files of a change is made now.** Six of these files were red because no list of near files had them. So the list has each test file that names a changed function or a changed field of an answer. It has `ParseCodeTest` for each change of a file that the parser as a library uses. For each changed test in Giulia, such as `LoadTest.gl`, it has the file that runs this test, such as `ServerSaveProgramTest`.
