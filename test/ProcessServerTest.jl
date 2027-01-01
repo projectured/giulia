@@ -165,9 +165,13 @@ const KILL_TEST = """
             # A program that still runs writes later, and its text goes only to the instance that started it, and not to a copy of this instance or to its origin.
             send("copy-instance", "first", "second")
             for (instance, other) in ("first" => "second", "second" => "first")
-                answer = ask_json(send, "evaluate", instance, "program = run(`sh -c 'sleep 0.5; echo late in $instance; echo e >&2'`, devnull, stdout, stderr; wait = false); 0")
+                # The program writes when the other instance runs a request that says so, and this request waits until the program closed its output.
+                go, number = joinpath(folder, "go in $instance"), joinpath(folder, "number in $instance")
+                answer = ask_json(send, "evaluate", instance, "program = run(`sh -c 'while [ ! -e \"$go\" ]; do sleep 0.01; done; echo late in $instance; echo e >&2; echo \$\$ > \"$number\"'`, " *
+                                                              "devnull, stdout, stderr; wait = false); 0")
                 @test answer["reason"] == "1 task of the request did not end"
-                answers = [ask_json(send, "evaluate", name, code) for (name, code) in (other => "sleep(1.5); 0", instance => "0")]
+                wait_for_end = "run(`sh -c 'touch \"$go\"; while [ ! -s \"$number\" ] || [ -e /proc/\$(cat \"$number\")/fd/1 ]; do sleep 0.01; done'`); 0"
+                answers = [ask_json(send, "evaluate", name, code) for (name, code) in (other => wait_for_end, instance => "0")]
                 @test [(answer["outcome"], get(answer, "output", ""), get(answer, "error_output", "")) for answer in answers] == [("passed", "", ""), ("passed", "late in $instance\n", "e\n")]
             end
             send("stop", "second")

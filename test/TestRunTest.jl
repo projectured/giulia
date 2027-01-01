@@ -254,7 +254,8 @@ end
 
     @testset "a busy machine does not use the time of a test" begin
         # 20 tests share one processor, so each one waits much longer than it runs. The speed of the machine decides how long the work takes, so the limit comes from the machine itself: it is a quarter of the
-        # time that all tests need together, and one test needs a twentieth. The time starts with the run process, so the compile is not in it.
+        # time that all tests need together, and one test needs a twentieth. Another program can make one run slower, so the shorter time of two runs counts. The time starts with the
+        # run process, so the compile is not in it.
         text = "function add(x::Int)::Int\n if x < 2\n  return x\n end\n return add(x - 1) + add(x - 2)\nend\n" *
                join("function test_$i()\n return add(34) == 5702887\nend\n" for i in 1:20)
         with_store() do store
@@ -264,7 +265,7 @@ end
                 results = run_branch_tests(store, text; runtime_path, time_limit, copy_count = 20)
                 return time() - parse(Float64, read(start_path, String)), values(get_outcomes(results))
             end
-            time_limit = first(run_beside(20.0)) / 4
+            time_limit = minimum(first(run_beside(20.0)) for _ in 1:2) / 4
             time_beside, outcomes = run_beside(time_limit)
             late = count(==(Giulia.time_over), outcomes)
             late == 0 || println("$late of 20 tests were over the limit of $time_limit s; together they needed $(4time_limit) s without it, and $time_beside s with it")
