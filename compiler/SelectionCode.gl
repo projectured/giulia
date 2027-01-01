@@ -1186,18 +1186,23 @@ function list_pointer_names(first::Int, last::Int)
 end
 
 # The code of `called …` for the code of a closure or for one method. The called value is the first pointer. A closure and a method of a struct get it. The type of a
-# closure is not in its slot, and the type of a struct is the first one in the slot of its method.
+# closure is not in its slot, and the type of a struct is the first one in the slot of its method. This code stands in the description of each type that the run makes with the name of the struct, so
+# it tests the called value too when the method takes only some of these types, as `(wrap::Wrap{Float64})(size)` does.
 function compute_tested_code(program::Program, slot::Int, method::Int, is_traced::Bool)
     names = program.names
     result = find_known_result_type(program, method)
+    written = get_method_types(program, method)
+    called_count = count_called_values(names, method)
+    count = length(written) - called_count
+    tested_count = count
+    if called_count > 0 && !is_subtype(program, get_slot_types(names, get_inner_slot(names, slot))[1], written[1])
+        tested_count = count + 1
+    end
     if program.worker.needed != 0
         return ""
     end
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
-    written = get_method_types(program, method)
-    called_count = count_called_values(names, method)
-    count = length(written) - called_count
     pointers = make_pointer_types(count + 1)
     write_slot_mark!(writer)
     if result == 0
@@ -1213,10 +1218,10 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
     end
     number = make_label_number!(writer)
     tested_types = Int[]
-    for index in 1:count
-        push!(tested_types, written[index + called_count])
+    for index in (length(written) - tested_count + 1):length(written)
+        push!(tested_types, written[index])
     end
-    is_good = write_type_tests!(writer, list_pointer_names(2, count + 1), tested_types)
+    is_good = write_type_tests!(writer, list_pointer_names(count + 2 - tested_count, count + 1), tested_types)
     if is_good != "true"
         add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %wrong", number])
         add_label!(writer, "wrong", number)

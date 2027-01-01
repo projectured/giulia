@@ -4220,6 +4220,8 @@ keeps(area, !outside_effect, ends)
 - **The first type is one struct or one abstract type of the program.** So no edit changes what the call of a closure or of a function with a name means. Julia refuses `Any` and `Function` there too.
 - **The description of a struct with such a method has a list of calls,** as that of a closure ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)). A struct without one has the same
   description as before, so a program without this form has the same code.
+- **A method can take only some of the types with one name,** as `(wrap::Wrap{Float64})(size::Int)` does. The types `Wrap{…}` that only the run makes share the list of calls in the block `forms Wrap`. So this list has the calls
+  of each method that can take one of them (`can_start_with`), and the entry of such a method also tests the type of the called value (`compute_tested_code`). The entry of a method for each `Wrap` has no such test.
 - **An edit of such a method** checks this method, and compiles it with its entry `called ::(AtLeast, Any)`. The first method of a struct also compiles the description of this struct, and of no other one.
 - **An error in such a method** blocks each function whose code has the description of the struct. No question leads from a description back to its callers. So the server in the language finds them in the answers about
   all functions of the program, but only while a method of the call of a struct can not run ([ShowAnswer.gl](../../server/ShowAnswer.gl)). In a program with 10,000 functions, an edit

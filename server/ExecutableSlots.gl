@@ -19,6 +19,7 @@
 #   a value of a type from a list of types, such as `make_value(subtypes(Shape)[1])`         the list names its types: `read_type_list!`
 #   the result of a closure or of a function that is a value                                 the code of its slot `called f(Any)` names the type: `add_called_entries!`,
 #                                                                                            and for a call with keywords `add_keyword_entries!`
+#   the result of a call of a struct whose type the run makes, such as `Held{typeof(x)}`     the same, also for each type `Held{…}` that a code names: `add_named_entries!`
 
 # The slots of an executable: `reached` holds all of them, with the slots that the run starts with in front, and `ended` those that stand for the values whose text can be in the
 # reason of the end of the run. `left_out` has the slots that a code of the executable names and that it does not hold.
@@ -95,6 +96,7 @@ mutable struct ExecutableLists
     search_places::NumberMap                 # the number of a search by `get_search_key!`
     place_types::NumberMap                   # a small number for each type of a place, for the keys
     named_made::MadeTypes
+    waiting_types::Vector{Int}               # the types with braces in `named` whose values the program does not make yet: `add_named_entries!`
     waiting_ends::Vector{Int}                # the slots `ended T` whose function for the text is not in `kept` yet
     waiting_entries::Vector{Int}             # the entries for calls with keywords, while the program has no such call
     waiting_blocks::Vector{Int}              # the blocks of the calls of the types that the program has as values, such as `calls Label`, while no call can reach a type
@@ -136,6 +138,9 @@ function add_named!(program::Program, lists::ExecutableLists, slot::Int)
         if find_value(lists.named_reasons, next) == 0
             set_value!(lists.named_reasons, next, reason)
             push!(lists.named, next)
+            if is_type_slot(program.names, next) && has_braces(program.names, get_slot_type(program.names, next)) && is_type_of_values(program, get_slot_type(program.names, next))
+                push!(lists.waiting_types, get_slot_type(program.names, next))
+            end
             direct = list_direct_names!(program, lists, next)
             add_new_slots!(direct, lists.seen_places, lists.seen)
             for named in direct
@@ -282,6 +287,21 @@ function add_called_entries!(program::Program, lists::ExecutableLists, type::Int
             elseif has_slot_start(names, slot, CALLED_SLOT_START)
                 add_kept!(lists, slot)
             end
+        end
+    end
+    return
+end
+
+# A code that makes a `Held{T}` for a `T` that only the run knows can make a value of each type with the name `Held`. When a code names `Held{Float64}`, as the list of the methods of a call does, the file has
+# the description of this type, and the run process gives it to such a value. So the program needs the entries in this description, although no code makes this type.
+function add_named_entries!(program::Program, lists::ExecutableLists)
+    waiting = lists.waiting_types
+    lists.waiting_types = Int[]
+    for type in waiting
+        if find_value(lists.made_reasons, get_type_name(program.names, type)) != 0
+            add_called_entries!(program, lists, type)
+        elseif find_value(lists.made_reasons, type) == 0
+            push!(lists.waiting_types, type)
         end
     end
     return
@@ -1055,7 +1075,7 @@ end
 function find_executable_slots(program::Program, starts::Vector{Int})
     names = program.names
     lists = ExecutableLists(Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), Int[], make_number_map(), REASON_OTHER, WaitingMethod[], PlaceSearch[],
-                            make_number_map(), make_number_map(), MadeTypes(Vector{Int}[], make_number_map(), 0), Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], make_number_map(),
+                            make_number_map(), make_number_map(), MadeTypes(Vector{Int}[], make_number_map(), 0), Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], make_number_map(),
                             Vector{Int}[], make_number_map(), make_number_map(), true)
     for slot in starts
         if is_type_slot(names, slot)
@@ -1084,6 +1104,7 @@ function find_executable_slots(program::Program, starts::Vector{Int})
             end
         end
         accept_methods!(program, lists)
+        add_named_entries!(program, lists)
         add_type_blocks!(program, lists)
         add_keyword_entries!(program, lists)
         if kept_count == length(lists.kept) && made_count == length(lists.made) && outer_count == length(lists.outer)
