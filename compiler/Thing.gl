@@ -619,19 +619,6 @@ function add_to_key(key::UInt64, number::Int)
     return xor(key, reinterpret(UInt64, number)) * UInt64(1099511628211)
 end
 
-# Whether two trees have the same kinds and names of nodes. The places in the text, and what a check writes into a node, can differ.
-function is_same_tree(tree::Node, other::Node)::Bool
-    if tree.kind != other.kind || tree.name != other.name || length(tree.children) != length(other.children)
-        return false
-    end
-    for index in 1:length(tree.children)
-        if !is_same_tree(tree.children[index], other.children[index])
-            return false
-        end
-    end
-    return true
-end
-
 # The innermost node that holds the first difference of a tree from another one.
 function find_different_node(tree::Node, other::Node)::Node
     if tree.kind == other.kind && tree.name == other.name && length(tree.children) == length(other.children)
