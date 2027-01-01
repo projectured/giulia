@@ -801,8 +801,8 @@ end
 - **`sum(measure, items)`** adds one item after the other, and a list with more than 1,024 items in halves.
 - **A sum of small whole numbers is an `Int`, or a `UInt64` for numbers without a sign,** so `sum(UInt8[200, 100])` is `UInt64(300)`. The first two numbers of a list decide this, and the first one of a tuple and of a rule, as in Julia: `sum(Any[UInt8(1), 2])` is an `Int`, and `sum((UInt8(1), 2))` is a `UInt64`. The sum of a range `first:last` comes from its start and its length, as in Julia. So `sum(1:n)` needs no loop, and `sum(0x01:0x03)` and `sum(x for x in 0x01:0x03)` are an `Int`.
 - **The result of `sum` has the type `Any`,** because `init` can decide its type: `sum(Int[]; init = 0.5)` is `0.5`. Write the type where the code after it needs it: `sum(sizes)::Int`.
-- **A call of `minimum` or `maximum` with `init` has one code for all types,** so it takes more time than the same call without `init`, and its result has the type `Any`. For a list with 1,000 items it takes
-  more than 300 times the instructions.
+- **A call of `minimum` or `maximum` with `init` takes more time than one without it,** because the value of a keyword has an open type in the function. For a list with 1,000 numbers it takes more than 300 times the
+  instructions. `max(maximum(sizes), 1)` is the fast form for a list with items.
 - **`argmin` gives the first smallest item,** and a `NaN` is less than each other number, as in Julia.
 - **`zeros` has a method for each type,** so a call with a type that only the run knows finds it too. `fill(0x0001, 3)` makes an array for each other value.
 - **What is missing:** `argmin` and `argmax` of a dictionary; `argmax(items)` without a function.

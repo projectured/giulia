@@ -447,35 +447,33 @@ function find_largest₈₃₀₇(measure::F, items::A, first::Int, start)::Any 
     return largest
 end
 
-# The items of each other value that a `for` loop takes, such as a set, the values of a dictionary, or a value of the program with its own `iterate`.
+# The items of each other value that a `for` loop takes, such as a set, the values of a dictionary, a text, or a value of the program with its own `iterate`. The value of a keyword has an open
+# type here. So a call without `init` names `use_first_item` itself, and the code for its items knows each type.
 function maximum₈₃₀₆(measure::F, items::I; init = use_first_item)::Any where {F, I}
+    if init === use_first_item
+        return choose_item(max, measure, items, use_first_item)
+    end
     return choose_item(max, measure, items, init)
 end
 
-# The items of a set, of a dictionary, of its values and of a text. A method with a keyword has one code for all types, so these methods have no `init` and are fast. A call with `init` goes to the next ones.
-function maximum₈₃₀₆(items::C)::Any where {C<:Union{AbstractDict,AbstractSet,AbstractString,ValueIterator}}
-    return choose_item(max, items, use_first_item)
-end
-
-function minimum₇₂₀₁(items::C)::Any where {C<:Union{AbstractDict,AbstractSet,AbstractString,ValueIterator}}
-    return choose_item(min, items, use_first_item)
-end
-
-function minimum₇₂₀₁(measure::F, items::C)::Any where {F,
-        C<:Union{AbstractDict,AbstractSet,AbstractString,ValueIterator}}
-    return choose_item(min, measure, items, use_first_item)
-end
-
-# The items of each other value that a `for` loop takes, such as a value of the program with its own `iterate`, and those of each value when the call gives `init`.
 function maximum₈₃₀₆(items::I; init = use_first_item)::Any where {I}
+    if init === use_first_item
+        return choose_item(max, items, use_first_item)
+    end
     return choose_item(max, items, init)
 end
 
 function minimum₇₂₀₁(measure::F, items::I; init = use_first_item)::Any where {F, I}
+    if init === use_first_item
+        return choose_item(min, measure, items, use_first_item)
+    end
     return choose_item(min, measure, items, init)
 end
 
 function minimum₇₂₀₁(items::I; init = use_first_item)::Any where {I}
+    if init === use_first_item
+        return choose_item(min, items, use_first_item)
+    end
     return choose_item(min, items, init)
 end
 
