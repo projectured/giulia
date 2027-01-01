@@ -107,6 +107,7 @@ mutable struct NewCode
     change_count::Int                        # how many times the program changed
     branch::String                           # the branch with the edits of this process, or "" before the first one
     edited::Int                              # the last program that an edit of this process made, or 0
+    written::WrittenStates                   # the states that the edits of this process wrote
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the open store
@@ -136,7 +137,7 @@ function open_new_code()
     ccall((:add_missing_entries, RUNTIME), Cvoid, ())
     return NewCode(own, make_store(), make_no_version(), make_no_version(), make_code_machine(find_processor()), make_text_table(), make_process_code(),
                    make_text_table(), Int[], Int[], RequestCode[], make_number_map(), Any[], false, false, nothing, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
-                   ChangeFacts(0, 0, 0, 0), 0, "", 0)
+                   ChangeFacts(0, 0, 0, 0), 0, "", 0, make_written_states())
 end
 
 function make_process_code()

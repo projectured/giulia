@@ -1186,9 +1186,12 @@ language. The server only writes their answers as JSON.
 - **The limit of 10,000 characters** is for the memory of the agent. The answer says how many entries it left out, so an agent never takes a part for the whole.
 - **`show` has no limit:** an agent that changes a cut text and sends it back would lose the rest of the definition.
 - **A kept text for each definition:** a search in all texts prints only the definitions that changed after the last search.
+- **A search finds the candidates in the store first** (`load_word_things!`). It takes the longest word of the text and asks the store for the things whose name or content had this word in any program. Then it
+  adds the users of the things with such a name, because a content has the number of a thing in the place of its name, and each thing whose text has another one inside it. Only these definitions get a text. So
+  the first search in a program is fast too, and a program that answers questions about itself does not keep all its texts. A text without a word of three letters, and a program of macros, still need each text.
 - **Rejected:** a table of the words of all texts. The search in the 1.7 MB of text of 10,000 definitions needs 2 ms without it.
-- **Cost:** the first search prints each definition. For 10,000 definitions this takes 0.15 s and 195 MB, which the compiler gives back when it starts again. Each later search looks at each definition, to see if its
-  text is still right, and this is most of its time.
+- **Cost:** the first search for a text without a word prints each definition. For 10,000 definitions this takes 0.15 s and 195 MB, which the compiler gives back when it starts again. Each later search looks at each
+  definition, to see if its text is still right, and this is most of its time.
 - **Shown by:** [QueryTest.jl](../../test/QueryTest.jl) and [QueryComparison.jl](../../test/QueryComparison.jl).
 
 ## 75. A whole text makes the program equal to it
