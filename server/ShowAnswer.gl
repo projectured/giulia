@@ -244,7 +244,7 @@ function list_stored_readers(program::Program, read::Int)
 end
 
 # The definitions that called the method in a slot before the edit, as `find_method_callers!` gives those after it from `reached`. No list says which codes the program before the edit needed. So a
-# code counts when a definition called it, directly or through other codes, or when the program needs it now.
+# code counts when a definition called it, directly or through other codes, or when the check of a definition leads to it now.
 function list_old_calling_definitions!(old::OldReachedLists, slot::Int, reached::ReachedLists)
     callers = make_method_callers!(old.reached, slot)
     add_old_code_slots!(callers.slots, old, slot)
@@ -258,19 +258,33 @@ function list_old_calling_definitions!(old::OldReachedLists, slot::Int, reached:
     for code in callers.codes
         definition = find_old_made_method(old.reached.program, code)
         if !has_number(callers.definitions, definition) &&
-           (had_calling_definition!(old, code) || is_needed_code(reached, get_number!(reached.program.names, get_text(old.reached.program.names, code))))
+           (had_calling_definition!(old, code) || is_checked_code(reached, get_number!(reached.program.names, get_text(old.reached.program.names, code))))
             push!(callers.definitions, definition)
         end
     end
     return callers.definitions
 end
 
+# The same walk as that of `is_checked_code`, so a body that no call reached counts too.
 function had_calling_definition!(old::OldReachedLists, code::Int)
+    program = old.reached.program
     slots = [code]
     place = 1
     while place <= length(slots)
-        for caller in list_old_callers!(old, slots[place])
-            if !is_made_slot(old.reached.program.names, caller)
+        callers = list_old_callers!(old, slots[place])
+        owner = get_positional_slot(program.names, slots[place])
+        if owner != slots[place] && has_body_code(program.names, slots[place], read_old_tree(program, owner))
+            push!(callers, owner)
+        end
+        if is_call_error(read_old_answer(program, ASK_RESULT_TYPE, slots[place]))
+            for reader in list_stored_readers(program, get_question!(program, ASK_RESULT_TYPE, slots[place]))
+                if find_old_body_answer!(program, reader) != 0
+                    push!(callers, load_name!(program, div(reader, KIND_ROOM)))
+                end
+            end
+        end
+        for caller in callers
+            if !is_made_slot(program.names, caller)
                 return true
             end
             add_number!(slots, caller)

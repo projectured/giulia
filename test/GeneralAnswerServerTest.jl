@@ -385,10 +385,107 @@ end
     end
 end
 
+"The first list of callers in an answer, as its text, or `nothing` without a list."
+find_callers(answer) = (found = match(r"\"callers\": \[([^\]]*)\]", answer); found === nothing ? nothing : found[1])
+
 @testset "a call in the default value of a keyword counts, also when the called method has an error" begin
     with_both_servers() do ask
         ask("set"; input = "function pass(value::T) where {T}\n    return value + missing_name\nend\nfunction use(value::Int; size::Int = pass(3))\n    return value\nend\n")
         @test contains(ask("show", "pass(Any)"), "\"callers\": [\"use(Int)\"]")
+    end
+end
+
+# The check of a method with keywords checks its body, also when no call reaches it: a default value can have an error, and no call can give a keyword that has no default value. The other forms
+# show that an argument with a default value, a constructor, a closure and a method with a type parameter count as well.
+@testset "each call in the text of a method counts, also when no call reaches its body" begin
+    forms = ("use(Int)" => "function use(value::Int; size::Int = pass(3))\n    return value\nend",
+             "use(Int)" => "function use(value::Int; size = pass(3))\n    return value\nend",
+             "use(Int)" => "function use(value::Int; size::Int = 1, width::Int = pass(size))\n    return value\nend",
+             "use(Int)" => "function use(value::Int; size::Int = 2)\n    return pass(value)\nend",
+             "use(Int)" => "function use(value::Int; size::Int = missing_size)\n    return pass(value)\nend",
+             "use(Int)" => "function use(value::Int; size::Int)\n    return pass(value)\nend",
+             "use(Any)" => "function use(value::T; size::Int = pass(3)) where {T}\n    return value\nend",
+             "use(Any)" => "function use(value::T; size::Int) where {T}\n    return pass(size)\nend",
+             "use(Vararg{Int})" => "function use(values::Int...; size::Int = pass(3))\n    return size\nend",
+             "use(Vararg{Int})" => "function use(values::Int...; size::Int)\n    return pass(size)\nend",
+             "use(Int, Int)" => "function use(value::Int, size::Int = pass(3))\n    return value\nend",
+             "use(Any, Int)" => "function use(value::T, size::Int = pass(3)) where {T}\n    return value\nend",
+             "use(Any)" => "function use(value::T) where {T}\n    return pass(3)\nend",
+             "use()" => "function use()\n    return () -> pass(3)\nend",
+             "add(Any)" => "function add(value::P) where {P}\n    return pass(value)\nend\nfunction use(value::Int; size::Int)\n    return add(value)\nend",
+             "add(Any)" => "function add(value::P) where {P}\n    return pass(value)\nend\nfunction use(value::Int; size::Int = missing_size)\n    return add(value)\nend",
+             "Use()" => "struct Use\n    size::Int\n    function Use(; size::Int = pass(3))\n        return new(size)\n    end\nend",
+             "Use(Int)" => "struct Use\n    size::Int\n    function Use(size::Int = pass(3))\n        return new(size)\n    end\nend")
+    with_both_servers() do ask
+        for argument in ("value::T) where {T}", "value::Int)"), line in ("return value + missing_name", "return value + 1")
+            method = endswith(argument, "}") ? "pass(Any)" : "pass(Int)"
+            ask("set"; input = "function pass($argument\n    $line\nend\n")
+            for (caller, text) in forms
+                ask("set"; input = text * "\n")
+                @test (argument, line, text, find_callers(ask("show", method))) == (argument, line, text, "\"$caller\"")
+                if method == "pass(Int)" && line == "return value + 1"
+                    # The new result type brings the callers from before the edit into the answer.
+                    change = ask("set"; input = "function pass($argument\n    return \"a\"\nend\n")
+                    @test (text, find_callers(change)) == (text, "\"$caller\"")
+                    ask("set"; input = "function pass($argument\n    $line\nend\n")
+                end
+                caller == "add(Any)" && ask("delete", "use(Int)")
+                ask("delete", startswith(caller, "Use") ? "Use" : caller)
+                @test (text, find_callers(ask("show", method))) == (text, "")
+            end
+            ask("delete", method)
+        end
+    end
+end
+
+# A call gives `use` its exact types, and the code for these types ends before its call of the body. This set leaves out the server in Julia, which names none of these callers (fault 665): its answer about the code
+# for exact types has no calls when the method has an error.
+@testset "each call in the text of a method with a type parameter and keywords counts, also when no call reaches its body" begin
+    forms = ["use(Any)" => ("use(1)", "function use(value::P; size::Int = missing_size) where {P}\n    return pass(value)\nend"),
+             "use(Any)" => ("use(1)", "function use(value::P; size::Int = \"a\") where {P}\n    return pass(value)\nend"),
+             "use(Any)" => ("use(1)", "function use(value::P; size::Int) where {P}\n    return pass(value)\nend"),
+             "use(Any)" => ("use(1)", "function use(value::P; size::Int = 2) where {P}\n    return pass(value)\nend"),
+             "use(Any)" => ("use(1)", "function use(value::P; size = pass(value)) where {P}\n    return value\nend"),
+             "use(Any)" => ("use(1; size = 3)", "function use(value::P; size::Int = missing_size) where {P}\n    return pass(value)\nend"),
+             "use(Box)" => ("use(Box{Int}(1))", "function use(value::Box{P}; size::Int = missing_size) where {P}\n    return pass(value.item)\nend"),
+             "add(Any)" => ("use(1)", "function add(value::Q) where {Q}\n    return pass(value)\nend\nfunction use(value::P; size::Int = missing_size) where {P}\n    return add(value)\nend"),
+             "add(Any)" => ("use(1)", "function add(value::Q) where {Q}\n    return pass(value)\nend\nfunction use(value::P; size::Int) where {P}\n    return add(value)\nend")]
+    with_new_server(mktempdir(); seed = 7) do send
+        function ask(command, arguments...; input = "")
+            code, answer = send(command, arguments...; input)
+            @test code == 0 || (println(answer); false)
+            return answer
+        end
+        for line in ("return value + missing_name", "return value + 1"), (caller, (call, text)) in forms
+            ask("set", "main", "--whole"; input = "# group main.gl\nstruct Box{T}\n    item::T\nend\nfunction pass(value::Int)\n    $line\nend\n$text\nfunction start()\n    return $call\nend\n")
+            @test (line, call, text, find_callers(ask("show", "main", "pass(Int)"))) == (line, call, text, "\"$caller\"")
+            # Without the call, no code for exact types counts, as in a new store.
+            ask("delete", "main", "start()")
+            @test (line, call, text, find_callers(ask("show", "main", "pass(Int)"))) == (line, call, text, "")
+        end
+        make_pass(value) = "function pass(value::Int)\n    return $value\nend\n"
+        make_use(head, body = "pass(value)") = "function use($head\n    return $body\nend\n"
+        find_pass_callers(branch = "main") = find_callers(ask("show", branch, "pass(Int)"))
+        ask("set", "main", "--whole"; input = "# group main.gl\n" * make_pass("value + 1") * make_use("value::P; size::Int = missing_size) where {P}") * "function start()\n    return use(1)\nend\n")
+        # An edit gives the method another keyword, and a second one takes its type parameter away.
+        ask("set", "main"; input = make_use("value::P; width::Int = missing_size, height::Int) where {P}"))
+        @test find_pass_callers() == "\"use(Any)\""
+        ask("branch", "other", "main")
+        ask("set", "main"; input = make_use("value::Int; width::Int = missing_size)"))
+        ask("delete", "main", "use(Any)")
+        @test find_pass_callers() == "\"use(Int)\""
+        # One edit changes the called method and takes its call away. The answer names the caller from before the edit.
+        @test find_callers(ask("set", "main"; input = make_pass("\"a\"") * make_use("value::Int; width::Int = missing_size)", "value"))) == "\"use(Int)\""
+        @test find_pass_callers() == ""
+        @test find_callers(ask("set", "other"; input = make_pass("\"a\"") * make_use("value::P; width::Int = missing_size, height::Int) where {P}", "value"))) == "\"use(Any)\""
+        @test find_pass_callers("other") == ""
+        # A merge brings the method with another list of keywords.
+        ask("set", "other"; input = make_pass("value + 1") * make_use("value::P; height::Int) where {P}"))
+        ask("branch", "third", "other")
+        ask("set", "other"; input = make_use("value::P; depth::Int, height::Int = missing_size) where {P}"))
+        ask("set", "third"; input = make_pass("value + 2"))
+        ask("merge", "other", "third")
+        @test find_pass_callers("third") == "\"use(Any)\""
     end
 end
 
