@@ -1729,6 +1729,7 @@ function test_reader_refuses_a_bad_place_of_a_value_that_is_taken_apart()
         ExpectedText("(x, 1), z = f(a)", "a tuple in the places before a `=` needs a name in each place"), ExpectedText("x, 1 = f(a)", part), ExpectedText("() = f(a)", "only a variable, a field or an element"),
         ExpectedText("x, rest... = f(a)", "`...` before the `=` is not in the language yet"), ExpectedText("(; x, y) = f(a)", "only a variable, a field or an element"),
         ExpectedText("x = (f(a)...)", dots), ExpectedText("x = f(a)...", dots),
+        ExpectedText("x = @async(f(a)...)", dots), ExpectedText("x = @async f(a)...", dots), ExpectedText("x = Threads.@spawn(f(a)...)", dots), ExpectedText("x = Threads.@spawn(:default, f(a)...)", dots),
         ExpectedText("Cint, x = f(a)", "`Cint` is a type of the language, so it can not be a variable"),
         ExpectedText("x, y += f(a)", "only a variable, a field or an element can get a value"), ExpectedText("a, b", "nothing uses this value"),
         ExpectedText("x = - (a, a)", "no space stands between an operator and the values of its call")]

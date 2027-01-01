@@ -28,6 +28,23 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         @test compare_readers(outside) == (; accepted = length(outside), rejected = 0, stricter = 0, different = 0)
         @test compare_readers(["abstract type end", "struct end", "module end"]) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
     end
+    @testset "a list with `...` as the value of a task" begin
+        make_texts(values) = [text for value in values for text in ("function f(a)\n x = $value\n return x\nend", "macro m(a)\n return quote\n f($value)\n end\nend")]
+        refused = make_texts(["@async(a...)", "@async a...", "Threads.@spawn(a...)", "Threads.@spawn a...", "Threads.@spawn(:default, a...)", "Threads.@spawn :default a..."])
+        taken = make_texts(["@async[a...]", "@async f(a...)", "@async(f(a...))", "@async((a...,))", "@async (a...,)", "Threads.@spawn([a...])", "Threads.@spawn(:default, f(a...))"])
+        @test compare_readers(refused) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+        @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+    end
+    @testset "a guard at the end of a block that is the value of a `\$`" begin
+        blocks = ["(a && g(b);)", "(a || g(b);)", "((a && g(b);))", "begin a && g(b) end", "begin\n x = a\n x && g(b)\n end", "(a && push!(b, 1);)", "if a\n a && g(b)\n else\n a || g(b)\n end"]
+        texts = [text for block in blocks for text in ("macro m(a, b)\n return :(\$($block))\nend", "macro m(a, b)\n return quote\n h(\$($block), \$a)\n end\nend", "function f(a, b)\n return h($block)\nend")]
+        @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+    end
+    @testset "a scoped value from a list with `...`" begin
+        texts = ["const A = ScopedValue{Int}(1...)", "const A = ScopedValue{Int}(B...)", "const A = ScopedValue(B...)", "function f(a)\n return ScopedValue{Int}(a...)\nend"]
+        @test compare_readers(texts) == (; accepted = 0, rejected = length(texts), stricter = 0, different = 0)
+        @test compare_readers(["function f(a)\n return ScopedValue(a...)\nend", "const A = ScopedValue{Int}(1)"]) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
+    end
     @testset "a number with a base as the last part of a guard is a call" begin
         texts = ["macro m(x)\n return quote\n a $sign $number\n b\n end\nend" for number in ("0x1f", "(0x0102)", "0xffffffffffffffff", "0b1", "c && 0x1f") for sign in ("&&", "||")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
