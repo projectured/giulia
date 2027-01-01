@@ -8554,6 +8554,28 @@ the next edit means the type of the language and not this struct.
 - **Rejected for now: option B with the fixed numbers.** Each place that selects by such a number needs an own question if the program hides the name.
 - **Shown by:** `test_load_names_of_the_language`, `test_load_name_of_a_called_function_of_the_language` and `test_load_names_beside_the_language` in [LoadTest.gl](../../test/LoadTest.gl).
 
+## 379. A program can write a method of `Base.string` for its own types
+
+**Built** in [Checker.gl](../../compiler/Checker.gl) (`put_own_text!`), [ListCall.gl](../../compiler/ListCall.gl) (`has_text_method`) and [Reader.gl](../../compiler/Reader.gl) (`check_language_method!`) on the branch `forms-of-the-parser-of-julia`. **The user** decided it on
+2027-01-01: to the question whether a program can write its own `string`, the answer was "yes, as in Julia". The parser of Julia has such a method for its `Kind`.
+
+```julia
+Base.string(kind::Kind) = kind.name
+
+string(kind)        # the own method
+"$kind"             # the own method
+"the $kind"         # the print of the value, without the own method
+```
+
+- **The text of one value calls the own method:** `string(x)`, `"$x"`, `error(x)` and `map(string, items)`, also for a value of an open type.
+- **A text with more values has the print of each value.** So `"$x"` and `"my $x"` can show the same value in two ways. This is the rule of Julia, where `"$x"` is the call `string(x)`, and `"my $x"` is `string("my ", x)`, which prints each value.
+  `string(x, 1)`, `print(io, x)`, `repr(x)` and `join(items)` do not call the own method either. A program that wants one text in all places writes a method of `Base.print` or `Base.show`.
+- **An own method takes one value, of a struct or an abstract type of the program, and gives a `String`.** So no program changes the text of a number, and a call has its type before the check of the method, as for `hash`.
+- **A program without such a method has the same machine code as without this decision.** A text then selects no method, and its code has the print of the value.
+- **Rejected: an own method that counts in each text,** such as `"my $x"` and `join`. It would be more regular, but a program of Julia would then give another text in Giulia.
+- **Rejected: a method with more arguments or with a keyword.** Julia takes it, and no converted program has one. The error of the edit names the form with one argument.
+- **Shown by:** [OwnTextTest.jl](../../test/OwnTextTest.jl), which compares 17 ways to make a text from 15 values with stock Julia and looks at the machine code, and [OwnPrintTest.jl](../../test/OwnPrintTest.jl), which adds, changes and deletes an own `string`.
+
 ## 380. `normalize` is a function of the library, and the reader of Giulia does not use it
 
 **Built** in [library/normalform.gl](../../library/library/normalform.gl) on the branch `normal-forms`. **The user** decided it on 2027-01-01 with the words "yes, as in Julia".

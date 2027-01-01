@@ -1,4 +1,4 @@
-# An own `show`, `print` or `showerror`, and the forms of a program that reach it through a method of the language: a known value, an open value, a part of an
+# An own `show`, `print`, `showerror` or `string`, and the forms of a program that reach it through a method of the language: a known value, an open value, a part of an
 # array, of a tuple and of a struct, and a function as a value. After each edit of the own method, stock Julia says what each form gives. A form with an error blocks only
 # its own test, and a kept result of a test is the one that a new run gives.
 
@@ -41,7 +41,7 @@ const TYPES = """
     """
 
 # Each form gives a text or a number for a `value` of an open type.
-const FORMS = ["text" => "string(value)", "joined" => "\"a \$value\"", "repr" => "repr(value)", "array" => "string(Any[value])", "tuple" => "string((value, 1))",
+const FORMS = ["string" => "string(value)", "alone" => "\"\$value\"", "joined" => "\"a \$value\"", "repr" => "repr(value)", "array" => "string(Any[value])", "tuple" => "string((value, 1))",
                "field" => "string(Holder(value))", "print" => "run_action(print, value)", "show" => "run_action(show, value)", "showerror" => "run_action(showerror, value)",
                "closure" => "run_action((io, part) -> print(io, part, 1), value)", "closure_show" => "run_action((io, part) -> show(io, part), value)",
                "closure_error" => "run_action((io, part) -> showerror(io, part), value)", "known" => "string(Label(\"a\"))", "known_repr" => "repr(Label(\"a\"))",
@@ -49,9 +49,11 @@ const FORMS = ["text" => "string(value)", "joined" => "\"a \$value\"", "repr" =>
 const TABLE = FormTable(FORMS, "value", "Label(\"a\")")
 
 # `ending` stands after the parameters of the method: a written result type, or a type parameter.
-make_method(name, type, body, ending = "") = "function Base.$name(io::IO, value::$type)$ending\n    print(io, $body)\nend\n"
+make_method(name, type, body, ending = "") = name == "string" ? "function Base.string(value::$type)$ending\n    return string($body)\nend\n" :
+                                             "function Base.$name(io::IO, value::$type)$ending\n    print(io, $body)\nend\n"
 
-@testset "each form that reaches an own `$name` through the language" for name in ("show", "print", "showerror")
+@testset "each form that reaches an own `$name` through the language" for name in ("show", "print", "showerror", "string")
+    own_slot = name == "string" ? "string(Label)" : "$name(IO, Label)"
     base = TYPES * make_method(name, "Other", "\"other\"")
     texts = run_forms_in_julia(TABLE, base)
     own_count = "function count_parts(value::Label)\n    return 3\nend\n"
@@ -65,10 +67,10 @@ make_method(name, type, body, ending = "") = "function Base.$name(io::IO, value:
         @test isempty(last(check_program(base * make_method(name, "Label", "\"[\", value.name, Any[1]"))))
         # An error in the own method stands only there. It blocks the tests that can reach the method.
         blocked_outcomes, errors = check_program(base * make_method(name, "Label", "value.nme"))
-        @test [error["slot"] for error in errors] == ["$name(IO, Label)"] && blocked_outcomes["test_$name()"] == "blocked"
-        with_result = replace(make_method(name, "Label", "value.nme", "::Nothing"), "\nend" => "\n    return nothing\nend")
+        @test [error["slot"] for error in errors] == [own_slot] && blocked_outcomes["test_$name()"] == "blocked"
+        with_result = name == "string" ? make_method(name, "Label", "value.nme", "::String") : replace(make_method(name, "Label", "value.nme", "::Nothing"), "\nend" => "\n    return nothing\nend")
         outcomes, errors = check_program(base * with_result)
-        @test [error["slot"] for error in errors] == ["$name(IO, Label)"] && outcomes == blocked_outcomes
+        @test [error["slot"] for error in errors] == [own_slot] && outcomes == blocked_outcomes
         @test check_program(added)[1]["test_$name()"] == "failed"
         @test first(check_program(base)) == first_outcomes
         # The run process also selects a method with a type parameter for an open value.

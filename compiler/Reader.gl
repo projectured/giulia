@@ -613,7 +613,7 @@ function check_definition_parts!(reading::Reading, node::Node)
     name = get_text(reading.names, node.name)
     if is_maintained_condition(node)
         check_maintained_type!(reading, node)
-    elseif node.kind == NODE_FUNCTION && takes_methods(node.name)
+    elseif node.kind == NODE_FUNCTION && (takes_methods(node.name) || node.name == NAME_STRING_CALL)
         check_language_method!(reading, node)
     elseif node.name >= FIRST_TYPE && node.name <= NAME_COLON_TYPE && !(node.kind == NODE_FUNCTION && node.name == NAME_NTUPLE) || node.name >= FIRST_DEFINED_TYPE && node.name <= LAST_DEFINED_TYPE
         add_error!(reading, node.line, describe_language_name(reading.names, node.name))
@@ -692,7 +692,7 @@ function get_method_name(names::TextTable, name::Int)
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `eachindex`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `convert`, `parse`, `tryparse`, `broadcastable`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `vcat`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol`, `String`, `Array` and `Matrix`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `eachindex`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `convert`, `string`, `parse`, `tryparse`, `broadcastable`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `vcat`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol`, `String`, `Array` and `Matrix`"
 
 # A condition names a struct of the program. Only the checker knows whether the name is one.
 function check_maintained_type!(reading::Reading, node::Node)
@@ -765,7 +765,7 @@ function check_language_method!(reading::Reading, node::Node)
     name = get_method_name(names, node.name)
     makes_list = node.name == NAME_GETINDEX && takes_type_first(node, parameters)
     if makes_list && !makes_list_of_type(node, parameters) ||
-       !has_own_place && !makes_list && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && takes_language_call(names, node, parameters)
+       !has_own_place && !makes_list && !is_shown_name(node.name) && node.name != NAME_STRING_CALL && !is_property_name(node.name) && !lists_properties(node.name) && takes_language_call(names, node, parameters)
         advice = ""
         if makes_list
             advice = "; the language makes the list `Item[a, b]` with a type in the text and calls no method"
@@ -791,6 +791,8 @@ function check_language_method!(reading::Reading, node::Node)
             needed = "one or two arguments"
         end
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has ", needed, ", as the operator"]))
+    elseif node.name == NAME_STRING_CALL && (count != 1 || count != length(node.children[1].children))
+        add_error!(reading, node.line, "a method of `Base.string` has one argument, as in `Base.string(label::Label)::String`; the text of more values has the print of each one")
     elseif node.name == NAME_SETINDEX && count == 1
         add_error!(reading, node.line, "a method of `Base.setindex!` has the object, the new value and then the parts of the index")
     elseif node.name == NAME_HASH && !takes_seed(node.children[1].children, count)
@@ -815,10 +817,14 @@ function check_language_method!(reading::Reading, node::Node)
         add_error!(reading, node.line, "a method of `Base.zip` takes each value at each place, as in `Base.zip(items::I, others::J) where {I, J}` of the library, because a `for` over `zip(items, others)` calls no method")
     elseif is_shown_name(node.name) && (count != 2 || count != length(node.children[1].children))
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has two arguments, as in `", name, "(io::IO, label::Label)`"]))
-    elseif is_shown_name(node.name)
-        shown = node.children[1].children[2]
+    elseif is_shown_name(node.name) || node.name == NAME_STRING_CALL
+        shown = node.children[1].children[count]
+        place = "the second argument"
+        if count == 1
+            place = "the argument"
+        end
         if shown.kind != NODE_TYPED_NAME || !is_written_own_type(names, shown.children[1], parameters, Int[])
-            add_error!(reading, node.line, combine_texts(["the second argument of a method of `", name, "` needs a struct or an abstract type of the program, so that ",
+            add_error!(reading, node.line, combine_texts([place, " of a method of `", name, "` needs a struct or an abstract type of the program, so that ",
                 "each value of the language has one print"]))
         end
     end
@@ -1304,9 +1310,9 @@ function is_matrix_form_name(name::Int)
     return name >= NAME_FIND_RULE_SHAPE && name <= NAME_JOIN_TYPED_ROWS
 end
 
-# Whether the methods of a function have a `Base.` before the name, which is then the same in each program: a function of the language that takes methods, or the function of a form.
+# Whether the methods of a function have a `Base.` before the name, which is then the same in each program: a function of the language that takes methods, the function of a form, or `string`.
 function has_base_methods(name::Int)
-    return takes_methods(name) || takes_keyword_methods(name) || is_form_name(name)
+    return takes_methods(name) || takes_keyword_methods(name) || is_form_name(name) || name == NAME_STRING_CALL
 end
 
 # Whether the language computes each call of its function without a keyword, and a method of the library takes the others: `repr(value; context = :limit => true)`.

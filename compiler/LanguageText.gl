@@ -833,6 +833,9 @@ function list_language_methods(names::TextTable, name::Int)
             push!(slots, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, [NAME_IO, NAME_ANY, NAME_ANY])))
         end
         return slots
+    elseif name == NAME_STRING_CALL
+        # The print of the value, which is its text without a method of `Base.string`.
+        return [make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, NAME_TEXT, [NAME_ANY]))]
     end
     text = get_language_text(names, name)
     start = LANGUAGE_SLOT_START

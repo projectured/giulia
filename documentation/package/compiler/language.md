@@ -1362,6 +1362,8 @@ end
 
 - **An own `show` counts in each place:** in an array, in a tuple, in the field of another struct, in `"$label"` and in a value of the type `Any`. An own `print` counts only where a program prints the value itself, as in Julia.
 - **A method has two arguments,** and the second one takes only structs and abstract types of the program. So a value of the language has one print in each program.
+- **An own `string` is the text of one value,** as in `Base.string(label::Label) = label.name`. It has one argument and gives a `String`. `string(label)`, `"$label"`, `error(label)` and `map(string, labels)` call it. Each text
+  with more values, such as `string(label, 1)` and `"the $label"`, has the print of each value, and so have `print(io, label)` and `join(labels)`. The rule is that of Julia.
 - **An own `show`, `print` or `showerror` gives no value.** Each `return` in it computes its value, and the value goes away, as in `Base.show(io::IO, pair::Pair) = (print(io, "<"); show(io, pair.left))` and
   `return isempty(label.name) || print(io, label.name)`. So a `show` can call the `show` of its parts without a written result type. In Julia, no caller reads the value.
 - **An own `show` can have type parameters,** as in `Base.show(io::IO, box::Box{T}) where {T}`. It takes the values that it takes in Julia, also a value of an open type, such as `Any`,
@@ -1994,7 +1996,7 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
 
 ### A function of the language as a value
 
-These functions take no method of a program, and each of them is a value, as in Julia:
+Each of these functions is a value, as in Julia. Only `string` takes [methods of a program](#the-print-of-a-value):
 
 | Functions | The values of a call |
 | --- | --- |
@@ -3772,6 +3774,7 @@ end
 | ``the state of `iterate` needs Int, the value gives String`` | `iterate([1], "a")` |
 | ``there is no method ∘(Turn, Int); `f ∘ g` needs a method of the program, …``, and the same for `\|>`, `=>`, `in`, `:`, `lastindex` and `eachindex` | one of these signs or functions, without a method of the program for its values |
 | ``there is no method !(Function); the opposite of a function needs a method of the program, …`` | `!` of a function, without a method of the program for it |
+| ``a method of `Base.string` has one argument, as in `Base.string(label::Label)::String`; …`` | an own method of `string` with another number of arguments, or with a keyword |
 | ``a method of `Base.setindex!` has the object, the new value and then the parts of the index`` | an own method of `setindex!` with fewer than two arguments |
 | ``a method of `Base.getproperty` has a struct or an abstract type of the program and then the type Symbol, …`` | an own method of `getproperty` or `setproperty!` with other arguments |
 | ``Label has no field depth, and its `getproperty` always throws for this name`` | the use of a name for which the own method gives no value |
@@ -4211,7 +4214,7 @@ end
   [code for a macro](#macros).
 - `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, and a comment in `$(…)` are refused, and
   Julia reads them. A program writes `"$(a)é"`.
-- A program can write no method of `string`, `repr` or `println`. In Julia, a method of `print` is the way to all of them.
+- A program can write no method of `repr` or `println`, and one of `string` takes one value and no keyword. In Julia, a method of `print` is the way to all of them.
 - `x = println(a)` is refused, where Julia gives `nothing`.
 - `print(a, b)` and `println(a, b)` without an output write all texts in one piece. So when an own `show` throws, nothing of the call goes out, and when it prints a line itself, this line comes before the
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.

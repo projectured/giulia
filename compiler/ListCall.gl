@@ -801,6 +801,9 @@ function make_written_list_tree(program::Program, name::Int, tuple_type::Int)
     if name == NAME_ERROR
         push!(lines, "error(string(parts...))")
     elseif name == NAME_STRING_CALL
+        if has_text_method(program)
+            push!(lines, "if length(parts) == 1\nreturn string(parts[1])\nend")
+        end
         push!(lines, combine_texts(["io = IOBuffer()\n", make_print_loop(name, "io"), "\nreturn String(Base.take!(io))"]))
     else
         first = parts.repeated
@@ -810,9 +813,9 @@ function make_written_list_tree(program::Program, name::Int, tuple_type::Int)
         if length(parts.types) > 0 && is_subtype(program, first, NAME_IO)
             push!(lines, make_print_loop(name, "parts[1]"))
         elseif !can_meet(program, first, NAME_IO)
-            push!(lines, make_joined_print(names, name))
+            push!(lines, make_joined_print(program, name))
         else
-            push!(lines, combine_texts(["if length(parts) > 0 && parts[1] isa IO\n", make_print_loop(name, "parts[1]"), "\nelse\n", make_joined_print(names, name), "\nend"]))
+            push!(lines, combine_texts(["if length(parts) > 0 && parts[1] isa IO\n", make_print_loop(name, "parts[1]"), "\nelse\n", make_joined_print(program, name), "\nend"]))
         end
     end
     push!(lines, "end")
@@ -826,6 +829,11 @@ function make_written_list_tree(program::Program, name::Int, tuple_type::Int)
     return tree
 end
 
+# Whether the program has a method of `Base.string`, which the text of one value calls and its print does not.
+function has_text_method(program::Program)
+    return length(ask_methods(program, NAME_STRING_CALL)) > 0
+end
+
 # The loop of a print with a list, in which `rest` stands for the values, and for `println` the end of the line. `output` is the text of the output.
 function make_print_loop(name::Int, output::String)
     loop = combine_texts(["for value in rest\nprint(", output, ", value)\nend"])
@@ -835,9 +843,13 @@ function make_print_loop(name::Int, output::String)
     return loop
 end
 
-# The print of a list without an output.
-function make_joined_print(names::TextTable, name::Int)
-    return combine_texts([get_text(names, name), "(string(parts...))"])
+# The print of a list without an output. The text of one value can come from a method of `Base.string`, which its print does not call. So the joined text then has an empty text before the values.
+function make_joined_print(program::Program, name::Int)
+    first = ""
+    if has_text_method(program)
+        first = "\"\", "
+    end
+    return combine_texts([get_text(program.names, name), "(string(", first, "parts...))"])
 end
 
 # Let the loops of such a tree go over the values of the tuple, without the first one when it is the output `parts[1]`.
