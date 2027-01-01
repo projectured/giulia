@@ -1328,6 +1328,15 @@ static char *iterate_value(char **table, char *value, int64_t *place, int64_t ne
     return NULL;
 }
 
+// The number of the elements of a value that has too few of them for an index or for `a, b = value`. A number and a character have one, and a pair has two.
+static int64_t count_few_elements(char **table, char *value) {
+    Operand operand = read_operand(table, value);
+    if (is_open_tuple_kind(operand.kind)) return count_shown_parts(table, (const Tuple *)value);
+    if (operand.kind == VALUE_TEXT) return ((const Text *)value)->count;
+    if (operand.kind == VALUE_STRUCT) return is_entry_type(table, operand.type, operand.part, record_type_name) ? 2 : 1;
+    return is_number_kind(operand.kind) || operand.kind == VALUE_CHAR ? 1 : ((const Array *)value)->count;
+}
+
 static char *make_nothing(char **table, const int64_t *types) { return make_object(table, types[TYPE_NOTHING], 0); }
 
 // What `iterate` gives for an element: a tuple with the element and the next state.
