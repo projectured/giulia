@@ -5922,7 +5922,7 @@ The constructor of a document of the editor checks each field against its declar
 - **Rejected: a file in memory for this output.** Nothing bounds its size while the program runs. The run process keeps only the first and the last part of an output.
 - **Rejected: a signal for the end of a program (`SIGCHLD`).** It says only that some program ended, and a library of C in the same process can take it.
 - **Cost:** a task for each program, with its stack of 4 MB in the addresses. Only the pages that it uses need memory.
-- **Shown by:** [ProcessTest.jl](../../test/ProcessTest.jl), against stock Julia.
+- **Shown by:** [ProcessTest.jl](../../test/ProcessTest.jl), against stock Julia, and [ProcessServerTest.jl](../../test/ProcessServerTest.jl), for a program in a server, in an instance and as an executable.
 
 ## 248. A merge without a conflict refuses a decision
 
