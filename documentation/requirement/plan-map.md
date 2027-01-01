@@ -141,6 +141,7 @@ These plans are outside of the roadmap.
 | Tests of Julia | [the tests of Julia measure the language](../../plan/pending/the-tests-of-julia-measure-the-language.md) |
 | Simple forms | [a program keeps the simple forms of Julia](../../plan/pending/a-program-keeps-the-simple-forms-of-julia.md) |
 | Loop over an array | [a loop over an array is as fast as in Julia](../../plan/pending/a-loop-over-an-array-is-as-fast-as-in-julia.md) |
+| Keywords | [the value of a keyword has an exact type](../../plan/pending/the-value-of-a-keyword-has-an-exact-type.md): a design that waits for the exact codes of each method. It is in no picture. |
 | Smaller executables | [an executable has only the methods that its values can reach](../../plan/pending/an-executable-has-only-the-methods-that-its-values-can-reach.md) |
 | Matrices | [a matrix is a type of the library](../../plan/pending/a-matrix-is-a-type-of-the-library.md), and it works as in Julia. The owner decided the design, and each step starts with the word of the owner. It is only in the first two pictures. |
 | Power | [a power uses the instruction of the processor](../../plan/pending/a-power-uses-the-instruction-of-the-processor.md): a design that waits, because the start of the editor needs only about 10 ms for its powers. It is in no picture. |
