@@ -2530,7 +2530,7 @@ end
   Without a value, the wait gives `nothing`. `wait(condition)` in a loop with a test is the way to wait for a state, because another task can change the state before the task runs again.
 - **An exception** that no `catch` in the task takes ends this task, and the others go on. `task.state` is then `:failed`, and `task.exception` has the exception. Each `wait` and `fetch` of the task throws a
   `TaskFailedException`. When this exception ends the run, the reason of the run names the exception inside of the task and the calls that waited there. A failed task for which nobody waits says nothing, as in Julia.
-- **`errormonitor(task)`** gives the task, and writes one line to the standard error when an exception ends it: `UNHANDLED TASK ERROR: ` and the exception, in an executable with the text of its `showerror`. It is an effect outside of the program.
+- **`errormonitor(task)`** gives the task, or throws a `MethodError` when a value of an open type is no task. It writes one line to the standard error when an exception ends it: `UNHANDLED TASK ERROR: ` and the exception, in an executable with the text of its `showerror`. It is an effect outside of the program.
 - **`Base.isempty(condition)`** says whether no task waits for the condition. **`Base._wait2(task, waiter)`** puts the task `waiter`, which did not start, into the line when `task` ends. The library uses both, and Julia
   has them with these names. **`Base._wait2(seconds, waiter)`** puts such a task into the line after a number of seconds, as if it slept from now on. Julia does not have this form. The timers of the library use it.
 - **`Base._wait2(nothing, waiter)`** keeps a task that did not start for the end of the program. Julia does not have this form. `atexit` of [the library](../library/library.md#the-end-of-a-program) uses it. The process calls the function
@@ -2591,7 +2591,7 @@ exception of the run in Julia. These forms are refused: `@atomic object.field + 
 
 ### The clock
 
-- **`sleep(seconds)`** lets the task wait for this time or a little longer, and the other tasks run. The number has any number type. When all tasks sleep, the process uses no processor time. A number below 0 and `NaN`
+- **`sleep(seconds)`** lets the task wait for this time or a little longer, and the other tasks run. The number has any number type, and a value of an open type that is no number throws a `MethodError`. When all tasks sleep, the process uses no processor time. A number below 0 and `NaN`
   throw an `ArgumentError`, and a number whose milliseconds do not fit into a `UInt64` throws an `InexactError`, as in Julia.
 - **Tasks that sleep** go on in the order of their times. Two with the same time go on in the order of their calls.
 - **`time()`** gives the seconds since 1970 as a `Float64`, and **`time_ns()`** the nanoseconds of a clock that nobody sets, as a `UInt64`.
@@ -2815,6 +2815,8 @@ end
 - An element of `Vector{T}(undef, count)` has no value before the first write. A number, a `Bool`, a character and an address are 0 then, where Julia gives any bits. Each other
   element throws an `UndefRefError` at a read, as in Julia, and so does a `for` over the array. It prints as `#undef`. In an array of a union with `Nothing` whose other
   members hold only numbers, each element is `nothing`, as in Julia. A struct that holds only numbers has 0 in each field. A tuple follows the same rules with its parts.
+- The count of a new array is an `Int`, or a value of an open type. The run tests such a value: each `Integer` is a count, as in Julia, and another value throws a `MethodError`. Its text names `Vector` without the type of the elements. Julia also
+  takes a tuple, such as `(3,)`, and the run throws a `MethodError` for it.
 - `values[index] = value` computes the value first, then the array and the index, as Julia does. When the index has an `end`, the array comes first, as in Julia, also when
   the `end` belongs to an index inside of it, such as that of `values[places[end]] = value`.
 - `values[find(x)] += 1` computes `find(x)` first, then it reads the array `values` and the old element, as Julia does.
@@ -2886,7 +2888,7 @@ end
   and in a method with `declares(!makes)`, write a type for the argument, as in `item::Item`. The type of the result, as in `item.size::Int`, helps less, because the read still makes a box.
 - **A condition can not compute with such a field.** `requires(item.size * 2 < 10)` is an error when the type of `item` is not known, as for each other open value: the run selects the method of `*`, and this method can change something. The same holds for
   `provides(…)` and for a method with `keeps(!writes)`, `keeps(!outside_effect)` or `keeps(same_result)`. Write `item::Item`, `item.size::Int`, or `item isa Item &&` before the use.
-- **A place that needs a type that the compiler knows takes no such field.** Examples are the count in `Vector{Int}(undef, item.size)`, the text of `parse`, the second list of a `zip`, the time of a `sleep`, a value for C, and the result of a test, of the start function of an executable and of `make_state()`. The error says what to write: `item.size::Int` for a value, and `::Bool` or `::Int` behind the arguments for a result.
+- **A place that needs a type that the compiler knows takes no such field.** Examples are the count of `rand`, the text of `parse`, a later list of a `zip`, a value for C, and the result of a test, of the start function of an executable and of `make_state()`. The error says what to write: `item.size::Int` for a value, and `::Bool` or `::Int` behind the arguments for a result.
 - **For each other type of the value,** such as an abstract type `Item` of the program or `Union{Label,Point}`, the result has the type that the fields with this name have, in the structs that the value can be. When these fields have
   two types, it is the same type as for a call that selects one of two methods with these results.
 - **When no struct of the program has the field,** a use whose value can have each type gets a warning, because a tuple with names can have the name
@@ -3836,7 +3838,7 @@ end
 | ``write `Task(f)`, where `f` is a function without arguments, …`` | a `Task` of another value, or of a function that takes values |
 | ``write `schedule(task)`, …``, ``write `notify(condition)` or …`` | another number of values, or a keyword that Julia does not have there |
 | ``write `errormonitor(task)` ``, ``write `Base.isempty(condition)` ``, ``write `Base._wait2(task, waiter)` `` | another number of values, or a keyword |
-| ``write `sleep(seconds)` ``, ``sleep needs a number of seconds, …`` | a `sleep` without a value, with two values, or with a value that is no number. A value of an open type gets the end of ``… needs a value of an exact type, …`` |
+| ``write `sleep(seconds)` ``, ``sleep needs a number of seconds, …`` | a `sleep` without a value, with two values, or with a value that is never a number. The run tests a value of an open type |
 | ``write `call_system(:name, values...)` with a function of Linux for files, …`` | another name, or a first value that is no written symbol |
 | ``write `rand()`, `rand(count)`, …``, ``write `Random.seed!(number)` `` | another number of values, a keyword, or a range with a step |
 | ``rand needs an array, …`` | a `rand` of a text, of a type, or of a count with a second count |
@@ -4068,6 +4070,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | `last` of a rule over a `take` or a `drop` gives the last item. Julia throws a `MethodError`. | [library.md, the rules without brackets](../library/library.md#the-rules-without-brackets) | no decision yet |
 | A tuple in a place of the type `NamedTuple` throws a `MethodError`. Julia throws a `BoundsError` or a `TypeError`. | [Tuples of each length](#tuples-of-each-length) | no decision yet |
 | `push!(list, values...)` for an array whose type only the run knows adds the values before one of a wrong type, and then throws. Julia adds none. | [The elements of a list](#a-method-with-any-number-of-values-and-the-elements-of-a-list) | no decision yet |
+| A tuple such as `(3,)` as the count of a new array throws a `MethodError`, when only the run knows that it is a tuple. Julia makes the array. | [The cases where the result of Julia needs care](#the-cases-where-the-result-of-julia-needs-care) | no decision yet |
 | `append!` of an array that has a place without a value throws an `UndefRefError`. Julia copies the place. | [library.md, the functions for collections, and `something`](../library/library.md#the-functions-for-collections-and-something) | no decision yet |
 | `summary` of a function throws an `ArgumentError`. | [library.md, texts from other values](../library/library.md#texts-from-other-values) | no decision yet |
 | `wait` of the task that runs throws an `ErrorException`. | [Tasks](#tasks) | no decision yet |

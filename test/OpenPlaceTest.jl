@@ -158,3 +158,51 @@ const ARGUMENT_CALLS = ["read_value(Cell(4, Empty()))", "read_value(Empty())", "
 @testset "the default value of an argument before the `;` can have an open type" begin
     @test find_place_differences(ARGUMENT_METHODS, ARGUMENT_CALLS) == []
 end
+
+# -------------------------------------------------------------------------------------------------------- the count of a new array, and the functions of the tasks
+
+const COUNT_METHODS = """
+    abstract type OwnNumber <: Integer
+    end
+    struct Ten <: OwnNumber
+    end
+    function Base.Int(count::Ten)
+        return 10
+    end
+    function make_sizes(count)
+        return Vector{Float64}(undef, count)
+    end
+    function make_items(count, ::Type{T}) where {T}
+        return Vector{T}(undef, count)
+    end
+    function make_few(count::Union{Nothing,Int})
+        return Vector{String}(undef, count)
+    end
+    function make_field(pair::Pair)
+        return length(Vector{Int}(undef, pair.first))
+    end
+    function start(is_task::Bool)
+        task = is_task ? Threads.@spawn(1 + 1) : nothing
+        errormonitor(task)
+        return task === nothing ? 0 : fetch(task)
+    end
+    function monitor(task)
+        return errormonitor(task) === task
+    end
+    function rest(seconds)
+        return sleep(seconds)
+    end
+    function rest_some(seconds::Union{Nothing,Int,Float64})
+        return sleep(seconds)
+    end
+    """
+
+const COUNT_CALLS = ["length(make_sizes(hide(3)))", "length(make_sizes(3))", "length(make_sizes(hide(true)))", "length(make_sizes(hide(0x03)))", "length(make_sizes(hide(Int8(4))))", "length(make_sizes(hide(0)))",
+    "length(make_sizes(hide(Ten())))", "make_sizes(hide(\"a\"))", "make_sizes(hide(3.0))", "make_sizes(hide(nothing))", "make_sizes(hide(typemax(UInt64)))", "make_sizes(hide([1]))",
+    "length(make_items(hide(2), Int))", "length(make_items(hide(2), String))", "make_items(hide('a'), Int)", "length(make_few(hide(2)))", "length(make_few(2))", "make_few(nothing)", "make_field(hide(3 => 1))", "make_field(hide(\"a\" => 1))",
+    "start(true)", "start(false)", "monitor(Threads.@spawn 1)", "monitor(hide(Threads.@spawn 1))", "monitor(3)", "monitor(hide(3))", "monitor(hide(nothing))",
+    "rest(hide(0))", "rest(hide(0.001))", "rest(hide(false))", "rest(hide(0x00))", "rest(hide(0.0f0))", "rest(hide(\"a\"))", "rest(hide(nothing))", "rest(hide(-1))", "rest(hide(-0.5))", "rest_some(hide(nothing))", "rest_some(0)", "rest_some(nothing)"]
+
+@testset "the count of a new array and the value of a function of the tasks can have an open type" begin
+    @test find_place_differences(COUNT_METHODS, COUNT_CALLS) == []
+end

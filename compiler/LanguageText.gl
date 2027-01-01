@@ -99,6 +99,26 @@ const FETCH_METHODS = """
         return value
     end
     """
+const SLEEP_METHODS = """
+    function sleep(value::Any)::Nothing
+        if value isa Int
+            return sleep(value)
+        elseif value isa Float64
+            return sleep(value)
+        elseif value isa Real
+            return sleep(Float64(value)::Float64)
+        end
+        throw(refuse_sleep(value))
+    end
+    """
+const ERRORMONITOR_METHODS = """
+    function errormonitor(value::Any)::Task
+        if value isa Task
+            return errormonitor(value)
+        end
+        throw(refuse_errormonitor(value))
+    end
+    """
 const NOTIFY_METHODS = """
     function notify(condition::Base.Condition)::Int
         return notify(condition)
@@ -430,6 +450,15 @@ const ELEMENT_FUNCTIONS = """
 # from -323 on for a `Float64` and from -45 on for a `Float32`. Two characters are one distance plus 1, as digits of the base 40 from `0` on. `NumberKeywordTest` computes both texts with stock
 # Julia. The digits of a whole number are counted before it becomes a float. One of an open type with at most 32 bits is a `Float64` after a rounding to 0 digits.
 const NUMBER_FUNCTIONS = """
+    function find_item_count(value::Any)::Int
+        if value isa Int
+            return value
+        elseif value isa Integer
+            return Int(value)::Int
+        end
+        throw(refuse_Vector(value))
+    end
+
     function write_signed(value::Int, base::Int, pad::Int)::String
         if base <= 0
             return write_negative_base(value, base, pad)
@@ -745,6 +774,10 @@ function get_language_text(names::TextTable, name::Int)
         return FETCH_METHODS
     elseif name == NAME_NOTIFY
         return NOTIFY_METHODS
+    elseif name == NAME_SLEEP
+        return SLEEP_METHODS
+    elseif name == NAME_ERRORMONITOR
+        return ERRORMONITOR_METHODS
     elseif name == NAME_IO_BUFFER
         return BUFFER_METHODS
     elseif name == NAME_PROPERTYNAMES
