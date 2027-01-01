@@ -641,7 +641,8 @@ function has_no_arguments(slot::String)
     return count > 2 && get_byte(slot, count - 1) == 40 && get_byte(slot, count) == 41
 end
 
-# The number of the record of an answer. The one from a circle has a `-`, and no other program can use it.
+# The number of the record of an answer. The one from a circle has a `-`, and no other program can use it. After the write, the store has the rows of `readers` for each record that a state names: the
+# state from before the edit has them, and each other record gets them here. A known record can come from a build, which writes no rows, because no check has its answers.
 function store_record!(write::StateWrite, program::Program, place::Int, number::Int, answer::Int)
     link = program.store
     question = program.questions[place]
@@ -652,9 +653,11 @@ function store_record!(write::StateWrite, program::Program, place::Int, number::
         end
         known = find_known_record(question)
         if known != 0
+            add_read_pairs!(write, program, place, number)
             return known
         end
     end
+    add_read_pairs!(write, program, place, number)
     reads = Int[]
     index = 1
     while index < length(question.reads)
@@ -666,10 +669,6 @@ function store_record!(write::StateWrite, program::Program, place::Int, number::
         end
         push!(reads, read_number)
         push!(reads, read_answer)
-        # The readers lead an edit to the answers that it can change. An answer without a state is in no check, so no edit needs the way to it.
-        if write.check != 0 && has_stored_readers(read.kind)
-            add_pair!(write, link.store, ReaderPair(read_number, number))
-        end
         index = index + 2
     end
     first_read = 0
@@ -707,6 +706,22 @@ function find_known_record(question::Question)
         end
     end
     return 0
+end
+
+# Keep a row of `readers` for each question that an answer read. These rows lead an edit to the answers that it can change. An answer without a state is in no check, so no edit needs the way to it.
+function add_read_pairs!(write::StateWrite, program::Program, place::Int, number::Int)
+    if write.check == 0
+        return
+    end
+    reads = program.questions[place].reads
+    index = 1
+    while index < length(reads)
+        read = program.questions[reads[index]]
+        if has_stored_readers(read.kind)
+            add_pair!(write, program.store.store, ReaderPair(store_name!(program, read.name) * KIND_ROOM + read.kind, number))
+        end
+        index = index + 2
+    end
 end
 
 # Keep a row of `readers` for the end of the write, or until the list is full.

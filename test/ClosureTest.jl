@@ -721,6 +721,21 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         push!(texts, tell(calls))
         return join_texts(texts, " ")
     end
+    # A closure and a local function below it use each other. The local function also calls itself, and it goes as a value to another function.
+    function run_local_circle(text::String)
+        base = ncodeunits(text)
+        start = value -> make_small(value) + base
+        function make_small(value::Int)::Int
+            if value > 100
+                return make_small(value - 100)
+            elseif value > 10
+                return start(value - 10)
+            end
+            return value * 2
+        end
+        texts = [tell(start(123)::Int), tell(make_small(204)), map_numbers(make_small, [3, 114])]
+        return join_texts(texts, " ")
+    end
     # A local function in each pass of a loop, and one that changes a variable of the function around it.
     function run_local_passes(text::String)
         actions = Function[]

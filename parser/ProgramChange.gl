@@ -66,7 +66,8 @@ function find_foreign_program!(new_code::NewCode, program::Int)::String
     if !has_stored_program(new_code.own.database, program)
         return combine_texts(["the store has no program ", make_number_text(program)])
     end
-    other = make_bound_program(open_stored_program(new_code.connection, program)).program
+    bound = make_bound_program(open_stored_program(new_code.connection, program))
+    other = bound.program
     names = new_code.open.bound.program.names
     waiting = list_table_waits(new_code)
     for index in 1:length(waiting.numbers)
@@ -76,6 +77,10 @@ function find_foreign_program!(new_code::NewCode, program::Int)::String
                 return combine_texts([describe_waiting_function(new_code, waiting.numbers[index], 0, waiting.tasks[index]), ", and the program ", make_number_text(program), " does not have it"])
             end
         end
+    end
+    stop = find_stop_of_process(bound)
+    if stop.reason != ""
+        return combine_texts(["the program ", make_number_text(program), " can not run: ", describe_stop(stop)])
     end
     return ""
 end

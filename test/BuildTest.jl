@@ -1530,6 +1530,59 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    # The record of a build has no rows in `readers`. The first server with a test finds it, and its next edit gives the answer a state, which must have them: here the answer that `measure` is a small
+    # function, whose code each caller copies.
+    @testset "an edit changes the code that an earlier build made, also after two starts of the server" begin
+        program = """
+            abstract type Shape end
+
+            struct Dot <: Shape
+                size::Int
+            end
+
+            struct Line <: Shape
+                size::Int
+            end
+
+            function measure(shape::Dot)::Int
+                return 1
+            end
+
+            function measure(shape::Shape)::Int
+                return 2
+            end
+
+            function make_shape(size::Int)::Shape
+                if size > 3
+                    return Line(size)
+                end
+                return Dot(size)
+            end
+
+            function start()::Int
+                return measure(make_shape(5))
+            end
+            """
+        mktempdir() do folder
+            path = joinpath(folder, "start")
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                @test first(send("build", "main", "start()", path)) == 0 && run_file(`$path`)[1] == 2
+            end
+            with_new_server(folder) do send
+                for name in ("test_first", "test_second")
+                    @test contains(last(send("set", "main"; input = "function $name()\n    return measure(make_shape(5)) == 2\nend\n")), "\"problems\": []")
+                end
+            end
+            @test list_missing_readers(folder) == []
+            with_new_server(folder) do send
+                answer = last(send("set", "main"; input = "function measure(shape::Shape)::Int\n    return 4\nend\n"))
+                @test contains(answer, "\"passed\": 0") && count("\"outcome\": \"failed\"", answer) == 2
+                @test first(send("build", "main", "start()", path)) == 0 && run_file(`$path`)[1] == 4
+            end
+        end
+    end
+
     @testset "a function that can not start an executable gives the reason, and no file" begin
         mktempdir() do folder
             with_new_server(folder) do send

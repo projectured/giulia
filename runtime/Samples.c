@@ -296,7 +296,7 @@ static void take_value_sample(int64_t bytes) {
 static void follow_memory(const Program *run_program, bool is_start) {
     static int64_t bytes_before;
     char **table = run_program->table;
-    const int64_t bytes = ((const Machine *)table[0])->count_memory(table);
+    const int64_t bytes = count_memory(table);
     if (is_start) {
         program = run_program;
         entry_stack = NULL;

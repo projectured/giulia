@@ -194,9 +194,11 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
         closure.layout = layout
         closure.result_type = node.children[2].name
         closure.is_open = true
-        if checker.closure_uses[place].uses_itself
-            own_type = type
-        end
+    end
+    if checker.closure_uses[place].uses_itself && has_error
+        own_type = WITHOUT_TYPE
+    elseif checker.closure_uses[place].uses_itself
+        own_type = type
     end
     inner = check_closure!(checker, node, values, slot, own_type)
     node.children = [node.children[1], node.children[2], node.children[3], make_node(NODE_LIST, 0, values)]
@@ -215,7 +217,8 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
 end
 
 # Check the block of a closure until its variables have the types of all their values, as `check_function` does for a method. Return the checker of the
-# block. The shared variables get the types of the values that the closure gives them. `own_type` is the type of a local function that uses its own name, or 0.
+# block. The shared variables get the types of the values that the closure gives them. `own_type` is the type of a local function that uses its own name,
+# or `WITHOUT_TYPE` while a variable that it uses has no type, or 0 for each other closure.
 function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int, own_type::Int)
     error_count = length(checker.error_nodes)
     warning_count = length(checker.warning_nodes)
@@ -318,7 +321,10 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
             inner.written_types[variable] = checker.written_types[value.target]
         end
     end
-    if own_type != 0
+    if own_type == WITHOUT_TYPE
+        # Two closures that use each other get their types in a later pass, which only a check without an error has. So the own name is a variable here too.
+        add_variable!(inner, node.name, hide_missing_type(inner, 0))
+    elseif own_type != 0
         add_variable!(inner, node.name, own_type)
     end
     # A default value names no argument after it, so each one has its variables here.

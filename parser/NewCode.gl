@@ -652,7 +652,7 @@ function list_codes(set::CodeSet)
 end
 
 # Find the codes that some slots need. `has_slot` says about a number whether the table will have it anyway: then it also has all that its code calls. `is_wanted` says about a slot whether it gets
-# its machine code now. Each other function waits for its first call.
+# its machine code now. Each other function waits for its first call, and so does one that an error stops: the first call then throws an exception.
 function gather_codes!(new_code::NewCode, set::CodeSet, slots::Vector{Int}, has_slot::Any, is_wanted::Any)
     program = new_code.open.bound.program
     left = copy(slots)
@@ -679,6 +679,10 @@ function gather_codes!(new_code::NewCode, set::CodeSet, slots::Vector{Int}, has_
             end
         else
             text = find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
+            if !has_slot_code(program, text)
+                add_code!(set, slot, number, WAITING_CODE)
+                continue
+            end
             add_code!(set, slot, number, load_slot_code!(new_code, slot, text))
             note_own_closures!(new_code.readers, program, slot, text)
             if has_slot_start(program.names, slot, CONSTANT_SLOT_START)
@@ -692,14 +696,16 @@ function gather_codes!(new_code::NewCode, set::CodeSet, slots::Vector{Int}, has_
     note_own_reads!(new_code.readers, program)
 end
 
+# Whether the answer about the code of a slot has a code. That about a function that an error stops has none.
+function has_slot_code(program::Program, text::String)::Bool
+    return text != "" && read_code(program, text).text != ""
+end
+
 # Put the machine code or the description of a slot into the process, and return its place in the lists. The code of the store holds the numbers of the store, so it does not fit when a slot that it
 # uses has another number here.
 function load_slot_code!(new_code::NewCode, slot::Int, text::String)::Int
     program = new_code.open.bound.program
     code = read_code(program, text)
-    if code.text == ""
-        error(combine_texts(["there is no code for ", show_names(new_code.open.bound, get_text(program.names, slot))]))
-    end
     numbers = Int[]
     has_other_number = false
     for used in code.slots
@@ -727,9 +733,16 @@ function load_slot_code!(new_code::NewCode, slot::Int, text::String)::Int
 end
 
 # Give a table the code and the descriptions that some slots need. What it has already needs no look, because it has all that this calls too. A function waits for its first call. `called` is the slot
-# of the function whose first call waits now, or 0.
+# of the function whose first call waits now, or 0. When an error stops this function, the call throws an exception.
 function add_process_slots!(new_code::NewCode, table::CodeTable, slots::Vector{Int}, called::Int)
     process = new_code.process
+    if called != 0 && !has_slot_code(new_code.open.bound.program, find_slot_code!(new_code.open.bound.program, called))
+        stop = find_stop_of_function(new_code.open.bound, called)
+        if stop.reason == ""
+            error(combine_texts(["there is no code for ", show_names(new_code.open.bound, get_text(new_code.open.bound.program.names, called))]))
+        end
+        error(describe_stop(stop))
+    end
     set = make_code_set()
     gather_codes!(new_code, set, slots, number -> has_table_slot(process, table, number), slot -> slot == called)
     for slot in set.types

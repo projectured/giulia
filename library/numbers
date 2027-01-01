@@ -35,6 +35,8 @@
 :(Int, Int, Int) zwda3w03v3
 :(Union{Bool,20936}, Union{Bool,20936}) pnv4qd0y5t
 ::(8302, Any) rrl1markm7
+::(8302{Typeof {in},<:9450}, Any) ki2lpgdyfr
+::(8302{Typeof {isequal},<:Function}, Any) qq3ti37jvv
 ::(8303, Any) it90p80mar
 ::(8303, Any, Any) i0limywuj8
 ::(8320, Any) wb4q96u3ak

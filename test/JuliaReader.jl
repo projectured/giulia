@@ -32,6 +32,7 @@ function describe_definitions(text::String; has_values = false, has_run_braces =
     HAS_RUN_BRACES[] = has_run_braces
     try
         definitions = map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(mark_local_functions(text))))
+        check(!any(has_end_without_index, definitions))
         return map(definition -> number_kept_values(replace(describe_definition(definition; has_values), LOCAL_MARK => "")), mapreduce(split_struct, vcat, definitions; init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
@@ -341,6 +342,17 @@ end
 make_kept_value(value) = Expr(:kept, "kept $(KEPT_COUNT[] += 1)", value)
 has_end_inside(value) = value === :end || value isa Expr && value.head !== :quote && any(has_end_inside, value.args)
 
+"""
+Whether an `end` belongs to no index. The parser of Julia takes `items[end 1]` and `items[end; 1]`, because their values can stand in an index, as in `table[items[end 1]]`. There the `end` is that of
+`table`. Without an outer index, the run of Julia finds no variable `end`, so the text is not in the language.
+"""
+function has_end_without_index(value, is_in_index = false)
+    value === :end && return !is_in_index
+    value isa Expr || return false
+    value.head === :ref && return has_end_without_index(value.args[1], is_in_index) || any(part -> has_end_without_index(part, true), value.args[2:end])
+    return any(part -> has_end_without_index(part, is_in_index), value.args)
+end
+
 "The second use of a value, after the first one of `keep_value`."
 get_kept_value(value) = Meta.isexpr(value, :kept) ? Expr(:kept, value.args[1]) : Meta.isexpr(value, :...) ? Expr(:..., get_kept_value(only(value.args))) : value
 
@@ -495,9 +507,15 @@ const LANGUAGE_VALUES = (:nothing, :Inf, :NaN, :Inf32, :NaN32, :C_NULL)
 "Whether a value is `ScopedValue(value)` or `ScopedValue{T}(value)`, and whether its first value is a literal or `nothing`."
 is_scoped_value(value) = Meta.isexpr(value, :call, 2) && !Meta.isexpr(value.args[2], (:kw, :parameters, :...)) &&
                          (value.args[1] === :ScopedValue && !Meta.isexpr(value.args[2], :(::)) || Meta.isexpr(value.args[1], :curly, 2) && value.args[1].args[1] === :ScopedValue)
-has_literal_first_value(value) = is_scoped_value(value) && (is_literal(value.args[2]) || value.args[2] === :nothing)
+has_literal_first_value(value) = is_scoped_value(value) && (is_literal(get_quoted_literal(value.args[2])) || value.args[2] === :nothing)
+# `:(1)` is the number itself.
+function get_quoted_literal(value)
+    literal = value isa QuoteNode ? value.value : Meta.isexpr(value, :quote, 1) ? only(value.args) : value
+    literal = literal isa QuoteNode ? literal.value : literal
+    return literal isa Union{Symbol,Expr} ? value : literal
+end
 
-function describe_definition(expression; has_values = false)
+function describe_definition(expression; has_values = false, is_macro = false)
     check(expression isa Expr)
     method = find_noinline_method(expression)
     method === nothing || return join_parts("noinline", describe_definition(method; has_values))
@@ -572,7 +590,7 @@ function describe_definition(expression; has_values = false)
         check(parts === nothing || name isa Symbol && !any(part -> Meta.isexpr(part, :(<:)), parts))
         braces = parts === nothing || isempty(parts) ? String[] : [join_parts("braces", map(describe_type_part, parts)...)]
         # A line with `precompile` names a method, and no method of the program has this name.
-        check(name !== :precompile)
+        check(name !== :precompile || is_macro)
         function_name = is_value_method ? "::" : describe_function_name(name)
         arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
         block = head === :function && !has_values ? describe_block(args[2]) : describe_value_block(args[2])
@@ -1106,7 +1124,7 @@ get_sign_function(name) = get(SIGN_FUNCTIONS, name, name)
 
 # Julia reads these words after the `$` of a text as variables, and the language refuses them.
 const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :else, :elseif, :end, :export, :finally, :for, :function, :global, :if, :import, :let,
-               :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa, :where)
+               :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa)
 
 is_command(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] == GlobalRef(Core, Symbol("@cmd")) && value.args[3] isa String
 
@@ -1177,7 +1195,7 @@ function describe_macro(args)
     name = args[1] isa Symbol ? args[1] : Meta.isexpr(args[1], :call) ? args[1].args[1] : reject()
     check(name isa Symbol && !(Symbol("@", name) in MACROS_OF_JULIA))
     length(args) == 1 && return join_parts("function", "@$(describe_name(name))")
-    method = replace(describe_definition(Expr(:function, args...)), "(function $name" => "(function @$name"; count = 1)
+    method = replace(describe_definition(Expr(:function, args...); is_macro = true), "(function $name" => "(function @$name"; count = 1)
     check(!any(argument -> Meta.isexpr(argument, :parameters), args[1].args))
     return string(chop(method), " @)")
 end
@@ -1390,7 +1408,7 @@ function describe_value(value)
         return join_parts(".", describe_value(object), (head === :atomic ? [order] : head === :swapped ? [order, "@atomic"] : ["@atomic"])..., name.value)
     elseif head === :ref
         # Only the program says whether the name in `name[]` is a type or a variable.
-        length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_type(args[1]))
+        length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_value_type(args[1]))
         return join_parts("index", describe_value(args[1]), map(describe_call_value, args[2:end])...)
     elseif head === :vect
         isempty(args) && return join_parts("empty", "Any")
@@ -1801,7 +1819,9 @@ function describe_node(names, node; has_value = false)
     if kind == Compiler.NODE_QUOTE
         # The names of the values are `$11`, `$12` and so on, and `$210` for the tenth one.
         code = JuliaReader.number_quoted_values(replace(parts[1], r"(?<!\\)\$\d(\d+)" => s"$\1"))
-        return join_parts("quote", JuliaReader.fill_values(code, [join_parts("\$", part) for part in parts[2:end]]))
+        # A `$` uses its value, so a guard at the end of a block there is a value.
+        values = [join_parts("\$", describe_last_statement(names, child)) for child in node.children[2:end]]
+        return join_parts("quote", JuliaReader.fill_values(code, values))
     end
     kind == Compiler.NODE_FUNCTION_NAME && return join_parts("function", name)
     kind == Compiler.NODE_LIST && return name == "" ? join_parts(parts...) : join_parts(name, parts...)

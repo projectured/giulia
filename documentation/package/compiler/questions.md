@@ -216,9 +216,10 @@ At the end it answers `ASK_LAYOUT`, or `ASK_FUNCTION` and `ASK_CODE`, for each s
 A mark goes much further than a changed answer. Each method reads the cycles, and most edits change the body of a method and not the cycles. So
 without the layers, each edit marks a question of each method of the program, and the walk reads the state of each one from the store.
 
-**A marked question that is only in the store stays there.** An edit of `getindex` for one type can reach 145,000 questions of a large program, and nearly all of them keep their answer. So `mark_readers!`
-walks over the numbers of the store, and keeps the number of each question that it reaches (`ProgramStore.marks`). `load_question!` gives the mark to the question when a computation asks for it. An answer
-from a circle has no record to compare, so its question comes into the memory at once. The marks of a layer go away at its end.
+**A marked question that is only in the store stays there.** An edit of `getindex` for one type can reach 145,000 questions of a large program, and nearly all of them keep their answer. So
+`mark_readers!` walks over the numbers of the store, and keeps the number of each question that it reaches (`ProgramStore.marks`). `load_question!` gives the mark to the question when a computation
+asks for it. The memory keeps the numbers of the readers of a marked question (`get_kept_readers!`), so only the first edit of a process reads them from the store. An answer from a circle has no
+record to compare, so its question comes into the memory at once. The marks of a layer go away at its end.
 
 The state of a question is `STATE_NEW`, `STATE_MARKED` or `STATE_VALID`. It is one byte in one list of the program, `states`. So the marks of
 an edit in a copy of a process write few pages of memory

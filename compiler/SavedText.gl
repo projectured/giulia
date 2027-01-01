@@ -165,7 +165,7 @@ function has_line(bound::BoundProgram, members::Vector{Int}, place::Int, first_m
     return next > length(members) || members[next] != first_methods[index]
 end
 
-# The same form as that of `print_definitions`. `things` are those with a text. With `is_for_file`, each one has its number.
+# The same form as that of `print_definitions`. `things` are all things of the group with a text. With `is_for_file`, each one has its number.
 function print_group(bound::BoundProgram, group::Int, things::Vector{Int}, is_for_file::Bool)
     printer = make_printer(bound.program.names, Note[])
     comment = get_group_comment(bound, group)
@@ -174,10 +174,18 @@ function print_group(bound::BoundProgram, group::Int, things::Vector{Int}, is_fo
         end_line!(printer)
     end
     is_after_constant = false
+    # The text of a struct has its inner methods, so they have no text of their own.
+    inner = make_number_map()
+    for index in things
+        if is_struct_thing(load_thing!(bound, index))
+            for method in list_inner_methods(bound, index)
+                set_value!(inner, method, 1)
+            end
+        end
+    end
     shown = Int[]
     for index in things
-        # The text of its struct has an inner method.
-        if !is_inner_method(bound, index)
+        if find_value(inner, index) == 0
             push!(shown, index)
         end
     end

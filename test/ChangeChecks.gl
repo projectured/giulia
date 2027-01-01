@@ -772,14 +772,19 @@ end
     for check in checks
         process = copy_process()
         if process == 0
-            write_text(1, combine_texts([string(check), " ", run_change_check(check), "\n"]))
+            write_text(1, combine_texts([get_check_name(check), " ", run_change_check(check), "\n"]))
             end_process(0)
         end
         code = wait_for_process(process)
         if code != 0
-            write_text(1, combine_texts([string(check), " ended with ", describe_process_end(code), "\n"]))
+            write_text(1, combine_texts([get_check_name(check), " ended with ", describe_process_end(code), "\n"]))
         end
     end
+end
+
+# The caller waits while a check changes the program. A new method of `show` gives each call of `string` with an open value other code, and then it must not be in the caller.
+@noinline function get_check_name(check::Any)::String
+    return string(check)
 end
 
 @noinline function run_change_check(check::Any)::String

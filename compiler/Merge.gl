@@ -110,7 +110,9 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
     end
     separate_fields!(merge)
     bound.emptied_structs = list_emptied_structs(merge)
+    bound.conflict_methods = list_conflict_methods(merge)
     decide!(bound, removed, text)
+    bound.conflict_methods = Int[]
     remove_emptied_things!(merge)
     join_fields!(merge)
     separate_fields!(merge)
@@ -125,7 +127,7 @@ end
 function decide!(bound::BoundProgram, removed::Vector{String}, text::String)
     found = Int[]
     for reference in removed
-        push!(found, find_meant_thing!(bound, reference))
+        push!(found, find_decided_thing!(bound, reference))
     end
     if bound.fault == "" && text != ""
         set_text!(bound, text, "")
@@ -138,6 +140,34 @@ function decide!(bound::BoundProgram, removed::Vector{String}, text::String)
             delete_found_thing!(bound, found[item], removed[item])
         end
     end
+end
+
+# The methods whose content is a conflict. An open name can get its thing from the source, so a method with a conflict can have the types of another method of the function
+# until the end of the merge. A decision is then about the one with the conflict.
+function list_conflict_methods(merge::Merge)
+    methods = Int[]
+    for conflict in merge.conflicts
+        if load_thing!(merge.bound, conflict.index).kind == NODE_FUNCTION && !has_number(methods, conflict.index)
+            push!(methods, conflict.index)
+        end
+    end
+    return methods
+end
+
+# The thing that goes away in a decision.
+function find_decided_thing!(bound::BoundProgram, reference::String)
+    requires(reference != "")
+    decided = Int[]
+    found = find_things(bound, reference)
+    for index in found
+        if has_number(bound.conflict_methods, index)
+            push!(decided, index)
+        end
+    end
+    if length(found) > 1 && length(decided) == 1
+        return decided[1]
+    end
+    return find_meant_thing!(bound, reference)
 end
 
 # The version of a part of a thing in the source, which is the side 0, or in a base.
