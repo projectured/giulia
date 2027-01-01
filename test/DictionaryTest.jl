@@ -3,7 +3,7 @@
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
-const DICTIONARY_GROUPS = ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]
+const DICTIONARY_GROUPS = ["pair.gl", "set.gl", "joinedset.gl", "type.gl", "reference.gl", "range.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]
 const DICTIONARY_LIBRARY = string(join(map(read_library_group, DICTIONARY_GROUPS), "\n"), "\n", TEXT_FUNCTIONS)
 
 "The setting that makes the run process search the memory at each new value, and check each search."
@@ -109,7 +109,6 @@ const MODEL_TEXT = """
     Base.setdiff!(s::ModelSet, items) = (foreach(item -> delete!(s, item), items); s)
     Base.setdiff(s::ModelSet, items) = setdiff!(copy(s), items)
     Base.intersect!(s::ModelSet, other::AbstractSet) = (foreach(item -> item in other || delete!(s, item), collect(s)); s)
-    Base.intersect(s::ModelSet, other::AbstractSet) = intersect!(copy(s), other)
     Base.filter!(test, s::ModelSet) = (foreach(item -> test(item) || delete!(s, item), collect(s)); s)
     Base.filter(test, s::ModelSet) = filter!(test, copy(s))
     """

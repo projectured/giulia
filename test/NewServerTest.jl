@@ -619,7 +619,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 throw(value)
             end
             function leave(value::Exception)
-                declares(throws, Shape)
+                declares(throws(Shape))
                 throw_value(value)
             end
             function is_known(value::Exception)
@@ -1047,7 +1047,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         side = "struct Side\n    s::Int\nend\n"
         point = "struct Point\n    x::Int\n    y::Side\nend\n"
         # Each branch starts from the program 2. It deletes some things, and then a request that read the program 2 adds a method.
-        requests = [["set", "main", "--from", "1"] => "$side$point\nconst quiet = restrictions(reads_only)\nkeeps(f, quiet)\nfunction f(x::Int)\n    return x\nend\n",
+        requests = [["set", "main", "--from", "1"] => "$side$point\nconst quiet = restrictions(!writes)\nkeeps(f, quiet)\nfunction f(x::Int)\n    return x\nend\n",
                     ["branch", "good", "main"] => "", ["delete", "good", "--from", "2", "Point"] => "",
                     ["set", "good", "--from", "2"] => "function Point(x::Bool)\n    return Point(1, Side(2))\nend\n",
                     ["show", "good", "Point"] => "", ["show", "good", "--numbers"] => "",
@@ -1666,7 +1666,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return 0
             end
             function show_shape(shape::Shape)
-                declares(no_outside_effect)
+                declares(!outside_effect)
                 return describe(shape)
             end
             function label_shape(shape::Shape)
@@ -1699,7 +1699,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return count!(second, 2)
             end
             function count_shape!(shape::Shape, counter::Counter)
-                declares(writes, counter)
+                declares(writes(counter))
                 counter.total = counter.total + describe(shape)
                 return counter.total
             end
@@ -1707,11 +1707,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return count_shape!(box, counter)
             end
             function measure(shape::Shape, counter::Counter)
-                declares(reads_only)
+                declares(!writes)
                 return describe(shape) + counter.total
             end
             function set_shape!(shape::Shape, first::Counter, second::Counter)
-                declares(writes, Counter.total, second)
+                declares(writes(Counter.total, second))
                 first.total = describe(shape)
                 return first.total
             end
@@ -1766,7 +1766,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return ccall((:getpid, LIBC), Int32, ())
             end
             function is_even(number::Int)::Bool
-                declares(ends, measure = number)
+                declares(ends(measure = number))
                 if number == 0
                     return true
                 end
@@ -1800,14 +1800,14 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             end
             function get_half(values::Vector{Int})
                 requires(length(values) > 0)
-                declares(throws_nothing)
+                declares(!throws)
                 return div(find_part(values, 1), 2)
             end
             function use_half(values::Vector{Int})
                 return get_half(values)
             end
             function show_part(shape::Shape)
-                declares(throws, NotFound)
+                declares(throws(NotFound))
                 return describe(shape)
             end
             function use_show(box::Box)
@@ -1835,12 +1835,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             string("\"value\": \"no\", \"from\": \"the declaration\", \"changes\": ", write_list(names),
                    isempty(fields) ? "" : string(", \"fields\": ", write_list(fields)), ", ", write_cause(steps))
         # The step that makes the fact "no effect outside of the program" a no makes the fact "the same result each time" a no too, and so does
-        # `outside_effect`. `no_outside_effect` says nothing about the second fact, which is then unknown with the same cause.
+        # `outside_effect`. `!outside_effect` says nothing about the second fact, which is then unknown with the same cause.
         find_same_result(effect) =
             startswith(effect, "\"value\": \"yes\", \"from\"") ? replace(effect, "\"value\": \"yes\", \"from\": \"the declaration\"" => "\"value\": \"unknown\"") :
             replace(effect, "has an effect outside of the program" => "can give another result each time")
         write_facts(method, reads_only, no_outside_effect, ends = yes, same_result = find_same_result(no_outside_effect)) =
-            string("{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", no_outside_effect, "}, \"ends\": {", ends,
+            string("{\"method\": \"", method, "\", \"facts\": {\"!writes\": {", reads_only, "}, \"!outside_effect\": {", no_outside_effect, "}, \"ends\": {", ends,
                    "}, \"same_result\": {", same_result, "}}}")
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
         mktempdir() do folder
@@ -1848,10 +1848,10 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 # The exceptions that can leave a method, the exact types, the made values, the kept objects, the fresh result and the depth of the calls have checks of their own below, so the text of
                 # the other facts comes without them.
                 find_fact(name) = Regex(", \"$name\": (\\{(?:[^{}]|(?1))*\\})")
-                throws_fact = find_fact("throws_nothing")
+                throws_fact = find_fact("!throws")
                 function explain(method)
                     code, answer = send("explain", "main", method, "--facts")
-                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result", "call_depth", "made_bytes"))...)
+                    return code, replace(answer, (find_fact(name) => "" for name in ("!throws", "exact_types", "!makes", "keeps_nothing", "fresh_result", "call_depth", "made_bytes"))...)
                 end
                 explain_fact(name, method) = only(match(find_fact(name), last(send("explain", "main", method, "--facts"))))
                 explain_throws(method) = [found[1] for found in eachmatch(throws_fact, last(send("explain", "main", method, "--facts")))]
@@ -1868,8 +1868,8 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 # A method that makes a value has the first step that makes one, and a method that keeps an object has who keeps what.
                 step(method, line, text) = "{\"method\": \"$method\", \"line\": $line, \"step\": \"$text\"}"
                 give_no(cause...; keeps = "") = "{\"value\": \"no\"$keeps, \"cause\": [$(join(cause, ", "))]}"
-                @test explain_fact("makes_nothing", "get_size") == explain_fact("keeps_nothing", "get_size") == explain_fact("keeps_nothing", "add") == "{\"value\": \"yes\"}"
-                @test explain_fact("makes_nothing", "add") == give_no(step("add(Vector{Int}, Int)", 3, "makes a value of the type `Vector{Int}`"))
+                @test explain_fact("!makes", "get_size") == explain_fact("keeps_nothing", "get_size") == explain_fact("keeps_nothing", "add") == "{\"value\": \"yes\"}"
+                @test explain_fact("!makes", "add") == give_no(step("add(Vector{Int}, Int)", 3, "makes a value of the type `Vector{Int}`"))
                 keep_program = "function add_group!(groups::Vector{Vector{Int}}, group::Vector{Int})\n    push!(groups, group)\n    return nothing\nend\n" *
                                "function add_both!(groups::Vector{Vector{Int}}, group::Vector{Int})\n    add_group!(groups, group)\n    return groups\nend\n" *
                                "function box_size(size::Int)::Any\n    return size\nend\n"
@@ -1881,7 +1881,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test explain_kept("keeps_nothing", "add_group!") == give_no(store_step; keeps = ", \"keeps\": [\"groups keeps group\"]")
                 @test explain_kept("keeps_nothing", "add_both!") == give_no(step(add_both, 2, "calls $add_group"), store_step;
                                                                             keeps = ", \"keeps\": [\"the result keeps groups\", \"groups keeps group\"]")
-                @test explain_kept("makes_nothing", "box_size") ==
+                @test explain_kept("!makes", "box_size") ==
                       give_no(step("box_size(Int)", 2, "puts a value of the type `Int` into a box, because its place has an open type"))
                 # The most bytes that a call makes have no cause. Unknown ones have the way to the reason.
                 @test explain_fact("made_bytes", "get_size") == "{\"value\": 0}"
@@ -2050,7 +2050,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                                                unknown(("use_label(Box)", 2, "calls label_shape(Shape)"), selects_label...),
                                                has_effect(("use_label(Box)", 2, "calls get_number(Vector{Int})"), gives_number)))
                 # A method declares what it changes: an argument, which is its object with each part, and a field, which can be in each
-                # object of an argument. `reads_only` declares that it changes nothing. The cause says why the compiler can not find it.
+                # object of an argument. `!writes` declares that it changes nothing. The cause says why the compiler can not find it.
                 selects_shape = selects("count_shape!(Shape, Counter)")
                 @test explain("count_shape!") ==
                       write_answer(write_facts("count_shape!(Shape, Counter)", declared_changes(("counter", "the parts of counter"), (), selects_shape...), unknown(selects_shape...),
@@ -2227,7 +2227,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test sort!([String(found[1]) for found in eachmatch(r"\"slot\": \"([^\"]*)\"", uses)]) == callers
                 @test contains(uses, "\"slot\": \"add_later(List)\", ") && contains(uses, "add = (item::Int) -> push!(list.items, item)") && !contains(uses, "add(1)")
                 # The exception of a broken condition can leave the method, and the way of a caller ends at the step that can break the condition.
-                @test contains(last(explain("use_range")), "\"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"ConditionError\"], \"cause\": [" *
+                @test contains(last(explain("use_range")), "\"!throws\": {\"value\": \"unknown\", \"types\": [\"ConditionError\"], \"cause\": [" *
                       "{\"method\": \"use_range()\", \"line\": 2, \"step\": \"calls Range(Int)\"}, " *
                       "{\"method\": \"Range(Int)\", \"line\": 2, \"step\": \"can break maintains(Range)\"}]}")
                 # A struct without a condition and without a method that makes it has no answer.
@@ -2272,7 +2272,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             """
         row = """
             struct Row
-                size::Missing
+                size::Absent
             end
             function Row()
                 return
@@ -2292,7 +2292,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @testset "a call that can select the default constructor of a struct with an error is blocked by the struct" begin
                     # The compiler makes this constructor from the struct, so no question asks for the answer about its slot. The answer of the edit
                     # names the struct, and the next edit gets the same answer.
-                    struct_error = "{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Missing\"}"
+                    struct_error = "{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Absent\"}"
                     for text in (row, "function other()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
                         @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 6, ")
@@ -2426,15 +2426,15 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
 
     @testset "the store keeps the `declares` of a method, and the answers are those of the server in Julia" begin
         method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    # the part gets small\n" *
-                 "    declares(terminates, decreases = part)\n    return div(part * 100, whole)\nend"
+                 "    declares(terminates(decreases = part))\n    return div(part * 100, whole)\nend"
         edited = replace(method, "decreases = part" => "decreases = whole")
         ask_all(ask) = chomp.([ask("set", "main"; input = method), ask("show", "main", "get_share"), ask("set", "main"; input = edited), ask("show", "main", "get_share"),
                                ask("set", "main"; input = edited)])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         # No fact takes a declaration, so the method has an error. An edit of the declaration is a change of the method.
         @test contains(julia_answers[1], "`terminates` is no fact that a method can declare")
-        @test contains(julia_answers[2], "    # the part gets small\\n    declares(terminates, decreases = part)\\n    return part * 100 ÷ whole\\n")
-        @test contains(julia_answers[3], "\"change\": \"changed\"") && contains(julia_answers[4], "    declares(terminates, decreases = whole)\\n")
+        @test contains(julia_answers[2], "    # the part gets small\\n    declares(terminates(decreases = part))\\n    return part * 100 ÷ whole\\n")
+        @test contains(julia_answers[3], "\"change\": \"changed\"") && contains(julia_answers[4], "    declares(terminates(decreases = whole))\\n")
         @test contains(julia_answers[5], "\"changes\": []")
         mktempdir() do folder
             with_new_server(folder) do send
@@ -2451,15 +2451,15 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     @testset "the store keeps the `keeps` of a method and the errors of a set, and the answers are those of the server in Julia" begin
         method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part)\n    # the smaller language\n    keeps(Algorithm, ends)\n    return part * whole\nend"
         edited = replace(method, "Algorithm, ends" => "Algorithm")
-        ask_all(ask) = chomp.([ask("set", "main"; input = method), ask("set", "main"; input = "const Algorithm = restrictions(no_outside_effect)"),
+        ask_all(ask) = chomp.([ask("set", "main"; input = method), ask("set", "main"; input = "const Algorithm = restrictions(!outside_effect)"),
                                ask("show", "main", "get_share"), ask("set", "main"; input = edited), ask("show", "main", "get_share"), ask("set", "main"; input = edited),
-                               ask("set", "main"; input = "const Algorithm = restrictions(Missing)"), ask("show", "main", "Algorithm"),
+                               ask("set", "main"; input = "const Algorithm = restrictions(Absent)"), ask("show", "main", "Algorithm"),
                                ask("set", "main"; input = "const Algorithm = 1"), ask("show", "main", "Algorithm"), ask("show", "main", "get_share")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test contains(julia_answers[1], "there is no restriction and no set Algorithm")
         @test contains(julia_answers[3], "    # the smaller language\\n    keeps(Algorithm, ends)\\n    return part * whole\\n")
         @test contains(julia_answers[4], "\"change\": \"changed\"") && contains(julia_answers[5], "    keeps(Algorithm)\\n") && contains(julia_answers[6], "\"changes\": []")
-        @test all(answer -> contains(answer, "there is no restriction and no set Missing"), julia_answers[7:8])
+        @test all(answer -> contains(answer, "there is no restriction and no set Absent"), julia_answers[7:8])
         @test contains(julia_answers[11], "Algorithm is no set of restrictions")
         mktempdir() do folder
             with_new_server(folder) do send
@@ -2476,8 +2476,8 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     @testset "the store keeps the set of a function and the errors of its line, and the answers are those of the server in Julia" begin
         method = "function area(size::Int)\n    return size * size\nend"
         broken = "function area(size::Float64)\n    GC.gc()\n    return size\nend"
-        ask_all(ask) = chomp.([ask("set", "main"; input = "const Algorithm = restrictions(reads_only)\n\n# The size.\nkeeps(area, Algorithm, ends)\n\n$method"), ask("show", "main", "area"),
-                               ask("set", "main"; input = broken), ask("show", "main", "area"), ask("show", "main", "area(Float64)"), ask("set", "main"; input = "keeps(area, Missing)"),
+        ask_all(ask) = chomp.([ask("set", "main"; input = "const Algorithm = restrictions(!writes)\n\n# The size.\nkeeps(area, Algorithm, ends)\n\n$method"), ask("show", "main", "area"),
+                               ask("set", "main"; input = broken), ask("show", "main", "area"), ask("show", "main", "area(Float64)"), ask("set", "main"; input = "keeps(area, Absent)"),
                                ask("show", "main", "area"), ask("show", "main", "area(Int)"), ask("show", "main"), ask("uses", "main", "Algorithm"),
                                ask("set", "main"; input = "keeps(area, Algorithm)"), ask("uses", "main", "Algorithm"), ask("rename", "main", "Algorithm", "Query"), ask("show", "main"),
                                ask("set", "main"; input = "function area end"), ask("set", "main"; input = "keeps(area, Query)"), ask("delete", "main", "Query"), ask("show", "main", "area")])
@@ -2485,10 +2485,10 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         added, shown, new_method, two, wrong, line, missing_set, blocked, _, unused, _, used, _, renamed, without, again, deleted, last_shown = julia_answers
         @test contains(added, "{\"slot\": \"area\", \"change\": \"added\"}") && contains(shown, "\"text\": \"# The size.\\nkeeps(area, Algorithm, ends)\"")
         @test contains(shown, "\"methods\": [\"area(Int)\"], \"errors\": [], \"blocked_by\": null")
-        @test contains(new_method, "\"slot\": \"area(Float64)\", \"line\": 2, \"message\": \"`area(Float64)` keeps `reads_only` of `Algorithm`, which the function `area` keeps, and")
+        @test contains(new_method, "\"slot\": \"area(Float64)\", \"line\": 2, \"message\": \"`area(Float64)` keeps `!writes` of `Algorithm`, which the function `area` keeps, and")
         @test contains(two, "\"methods\": [\"area(Float64)\", \"area(Int)\"], \"errors\": []") && contains(wrong, "`GC.gc` changes the memory of the run")
         # The line has the error, and each method waits for it.
-        @test contains(line, "{\"slot\": \"area\", \"line\": 1, \"message\": \"there is no restriction and no set Missing\"}") && contains(missing_set, "no set Missing")
+        @test contains(line, "{\"slot\": \"area\", \"line\": 1, \"message\": \"there is no restriction and no set Absent\"}") && contains(missing_set, "no set Absent")
         @test contains(blocked, "\"errors\": [], \"blocked_by\": \"area\"")
         @test !contains(unused, "keeps(") && contains(used, "keeps(area, Algorithm)") && contains(renamed, "keeps(area, Query)")
         @test contains(without, "{\"slot\": \"area\", \"change\": \"changed\"}") && contains(again, "{\"slot\": \"area\", \"change\": \"changed\"}")
@@ -2510,11 +2510,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                   join(("function find_$name(shape::Shape)\n    return $name(shape)\nend\n\n" for name in ("area", "width")))
         mktempdir() do folder
             with_new_server(folder) do send
-                @test first(send("set", "main"; input = "keeps(area, no_outside_effect, ends)\n\n$program")) == 0
+                @test first(send("set", "main"; input = "keeps(area, !outside_effect, ends)\n\n$program")) == 0
                 area, width = (last(send("explain", "main", name, "--facts")) for name in ("find_area", "find_width"))
-                @test contains(area, "\"no_outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\"}, \"same_result\": {\"value\": \"unknown\"")
-                @test contains(area, "\"reads_only\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"find_area(Shape)\", \"line\": 2, \"step\": \"calls select area(Shape)\"}")
-                @test all(name -> contains(width, "\"$name\": {\"value\": \"unknown\""), ("no_outside_effect", "ends"))
+                @test contains(area, "\"!outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\"}, \"same_result\": {\"value\": \"unknown\"")
+                @test contains(area, "\"!writes\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"find_area(Shape)\", \"line\": 2, \"step\": \"calls select area(Shape)\"}")
+                @test all(name -> contains(width, "\"$name\": {\"value\": \"unknown\""), ("!outside_effect", "ends"))
             end
         end
     end
@@ -2522,8 +2522,8 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     @testset "the store keeps a side statement of a method with keywords and of a method with an argument without a name" begin
         # The language has no side statement of a method with keywords yet, so both servers answer with the error, and the store keeps the text.
         keyword = "function get_scaled(number::Int; scale::Int = 1)\n    requires(scale > 0)\n    return number * scale\nend"
-        declared = replace(keyword, "requires(scale > 0)" => "declares(no_outside_effect)")
-        kept = replace(keyword, "requires(scale > 0)" => "keeps(no_outside_effect)")
+        declared = replace(keyword, "requires(scale > 0)" => "declares(!outside_effect)")
+        kept = replace(keyword, "requires(scale > 0)" => "keeps(!outside_effect)")
         unnamed = "function get_fixed(::Int, size::Int)\n    requires(size > 0)\n    return size\nend"
         ask_all(ask) = chomp.([ask("set", "main"; input = keyword), ask("show", "main", "get_scaled"), ask("set", "main"; input = declared),
                                ask("show", "main", "get_scaled"), ask("set", "main"; input = unnamed), ask("show", "main", "get_fixed"),
@@ -2532,11 +2532,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[1], "\"message\": \"a condition of a method with keywords is not in the language yet\"")
         @test contains(julia_answers[2], "    requires(scale > 0)\\n    return number * scale\\n")
         @test contains(julia_answers[3], "\"message\": \"a `declares` of a method with keywords is not in the language yet\"")
-        @test contains(julia_answers[4], "    declares(no_outside_effect)\\n    return number * scale\\n")
+        @test contains(julia_answers[4], "    declares(!outside_effect)\\n    return number * scale\\n")
         @test contains(julia_answers[5], "{\"slot\": \"get_fixed(Int, Int)\", \"change\": \"added\"")
         @test contains(julia_answers[6], "    requires(size > 0)\\n    return size\\n")
         @test contains(julia_answers[7], "\"message\": \"a `keeps` of a method with keywords is not in the language yet\"")
-        @test contains(julia_answers[8], "    keeps(no_outside_effect)\\n    return number * scale\\n")
+        @test contains(julia_answers[8], "    keeps(!outside_effect)\\n    return number * scale\\n")
         mktempdir() do folder
             with_new_server(folder) do send
                 @test ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input)))) == julia_answers
@@ -2562,7 +2562,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         # The edit that gives the test its effect shows the error, and the test is blocked by its own error. The other test runs.
         @test contains(julia_answers[1], "\"errors\": [{\"slot\": \"test_parent()\", \"line\": 2, \"message\": " *
-                                         "\"a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in get_parent(), `ccall((:getppid, LIBC))` has an effect outside of the program\"}]")
+                                         "\"a test keeps `!outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in get_parent(), `ccall((:getppid, LIBC))` has an effect outside of the program\"}]")
         @test contains(julia_answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
         @test contains(julia_answers[3], "\"errors\": []") && contains(julia_answers[4], "\"passed\": 2, \"can_be_old_count\": 1, \"problems\": [], \"blocked\": []")
         mktempdir() do folder
@@ -2628,12 +2628,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             "condition" => ("ConditionError", "the caller broke `key != \\\"bad\\\"` of `$name(Vector{String}, String)`"),
             "field" => ("UndefRefError", "the program reads the field `$field` of Cell before its first write"))
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("explain", "main", "test_thrown()"),
-                               ask("rename", "main", "NotFound", "Missing"), ask("rename", "main", "find_key", "search_key"),
+                               ask("rename", "main", "NotFound", "Absent"), ask("rename", "main", "find_key", "search_key"),
                                ask("rename", "main", "Cell.value", "content"), ask("test", "main"), ask("explain", "main", "test_thrown()")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test list_ends(julia_answers[2]) == list_expected("NotFound", "find_key", "value")
-        @test list_ends(julia_answers[7]) == list_expected("Missing", "search_key", "content")
-        @test contains(julia_answers[8], "\"ended\": {\"exception\": \"Missing\", \"reason\": \"Missing(\\\"b\\\")\"")
+        @test list_ends(julia_answers[7]) == list_expected("Absent", "search_key", "content")
+        @test contains(julia_answers[8], "\"ended\": {\"exception\": \"Absent\", \"reason\": \"Absent(\\\"b\\\")\"")
         mktempdir() do folder
             with_new_server(folder) do send
                 answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
@@ -2642,7 +2642,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
-    @testset "a run at level 2 ends when a test or a method that declares `no_outside_effect` reaches a C function" begin
+    @testset "a run at level 2 ends when a test or a method that declares `!outside_effect` reaches a C function" begin
         # A call with a value of an open type selects its method when the program runs. So the compiler can not say whether the callers have an
         # effect outside of the program: the declaration of `sum_sources` counts, and no test has an error.
         program = """
@@ -2661,7 +2661,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return source.scale
             end
             function sum_sources(sources::Vector{Source})
-                declares(no_outside_effect)
+                declares(!outside_effect)
                 sum = 0
                 for source in sources
                     sum = sum + read_source(source)
@@ -2690,7 +2690,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         declared = "function test_sources()\n    declares(outside_effect)\n    sources = make_sources()\n" *
                    "    return read_source(sources[1]) + read_source(sources[2]) == 7\nend"
         of_test = "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`"
-        of_method = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
+        of_method = "`sum_sources(Vector{Source})` declares `!outside_effect`, and its run called the function `getppid`"
         # The reason of each test that stopped.
         list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_effect), ask("test", "main"),
@@ -2860,7 +2860,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return values[index]
             end
             function get_half(values::Vector{Int}, index::Int)
-                declares(throws, NotFound)
+                declares(throws(NotFound))
                 return div(find_part(values, index), 2)
             end
             function test_half()
@@ -2876,7 +2876,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             """
         with_others = "function find_part(values::Vector{Int}, index::Int)\n    if index > length(values)\n        throw(Refused(\"no\"))\n    end\n" *
                       "    return values[index + 1]\nend"
-        threw(name) = "`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `$name`"
+        threw(name) = "`get_half(Vector{Int}, Int)` declares `throws(NotFound)`, and its run threw `$name`"
         # The reason of each test that stopped.
         list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_others), ask("test", "main"),
@@ -2902,18 +2902,18 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test contains(last(send("evaluate", "first", "find_part([8], 1)")), "\"outcome\": \"stopped\", \"exception\": \"BoundsError\"")
                 send("stop", "first")
                 # New names compile nothing, and the next reason has them.
-                for (old, new) in ("get_half" => "take_half", "NotFound" => "Missing", "Refused" => "Rejected")
+                for (old, new) in ("get_half" => "take_half", "NotFound" => "Absent", "Refused" => "Rejected")
                     send("rename", "main", old, new)
                 end
                 answer = last(send("test", "main"))
-                show_new(reason) = replace(reason, "get_half" => "take_half", "NotFound" => "Missing")
+                show_new(reason) = replace(reason, "get_half" => "take_half", "NotFound" => "Absent")
                 @test list_reasons(answer) == Dict("test_half()" => show_new(threw("BoundsError")), "test_missing()" => show_new(threw("Rejected")))
                 @test contains(answer, "\"compiled\": []")
             end
         end
     end
 
-    @testset "a run at level 2 ends when a method that declares `makes_nothing` made a value" begin
+    @testset "a run at level 2 ends when a method that declares `!makes` made a value" begin
         program = """
             abstract type Shape end
             mutable struct Ring <: Shape
@@ -2929,7 +2929,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return shape.sides[1]
             end
             function read_size(shape::Shape)
-                declares(makes_nothing)
+                declares(!makes)
                 return get_size(shape)
             end
             function read_ring(ring::Ring)
@@ -2943,7 +2943,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             end
             """
         with_copy = "function get_size(shape::Box)\n    return copy(shape.sides)[1]\nend"
-        reason = "`read_size(Shape)` declares `makes_nothing`, and its run made a value"
+        reason = "`read_size(Shape)` declares `!makes`, and its run made a value"
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_copy), ask("test", "main"),
                                ask("explain", "main", "test_box()")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
@@ -2966,12 +2966,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 end
                 send("stop", "first")
                 # A caller of the method that declares makes no value by this declaration, and `explain` says whose declaration it is.
-                explain_makes(method) = match(r"\"makes_nothing\": (\{(?:[^{}]|(?1))*\})", last(send("explain", "main", method, "--facts"))).captures[1]
+                explain_makes(method) = match(r"\"!makes\": (\{(?:[^{}]|(?1))*\})", last(send("explain", "main", method, "--facts"))).captures[1]
                 own = "{\"value\": \"yes\", \"from\": \"the declaration\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}"
                 @test startswith(explain_makes("read_size"), own)
                 @test explain_makes("read_ring") == "{\"value\": \"yes\", \"from\": \"a promise in what the method calls\", \"cause\": [" *
                     "{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, " *
-                    "{\"method\": \"read_size(Shape)\", \"step\": \"declares `makes_nothing`\"}]}"
+                    "{\"method\": \"read_size(Shape)\", \"step\": \"declares `!makes`\"}]}"
             end
         end
     end
@@ -2981,14 +2981,14 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         # one the run process does the `push!`, and each number gets a box.
         write_program(change, wrong = 0) = """
             function add_numbers!(numbers::Vector{Int}, count::Int)::Int
-                declares(makes, bytes = 496 * length(numbers) + $change)
+                declares(makes(bytes = 496 * length(numbers) + $change))
                 for number in 1:count
                     push!(numbers, number)
                 end
                 return length(numbers)
             end
             function turn_numbers!(numbers::Vector{Int}, count::Int)::Int
-                declares(makes, bytes = $(128 + change))
+                declares(makes(bytes = $(128 + change)))
                 for number in 1:count
                     push!(numbers, popfirst!(numbers))
                 end
@@ -2996,7 +2996,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             end
             # After the drops, the array has room for all 16 places again, and only the last number needs more.
             function change_numbers!(numbers::Vector{Int}, count::Int)::Int
-                declares(makes, bytes = $(16 + 32 * 8 + change))
+                declares(makes(bytes = $(16 + 32 * 8 + change)))
                 for number in 1:count
                     popfirst!(numbers)
                 end
@@ -3006,7 +3006,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return length(numbers)
             end
             function add_open!(numbers::Any, count::Int)::Int
-                declares(makes, bytes = $(496 + 19 * 16 + change))
+                declares(makes(bytes = $(496 + 19 * 16 + change)))
                 for number in 1:count
                     push!(numbers, number)
                 end
@@ -3089,7 +3089,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return source.number
             end
             function sum_sources(sources::Vector{Source})
-                declares(reads_only)
+                declares(!writes)
                 sum = 0
                 for source in sources
                     sum = sum + read_source(source)
@@ -3108,10 +3108,10 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             """
         with_write = "function read_source(source::Used)\n    source.uses = source.uses + 1\n    return source.number\nend"
         with_search = "function read_source(source::Used)\n    GC.gc()\n    return source.number\nend"
-        with_field = "function sum_sources(sources::Vector{Source})\n    declares(writes, Used.uses)\n    sum = 0\n    for source in sources\n" *
+        with_field = "function sum_sources(sources::Vector{Source})\n    declares(writes(Used.uses))\n    sum = 0\n    for source in sources\n" *
                      "        sum = sum + read_source(source)\n    end\n    return sum\nend"
-        of_write = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`"
-        of_search = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`"
+        of_write = "`sum_sources(Vector{Source})` declares `!writes`, and its run changed the argument `sources`"
+        of_search = "`sum_sources(Vector{Source})` declares `!writes`, and its run changed the memory of the run with `GC.gc`"
         # The reason of each test that stopped.
         list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_write), ask("test", "main"),
@@ -3125,7 +3125,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         @test contains(julia_answers[5], "\"first_difference\": {\"call\": \"read_source(Used(4, 0))\", \"place\": \"source.uses\", " *
                                          "\"before\": \"0\", \"now\": \"1\"")
         @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$of_write\", \"call\": \"sum_sources([Fixed(3), Used(4, 1)])\", " *
-                                         "\"expression\": \"declares(reads_only)\"")
+                                         "\"expression\": \"!writes\"")
         @test contains(julia_answers[6], "\"errors\": []")
         @test list_reasons(julia_answers[7]) == Dict("test_sum()" => of_search)
         mktempdir() do folder
@@ -3156,17 +3156,17 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
 
     @testset "a run at level 2 ends when the measure of a method or of a loop is not smaller, or below 0" begin
         # `first` and `second` call each other, and both have a measure. One measure cuts the cycle of `is_even` and `is_odd`.
-        count_up(measure) = "function count_up(depth::Int, limit::Int)::Int\n    declares(ends, measure = $measure)\n    if depth >= limit\n        return 0\n" *
+        count_up(measure) = "function count_up(depth::Int, limit::Int)::Int\n    declares(ends(measure = $measure))\n    if depth >= limit\n        return 0\n" *
                             "    end\n    return 1 + count_up(depth + 1, limit)\nend"
-        is_even(measure) = "function is_even(number::Int)::Bool\n    declares(ends, measure = $measure)\n    if number == 0\n        return true\n    end\n" *
+        is_even(measure) = "function is_even(number::Int)::Bool\n    declares(ends(measure = $measure))\n    if number == 0\n        return true\n    end\n" *
                            "    return is_odd(number - 1)\nend"
         # A loop in a loop starts with a new limit at each pass of the outer one, and so does the loop of a call inside of a call. An exception
         # that leaves a loop leaves nothing behind.
         search(measure) = "function search(values::Vector{Int}, value::Int)\n    low = 1\n    high = length(values)\n    while low < high\n" *
-                          "        declares(ends, measure = $measure)\n        middle = div(low + high, 2)\n        if values[middle] < value\n" *
+                          "        declares(ends(measure = $measure))\n        middle = div(low + high, 2)\n        if values[middle] < value\n" *
                           "            low = middle + 1\n        else\n            high = middle\n        end\n    end\n    return low\nend"
-        count_pairs(measure) = "function count_pairs(size::Int)\n    count = 0\n    outer = size\n    while outer > 0\n        declares(ends, measure = outer)\n" *
-                               "        inner = outer\n        while true\n            declares(ends, measure = $measure)\n            if inner == 0\n                break\n" *
+        count_pairs(measure) = "function count_pairs(size::Int)\n    count = 0\n    outer = size\n    while outer > 0\n        declares(ends(measure = outer))\n" *
+                               "        inner = outer\n        while true\n            declares(ends(measure = $measure))\n            if inner == 0\n                break\n" *
                                "            end\n            inner = inner - 1\n            count = count + 1\n        end\n        outer = outer - 1\n    end\n    return count\nend"
         program = """
             $(count_up("limit - depth"))
@@ -3178,14 +3178,14 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return is_even(number - 1)
             end
             function first(number::Int)::Int
-                declares(ends, measure = number)
+                declares(ends(measure = number))
                 if number == 0
                     return 0
                 end
                 return 1 + second(number)
             end
             function second(number::Int)::Int
-                declares(ends, measure = number)
+                declares(ends(measure = number))
                 return 1 + first(number - 1)
             end
             function test_count()
@@ -3194,11 +3194,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             $(search("high - low"))
             $(count_pairs("inner"))
             function count_calls(depth::Int)::Int
-                declares(ends, measure = depth)
+                declares(ends(measure = depth))
                 count = 1
                 rest = depth
                 while rest > 0
-                    declares(ends, measure = rest)
+                    declares(ends(measure = rest))
                     rest = rest - 1
                     count = count + count_calls(rest)
                 end
@@ -3208,11 +3208,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 place = 0
                 count = 0
                 while place < length(values)
-                    declares(ends, measure = length(values) - place)
+                    declares(ends(measure = length(values) - place))
                     place = place + 1
                     try
                         while true
-                            declares(ends, measure = 10 - values[place])
+                            declares(ends(measure = 10 - values[place]))
                             values[place] = values[place] + div(6, values[place])
                         end
                     catch
@@ -3225,7 +3225,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             function count_named(start::Int; step::Int = 1)
                 count = 0
                 while start > 0
-                    declares(ends, measure = start)
+                    declares(ends(measure = start))
                     start = start - step
                     count = count + 1
                 end
@@ -3254,15 +3254,15 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         larger = describe_loop("search(Vector{Int}, Int)", "high + low", "not smaller than at the pass before")
         @test list_reasons(julia_answers[4]) == Dict("test_count()" => not_smaller("count_up(Int, Int)"), "test_loops()" => larger)
         @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$(not_smaller("count_up(Int, Int)"))\", \"call\": \"count_up(1, 3)\", " *
-                                         "\"expression\": \"declares(ends, measure = depth)\"")
-        @test contains(julia_answers[6], "\"ended\": {\"reason\": \"$larger\"") && contains(julia_answers[6], "\"expression\": \"declares(ends, measure = high + low)\"")
+                                         "\"expression\": \"ends(measure = depth)\"")
+        @test contains(julia_answers[6], "\"ended\": {\"reason\": \"$larger\"") && contains(julia_answers[6], "\"expression\": \"ends(measure = high + low)\"")
         # A measure below 0 ends the run at the first call. The second loop of `count_pairs` with a measure is the inner one.
         @test list_reasons(julia_answers[8]) == Dict("test_count()" => declares("count_up(Int, Int)") * "less than 0",
                                                      "test_loops()" => describe_loop("count_pairs(Int)", "inner - 1", "less than 0"))
         # The nearest call of `is_even` is two calls away, behind a call of `is_odd`. The loop is that of a method with a keyword.
         named = describe_loop("count_named(Int)", "start", "not smaller than at the pass before")
         @test list_reasons(julia_answers[10]) == Dict("test_count()" => not_smaller("is_even(Int)"), "test_loops()" => named)
-        @test contains(julia_answers[11], "\"expression\": \"declares(ends, measure = start)\"")
+        @test contains(julia_answers[11], "\"expression\": \"ends(measure = start)\"")
         mktempdir() do folder
             with_new_server(folder) do send
                 answers = ask_all((arguments...; input = "") -> remove_versions(last(send(arguments...; input))))
@@ -3277,7 +3277,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 send("start", "main", "first")
                 @test contains(last(send("evaluate", "first", "is_even(4)")), "\"outcome\": \"stopped\", \"reason\": \"$(not_smaller("is_even(Int)"))\"")
                 @test contains(last(send("evaluate", "first", "is_even(0) && first(2) == 4")), "\"outcome\": \"passed\", \"value\": \"true\"")
-                @test contains(last(send("evaluate", "first", "count = 3\nwhile count > 0\n    declares(ends, measure = 5)\n    count = count - 1\nend\ncount")), "\"value\": \"0\"")
+                @test contains(last(send("evaluate", "first", "count = 3\nwhile count > 0\n    declares(ends(measure = 5))\n    count = count - 1\nend\ncount")), "\"value\": \"0\"")
                 @test contains(last(send("evaluate", "first", "count_named(3; step = 0)")), "\"outcome\": \"stopped\", \"reason\": \"$named\"")
                 @test contains(last(send("evaluate", "first", "count_calls(3)")), "\"outcome\": \"passed\", \"value\": \"8\"")
                 send("stop", "first")
@@ -3300,7 +3300,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         program = """
             $(set_depth(3))
             function climb(number::Int)::Int
-                declares(ends, depth = MOST_CALLS)
+                declares(ends(depth = MOST_CALLS))
                 if number == 1
                     return 1
                 end
@@ -3319,7 +3319,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                                ask("test", "main"), ask("set", "main"; input = set_depth(2)), ask("test", "main")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test contains(julia_answers[1], "\"errors\": []") && list_reasons(julia_answers[2]) == Dict("test_deep()" => deeper)
-        @test contains(julia_answers[3], "\"ended\": {\"reason\": \"$deeper\", \"call\": \"climb(1)\", \"expression\": \"declares(ends, depth = MOST_CALLS)\"")
+        @test contains(julia_answers[3], "\"ended\": {\"reason\": \"$deeper\", \"call\": \"climb(1)\", \"expression\": \"ends(depth = MOST_CALLS)\"")
         @test contains(julia_answers[5], "\"passed\": 2, \"problems\": []")
         @test list_reasons(julia_answers[7]) == Dict("test_climb()" => deeper, "test_deep()" => deeper)
         mktempdir() do folder
@@ -3353,7 +3353,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 down = (limit::Int) -> begin
                     passes = 0
                     while start > limit
-                        declares(ends, measure = start)
+                        declares(ends(measure = start))
                         start = start - step
                         passes = passes + 1
                     end
@@ -3362,7 +3362,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return down(0)
             end
             function call_quietly(action::Function, value::Int)
-                declares(throws_nothing)
+                declares(!throws)
                 return action(value)
             end
             function test_passes()
@@ -3376,13 +3376,13 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                "function test_quietly()\n    return call_quietly((value::Int) -> div(6, value), 0) === 3\nend"
         list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
         reasons = Dict("test_passes()" => "`count_passes(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before",
-                       "test_quietly()" => "`call_quietly(Function, Int)` declares `throws_nothing`, and its run threw `DivideError`")
+                       "test_quietly()" => "`call_quietly(Function, Int)` declares `!throws`, and its run threw `DivideError`")
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = edit), ask("test", "main"),
                                ask("explain", "main", "test_passes()"), ask("explain", "main", "test_quietly()")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
         @test list_reasons(julia_answers[4]) == reasons
-        for (answer, test, expression) in ((julia_answers[5], "test_passes()", "declares(ends, measure = start)"), (julia_answers[6], "test_quietly()", "6 ÷ value"))
+        for (answer, test, expression) in ((julia_answers[5], "test_passes()", "ends(measure = start)"), (julia_answers[6], "test_quietly()", "6 ÷ value"))
             @test contains(answer, "\"ended\": {\"reason\": \"$(reasons[test])\"") && contains(answer, "\"expression\": \"$expression\"")
         end
         mktempdir() do folder
@@ -3394,7 +3394,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 send("start", "main", "first")
                 @test contains(last(send("evaluate", "first", "count_passes(3; step = 0)")), "\"outcome\": \"stopped\", \"reason\": \"$(reasons["test_passes()"])\"")
                 # A loop in a closure of the request has no check, as each loop of the request.
-                @test contains(last(send("evaluate", "first", "down = (count::Int) -> begin\n    while count > 0\n        declares(ends, measure = 5)\n        count = count - 1\n    end\n" *
+                @test contains(last(send("evaluate", "first", "down = (count::Int) -> begin\n    while count > 0\n        declares(ends(measure = 5))\n        count = count - 1\n    end\n" *
                                                               "    return count\nend\ndown(3)")), "\"value\": \"0\"")
                 send("stop", "first")
                 send("rename", "main", "count_passes", "count_steps")
@@ -3604,11 +3604,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return counter.total + number
             end
             function read_pair(pair::Tuple{Source,Int})
-                declares(reads_only)
+                declares(!writes)
                 return read_total(pair[1]) + pair[2]
             end
             function read_items(items::Vector{Any}, pair::Tuple{Source,Int})
-                declares(writes, pair)
+                declares(writes(pair))
                 item = items[1]
                 if item isa Tuple{Source,Int}
                     return read_total(item[1]) + read_total(pair[1])
@@ -3646,7 +3646,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return true
             end
             function read_counters(counters::Tuple{Vararg{Source}}, others::Tuple)
-                declares(writes, others)
+                declares(writes(others))
                 return length(others) + read_total(counters[1])
             end
             function test_counters()
@@ -3683,11 +3683,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 return (source = counter, step = step)
             end
             function read_pair(pair::@NamedTuple{source::Source,step::Int})
-                declares(reads_only)
+                declares(!writes)
                 return read_total(pair.source) + pair.step
             end
             function read_items(items::Vector{Any}, pair::@NamedTuple{source::Source,step::Int})
-                declares(writes, pair)
+                declares(writes(pair))
                 item = items[1]
                 if item isa @NamedTuple{source::Source,step::Int}
                     return read_total(item.source) + read_total(pair.source)
@@ -3761,7 +3761,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                       """"reason": "the caller broke `pair[2] < limit` of `add_total(Tuple{Counter,Int}, Int)`", "call": "add_total((Counter(1), 7), 5)", "expression": "requires(pair[2] < limit)\"""",
                       # The check of a declaration reads the objects that a tuple holds, also in a place of an open type. An object in two arguments, of which the declaration names one,
                       # has no check.
-                      """"reason": "`read_pair(Tuple{Source,Int})` declares `reads_only`, and its run changed the argument `pair`", "call": "read_pair((Counter(2), 2))\"""",
+                      """"reason": "`read_pair(Tuple{Source,Int})` declares `!writes`, and its run changed the argument `pair`", "call": "read_pair((Counter(2), 2))\"""",
                       """its run changed the argument `items` at a place that the declaration does not name", "call": "read_items([(Counter(2), 2)], (Counter(4), 1))\"""",
                       """"reason": "Problem((1, (Counter(1), 2), ()))\"""", """"reason": "Problem((1, (Tally(1), 2), ()))\"""",
                       """its run changed the argument `counters` at a place that the declaration does not name", "call": "read_counters((Counter(2), Counter(2)), (Counter(3), 1))\"""",
@@ -3770,7 +3770,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                       "function swap(pair::Tuple{Tally,Int})::Tuple{Int,Tally}"]),
                  (named_tuple_program, added_named_text, [
                       """"reason": "the caller broke `pair.step < limit` of `add_total(@NamedTuple{counter::Counter,step::Int}, Int)`", "call": "add_total((counter = Counter(1), step = 7), 5)\"""",
-                      """"reason": "`read_pair(@NamedTuple{source::Source,step::Int})` declares `reads_only`, and its run changed the argument `pair`", "call": "read_pair((source = Counter(2), step = 2))\"""",
+                      """"reason": "`read_pair(@NamedTuple{source::Source,step::Int})` declares `!writes`, and its run changed the argument `pair`", "call": "read_pair((source = Counter(2), step = 2))\"""",
                       """its run changed the argument `items` at a place that the declaration does not name", "call": "read_items([(source = Counter(2), step = 2)], (source = Counter(4), step = 1))\"""",
                       """"reason": "Problem((first = 1, item = (counter = Counter(1), step = 2), rest = NamedTuple()))\"""",
                       """"reason": "Problem((first = 1, item = (counter = Tally(1), step = 2), rest = NamedTuple()))\"""",
@@ -3834,7 +3834,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                            "test_provides()" => "`get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500")
                 level_1 = last(send("test", "main", "--safety", "1"))
                 @test list_problems(level_1) == Dict("test_requires()" => requires, "test_division()" => requires, "test_checked()" => division, "test_provides()" => "failed")
-                # Only the methods with a condition and the tests compile again. Each test declares `no_outside_effect`, and only the level 2 has
+                # Only the methods with a condition and the tests compile again. Each test declares `!outside_effect`, and only the level 2 has
                 # the code of this declaration. A method without a condition and without this declaration has one code for the three levels.
                 @test contains(level_1, "\"compiled\": [\"get_checked(Int, Int)\", \"get_share(Int, Int)\", \"test_checked()\", \"test_count()\", " *
                                         "\"test_division()\", \"test_provides()\", \"test_requires()\"]")

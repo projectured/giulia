@@ -27,6 +27,7 @@ struct TypeComparison
     old::BoundProgram
     new::BoundProgram
     kinds::NumberMap
+    takes_names::Bool                        # whether a field that an edit took away and wrote again with the same name is the same field
 end
 
 # The values of a type that can not stay: the type as the program of the instance names it, how many values it has, and the places of the first ones.
@@ -80,7 +81,7 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
         close_file(connection)
         return answer_update(store, holder, name, new_branch)
     end
-    comparison = TypeComparison(bound, newest, make_number_map())
+    comparison = TypeComparison(bound, newest, make_number_map(), false)
     use_safety_level!(newest, state.safety_level)
     found = ask_instance_types(bound, state, connection)
     changes = UInt8[]
@@ -163,7 +164,7 @@ function append_changed_types!(bytes::Vector{UInt8}, store::Store, bound::BoundP
     if use.fault != ""
         error(show_names(newest, use.fault))
     end
-    append_entries!(bytes, store, new, state, reached, use, Int[], renamed)
+    append_entries!(bytes, store, new, state, reached, use, Int[], Int[], renamed)
     return length(reached) > 0
 end
 
@@ -244,7 +245,7 @@ function list_old_constants(old::Program, new::Program, found::InstanceTypes)
     places = make_number_map()              # of each slot in the list
     reached = Int[]
     callers = Vector{Int}[]                 # the places of the slots whose code calls the slot
-    add_reached_slots!(old, ASK_CODE, found.constants, make_number_map(), reached)
+    add_reached_slots!(old, ASK_CODE, found.constants, make_number_map(), reached, make_type_blocks())
     for index in 1:length(reached)
         set_value!(places, reached[index], index)
         push!(callers, Int[])
@@ -254,7 +255,11 @@ function list_old_constants(old::Program, new::Program, found::InstanceTypes)
     for index in 1:length(reached)
         code = find_question_text!(old, ASK_CODE, reached[index])
         for called in read_code_slots(old, code)
-            push!(callers[find_value(places, called)], index)
+            # The constructors of a type that no code of the constants calls have no place in the list.
+            place = find_value(places, called)
+            if place != 0
+                push!(callers[place], index)
+            end
         end
         if has_other_code(old, reached[index], code, new)
             set_value!(is_changed, index, 1)
@@ -323,7 +328,7 @@ function compute_old_kind!(comparison::TypeComparison, type::Int)::Int
         parts = get_part_types(names, type)
     elseif !is_open_type(old, type)     # a place of an open type has an address in both programs
         layout = find_layout!(old, type)
-        if !has_layout(new, new_type) || !has_same_fields(old, layout, new, ask_layout(new, new_type))
+        if !has_layout(new, new_type) || !has_same_fields(old, layout, new, ask_layout(new, new_type), comparison.takes_names)
             return OLD_TYPE
         end
         parts = layout.field_types
@@ -349,7 +354,7 @@ function is_old_function(old::Program, type::Int, new::Program)
     elseif !is_closure_type(old.names, type)
         return false
     end
-    return !has_same_fields(old, find_layout!(old, type), new, find_layout!(new, new_type)) || is_other_closure(old, type, new, new_type)
+    return !has_same_fields(old, find_layout!(old, type), new, find_layout!(new, new_type), false) || is_other_closure(old, type, new, new_type)
 end
 
 # Why the newer program of an update can not say whether it has a closure, or "". Its method, or a function that the method calls, has an error.
@@ -396,13 +401,15 @@ function list_closure_texts(program::Program, method::Int)
 end
 
 # Whether a struct has the same fields in two programs: the same flag `mutable`, and the same names and types in the same order. The order in memory is also the same: `Cell{Int}` has the
-# same fields for `value::T` and for `value::Int`, and in memory only the second one stands before `size::Int`.
-function has_same_fields(old::Program, layout::Layout, new::Program, newer::Layout)
+# same fields for `value::T` and for `value::Int`, and in memory only the second one stands before `size::Int`. With `takes_names`, a field with the same name in the text is the same one too.
+function has_same_fields(old::Program, layout::Layout, new::Program, newer::Layout, takes_names::Bool)
     if !is_layout_valid(newer) || layout.is_mutable != newer.is_mutable || length(layout.field_types) != length(newer.field_types)
         return false
     end
     for index in 1:length(layout.field_types)
-        if get_text(old.names, layout.field_names[index]) != get_text(new.names, newer.field_names[index])
+        name = layout.field_names[index]
+        newer_name = newer.field_names[index]
+        if get_text(old.names, name) != get_text(new.names, newer_name) && !(takes_names && ask_shown_name(old, name) == ask_shown_name(new, newer_name))
             return false
         end
         if get_text(old.names, layout.field_types[index]) != get_text(new.names, newer.field_types[index]) || get_memory_place(layout, index) != get_memory_place(newer, index)
@@ -593,7 +600,7 @@ function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeC
     end
     pairs = list_lost_pairs!(comparison, known)
     flags = 0
-    # A value of `DataType`, `UnionAll` or `Union` names the description of a type, which can be another one after the update.
+    # A value of `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom` names the description of a type, which can be another one after the update.
     if has_changes && has_type_of_types(known.types)
         flags = UPDATE_HAS_NEW_TYPES
     end
@@ -611,17 +618,23 @@ function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeC
     if use.fault != ""
         error(show_names(comparison.old, use.fault))
     end
-    append_entries!(bytes, store, old, state, sent, use, Int[], SlotNames(Int[], String[]))
+    append_entries!(bytes, store, old, state, sent, use, Int[], Int[], SlotNames(Int[], String[]))
     append_pairs!(bytes, kinds)
     append_pairs!(bytes, pairs)
     append_word!(bytes, flags)
-    append_word!(bytes, variable_count)
-    for index in 1:variable_count
+    append_variables!(bytes, old, state, reached, variable_count)
+end
+
+# Append the first variables of an instance, each with the number of its type, or with 0 when the table has no description of it.
+function append_variables!(bytes::Vector{UInt8}, program::Program, state::InstanceState, reached::Vector{Int}, count::Int)
+    names = program.names
+    append_word!(bytes, count)
+    for index in 1:count
         append_instance_text!(bytes, state.names[index])
         slot = get_type_slot(names, get_number!(names, state.types[index]))
         number = 0
         if has_number(reached, slot)
-            number = get_slot_number!(old, slot)
+            number = get_slot_number!(program, slot)
         end
         append_word!(bytes, number)
     end

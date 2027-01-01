@@ -1041,16 +1041,20 @@ const STOP_BODIES = [
     "count = with(() -> DEPTH[], DEPTH => V)", "count = with(() -> DEPTH[], DEPTH => V, OTHER => N)", "count = with(() -> DEPTH[], DEPTH => N, OTHER => V)",
     "count = with(() -> DEPTH[], DEPTH => N, OTHER => values[1])", "count = with(() -> V, DEPTH => N)", "count = with(values[1], DEPTH => N)", "count = N + with(read_depth, DEPTH => V)",
     "count = with(() -> with(() -> DEPTH[], DEPTH => V), DEPTH => N)", "count = disable_sigint(() -> V)", "count = disable_sigint(values[1])",
+    # The function of a block runs after the other values of the call.
+    "count = run_in_arena(() -> V)", "count = run_in_arena(values[1])", "count = run_in_arena(() -> N; search_after = V)", "count = run_in_arena(() -> V; search_after = N)", "count = run_in_arena(values[1]; search_after = N)",
+    "count = make_beside(() -> V, values)", "count = make_beside(() -> N, V)", "count = make_beside(() -> V, N)", "count = make_beside(values[1], N)", "count = place_beside(N, V)", "count = place_beside(V, N)",
+    "search_arena()\n count = V", "set_search_limit!(V)",
     # The name of a field in the text is no value.
     "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
     "count = getproperty(V, :size)", "slot = Slot(1, Int[])\n setproperty!(slot, :value, V)", "setproperty!(Slot(N, Int[]), :value, V)", "test = hasproperty(V, :size)", "names = propertynames(V)",
     "count = getfield((N, 2), V)", "test = hasfield(typeof(V), :size)", "type = fieldtype(typeof(V), :size)", "names = fieldnames(typeof(V))", "count = fieldcount(typeof(V))",
-    "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "type = get_type_without_braces([Label][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
+    "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "type = get_type_without_braces([Label][V])", "type = promote_type(typeof(N), [Label][V])", "type = promote_type([Int][N], [Label][V], [Int][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
     "test = isabstracttype(typeof(V))", "test = isconcretetype([Label][V])", "test = isstructtype(typeof(V))", "test = ismutabletype([Label][V])", "test = isbitstype([Label][V])", "types = subtypes([Exception][V])",
     "context = IOContext(IOBuffer(), :compact => V == 1)", "context = IOContext(IOBuffer(), :compact => N == 1, :limit => V == 1)", "context = IOContext(V, :compact => true)",
     "output = IOBuffer()\n write(output, string(V))", "output = IOBuffer()\n show(output, V)", "output = IOBuffer()\n showerror(output, ArgumentError(string(V)))", "text = repr(V)",
     "output = IOBuffer()\n test = Base.get(output, :limit, V == 1)", "bytes = Base.take!(IOContext(IOBuffer(), :limit => V == 1))",
-    "test = Base.isempty(V)", "Base._wait2(V, current_task())", "task = @async V", "task = errormonitor(V)", "schedule(V)", "count = fetch(V)", "wait(V)", "sleep(V)", "condition = Base.Condition()\n notify(condition, V)",
+    "test = Base.isempty(V)", "Base._wait2(V, current_task())", "task = @async V", "task = Threads.@spawn V", "task = Threads.@spawn :default V", "answer = ccall(:jl_set_task_tid, Cint, (Any, Cint), current_task(), V)", "task = errormonitor(V)", "schedule(V)", "count = fetch(V)", "wait(V)", "sleep(V)", "condition = Base.Condition()\n notify(condition, V)",
     "count = rand(1:V)", "Random.seed!(V)", "GC.gc(V == 1)", "count = parse(Int, string(V))", "count = tryparse(Int, string(V))", "number = sqrt(V)", "count = round(Int, 1.5 * V)", "number = round(1.5 + V)",
     "number = reinterpret(UInt64, V)", "number = Float64(V)", "type = typeof(V)", "number = objectid([V])", "count = length([N, V])", "push!(numbers, V)", "count = pop!([V])", "count = popfirst!([N, V])", "items = copy([V])",
     "items = Vector{Int}(undef, V)", "byte = codeunit(\"abc\", V)", "count = ncodeunits(string(V))", "count = div(N, V)", "count = rem(V, 2)", "count = xor(N, V)", "test = isless(N, V)",
@@ -1073,18 +1077,22 @@ const STOP_BODIES = [
     "count = if N == 2\n  1\n elseif V == 1\n  2\n else\n  3\n end", "count = try\n  V\n finally\n  N\n end", "items = Any[N, (part = V; N), N]", "part = N == 1 && (N; V == 1)", "while (count = V) == 1\n  break\n end",
     "let part = V\n  count = part\n end", "let part = N\n  count = part + V\n end", "count = let part = N, other = V\n  part + other\n end", "count = N + let part = N\n  local other::Int = V\n  part + other\n end",
     "local part = V\n count = part", "local part::Int = N\n count = part + V", "local part::Int\n part = V",
+    # A variable without a value ends the statement at its read, before the values behind it.
+    "N == 2 && (part = 1)\n count = @isdefined(part) ? N : V", "N == 1 && (part = V)\n count = @isdefined(part) ? 2 : N", "N == 2 && (part = 1)\n count = part + V",
     # A command computes the values of all its words before its call.
     "command = `echo \$(N) \$(V) \$(N)`", "command = `echo \$(N)/\$(V) \$(N)`", "command = `\$([N, V]) \$(N)`"]
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler or its printer makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
-const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_END, :NODE_FUNCTION_NAME,
-                            :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL, :NODE_MARK, :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PRODUCT, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STEPS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
+# A call with a dot needs the methods of the library, and `DottedCallTest` has it.
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_ATOMIC, :NODE_BRACES, :NODE_CHAIN, :NODE_CHAIN_PART, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_DIGITS, :NODE_DOTTED_CALL, :NODE_END, :NODE_FACT, :NODE_FUNCTION_NAME,
+                            :NODE_GLOBAL, :NODE_INSIDE, :NODE_KEEPS, :NODE_LIST_ARRAY, :NODE_MACRO, :NODE_MACRO_CALL, :NODE_MARK, :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PATTERN, :NODE_PRODUCT, :NODE_PROVIDES, :NODE_QUOTE, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STEPS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
 # `(f(x) for x in items)`, its test and its second loop need the methods of the library. `ListRuleTest` and the kind `list-rules` have them.
-const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_CHANGE, :NAME_CMD_GEN, :NAME_CONVERTED, :NAME_DROP, :NAME_END_TEXT, :NAME_FILTER, :NAME_FIX_ADDRESS, :NAME_FLATTEN, :NAME_FREE_ADDRESS,
-                            :NAME_GENERATOR, :NAME_GETINDEX, :NAME_HASMETHOD, :NAME_LIST_ARGUMENT_TYPES, :NAME_NEEDED_TYPE, :NAME_NEW, :NAME_NEW_STRUCT, :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_PLACED, :NAME_RETHROW, :NAME_SCOPED_VALUE,
-                            :NAME_SETINDEX, :NAME_SHOWN, :NAME_TEXT, :NAME_TIME, :NAME_TIME_NS, :NAME_TYPE_NAME, :NAME_YIELD]
+const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_APPLICABLE, :NAME_ASK, :NAME_BRACES, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_CHANGE, :NAME_CMD_GEN, :NAME_CONVERTED, :NAME_DROP, :NAME_END_TEXT, :NAME_FILTER, :NAME_FIX_ADDRESS,
+                            :NAME_FLATTEN, :NAME_FREE_ADDRESS, :NAME_GENERATOR, :NAME_GETINDEX, :NAME_HASMETHOD, :NAME_HAS_METHOD, :NAME_IS_APPLICABLE, :NAME_LIST_ARGUMENT_TYPES, :NAME_NEEDED_TYPE, :NAME_NEW, :NAME_NEW_STRUCT,
+                            :NAME_PART, :NAME_PART_NAME, :NAME_PART_TYPE, :NAME_PLACED, :NAME_RETHROW, :NAME_R_STR, :NAME_SCOPED_VALUE, :NAME_SETINDEX, :NAME_SHORT, :NAME_SHOWN, :NAME_SIGNATURE, :NAME_S_STR, :NAME_TEXT, :NAME_TIME, :NAME_TIME_NS,
+                            :NAME_TYPE_NAME, :NAME_TYPE_PARAMETERS, :NAME_UNIONTYPES, :NAME_WHICH, :NAME_YIELD]
 
 fill_body(body) = replace(body, r"\bV\b" => STOPPED, r"\bN\b" => NOTED)
 
@@ -1217,7 +1225,7 @@ end
     @test [result.outcome for result in run_calls(compile_program(text), ["run_$index" => "" for index in eachindex(bodies)])] == fill(Giulia.stopped, length(bodies))
 end
 
-# The node of `Vector{Int}(undef, 2)` keeps only the count, and `T(2)` with `T = Vector{Int}` is another call: Julia has no method for it.
+# `Vector{Int}(undef, 2)` is a form of the language, and `T(2)` with `T = Vector{Int}` is another call: Julia has no method for it.
 @testset "a call of a type parameter whose type takes other values" begin
     calls = ["T(1)", "T(1, 2)", "T(2.5)", "T(\"a\")", "T('a')", "T(nothing)", "T(Label(1))", "T(1, \"a\")", "T()", "T([3, 4])", "T(nothing, 2)"]
     values = ["[5, 6]", "[\"a\"]", "Int[]", "[Label(1)]"]
@@ -1244,10 +1252,10 @@ end
     end
     differences = find_differences(text, ["run_$index" => "" for index in eachindex(pairs)])
     differing = [pairs[parse(Int, chopprefix(call, "run_"))] => result.text for ((call, _), _, result) in differences]
-    # Julia makes an array here. The text says what to write in place of the call.
+    # Julia makes an array here. The library has these methods, and this program has no library.
     not_yet = [(call, value) for call in ("T()", "T([3, 4])", "T(nothing, 2)") for value in values]
     @test setdiff(first.(differing), not_yet) == []
-    @test all(((pair, text),) -> occursin("as a value is not in the language yet; write `T[]` for an empty array, and `copy(x)` for a copy", text) || text == "no method", differing)
+    @test all(((pair, text),) -> occursin("there is no function or struct Vector{", text) || text == "no method", differing)
     @test count(((pair, text),) -> text == "no method", differing) == 0
 end
 
@@ -1387,16 +1395,16 @@ const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
         return values[index]
     end
     function read_all(text::String, values::Vector{String}, value::T) where {T}
-        declares(reads_only)
+        declares(!writes)
         return act!(find_action(text), values)
     end
     function change_one!(text::String, values::Vector{String}, others::Vector{T}) where {T}
-        declares(writes, others)
+        declares(writes(others))
         push!(others, others[1])
         return act!(find_action(text), values) + length(others)
     end
     function count_down(values::Vector{T}, count::Int)::Int where {T}
-        declares(ends, measure = count)
+        declares(ends(measure = count))
         if count == 7
             return count_down(values, 7)
         elseif count <= 0
@@ -1434,14 +1442,14 @@ const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
     end
     # A measure and a depth count for each exact code: a call with another type starts again.
     function count_again(value::T, count::Int)::Int where {T}
-        declares(ends, measure = 1)
+        declares(ends(measure = 1))
         if count == 0
             return 1
         end
         return count_again("b", 0)
     end
     function count_parts(value::T, count::Int)::Int where {T}
-        declares(ends, depth = 2)
+        declares(ends(depth = 2))
         if count == 0
             return 1
         elseif count == 2
@@ -1466,7 +1474,7 @@ const CONDITION_PROGRAM = TEXT_FUNCTIONS * """
            "the caller broke `length(queue.values) + count <= queue.size` of `put!(Queue{T}, T, Int) with T = Int`",
            "`put!(Queue{T}, T, Int) with T = Int` broke its `length(result) <= 3`, with result = [1, 2, 3, 3]",
            "`get_last(Vector{T}, Int) with T = String` broke its `length(values) == index`, with result = \"abc\"",
-           "`read_all(String, Vector{String}, T) with T = Float64` declares `reads_only`, and its run changed the argument `values`",
+           "`read_all(String, Vector{String}, T) with T = Float64` declares `!writes`, and its run changed the argument `values`",
            "`change_one!(String, Vector{String}, Vector{T}) with T = Int` declares `writes`, and its run changed the argument `values` at a place that the declaration does not name",
            "`count_down(Vector{T}, Int) with T = Int` declares `ends`, and its measure is not smaller than the measure of the call of " *
            "`count_down(Vector{T}, Int) with T = Int` that it runs in", "2",
@@ -1513,7 +1521,7 @@ end
 
 # The error stands at the exact code that breaks the word. The default value counts for a call that leaves the argument out, also when `S` then has no type.
 @testset "a method with type parameters keeps the words of the set of its function" begin
-    head = "keeps(measure, reads_only)\nfunction change!(values::Vector{Int})::Int\n push!(values, 1)\n return 1\nend\nfunction change!(values::Vector{String})::Int\n return 2\nend\n"
+    head = "keeps(measure, !writes)\nfunction change!(values::Vector{Int})::Int\n push!(values, 1)\n return 1\nend\nfunction change!(values::Vector{String})::Int\n return 2\nend\n"
     use(value) = "function use()\n return measure([$value])\nend\n"
     good = "function measure(value::Bool)\n return 1\nend\n"
     direct = "function measure(values::Vector{T}) where {T}\n return change!(values)\nend\n"
@@ -1528,6 +1536,6 @@ end
                                        (by_keyword, "Vector; count::Int", "", "in the default value of `count`, "))
         @test find_messages(head * good * text * use("\"x\""), "measure($part) where {String$types}") == []
         @test find_messages(head * good * text * use("1"), "measure($part) where {Int$types}") ==
-              ["`measure($(first(split(part, ';'))))` keeps `reads_only`, which the function `measure` keeps, and $(place)this call can change values: in change!(Vector{Int}), `push!` changes a value"]
+              ["`measure($(first(split(part, ';'))))` keeps `!writes`, which the function `measure` keeps, and $(place)this call can change values: in change!(Vector{Int}), `push!` changes a value"]
     end
 end

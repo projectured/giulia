@@ -4,7 +4,7 @@
 using Random: MersenneTwister
 load_helpers("CallComparison", "LanguageRun", "LanguageText")
 
-const ARRAY_TYPE_LIBRARY = string(join(map(read_library_group, ["pair.gl", "array.gl", "function.gl", "order.gl", "text.gl", "number.gl", "character.gl"]), "\n"), "\n")
+const ARRAY_TYPE_LIBRARY = string(join(map(read_library_group, ["pair.gl", "array.gl", "function.gl", "order.gl", "text.gl", "number.gl", "character.gl", "missing.gl"]), "\n"), "\n")
 
 const ARRAY_TYPE_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Shape end
@@ -56,21 +56,21 @@ const ARRAY_TYPE_PROGRAM = TEXT_FUNCTIONS * """
     end
     """
 
-const ARRAY_VALUES = ["1", "2.5", "UInt8(3)", "Int32(4)", "1.5f0", "true", "text", "nothing", ":name", "'c'", "Circle(1)", "Oval(2)", "Square(3)", "Angle(1)", "Int", "[1]", "[2.5]", "[text]",
-                      "Any[1]", "Union{Nothing,Int}[1, nothing]", "Union{Nothing,Float64}[1]", "Union{Int,Float64}[1]", "Shape[Circle(1)]", "[Circle(1)]", "[nothing]", "[[1]]", "[[2.5]]", "Int[]",
-                      "(1,)", "(2.5,)", "(1, 2)", "(text, 1)", "(1, 2.5, 3)", "()", "(nothing, 1)", "((1,), 2)", "((2.5,), 2)", "(a = 1,)", "(b = text, c = 1)", "Box(1)", "Box(text)", "Crate(1)", "Crate(2.5)",
+const ARRAY_VALUES = ["1", "2.5", "UInt8(3)", "Int32(4)", "1.5f0", "true", "text", "nothing", "missing", ":name", "'c'", "Circle(1)", "Oval(2)", "Square(3)", "Angle(1)", "Int", "Union{}", "[1]", "[2.5]", "[text]",
+                      "Any[1]", "Union{Nothing,Int}[1, nothing]", "Union{Nothing,Float64}[1]", "Union{Missing,Int}[1, missing]", "Union{Missing,Nothing}[nothing]", "Union{Int,Float64}[1]", "Shape[Circle(1)]", "[Circle(1)]", "[nothing]", "[[1]]", "[[2.5]]", "Int[]",
+                      "(1,)", "(2.5,)", "(1, 2)", "(text, 1)", "(1, 2.5, 3)", "()", "(nothing, 1)", "(missing, 1)", "((1,), 2)", "((2.5,), 2)", "(a = 1,)", "(b = text, c = 1)", "Box(1)", "Box(text)", "Crate(1)", "Crate(2.5)",
                       "Shelf(1, 2.5)", "Shelf(2.5, 1)", "get_width", "get_height", "1 => 2", "1 => 2.5", "text => 1", ":name => nothing", ":name => [1]", ":name => [2.5]", ":name => Circle(1)", ":name => Square(1)"]
 
 # Values whose type the compiler knows in part. A call with their array selects a method by the type that the checker gives the array, so this type must be above that of the run.
 const LIMITED_VALUES = ["Circle(1)" => "Shape", "Oval(1)" => "Union{Oval,Square}", "Square(1)" => "Union{Oval,Square}", "Square(1)" => "Union{Nothing,Shape}", "nothing" => "Union{Nothing,Shape}",
-                        "1" => "Union{Nothing,Int}", "nothing" => "Union{Nothing,Int}", "1" => "Real", "2.5" => "Real", "UInt8(1)" => "Union{UInt8,Float64}", "2.5" => "Union{UInt8,Float64}",
+                        "1" => "Union{Nothing,Int}", "nothing" => "Union{Nothing,Int}", "1" => "Union{Missing,Int}", "missing" => "Union{Missing,Int}", "1" => "Real", "2.5" => "Real", "UInt8(1)" => "Union{UInt8,Float64}", "2.5" => "Union{UInt8,Float64}",
                         "Box(1)" => "Box", "Box(text)" => "Box", "Crate(1)" => "AbstractBox", "Box(Circle(1))" => "Box{<:Shape}", "Box(Square(1))" => "Box{<:Shape}", "[1]" => "Vector{<:Real}",
                         "[2.5]" => "Vector{<:Real}", "[Circle(1)]" => "Vector{<:Shape}", "[Square(1)]" => "Vector{<:Shape}", ":name => 1" => "Pair{Symbol}", ":name => text" => "Pair{Symbol}",
                         "text => 1" => "Pair", "(1, 2)" => "Tuple{Real,Int}", "(2.5, 1)" => "Tuple{Real,Int}", "(Circle(1), 1)" => "Tuple{Union{Circle,Nothing},Int}",
                         "(nothing, 1)" => "Tuple{Union{Circle,Nothing},Int}", "(1,)" => "Tuple{Vararg{Int}}", "(1, 2, 3)" => "Tuple{Vararg{Int}}", "text" => "AbstractString", "text" => "String", "3" => "Int"]
 
 const CHOOSING_METHODS = join("function choose(items::$type)\n    return \"$type\"\nend\n" for type in
-    ["Vector", "Vector{<:Shape}", "Vector{Shape}", "Vector{Oval}", "Vector{Union{Nothing,Shape}}", "Vector{<:Real}", "Vector{Int}", "Vector{Float64}", "Vector{Real}", "Vector{Union{Nothing,Int}}",
+    ["Vector", "Vector{<:Shape}", "Vector{Shape}", "Vector{Oval}", "Vector{Union{Nothing,Shape}}", "Vector{<:Real}", "Vector{Int}", "Vector{Float64}", "Vector{Real}", "Vector{Union{Nothing,Int}}", "Vector{Union{Missing,Int}}", "Vector{Union{Missing,Nothing,Int}}",
      "Vector{Union{Nothing,Float64}}", "Vector{Any}", "Vector{Box}", "Vector{Box{Int}}", "Vector{<:Box}", "Vector{AbstractBox{Int}}", "Vector{<:AbstractBox}", "Vector{Vector}", "Vector{Vector{Float64}}",
      "Vector{Vector{Circle}}", "Vector{<:Vector}", "Vector{Pair{Symbol,Any}}", "Vector{Pair{Any,Int}}", "Vector{<:Pair}", "Vector{Pair{Symbol,Int}}", "Vector{Tuple{Real,Int}}", "Vector{Tuple{Any,Int}}",
      "Vector{Tuple{Int,Int}}", "Vector{<:Tuple}", "Vector{Tuple{Int,Vararg{Int}}}", "Vector{String}", "Vector{<:AbstractString}"])

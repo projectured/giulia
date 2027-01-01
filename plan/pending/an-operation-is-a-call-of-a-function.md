@@ -378,6 +378,23 @@ end
 - *Limits:* at the place of `typeof(x)` of an open value stands `x` itself, a union has no place beside it, and `invoke` calls no default constructor and no function of the language. `@invoke f(x::T, y)`
   of the editor always gives this form, because Julia writes `typeof(y)` for `y` itself.
 
+**A type parameter that only the run knows (2026-12-30, on the branch `invoke-as-in-julia`).** The owner agreed on 2026-12-30 that `invoke` has the form of Julia here too: with `describe(value::T) where {T}`,
+`use(value) = invoke(describe, Tuple{Any}, (value, 2))` gives `Tuple{Int64, Int64}` for `use(1)`. The edit refused this call before.
+The user approved the land and the push on 2026-12-30 at 21:59, together with a type as a function.
+
+- *Built:* the call takes the general code of the method, and the types of its values give the type parameters. The last point of
+  [decision 145](../../documentation/design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select) about type parameters has the two ways of the block.
+- *Fault 414, a wrong value without a message, which this repairs:* with `name_first(a::T, b::Int) where {T}` and `f(x, y) = invoke(name_first, Tuple{Any,typeof(y)}, x, y)`, the method got `Any` for `T` in `f(1, 2)`, and Julia gives `Int64`.
+  The history says that it came with the general codes of 2026-12-24. No run of an older commit shows it.
+- *Shown by* [InvokeParameterTest.jl](../../test/InvokeParameterTest.jl): 44 calls against stock Julia in a server and in an executable, and 21 programs one after the other whose methods change below the same
+  calls. About 12,000 random calls gave the result of Julia too, but for the two differences below.
+- *Two known differences from Julia,* which each call has and not only an `invoke`:
+  - A type parameter whose value is a tuple inside a tuple stops the run. With `name_last(pair::S) where {S}`, `invoke(name_last, Tuple{Any}, ((1, 2), 2))` in a function with the open value `(1, 2)` ends with
+    "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet". Julia gives `Tuple{Tuple{Int64, Int64}, Int64}`. It waits until a program needs it.
+  - Julia prefers one of two methods where none accepts fewer types. With `pick(a::T, b::Box{S}) where {T<:Real, S<:Union{Int,String}}` and `pick(a::S, b::Box{S}) where {S<:Union{Int,String}}`, `pick(1, Box(1))` runs the
+    second one in Julia. Giulia ends with "none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one".
+- *Refused by the edit, as before:* a written union beside `typeof(x)` of an open value, a written `Val` or `DataType` when a method has `Val{…}` or `Type{…}`, a struct with the default constructor, and a function of the language.
+
 The plan of the calls left `invoke` out, because the method that runs is not the one that wins for the values. But one rule still selects it: the written types take the place of the
 types of the values.
 
@@ -447,7 +464,7 @@ ismutable(NamedTuple)            # Julia: false
 ```
 
 The owner ordered the type `UnionAll` below `Type`, first only for the value `NamedTuple`, on 2026-12-25 ([decision 229](../../documentation/design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)). [The plan of the calls](a-call-selects-its-method-when-the-program-runs.md) says already that `Box` as a value has the type `UnionAll`. It needs the
-abstract type `Type`, which the language has ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). So it is a small step. The cells of the editor and their tests use no such value. Its documents and references do, for a document type with a parameter: `ReferenceEvaluation.jl` and `DocumentCopy.jl`
+abstract type `Type`, which the language has ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-as-a-value-it-is-a-unionall)). So it is a small step. The cells of the editor and their tests use no such value. Its documents and references do, for a document type with a parameter: `ReferenceEvaluation.jl` and `DocumentCopy.jl`
 make a new document from the type without its braces. So `Box` as a value comes after `NamedTuple`, in part 4 of step 4 of the plan of the calls.
 
 ## 10. The cost of an edit

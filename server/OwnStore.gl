@@ -1,0 +1,110 @@
+# The store of a program that compiles new code. The numbers of the functions and of the types in an executable hold only in the store that built it. So `giulia build` writes the folder of
+# this store and a number of the build into the file of such a program, and the store keeps a row with the same number (`OwnStoreBuild.gl`). The program compares both before each new code.
+#
+# The part of the file with these facts lies between the code and the end. Only a program that calls `open_own_store` has it:
+#   the folder    the path of the folder of the store
+#   the size      of this path, in bytes, as a 64-bit number
+#   the build     the number of the build, which is a hash of all bytes before the folder
+#   the mark      the 8 bytes `giulia:s`
+
+const EXECUTABLE_MARK = "giulia:1"           # the last 8 bytes of an executable
+const OWN_STORE_MARK = "giulia:s"
+const OWN_STORE_OPENER = "open_own_store()"  # the build gives the part to a program that reaches this function
+const OWN_STORE_END_SIZE = 40                # the size, the build, the mark, and the 16 bytes at the end of each executable
+const OWN_FILE = "/proc/self/exe"            # the file that runs, also when another file has its path now
+
+# The facts of the file, and what the store says about the build.
+mutable struct OwnStore
+    folder::String                           # "" when the file names no store
+    build::Int
+    database::Int                            # the connection, which only reads, or 0
+    program::Int                             # the program of the build
+    compiler::Int                            # the number of the compiler that made the answers of this program
+    machine::Int                             # the number of the text that says what makes its machine code
+    settings::String                         # the settings of this compiler in the server that built the program
+    has_readers::Bool                        # whether the store has the rows of `build_readers` for the whole build
+    last_slot::Int                           # the largest number of a slot at the first read of the build, or 0. The program gives larger numbers to its own new slots.
+end
+
+# The store that built this program. `start_reading_own_store!` says whether the program can use it.
+function open_own_store()
+    own = read_own_facts()
+    if own.folder != "" && has_file(get_own_store_path(own))
+        own.database = open_database_for_reading(get_own_store_path(own))
+        # The slots of other programs that come from now on do not get into the numbers of this one.
+        if start_reading_own_store!(own) == ""
+            end_reading_own_store!(own)
+        end
+    end
+    return own
+end
+
+function get_own_store_path(own::OwnStore)
+    return combine_texts([own.folder, "/", STORE_FILE])
+end
+
+# The facts at the end of the file that runs. The folder is "" when the file has none, as the file of the command `giulia`.
+function read_own_facts()
+    own = OwnStore("", 0, 0, 0, 0, 0, "", false, 0)
+    file = open_file(OWN_FILE, OPEN_READ)
+    if file < 0
+        return own
+    end
+    size = get_file_size(file)
+    if size >= OWN_STORE_END_SIZE
+        last = read_at(file, size - OWN_STORE_END_SIZE, OWN_STORE_END_SIZE)
+        if has_bytes_at(last, 17, OWN_STORE_MARK) && has_bytes_at(last, 33, EXECUTABLE_MARK)
+            words = convert_to_numbers(last)
+            own.folder = make_text(read_at(file, size - OWN_STORE_END_SIZE - words[1], words[1]))
+            own.build = words[2]
+        end
+    end
+    close_file(file)
+    return own
+end
+
+# Begin to read the store for one new code, and find the program of the build. Return "", or the reason why the program can not use the store. All reads until `end_reading_own_store!` see one
+# state of the store. A program must end each read, because the store can not clean its log while a read is open.
+function start_reading_own_store!(own::OwnStore)::String
+    if own.folder == ""
+        return "this program has no store, because `giulia build` did not make its file"
+    elseif own.database == 0
+        return combine_texts(["there is no store in ", own.folder, ", which built this program"])
+    end
+    run_commands!(own.database, "BEGIN")
+    # A store of a version of Giulia without this table has no builds.
+    if read_first_number(own.database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'builds'") != 0
+        place = combine_texts([" FROM builds WHERE build = ", make_number_text(own.build)])
+        own.program = read_first_number(own.database, combine_texts(["SELECT program", place]))
+        if own.program != 0
+            own.compiler = read_first_number(own.database, combine_texts(["SELECT compiler", place]))
+            own.machine = read_first_number(own.database, combine_texts(["SELECT machine", place]))
+            own.has_readers = read_first_number(own.database, combine_texts(["SELECT has_readers", place])) != 0
+            if own.last_slot == 0
+                own.last_slot = read_first_number(own.database, "SELECT MAX(number) FROM slots")
+            end
+            return ""
+        end
+    end
+    end_reading_own_store!(own)
+    return combine_texts(["the store in ", own.folder, " does not have the build of this program any more, so build the program again"])
+end
+
+# Why the program can not find the code that an edit changes, or "". Only the rows of the build lead from a method to the codes that no check asks for.
+function describe_missing_readers(own::OwnStore)::String
+    if own.has_readers
+        return ""
+    end
+    return "the store has no list of what the code of this program read, so an edit can not find the code that it changes; build the program again, with the safety level of the server and without a `collect` at the same time"
+end
+
+function end_reading_own_store!(own::OwnStore)
+    run_commands!(own.database, "COMMIT")
+end
+
+function close_own_store!(own::OwnStore)
+    if own.database != 0
+        close_database(own.database)
+        own.database = 0
+    end
+end

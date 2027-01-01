@@ -299,6 +299,17 @@ const JOINED_TEXT_PROGRAM = """
     "
         return string(text, "\$text", string(), 1.5, :size, "\$(limit)é\$(limit)_\$limit\\\\")
     end
+
+    function write_report(name::String, limit::Int)
+        lines = \"\"\"
+            The list of \$name:
+
+              - \$(f(name, "a")) and "\$limit"
+            \"\"\"
+        return f(lines, \"\"\"\$name has \$(limit)mm\"\"\", \"\"\"\$limit
+              \\\$ \$(f("a \$name"))
+            \$(name)é\"\"\")
+    end
     """
 
 # Each form of a tuple: its types, its values, the places that get its parts, and the names in a loop and in an argument.
@@ -399,6 +410,33 @@ const TASK_PROGRAM = """
         end
         return (fetch(first), fetch(second))
     end
+
+    # What many tasks count.
+    mutable struct Tally{T}
+        "The finished parts."
+        @atomic count::Int
+        @atomic last::Union{Nothing,T}           # the last part
+        @atomic other
+        name::String
+    end
+
+    function count_parts(tally::Tally, items)::Int
+        for item in items
+            push!(tally.tasks, Threads.@spawn count_part(tally, item))
+            push!(tally.tasks, Threads.@spawn :interactive begin
+                wait(item)
+                @atomic find_tally(item).count += 1
+            end)
+        end
+        size = @atomic tally.count
+        @atomic tally.count += size              # one step
+        @atomic tally.count = @atomic(tally.count) + 2
+        size = (@atomicswap :monotonic tally.count = size + 1) + @atomic(:acquire, tally.count)
+        isempty(items) || @atomic tally.last = items[1]
+        task = (Threads.@spawn yield()).queue
+        ccall(:jl_set_task_tid, Cint, (Any, Cint), task, size - 1)
+        return @atomic(tally.count) == 1 ? size : @atomic tally.count
+    end
     """
 
 # Each form of a tuple with names: its types, its values, and the read of a part.
@@ -447,6 +485,15 @@ const COMMAND_PROGRAM = """
         limit > 5 && (command = `\$command --name='\$folder' "\$folder/a b"c\\ d ''`)
         run(command; wait = false).exitcode == 0 && return getfield(command, :in)
         return success(`grep -c "\\"\\\$x\\\\" \$(names[1])/\$(limit)é`)
+    end
+
+    # The first word of a line, and a pattern with each sign that a text without `\$` has.
+    const WORD = r"^\\s*(\\w+)"m
+
+    function find_words(line::String, patterns::Vector{Regex} = [WORD, r""])
+        line = replace(line, r"([a-z0-9])([A-Z])" => s"\\1 \\2", r"\\"\\\$(\\(|x)é\\\\"ix => "")
+        (r"a").pattern == "\$(match(r"a|\\"b", line))" && push!(patterns, r"\\\\")
+        return [found.match for pattern in patterns for found in eachmatch(pattern, line)]
     end
 
     function close_input(runner::Runner)
@@ -525,6 +572,18 @@ const LIST_CALL_PROGRAM = """
         return draw_cells(title; limit = items[1], (; options..., others...)...) +
                draw_cells(title, 1, 2; others..., limit = 4)
     end
+
+    function pick_cells(items::Vector{Int}, callback)
+        pick = (first::Int, rest::Int...; limit = 3) -> (first, rest, limit)
+        count = (values...) -> length(values)
+        join_rest(title, texts...) = (title, texts)
+        callback() do title, ::Int...
+            count(items...)
+            return title
+        end
+        callback(===, !==, isa, <:)
+        return (pick(items...), join_rest("a", items...))
+    end
     """
 
 # The server finds the library by its name, so a program names one that each machine has.
@@ -578,7 +637,7 @@ const PIECES = [
     ", y::Int = 2", ", y = 2", "; y::Int = 12", "; y = 1", "; y", ";", "; y::Int", " = 1", ", y = 2, z::Int", "; a, b = 1", "; y = x, z = y", " size = 2",
     "; size = 2", "; size", "size = 2,", "; size::Int = 2", "; a.b", "; size = 2; color = 3", "; size = 2, size = 3", " push!(x; a = 1)", "f(x; a = 1)",
     "x -> x", " -> x", "(x) -> x", "(x, y::Int) -> x", "() -> 1", "() -> begin end", "x -> begin f(x) end", "x -> begin\n y = x\n return y\nend", "::Int -> 1", "x::Int -> x", "(x)::Int -> x", "((x)) -> x", "((x, y)) -> x", "(x,) -> x",
-    "(x; y) -> x", "(; y) -> x", "(x = 1) -> x", "(x...) -> x", "x -> y = 1", "x -> y -> x", "x -> x, y", "x -> (x; y)", "x ->\n x", "(x)\n-> x", "x -> return", "x -> return x", "x -> x || return 1", "x -> push!(x, 1)", "x -> x && push!(x, 1)",
+    "(x; y) -> x", "(; y) -> x", "(x = 1) -> x", "(x...) -> x", "x -> y = 1", "x -> y::Int = 1", "x -> (y::Int = 1)", "x -> x.y += 1", "x -> y = z = 1", "x -> y -> x", "x -> x, y", "x -> (x; y)", "x ->\n x", "(x)\n-> x", "x -> return", "x -> return x", "x -> return print(x)", "x -> return x && show(x)", "x -> x || return 1", "x -> push!(x, 1)", "x -> x && push!(x, 1)",
     "x -> if x return 1 end", "x -> for y in x f(y) end", "x -> while x end", "x -> try f(x) catch end", "-x -> x", "!x -> x", "x.y -> x", "f(x) -> x", "x + y -> y", "x -> x + 1", "(x -> x)(1)", "(x -> x).y", "[x -> x]", "[x -> begin f(x) end]",
     "x[y -> begin f(y) end]", "x[y -> y]", "x -> x::Int", "x -> x where T", "x --> y", "x[begin]", "[begin f(x) end]", "x[f(end)]", "f(return, 1)", "f(x -> return, 1)",
     " do y\n f(y)\nend", " do\nend", " do; end", " do y f(y) end", " do y (f(y)) end", " do y, z::Int [f(y)] end", " do (y, z) (f(y))\nend", " do (f(y)) end", " do y; (f(y)) end", " do y, z::Int\n return y\nend", " do y,\n z\n return y\nend", " do (y, z)\n return y\nend", " do y...\n return y\nend", " do y = 1\nend", "\ndo y\nend", " do y\nend.z", " do y\nend(1)",
@@ -592,12 +651,12 @@ const PIECES = [
     "(y = 1,)", "(y = 1, z = 2)", "(; y = 1)", "(; x, y = 1)", "(; x.y)", "(; x.y, z = 1,)", "(;)", "( ; )", "(;;)", "(y = 1; z = 2)", "(; x; y)", "(y = 1, y = 2)", "(; x, x = 1)", "(; x...)", "(; x => 1)", "(; x[1])", "(; 1)",
     "(x.y = 1,)", "(x[1] = 1,)", "(y = 1, ; z = 2)", "(y = z = 1,)", "(y = 1, z = y)", "(;\n x,\n y = 1\n)", "(y\n = 1,)", "(y =\n 1,)", "(y = 1,\n)", "(y::Int = 1,)", "(; y::Int)", "(Int = 1,)", "(; Int)", "(end = 1,)", "(_ = 1,)",
     "(y = 1).y", "(y = 1,).y", "(y = 1,)[1]", "(y = 1,)(1)", "(y = 1,)y", "(y = 1,) == (z = 1,)", "(y = 1,) -> y", "(; y) -> y", "((; y),) -> y", "f((y = 1,))", "f((; x))", "f(; y = (; x))", "[(y = 1,)]", "(y += 1,)", "(; y += 1)", "(y = x...,)",
-    "(; y, z) = f(x)", "(; y) = f(x)", "y = (; x)", "x, y = (z = 1,), 2", "return (y = 1, z = 2)", "(length = 1,)", "(; length = 1)", "for (; y) in x f(y) end", "(requires = 1,)", "(ccall = 1,)", "(y = 1, z)", "(; y = 1, z = x)",
+    "(; y, z) = f(x)", "(; y) = f(x)", "y = (; x)", "x, y = (z = 1,), 2", "return (y = 1, z = 2)", "return y::Int = 1", "return (y::Int = 1)", "return y, z = x", "return x.y = 1", "return x[1] += 1", "return y = z = 1", "return x.y::Int = 1", "(length = 1,)", "(; length = 1)", "for (; y) in x f(y) end", "(requires = 1,)", "(ccall = 1,)", "(y = 1, z)", "(; y = 1, z = x)",
     "::NamedTuple", "::@NamedTuple{}", "::@NamedTuple{y::Int}", "::@NamedTuple{y::Int, z}", "::@NamedTuple{y::Int,}", "::@NamedTuple{\n y::Int,\n z::Int\n}", "::@NamedTuple{y::Int, y::Int}", "::@NamedTuple{::Int}", "::@NamedTuple{Int}", "::@NamedTuple{1}",
     "::@NamedTuple{y::1}", "::@NamedTuple{y = 1}", "::@NamedTuple{y::@NamedTuple{z::Cint}}", "::NamedTuple{y::Int}", "::NamedTuple{(:y,),Tuple{Int}}", "::NamedTuple{(:y,)}", "::Vector{NamedTuple}", "::Vector{@NamedTuple{y::Int}}", "::Tuple{NamedTuple}",
     "::Union{Nothing,NamedTuple}", "::Ptr{NamedTuple}", "::Ptr{@NamedTuple{y::Int}}", "::@NamedTuple{y::Int; z}", "::@NamedTuple{y::Int z}", "::@Other{y::Int}", "@NamedTuple{y::Int}[]", "@NamedTuple{y::Int}", "NamedTuple", "NamedTuple[]", "NamedTuple()",
     "NamedTuple(x)", "NamedTuple{(:y,)}((1,))", "NamedTuple{x}(x)", "NamedTuple{x}(x...)", "NamedTuple{x}()", "NamedTuple{x}(y = 1)", "@NamedTuple{y::Int}((1,))", "@NamedTuple{y::Int}[(y = 1,)]", "x isa NamedTuple", "x isa @NamedTuple{y::Int}", "NamedTuple = 1", "@NamedTuple{y::Int}.z", "@NamedTuple{y::Int} == x",
-    "(x, y)[1]", "(x, y).x", "(x, y)(1)", "(x, y)x", "(x, y) == (y, x)", "(x, y) -> x", "((x, y),) -> x", "((x, y)) -> x", "((x, y), z) -> x", "((x, y)::Tuple{Int,Int},) -> x", "((x, y)::Tuple{Int,Int}) -> x",
+    "(x, y)[1]", "(x, y).x", "(x, y)(1)", "(x, y)x", "(x, y) == (y, x)", "(x, y) -> x", "((x, y),) -> x", "((x, y)) -> x", "((x, y), z) -> x", "f((x, y)) = x", "f((x, (y, _))::Tuple{Int,Any}, z = 2) = x", "((x, y) = (1, 2)) -> x", "f((x, y)::Tuple = (1, 2); z = 3) = x", "((x, y)::Tuple{Int,Int},) -> x", "((x, y)::Tuple{Int,Int}) -> x",
     "((x, (y, z)),) -> x", "((x,),) -> x", "((),) -> 1", "(()) -> 1", "((x::Int, y),) -> x", "((x, x),) -> x", "((x, _),) -> x", "x -> (x, x)", "x -> (x, y = 1, 2)", "x -> ((y, z) = (1, 2))", "x -> return x, x",
     "x, y = 1, 2", " x, y = 1, 2", "x, y = f(x)", "(x, y) = f(x)", "x,\ny = 1, 2", "x, y = 1,\n2", "x, y =\n1, 2", "x, = f(x)", "x, y", "x, y = y = 1", "y = x, x = 1", "x, y += 1, 2", "x, y... = f(x)", "x, (y, z) = f(x)",
     "x::Int, y = 1, 2", "f(x), y = 1, 2", "1, y = 1, 2", "() = f(x)", "x[1], x.y = 1, 2", "_, y = f(x)", "x, __ = f(x)", "_ = 1", "y, y = 1, 2", "Int, y = 1, 2", "Tuple, y = 1, 2", "x || (x, y = 1, 2)", "x || ((x, y) = (1, 2))", "x || x, y = 1, 2",
@@ -619,6 +678,12 @@ const PIECES = [
     "Tuple{Int,Int}[(1, 2)]", "Tuple{Int,Int}[(1, 2), x]", "(1, 2)[end]", "Vector{Tuple{Int,Int}}(undef, 3)", "for (y, z) in 1:2:3 end",
     "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end", "with(f, A => 1) do\nend", "with(A => 1) do y\n f(y)\nend", "with()", "with(x)", "with(x, 1)", "with", " = with",
     "with(x; A => 1)", "disable_sigint(x)", "disable_sigint() do\n f(x)\nend", " disable_sigint() do f(x) end", "disable_sigint(() -> x)", "disable_sigint()", "disable_sigint(x, 1)", "disable_sigint(x; a = 1)", "disable_sigint(a = 1)", "disable_sigint", ":disable_sigint", "disable_sigint(x)[1]", "x.disable_sigint",
+    "run_in_arena(x)", "run_in_arena() do\n f(x)\nend", " run_in_arena() do f(x) end", "run_in_arena(; search_after = 5) do\n f(x)\nend", "run_in_arena(search_after = x) do\n return x\nend",
+    "run_in_arena(x; search_after = 1)", "run_in_arena(x, search_after = 1)", "run_in_arena()", "run_in_arena(x, 1)", "run_in_arena(x; a = 1)", "run_in_arena(search_after = 1)",
+    "run_in_arena(x; search_after = 1, search_after = 2)", "run_in_arena", "x.run_in_arena", "run_in_arena(x)[1]", "make_beside(x) do\n f(x)\nend", " make_beside(x) do f(x) end",
+    "make_beside(f, x)", "make_beside(() -> x, x.y)", "make_beside(x)", "make_beside()", "make_beside(f, x, 1)", "make_beside(f, x; a = 1)", "make_beside() do\nend", "make_beside",
+    "place_beside(x, f(x))", " place_beside(x, [1])[1]", "place_beside(x)", "place_beside(x, 1, 2)", "place_beside(x, a = 1)", "place_beside", "search_arena()", " search_arena()",
+    "search_arena(1)", "search_arena", "set_search_limit!(x)", "set_search_limit!()", "set_search_limit!(1, 2)", "set_search_limit!(a = 1)", "set_search_limit!", "run_in_arena(x...)", "place_beside(x...)", "run_in_arena(x; search_after)",
     "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x..., A => 1)", "with(x, y...)", "(+)(x...)", "hasmethod(x...)", "x && f(y...)", "x || (f(1, y...))", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
     "if x => 2\n end", "if x\nelseif x => 2\nend", "while x => 2\nend", "if (x => 2)\nend", "for y in x => 2\nend", "for y in (x => 2)\nend", " x => 2 => 3", " (x => 2) => 3",
     " x =>\n2", " x\n=> 2", " x=>2", " :x=>:y", " x == 1 => y == 2", " x && y => 2", " x => y || 2", " !x => -y", " x in y => 2", " x |> f => 2", " x => y |> f", " x => (1, 2)",
@@ -636,6 +701,7 @@ const PIECES = [
     "@async begin 1 end.state", "(@async f(x)).state", "(@async f(x),)", "(@async f(x), 3)", "f(@async f(x), 3)", "f(3, @async f(x))", "f(@async(f(x)), 3)", "f((@async f(x)), 3)", "[@async f(x)]", "[@async f(x), 3]", "[@async(f(x)), 3]", "[(@async f(x)), 3]", "[@async(f(x)) 3]", "x[@async f(x)]", "@async\nf(x)", "(@async\nf(x))",
     "@async x -> x", "@async y -> x, 3", "x -> @async f(x)", "x -> @async f(x), 3", "@async @async f(x)", "@async -x", "@async x -1", "@async x - 1", "@async x - 1, 2", "@async x\n- 1", "@async x -\n1", "@async(x) + 1", "@async (x) + 1", "@async(x, 1)", "@async()", "@async ()", "@async(x; a = 1)", "@async(y = 1)", "@async y = 1", "@async (y = 1)",
     "@async x ? 1 : 2", "x ? (@async 1) : 2", "x ? @async(1) : 2", "x ? @async 1 : 2", "@async x || return 1", "@async return 1", "@async return", "@async (return 1)", "x || @async f(x)", "x && @async f(x)", " && @async f(x)", " && @async(f(x)) == x", "@async f(x) do y\n f(y)\nend", "@async for y in x f(y) end", "@async while x end", "@async if x 1 end",
+    "@isdefined(x)", "@isdefined x", "@isdefined", "@isdefined()", "@isdefined (x)", "@isdefined(x, y)", "@isdefined x.y", "@isdefined(x) && y", "@isdefined x && y", "(@isdefined x) && y", "!@isdefined(x)", "!@isdefined x", "@isdefined(x) ? 1 : 2", "@isdefined x ? 1 : 2", "f(@isdefined(x), 3)", "f(@isdefined x)", "f((@isdefined x), 3)", "[@isdefined(x)]", "@isdefined(x)::Bool", "@isdefined x, y", "@isdefined(x) == y", "@isdefined x y", "@isdefined(x).y", "@isdefined(x)[1]", "@isdefined 1", "@isdefined(Int)", "x = @isdefined(y)", "return @isdefined x", "y -> @isdefined(y)",
     "@async function (y) f(y) end", "@ async f(x)", "@async\tf(x)", "@async#=c=#f(x)", "@async f(x) # c\n", "@async \$x", "@async f(\$x)", "@sync f(x)", "@lock x f(x)", "@async(f(x)) do y end", "@async f(x); y = 1", "@async f(x) 3", "@async x y", "@async [x -1]", "@async (x, 1)", "@async(x)(1)", "@async (x)(1)", "@async x'", "@async !x",
     "@async x.y", "@async x[1]", "@async :a", "@async \"a\"", "@async(\nf(x)\n)", "@async(\n# c\nf(x) # d\n)", "@async(begin f(x) end)", "@async(x -> x)", "@async(f(x),)", "@async f(x) + @async f(x)", "@async(1) + @async(2)", "@async(1) == @async 2", "!(@async x)", "!@async x", "-@async x", "@async{x}", "@async[x]", "@async.x",
     "@async[x] == 2", "@async[x][1]", "@async[x].state", "@async[x](1)", "@async[x] 2", "@async[x]'", "@async[x]::Task", "@async[x, 1]", "@async[\n1\n]", "@async[x] -1", "@async[x] ? 1 : 2", "x ? @async[1] :a", "[@async[x], 1]", "[@async[x] 1]", "[@async[x] -1]",
@@ -645,6 +711,12 @@ const PIECES = [
     "Base.Condition += 1", "Base.Condition{Int}", "with(x, Base.Condition => 1)", "with(x; Base.Condition => 1)", "invoke(Base.Condition, Tuple{})", "hasmethod(Base.Condition, Tuple{})", "hasmethod(f, Tuple{Base.Condition})", "function Base.Condition(y) end", " do Base.Condition\nend", "ccall((:f, Base.Condition), Int, ())", "const Base.Condition = 1", "struct Base.Condition end",
     "struct B <: Base.Condition end", " where {T<:Base.Condition}", " where {Base.Condition}", "const A = ScopedValue(Base.Condition)", "const A = ScopedValue{Union{Base.Condition,Nothing}}(nothing)", "x ? @async 1 :a", "x ? @async(1) :a", "@async x +1", "@async x + -1", "@async x ? -1 : 2", "@async x :2", "@async x &1", "@async x *1", "@async x <1", "@async x !y", "@async f(x -1)", "@async (x -1)", "(@async x\n -1)",
     "@async y -> y -1", "@async f(x) || -1", "f(@async while x f(y) end)", "f(@async if x f(y) end)", "f(@async function (y) f(y) end)", "f(@async try f(x) catch end)", "@async try f(x) catch end", "@async while x\n f(x)\nend", "@async f(x) where T", "@async x ::Int",
+    "@atomic x.y", "@atomic x.y = 1", "@atomic x.y += 1", " @atomic x.y -= x", "@atomic x.y += f(x)", "@atomic(x.y)", "@atomic(x.y) + 1", "@atomic(x.y += 1)", "@atomic x.y + 1",
+    "@atomic x", "@atomic x[1].y *= 0x1f", "@atomic x[1] = 1", "@atomic f(x).y = z = 1", "x.y && @atomic x.y = 1", "@atomic y::Int", "@atomic ", " @atomic", "@atomic x.y ? 1 : 2",
+    "@atomic @inbounds x.y", "@inbounds @atomic x.y", "@atomic x.y, 1", "@atomic :monotonic x.y", "@atomic(:acquire, x.y) + 1", "@atomic x.y += 1; x", "@atomic y::Int = 1", "@atomicswap x.y = 1", "@atomic :release x.y = 1", "@atomicswap :acquire x.y = f(x)", "@atomic x.y = @atomic(x.y) + 1",
+    "Threads.@spawn f(x)", "@spawn f(x)", "Threads.@spawn :default f(x)", "Threads.@spawn :default", "Threads.@spawn :default -x", "Threads.@spawn :default - x", "Threads.@spawn :default [x]",
+    "Threads.@spawn :other f(x)", "Threads.@spawn(:default, f(x))", "Threads.@spawn(f(x)).y", "Threads.@spawn", "Threads.@spawn begin f(x) end", "Threads.@spawn :default begin\n f(x)\nend",
+    "Threads .@spawn x", "Base.@spawn x", "Threads.@threads x",
     "rand()", "rand(1:6)", "rand(1:6, 3)", "rand(x, 3)", "rand(1:2:9)", "Random.seed!(1)", " Random.seed!", "Random.rand(1)", " Base.wait", " Base.fetch", " Base.notify", " Base.schedule", "wait(x)", "fetch(x)::Int", "notify(x, 1; all = false)", "schedule(x, 1, error = true)", "schedule(x; error = true)", "yield()", "yield(x)", "Base.isempty(x)", "Base.isempty()", "Base.isempty(x) = 1", " Base.isempty", "Base.isempty(x; y = 1)", "Base._wait2(x, y)", "Base._wait2(x)", "Base._wait2(f(x), y) do z\n z\n end", "errormonitor(x)", "errormonitor(@async x)", "errormonitor()", "sleep(1)", "sleep(x, 1)", "sleep()", "time()", "time() - x", "time = 1", " = time", "time", "x.time", ":time", "time_ns()", "sleep(x; a = 1)", "time -> time()", "current_task()", "Task(x)", "Task(() -> x)", "Task()", "Task", "::Task", "wait", " = wait", "wait()", "x.wait", ":wait", ":Task", "x -> wait(x)",
     "@noinline", "@noinline ", "@noinline\n", "@ noinline ", "@noinline(", "@noinline @noinline ", "@inline ", "@noinline function g(y) return y end", "@noinline function g end\n", "@noinline g(y) = y",
     "@noinline struct B end", "@noinline f(x)", "@noinline function (y) f(y) end", "@noinline #=c=# ", "@noinline;", "x = @noinline f(x)", "noinline", "noinline ",
@@ -658,6 +730,13 @@ const PIECES = [
     "Val(:a)", "Val(1)", "Val(x)", "Val()", "Val(x, x)", "Val{:a}()", "Val{:a}(x)", "Val{:a}(; x)", "Val{1}()", "Val{x}()", "Val{:a}", "Vector{Int}()", "Union{Int,Bool}(x)", "Type{Int}(x)", "Type(x)", "Int{Int}(x)", "Type", "Val", "Vector", "Vector[]", "Type = 1", "Val = 1", "Val -> 1",
     "new{Int}(x)", "new{Int}(x; a = 1)", "new{<:Int}(x)", "new{Int}", "new{}(x)", "new{Int,Bool}(x, x)", "new{typeof(x)}(x)", "new{ typeof( x ) , Int }(x, x)", "new{Int,typeof(x)}(x)", "new{typeof(x)}()", "new{typeof(x)}", "new{typeof(1)}(x)", "new{typeof(f)}(x)", "new{typeof(x, x)}(x)", "new{typeof()}(x)", "new{f(x)}(x)", "new{typeof(x),<:Int}(x, x)", "new{typeof(x),1}(x)", "new{typeof(x)}(x; a = 1)", "new{Vector{typeof(x)}}(x)", "Box{typeof(x)}(x)", "Box{typeof(x)}", "::Box{typeof(x)}", "::typeof(x)", "::typeof(f)", "::typeof( + )", "::Vector{typeof(<)}", "::Union{typeof(f),Nothing}", "::typeof()", "::typeof(f, f)", "::typeof(Box{Int})", "::typeof(1)", "::Vector{<:typeof(÷)}", "Vector{typeof(x)}(undef, 1)", "x isa typeof(x)", "x isa Box{Int}", "x isa Box{<:Int}", "x isa Box{T} where T", "x isa Vector", "x isa Type{Int}", "x isa Val{:a}", "x <: Int", "Int <: x", "<:(x, x)", "<:(x)", "<:x", "x <: Int <: Any", "<:Box{Int}",
     "hasmethod(f, Tuple{Box{Int}})", "hasmethod(f, Tuple{<:Int})", "hasmethod(f, Tuple{Val{:a}, Type{Int}})", "hasmethod(f, Tuple{Int}) where T", "ccall((:f, L), Ptr{Box{Int}}, ())",
+    "hasmethod(f, Tuple{Type{T}} where T)", "hasmethod(f, Tuple{Int,Vector{T}} where {T<:Item})", "hasmethod(f, Tuple{Int}, (:a, :b))",
+    "hasmethod(f, Tuple{Int}, ())", "hasmethod(f, x)", "hasmethod(x)", "applicable(f, x)", "applicable(f)", "applicable()", "applicable(f, x...)",
+    "applicable(f; a = 1)", "applicable(x, Int, Box{Int})", "applicable", "applicable = 1", "which(f, Tuple{Int})", "which(f, Tuple{})", "which(f, x)",
+    "which(f)", "which(x, y, 1)", "which", "which(f, Tuple{Int}).sig", "Tuple{typeof(f),Type{T}} where {T}", "Vector{T} where {T<:Item}",
+    "Box{T,S} where {T, S}", "Box{T,S} where S where T", "Vector{Box{T}} where T", "Pair{T,T} where {T}", "Union{T,Int} where T",
+    "Tuple{T,Vararg{T}} where T", "Int where T", "x <: Vector{T} where T", "x === Vector{T} where T", "f(Vector{T} where T, 1)", "(Vector{T} where T)",
+    "Vector{T} where T -> 1",
     "const A = Int", "const A = Cint", "const A = Box{Int}", "const A = Box{<:Int}", "const A = Union{Int,Bool}", "const A = Vector", "const A = Vector{T} where T", "const A = Vector{T} where {T}", "const A = nothing", "const A = length", "const A = Box{Int}(1)", "const A = Tuple{Int}", "const A{T} = Vector{T}",
     "abstract type A{T} end", "abstract type A{T} <: B{T} end", "abstract type A{T<:B} <: C end", "abstract type A{} end", "abstract type A{T, T} end", "abstract type A{T} x end", "struct B{T} x::T end", "struct B{T}x::T end", "struct B{T}<:A{T}x::T end", "struct B{T}<:A x::T end", "struct B{T}\n x::T\nend", "mutable struct B{K, V<:Item} <: C{K,V}\n x::Vector{V}\nend",
     "struct B{T}\n x::T\n function B{T}(x) where {T}\n  return new{T}(x)\n end\nend", "struct B{T}\n x::T\n function B(x::T) where {T}\n  return new{T}(x)\n end\nend", "struct B{T}\n x::T\n function B(x)\n  return new{Int}(x)\n end\nend",
@@ -671,7 +750,12 @@ const PIECES = [
     "@inbounds return x", "@inbounds begin x end", "@inline f(x) = x", "@inline @inbounds ", "@simd for y in x f(y) end",
     "@inbounds @simd ivdep for y in x end", "@simd ", "@nospecialize(x)", "@nospecialize x", "@nospecialize(y::Int)", ", @nospecialize(y::Int)",
     "Base.@propagate_inbounds ", "Base.@propagate_inbounds f(x) = x", "@propagate_inbounds ", "x == 1 && @inbounds x[1] = 2", "y -> @inbounds x[1]",
-    "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x"]
+    "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x",
+    "global g", "global g\n", "global g, h\n", "global g,", "global ", "global g(x::Int) = new(x)\n", "global g(x::Int) = x\n", "global function g end\n",
+    "global function g(x::Int) return new(x) end\n", "global @noinline g(x::Int) = new(x)\n", "@noinline global g(x::Int) = new(x)\n", "global x = 1\n", "global x::Int\n", "global length\n",
+    "global A\n", "g(x::Int) = new(x)\n", "function A.g(x::Int) return new(x) end\n", "function A.g(x::Int) return x end\n", "A.g(x::Int) = new(x)\n", "A.g(x::Int)", "A.B.g(x::Int) = new(x)\n",
+    "Base.g(x::Int) = new(x)\n", "struct B\n x::Int\n global g\n g(x::Int) = new(x)\nend\n",
+    "struct B\n x::Int\n global g, h\n # c\n function h(x) return new(x) end # d\n B(x::Int) = new(x)\n g(x) = new(x)\nend\n"]
 const PLACES = [
     "function f(x::Int)|\n return x\nend", "function f(x::Int)\n if x < 1|\n  return 1\n end\n return x\nend",
     "function f(x::Int)\n if x < 1\n  return 1\n else|\n  return 2\n end\n return x\nend", "function f(x::Int)\n y = x|\n return x\nend",
@@ -687,7 +771,9 @@ const PLACES = [
     "function f(x::Vector{Int})\n |\nend", "function f(x::Vector{Int})\n for y in x|\n  f(y)\n end\nend", "function f(x::Int)\n while x|\n  f(x)\n end\nend",
     "function f(x::Vector|)\nend", "function f(x::Int)\n return |\nend", "|", "function f(x::Int)\n x = Vector|\nend", "function f(x::Int)\n x.y| = 1\nend",
     "function f(x::Int)\n x = g(x, |)\nend", "function|(x::State, y::State)\n return x\nend",
-    "|function f(x::Int)\n return x\nend", "struct A\n x::Int\n |function A(x::Int)\n  return new(x)\n end\nend"]
+    "|function f(x::Int)\n return x\nend", "struct A\n x::Int\n |function A(x::Int)\n  return new(x)\n end\nend",
+    "struct A\n x::Int\n |global g\n g(x::Int) = new(x)\nend", "struct A\n x::Int\n global g|\n function g(x::Int)\n  return new(x)\n end\nend", "struct A\n x::Int\n global |g(x::Int) = new(x)\nend",
+    "struct A\n x::Int\n global g\n |function g(x::Int)\n  return new(x)\n end\nend"]
 
 # The parts of a text in quotes: letters, spaces and new lines, the signs after `\` that the language knows, and some that it does not know.
 const TEXT_PARTS = ["a", "word", "é", "😀", " ", "  ", "    ", "\t", "\n", "\n", "\n    ", "\n        ", "\n\t", "\n\n", "\\n", "\\t", "\\r", "\\\\", "\\\"", "\\\$",
@@ -715,6 +801,21 @@ const REFUSED_COMMAND_PARTS = ["|", "*", "?", ";", "&", "#", "{", "}", "(", ")",
 function make_random_command(random)
     make_part() = rand(random, rand(random) < 0.02 ? REFUSED_COMMAND_PARTS : COMMAND_PARTS)
     return "`" * join(make_part() for _ in 1:rand(random, 0:12)) * "`"
+end
+
+# The parts of the text of a pattern, which has no `$` with a value and no sign after a `\\` but the `"`, and some that the language or stock Julia refuses.
+const LITERAL_PARTS = ["a", "word", "[a-z]", "\\w", "\\d+", "(b|c)", "(?<n>x)", "\\1", "\\g<n>", ".", "*", "?", "^", "\$", "\$a", "\$(", "\$(a)", ")", "]", "{", " ", "\t", "é", "😀", "'", "`", "#", "\\\"", "\\\\", "\\\\\\\"", "\\"]
+const REFUSED_LITERAL_PARTS = ["\"", "\n", "\r\n", "\\\n", "\"\"\"", "\\\\\""]
+const LITERAL_FLAGS = ["", "", "", "", "i", "m", "ims", "x", "q", "in", "do", "end", "2", "I", "i2", "é", " i", "(a)", "[1]", ".pattern", "i.pattern", "\"a\""]
+const LITERAL_PLACES = ["x = VALUE", "return VALUE", "return match(VALUE, a)", "return replace(a, VALUE => VALUE)", "return [VALUE, VALUE]", "return f(x -> VALUE; b = VALUE)", "return a == VALUE && b", "return \"\$(VALUE) \$a\"",
+                        "return (VALUE).pattern", "return a isa Int ? VALUE : b", "for y in eachmatch(VALUE, a)\n  g(y)\n end", "return 2VALUE", "return -VALUE", "return (VALUE, a = VALUE)", "return :(VALUE)", "return VALUE # VALUE"]
+
+"A function with random patterns in it. The language refuses some of them, and Julia too."
+function make_literal_text(random)
+    make_part() = rand(random, rand(random) < 0.02 ? REFUSED_LITERAL_PARTS : LITERAL_PARTS)
+    make_literal(_) = string(rand(random) < 0.02 ? rand(random, ("raw", "b", "x", "r ", "Base.r", "R")) : rand(random, ("r", "r", "s")), "\"", (make_part() for _ in 1:rand(random, 0:6))..., "\"",
+                             rand(random) < 0.5 ? "" : rand(random, LITERAL_FLAGS))
+    return "function f(a, b)\n $(replace(rand(random, LITERAL_PLACES), "VALUE" => make_literal))\nend"
 end
 
 "The text of each definition of the compiler."

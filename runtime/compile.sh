@@ -11,6 +11,9 @@
 # An executable looks for each C library first in the folder `lib` beside the folder of its file, such as `bin/editor` and `lib/libSDL2.so`, and then in the
 # system. Without `--disable-new-dtags`, the linker writes the newer form of this entry, which does not hold for the libraries that such a library needs.
 #
+# An executable that compiles new code calls functions of `giulia` too, so its run process is a copy of `giulia`. `giulia` itself takes its libraries only from the system. Its entry names a
+# folder that no system has, and `giulia build` writes the folder of an executable into the copy (`server/Build.gl`). Both texts have the same length.
+#
 # The C compiler joins no two operations on floats into one, so a float has the same bits on each processor, as in Julia. The code has no marks for the
 # shadow stack of the processor, because `Task.c` goes from the stack of one task to that of another one. It has no tables for a walk of the stack, because
 # only a debugger or a profiler reads them, and they are a tenth of an executable. The option `-fasynchronous-unwind-tables` gives them back.
@@ -42,5 +45,5 @@ objects=$(ls "$work"/*.o | grep -v -e '/Main\.o$' -e '/ExecutableMain\.o$')
 cc $options "$@" -Wl,--gc-sections '-Wl,--disable-new-dtags,-rpath,$ORIGIN/../lib' -o "$work/executable" "$work/ExecutableMain.o" $(echo "$objects" | grep -v -e '/ProfileRun\.o$' -e '/Samples\.o$')
 cc "$@" -DEXECUTABLE_PATH="\"$work/executable\"" -c "$folder/ExecutableBytes.S" -o "$work/ExecutableBytes.o"
 cc "$@" -DHELP_PATH="\"$folder/Help.txt\"" -c "$folder/HelpBytes.S" -o "$work/HelpBytes.o"
-cc $options "$@" -rdynamic -o "$path.new" "$work/Main.o" $objects "$work/ExecutableBytes.o" "$work/HelpBytes.o"
+cc $options "$@" -rdynamic '-Wl,--disable-new-dtags,-rpath,/giulia/no-lib' -o "$path.new" "$work/Main.o" $objects "$work/ExecutableBytes.o" "$work/HelpBytes.o"
 mv -f "$path.new" "$path"

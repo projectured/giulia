@@ -30,7 +30,7 @@ typedef struct {
 static ServerHeader header;
 static Program program;
 enum { PATH_SIZE = 4200 };
-static char code_folder[PATH_SIZE];     // with a `/` at its end
+static LARGE_TABLE(code_folder) char code_folder[PATH_SIZE];     // with a `/` at its end
 
 // The address of the marks of the functions of the compiler. The function `n` has the slot `part_count + 1 - n`, so its mark is the
 // byte `n` at this address.
@@ -96,11 +96,11 @@ static void copy_tools(void) {
     if (rename("tools.new", "tools") < 0) fail("tools");
 }
 
-// Copies the files that `parser/groups` names, such as `compiler/Parser.gl`, to the same places in the store. The list comes last, so after a start that ended early,
-// the next one copies all of them again.
+// Copies the files that `parser/compiler-groups` names, such as `compiler/Parser.gl`, to the same places in the store. They are the files of the branches `giulia-compiler` and
+// `giulia-parser`. The lists come last, so after a start that ended early, the next one copies all of them again.
 static void copy_parser(void) {
     char path[PATH_SIZE], name[PATH_SIZE];
-    find_program_path(path, "parser/groups");
+    find_program_path(path, "parser/compiler-groups");
     FILE *names = fopen(path, "re");
     if (!names) return;
     while (fgets(name, sizeof name, names)) {
@@ -114,6 +114,8 @@ static void copy_parser(void) {
         copy_file(path, name);
     }
     fclose(names);
+    find_program_path(path, "parser/compiler-groups");
+    copy_file(path, "parser/compiler-groups");
     find_program_path(path, "parser/groups");
     copy_file(path, "parser/groups.new");
     if (rename("parser/groups.new", "parser/groups") < 0) fail("parser/groups");

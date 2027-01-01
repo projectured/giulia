@@ -74,7 +74,7 @@ static RequestHeader header;
 static SideInput inputs[2];
 static Program program;
 static int answer_file;                 // the number of the file of the answer
-static Side sides[2];                   // the run of the old program and that of the new one
+static LARGE_TABLE(sides) Side sides[2];   // the run of the old program and that of the new one
 static jmp_buf main_place;              // where the process goes on when a run stops
 static Side *volatile current;          // the run that has the processor, or NULL
 static volatile bool is_new_run_over_time;      // the run of the new program did not end in its time
@@ -90,14 +90,14 @@ static struct {
     const Call *receiver;
 } open_difference;
 
-static Description place, old_value, new_value;
-static CallList difference_calls, fault_calls;
+static LARGE_TABLE(new_value) Description place, old_value, new_value;
+static LARGE_TABLE(difference_calls) CallList difference_calls, fault_calls;
 
 // The calls of the test itself, when its run is alone. The call number `n` from 0 on has the place `n % CALL_LIMIT`.
-static CallList last_calls;
+static LARGE_TABLE(last_calls) CallList last_calls;
 static Call no_call;                    // a run that awaits this call stops only at its own end
 static bool is_alone;
-static KeptOutput output, error_output; // what the run of the new program printed, and its text for `stderr`
+static LARGE_TABLE(output) KeptOutput output, error_output; // what the run of the new program printed, and its text for `stderr`
 
 // ------------------------------------------------------------------------------------------------------------------------ the runs
 
@@ -280,6 +280,7 @@ static void continue_run(Side *side, Call *awaited) {
 
 // A function without the first kind of code gets the second one.
 static void fill_table(Program *table, const int64_t *offsets, const int64_t *other_offsets) {
+    table->missing_entry = (char *)stop_unknown_function;
     for (int64_t slot = 1; slot <= header.slot_count; slot++) {
         int64_t offset = offsets[slot] >= 0 ? offsets[slot] : other_offsets[slot];
         table->table[slot] = offset >= 0 ? (char *)get_code(&program, offset) : (char *)stop_unknown_function;
@@ -311,11 +312,12 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.note_write = note;
     machine.names = table->names;
     machine.name_count = table->slot_count;
+    machine.missing_entry = table->missing_entry;
     machine.field_names = table->field_names;
     machine.scoped_values = &side->scoped_values;
     machine.touched_values = &side->touched_values;
     machine.constant_values = &side->constant_values;
-    map_constants(&machine, table->slot_count);
+    map_constants(&machine, table->table, table == &side->inner);
     if (side == &sides[1]) {
         machine.take_output = keep_run_output;
         machine.take_error_output = keep_run_error_output;

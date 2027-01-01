@@ -1,6 +1,6 @@
 # The places that a method of `convert` fills: a field, an element, `push!`, an array, the result of a method, `new` and a scoped value. Each call is compared with stock Julia.
 
-load_helpers("CallComparison", "LanguageRun", "LanguageText")
+load_helpers("CallComparison", "KeptObjects", "LanguageRun", "LanguageText")
 
 const PLACE_PROGRAM = """
     abstract type Shape end
@@ -324,6 +324,148 @@ const PART_PLACES = ["set_fields(#)", "set_limits(#)", "set_from_tuple(#)", "set
     @test find_call_differences(PART_PROGRAM, [calls; exact]) == []
     @test find_call_differences(PART_PROGRAM, ["show_order(order_$name)" for name in ["parts", "open_parts", "part_bounds"]]) == []
     @test find_missing_facts(PART_PROGRAM, [replace(place, "#" => "hide(1)") for place in PART_PLACES]) == []
+end
+
+# The places of a tuple type. Each part of the value changes into the type of its part, also one whose type only the run knows. No program here has a method of `convert`.
+const ROW = "@NamedTuple{name::Symbol,width::Float64}"
+const LINE = "Tuple{Symbol,Float64,Union{Nothing,Float64},Int}"
+const TUPLE_PROGRAM = """
+    mutable struct Table
+        row::$ROW
+        last::Union{Nothing,$ROW}
+        line::$LINE
+    end
+    struct Frame
+        row::$ROW
+        line::Union{Nothing,$LINE}
+        function Frame(name, width)
+            return new((name = name, width = width), (name, width, width, 1))
+        end
+    end
+    struct View
+        row::$ROW
+        parts::@NamedTuple{pair::Tuple{Float64,Int},kind::Union{Nothing,Symbol}}
+    end
+    struct Bag
+        row::$ROW
+    end
+    function Bag(count::Int, width::Float64)
+        return Bag((name = :bag, width = count * width))
+    end
+    @noinline function hide(value)
+        return value
+    end
+    function make_table()
+        return Table((name = :none, width = 0.5), nothing, (:none, 0.5, nothing, 0))
+    end
+    function set_row(name, width)
+        table = make_table()
+        table.row = (name = name, width = width)
+        table.last = (name = name, width = width)
+        return string(table.row, table.last)
+    end
+    function set_line(name, width)
+        table = make_table()
+        table.line = (name, width, width, 1)
+        return string(table.line)
+    end
+    function set_count(name, width)
+        table = make_table()
+        table.line = (:count, 1, nothing, width)
+        return string(table.line)
+    end
+    function set_by_name(name, width)
+        table = make_table()
+        setproperty!(table, :last, (name = name, width = width))
+        return string(table.last)
+    end
+    function set_part(name, width)
+        table = make_table()
+        table.row, table.last = (name = name, width = width), (name = :last, width = width)
+        return string(table.row, table.last)
+    end
+    function set_element(name, width)
+        rows = $ROW[(name = :none, width = 0.5)]
+        rows[1] = (name = name, width = width)
+        lines = Union{Nothing,$LINE}[nothing]
+        lines[1] = (name, width, width, 1)
+        return string(rows[1], lines[1])
+    end
+    function push_rows(name, width)
+        rows = $ROW[]
+        push!(rows, (name = name, width = width))
+        push!(rows, (name = :last, width = width))
+        lines = Union{Nothing,$LINE}[]
+        push!(lines, (name, width, width, 1))
+        return string(length(rows), rows[1], rows[2], lines[1])
+    end
+    function make_array(name, width)
+        rows = $ROW[(name = name, width = width), (name = :last, width = 1)]
+        return string(length(rows), rows[1], rows[2])
+    end
+    function make_structs(name, width)
+        view = View((name = name, width = width), (pair = (width, 1), kind = name))
+        return string(view.row, view.parts, Frame(name, width).row, Frame(name, width).line)
+    end
+    function give_row(name, width)::$ROW
+        return (name = name, width = width)
+    end
+    function give_line(name, width)::Union{Nothing,$LINE}
+        return (name, width, width, 1)
+    end
+    function keep_row(name, width)
+        row::$ROW = (name = :first, width = 1)
+        first = string(row)
+        row = (name = name, width = width)
+        return string(first, row, row.width + 1)
+    end
+    function keep_shared_row(name, width)
+        row::$ROW = (name = :first, width = 1)
+        change = () -> begin
+            row = (name = name, width = width)
+            return nothing
+        end
+        change()
+        return string(row)
+    end
+    function change_row(name, width)
+        return string(convert($ROW, (name = name, width = width)), convert(Union{Nothing,$LINE}, (name, width, width, 1)))
+    end
+    function list_rows(name, width)
+        rows = $ROW[]
+        for index in 1:200
+            push!(rows, (name = name, width = width))
+        end
+        total = 0.0
+        for row in rows
+            total += row.width
+        end
+        return string(total)
+    end
+    """
+const TUPLE_PLACES = ["set_row", "set_line", "set_count", "set_by_name", "set_part", "set_element", "push_rows", "make_array", "make_structs", "string(give_row", "string(give_line", "keep_row",
+                      "keep_shared_row", "change_row", "list_rows"]
+
+"The calls of the places with some values."
+list_tuple_calls(values) = [string(place, "(", value, ")", ")"^count('(', place)) for place in TUPLE_PLACES for value in values]
+
+@testset "a place changes each part of a tuple as in stock Julia" begin
+    open_values = ["hide(:name), hide($width)" for width in ["1", "2.5", "UInt8(5)", "true", "'a'", "nothing", ":width", "\"text\"", "(1, 2)"]]
+    calls = list_tuple_calls([open_values; "hide(1), hide(1)"; "hide(\"text\"), hide(2.5)"; ":name, hide(3)"; "hide(:name), 3"])
+    @test find_call_differences(TUPLE_PROGRAM, calls) == []
+    @test find_call_differences(TUPLE_PROGRAM, list_tuple_calls([":name, 1", ":name, 2.0", ":name, UInt8(3)", ":name, true"])) == []
+    @test find_memory_differences(ask_about(first(make_call_program(TUPLE_PROGRAM, calls)))) == []
+end
+
+@testset "a place refuses a tuple with another count, with other names or with a part that never fits" begin
+    find_messages(body) = [message for (_, _, message) in find_errors(ask_about(TUPLE_PROGRAM * "function check(name)\n    rows = $ROW[]\n    lines = $LINE[]\n    $body\n    return 0\nend\n"))]
+    for body in ["push!(rows, (width = 1, name = name))", "push!(rows, (name = name,))", "push!(rows, (name, 1))", "push!(rows, (name = name, width = \"text\"))", "push!(rows, (name = \"text\", width = name))",
+                 "push!(lines, (name, 1, 2))", "push!(lines, (name, 1, 2, nothing))"]
+        @test only(find_messages(body)) |> contains("needs")
+    end
+    @test find_messages("push!(rows, (name = name, width = 1))\n    push!(lines, (name, name, 1, 2))") == []
+    # A struct with a method of its own gets each value that changes as an open value, and the run changes no tuple.
+    @test only(find_messages("Bag((name = :bag, width = 1))")) |> contains("there is no Bag(")
 end
 
 # A value of a union: a method takes some of its types, the place holds others, and none takes `nothing`.
@@ -773,12 +915,12 @@ end
     printing = STOPPING_PROGRAM * "function Base.convert(::Type{Radius}, value::Int)\n println(\"change\")\n return Radius(value)\nend\n"
     circle = STOPPING_PROGRAM * "function Base.convert(::Type{Radius}, value::Int)\n return get_loop()\nend\nfunction get_loop()\n items = Radius[1]\n return items[1]\nend\n"
     for (text, name) in (printing * "const FIRST::Radius = 1\n" => "convert(Type{Radius}, Int)", printing * "const OTHER::Union{Nothing,Radius} = 1\n" => "convert(Type{Radius}, Int)",
-                         printing * "function use_it()::Radius\n declares(no_outside_effect)\n return 1\nend\n" => "convert(Type{Radius}, Int)",
-                         printing * "function use_it()::Radius\n keeps(no_outside_effect)\n return 1\nend\n" => "convert(Type{Radius}, Int)",
-                         printing * "function use_it()\n keeps(no_outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Radius}, Int)",
+                         printing * "function use_it()::Radius\n declares(!outside_effect)\n return 1\nend\n" => "convert(Type{Radius}, Int)",
+                         printing * "function use_it()::Radius\n keeps(!outside_effect)\n return 1\nend\n" => "convert(Type{Radius}, Int)",
+                         printing * "function use_it()\n keeps(!outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Radius}, Int)",
                          STOPPING_PROGRAM * "function Base.convert(::Type{Union{Nothing,Radius}}, value::Int)\n println(\"change\")\n return Radius(value)\nend\n" *
-                             "function use_it()\n keeps(no_outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Union{Nothing,Radius}}, Int)",
-                         printing * "function use_it()\n keeps(no_outside_effect)\n items = [Radius(3)]\n items[1], count = 1, 2\n return count\nend\n" => "it selects its method when the program runs",
+                             "function use_it()\n keeps(!outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Union{Nothing,Radius}}, Int)",
+                         printing * "function use_it()\n keeps(!outside_effect)\n items = [Radius(3)]\n items[1], count = 1, 2\n return count\nend\n" => "it selects its method when the program runs",
                          circle => "convert(Type{Radius}, Int)")
         messages = [message for (_, _, message) in find_errors(ask_about(text))]
         @test any(contains(name), messages)

@@ -61,10 +61,133 @@ function get_shown_name(bound::BoundProgram, index::Int)
     return get_exact_name(bound, index)
 end
 
+# ------------------------------------------------------------------------------------------------------------------------- the order of a union
+
+# A pair of braces in a text that gets names, from its start on. `first` is the place behind the `{`, and `commas` are the places of the commas between its parts.
+mutable struct ShownBraces
+    first::Int
+    is_union::Bool
+    commas::Vector{Int}
+    open_calls::Int                          # the `(` without an end, as in `Union{closure 1 of f(Int, Int),Label}`
+    has_name::Bool                           # whether a name stands in the place of a long number
+    has_mark::Bool                           # whether a long number is left
+end
+
+# A text of the compiler that gets names in the place of long numbers. The types of a union have the order of their long numbers there, which are random, so two stores with one program
+# have two orders. The text with names has the order of a print (`list_shown_members`). Only a union that gets a name changes, so the text of a program that is in the message stays. A union
+# with a long number that is left stays too: `write_stored_names` puts the last names in.
+struct NameWriter
+    bytes::Vector{UInt8}
+    braces::Vector{ShownBraces}              # those without an end, the outer ones first
+end
+
+function make_name_writer()
+    return NameWriter(UInt8[], ShownBraces[])
+end
+
+function add_shown_name!(writer::NameWriter, name::String)
+    append_text!(writer.bytes, name)
+    if length(writer.braces) > 0
+        writer.braces[length(writer.braces)].has_name = true
+    end
+end
+
+function add_shown_byte!(writer::NameWriter, byte::UInt8)
+    push!(writer.bytes, byte)
+    if byte == 123
+        push!(writer.braces, ShownBraces(length(writer.bytes) + 1, has_union_end(writer.bytes), Int[], 0, false, false))
+        return
+    elseif length(writer.braces) == 0
+        return
+    end
+    braces = writer.braces[length(writer.braces)]
+    if byte == THING_MARK
+        braces.has_mark = true
+    elseif byte == 40
+        braces.open_calls = braces.open_calls + 1
+    elseif byte == 41
+        braces.open_calls = braces.open_calls - 1
+    elseif byte == 44 && braces.open_calls == 0
+        push!(braces.commas, length(writer.bytes))
+    elseif byte == 125
+        pop!(writer.braces)
+        if braces.is_union && braces.has_name && !braces.has_mark
+            sort_shown_members!(writer.bytes, braces)
+        end
+        if length(writer.braces) > 0
+            outer = writer.braces[length(writer.braces)]
+            outer.has_name = outer.has_name || braces.has_name
+            outer.has_mark = outer.has_mark || braces.has_mark
+        end
+    end
+end
+
+# Whether a text ends with `Union{`, and not with the name of another type, such as `TextUnion{`.
+function has_union_end(bytes::Vector{UInt8})
+    start = "Union{"
+    first = length(bytes) - ncodeunits(start)
+    if first < 0
+        return false
+    end
+    for index in 1:ncodeunits(start)
+        if bytes[first + index] != codeunit(start, index)
+            return false
+        end
+    end
+    return first == 0 || !is_name_start(Int(bytes[first])) && !is_digit(Int(bytes[first])) && bytes[first] < 128
+end
+
+# Give the types of the union at the end of a text the order of a print. A comma with a space behind it is one of `get_julia_union_name`, which has this order.
+function sort_shown_members!(bytes::Vector{UInt8}, braces::ShownBraces)
+    if length(braces.commas) == 0 || bytes[braces.commas[1] + 1] == 32
+        return
+    end
+    first_texts = String[]                   # `Missing` and `Nothing`
+    members = String[]
+    order_texts = String[]
+    push!(braces.commas, length(bytes))
+    first = braces.first
+    for comma in braces.commas
+        part = UInt8[]
+        for index in first:(comma - 1)
+            push!(part, bytes[index])
+        end
+        first = comma + 1
+        member = make_text(part)
+        if member == "Missing" || member == "Nothing"
+            push!(first_texts, member)
+            continue
+        end
+        text = member
+        if has_text_at(member, 1, CLOSURE_TYPE_START) || has_text_at(member, 1, NAMED_FUNCTION_TYPE_START)
+            text = show_function_types(member)
+        end
+        push!(members, member)
+        push!(order_texts, text)
+        place = length(members)
+        while place > 1 && is_before(text, order_texts[place - 1])
+            members[place] = members[place - 1]
+            order_texts[place] = order_texts[place - 1]
+            place = place - 1
+        end
+        members[place] = member
+        order_texts[place] = text
+    end
+    sort_texts!(first_texts)
+    for member in members
+        push!(first_texts, member)
+    end
+    while length(bytes) >= braces.first
+        pop!(bytes)
+    end
+    append_text!(bytes, join_texts(first_texts, ","))
+    append_byte!(bytes, 125)
+end
+
 # Put names into a text with the long numbers of things, such as a message or a slot. Two `~` ask for the name with its number. The types of functions
 # get the text that a person reads.
 function write_names(bound::BoundProgram, text::String)::String
-    bytes = UInt8[]
+    writer = make_name_writer()
     index = 1
     while index <= ncodeunits(text)
         is_exact = peek_byte(text, index) == THING_MARK && has_thing_number(text, index + 1)
@@ -77,18 +200,18 @@ function write_names(bound::BoundProgram, text::String)::String
             thing = find_known_thing!(bound, get_number!(bound.program.names, get_text_part(text, first, first + THING_NUMBER_SIZE - 1)))
         end
         if thing == 0 || load_thing!(bound, thing).name == 0 && !is_macro_call_thing(load_thing!(bound, thing))
-            push!(bytes, codeunit(text, index))
+            add_shown_byte!(writer, codeunit(text, index))
             index = index + 1
         else
             if is_exact
-                append_text!(bytes, get_exact_name(bound, thing))
+                add_shown_name!(writer, get_exact_name(bound, thing))
             else
-                append_text!(bytes, get_shown_name(bound, thing))
+                add_shown_name!(writer, get_shown_name(bound, thing))
             end
             index = first + THING_NUMBER_SIZE
         end
     end
-    return show_function_types(make_text(bytes))
+    return show_function_types(make_text(writer.bytes))
 end
 
 # The definition of a thing with names in the place of numbers. The numbers of its nodes are those of the content. In a file of git, what the text
@@ -99,16 +222,27 @@ function make_shown_definition(bound::BoundProgram, index::Int, is_for_file::Boo
         answer = read_method_answer(bound, index)
         unfit = answer.field_nodes
     end
-    definition = show_names!(bound, read_content(bound, index), unfit, is_for_file)
+    content = read_content(bound, index)
+    inner = list_inner_methods(bound, index)
+    places = Int[]
+    for method in inner
+        owner = load_thing!(bound, load_thing!(bound, method).owner)
+        push!(places, find_global_place(content.tree, owner.number))
+    end
+    definition = show_names!(bound, content, unfit, is_for_file)
     show_call_number!(bound, index, definition.tree, is_for_file)
-    for method in list_inner_methods(bound, index)
-        add_inner_method!(definition, make_shown_definition(bound, method, is_for_file))
+    if length(inner) > 0
+        methods = Definition[]
+        for method in inner
+            push!(methods, make_shown_definition(bound, method, is_for_file))
+        end
+        add_inner_methods!(definition, methods, places)
     end
     return definition
 end
 
 # The methods that the text of a struct has inside it, in the order of the group: those that make the value with `new` and lie in the group of
-# the struct, as Julia reads them only there.
+# the struct, as Julia reads them only there. They are methods of the struct, and of the functions that the struct names in a `global`.
 function list_inner_methods(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     methods = Int[]
@@ -121,36 +255,132 @@ function list_inner_methods(bound::BoundProgram, index::Int)
             push!(methods, member)
         end
     end
+    if find_part(thing.content, "global ", 1) != 0
+        for name in list_global_functions(ask_tree(bound.program, thing.slot))
+            for member in list_function_methods(bound, name)
+                if load_thing!(bound, member).group == thing.group && find_struct_around(bound, member) == index
+                    push!(methods, member)
+                end
+            end
+        end
+    end
     return sort_things(bound, methods)
+end
+
+# The functions of the program that the `global` lines of a struct name.
+function list_global_functions(tree::Node)
+    names = Int[]
+    for child in tree.children
+        if child.kind == NODE_GLOBAL
+            for part in child.children
+                add_name!(names, part.name)
+            end
+        end
+    end
+    return names
+end
+
+# The methods of a function with a long number, or none for another name.
+function list_function_methods(bound::BoundProgram, name::Int)
+    index = find_known_thing!(bound, name)
+    if index == 0 || load_thing!(bound, index).kind != NODE_FUNCTION_NAME
+        return Int[]
+    end
+    return list_thing_methods(bound, index)
+end
+
+# The struct whose value a method of another function makes with `new`, or 0.
+function find_struct_around(bound::BoundProgram, index::Int)
+    method = load_thing!(bound, index)
+    if method.kind != NODE_FUNCTION || find_part(method.content, "new", 1) == 0
+        return 0
+    end
+    name = find_inside(ask_tree(bound.program, method.slot)).name
+    if name == 0
+        return 0
+    end
+    return find_known_thing!(bound, name)
 end
 
 # Whether a method stands inside the text of its struct.
 function is_inner_method(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
-    return thing.kind == NODE_FUNCTION && has_number(list_inner_methods(bound, thing.owner), index)
+    if thing.kind != NODE_FUNCTION
+        return false
+    end
+    around = find_struct_around(bound, index)
+    if around != 0
+        return has_number(list_inner_methods(bound, around), index)
+    end
+    return has_number(list_inner_methods(bound, thing.owner), index)
 end
 
-# Put a method into the tree of its struct, after the fields and before the type parameters, which are always the last child. Its nodes get the numbers after those
-# of the struct and of the methods before it.
-function add_inner_method!(definition::Definition, method::Definition)
-    children = definition.tree.children
-    offset = definition.tree.number
-    for child in children
-        last = get_last_number(child)
-        if last > offset
-            offset = last
+# The place in the children of a struct of the `global` that names a function, or 0.
+function find_global_place(tree::Node, name::Int)
+    for place in 1:length(tree.children)
+        child = tree.children[place]
+        if child.kind == NODE_GLOBAL && has_global_function(make_node(NODE_BLOCK, 0, [child]), name)
+            return place
         end
     end
-    if has_type_parameters(definition.tree)
-        parameters = pop!(children)
-        push!(children, method.tree)
-        push!(children, parameters)
-    else
-        push!(children, method.tree)
+    return 0
+end
+
+# Put methods into the tree of their struct, after the fields and before the type parameters, which are always the last child. `places` has the place of the `global` for each method,
+# or 0 for a method of the struct. Such a line stands before the first method that needs it or a line after it. When it has the line of a function, the word stands before each method of
+# this function in its place, and only a line with a comment stays.
+function add_inner_methods!(definition::Definition, methods::Vector{Definition}, places::Vector{Int})
+    lines = definition.tree.children
+    children = Node[]
+    parameters = Node[]
+    for child in lines
+        if child.kind == NODE_TYPE_PARAMETERS
+            push!(parameters, child)
+        elseif child.kind != NODE_GLOBAL
+            push!(children, child)
+        end
     end
-    number_nodes!(method.tree, offset + 1)
-    for note in method.notes
-        push!(definition.notes, Note(note.node + offset, note.kind, note.text))
+    next = length(children) + 1
+    offset = get_last_number(definition.tree)
+    for index in 1:length(methods)
+        method = methods[index]
+        number_nodes!(method.tree, offset + 1)
+        for note in method.notes
+            push!(definition.notes, Note(note.node + offset, note.kind, note.text))
+        end
+        offset = get_last_number(method.tree)
+        find_inside(method.tree).name = 0
+        while next <= places[index]
+            add_global_line!(children, definition, lines[next], has_number(places, next))
+            next = next + 1
+        end
+        if places[index] != 0 && has_function_line(lines[places[index]])
+            push!(children, make_node(NODE_GLOBAL, 0, [method.tree]))
+        else
+            push!(children, method.tree)
+        end
+    end
+    while next <= length(lines) && lines[next].kind == NODE_GLOBAL
+        add_global_line!(children, definition, lines[next], has_number(places, next))
+        next = next + 1
+    end
+    definition.tree.children = join_nodes(children, parameters)
+    number_moved_nodes!(definition)
+end
+
+# Whether a `global` has the line of a function, as `global function reset_size end`.
+function has_function_line(line::Node)
+    return line.children[1].kind == NODE_FUNCTION_NAME
+end
+
+# Add a `global` of a struct. `has_method` says that the text of the struct has a method of its function.
+function add_global_line!(children::Vector{Node}, definition::Definition, line::Node, has_method::Bool)
+    has_comment = false
+    for note in definition.notes
+        has_comment = has_comment || note.node >= line.number && note.node <= get_last_number(line)
+    end
+    if !has_method || !has_function_line(line) || has_comment
+        push!(children, line)
     end
 end
 
@@ -333,9 +563,11 @@ function get_called_name(program::Program, slot::Int)
 end
 
 # A call as an agent reads it. `arguments` are the printed values in their parentheses: `wrap(5)`, and `AtLeast(3)(5)` for the call of a value, which is the first one.
-# The computation of a constant has the name of the constant.
+# The computation of a constant has the name of the constant, and that of a literal such as `r"[a-z]+"` is the literal.
 function show_call(program::Program, slot::Int, arguments::String)
-    if has_slot_start(program.names, slot, CONSTANT_SLOT_START)
+    if has_slot_start(program.names, slot, LITERAL_SLOT_START)
+        return get_slot_literal(program.names, slot)
+    elseif has_slot_start(program.names, slot, CONSTANT_SLOT_START)
         return ask_shown_name(program, get_constant_name(program, slot))
     end
     name = get_called_name(program, slot)
@@ -408,7 +640,7 @@ function find_slot_thing(bound::BoundProgram, slot::Int)
         return find_known_thing!(bound, get_shown_slot(bound.program.names, slot))
     end
     # A method of `Box{T}` belongs to the struct `Box`.
-    owner = find_known_thing!(bound, get_type_name(bound.program.names, name))
+    owner = find_known_thing!(bound, get_method_owner(bound.program.names, name))
     if owner != 0
         for index in load_members!(bound, owner)
             if load_thing!(bound, index).slot == slot

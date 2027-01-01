@@ -7,6 +7,10 @@
 # The first value is the result of the slot `first DEPTH()`, a method that the compiler makes from the definition. So the type of the scoped value is
 # the result type of this method, a read that finds no `with` marks its slot, and an edit of the first value reaches the reads as an edit of a method
 # does. The run process has one pointer for each scoped value, in the form of a value of an open type, at the number of this slot.
+#
+# A first value that is no literal, as in `const CURRENT = ScopedValue{Shape}(make_shape())`, is also the value of a computed constant (`ComputedConstant.gl`). The definition has the
+# form of such a constant, and the list without arguments has the name `ScopedValue`. So the program computes the first value at the first read that finds no `with`, one time in each
+# process, and nothing can change it. The method `first CURRENT()` returns the value of `value CURRENT()`.
 
 const FIRST_SLOT_START = "first "
 
@@ -14,11 +18,28 @@ const FIRST_SLOT_START = "first "
 const SCOPED_READ_NAME = "getindex(ScopedValue)"
 
 function is_scoped_value(tree::Node)
-    return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_CALL && tree.children[1].name == NAME_SCOPED_VALUE
+    return tree.kind == NODE_CONSTANT && (tree.children[1].kind == NODE_CALL || tree.children[1].kind == NODE_LIST) && tree.children[1].name == NAME_SCOPED_VALUE
+end
+
+# The children of the definition of a scoped value whose first value is no literal, from the call of `ScopedValue`.
+function make_scoped_parts(names::TextTable, call::Node)
+    value = call.children[1]
+    type = make_node(NODE_NONE, 0, Node[])
+    if value.kind == NODE_TYPED_VALUE
+        type = value.children[2]
+        value = value.children[1]
+    end
+    parts = make_constant_parts(names, value, type)
+    # The list has the place of the call, which `get_written_value` makes again.
+    parts[1] = Node(NODE_LIST, NAME_SCOPED_VALUE, Node[], call.first, call.last, call.line, 0, 0, 0)
+    return parts
 end
 
 function get_first_value(tree::Node)::Node
     requires(is_scoped_value(tree))
+    if is_computed_constant(tree)
+        return get_constant_value(tree)
+    end
     value = tree.children[1].children[1]
     if value.kind == NODE_TYPED_VALUE
         return value.children[1]
@@ -29,6 +50,9 @@ end
 # The written type of a scoped value, or a `NODE_NONE`.
 function get_scoped_type(tree::Node)::Node
     requires(is_scoped_value(tree))
+    if is_computed_constant(tree)
+        return tree.children[2]
+    end
     value = tree.children[1].children[1]
     if value.kind == NODE_TYPED_VALUE
         return value.children[2]
@@ -62,12 +86,19 @@ function make_first_tree(program::Program, slot::Int)
     if !is_scoped_value(tree)
         return make_node(NODE_NONE, 0, Node[])
     end
-    block = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, 0, [get_first_value(tree)])])
+    value = get_first_value(tree)
+    if is_computed_constant(tree)
+        # Only in this method, the name of the scoped value is a value: that of `value DEPTH()`.
+        value = make_name_node(name)
+    end
+    block = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, 0, [value])])
     return make_node(NODE_FUNCTION, name, [make_node(NODE_LIST, 0, Node[]), get_scoped_type(tree), block])
 end
 
-# The layout of a scoped value holds only the errors of its definition: a type that the program does not have, and a first value of another type.
+# The layout of a scoped value holds only the errors of its definition: a type that the program does not have, and a first value of another type. The method
+# `first SCALE()` changes a number into the type, as in `ScopedValue{Float64}(1)`. A computed first value has no layout, because its errors are those of its method.
 function make_scoped_layout(program::Program, tree::Node)
+    requires(!is_computed_constant(tree))
     layout = make_layout(false)
     layout.is_abstract = true
     type = get_scoped_type(tree)
@@ -77,7 +108,7 @@ function make_scoped_layout(program::Program, tree::Node)
     add_field_type!(program, layout, type, type.name)
     value = get_first_value(tree)
     found = get_literal_type(program.names, value)
-    if is_layout_valid(layout) && !is_subtype(program, found, type.name)
+    if is_layout_valid(layout) && !is_subtype(program, found, type.name) && find_placed_type(program, found, type.name) == 0
         add_layout_error!(layout, value, combine_texts(["the scoped value ", get_text(program.names, tree.name), " needs ", get_text(program.names, type.name),
             ", its first value gives ", get_text(program.names, found)]))
     end
@@ -108,6 +139,11 @@ end
 # The type of `T[]`, an empty array with elements of the type `T`, or of `DEPTH[]`, the value of a scoped value. The parser does not know which one it is.
 function find_empty_index_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
+    if makes_list_of_value(node)
+        node.kind = NODE_INDEX
+        node.name = 0
+        return find_index_type!(checker, node)
+    end
     name = node.children[1].name
     node.target = 0
     if is_scoped_name(checker.program, name)
@@ -120,23 +156,28 @@ function find_empty_index_type!(checker::FunctionChecker, node::Node)
     return open_code_type(checker, get_vector_type(names, type))
 end
 
-# Whether a function of the language calls its first value: `with(f, NAME => value)` and `disable_sigint(f)`. Such a call gives what `f` gives.
+# Whether a function of the language calls its first value: `with(f, NAME => value)`, `disable_sigint(f)`, `run_in_arena(f)` and `make_beside(f, owner)`. Such a
+# call gives what `f` gives.
 function calls_first_value(name::Int)
-    return name == NAME_WITH || name == NAME_DISABLE_SIGINT
+    return name == NAME_WITH || name == NAME_DISABLE_SIGINT || name == NAME_RUN_IN_ARENA || name == NAME_MAKE_BESIDE
 end
 
-# The type of `with(f, NAME => value)` or `disable_sigint(f)` is the one of the call of `f`, which becomes a node of its own: the first child of the
-# node, with its number. A pair targets the slot `first NAME()`.
-function find_with_type!(checker::FunctionChecker, node::Node)::Int
-    program = checker.program
-    names = program.names
+# The type of such a call is the one of the call of `f`, which becomes a node of its own: the first child of the node, with its number.
+function find_first_call_type!(checker::FunctionChecker, node::Node)::Int
     call = node.children[1]
     if call.kind != NODE_VALUE_CALL || call.number != node.number
         call = make_node(NODE_VALUE_CALL, 0, [node.children[1]])
         call.number = node.number
         node.children[1] = call
     end
-    type = keep_call_type!(call, find_value_call_type!(checker, call))
+    return keep_call_type!(call, find_value_call_type!(checker, call))
+end
+
+# The type of `with(f, NAME => value)`. A pair targets the slot `first NAME()`.
+function find_with_type!(checker::FunctionChecker, node::Node)::Int
+    program = checker.program
+    names = program.names
+    type = find_first_call_type!(checker, node)
     for index in 2:length(node.children)
         pair = node.children[index]
         name = pair.children[1].name
@@ -225,7 +266,7 @@ function write_with!(writer::LlvmWriter, node::Node)
     return result
 end
 
-# The call of the first value of a `with` or of a `disable_sigint`, whose code is `called`.
+# The call of the first value of a node for which `calls_first_value` is true. `called` is the code of this value.
 function write_first_call!(writer::LlvmWriter, call::Node, called::String)
     checker = writer.checker
     if call.name != 0

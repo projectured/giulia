@@ -102,7 +102,7 @@ function find_written_parts(text)
     compiler = CompilerInJulia
     reading = compiler.make_code_reading(text)
     lexer = compiler.read_tokens(text, reading.names)
-    maker = compiler.WrittenMaker(reading.names, compiler.Node[], compiler.NoteReader(text, lexer.comments, 1, compiler.Note[], false), fill(false, length(lexer.comments)))
+    maker = compiler.WrittenMaker(reading.names, compiler.Node[], compiler.NoteReader(text, lexer.comments, 1, compiler.Note[], false, false), fill(false, length(lexer.comments)))
     places = Int[]
     trees = compiler.read_written_statements!(reading, lexer.tokens, places)
     parser = compiler.make_parser(text, reading.names, lexer.tokens)

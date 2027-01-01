@@ -1,0 +1,349 @@
+# The versions of a program that changes itself while it runs. The first version is that of the file, and each edit adds another one (`ProgramEdit.gl`). `ProgramChange.gl` changes the program that
+# runs from one version to another.
+#
+# **A version has only its differences.** The process prepares a version when an edit made it, or at the first change to it. It compares the version with that of now, and compiles each function that has
+# another code and that the process has. So the change itself compiles nothing. A code has a name, so two versions with the same code of a function share it.
+#
+# **The search for the changed codes** starts with the answers of the check that are other ones in the new version, and goes on in the table `build_readers` and in the rows that the process has about its
+# own codes (`server/BuildReaders.gl`). So its work grows with the change, and not with the program.
+#
+# `VersionState.gl` has the closures and the constants, whose values can be older than the version of now.
+
+# A version of the program in this process.
+mutable struct ProgramVersion
+    program::Int                             # its number in the store
+    base::Int                                # the place of the version with which it was compared, or 0 for that of the file
+    numbers::Vector{Int}                     # the slots with another code than in `base`, by their numbers in the process
+    codes::NumberMap                         # and these codes, as in a `CodeTable`
+    states::NumberMap                        # the state of each closure and of each constant that the process knows in the version, by its number in `VersionStates`
+    scoped::Vector{String}                   # the slots `first DEPTH()` of the scoped values with another type than in `base`
+    structs::Vector{String}                  # the types whose fields can be other ones than in `base`: the name of a struct with another text, and each type with other fields, such as `Box{Int}`
+    table::Int                               # the place of the table that the version left behind, or 0
+end
+
+function make_program_version(program::Int, base::Int)
+    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), String[], String[], 0)
+end
+
+function copy_number_map(map::NumberMap)
+    return NumberMap(copy(map.keys), copy(map.values), map.count)
+end
+
+# The code of a slot in a version. A version knows the slots of the file and those that it was compared about. `UNKNOWN_CODE` is the answer for a slot that new code or a first call of another version brought.
+function find_version_code(new_code::NewCode, place::Int, number::Int)::Int
+    while place != 0
+        code = find_value(new_code.versions[place].codes, number)
+        if code != CODE_OF_FILE
+            return code
+        end
+        place = new_code.versions[place].base
+    end
+    return has_file_slot(new_code.process, number) ? CODE_OF_FILE : UNKNOWN_CODE
+end
+
+function has_version_slot(new_code::NewCode, place::Int, number::Int)
+    return is_known_code(find_version_code(new_code, place, number))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- a version gets its code
+
+# The place of the version with the number of a program of the store. The first call compares it with the version of now and compiles what changed. The caller began to read the store.
+function prepare_version!(new_code::NewCode, program::Int)::Int
+    for place in 1:length(new_code.versions)
+        if new_code.versions[place].program == program
+            return place
+        end
+    end
+    if length(new_code.versions) >= CONSTANT_VERSION_LIMIT - 1
+        error("this process has too many versions of its program")
+    end
+    push!(new_code.versions, make_program_version(program, new_code.now))
+    is_done = false
+    try
+        compare_version!(new_code, length(new_code.versions))
+        is_done = true
+    finally
+        if !is_done
+            # The numbers of its slots name its place, so no other version can get it.
+            new_code.versions[length(new_code.versions)].program = 0
+        end
+    end
+    return length(new_code.versions)
+end
+
+# Find the differences between the version of now and the newest one.
+function compare_version!(new_code::NewCode, place::Int)
+    version = new_code.versions[place]
+    base = version.base
+    version.states = copy_states(new_code, base)
+    use_version!(new_code, place)
+    use_version!(new_code, base)
+    old_bound = new_code.open.bound
+    use_version!(new_code, place)
+    bound = new_code.open.bound
+    walk = walk_changed_answers!(old_bound, bound, list_changed_states(old_bound, bound), new_code.readers)
+    for slot in walk.scoped
+        push!(version.scoped, get_text(bound.program.names, slot))
+    end
+    for type in walk.structs
+        push!(version.structs, get_text(bound.program.names, type))
+    end
+    if length(walk.codes) == 0 && length(walk.closures) == 0
+        return
+    end
+    codes = list_code_changes(new_code, walk)
+    holders = change_closure_states!(new_code, place, walk, codes)
+    is_wanted = make_number_map()
+    for slot in walk.codes
+        set_value!(is_wanted, slot, 1)
+    end
+    set = make_code_set()
+    left = Int[]
+    is_known = make_number_map()
+    for slots in [walk.codes, holders]
+        for slot in slots
+            add_unknown_number!(left, is_known, slot)
+        end
+    end
+    changed = Int[]
+    for slot in left
+        for named in list_gone_slots!(new_code, set, base, place, slot)
+            set_value!(is_wanted, named, 1)
+        end
+        old_number = get_version_number!(new_code, base, slot)
+        if has_version_slot(new_code, base, old_number)
+            number = get_process_number!(new_code, slot)
+            if number != old_number
+                add_code!(set, slot, old_number, NO_CODE)
+                if is_type_slot(bound.program.names, slot)
+                    note_closure_type!(new_code.process, old_number, base)
+                    note_closure_type!(new_code.process, number, place)
+                end
+            end
+            text = find_slot_code!(bound.program, slot)
+            if text == "" && !is_stopped_slot(bound, slot)
+                add_code!(set, slot, number, NO_CODE)
+            elseif text == ""
+                # The start of the program does not reach this function. An old value can still call it.
+                add_code!(set, slot, number, WAITING_CODE)
+            else
+                set_value!(is_wanted, slot, 1)
+                push!(changed, slot)
+            end
+        end
+    end
+    gather_codes!(new_code, set, changed, number -> has_version_slot(new_code, base, number), slot -> find_value(is_wanted, slot) != 0)
+    note_slot_names!(new_code, set)
+    change_constant_states!(new_code, place, walk, codes)
+    for slot in set.slots
+        if has_slot_start(bound.program.names, slot, CONSTANT_SLOT_START)
+            find_state!(new_code, place, get_text(bound.program.names, slot), is_file_constant!(new_code, slot))
+        end
+    end
+    version.numbers = set.numbers
+    version.codes = set.codes
+end
+
+# The code of a slot in a program, or "" when the program does not have the slot. The compiler can have an answer about a slot that names a struct or a function that an edit took away, and about the
+# call of a type with a count of values that no constructor takes any more.
+function find_slot_code!(program::Program, slot::Int)::String
+    if !has_slot_things!(program, slot) || lacks_constructor!(program, slot)
+        return ""
+    end
+    return find_direct_text!(program, slot)
+end
+
+# The same for a slot whose things the program has. The entry `open f(M)` or `boxed f(M)` of a method without code has no code either: the text of the compiler for it only ends the process.
+function find_direct_text!(program::Program, slot::Int)::String
+    names = program.names
+    if (has_slot_start(names, slot, OPEN_SLOT_START) || has_slot_start(names, slot, BOXED_SLOT_START)) && find_direct_text!(program, get_inner_slot(names, slot)) == ""
+        return ""
+    end
+    return find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
+end
+
+# Whether a program has a slot, and an error stops it. A slot that an edit took away has no error.
+function is_stopped_slot(bound::BoundProgram, slot::Int)::Bool
+    if !has_slot_things!(bound.program, slot) || lacks_constructor!(bound.program, slot)
+        return false
+    end
+    definition = find_error_slot(bound, slot)
+    errors = ask_errors(bound, definition, find_function_name(bound.program, definition) != 0)
+    return length(errors.nodes) > 0 || errors.obstacle != 0
+end
+
+# The errors that stop a run of this process in a program, from the function that its file starts with. A program without this function gives no reason: nothing of it says what the process can still call.
+function find_stop_of_process(bound::BoundProgram)::StopOfFunction
+    if length(list_error_faults(bound)) > 0
+        file = open_file(OWN_FILE, OPEN_READ)
+        if file >= 0
+            number = read_executable(file).start_slot
+            close_file(file)
+            start = find_slot_of_number(bound.program, number)
+            if start != 0
+                return find_stop_of_function(bound, start)
+            end
+        end
+    end
+    return StopOfFunction("", ShownError[])
+end
+
+# Whether a slot is the entry for the call of a type, such as `called Label(Any)`, and the list of the calls of the type does not have it.
+function lacks_constructor!(program::Program, slot::Int)::Bool
+    names = program.names
+    if !has_slot_start(names, slot, CALLED_SLOT_START)
+        return false
+    end
+    call = get_inner_slot(names, slot)
+    if count_called_values(names, call) > 0 || !calls_type(program, call) && !calls_made_type(program, call)
+        return false
+    end
+    return !has_number(read_code_slots(program, find_question_text!(program, ASK_CODE, get_type_call_block(names, find_function_name(program, call)))), slot)
+end
+
+# Whether a program has each struct and each function that the text of a slot names.
+function has_slot_things!(program::Program, slot::Int)::Bool
+    names = program.names
+    text = get_text(names, slot)
+    for place in 1:ncodeunits(text)
+        if has_thing_number(text, place)
+            name = get_number!(names, get_text_part(text, place, place + THING_NUMBER_SIZE - 1))
+            if ask_tree_kind(program, name) == NODE_NONE && length(list_methods(program, name)) == 0
+                return false
+            end
+        end
+    end
+    return true
+end
+
+# The number of a slot in another version. The slot has its number in the memory of the version that the compiler works on.
+function get_version_number!(new_code::NewCode, place::Int, slot::Int)::Int
+    open = new_code.open.place
+    text = get_text(new_code.open.bound.program.names, slot)
+    use_version!(new_code, place)
+    number = get_process_number!(new_code, get_number!(new_code.open.bound.program.names, text))
+    use_version!(new_code, open)
+    return number
+end
+
+# The slots that the old code of a slot names and that have another number in the new version, because of a closure in their names. The old version has each of them, and the new one has none of these
+# numbers. The slots are in the memory of the new version.
+function list_gone_slots!(new_code::NewCode, set::CodeSet, base::Int, place::Int, slot::Int)
+    found = Int[]
+    text = get_text(new_code.open.bound.program.names, slot)
+    use_version!(new_code, base)
+    old_program = new_code.open.bound.program
+    old_slot = get_number!(old_program.names, text)
+    named = String[]
+    numbers = Int[]
+    if has_version_slot(new_code, base, get_process_number!(new_code, old_slot))
+        for used in read_code_slots(old_program, find_question_text!(old_program, get_slot_kind(old_program, ASK_DIRECT_CODE, old_slot), old_slot))
+            used_text = get_text(old_program.names, used)
+            if length(list_name_closures(used_text)) > 0
+                push!(named, used_text)
+                push!(numbers, get_process_number!(new_code, used))
+            end
+        end
+    end
+    use_version!(new_code, place)
+    for index in 1:length(named)
+        used = get_number!(new_code.open.bound.program.names, named[index])
+        if get_process_number!(new_code, used) != numbers[index] && has_version_slot(new_code, base, numbers[index])
+            add_code!(set, used, numbers[index], NO_CODE)
+            push!(found, used)
+        end
+    end
+    return found
+end
+
+# The entries of some constants in a table before their first use.
+struct ConstantStates
+    numbers::Vector{Int}
+    entries::Vector{Int}
+end
+
+# The entries for the constants among some codes that new code brings into a table of a version. The file does not have them, so each version has its own ones.
+function list_new_constants!(new_code::NewCode, table::CodeTable, set::CodeSet)
+    place = table.version
+    found = ConstantStates(Int[], Int[])
+    names = new_code.open.bound.program.names
+    for index in 1:length(set.slots)
+        number = set.numbers[index]
+        if has_slot_start(names, set.slots[index], CONSTANT_SLOT_START) && !has_file_slot(new_code.process, number)
+            thing = get_number!(new_code.states.things, get_text(names, set.slots[index]))
+            is_known = find_value(new_code.versions[place].states, thing) != 0
+            entry = get_constant_entry(table, number)
+            if entry < CONSTANT_VERSION_LIMIT || !is_known
+                if entry >= CONSTANT_VERSION_LIMIT
+                    # Only a constant of the first version can leave its value in the table without a word about it in this version.
+                    set_value!(new_code.process.constant_values, make_constant_key(number, 0), entry)
+                end
+                mark = get_state_mark(new_code.states, find_state!(new_code, place, get_text(names, set.slots[index]), false))
+                push!(found.numbers, number)
+                push!(found.entries, find_constant_entry(new_code, thing, number, mark))
+            end
+        end
+    end
+    return found
+end
+
+# The functions that a change from the version of now modifies, as the program shows them: each one has machine code in both versions, and another one in the new version. What the compiler makes for a
+# call is not in the list.
+function list_modified_functions(new_code::NewCode, place::Int)
+    use_version!(new_code, place)
+    bound = new_code.open.bound
+    names = bound.program.names
+    shown = String[]
+    for number in list_changed_numbers(new_code.versions, new_code.now, place)
+        slot = find_process_slot!(new_code, number)
+        text = get_text(names, slot)
+        old_number = get_version_number!(new_code, new_code.now, slot)
+        is_other = old_number != number || find_version_code(new_code, place, number) != find_version_code(new_code, new_code.now, number)
+        if is_shown_function(names, slot, text) && is_other && get_process_number!(new_code, slot) == number && has_version_slot(new_code, place, number) && has_version_slot(new_code, new_code.now, old_number)
+            push!(shown, show_names(bound, text))
+        end
+    end
+    return sort_shown_texts(shown)
+end
+
+# Whether a slot has the code of a method or of a closure. The compiler makes the others, whose names start with a word, such as `select f(Any)`.
+function is_shown_function(names::TextTable, slot::Int, text::String)
+    if starts_with(text, CLOSURE_TYPE_START)
+        return is_closure_slot(names, slot)
+    end
+    space = find_byte(text, 32)
+    return is_called_slot(names, slot) && (space == 0 || space > find_byte(text, 40))
+end
+
+# -------------------------------------------------------------------------------------------------------------- the states that a version does not share
+
+# The questions whose state can be another one in the second of two checked programs. A state counts in one of them and not in the other one only in a piece of a line of checks that the other one does not
+# share.
+function list_changed_states(old_bound::BoundProgram, bound::BoundProgram)
+    store = bound.program.store.store
+    old_line = old_bound.program.store.check_line
+    line = bound.program.store.check_line
+    questions = Int[]
+    for index in 1:length(old_line.lines)
+        add_line_states!(questions, store, old_line.lines[index], find_shared_last_number(line, old_line.lines[index]), old_line.last_numbers[index])
+    end
+    for index in 1:length(line.lines)
+        add_line_states!(questions, store, line.lines[index], find_shared_last_number(old_line, line.lines[index]), line.last_numbers[index])
+    end
+    return questions
+end
+
+# Add the questions with a state from the checks of a line after `first` and up to `last`.
+function add_line_states!(questions::Vector{Int}, store::Store, line::Int, first::Int, last::Int)
+    if last <= first
+        return
+    end
+    statement = prepare_statement(store.database, "SELECT question FROM states WHERE line = ? AND check_number > ? AND check_number <= ?")
+    bind_number!(statement, 1, line)
+    bind_number!(statement, 2, first)
+    bind_number!(statement, 3, last)
+    for question in take_numbers!(statement)
+        push!(questions, question)
+    end
+    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+end

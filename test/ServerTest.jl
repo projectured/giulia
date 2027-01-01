@@ -139,7 +139,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
                 throw(value)
             end
             function leave(value::Exception)
-                declares(throws, Shape)
+                declares(throws(Shape))
                 throw_value(value)
             end
             function is_known(value::Exception)
@@ -410,8 +410,8 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the program has no wrap(Int)"}""")
 
             @test ask("set", "main"; input = "x = 1\ny = 2") ==
-                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}, """ *
-                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}]}""")
+                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `primitive type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}, """ *
+                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `primitive type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"}]}""")
             # An edit gives a function another type, and it adds a caller.
             caller = "function use_number()\n return number() + 1\nend\n"
             @test first(ask("set", "main"; input = "function number()\n return 1\nend"))
@@ -518,7 +518,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
                     empty!(server.branches)
                     for (; checked) in [get_branch_state!(server, name) for name in ("newer", branch)]
                         slot = only(slot for (slot, check) in checked.checks if !isempty(check.errors))
-                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [], slot, true)
+                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [], slot, true, nothing)
                     end
                     answer = @test_logs (:error, r"^a request gave a fault in the server: ") ask(arguments...; input)
                     @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)

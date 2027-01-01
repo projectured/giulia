@@ -245,10 +245,11 @@ struct MethodCallers
     method::Int
     slots::Vector{Int}
     definitions::Vector{Int}
+    codes::Vector{Int}                       # the codes that the compiler makes from a definition, such as `f(Vector) where {Int}`, and that call one of `slots`
 end
 
 function make_method_callers!(reached::ReachedLists, method::Int)
-    return MethodCallers(method, list_code_slots!(reached, method), Int[])
+    return MethodCallers(method, list_code_slots!(reached, method), Int[], Int[])
 end
 
 # The slot of a method, and each slot that the compiler makes from the method. The trees and the result types of these slots read the tree of the method. A caller with
@@ -307,7 +308,11 @@ function note_caller!(callers::MethodCallers, program::Program, caller::Int)
     if definition == 0 && has_made_tree(program.names, caller)
         add_number!(callers.slots, caller)
     elseif definition != 0 && (definition != callers.method || find_code_definition(program, caller) != 0)
-        add_number!(callers.definitions, definition)
+        if caller == definition
+            add_number!(callers.definitions, definition)
+        else
+            push!(callers.codes, caller)
+        end
     end
 end
 
@@ -320,6 +325,13 @@ function find_method_callers!(reached::ReachedLists, method::Int)
             note_caller!(callers, reached.program, caller)
         end
         place = place + 1
+    end
+    # An edit can leave a code in the store that the check of no definition of now leads to. Such a code does not count, because a new store with the same program does not have it.
+    for code in callers.codes
+        definition = find_made_method(reached.program, code)
+        if !has_number(callers.definitions, definition) && is_checked_code(reached, code)
+            push!(callers.definitions, definition)
+        end
     end
     return callers
 end

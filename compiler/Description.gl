@@ -12,7 +12,7 @@
 # The upper half of the word with the place of the list of calls is the place in bytes of the types in the braces, or 0. A type of the program with type
 # parameters has them, each type of an array that leaves its elements open, such as `Vector{<:Item}`, and each abstract type of the arrays, such as `AbstractVector{Item}`: the type
 # number of the name, or 0 for `Vector` and -3 for `AbstractArray`, the number of the types, and for each one a 1 when it is a limit and else a 0, and its type number. The lowest bit of
-# this half is `PLACED_CLOSURE_MARK`. A number of dimensions has the word of `make_value_word` in its place. The run process compares them to say whether a type is below another one.
+# this half is `PLACED_CLOSURE_MARK`, and the next one is `ARRAY_MARK`. A number of dimensions has the word of `make_value_word` in its place. The run process compares them to say whether a type is below another one.
 # A struct that leaves a type parameter open has the number of its fields behind them, and the type of each one, for `fieldtype(Box, name)`.
 # `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the supertypes.
 #
@@ -34,6 +34,7 @@ const DESCRIPTION_TUPLE = 5                  # the form of each tuple in the pla
 const DESCRIPTION_WEAK = 6                   # `WeakRef`: the search for free memory does not follow its pointer
 const DESCRIPTION_UNION = 7                  # a union, `Any` or `Type`: no value has it
 const DESCRIPTION_TASK = 8                   # `Task`: the search for free memory also follows the stack of the task
+const DESCRIPTION_MISSING = 9                # `Missing`: a struct without fields, for which many operations of Julia have a rule of their own
 const DESCRIPTION_REPEATED = 10              # `Tuple{Int,Vararg{String}}`: no value has it; the types of the parts are in the place of the types above it
 
 # The names of the types of the language in the place of a type number before a list of types in braces. The number of a slot is 1 or more.
@@ -43,11 +44,14 @@ const FAMILY_ABSTRACT_ARRAY = -3
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
-const IDENTITY_FIELDS = 2                    # by each field: a value that holds the list of the types that a selection found, of which only some count (`holds_selected_types`)
+const IDENTITY_FIELDS = 2                    # by each field, and by the types that a closure in the value uses (`compares_used_types`)
 const TYPE_PART_SIZE = -8                    # the size of a part that is a type, the address of its description: two types at two addresses can be one type (`PLACED_CLOSURE_MARK`)
 
 # Added to the place of the types in the braces for a type that names a closure with a place in the text (`names_placed_closure`). Two such types can be one type in Julia.
 const PLACED_CLOSURE_MARK = 1
+
+# The mark in this half for `Array` and for each type of it, such as `Matrix{Int}`: the run process finds with it that a `Vector{Int}` is an `Array{Int,1}`.
+const ARRAY_MARK = 2
 
 # The kinds of a value for the print and for `objectid`. `runtime/Runtime.h` has the same numbers. A plain type has its place in the list of
 # `get_value_kind`.
@@ -77,6 +81,7 @@ const VALUE_TUPLE = 23                       # a tuple in a field, in an array o
 const VALUE_OPEN_TUPLE = 24                  # a tuple in the place of an open type, with the types of its parts in it
 const VALUE_NAMED_TUPLE = 25                 # as `VALUE_TUPLE`, for a tuple with names: the names follow the fields
 const VALUE_VAL = 26                         # a `Val`: the type numbers of `Symbol`, `Int` and `Bool` follow the count 0
+const VALUE_PRIMITIVE = 27                   # a value of a `primitive type`: a struct that can not change with one field, its bits, which Julia does not have
 
 # Whether a slot is that of a type, such as `type State`.
 function is_type_slot(names::TextTable, slot::Int)
@@ -114,7 +119,7 @@ end
 function is_wrong_type(program::Program, type::Int)
     names = program.names
     if is_plain_or_address(names, type) || is_union_type(names, type) || is_array_type(names, type) || get_type_name(names, type) == NAME_ABSTRACT_ARRAY ||
-       is_open_tuple_type(names, type)
+       is_open_tuple_type(names, type) || is_type_of_type(names, type) || is_signature_type(names, type)
         return false
     end
     return !is_layout_valid(ask_layout(program, type))
@@ -174,7 +179,7 @@ function compute_description(program::Program, slot::Int)
     elseif is_open_tuple_type(names, type)
         kind = DESCRIPTION_REPEATED
         llvm_type = "{}"
-    elseif is_abstract_type(program, type) || is_wrong_type(program, type)
+    elseif is_type_of_type(names, type) || is_signature_type(names, type) || is_abstract_type(program, type) || is_wrong_type(program, type)
         kind = DESCRIPTION_ABSTRACT
         llvm_type = "{}"
     elseif is_plain_or_address(names, type)
@@ -194,11 +199,13 @@ function compute_description(program::Program, slot::Int)
             kind = DESCRIPTION_WEAK
         elseif type == NAME_TASK
             kind = DESCRIPTION_TASK
+        elseif type == NAME_MISSING
+            kind = DESCRIPTION_MISSING
         end
         add_places!(program, places, type, DESCRIBED_TYPE, "i32 0")
         if !layout.is_mutable
             identity = IDENTITY_CONTENTS
-            if holds_selected_types(program, type)
+            if compares_used_types(program, type)
                 identity = IDENTITY_FIELDS
             end
             add_parts!(program, parts, type, DESCRIBED_TYPE, "i32 0")
@@ -216,7 +223,7 @@ function compute_description(program::Program, slot::Int)
         push!(supertypes, "i64 0")
     elseif type == NAME_TYPE_TYPE
         # `Core.AnyType` is the last one. In Julia, it is below `Type` and above it.
-        for type_of_types in [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_ANY_TYPE]
+        for type_of_types in [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TYPE_OF_BOTTOM, NAME_ANY_TYPE]
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, type_of_types)]))
         end
     elseif is_union_type(names, type)
@@ -239,6 +246,8 @@ function compute_description(program::Program, slot::Int)
         if length(calls) > 0 || is_function_type(names, type)
             calls_place = 8 * (start + length(julia))
             add_calls!(names, calls, slots, julia)
+            push!(slots, get_question_block(names, type))
+            push!(julia, combine_texts(["\$", make_number_text(length(slots) - 1)]))
         end
     end
     if has_described_braces(program, type)
@@ -248,8 +257,16 @@ function compute_description(program::Program, slot::Int)
     if names_placed_closure(names, type)
         braces_place = braces_place | PLACED_CLOSURE_MARK
     end
+    if get_type_name(names, type) == NAME_ARRAY
+        braces_place = braces_place | ARRAY_MARK
+    end
     if is_open_struct(program, type)
         add_open_field_types!(program, type, slots, julia)
+    end
+    constructors = "0"
+    if has_constructor_calls(program, type)
+        push!(slots, get_described_call_block(names, type))
+        constructors = combine_texts(["\$", make_number_text(length(slots) - 1)])
     end
     if program.worker.needed != 0
         return ""
@@ -261,9 +278,9 @@ function compute_description(program::Program, slot::Int)
         push!(julia_values, combine_texts(["i64 ", word]))
     end
     return write_code(program, slots, combine_texts(["; the description of ", get_text(names, type), "\n", DESCRIBED_TYPE, " = type ", llvm_type,
-        "\n@f\$0 = constant { i64, i64, i64, i64, ",
+        "\n@f\$0 = constant { i32, i32, i64, i64, i64, ",
         write_list_type(places), ", i64, ", write_list_type(supertypes), ", i64, i64, ", write_list_type(parts), ", ", join_texts(julia_types, ", "),
-        " } { i64 ", make_number_text(kind), ", ", write_size(DESCRIBED_TYPE), ", i64 ", make_number_text(calls_place | braces_place << 32), ", i64 ", make_number_text(length(places)), ", ", write_list(places),
+        " } { i32 ", make_number_text(kind), ", i32 ", constructors, ", ", write_size(DESCRIBED_TYPE), ", i64 ", make_number_text(calls_place | braces_place << 32), ", i64 ", make_number_text(length(places)), ", ", write_list(places),
         ", i64 ", make_number_text(length(supertypes)), ", ", write_list(supertypes), ", i64 ", make_number_text(identity), ", i64 ",
         make_number_text(div(length(parts), 2)), ", ", write_list(parts), ", ", join_texts(julia_values, ", "), " }, align 8\n"]))
 end
@@ -273,6 +290,8 @@ end
 function list_described_supertypes(program::Program, type::Int)
     if type == NAME_TYPE_TYPE
         return Int[]                    # the list of `Type` has the types whose values are types
+    elseif is_type_of_type(program.names, type)
+        return [NAME_TYPE_TYPE]         # as in Julia, `Type{Label}` is not below `DataType`
     end
     has_open_part = type != NAME_ANY && !is_union_type(program.names, type) && leaves_part_open(program, type)
     supertypes = Int[]
@@ -310,13 +329,13 @@ function add_open_field_types!(program::Program, type::Int, slots::Vector{Int}, 
     end
 end
 
-# Whether the description of a type has the types in its braces: a type of the program with type parameters, a type of an array that leaves its elements open, or an abstract
-# type of the arrays.
+# Whether the description of a type has the types in its braces: a type of the program with type parameters, a type of an array that leaves its elements open, an abstract
+# type of the arrays, or an `Array`.
 function has_described_braces(program::Program, type::Int)
     names = program.names
     if get_type_name(names, type) == NAME_VECTOR
         return !is_vector_type(names, type)
-    elseif get_type_name(names, type) == NAME_ABSTRACT_ARRAY
+    elseif get_type_name(names, type) == NAME_ABSTRACT_ARRAY || get_type_name(names, type) == NAME_ARRAY || is_type_of_type(names, type)
         return true
     end
     return is_own_type(names, type) && !is_union_type(names, type) && !is_function_type(names, type) && takes_type_parts(program, get_type_name(names, type))
@@ -414,8 +433,11 @@ function takes_keywords(program::Program, name::Int, first::Vector{Int})
     return false
 end
 
-# Whether a function has a method with `...` whose first arguments can have the types `first`.
+# Whether a function has a method with `...`, or takes each count as `string` does, whose first arguments can have the types `first`.
 function takes_each_count(program::Program, name::Int, first::Vector{Int})
+    if writes_values(name) || name == NAME_PROMOTE_TYPE
+        return true
+    end
     for method in ask_methods(program, name)
         types = find_widest_types(program, method)
         if find_repeated_place(program.names, types) > length(first) && fits_types(program, first, copy_first_types(types, length(first)))
@@ -438,7 +460,7 @@ function count_entry_values(names::TextTable, call::Int)
 end
 
 # Add the list of calls of a type to the words at the end of its description, and the slot of each entry to `slots`. The count of a call is that of its values
-# without the called one.
+# without the called one. The caller adds the slot of the block that answers the questions about these calls (`MethodQuestion.gl`).
 function add_calls!(names::TextTable, calls::Vector{Int}, slots::Vector{Int}, words::Vector{String})
     push!(words, make_number_text(length(calls)))
     for call in calls
@@ -452,19 +474,28 @@ end
 # counts for a function such as `length` and `-`.
 function list_call_counts(program::Program, name::Int, first::Vector{Int})
     counts = Int[]
-    if is_value_function(name)
-        for count in 1:2
-            operation = find_open_operation(name, count)
-            if operation != 0 || name == NAME_HASH
+    if name == NAME_PRINT
+        # `print(io, value)` and `print(value, other)` have the same count, so the entry for each count tests the first value.
+        return counts
+    elseif is_fixed_function(name)
+        # A function of each count has an entry for one value, and `takes_each_count` gives it the one for each other count.
+        for count in 0:PROMOTED_COUNT
+            if is_fixed_count(name, count) && (count == 1 || !writes_values(name))
                 push!(counts, count)
             end
         end
+    elseif is_value_function(name)
+        for count in 1:2
+            operation = find_open_operation(name, count)
+            if operation != 0 || name == NAME_HASH || count == 2 && is_fixed_operator(name)
+                add_call_count!(counts, count)
+            end
+        end
     end
-    # The methods of `write`, `show`, `print` and `showerror` that the language has.
-    for method in list_language_methods(program.names, name)
-        count = length(get_slot_types(program.names, method))
-        if !has_number(counts, count)
-            push!(counts, count)
+    if !is_fixed_function(name)
+        # The methods of `write`, `show`, `print` and `showerror` that the language has.
+        for method in list_language_methods(program.names, name)
+            add_call_count!(counts, length(get_slot_types(program.names, method)))
         end
     end
     for method in ask_methods(program, name)
@@ -472,13 +503,25 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
         types = find_widest_types(program, method)
         if length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
             for count in count_required_arguments(program.names, ask_tree(program, method)):count_fixed_arguments(program.names, types)
-                if !has_number(counts, count)
-                    push!(counts, count)
-                end
+                add_call_count!(counts, count)
             end
         end
     end
     return counts
+end
+
+# Add a count to a list in the order of the counts, one time. The list does not depend on the order of the methods, which follows their names, and in a store these are random numbers.
+function add_call_count!(counts::Vector{Int}, count::Int)
+    if has_number(counts, count)
+        return
+    end
+    push!(counts, count)
+    place = length(counts)
+    while place > 1 && counts[place - 1] > count
+        counts[place] = counts[place - 1]
+        place = place - 1
+    end
+    counts[place] = count
 end
 
 # The words of the part of a description for the print and for `objectid`, each a constant of LLVM without its type: the kind of a value, the
@@ -496,7 +539,15 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
     end
     if kind == VALUE_ARRAY
         push!(part, add_type_slot!(names, slots, get_element_type(names, type)))
-    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
+    elseif is_signature_type(names, type)
+        # No tuple has this type, so its parts have no place.
+        parts = list_tuple_types(names, type)
+        push!(part, make_number_text(length(parts)))
+        for inner in parts
+            push!(part, "0")
+            push!(part, add_type_slot!(names, slots, inner))
+        end
+    elseif kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
         layout = ask_layout(program, type)
         count = count_shown_fields(type, count_closure_fields(names, layout))
         push!(part, make_number_text(count))
@@ -509,7 +560,7 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
         end
         if kind == VALUE_FUNCTION && has_closure_place(names, type)
             add_closure_place!(program, type, slots, part)
-        elseif kind == VALUE_STRUCT && names_placed_closure(names, type)
+        elseif (kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE) && names_placed_closure(names, type)
             part[3] = add_type_slot!(names, slots, get_type_name(names, type))
         elseif kind == VALUE_NAMED_TUPLE
             push!(part, add_type_slot!(names, slots, NAME_SYMBOL))
@@ -520,8 +571,12 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
             end
             add_text_words!(part, join_part_names(names, type))
         end
-    elseif type == NAME_UNION_ALL || type == NAME_UNION || type == NAME_TYPE_TYPE
+    elseif type == NAME_TYPE_OF_BOTTOM
+        push!(part, "2")
+    elseif type != NAME_DATA_TYPE && is_type_of_types(type) || type == NAME_TYPE_TYPE
         push!(part, "1")
+    elseif leaves_part_open(program, type) && is_primitive_type(ask_tree(program, get_type_name(names, type)))
+        push!(part, "4")
     elseif leaves_part_open(program, type) && get_definition_kind(program, type) == NODE_STRUCT
         push!(part, "2")
     elseif leaves_part_open(program, type) && get_definition_kind(program, type) == NODE_MUTABLE_STRUCT
@@ -609,8 +664,8 @@ function compute_object_seed(program::Program, type::Int)
         return "\$0"
     elseif is_fixed_in_julia(type)
         return "1"
-    elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_abstract_type(program, type) ||
-           ask_layout(program, type).is_mutable
+    elseif is_vector_type(program.names, type) || is_union_type(program.names, type) || is_type_of_type(program.names, type) || is_signature_type(program.names, type) ||
+           is_abstract_type(program, type) || ask_layout(program, type).is_mutable
         return "0"
     end
     return "\$0"
@@ -637,7 +692,7 @@ function get_value_kind(program::Program, type::Int)
         return VALUE_POINTER
     elseif is_vector_type(program.names, type)
         return VALUE_ARRAY
-    elseif is_open_type(program, type) || is_wrong_type(program, type)
+    elseif is_type_of_type(program.names, type) || is_open_type(program, type) || is_wrong_type(program, type)
         return VALUE_OPEN
     elseif is_function_type(program.names, type)
         return VALUE_FUNCTION
@@ -645,8 +700,12 @@ function get_value_kind(program::Program, type::Int)
         return VALUE_NAMED_TUPLE
     elseif is_tuple_type(program.names, type)
         return VALUE_TUPLE
-    elseif ask_layout(program, type).is_mutable
+    end
+    layout = ask_layout(program, type)
+    if layout.is_mutable
         return VALUE_MUTABLE_STRUCT
+    elseif is_primitive_layout(program.names, layout)
+        return VALUE_PRIMITIVE
     end
     return VALUE_STRUCT
 end
@@ -729,6 +788,10 @@ function get_call_head(program::Program, slot::Int)
     name = get_number!(names, head)
     if is_plain_type(name) || is_vector_type(names, name) || has_braces(names, name) && find_byte(head, UNKNOWN_TYPE_START) == 0
         return get_julia_type_name(program, name)        # `Int64()` and `Box{Int64}(::String)`
+    elseif is_open_parse_name(name)
+        return get_text_part(head, ncodeunits("Base.") + 1, ncodeunits(head))
+    elseif name == NAME_VECTOR || name == NAME_MATRIX
+        return combine_texts(["(", head, ")"])           # Julia writes a name for a type of `Array` without its parts so
     end
     return head
 end
@@ -825,22 +888,17 @@ function get_julia_union_name(program::Program, type::Int)::String
     return combine_texts(["Union{", join_texts(texts, ", "), "}"])
 end
 
-# The types of a union in the order that a print has: `Nothing` first, and then the others in the order of their texts with the names of now. The type itself has its members
-# in the order of their long numbers, which are random, so two stores with one program have two orders. `is_member_before` of the run process gives a union that a run makes
-# the same order.
+# The types of a union in the order that a print has, with the names of now. The type itself has its members in the order of their long numbers, which are random, so two
+# stores with one program have two orders. `is_member_before` of the run process gives a union that a run makes the same order.
 function list_shown_members(program::Program, type::Int)::Vector{Int}
     members = Int[]
     texts = String[]
-    first = 1                                # the first place that the order of the texts decides
     for member in get_member_types(program.names, type)
         text = get_order_text(program, member)
         push!(members, member)
         push!(texts, text)
         place = length(members)
-        if member == NAME_NOTHING_TYPE
-            first = place + 1
-        end
-        while place > first && is_before(text, texts[place - 1])
+        while place > 1 && is_shown_before(member, text, members[place - 1], texts[place - 1])
             members[place] = members[place - 1]
             texts[place] = texts[place - 1]
             place = place - 1
@@ -849,6 +907,16 @@ function list_shown_members(program::Program, type::Int)::Vector{Int}
         texts[place] = text
     end
     return members
+end
+
+# Whether a type stands before another one in the print of a union: `Missing` is the first one and `Nothing` the next one, and the others have the order of their texts.
+function is_shown_before(type::Int, text::String, other::Int, other_text::String)
+    if type == NAME_MISSING || other == NAME_MISSING
+        return type == NAME_MISSING
+    elseif type == NAME_NOTHING_TYPE || other == NAME_NOTHING_TYPE
+        return type == NAME_NOTHING_TYPE
+    end
+    return is_before(text, other_text)
 end
 
 # The text of a type that gives it its place in a union: that of the compiler, such as `NamedTuple{:a,Tuple{Int}}` for `@NamedTuple{a::Int64}`, with the names of now and with
@@ -904,9 +972,9 @@ function is_pointer_type(program::Program, type::Int)
     return ask_stored_layout(program, type).is_mutable
 end
 
-# Whether Julia gives a value of an exact type an identity, so that `ismutable` is true for it: a struct that can change, an array, a text, a symbol and a type.
+# Whether Julia gives a value of an exact type an identity, so that `ismutable` is true for it: a struct that can change, an array, a text, a symbol and a type. An `Array{T,N}` is a struct here, whose fields never change.
 function has_own_identity(program::Program, type::Int)
-    return type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_pointer_type(program, type) && !is_fixed_in_julia(type)
+    return type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_pointer_type(program, type) && !is_fixed_in_julia(type) || get_type_name(program.names, type) == NAME_ARRAY
 end
 
 # Whether the parts of a value have in Julia the types of their values, and not the types that the program wrote: a tuple and the variables of a closure.
@@ -919,7 +987,10 @@ end
 function is_bits_type(checker::FunctionChecker, type::Int)::Bool
     program = checker.program
     names = program.names
-    if is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || is_type_of_types(type) || is_pointer_type(program, type)
+    if type == NAME_TYPE_OF_BOTTOM
+        # In Julia, it is a struct without fields.
+        return true
+    elseif is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || is_type_of_types(type) || is_pointer_type(program, type)
         return false
     elseif is_plain_or_address(names, type) || type == NAME_VAL
         return true
@@ -938,14 +1009,20 @@ function is_bits_type(checker::FunctionChecker, type::Int)::Bool
     return true
 end
 
-# Whether a value of a type is a pointer or has one inside.
-function has_pointer(program::Program, type::Int)
-    if is_pointer_type(program, type)
+# Whether a value of a type is a pointer or has one inside. The type can name a closure of the method that the checker checks, and only the checker knows the
+# variables of this closure.
+function has_pointer(checker::FunctionChecker, type::Int)::Bool
+    if is_pointer_type(checker.program, type)
         return true
+    elseif is_plain_or_address(checker.program.names, type)
+        return false
     end
-    places = String[]
-    add_places!(program, places, type, "", "")
-    return length(places) > 0
+    for field_type in get_layout!(checker, type).field_types
+        if has_pointer(checker, field_type)
+            return true
+        end
+    end
+    return false
 end
 
 # Add the place and the size of each part of the fields of a struct that can not change, where a part is a number, a `Bool` or an address of C.

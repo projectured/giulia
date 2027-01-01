@@ -42,16 +42,25 @@ function save_branch!(server::Server, branch::String, folder::String)
     @lock server.folder_lock begin
         found = read_folder(folder)
         check_folder(server, state, folder, copy(found))
-        change_store!(() -> add_save!(server.store, hash, state.number), server.store)
         files[HASH_FILE] = hash * "\n"
         written = sort!([name for (name, text) in files if get(found, name, nothing) != text])
         deleted = sort!(collect(setdiff(keys(found), keys(files))))
+        isempty(written) && isempty(deleted) || foreach(name -> check_no_link(folder, name), [HASH_FILE; written])
+        change_store!(() -> add_save!(server.store, hash, state.number), server.store)
         isempty(written) && isempty(deleted) && return state.number, written, deleted
         write_file(folder, HASH_FILE, UNFINISHED_HASH)
         foreach(name -> name == HASH_FILE || write_file(folder, name, files[name]), written)
         foreach(name -> delete_file(folder, name), deleted)
         write_file(folder, HASH_FILE, files[HASH_FILE])
         return state.number, written, deleted
+    end
+end
+
+"Stop when a name that a save must write is a link, or a folder around it. The folder of the save can be a link."
+function check_no_link(folder::String, name::String)
+    for path in accumulate(joinpath, splitpath(name))
+        islink(joinpath(folder, path)) || continue
+        throw(RequestException("the folder $folder can not have the files: $path is a link, and a save writes only into its own folder"))
     end
 end
 
@@ -69,14 +78,17 @@ function delete_file(folder::String, name::String)
     end
 end
 
-"The texts of the files in a folder that belong to a program, by their names. A folder such as `.git` has none."
+"The texts of the files in a folder that belong to a program, by their names. A folder such as `.git` has none. Stop when one of them is a link, a pipe or a device."
 function read_folder(folder::String, start::String = "", files::Dict{String,String} = Dict{String,String}())
-    isdir(folder) || return files
-    for name in readdir(folder)
-        path = joinpath(folder, name)
+    isdir(joinpath(folder, start)) || return files
+    for name in readdir(joinpath(folder, start))
+        path = joinpath(folder, start, name)
         if isdir(path)
-            startswith(name, '.') || islink(path) || read_folder(path, "$start$name/", files)
+            startswith(name, '.') || islink(path) || read_folder(folder, "$start$name/", files)
         elseif is_program_file(start * name)
+            # The text of a pipe or of a device can have no end.
+            check_no_link(folder, start * name)
+            isfile(path) || throw(RequestException("the folder $folder can not have the files: $start$name is no plain file"))
             files[start * name] = read(path, String)
         end
     end

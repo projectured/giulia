@@ -115,23 +115,32 @@ function take_largest!(numbers::Vector{Int})
     return largest
 end
 
-# The first program of the store that has a version of a thing, or 0. The first version can have no row, so the programs with a new text of the thing say where it is, and so do those to which a
-# `collect` gave a parent with a later version. These have the row 0.
+# The first program of the store that has a version of a thing, or 0. A program that deleted the thing keeps the version of its parent, so after a `collect` it can have the first row with the
+# version, but it does not have the thing. The programs with a new text of the thing can have a version without a row: the first version, and one that such a program gives them.
 function find_version_program(store::Store, thing::Int, version::Int)
     if version != 1
-        statement = prepare_query!(store, QUERY_VERSION_PROGRAM, "SELECT IFNULL(MIN(program), 0) FROM changes WHERE part = ? AND version = ? AND thing = ?")
+        statement = prepare_query!(store, QUERY_VERSION_PROGRAM, "SELECT program FROM changes WHERE part = ? AND version = ? AND thing = ? ORDER BY program")
         bind_number!(statement, 1, PART_VERSION)
         bind_number!(statement, 2, version)
         bind_number!(statement, 3, thing)
-        return take_number!(statement)
+        program = find_program_with_version(store, thing, version, take_numbers!(statement))
+        if program != 0
+            return program
+        end
     end
+    # A program to which a `collect` gave a parent with a later version has the row 0 for the first one.
     statement = prepare_query!(store, QUERY_DEFINING_PROGRAMS, "SELECT DISTINCT program FROM changes WHERE thing = ? AND (part IN (?, ?) AND version != 0 OR part = ? AND version < 2) ORDER BY program")
     bind_number!(statement, 1, thing)
     bind_number!(statement, 2, PART_NAME)
     bind_number!(statement, 3, PART_CONTENT)
     bind_number!(statement, 4, PART_VERSION)
-    for program in take_numbers!(statement)
-        if find_program_version(store, thing, program) == 1
+    return find_program_with_version(store, thing, version, take_numbers!(statement))
+end
+
+# The first program of a list that has a version of a thing, or 0.
+function find_program_with_version(store::Store, thing::Int, version::Int, programs::Vector{Int})
+    for program in programs
+        if find_program_version(store, thing, program) == version
             return program
         end
     end
@@ -217,7 +226,7 @@ function take_version!(bound::BoundProgram, source_bound::BoundProgram, thing::I
     end
     add_struct_fields!(things, bound, source_bound)
     # The program of the memory is also the one from which the merge starts, so only the other one changed something.
-    merge = SmallMerge("", "", source_bound.program.store.program, source_bound, make_merge_bases(store, [[known]]), false, Int[], things, 0, make_number_map(), make_used_things())
+    merge = SmallMerge("", "", source_bound.program.store.program, source_bound, make_merge_bases(store, [[known]]), false, Int[], things, 0, make_number_map(), make_used_things(), make_known_uses(source_bound))
     add_double_methods!(merge, bound, Int[], false)
     add_owners!(merge, bound)
     merged = compare_things(bound, source_bound, merge.bases, things.numbers, merge.taken)

@@ -30,9 +30,10 @@ The file is the small run process with a program behind its end:
 | the texts at the end | for each type whose value can end the run: the number of the type, or 0 for each type, and the slot of the function that gives the text of such a value ([below](#the-text-of-a-value-that-ends-the-run)) |
 | the names | the count of the names, and for each its slot, its size and its bytes, as the program shows the name: the name of each type, and the names of the call and of its methods of each block `methods f(T)`, which a selection that stops writes ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)) |
 | the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, the line `llvm` with the version of LLVM, the line `safety` with the safety level, and the line `processor` with the name of the processor in LLVM |
-| the conditions | each condition and each declaration that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result, and the two texts. The reason has the names of the program of the build, as the server writes it. The reason of a declaration that a call of a function breaks ends before the name of this function, which the run adds. A method that declares `reads_only` or `writes` has one reason more for each argument, for a run that changed this argument. |
+| the conditions | each condition and each declaration that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result, and the two texts. The reason has the names of the program of the build, as the server writes it. The reason of a declaration that a call of a function breaks ends before the name of this function, which the run adds. A method that declares `!writes` or `writes` has one reason more for each argument, for a run that changed this argument. |
 | the sizes of the frames | for each block whose frame has more than one size, and for the code that calls the start function: the other sizes, each with its place ([below](#the-calls-that-waited-at-a-fault)) |
 | the code | from the next full page: the blocks in the order of their slots, and then the code that calls the start function |
+| the own store | only in a program that compiles new code: the store that built it ([below](#the-own-store-of-a-program)) |
 | the end | the place of the list, and the 8 bytes `giulia:1` |
 
 ## The build
@@ -117,6 +118,32 @@ end
 
 **`collect` deletes the kept builds.** It moves the changes of a deleted program to a program that stays, so the comparison would miss them. The next build makes all parts again.
 
+## The own store of a program
+
+A program that compiles new code reads its definitions from the store that built it. The numbers of the functions and of the types in its file hold only in this store. So the file and
+the store must prove that they fit. [OwnStore.gl](../../../server/OwnStore.gl) has the side of the program, and [OwnStoreBuild.gl](../../../server/OwnStoreBuild.gl) has the side of the build.
+
+- **In the file,** the build writes a part between the code and the end: the path of the folder of the store, its size, the number of the build, and the 8 bytes `giulia:s`. The number is a
+  hash of all bytes before the part. Only a program that calls `open_own_store` gets the part, and each other file has no byte more. The run process does not know the part: the program
+  reads the last bytes of `/proc/self/exe`, which is its own file also after another file took its path.
+- **In the store,** the table `builds` has a row with the same number, the path of the file, the program and the compiler. The table goes away together with the table `slots`, because a new
+  table `slots` gives other numbers.
+- **`collect` keeps the program of the last build of each path,** with its answers and its machine code, while the path has a file. It deletes the other rows.
+
+The program looks at the row before each new code. The look and all reads for this code are one read transaction, so a `collect` can not take the program away in the middle. The program must
+end the transaction with the code: SQLite can not clean the log of the store while a read is open.
+
+| What happened | What the program finds |
+| --- | --- |
+| edits, tests and a `collect` after the build | its program |
+| a new build at the same path, while the old process runs | its program, until the next `collect` |
+| the file moved | its program, until the next `collect` |
+| the folder of the store is not there | no store, and the reason names the folder |
+| another store is in the folder, or a server of a version with other tables made them again | no store, and the reason says to build the program again |
+
+The program remembers the largest number in the table `slots` at its first look. It gives its own new slots larger numbers, and it uses no larger number of the store. An edit can add slots to
+the store while the program runs, and without this rule one number can mean two functions.
+
 ## The methods in the file
 
 An open call such as `print(shape)` can reach each `show` of the program and of the library, but a program makes only values of some types. So the file has a method of an open call only when the program can make a value for each open place of this call. A program without a
@@ -149,10 +176,18 @@ rule adds a slot or a type:
   check of a program, `has_language_meaning`.
 - **The entry for calls with keywords needs such a call.** A function or a closure with keywords that is a value has one entry for all calls with keywords, and the code behind it is large ([decision 287](../../design/architecture-decisions.md#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)).
   So the entries are in the file only when a code of the file has a call with keywords of a function that only the run knows. This code names the type of an empty tuple with names, and the builder reads this name (`add_keyword_entries!`).
+- **The constructors of a type need a call of a type that only the run knows,** such as `type(value)`. Each program that has `Label` as a value names the block `calls Label` with the entries of its constructors
+  ([machine-code.md](../compiler/machine-code.md)), and few of them call a type. So the block waits until a code of the file has such a call. When a code also takes the type of a value that only the run knows, such as `typeof(value)`, each type that a value can
+  have can come to the call, and each one gets its block (`add_each_type!`): the types of the values that the program can make, the types that a code of a function names, the types in a list such as `subtypes(Shape)`, and the types that the descriptions of these name. So the builder leaves out only
+  a type that has its description for the list of the methods of a call, such as `print(value)`, and for no other reason. The run can also make such a type, as `Box{Small}` in `Box(value)`, and it then takes the description of the file. So a type with the name of a made type gets its block too. The prints of the language take the type of a value only to show it, so they do not count. The block `forms Box` of `kind{V}(value)` waits
+  for a type before braces that only the run knows. The run of a test has the same rules (`add_reached_slots!` in [TestRun.gl](../../../server/TestRun.gl)), but there each type with a description in the process gets its block.
+- **An entry of a type needs a call with its count of values.** With only `type(value)` in the program, the file has the entry `called Label(Any)`, and not `called Label(Any, Any)`. The code of a call names its count, as in
+  `calls of types with 2 values`. A list `type(values...)` has a branch for each count, so it names each one.
 - **`hasmethod` and the texts of the errors do not change.** The list of the methods of a call stays whole, and only the code of the methods is not there.
 - **An empty place of the table has code that ends the run.** `fill_empty_places` of [Executable.c](../../../runtime/Executable.c) puts it there, and the build counts the
   methods that it leaves out in the size of the table. No program comes there when the lists are right. When a run does, a value has a source that the builder does not know, and the run ends
   with ``internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program.``
+  In a program with [new code](../parser/run-code.md#how-it-works), a new value can select such a method. So the first new code gives each empty place an entry that takes the machine code from the store at the first call (`add_missing_entries`).
 - **The text does not cover a missing block of data.** The run process reads some slots as data, such as the lists of types and the blocks `forms`. When one of them is not in the file, the run can end with a signal and no text.
 - **An open `getindex` or `setindex!` keeps the text of its index.** The error of an index that is no number shows the index, such as `invalid index: Level(2, "b") of type Level`. So the code names a slot `ended T` (`find_index_end`), and the builder keeps it.
 
@@ -229,7 +264,7 @@ the largest size that the system gives. The other half is for the stack, the C l
 | an exception of `parse` | 1, `hanoi: invalid base 10 digit 'x' in "3x"`, which is the message of the exception |
 | an exception or another value that the program throws | 1, `label: there is no label b`, which is the text of [`showerror`](../compiler/language.md#the-text-of-an-exception), also of an own method. When `showerror` itself throws, the line is `label: NoLabel, and its text failed with DomainError`. |
 | a broken condition | 1, ``share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)` ``, with the names of the program of the build, and for a `provides` with a value, ``share: `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500``. The value has the text of `show`, also of an own method. |
-| a broken declaration, at the safety level 2 | 1, ``sum: `sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid` ``, with the names of the program of the build. A method that declares `same_result` gives ``… declares `same_result`, and its run called the function `objectid` ``, or `` `getproperty(WeakRef, :value)` `` for a read of the value of a `WeakRef`. A method that declares what it changes gives ``… declares `reads_only`, and its run changed the argument `sources` ``, or ``… changed the memory of the run with `GC.gc` ``. A method that declares `makes_nothing` gives ``… declares `makes_nothing`, and its run made a value``. A method with a measure gives ``… declares `ends`, and its measure is less than 0``, or ``… is not smaller than the measure of the call of `count_down(Int, Int)` that it runs in``. A method with a depth gives ``… declares `ends`, and more calls of it than its depth `50` wait inside each other``. A `while` with a measure gives ``… declares `ends` for a `while`, and its measure `high - low` is less than 0``, or ``… is not smaller than at the pass before``. A method that declares its exceptions gives ``… declares `throws, DivideError`, and its run threw `Refused` `` |
+| a broken declaration, at the safety level 2 | 1, ``sum: `sum_sources(Vector{Source})` declares `!outside_effect`, and its run called the function `getppid` ``, with the names of the program of the build. A method that declares `same_result` gives ``… declares `same_result`, and its run called the function `objectid` ``, or `` `getproperty(WeakRef, :value)` `` for a read of the value of a `WeakRef`. A method that declares what it changes gives ``… declares `!writes`, and its run changed the argument `sources` ``, or ``… changed the memory of the run with `GC.gc` ``. A method that declares `!makes` gives ``… declares `!makes`, and its run made a value``. A method with a measure gives ``… declares `ends`, and its measure is less than 0``, or ``… is not smaller than the measure of the call of `count_down(Int, Int)` that it runs in``. A method with a depth gives ``… declares `ends`, and more calls of it than its depth `50` wait inside each other``. A `while` with a measure gives ``… declares `ends` for a `while`, and its measure `high - low` is less than 0``, or ``… is not smaller than at the pass before``. A method that declares its exceptions gives ``… declares `throws, DivideError`, and its run threw `Refused` `` |
 | a form that Giulia does not have yet, when no `catch` takes the `MissingFormError` | 1, ``editor: Giulia has no `getindex` of `Int64` and `Int64` yet, and Julia has one`` ([below](#a-form-that-giulia-does-not-have-yet)) |
 | a wait for a task that failed, when no `catch` takes the exception | 1, `modes: no file`, which is the text of the exception inside of the task |
 | no task can ever run again | 1, `modes: each task waits for another one` ([tasks.md](tasks.md#the-line)) |

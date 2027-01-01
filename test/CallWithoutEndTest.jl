@@ -208,12 +208,67 @@ end
         function run_exact(call::F, value::V) where {F,V}
             return call(value)
         end
+        const PACK_DEPTH = ScopedValue(1)
+        pack(value, other = 1) = string("packed ", PACK_DEPTH[])
+        function run_pack(action::F)::String where {F<:Function}
+            return with(() -> pack(action()), PACK_DEPTH => 2)
+        end
+        function run_inner_pack(action::F)::String where {F<:Function}
+            return with(() -> pack(1, string(action(), 2)), PACK_DEPTH => 3)
+        end
+        function run_choice(action::F, is_open::Bool)::String where {F<:Function}
+            return with(() -> pack(is_open ? 1 : action()), PACK_DEPTH => 4)
+        end
+        stop_always() = error("always")
         """
     pairs = [(closure, use) for closure in closures for use in uses]
     functions = join("function use_$index(count::Int)\n $closure\n $use\nend\n" for (index, (closure, use)) in enumerate(pairs))
     calls = ["catch_call(() -> use_$index($count))" for index in eachindex(pairs) for count in (1, 5)]
     push!(calls, "catch_call(() -> run_exact(fail_for_each, 1))", "catch_call(() -> run_exact(fail_short, \"a\"))", "catch_call(() -> run_call(fail_for_each, 1))")
+    append!(calls, ["catch_call(() -> $call)" for call in ("run_pack(stop_always)", "run_pack(() -> 3)", "run_inner_pack(stop_always)", "run_inner_pack(() -> 3)", "run_choice(stop_always, true)", "run_choice(stop_always, false)")])
     @test find_call_differences(FAILING_FUNCTIONS * CATCH_CALL * definitions * functions, calls) == []
+end
+
+@testset "a type that only the run knows and an `invoke` with open values can lead to a method that never comes back" begin
+    definitions = """
+        struct Empty
+            size::Int
+            function Empty(size::Float64)
+                throw(ArgumentError("no size"))
+            end
+        end
+        struct Box{T}
+            value::T
+            function Box{T}(value::T, other::Int) where {T}
+                throw(ArgumentError("no box"))
+            end
+        end
+        function make(type, values...)
+            return type(values...)
+        end
+        function make_box(type::Type{T}, value) where {T}
+            return Box{T}(value, 1)
+        end
+        function make_kind(kind, value)
+            return kind{typeof(value)}(value, 1)
+        end
+        function fail_or_give(value::T, other::Int) where {T}
+            value isa String && return other
+            error(string("no ", nameof(T)))
+        end
+        function use_all(value)
+            return invoke(fail_for_each, Tuple{Any}, value)
+        end
+        function use_tuple(value)
+            return invoke(fail_for_each, Tuple{Any}, (value, 2))
+        end
+        function use_some(value)
+            return invoke(fail_or_give, Tuple{Any,Int}, value, 7)
+        end
+        """
+    calls = ["catch_call(() -> $call)" for call in ("make(hide(Empty), 1.5)", "make(Empty, 1.5)", "make(hide(Dot), 2).size", "hide(Empty)(hide(1.5))", "make_box(hide(Int), 1)", "make_kind(hide(Box), 1)", "use_all(hide(1))", "use_all(1)",
+                                                    "use_tuple(hide(1))", "use_some(hide(\"a\"))", "use_some(hide(1.5))", "invoke(fail_for_each, Tuple{Any}, hide(2)) + 1")]
+    @test find_call_differences(FAILING_FUNCTIONS * CATCH_CALL * definitions, calls) == []
 end
 
 @testset "a method that never comes back adds nothing to the result of a call" begin

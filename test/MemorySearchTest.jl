@@ -19,3 +19,11 @@ end
         end
     end
 end
+
+@testset "the spare memory of a process is its garbage and its free pages, and not its living values" begin
+    mktempdir() do folder
+        path = build_test_process(folder, "MemorySearch", ("Machine.c", "Samples.c", "ProfileRun.c"))
+        @test readlines(`$path spare`) == ["before a search: written much, spare much", "only living values: written much, spare none", "in a copy: written much, spare none",
+                                           "with garbage: written much, spare much", "with free pages: written much, spare much", "after the pages went back: written much, spare none"]
+    end
+end

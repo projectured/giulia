@@ -1,0 +1,124 @@
+# The builds that a store keeps for the programs that compile new code. `OwnStore.gl` has the side of the program.
+#
+# The table `builds` has a row for each build of such a program: its number, the path of its file, its program, the compiler that made the answers, and the number of the text that says
+# what makes the machine code for this processor. `collect` keeps the program of the last build of each path, with its answers and its machine code, while the path has a file. It deletes
+# the other rows. A program that runs can use the store until then, also after a new build at the same path. The table goes away with the table `slots`, because a new table gives other
+# numbers to the slots.
+
+# Add the part of `OwnStore.gl` to the bytes of an executable whose code is complete. Return the number of the build.
+function append_own_store!(bytes::Vector{UInt8}, folder::String)
+    build = compute_build_number(bytes)
+    append_text!(bytes, folder)
+    append_word!(bytes, ncodeunits(folder))
+    append_word!(bytes, build)
+    append_text!(bytes, OWN_STORE_MARK)
+    return build
+end
+
+# A hash as that of `compute_text_hash`, as a positive number. A build of the same program in the same store has the same bytes, so it has the same number.
+function compute_build_number(bytes::Vector{UInt8})
+    hash = UInt64(1469598103934665603)
+    for byte in bytes
+        hash = xor(hash, UInt64(byte)) * UInt64(1099511628211)
+    end
+    return Int(xor(hash, hash >>> 32) >>> 1) | 1
+end
+
+# Whether a program opens the store that built it. `reached` has the slots of its functions.
+function opens_own_store(bound::BoundProgram, reached::Vector{Int})
+    opener = find_entry_slot(bound, OWN_STORE_OPENER)
+    return opener > 0 && has_number(reached, opener)
+end
+
+const NO_LIBRARY_FOLDER = "/giulia/no-lib"   # where `giulia` looks for its libraries before the system, as `runtime/compile.sh` writes it
+const LIBRARY_FOLDER = "\$ORIGIN/../lib"     # and an executable, with the same size
+
+# The folder of a store, without a `/` at its end.
+function get_store_folder(store::Store)
+    if store.folder == ""
+        return get_working_folder()
+    end
+    return get_text_part(store.folder, 1, ncodeunits(store.folder) - 1)
+end
+
+# The bytes of the file `giulia` that runs, as the run process of an executable. The compiler in the program calls functions of `giulia` that the small run process does not have. When the file that
+# runs is an executable, these bytes stand before its list, and they name the folder of the libraries already.
+function read_own_run_process()
+    file = open_file(OWN_FILE, OPEN_READ)
+    if file < 0
+        error("the process cannot read its own file")
+    end
+    size = get_file_size(file)
+    last = read_at(file, size - EXECUTABLE_END_SIZE, EXECUTABLE_END_SIZE)
+    if has_bytes_at(last, 9, EXECUTABLE_MARK)
+        bytes = read_at(file, 0, convert_to_numbers(last)[1])
+        close_file(file)
+        return bytes
+    end
+    bytes = read_at(file, 0, size)
+    close_file(file)
+    place = 1
+    while !has_bytes_at(bytes, place, NO_LIBRARY_FOLDER)
+        place = place + 1
+        if place + ncodeunits(NO_LIBRARY_FOLDER) > length(bytes)
+            error("the file of the server does not name the folder of its libraries")
+        end
+    end
+    for index in 1:ncodeunits(LIBRARY_FOLDER)
+        bytes[place + index - 1] = codeunit(LIBRARY_FOLDER, index)
+    end
+    return bytes
+end
+
+# Write the row of a build whose file is at its path. A `collect` can delete a program that no branch has any more while the build runs, and then the file has no store. `has_readers` says whether the
+# build wrote its rows of `build_readers`. A `collect` that ended since then deleted them, because no row named the build.
+function keep_build!(bound::BoundProgram, build::Int, path::String, number::Int, has_readers::Bool)
+    store = bound.program.store.store
+    start_writing!(store)
+    if read_first_number(store.database, combine_texts(["SELECT COUNT(*) FROM programs WHERE number = ", make_number_text(number)])) == 0
+        cancel_writing!(store)
+        refuse_request(store, "the store deleted the program of this build while the build ran, so build again")
+    end
+    has_rows = Int(has_readers && is_program_current(bound))
+    statement = prepare_query!(store, QUERY_LAST_BUILD, "SELECT build FROM builds WHERE path = ? ORDER BY number DESC LIMIT 1")
+    bind_text!(statement, 1, path)
+    if take_number!(statement) == build
+        if has_rows == 1
+            run_commands!(store.database, combine_texts(["UPDATE builds SET has_readers = 1 WHERE build = ", make_number_text(build)]))
+        end
+        end_writing!(store)
+        return
+    end
+    statement = prepare_query!(store, QUERY_ADD_BUILD, "INSERT INTO builds (build, path, program, compiler, machine, has_readers) VALUES (?, ?, ?, ?, ?, ?)")
+    bind_number!(statement, 1, build)
+    bind_text!(statement, 2, path)
+    bind_number!(statement, 3, number)
+    bind_number!(statement, 4, store.compiler)
+    bind_number!(statement, 5, store.machine)
+    bind_number!(statement, 6, has_rows)
+    run_statement!(statement)
+    end_writing!(store)
+end
+
+# Delete the row of each build that is not the last one of its path, or whose path has no file.
+function delete_old_builds!(store::Store)
+    # A build that ends after this read has a larger number, and its row stays.
+    last = read_first_number(store.database, "SELECT MAX(number) FROM builds")
+    kept = Int[]
+    statement = prepare_query!(store, QUERY_LAST_BUILDS, "SELECT MAX(number), path FROM builds GROUP BY path")
+    while next_row!(statement)
+        if has_file(read_text_column(statement, 2))
+            push!(kept, read_number_column(statement, 1))
+        end
+    end
+    if read_first_number(store.database, "SELECT COUNT(*) FROM builds") == length(kept)
+        return
+    end
+    texts = String[]
+    for number in kept
+        push!(texts, make_number_text(number))
+    end
+    start_writing!(store)
+    run_commands!(store.database, combine_texts(["DELETE FROM builds WHERE number NOT IN (", join_texts(texts, ", "), ") AND number <= ", make_number_text(last)]))
+    end_writing!(store)
+end

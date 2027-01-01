@@ -69,7 +69,7 @@ function test_tests_at_each_level()
     check_text(list_problem_reasons(ask_server(server, ["test", "main"])), "test_checked(): the caller broke `whole > 0` of `get_checked(Int, Int)`\ntest_division(): the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\ntest_provides(): `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500\ntest_requires(): the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`")
     level_1 = ask_server(server, ["test", "main", "--safety", "1"])
     check_text(list_problem_reasons(level_1), "test_checked(): a division by zero, or the smallest number divided by -1\ntest_division(): the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\ntest_provides(): failed\ntest_requires(): the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`")
-    # Only the methods with a condition and the tests compile again. Each test declares `no_outside_effect`, and only the level 2 has the code of this declaration. A method
+    # Only the methods with a condition and the tests compile again. Each test declares `!outside_effect`, and only the level 2 has the code of this declaration. A method
     # without a condition and without this declaration has one code for the three levels.
     check_parts(level_1, ["\"compiled\": [\"get_checked(Int, Int)\", \"get_share(Int, Int)\", \"test_checked()\", \"test_count()\", \"test_division()\", \"test_provides()\", \"test_requires()\"]"])
     level_0 = ask_server(server, ["test", "--safety", "0", "main"])

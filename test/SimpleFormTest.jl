@@ -116,7 +116,7 @@ make_form_program(bodies) =
 function find_wrong_forms(bodies)
     calls = ["run_$place" => "abc" for place in eachindex(bodies)]
     text = make_form_program(bodies)
-    return [(bodies[place], is_direct, found) for is_direct in (false, true) for found in find_differences(compile_program("$FORM_LIBRARY\n$text"; is_direct), text, calls)
+    return [(bodies[place], is_direct, found) for is_direct in (false, true) for found in find_differences(compile_program("$FORM_LIBRARY\n$text"; is_direct, starts = RUN_FUNCTIONS), text, calls)
             for place in parse(Int, match(r"run_(\d+)", string(found)).captures[1])]
 end
 
@@ -196,7 +196,16 @@ const LOOP_BODIES = [
     "for i in 1:3, j in 1:3\nfor k in 1:3, l in 1:3\nl == 2 && break\nall = string(all, i, j, k, l, \" \")\nend\ni == 2 && break\nend";
     "for i in note!(log, \"outer \", items), j in note!(log, \"inner \", 1:2)\nall = string(all, i, j, \" \")\nend";
     "for list in Any[items, (1, 2.5)], item in list\nitem isa Float64 && break\nall = string(all, item isa Int)\nend";
-    "for i in 1:2, i in 5:6\nall = string(all, i)\nend"]
+    "for i in 1:2, i in 5:6\nall = string(all, i)\nend";
+    # The last variable can get another value, also from a `catch`.
+    "for i in 1:2, j in 1:2\nall = string(all, i, j)\ntry\nerror(\"three\")\ncatch j\nall = string(all, j isa ErrorException)\nend\nall = string(all, j isa Int)\nj = 7\nall = string(all, j)\nend";
+    # A variable of the block with the name of an outer loop variable.
+    "for i in 1:2, j in 1:2\nif j == 1\nlocal i = 5\ni += j\nall = string(all, i)\nend\nend";
+    "for i in 1:2, j in 1:2\nlocal i\ntry\nerror(\"three\")\ncatch i\nall = string(all, i isa ErrorException)\nend\nall = string(all, i isa Int, j)\nend";
+    "for i in 1:2, j in 1:2\nlet i = i + 5\ni += j\nall = string(all, i)\ntry\nerror(\"three\")\ncatch i\nend\nall = string(all, i isa Int)\nend\nall = string(all, i, \" \")\nend";
+    "for i in 1:2, j in 1:2\nfor i in 5:6\ntry\nerror(\"three\")\ncatch i\nend\nall = string(all, i isa Int)\nend\nall = string(all, i, \" \")\nend";
+    "for i in 1:2, j in 1:2\nget = () -> begin\nlocal i = 3\ni += j\nreturn i\nend\nall = string(all, i, get(), \" \")\nend";
+    "for _ in 1:2, (_, j) in [(1, 2), (3, 4)], k in 1:2\n_ = j\ntry\nerror(\"three\")\ncatch _\nall = string(all, j, k, \" \")\nend\nend"]
 
 const OTHER_BODIES = [
     # Marks change nothing.
@@ -231,7 +240,7 @@ end
 # Stock Julia does not check what a struct maintains.
 @testset "a chain in the condition of a struct" begin
     text = make_form_program(["small = Small(count)\nsmall.size += 7\nall = string(small.size)", "all = string(Small(-count).size)"])
-    for result in run_calls(compile_program("$FORM_LIBRARY\n$text"), ["run_1" => "abc", "run_2" => "abc"])
+    for result in run_calls(compile_program("$FORM_LIBRARY\n$text"; starts = RUN_FUNCTIONS), ["run_1" => "abc", "run_2" => "abc"])
         @test result.outcome == Giulia.stopped && contains(result.text, "0 <= small.size < 10")
     end
 end

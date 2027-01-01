@@ -17,10 +17,11 @@ mutable struct Printer
     tried_line::Int                          # the number of the bytes before a line that gets another form when it is too long, or -1
     values::Vector{Node}                     # in the code of a `quote`, the value of each `$`
     value_texts::Vector{String}              # the text of each one in one line
+    is_colon_in_list::Bool                   # whether the next value is the function `:` in a list, where it stands without parentheses, as in `matrix[:, 1]`
 end
 
 function make_printer(names::TextTable, notes::Vector{Note})
-    return Printer(names, notes, UInt8[], 0, 0, false, false, 0, -1, Node[], String[])
+    return Printer(names, notes, UInt8[], 0, 0, false, false, 0, -1, Node[], String[], false)
 end
 
 # The text of a reading. An empty line is between two definitions, but not between two constants.
@@ -54,7 +55,7 @@ end
 function print_definition_tree!(printer::Printer, tree::Node)
     printer.has_lines = has_part_with_lines(tree) || has_note(printer, NOTE_TEXT)
     written_tree = tree
-    if has_note(printer, NOTE_FORM) || has_note(printer, NOTE_DIGITS) || has_note(printer, NOTE_MARK)
+    if has_note(printer, NOTE_FORM) || has_note(printer, NOTE_DIGITS) || has_note(printer, NOTE_MARK) || has_node_kind(tree, NODE_DOTTED_CALL) || has_atomic(tree)
         written_tree = make_written_tree(printer, tree)
     end
     print_statement!(printer, written_tree)
@@ -66,13 +67,23 @@ const NODE_CHAIN = 1001
 const NODE_CHAIN_PART = 1002
 const NODE_DIGITS = 1003                     # a number with another base, such as `0x1f`, whose digits are in its note
 const NODE_PRODUCT = 1004                    # a product without a sign, such as `2x`; `name` is `*`
-const NODE_MARK = 1005                       # a value with a mark before it, such as `@inbounds items[1]`. The mark is in the note of the node.
+const NODE_MARK = 1005                       # a value with a mark before it, such as `@inbounds items[1]`. The mark is in the note of the node, and `@atomic` in the value.
 
-# A tree with one node for each chain, and with each value that runs one time in the place where the text has it.
+const DOTTED_TARGET = -1                     # the `target` of a call with a dot, such as `f.(x)`, in a tree that the printer writes, minus the number of the call without the dot
+
+# Whether a call has a dot, in a tree that the printer writes.
+function is_dotted(node::Node)
+    return node.target <= DOTTED_TARGET
+end
+
+# A tree with one node for each chain and for each call with a dot, and with each value that runs one time in the place where the text has it.
 function make_written_tree(printer::Printer, node::Node)::Node
     children = Node[]
     if node.kind == NODE_CALL && find_note(printer, node, NOTE_DIGITS) != ""
         return Node(NODE_DIGITS, 0, children, node.first, node.last, node.line, node.number, 0, 0)
+    elseif node.kind == NODE_DOTTED_CALL
+        call = make_written_tree(printer, node.children[1])
+        return Node(call.kind, call.name, call.children, node.first, node.last, node.line, node.number, call.type, DOTTED_TARGET - call.number)
     end
     is_in_chain = node.kind == NODE_CALL && node.name == NAME_AND && find_note(printer, node, NOTE_FORM) == "<"
     if !is_in_chain
@@ -81,7 +92,7 @@ function make_written_tree(printer::Printer, node::Node)::Node
             if index > 1 && is_conditional(node) && child.kind == NODE_BLOCK && length(child.children) == 1
                 statement = make_written_value(printer, child.children[1])
                 push!(children, Node(NODE_BLOCK, 0, [statement], child.first, child.last, child.line, child.number, 0, 0))
-            elseif node.kind == NODE_BLOCK && node.name == 0 || is_struct(node)
+            elseif node.kind == NODE_BLOCK && node.name == 0 || is_struct(node) || node.kind == NODE_GLOBAL || index == 1 && node.kind == NODE_ASSIGNMENT && is_atomic(node)
                 push!(children, make_written_tree(printer, child))
             else
                 push!(children, make_written_value(printer, child))
@@ -108,9 +119,11 @@ end
 function make_written_value(printer::Printer, node::Node)::Node
     if node.kind == NODE_KEPT && length(node.children) == 1
         return make_written_value(printer, node.children[1])
+    elseif is_own_test(node)
+        return make_written_value(printer, get_written_test(node))
     end
     written = make_written_tree(printer, node)
-    if find_note(printer, node, NOTE_MARK) == "" || prints_own_mark(node)
+    if find_mark(printer, node) == "" || prints_own_mark(node)
         return written
     end
     return Node(NODE_MARK, 0, [written], node.first, node.last, node.line, node.number, 0, 0)
@@ -126,14 +139,41 @@ function make_chain_part(printer::Printer, comparison::Node)
     return Node(NODE_CHAIN_PART, comparison.name, [value], comparison.first, comparison.last, comparison.line, comparison.number, 0, 0)
 end
 
-# The text of a note, or "" when the node has none of this kind.
+# The text of a note, or "" when the node has none of this kind. A call with a dot also has the notes of the call without the dot.
 function find_note(printer::Printer, node::Node, kind::Int)
     for note in printer.notes
-        if note.node == node.number && note.kind == kind
+        if note.kind == kind && (note.node == node.number || is_dotted(node) && note.node == DOTTED_TARGET - node.target)
             return note.text
         end
     end
     return ""
+end
+
+# The mark before a node, or "": the one of its note, or the `@atomic` of a field, of its read and of its write, with its order.
+function find_mark(printer::Printer, node::Node)
+    mark = find_note(printer, node, NOTE_MARK)
+    if mark == "" && node.kind == NODE_MARK
+        return get_atomic_mark(printer, node.children[1], " ")
+    elseif mark == "" && is_atomic(node)
+        return get_atomic_mark(printer, node, " ")
+    end
+    return mark
+end
+
+# The macro of an atomic use, with `sign` and its order behind it. The order of a use without one is not written.
+function get_atomic_mark(printer::Printer, node::Node, sign::String)
+    mark = "@atomic"
+    place = node
+    if node.kind == NODE_ASSIGNMENT
+        place = node.children[1]
+        if is_atomic_swap(node)
+            mark = "@atomicswap"
+        end
+    end
+    if place.kind != NODE_FIELD || get_text(printer.names, place.children[2].name) == FULL_ORDER
+        return mark
+    end
+    return combine_texts([mark, sign, ":", get_text(printer.names, place.children[2].name)])
 end
 
 # Whether the definition has a note of a kind.
@@ -169,6 +209,8 @@ function get_printed_name(names::TextTable, name::Int, values::Vector{String})::
     text = get_text(names, name)
     if is_limit(names, name)
         return combine_texts(["<:", get_printed_name(names, get_limit_type(names, name), values)])
+    elseif is_named_function_type(names, name) && get_named_function(names, name) == NAME_COLON
+        return "Colon"
     elseif is_named_function_type(names, name)
         return combine_texts(["typeof(", get_printed_name(names, get_named_function(names, name), values), ")"])
     elseif is_named_tuple_type(names, name)
@@ -322,8 +364,13 @@ function print_statement!(printer::Printer, node::Node)
     end
 end
 
-# Print the lines above a statement and the spaces of its first line.
+# Print the lines above a statement and the spaces of its first line. Those of a `global` with a method are the lines of the method.
 function print_statement_start!(printer::Printer, node::Node)
+    method = get_struct_method(node)
+    if node.kind == NODE_GLOBAL && method.kind == NODE_FUNCTION
+        print_statement_start!(printer, method)
+        return
+    end
     print_note_lines!(printer, node, NOTE_ABOVE)
     print_spaces!(printer, printer.indent)
     description = find_note(printer, node, NOTE_DESCRIPTION)
@@ -341,7 +388,10 @@ function print_construct!(printer::Printer, node::Node)
 end
 
 function print_unmarked_construct!(printer::Printer, node::Node)
-    if is_struct(node)
+    if node.kind == NODE_GLOBAL && node.children[1].kind == NODE_FUNCTION
+        print!(printer, "global ")
+        print_construct!(printer, node.children[1])
+    elseif has_field_lines(node)
         if node.kind == NODE_MUTABLE_STRUCT
             print!(printer, "mutable ")
         end
@@ -389,7 +439,7 @@ function print_long_function!(printer::Printer, node::Node)
 end
 
 function print_mark!(printer::Printer, node::Node)
-    mark = find_note(printer, node, NOTE_MARK)
+    mark = find_mark(printer, node)
     if mark != ""
         print!(printer, mark)
         print!(printer, " ")
@@ -399,8 +449,12 @@ end
 # Print the variables and the values of a loop, and those of each loop in its head. The block of the last one is the block of the text.
 function print_loop_heads!(printer::Printer, node::Node)
     column = get_next_column(printer)
-    print_loop_head!(printer, node, 0)
     block = node.children[2]
+    rest = 0
+    if has_next_loop_head(printer, block)
+        rest = 1                             # the `,`
+    end
+    print_loop_head!(printer, node, rest)
     while has_next_loop_head(printer, block)
         print!(printer, ",")
         print_next_loop_head!(printer, block.children[1], column)
@@ -509,15 +563,19 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         print!(printer, "abstract type ")
         print_type_head!(printer, node)
         print!(printer, " end")
+    elseif is_primitive_type(node)
+        print!(printer, "primitive type ")
+        print_type_head!(printer, node)
+        print!(printer, combine_texts([" ", make_number_text(get_primitive_bits(node)), " end"]))
     elseif node.kind == NODE_CONSTANT
         print!(printer, "const ")
         print_name!(printer, node.name)
         if is_computed_constant(node)
-            if node.children[2].kind != NODE_NONE
+            if get_constant_type(node).kind != NODE_NONE
                 print!(printer, "::")
-                print_value!(printer, node.children[2], false, 0)
+                print_value!(printer, get_constant_type(node), false, 0)
             end
-            print_assigned_value!(printer, get_constant_value(node), rest)
+            print_assigned_value!(printer, get_written_value(node), rest)
         else
             print_assigned_value!(printer, node.children[1], rest)
         end
@@ -525,6 +583,14 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         print_line_call!(printer, node, rest)
     elseif node.kind == NODE_ASSIGNMENT
         print_assignment!(printer, node, false, rest)
+    elseif node.kind == NODE_GLOBAL
+        print!(printer, "global ")
+        for index in 1:length(node.children)
+            if index > 1
+                print!(printer, ", ")
+            end
+            print_unmarked_statement!(printer, node.children[index], rest)
+        end
     elseif node.kind == NODE_LOCAL
         print!(printer, "local")
         if length(node.children) == 1 && node.children[1].kind == NODE_ASSIGNMENT
@@ -564,7 +630,9 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
     elseif is_precompile_line(node)
         print_precompile_line!(printer, node)
     elseif node.kind == NODE_DECLARES
-        print_declaration!(printer, node)
+        print!(printer, "declares(")
+        print_list!(printer, node.children, 1, 1)
+        print!(printer, ")")
     elseif node.kind == NODE_KEEPS
         print!(printer, "keeps(")
         print_list!(printer, node.children, 1, 1)
@@ -608,7 +676,7 @@ end
 # Print an assignment. Two places or more stand without parentheses, and so do the values that they get. In parentheses, and where they do not fit into the
 # line, both have parentheses of their own, because Julia reads `(a, b = 1, 2)` as a tuple with a name.
 function print_assignment!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
-    if find_note(printer, node, NOTE_FORM) == "="
+    if is_written_update(printer, node)
         print_update!(printer, node, rest)
         return
     end
@@ -659,11 +727,16 @@ function print_open_tuple!(printer::Printer, node::Node, start::String, rest::In
     return false
 end
 
+# Whether the printer writes an assignment as `total += value`. Only this form says that an atomic update is one step, so it needs no note.
+function is_written_update(printer::Printer, node::Node)
+    return find_note(printer, node, NOTE_FORM) == "=" || is_atomic_update(node)
+end
+
 # Print `total += value` from the tree of `total = total + value`. Of the two places, the one that runs first has each part as the text has it.
 function print_update!(printer::Printer, node::Node, rest::Int)
     operation = node.children[2]
     place = operation.children[1]
-    if place.kind == NODE_FIELD
+    if place.kind == NODE_FIELD || is_atomic(node)
         place = node.children[1]
     end
     sign = combine_texts([get_text(printer.names, get_function_sign(operation.name)), "="])
@@ -671,6 +744,20 @@ function print_update!(printer::Printer, node::Node, rest::Int)
     print!(printer, " ")
     print!(printer, sign)
     print_value_after_sign!(printer, operation.children[2], rest)
+end
+
+# Print `items .= value`, or `items .+= value` from the tree of `items .= items .+ value`.
+function print_dotted_assignment!(printer::Printer, node::Node, rest::Int)
+    sign = ".="
+    value = node.children[2]
+    if find_note(printer, node, NOTE_FORM) == "="
+        sign = combine_texts([".", get_text(printer.names, get_function_sign(value.name)), "="])
+        value = value.children[2]
+    end
+    print_value!(printer, node.children[1], false, count_letters(sign) + 1)
+    print!(printer, " ")
+    print!(printer, sign)
+    print_value_after_sign!(printer, value, rest)
 end
 
 # Print ` = value`. A value that does not fit starts a new line.
@@ -695,7 +782,7 @@ function print_short_function!(printer::Printer, node::Node, rest::Int)
     print_function_name!(printer, node)
     print_signature_rest!(printer, node, 2)
     statement = node.children[3].children[1]
-    if statement.kind == NODE_RETURN && find_note(printer, statement, NOTE_MARK) == ""
+    if statement.kind == NODE_RETURN && !gives_assignment(statement) && find_mark(printer, statement) == ""
         print_assigned_value!(printer, statement.children[1], rest)
     else
         print!(printer, " = ")
@@ -703,22 +790,28 @@ function print_short_function!(printer::Printer, node::Node, rest::Int)
     end
 end
 
-# Print a fact that a method declares as a call with the name of the fact, and then each value of the fact, with its name when it has one.
-function print_declaration!(printer::Printer, node::Node)
-    print!(printer, "declares(")
+# Print a fact that a method declares: its word, and then its values in parentheses, each with its name when it has one.
+function print_fact!(printer::Printer, node::Node, rest::Int)
     print_name!(printer, node.name)
-    for index in 1:length(node.children)
+    count = length(node.children)
+    if count == 0
+        return
+    end
+    print!(printer, "(")
+    for index in 1:count
         value = node.children[index]
-        print!(printer, ", ")
+        if index > 1
+            print!(printer, ", ")
+        end
         if value.kind == NODE_KEYWORD
             print_name!(printer, value.name)
             print!(printer, " = ")
         end
-        rest = 2
-        if index == length(node.children)
-            rest = 1
+        width = 2
+        if index == count
+            width = rest + 1
         end
-        print_value!(printer, get_argument(value), index < length(node.children) && ends_with_async(printer, get_argument(value)), rest)
+        print_value!(printer, get_argument(value), index < count && ends_with_async(printer, get_argument(value)), width)
     end
     print!(printer, ")")
 end
@@ -806,7 +899,7 @@ end
 
 # An assignment with a mark has no parentheses, because the mark takes the rest of the line, as in `@inbounds items[1] = 2`.
 function print_enclosed_statement!(printer::Printer, statement::Node, rest::Int)
-    if statement.kind == NODE_ASSIGNMENT && find_note(printer, statement, NOTE_MARK) != ""
+    if statement.kind == NODE_ASSIGNMENT && find_mark(printer, statement) != ""
         print_mark!(printer, statement)
         print_assignment!(printer, statement, true, rest)
         return
@@ -829,12 +922,15 @@ end
 
 function print_block!(printer::Printer, block::Node)
     printer.indent = printer.indent + 4
+    is_after_global = false
     for statement in block.children
-        # A method inside a struct has an empty line before it.
-        if statement.kind == NODE_FUNCTION
+        # Each method inside a struct has an empty line before it, and so has the first of some lines `global`.
+        is_global = statement.kind == NODE_GLOBAL
+        if statement.kind == NODE_FUNCTION || is_global && (statement.children[1].kind == NODE_FUNCTION || !is_after_global)
             end_line!(printer)
         end
         print_statement!(printer, statement)
+        is_after_global = is_global && statement.children[1].kind != NODE_FUNCTION
     end
     print_note_lines!(printer, block, NOTE_LAST)
     printer.indent = printer.indent - 4
@@ -859,15 +955,36 @@ function print_signature!(printer::Printer, node::Node)
     print_signature_rest!(printer, node, 0)
 end
 
-# Print what stands before the arguments of a function: its name, or the value that a method of the call of a value calls. A closure can be without a name.
+# Print what stands before the arguments of a function: its name, or the value that a method of the call of a value calls. A closure can be without a name. The struct of a method that
+# stands alone comes before its name, as in `Raw.reset_size`.
 function print_function_name!(printer::Printer, node::Node)
+    if node.kind == NODE_FUNCTION && find_inside(node).name != 0
+        print_name!(printer, find_inside(node).name)
+        print!(printer, ".")
+    end
     if is_value_method(node)
         print!(printer, "(")
         print_list!(printer, [node.children[1].children[1]], 1, 0)
         print!(printer, ")")
+    elseif node.kind == NODE_FUNCTION && has_name_braces(node) && node.name == NAME_ARRAY
+        # A method of a type of the language has a `Base.` before the type. `Array{T,1}` has the name `Vector{T}`, and `Array{T,2}` has the name `Matrix{T}`, as each
+        # other type in the text.
+        texts = String[]
+        for part in node.children[4].children
+            push!(texts, get_name_text(printer, part.name))
+        end
+        name = NAME_ARRAY
+        if length(texts) == 2 && texts[2] == "1"
+            name = NAME_VECTOR
+            pop!(texts)
+        elseif length(texts) == 2 && texts[2] == "2"
+            name = NAME_MATRIX
+            pop!(texts)
+        end
+        print!(printer, combine_texts([get_method_name(printer.names, name), "{", join_texts(texts, ","), "}"]))
     elseif node.kind == NODE_FUNCTION && find_made_type(printer.names, node) != 0
         print_name!(printer, find_made_type(printer.names, node))
-    elseif node.kind == NODE_FUNCTION && takes_methods(node.name)
+    elseif node.kind == NODE_FUNCTION && has_base_methods(node.name)
         print!(printer, get_method_name(printer.names, node.name))
     elseif node.name != 0
         print_name!(printer, node.name)
@@ -955,7 +1072,7 @@ function print_branch!(printer::Printer, node::Node, keyword::String)
     end
     print_spaces!(printer, printer.indent)
     if length(else_block.children) == 1 && is_else_if(else_block.children[1]) && !has_comment &&
-       find_note(printer, else_block.children[1], NOTE_ABOVE) == "" && find_note(printer, else_block.children[1], NOTE_MARK) == ""
+       find_note(printer, else_block.children[1], NOTE_ABOVE) == "" && find_mark(printer, else_block.children[1]) == ""
         print_branch!(printer, else_block.children[1], "elseif ")
     else
         print!(printer, "else")
@@ -1095,7 +1212,7 @@ function measure_range_rest!(printer::Printer, parts::Vector{Node}, index::Int, 
         return rest
     end
     part = parts[index + 1]
-    return 1 + measure_start!(printer, part, takes_rest(part) || starts_with_comparison(part), measure_range_rest!(printer, parts, index + 1, rest))
+    return 1 + measure_start!(printer, part, takes_rest(part) || starts_with_comparison(printer, part), measure_range_rest!(printer, parts, index + 1, rest))
 end
 
 # The spaces before the next lines of a list or of an operation that starts here.
@@ -1105,6 +1222,14 @@ function get_next_column(printer::Printer)
         return printer.indent + 8
     end
     return column
+end
+
+# The test of a list as the text has it.
+function get_written_test(test::Node)
+    if is_own_test(test)
+        return test.children[2].children[1]
+    end
+    return test
 end
 
 # Print a list from a rule: the type before the `[`, the element, and each `for` and each `if`, which can start a new line.
@@ -1117,14 +1242,22 @@ function print_list_rule!(printer::Printer, node::Node, rest::Int)
     value = get_added_element(node.children[2]).children[1]
     print_first_value!(printer, value, ends_with_async(printer, value), 0, "", column)
     part = node.children[2]
+    count = 1
     while part.kind != NODE_ADD
         inner = part.children[2].children[1]
         size = 0
         if inner.kind == NODE_ADD
             size = rest + 1
+        elseif count < node.name
+            size = 1
+        end
+        if count > 1 && count <= node.name
+            print!(printer, ",")
+            part = Node(NODE_LIST, NAME_FOR, [part], part.first, part.last, part.line, 0, 0, 0)
         end
         print_next_value!(printer, part, false, size, " ", column)
         part = inner
+        count = count + 1
     end
     print!(printer, "]")
 end
@@ -1198,6 +1331,7 @@ function print_list!(printer::Printer, values::Vector{Node}, first::Int, rest::I
             size = rest
         end
         is_enclosed = index < length(nodes) && ends_with_async(printer, nodes[index])
+        printer.is_colon_in_list = is_colon_value(nodes[index])
         # A `;` comes before the first keyword.
         if nodes[index].kind == NODE_KEYWORD && (index == first || nodes[index - 1].kind != NODE_KEYWORD)
             print!(printer, ";")
@@ -1208,7 +1342,13 @@ function print_list!(printer::Printer, values::Vector{Node}, first::Int, rest::I
             print!(printer, ",")
             print_next_value!(printer, nodes[index], is_enclosed, size, " ", column)
         end
+        printer.is_colon_in_list = false
     end
+end
+
+# Whether a node is the function `:` as a value.
+function is_colon_value(node::Node)
+    return node.kind == NODE_NAME && node.name == NAME_COLON
 end
 
 # The values of a call with each keyword of its text. After the reader, the keywords of `draw(text; width = 3, options...)` are one tuple.
@@ -1220,40 +1360,64 @@ function open_keywords(values::Vector{Node})
     return join_nodes(copy_nodes(values, 1, count - 1), values[count].children[1].children)
 end
 
-# Whether the text of a value or of a part of a macro call ends with an `@async` or a mark without parentheses, which take what follows them. A `return` outside of a closure
-# has parentheses of its own.
-function ends_with_async(printer::Printer, node::Node)::Bool
-    if node.kind == NODE_CLOSURE && find_note(printer, node, NOTE_FORM) == "return"
-        # `(x -> return value)` has them too.
-        return false
-    elseif node.kind == NODE_CLOSURE && (is_short_closure(printer, node) || find_note(printer, node, NOTE_FORM) == "->")
-        statement = node.children[3].children[1]
-        if statement.kind == NODE_RETURN && length(statement.children) == 1 && find_note(printer, statement, NOTE_MARK) == ""
-            return ends_with_async(printer, statement.children[1])
-        end
-        return is_async_part(printer, statement)
-    elseif is_guard(node)
-        return is_async_part(printer, get_guarded_statement(node))
-    elseif is_conditional(node)
-        return is_async_part(printer, node.children[3].children[1])
-    elseif node.kind == NODE_ASSIGNMENT && find_note(printer, node, NOTE_FORM) == "="
-        return is_async_part(printer, node.children[2].children[2])
-    elseif node.kind == NODE_ASSIGNMENT
-        return is_async_part(printer, node.children[2])
-    end
-    return node.kind == NODE_CALL && node.name == NAME_ASYNC || node.kind == NODE_MARK
+# Whether the text of a value or of a part of a macro call ends with an `@async` or a mark without parentheses, which take what follows them.
+function ends_with_async(printer::Printer, node::Node)
+    last = get_last_part(printer, node)
+    return last.kind == NODE_CALL && starts_task(last.name) || last.kind == NODE_MARK || last !== node && find_mark(printer, last) != ""
 end
 
-# The same for a statement in a value. An assignment without a mark has parentheses of its own there.
-function is_async_part(printer::Printer, node::Node)::Bool
-    return find_note(printer, node, NOTE_MARK) != "" || node.kind != NODE_ASSIGNMENT && ends_with_async(printer, node)
+# Whether the text of a part of a macro call ends with an operator as a value, as in `x = ==`. Behind a space, Julia reads the next part as the second value of this operator.
+function ends_with_operator(printer::Printer, node::Node)
+    return is_operator_value(get_last_part(printer, node))
+end
+
+# The part that ends the text of a value or of a part of a macro call, such as the `c` of `x = a ? b : c`, or the node itself. A statement with a mark and an assignment in a value are such a
+# part as a whole, and so are a `return` outside of a closure and `(x -> return value)`, which have parentheses of their own.
+function get_last_part(printer::Printer, node::Node)::Node
+    part = node
+    if node.kind == NODE_CLOSURE
+        form = find_note(printer, node, NOTE_FORM)
+        if form == "return" || form != "->" && !is_short_closure(printer, node)
+            return node
+        end
+        part = node.children[3].children[1]
+        if part.kind == NODE_RETURN && length(part.children) == 1 && find_mark(printer, part) == ""
+            return get_last_part(printer, part.children[1])
+        end
+    elseif is_guard(node)
+        part = get_guarded_statement(node)
+    elseif is_conditional(node)
+        part = node.children[3].children[1]
+    elseif node.kind == NODE_ASSIGNMENT && is_written_update(printer, node)
+        part = node.children[2].children[2]
+    elseif node.kind == NODE_ASSIGNMENT
+        part = node.children[2]
+    else
+        return node
+    end
+    if part.kind == NODE_ASSIGNMENT || find_mark(printer, part) != ""
+        return part
+    end
+    return get_last_part(printer, part)
 end
 
 function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
     # The reader takes `(@inbounds name = value)`, and not `@inbounds(name = value)`, because Julia reads a name with a value in the parentheses of a call.
-    if is_enclosed && node.kind == NODE_MARK && node.children[1].kind != NODE_ASSIGNMENT
-        print!(printer, find_note(printer, node, NOTE_MARK))
+    if is_enclosed && node.kind == NODE_MARK && is_atomic(node.children[1]) && find_mark(printer, node) != "@atomic" && node.children[1].kind != NODE_ASSIGNMENT
+        # `@atomic(:monotonic, object.field)`
+        print!(printer, get_atomic_mark(printer, node.children[1], "("))
+        print!(printer, ", ")
+        print_parts!(printer, node.children[1], false, rest + 1)
+        print!(printer, ")")
+    elseif is_enclosed && node.kind == NODE_MARK && node.children[1].kind != NODE_ASSIGNMENT
+        print!(printer, find_mark(printer, node))
         print_parts!(printer, node.children[1], true, rest)
+    elseif is_colon_value(node)
+        if printer.is_colon_in_list
+            print!(printer, ":")
+        else
+            print!(printer, "(:)")
+        end
     elseif is_enclosed
         print!(printer, "(")
         print_parts!(printer, node, false, rest + 1)
@@ -1303,6 +1467,10 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_joined_text!(printer, node)
     elseif node.kind == NODE_COMMAND
         print_command!(printer, node)
+    elseif node.kind == NODE_PATTERN
+        print!(printer, get_text(printer.names, node.name))
+    elseif node.kind == NODE_FACT
+        print_fact!(printer, node, rest)
     elseif node.kind == NODE_RESTRICTIONS
         print!(printer, "restrictions(")
         print_list!(printer, node.children, 1, rest + 1)
@@ -1325,7 +1493,9 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_list!(printer, node.children, 1, rest + 1)
         print!(printer, "]")
     elseif node.kind == NODE_EMPTY_ARRAY
-        print_name!(printer, node.children[1].name)
+        if find_note(printer, node, NOTE_FORM) == ""
+            print_name!(printer, node.children[1].name)
+        end
         print!(printer, "[]")
     elseif node.kind == NODE_SPLAT_TUPLE && node.name == NAME_NAMED_TUPLE
         print_computed_names!(printer, node, rest)
@@ -1340,11 +1510,17 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif is_list_loop(node)
         # In a rule with parentheses, Julia reads no `for` behind `if @inbounds value`, but it reads one behind `if @inbounds(value)`.
         print!(printer, "if ")
-        if ends_with_async(printer, node.children[1])
-            print_value!(printer, node.children[1], true, rest)
+        test = get_written_test(node.children[1])
+        if ends_with_async(printer, test)
+            print_value!(printer, test, true, rest)
         else
-            print_tested_value!(printer, node.children[1], rest)
+            print_tested_value!(printer, test, rest)
         end
+    elseif is_row(node)
+        print_row!(printer, node.children, rest)
+    elseif node.kind == NODE_LIST && node.name == NAME_FOR
+        # The loop of a list behind a `,`.
+        print_loop_head!(printer, node.children[1], rest)
     elseif node.kind == NODE_LIST || node.kind == NODE_TUPLE || node.kind == NODE_SPLAT_TUPLE
         print_type_list!(printer, node.children, rest)
     elseif node.kind == NODE_SPLAT
@@ -1353,14 +1529,26 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE
         print_named_tuple!(printer, node, rest)
     elseif node.kind == NODE_PARAMETERS
-        print_name!(printer, node.name)
+        parts = node.children
+        if node.name == 0
+            print_name!(printer, parts[1].name)
+            parts = copy_nodes(parts, 2, length(parts))
+        else
+            print_name!(printer, node.name)
+        end
         print!(printer, "{")
-        print_list!(printer, list_written_parts(node.children), 1, rest + 1)
+        print_list!(printer, list_written_parts(parts), 1, rest + 1)
         print!(printer, "}")
+    elseif node.kind == NODE_IS_DEFINED
+        print!(printer, "@isdefined(")
+        print_name!(printer, node.children[1].name)
+        print!(printer, ")")
     elseif node.kind == NODE_C_CALL
         print_c_call!(printer, node, rest)
     elseif node.kind == NODE_CALL || node.kind == NODE_PAIR
         print_call!(printer, node, rest)
+    elseif node.kind == NODE_DOTTED_CALL
+        print_value!(printer, make_written_tree(printer, node), false, rest)
     elseif node.kind == NODE_CHAIN
         print_chain!(printer, node, rest)
     elseif node.kind == NODE_PRODUCT
@@ -1372,6 +1560,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         end
         print_name!(printer, NAME_INVOKE)
         print_call_values!(printer, parts, 1, rest)
+    elseif node.kind == NODE_LIST_CALL && node.name != 0 && find_note(printer, node, NOTE_FORM) == ";"
+        print_joined_list!(printer, list_given_values(node), node.name == NAME_JOIN_TYPED_LISTS, rest)
     elseif node.kind == NODE_LIST_CALL && node.name != 0
         if is_method_operator(node.name)
             # `+(pair...)` and `(+)(pair...)` are the same call, and this is its text.
@@ -1388,6 +1578,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
             values = list_given_values(node)
         end
         print_value!(printer, values[1], !can_have_suffix(values[1]), measure_list_start!(printer, values, 2, rest))
+        print_dot!(printer, node)
         print_call_values!(printer, values, 2, rest)
     elseif is_conditional(node)
         print_conditional!(printer, node, rest)
@@ -1409,7 +1600,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
             print!(printer, "(")
         end
         print_typed_name!(printer, node)
-        if length(node.children) == 2
+        if has_default_value(node)
             print!(printer, " = ")
             print_value!(printer, node.children[2], ends_with_async(printer, node.children[2]), rest)
         end
@@ -1480,19 +1671,31 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         # `|>(f) do x … end` in code for a macro: between two values, no function is a `do` block.
         print_name!(printer, node.name)
         print_call_values!(printer, node.children, 1, rest)
+    elseif find_note(printer, node, NOTE_FORM) == ";"
+        print_joined_list!(printer, node.children, node.name == NAME_JOIN_TYPED_LISTS, rest)
+    elseif find_note(printer, node, NOTE_FORM) == ";;"
+        print_joined_list!(printer, list_matrix_rows(node), length(node.children) == 3, rest)
+    elseif node.name == NAME_ASSIGN
+        print_dotted_assignment!(printer, node, rest)
     elseif node.name == NAME_MINUS && length(node.children) == 1
         # `-1` is a number, and `-(1)` is the minus before a number.
         value = node.children[1]
+        print_dot!(printer, node)
         print!(printer, "-")
-        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(value) || starts_with_list(value), rest)
+        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
     elseif node.name == NAME_NOT
+        print_dot!(printer, node)
         print!(printer, "!")
         value = node.children[1]
-        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || starts_with_comparison(value) || starts_with_list(value), rest)
-    elseif node.name == NAME_ASYNC
-        print_async!(printer, node.children[1], rest)
+        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
+    elseif starts_task(node.name)
+        print_task!(printer, node, rest)
+    elseif node.name == NAME_SET_TASK_THREAD
+        print!(printer, "ccall(:jl_set_task_tid, Cint, (Any, Cint), ")
+        print_list!(printer, node.children, 1, rest + 1)
+        print!(printer, ")")
     elseif is_vector_type(printer.names, node.name)
         print_name!(printer, node.name)
         print!(printer, "(")
@@ -1513,13 +1716,106 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print!(printer, ")")
     else
         print_name!(printer, node.name)
+        print_dot!(printer, node)
         print_call_values!(printer, node.children, 1, rest)
     end
 end
 
+# Print the `.` of a call with a dot.
+function print_dot!(printer::Printer, node::Node)
+    if is_dotted(node)
+        print!(printer, ".")
+    end
+end
+
+# The type before the `[` of `T[a b; c d]`, if it has one, and each row as a `NODE_LIST` with the name `NAME_SEMICOLON`.
+function list_matrix_rows(node::Node)
+    parts = Node[]
+    count = length(node.children)
+    if count == 3
+        push!(parts, node.children[1])
+    end
+    values = node.children[count].children
+    sizes = Int[]
+    for part in node.children[count - 1].children
+        push!(sizes, part.name)
+    end
+    if length(sizes) == 0
+        push!(sizes, length(values))
+    end
+    place = 0
+    for size in sizes
+        items = Node[]
+        for index in 1:size
+            push!(items, values[place + index])
+        end
+        place = place + size
+        push!(parts, Node(NODE_LIST, NAME_SEMICOLON, items, items[1].first, items[size].last, items[1].line, 0, 0, 0))
+    end
+    return parts
+end
+
+function is_row(node::Node)
+    return node.kind == NODE_LIST && node.name == NAME_SEMICOLON
+end
+
+# Print the values of a row with a space between them. A new line there starts another row.
+function print_row!(printer::Printer, values::Vector{Node}, rest::Int)
+    for index in 1:length(values)
+        size = rest
+        if index > 1
+            print!(printer, " ")
+        end
+        if index < length(values)
+            size = 1
+        end
+        print_value!(printer, values[index], ends_with_async(printer, values[index]) || is_operator_value(values[index]), size)
+    end
+end
+
+# Print a list in the form `[a; b]` or `[a b; c d]`, or one of them with a type before the `[`, which is then the first part. A new line can start behind each `;`.
+function print_joined_list!(printer::Printer, parts::Vector{Node}, has_type::Bool, rest::Int)
+    first = 1
+    if has_type
+        first = 2
+        print_value!(printer, parts[1], !can_have_suffix(parts[1]), measure_list_start!(printer, parts, 2, rest))
+    end
+    print!(printer, "[")
+    column = get_next_column(printer)
+    for index in first:length(parts)
+        is_enclosed = ends_with_async(printer, parts[index])
+        if index < length(parts)
+            if index == first
+                print_first_value!(printer, parts[index], is_enclosed, 1, "", column)
+            else
+                print_next_value!(printer, parts[index], is_enclosed, 1, " ", column)
+            end
+            print!(printer, ";")
+        elseif index == first && is_row(parts[index])
+            print_first_value!(printer, parts[index], is_enclosed, rest + 1, "", column)
+        elseif index == first
+            print_first_value!(printer, parts[index], is_enclosed, rest + 2, "", column)
+            print!(printer, ";")
+        else
+            print_next_value!(printer, parts[index], is_enclosed, rest + 1, " ", column)
+        end
+    end
+    print!(printer, "]")
+end
+
 # Print the closure that a task runs as `@async value`, or as `@async begin … end` with its block in lines of its own.
-function print_async!(printer::Printer, closure::Node, rest::Int)
-    print!(printer, "@async ")
+function print_task!(printer::Printer, node::Node, rest::Int)
+    closure = node.children[1]
+    if node.name == NAME_ASYNC
+        print!(printer, "@async ")
+    else
+        print!(printer, "Threads.@spawn ")
+        if length(node.children) == 2
+            print!(printer, ":")
+            print_name!(printer, node.children[2].name)
+            print!(printer, " ")
+        end
+    end
     if is_short_closure(printer, closure)
         print_short_body!(printer, closure.children[3].children[1], rest)
         return
@@ -1589,7 +1885,7 @@ function print_do_arguments!(printer::Printer, arguments::Vector{Node})
     end
 end
 
-# Whether the closure that a call gets first is a `do` block. The line of a `do` takes no default value. In code for a macro, the note names the written form.
+# Whether the closure that a call gets first is a `do` block. The line of a `do` takes no default value and no keyword. In code for a macro, the note names the written form.
 function is_do_block(printer::Printer, node::Node)
     if node.kind != NODE_CLOSURE
         return false
@@ -1598,7 +1894,12 @@ function is_do_block(printer::Printer, node::Node)
     if form != ""
         return form == "do"
     end
-    return !is_short_closure(printer, node) && count_required_arguments(printer.names, node) == length(node.children[1].children)
+    for argument in node.children[1].children
+        if argument.kind == NODE_KEYWORD || has_default_value(argument)
+            return false
+        end
+    end
+    return !is_short_closure(printer, node)
 end
 
 # Print a closure as `x -> value`, or as `function (x) … end` with its block in lines of its own. In code for a macro, a note names the written form.
@@ -1689,19 +1990,24 @@ end
 
 # Print the one statement of a short closure. An assignment is in parentheses. A `return` with a mark keeps its word.
 function print_short_body!(printer::Printer, statement::Node, rest::Int)
-    if statement.kind == NODE_RETURN && find_note(printer, statement, NOTE_MARK) != ""
+    if statement.kind == NODE_RETURN && find_mark(printer, statement) != ""
         print_simple_statement!(printer, statement, rest)
+    elseif gives_assignment(statement)
+        print_enclosed_statement!(printer, statement.children[1], rest)
     elseif statement.kind == NODE_RETURN
         print_value!(printer, statement.children[1], false, rest)
     elseif is_guard(statement)
         print_mark!(printer, statement)
         print_guard!(printer, statement, rest)
-    elseif statement.kind == NODE_ASSIGNMENT
-        print_enclosed_statement!(printer, statement, rest)
     else
         print_mark!(printer, statement)
         print_value!(printer, statement, false, rest)
     end
+end
+
+# Whether a statement returns the value of an assignment.
+function gives_assignment(statement::Node)
+    return statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.children[1].kind == NODE_ASSIGNMENT
 end
 
 # Whether the text of a method is `name(x) = value`, because it was written so. Julia has no such form for a method with a result type and type parameters.
@@ -1833,19 +2139,20 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     if node.name == NAME_COLON
         for index in 1:(length(node.children) - 1)
             part = node.children[index]
-            print_value!(printer, part, takes_rest(part) || starts_with_comparison(part) || index > 1 && starts_with_colon(part), measure_range_rest!(printer, node.children, index, rest))
+            is_enclosed = takes_rest(part) || starts_with_comparison(printer, part) || index > 1 && starts_with_colon(part) || index == 1 && has_own_lines(part)
+            print_value!(printer, part, is_enclosed, measure_range_rest!(printer, node.children, index, rest))
             print!(printer, ":")
         end
         # Julia reads `a::b` as a value with a type.
         last = node.children[length(node.children)]
-        print_value!(printer, last, takes_rest(last) || starts_with_comparison(last) || starts_with_colon(last), rest)
+        print_value!(printer, last, takes_rest(last) || starts_with_comparison(printer, last) || starts_with_colon(last), rest)
         return
     end
     print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), width)
     print!(printer, " ")
     print!(printer, operator)
     # All values of `a || b || c` are parts of one list.
-    while is_operation(right) && right.name == node.name && !needs_parentheses(node, right, false)
+    while is_operation(right) && right.name == node.name && is_dotted(right) == is_dotted(node) && !needs_parentheses(node, right, false)
         print_next_value!(printer, right.children[1], needs_left_parentheses(printer, node, right.children[1]), width, " ", column)
         print!(printer, " ")
         print!(printer, operator)
@@ -1856,11 +2163,14 @@ end
 
 # The sign between the values of an operation as the text has it, such as `≤` for `<=`.
 function get_written_sign(printer::Printer, node::Node)
-    written = find_note(printer, node, NOTE_FORM)
-    if written != "" && get_letter_sign(written, 1) == node.name
-        return written
+    sign = find_note(printer, node, NOTE_FORM)
+    if sign == "" || get_letter_sign(sign, 1) != node.name
+        sign = get_text(printer.names, get_function_sign(node.name))
     end
-    return get_text(printer.names, get_function_sign(node.name))
+    if is_dotted(node)
+        return combine_texts([".", sign])
+    end
+    return sign
 end
 
 # Print a product without a sign, as `2x` or `2(x + 1)`.
@@ -1882,7 +2192,7 @@ end
 # `2e1` and `0x1`.
 function can_follow_number(printer::Printer, number::String, value::Node)
     start = value
-    while start.kind == NODE_FIELD || start.kind == NODE_INDEX || start.kind == NODE_VALUE_CALL || start.kind == NODE_CALL && start.name == NAME_POWER
+    while start.kind != NODE_TYPED_VALUE && starts_with_child(printer, start) || start.kind == NODE_CALL && start.name == NAME_POWER
         start = start.children[1]
     end
     if start.kind == NODE_TUPLE || start.kind == NODE_SPLAT_TUPLE || start.kind == NODE_NAMED_TUPLE || start.kind == NODE_LAST_INDEX
@@ -1890,7 +2200,11 @@ function can_follow_number(printer::Printer, number::String, value::Node)
     elseif start.kind != NODE_NAME && start.kind != NODE_PARAMETERS && start.kind != NODE_CALL || is_operation(start)
         return false
     end
-    name = get_name_text(printer, start.name)
+    first = start.name
+    if start.kind == NODE_PARAMETERS && first == 0
+        first = start.children[1].name       # `kind{Int}` with a variable `kind` has its name in its first part
+    end
+    name = get_name_text(printer, first)
     letter = get_byte(name, 1)
     if !is_name_start(letter) || get_base(number, 1) != 10
         return false
@@ -1957,15 +2271,18 @@ function print_c_call!(printer::Printer, node::Node, rest::Int)
     print!(printer, ")")
 end
 
-# Print a text as it is written (`get_written_text`). The lines of `"""…"""` get the spaces of their place. A line with no byte gets them only when all
-# other lines start with a space, because then the reader must count this line.
+# Print a text as it is written (`get_written_text`). The lines of `"""…"""` get the spaces of their place.
 function print_written_text!(printer::Printer, written::String, indent::Int)
-    size = 0
-    is_filled = false
     if is_long_text(written, 1, ncodeunits(written))
-        size = indent
-        is_filled = count_common_spaces(written, 1, ncodeunits(written)) > 0
+        print_shifted_text!(printer, written, indent, count_common_spaces(written, 1, ncodeunits(written)) > 0)
+    else
+        print_shifted_text!(printer, written, 0, false)
     end
+end
+
+# Print a text or a part of it, with `size` spaces before each line after the first one. A line with no byte gets them only with `is_filled`: when all
+# other lines start with a space, because then the reader must count this line.
+function print_shifted_text!(printer::Printer, written::String, size::Int, is_filled::Bool)
     for index in 1:ncodeunits(written)
         byte = get_byte(written, index)
         if byte != 10
@@ -1982,15 +2299,54 @@ end
 # Print a text with values in it. Each value stays in its line, because a value has no other place for a new line than the text itself.
 function print_joined_text!(printer::Printer, node::Node)
     first_place = printer.first_place
-    append_byte!(printer.bytes, 34)
-    print_text_part!(printer, node.children[1])
-    for index in 1:div(length(node.children), 2)
-        part = node.children[2 * index + 1]
-        print_text_value!(printer, node.children[2 * index], peek_byte(get_text(printer.names, part.name), 1))
-        print_text_part!(printer, part)
+    if find_note(printer, node, NOTE_TEXT) != ""
+        print_long_text!(printer, node)
+    else
+        append_byte!(printer.bytes, 34)
+        for index in 1:length(node.children)
+            if index % 2 == 0
+                print_joined_value!(printer, node, index)
+            else
+                print_text_part!(printer, node.children[index])
+            end
+        end
+        append_byte!(printer.bytes, 34)
     end
-    append_byte!(printer.bytes, 34)
     printer.first_place = first_place
+end
+
+# Print a `"""…"""` with values in it. When it must stay in one line and has more, it has the form `"…"`.
+function print_long_text!(printer::Printer, node::Node)
+    texts = String[]
+    has_lines = false
+    for index in 1:2:length(node.children)
+        text = find_note(printer, node.children[index], NOTE_TEXT)
+        push!(texts, text)
+        has_lines = has_lines || has_new_line(text, 1, ncodeunits(text))
+    end
+    is_short = printer.is_flat && has_lines
+    quotes = "\"\"\""
+    if is_short
+        quotes = "\""
+    end
+    indent = get_line_indent(printer) + 4
+    is_filled = count_part_spaces(texts) > 0
+    print!(printer, quotes)
+    for index in 1:length(node.children)
+        if index % 2 == 0
+            print_joined_value!(printer, node, index)
+        elseif is_short
+            print_quoted_bytes!(printer, get_text(printer.names, node.children[index].name))
+        else
+            print_shifted_text!(printer, texts[div(index + 1, 2)], indent, is_filled)
+        end
+    end
+    print!(printer, quotes)
+end
+
+# Print the value at a place of a text with values in it, which stands before a part of the text.
+function print_joined_value!(printer::Printer, node::Node, index::Int)
+    print_text_value!(printer, node.children[index], peek_byte(get_text(printer.names, node.children[index + 1].name), 1))
 end
 
 # Print a value in a text or in a command: a name as `$name`, and each other value in parentheses. `next` is the byte behind it.
@@ -2124,23 +2480,29 @@ end
 function is_operation(node::Node)
     if node.kind == NODE_CHAIN
         return true
-    elseif node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || is_test_call(node)
+    elseif node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || is_test_call(node) || is_dotted(node) && is_word_operator(node.name)
         return false
     end
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD
 end
 
-# Whether a node is the call of a comparison with one value, such as `==(x)`.
+# Whether a node is the call of a comparison or of `in` with one value, such as `==(x)` and `in(items)`.
 function is_test_call(node::Node)
-    return node.kind == NODE_CALL && length(node.children) == 1 && is_comparison_name(node.name)
+    return node.kind == NODE_CALL && length(node.children) == 1 && (is_comparison_name(node.name) || node.name == NAME_IN)
+end
+
+# Whether the text of a value starts with the text of its first child, as `items[1]`, `items.size` and `items[1; 2]`.
+function starts_with_child(printer::Printer, node::Node)
+    return node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_VALUE_CALL || node.kind == NODE_TYPED_VALUE ||
+           (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL) && node.name == NAME_JOIN_TYPED_LISTS && find_note(printer, node, NOTE_FORM) == ";"
 end
 
 # Whether the text of a value starts with the sign of a comparison, as `==(x)` and `==(x).f`. Directly behind another sign, the two would be one sign.
-function starts_with_comparison(node::Node)::Bool
-    if node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_VALUE_CALL || node.kind == NODE_LIST_CALL && node.name == 0 || node.kind == NODE_TYPED_VALUE
-        return starts_with_comparison(node.children[1])
+function starts_with_comparison(printer::Printer, node::Node)::Bool
+    if starts_with_child(printer, node) || node.kind == NODE_LIST_CALL && node.name == 0
+        return starts_with_comparison(printer, node.children[1])
     end
-    return is_test_call(node)
+    return is_test_call(node) && node.name != NAME_IN
 end
 
 # Whether the text of a value starts with a `:`. Directly behind the `:` of a range, the two would be one sign.
@@ -2149,13 +2511,13 @@ function starts_with_colon(node::Node)
 end
 
 # Whether the text of a value starts with the `(` of a tuple or of statements. Directly behind a `-` or a `!`, Julia reads the parts as the values of a call.
-function starts_with_list(node::Node)
+function starts_with_list(printer::Printer, node::Node)
     if is_enclosed_assignment(node)
         # The reader takes `-(name = value)`, and no second parentheses around it.
         return false
     end
     start = node
-    while start.kind == NODE_FIELD || start.kind == NODE_INDEX || start.kind == NODE_VALUE_CALL || start.kind == NODE_TYPED_VALUE
+    while starts_with_child(printer, start)
         start = start.children[1]
     end
     return start.kind == NODE_TUPLE || start.kind == NODE_SPLAT_TUPLE && start.name == 0 || start.kind == NODE_NAMED_TUPLE && length(start.children) > 0 ||
@@ -2165,12 +2527,12 @@ end
 # Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, `test ? value : other`, `x -> value`, `@async value` or
 # `@inbounds value`. An operator as a value is too.
 function takes_rest(node::Node)
-    return is_operation(node) || is_conditional(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && node.name == NAME_ASYNC || node.kind == NODE_MARK || is_operator_value(node)
+    return is_operation(node) || is_conditional(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && starts_task(node.name) || node.kind == NODE_MARK || is_operator_value(node)
 end
 
 # Whether a node is an operator as a value, such as the `+` of `reduce(+, items)`.
 function is_operator_value(node::Node)
-    return node.kind == NODE_NAME && is_method_operator(node.name)
+    return node.kind == NODE_NAME && is_operator_function(node.name)
 end
 
 # Whether a field, an index, a call or a type can follow a value without parentheses.

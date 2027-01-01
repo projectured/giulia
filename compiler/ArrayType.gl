@@ -5,7 +5,7 @@
 #     [1, 2.5]                   Vector{Float64}               two types of numbers have the type to which an operation changes them
 #     [[1], [2.5]]               Vector{Vector{Float64}}       so do the elements of two arrays, when one of the arrays has this type already; else the array holds each `Vector`
 #     [:a => 1, :b => "x"]       Vector{Pair{Symbol,Any}}      and the two parts of two pairs
-#     [1, nothing]               Vector{Union{Nothing,Int}}    `Nothing` makes a union
+#     [1, nothing]               Vector{Union{Nothing,Int}}    `Nothing` makes a union, and so does `Missing`
 #     [Circle(1), Square(2)]     Vector{Shape}                 two other types have the nearest type above both, as `typejoin` finds it, which is `Any` for a number and a text
 #     [Box(1), Box("a")]         Vector{Box}
 #     [(1, "a"), (2.5, "b")]     Vector{Tuple{Real,String}}    two tuples join part by part, and no number changes there
@@ -40,14 +40,14 @@ function promote_types(program::Program, type::Int, other::Int, is_limit_type::B
         return type
     end
     members = Int[]
-    has_nothing = false
-    # Julia changes no value for a union of more types beside `Nothing`, which is the type of the elements of another array here.
+    kept = Int[]                             # `Nothing` and `Missing`, which stay beside the type of the other values
+    # Julia changes no value for a union of more types beside them, which is the type of the elements of another array here.
     has_union = false
     for given in [type, other]
         count = length(members)
         for member in list_union_members(names, given)
-            if member == NAME_NOTHING_TYPE
-                has_nothing = true
+            if member == NAME_NOTHING_TYPE || member == NAME_MISSING
+                push!(kept, member)
             else
                 push!(members, member)
             end
@@ -55,7 +55,14 @@ function promote_types(program::Program, type::Int, other::Int, is_limit_type::B
         has_union = has_union || length(members) > count + 1
     end
     if length(members) == 0
-        return NAME_NOTHING_TYPE
+        return make_union_type(names, kept)
+    end
+    if length(kept) > 0 && has_union && !is_limit_type
+        whole = find_whole_union(program, type, other)
+        if whole != 0
+            push!(kept, whole)
+            return make_union_type(names, kept)
+        end
     end
     promoted = members[1]
     if is_limit_type
@@ -68,10 +75,37 @@ function promote_types(program::Program, type::Int, other::Int, is_limit_type::B
             promoted = promote_members(program, promoted, members[index], is_limit_type)
         end
     end
-    if !has_nothing || promoted == NAME_ANY || promoted == NO_ELEMENT_TYPE
+    if length(kept) == 0 || promoted == NAME_ANY || promoted == NO_ELEMENT_TYPE
         return promoted
     end
-    return make_union_type(names, [promoted, NAME_NOTHING_TYPE])
+    push!(kept, promoted)
+    return make_union_type(names, kept)
+end
+
+# One of two types without `Nothing` and `Missing`, when it is above the other one without them, or 0. So `Nothing` and `Union{Int,String}` keep all members of the union.
+function find_whole_union(program::Program, type::Int, other::Int)
+    rest = drop_kept_members(program.names, type)
+    other_rest = drop_kept_members(program.names, other)
+    if rest == 0 || other_rest != 0 && is_subtype(program, rest, other_rest)
+        return other_rest
+    elseif other_rest == 0 || is_subtype(program, other_rest, rest)
+        return rest
+    end
+    return 0
+end
+
+# The members of a type without `Nothing` and `Missing` as one type, or 0 without a member.
+function drop_kept_members(names::TextTable, type::Int)
+    members = Int[]
+    for member in list_union_members(names, type)
+        if member != NAME_NOTHING_TYPE && member != NAME_MISSING
+            push!(members, member)
+        end
+    end
+    if length(members) == 0
+        return 0
+    end
+    return make_union_type(names, members)
 end
 
 # The types in a union, or the type itself. For the type of a type parameter, it is its limit.
@@ -95,22 +129,33 @@ function promote_members(program::Program, type::Int, other::Int, is_limit_type:
         return other                         # also for a struct of the program below `Number`
     elseif other == NAME_BOOL && is_subtype(program, type, NAME_NUMBER)
         return type
-    elseif is_vector_type(names, type) && is_vector_type(names, other)
-        element = get_element_type(names, type)
-        other_element = get_element_type(names, other)
+    elseif have_same_dimensions(names, type, other)
+        element = get_type_parts(names, type)[1]
+        other_element = get_type_parts(names, other)[1]
         promoted = promote_types(program, element, other_element, false)
         if promoted == element
             return type
         elseif promoted == other_element
             return other
         end
-        return NAME_VECTOR
     end
     joined = find_nearest_type(program, type, other, false)
     if joined != type && joined != other && joined != NO_ELEMENT_TYPE && has_range_name(program, joined)
         return NO_ELEMENT_TYPE
     end
     return joined
+end
+
+# Whether two types are both a `Vector`, or both an `Array` with the same number of dimensions, each with a type for its elements.
+function have_same_dimensions(names::TextTable, type::Int, other::Int)
+    if is_vector_type(names, type) || is_vector_type(names, other)
+        return is_vector_type(names, type) && is_vector_type(names, other)
+    elseif !has_braces(names, type) || !has_braces(names, other) || get_type_name(names, type) != NAME_ARRAY || get_type_name(names, other) != NAME_ARRAY
+        return false
+    end
+    parts = get_type_parts(names, type)
+    others = get_type_parts(names, other)
+    return length(parts) == 2 && length(others) == 2 && parts[2] == others[2] && !is_limit(names, parts[2]) && !is_limit(names, parts[1]) && !is_limit(names, others[1])
 end
 
 # Whether a type is `Pair{A,B}` of the library, also one that leaves a part open.
@@ -209,9 +254,15 @@ function find_nearest_type(program::Program, type::Int, other::Int, is_limit_typ
     above = fill_open_parts(program, other)
     current = fill_open_parts(program, type)
     while current != NAME_ANY
-        found = find_type_above(program, above, get_type_name(names, current))
+        name = get_type_name(names, current)
+        found = find_type_above(program, above, name)
+        if found == 0 && name == NAME_VECTOR
+            # `Array{Int}` is above a `Vector{Int}` and a `Matrix{Int}`.
+            name = NAME_ARRAY
+            found = find_type_above(program, above, name)
+        end
         if found != 0
-            return join_type_parts(names, current, found)
+            return join_type_parts(names, name, current, found)
         end
         current = find_next_supertype(program, current)
     end
@@ -233,14 +284,14 @@ function find_next_supertype(program::Program, type::Int)
     return ask_supertype(program, type)
 end
 
-# The type with the parts that two types with the same name have both. The other parts stay open: `AbstractBox{Int}` is above a `Box{Int}` and a `Crate{Int}`, and `Box` above a `Box{Int}` and
+# The type of a name with the parts that two types below it have both. The other parts stay open: `AbstractBox{Int}` is above a `Box{Int}` and a `Crate{Int}`, and `Box` above a `Box{Int}` and
 # a `Box{String}`.
-function join_type_parts(names::TextTable, type::Int, other::Int)
+function join_type_parts(names::TextTable, name::Int, type::Int, other::Int)
     if type == other && !names_unknown_type(names, type)
         return type
     end
-    parts = get_type_parts(names, type)
-    others = get_type_parts(names, other)
+    parts = get_parts_above(names, type, name)
+    others = get_parts_above(names, other, name)
     joined = Int[]
     for index in 1:length(parts)
         if parts[index] == others[index] && !names_unknown_type(names, parts[index])
@@ -249,7 +300,7 @@ function join_type_parts(names::TextTable, type::Int, other::Int)
             push!(joined, make_limit(names, NAME_ANY))
         end
     end
-    return make_braces_type(names, get_type_name(names, type), joined)
+    return make_braces_type(names, name, joined)
 end
 
 # A type above the nearest type of each two values of a type: `Box` for `Box{<:Shape}`, `Any` for a union, and the same for each part of a tuple.
@@ -257,8 +308,13 @@ function widen_open_parts(program::Program, type::Int)::Int
     names = program.names
     if is_unknown_type(names, type)
         return widen_open_parts(program, get_unknown_limit(names, type))
+    elseif is_empty_union(names, type)
+        return type
     elseif is_union_type(names, type)
         members = get_member_types(names, type)
+        if length(members) == 0
+            return type
+        end
         widened = members[1]
         for member in members
             widened = find_nearest_type(program, widened, member, true)
@@ -278,7 +334,7 @@ function widen_open_parts(program::Program, type::Int)::Int
         end
         return make_joined_tuple(names, parts)
     elseif has_braces(names, type) && leaves_part_open(program, type) || names_unknown_type(names, type)
-        return join_type_parts(names, fill_open_parts(program, type), fill_open_parts(program, type))
+        return join_type_parts(names, get_type_name(names, type), fill_open_parts(program, type), fill_open_parts(program, type))
     end
     return type
 end
@@ -288,7 +344,7 @@ function find_joined_limit(program::Program, type::Int)::Int
     names = program.names
     members = Int[]
     for member in list_union_members(names, type)
-        if member != NAME_NOTHING_TYPE
+        if member != NAME_NOTHING_TYPE && member != NAME_MISSING
             push!(members, member)
         end
     end

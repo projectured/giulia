@@ -16,7 +16,7 @@ end
 # The code of a text as it was written: always a `Code` with the head `:toplevel`, whose parts are the expressions, the statements, the definitions and the comments of the text. It is the
 # tree of `Meta.parseall` of Julia with these differences:
 # - It has no numbers of lines, a symbol such as `:size` is a `Code` with the head `:quote`, and the name of a macro is a symbol, also in the `@doc` of a text above a definition and in the
-#   `@cmd` of a command.
+#   `@cmd` of a command. A pattern such as `r"a+"i` is the call of `@r_str`, and the text of a change such as `s"\1"` that of `@s_str`.
 # - A comment is a part of the list of statements around it: `Code(:comment, Any[" a comment", :line])`, or with `:behind` when code stands before it in its line. `#= … =#` has the head
 #   `:long_comment`. A comment between two parts of a statement stands before this statement.
 # - A statement that is not in the language is `Code(:error, Any[text, line, message])`, with its letters, and with the line of the error in the text.
@@ -29,7 +29,7 @@ function parse_written_code(text::String)::Code
     for comment in lexer.comments
         push!(is_taken, false)
     end
-    maker = WrittenMaker(reading.names, Node[], NoteReader(text, lexer.comments, 1, Note[], false), is_taken)
+    maker = WrittenMaker(reading.names, Node[], NoteReader(text, lexer.comments, 1, Note[], false, false), is_taken)
     places = Int[]
     trees = read_written_statements!(reading, lexer.tokens, places)
     codes = make_statement_codes(maker, reading, lexer.tokens, places, trees)
@@ -263,6 +263,10 @@ function make_list_codes(maker::WrittenMaker, statements::Vector{Node}, place::I
             above = find_quote_end(text, statement.first)
             from = above + 1
             part = move_start(statement, find_mark_start(maker.reader, statement))
+            if part.kind == NODE_GLOBAL
+                method = part.children[1]
+                part.children = [move_start(method, find_mark_start(maker.reader, method))]
+            end
         end
         code = make_code(maker, part)
         if is_list
@@ -554,6 +558,10 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
     kind = node.kind
     if (kind == NODE_CALL || kind == NODE_LIST_CALL || kind == NODE_VALUE_CALL) && find_do_block(maker, node) != 0
         return make_do_code(maker, node)
+    elseif is_semicolon_list(maker.reader.text, node) && node.name == NAME_JOIN_TYPED_LISTS
+        return make_code("typed_vcat", make_codes(maker, node.children))
+    elseif is_semicolon_list(maker.reader.text, node)
+        return make_code("vcat", make_codes(maker, node.children))
     elseif is_chain(node)
         return make_chain_code(maker, node)
     elseif is_plain_literal(maker, node)
@@ -564,9 +572,11 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
         return code
     elseif kind == NODE_CALL && node.name == NAME_COLON
         return make_range_code(maker, node)
+    elseif (kind == NODE_CALL || kind == NODE_LIST_CALL) && node.name == NAME_SUBTYPE && length(node.children) > 0
+        return make_subtype_code(maker, node)
     elseif kind == NODE_CALL && length(node.children) == 2
         return make_operation_code(maker, node)
-    elseif is_update(node)
+    elseif is_update(node) && !is_atomic(node)
         return make_update_code(maker, node)
     elseif kind == NODE_BREAK
         return make_code("break", Any[])
@@ -585,7 +595,7 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
         end
         return make_code("call", Any[Symbol("precompile"), make_code(maker, types[1]), make_code("tuple", make_codes(maker, get_last_nodes(types, 2)))])
     elseif kind == NODE_FUNCTION_NAME && has_function_set(node)
-        return make_code("call", add_codes!(Any[Symbol("keeps"), make_name_code(maker, node.name)], maker, node.children[1].children))
+        return make_code("call", add_fact_codes!(Any[Symbol("keeps"), make_name_code(maker, node.name)], maker, node.children[1].children))
     end
     return make_node_code(maker, node)
 end
@@ -604,6 +614,24 @@ end
 # Only one use of a value in a short form has the value, and the code has this one.
 function make_kept_code(maker::WrittenMaker, node::Node)::Any
     return make_code(maker, node.children[1])
+end
+
+function make_undotted_code(maker::WrittenMaker, call::Node)::Code
+    return make_unmarked_code(maker, call)::Code
+end
+
+# `items .+= value` has a head of its own, as in Julia.
+function make_dotted_assignment_code(maker::WrittenMaker, call::Node)
+    if !is_dotted_update(call)
+        return make_code(".=", make_codes(maker, call.children))
+    end
+    operation = call.children[2].children[1]
+    return make_code(combine_texts([".", get_text(maker.names, operation.name), "="]), Any[make_code(maker, call.children[1]), make_code(maker, operation.children[2])])
+end
+
+function is_dotted_function(maker::WrittenMaker, node::Node)
+    name = get_text(maker.names, node.children[1].name)
+    return has_text_at(get_code_text(maker), node.first, combine_texts(["(", name, ").("]))
 end
 
 # The place of the `do` block in the children of a call, or 0. It stands before the arguments.
@@ -730,6 +758,20 @@ function make_operation_code(maker::WrittenMaker, node::Node)
     return make_node_code(maker, node)
 end
 
+# As in Julia, `(<:)(a, b)` has the head `:call`, and `a <: b` and `<:(a, b)` have the head `:<:`.
+function make_subtype_code(maker::WrittenMaker, node::Node)
+    if has_sign_in_parentheses(maker, node)
+        return make_code("call", add_argument_codes!(Any[make_name_code(maker, node.name)], maker, node.children, true))
+    end
+    return make_code("<:", make_codes(maker, node.children))
+end
+
+# Whether a call of `<:` starts with the sign in parentheses. The first value of `a <: b` can stand in parentheses too, and it can be such a call itself.
+function has_sign_in_parentheses(maker::WrittenMaker, node::Node)
+    text = get_code_text(maker)
+    return node.children[1].first != node.first && peek_byte(text, node.first) == 40 && has_text_at(text, find_code_after(text, node.first + 1), "<:")
+end
+
 # Whether a call is `a + b` or `a * b` with the sign between the values. As in Julia, `a + b + c` is one call with three values.
 function is_long_operation(maker::WrittenMaker, node::Node)
     if node.kind != NODE_CALL || length(node.children) != 2 || node.name != NAME_PLUS && node.name != NAME_TIMES
@@ -853,16 +895,34 @@ function make_joined_code(maker::WrittenMaker, node::Node)
     return make_code("string", values)
 end
 
-# The value of an `@async`, or its `begin` block.
-function make_task_code(maker::WrittenMaker, block::Node)::Any
-    if is_word_at(get_code_text(maker), block.first, "begin")
-        return make_body_code(maker, block)
+# Whether the text has the order of an atomic use. The node of an order that is not in the text has no place.
+function has_written_order(maker::WrittenMaker, order::Node)
+    return order.first != 0
+end
+
+# `@spawn`, or `Threads.@spawn`.
+function make_spawn_name(maker::WrittenMaker, node::Node)::Any
+    if get_byte(get_code_text(maker), node.first) == 64
+        return Symbol("@spawn")
     end
-    statement = block.children[1]
-    if statement.kind == NODE_RETURN && length(statement.children) == 1 && statement.first == statement.children[1].first
-        return make_code(maker, statement.children[1])
+    return make_member_code("Threads", "@spawn")
+end
+
+# The block of a closure or of a method in the form of Julia, whose tree has no `return` that the text does not have.
+function make_body_code(maker::WrittenMaker, block::Node)
+    if !has_unwritten_return(block)
+        return make_code(maker, block)
     end
-    return make_code(maker, statement)
+    value = block.children[1].children[1]
+    if value.kind == NODE_BLOCK && !is_enclosed_assignment(value) && !has_mark(get_code_text(maker), value)
+        # The block of `x -> (y = x; y)` is the one in the parentheses. In `x -> @inbounds (y = x; y)`, it is the part of a call.
+        return make_code(maker, value)
+    end
+    return make_code("block", Any[make_code(maker, value)])
+end
+
+function make_condition_body(maker::WrittenMaker, condition::Any)
+    return make_code("block", Any[condition])
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- closures and statements

@@ -302,6 +302,51 @@ share_work(works, runs = String[]; messages = devnull) = mktempdir() do folder
     return NamedTuple(Symbol(first(split(line, '='))) => [split(found[1]) for found in eachmatch(r"\"([^\"]*)\"", line)] for line in lines)
 end
 
+@testset "a red job ends the other jobs of its group in an entry, and not in a run that only tests a branch" begin
+    workflow = read(joinpath(dirname(@__DIR__), ".github", "workflows", "tests.yml"), String)
+    groups = [found[1] for found in eachmatch(r"^      matrix:\n        work: \$\{\{ fromJSON\(needs\.documents\.outputs\.(\w+)\) \}\}$"m, workflow)]
+    @test groups == ["early", "first", "second"]
+    @test [found[1] for found in eachmatch(r"^      fail-fast: (.*)$"m, workflow)] == fill("\${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}", length(groups))
+end
+
+@testset "a red work ends its job in $name: $(length(works)) of 3 works run" for (name, works) in ("queue/3-facts" => ["test-files", "proof"], "main" => ["test-files", "proof"], "queue/test-facts" => ["test-files", "proof", "language"])
+    folder = dirname(@__DIR__)
+    step = match(r"^        name: The tests\n        shell: bash\n        run: \|\n((?:          .*\n)+)"m, read(joinpath(folder, ".github", "workflows", "tests.yml"), String))[1]
+    mktempdir() do job
+        symlink(joinpath(folder, "comparison"), joinpath(job, "comparison"))
+        write(joinpath(job, "step"), replace(step, r"^          "m => ""))
+        # The program stands for Julia. It names its work, and the work in the file `red` does not pass.
+        write(joinpath(job, "julia"), "#!/bin/bash\necho \"\$*\"\n! grep -q -- \"\$(cat red)\" <<< \"\$*\"\n")
+        chmod(joinpath(job, "julia"), 0o755)
+        environment = ("PATH" => "$job:$(ENV["PATH"])", "GITHUB_REF" => "refs/heads/$name", "WORK" => "test-files:2/11 proof:1/2 language")
+        # GitHub starts a step with these options.
+        run_step(red) = (write(joinpath(job, "red"), red); success(addenv(Cmd(`bash --noprofile --norc -eo pipefail step`; dir = job), environment...)))
+        commands = ["--project test/runtests.jl --part 2/11 --limit 360", "--project test/run-comparisons.jl proof --part 1/2 --limit 600", "--project=comparison comparison/compare.jl language --land --time 600 --processes 3"]
+        @test !run_step(" proof ") && readlines(joinpath(job, "tests.txt")) == commands[eachindex(works)]
+        foreach(file -> rm(joinpath(job, file); force = true), ("tests.txt", "times.tsv"))
+        @test run_step("nothing") && readlines(joinpath(job, "tests.txt")) == commands && first.(split.(readlines(joinpath(job, "times.tsv")), '\t')) == ["test-files", "proof", "language"]
+    end
+end
+
+@testset "the random comparisons start after a red test file only in a run that only tests a branch" begin
+    workflow = read(joinpath(dirname(@__DIR__), ".github", "workflows", "tests.yml"), String)
+    condition = match(r"^  second:\n    needs: \[documents, build, first\]\n    if: \$\{\{ (.*) \}\}$"m, workflow)[1]
+    # The condition reads as Julia with other quotes.
+    starts = eval(:((ref, first, build, second, is_cancelled) -> begin
+        cancelled() = is_cancelled
+        startsWith(text, start) = startswith(text, start)
+        github = (; ref = "refs/heads/$ref")
+        needs = (; first = (; result = first), build = (; result = build), documents = (; outputs = (; second)))
+        $(Meta.parse(replace(condition, '\'' => '"')))
+    end))
+    does_start(ref, first; build = "success", second = "[\"proof\"]", is_cancelled = false) = @invokelatest starts(ref, first, build, second, is_cancelled)
+    names = ["main", "queue/3-facts", "queue/test-facts"]
+    @test all(name -> does_start(name, "success") && does_start(name, "skipped"), names)
+    @test filter(name -> does_start(name, "failure"), names) == filter(name -> does_start(name, "cancelled"), names) == ["queue/test-facts"]
+    @test !does_start("queue/test-facts", "failure"; build = "failure")
+    @test !any(name -> does_start(name, "success"; second = "[]") || does_start(name, "success"; second = "") || does_start(name, "success"; is_cancelled = true), names)
+end
+
 @testset "the jobs of an entry make each round of its comparisons one time" begin
     folder = dirname(@__DIR__)
     random_kinds = [found[1] for found in eachmatch(r"^    \"([a-z-]+)\" => \(; helper"m, read(joinpath(folder, "test", "run-comparisons.jl"), String))]
@@ -449,6 +494,22 @@ end
     change, _ = compare(before, [make_row("a", "passes"; program = "g() = a"), make_row("b", "refused"; program = "g() = b"), make_row("c", "refused"), make_row("d", ""; class = "implementation")])
     @test get_checks(change.stopped) == ["b"] && isempty(change.missing_rows) && length(change.lost) == 1
     @test get_checks(first(compare(before, [before[1:3]; make_row("d", ""; class = "can not be cut")])).missing_rows) == ["d"]
+end
+
+@testset "a fault of the server is no refused check of Julia" begin
+    (; TestRow, read_result, print_report) = NightOfTests
+    make_answer(problems...; errors = [], passed = 0) = Dict("errors" => [Dict("message" => error) for error in errors], "tests" => Dict("passed" => passed, "problems" => collect(problems)))
+    problem = Dict("outcome" => "stopped", "exception" => "MethodError", "reason" => "no method fits")
+    @testset "$result" for (answer, result, message) in ((make_answer(; passed = 1), "passes", ""), (make_answer(), "refused", "the test does not run"), (make_answer(; errors = ["one", "two", "one"]), "refused", "one ⏎ two"),
+            (make_answer(problem), "differs", "stopped: MethodError no method fits"), (make_answer(Dict("outcome" => "failed")), "differs", "failed"), (Dict("error" => "a fault in the server: the stack is full"), "fault", "a fault in the server: the stack is full"),
+            (Dict("error" => "a fault in the server in the command set: killed"), "fault", "a fault in the server in the command set: killed"), (Dict("error" => "there is no branch a"), "refused", "the text"), (nothing, "refused", "the text"))
+        @test read_result(answer, "the text") == (result, message)
+    end
+    rows = [TestRow("core", line, "counts", "", 1, "@test $line", "f() = $line", result, message) for (line, (result, message)) in enumerate(["passes" => "", "refused" => "no `a`", "fault" => "the stack is full", "differs" => "failed"])]
+    report = sprint(output -> print_report(output, rows, "abc"))
+    @test contains(report, "\n1 checks are refused, because Giulia does not have a feature, 1 give another result than in Julia, and 1 stop the server with a fault.\n")
+    @test contains(report, "## Faults of the server: 1\n\n| Check | Code | Giulia |\n|---|---|---|\n| core.jl:3 | `` @test 3 `` | the stack is full |\n")
+    @test contains(report, "| `core.jl` | 4 | 1 | 1 | 1 | 1 | 25.0 % | 0 |\n") && contains(report, "## The reasons for a refused check: 1\n")
 end
 
 @testset "a round is not red when each of its differences has a known cause" begin

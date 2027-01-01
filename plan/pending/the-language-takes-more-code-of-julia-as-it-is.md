@@ -178,7 +178,7 @@ The comparison counts these differences apart:
 | `refused_groups` | 158 | fault 195 below |
 | `examples` | 97 | a message names the first type that the search finds, also by this plan |
 | `old_fields` | 55 | the first exception above |
-| `old_callers` | 1 | fault 196 below |
+| `old_callers` | 1 | fault 196 below. The count is gone with its repair |
 | `unknown` | 584 of the outcomes | a limit of the language that Julia does not have, such as no known winner between two methods |
 
 **The small example of the round 1002:**
@@ -216,9 +216,13 @@ end
   ```
 
   The second step gives `struct S3 end` and the same method, and the answer is "the function has another method f₁(S3) already". The method of the first step gets its type in this step, and it is then equal to the new one. `check_methods!` of [Binder.gl](../../compiler/Binder.gl) finds the two after `bind_open_names!`.
-  One step with the struct alone works. The comparison counts it as `refused_groups`.
+  One step with the struct alone works. The comparison counted it as `refused_groups`.
+  **Repaired** on 2026-12-31, on the branch `edits-in-any-order`. The adversarial tests found it again, as fault 486. `set_definitions!` gives the waiting names their things before the text looks for its methods. A merge did this in that order
+  already. The comparison `orders` sends each group in one step now, without this exception.
 - **Fault 196: the callers of `show` can name a method that no longer calls the function.** With only `u1(::Vector)`, a call with a `Vector{Int}` makes a code of `u1(Vector)` for this type, and this code calls `take_field`. Then the method `u1(::Vector{<:Real})` comes and takes the call. No call needs the first code any more, but its answer
   stays, and `show take_field` still names `u1(Vector)`. `find_method_callers!` and `list_callers!` of [Query.gl](../../compiler/Query.gl) read each answer about a code that holds, and do not ask if a call needs it. The comparison counts it as `old_callers`.
+  **Repaired** on 2027-01-01, on the branch `callers-of-an-old-code`. New random texts of the comparisons `servers` and `store` found it again, as fault 653. A code of a method counts as a caller only when a definition needs it. The comparison `orders` has no
+  exception for it now.
 
 **The circles of the editor** (the key press program, Giulia 80c05cd08): 33 circles with 64 methods. The largest ones have six methods: `firstindex` and `isempty`, each with a method for a `Vararg`.
 
@@ -1144,7 +1148,8 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     `isinteger`, `split(text)` and `join` of numbers were support functions of the converter, which it can drop with this library.
   - *`log10` and `exp10` have the bits of Julia* in 66,000,000 random results of 11 kinds of input: random bits, numbers near 1, near 0 and near each limit, whole powers of 10, whole numbers, `Inf`, `NaN` and negative values. They call `fma` of the C library, as the power of two floats does.
   - *`summary` of a function throws a clear error,* because Julia writes the count of its methods, for which the language has no question.
-  - *`Dict(:a => 1, :b => "x")` stays an error,* because it is a `Dict{Symbol,Any}` in Julia, and the types of the pairs do not join here. The converter writes the types.
+  - *`Dict(:a => 1, :b => "x")` is a `Dict{Symbol,Any}`,* as in Julia, since 2026-12-29 ([decision 318](../../documentation/design/architecture-decisions.md#318-a-dictionary-from-pairs-of-different-types-has-the-types-of-a-list-from-a-rule)). It was an error before, and the converter wrote the types.
+    The converter can now leave them out. With them, the compiler knows the type of the dictionary.
   - *`Dict(pairs...)` is an error of the edit now* when only the run knows the count of the pairs, because the compiler takes no method with a type parameter and a repeated argument there. The library has `Dict(pairs)` for a tuple of pairs, as Julia, and the converter writes this form in the one method of the editor that needs it.
   - *The tests of the kernel with this group* (2026-12-26, counted by the converter with one text for both): 467 of 805 test sets pass, and 464 without the group. None is lost. The library stopped 52 test sets of the goal, 17 of them alone, and now 33, 13 of them alone. `sin` (4 test sets, none alone) and
     `backtrace` (3, all alone) are the only plain functions that stop more than one test set. The others need the logger of the tests or a question about a module.
@@ -1600,7 +1605,7 @@ and no delete, so its name is no use. The rules for edits exist already:
 - *The text:* what the printer writes, the reader reads as the same definition. Each refused text has its message.
 - *Operators in the text of a type:* `typeof(<)`, `typeof(<=)`, `typeof(>)`, `typeof(-)`, `typeof(!)` and `typeof(==)`, alone, in braces as in `Vector{typeof(<)}`, in a union, and behind a `<:`. The sign `<` also starts a limit, so a
   function that looks for a limit in a text must not stop at such a name.
-- *The tests of `line-codes` with `typeof(…)`* stay green: "a line that names a function" in GeneralCodeTest, those in ReaderTest, PrinterTest and CheckerTest, and the functions in the lines of the random comparisons.
+- *The tests of `line-codes` with `typeof(…)`* stay green: "a line that names a function" in PrecompileLineTest, those in ReaderTest, PrinterTest and CheckerTest, and the functions in the lines of the random comparisons.
 
 ### What the owner decided
 

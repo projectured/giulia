@@ -51,7 +51,7 @@ end
 function load_question!(program::Program, number::Int)
     link = program.store
     question = program.questions[number]
-    push!(link.questions, StoredQuestion(0, 0, 0, false, Int[], false, 0, 0))
+    push!(link.questions, place_beside(link, StoredQuestion(0, 0, 0, false, Int[], false, 0, 0)))
     if link.check == 0
         return
     end
@@ -83,6 +83,9 @@ function load_question!(program::Program, number::Int)
         else
             program.order_marks[number] = UInt8(MARK_CONFIRMED)
         end
+    elseif find_value(link.marks, stored.number) != 0
+        set_question_state!(program, number, STATE_MARKED)
+        push!(program.marked, number)
     end
 end
 
@@ -93,7 +96,7 @@ end
 
 # A record of the store in the form of the memory.
 function convert_reads!(program::Program, stored_reads::Vector{Int})
-    reads = Vector{Int}(undef, length(stored_reads))
+    reads = place_beside(program, Vector{Int}(undef, length(stored_reads)))
     index = 1
     while index < length(stored_reads)
         reads[index] = load_stored_question!(program, stored_reads[index])
@@ -148,6 +151,103 @@ function is_reader(program::Program, reader::Int, number::Int, stored_number::In
     return stored.record != 0 && has_read(read_record(link.store, stored.record), stored_number)
 end
 
+# Mark the questions of a layer that a marked question reaches through its readers. An edit can reach most questions of the program, and nearly all of them keep their answer. So a question that
+# is only in the store stays there: its number gets the mark, and `load_question!` gives the mark to the question when a computation asks for it.
+function mark_readers!(program::Program, layer::Int)
+    link = program.store
+    waiting = Int[]
+    index = 1
+    while index <= length(program.marked) || length(waiting) > 0
+        if index <= length(program.marked)
+            number = program.marked[index]
+            index = index + 1
+            mark_layer!(program, program.questions[number].readers, layer)
+            if !link.questions[number].has_readers && link.questions[number].number != 0
+                mark_stored_readers!(program, link.questions[number].number, layer, waiting)
+            end
+        else
+            mark_stored_readers!(program, pop!(waiting), layer, waiting)
+        end
+    end
+end
+
+# Mark the readers of a question that the store has. Those that are not in the memory go into `waiting`, with their numbers in the store. The table of the readers can have too many, and a
+# mark too many costs only a comparison. An answer from a circle can not be compared, so its question comes into the memory now, and `answer_layer!` finds its answer again.
+function mark_stored_readers!(program::Program, question::Int, layer::Int, waiting::Vector{Int})
+    link = program.store
+    readers = get_kept_readers!(program, question)
+    for index in 1:length(readers)
+        reader = readers[index]
+        if reader < 0
+            reader = 0 - reader
+        end
+        if reader != 0 && get_layer(rem(reader, KIND_ROOM)) == layer && find_value(link.marks, reader) == 0
+            number = find_loaded_question(program, reader)
+            if number != 0
+                mark_layer!(program, [number], layer)
+            else
+                if readers[index] > 0
+                    readers[index] = find_reader_mark(link, reader)
+                end
+                if readers[index] > 0
+                    mark_layer!(program, [load_stored_question!(program, reader)], layer)
+                elseif readers[index] < 0 && link.is_checked
+                    set_value!(link.marks, reader, 1)
+                    push!(waiting, reader)
+                end
+            end
+        end
+    end
+end
+
+# The readers of a question that the store has, by their numbers there. The memory keeps the list for the next edits, because a reader that comes later reads the question in the memory.
+# `mark_stored_readers!` writes what it knows about a reader that is not in the memory into the list.
+function get_kept_readers!(program::Program, question::Int)::Vector{Int}
+    link = program.store
+    place = find_value(link.reader_places, question)
+    if place == 0
+        statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
+        bind_number!(statement, 1, question)
+        found = take_numbers!(statement)
+        readers = place_beside(link, Vector{Int}(undef, length(found)))
+        for index in 1:length(found)
+            readers[index] = found[index]
+        end
+        push!(link.reader_lists, readers)
+        place = length(link.reader_lists)
+        set_value!(link.reader_places, question, place)
+    end
+    return link.reader_lists[place]
+end
+
+# What the list of `get_kept_readers!` says about a reader that is not in the memory: less its number when it has a record to compare, its number when its answer is from a circle, and 0 when
+# it has no record in this check. This stays true until the reader comes into the memory.
+function find_reader_mark(link::ProgramStore, reader::Int)
+    record = read_state(link, reader).record
+    if record == 0
+        return 0
+    elseif record < 0
+        return reader
+    end
+    return 0 - reader
+end
+
+# The place in the memory of a question with a number in the store, or 0 when no computation asked for it yet.
+function find_loaded_question(program::Program, number::Int)
+    name = find_value(program.store.name_places, div(number, KIND_ROOM))
+    if name == 0
+        return 0
+    end
+    return find_question(program, rem(number, KIND_ROOM), name)
+end
+
+# Drop the marks of the questions that are only in the store. Each of them keeps its answer.
+function drop_stored_marks!(program::Program)
+    if program.store.marks.count != 0
+        program.store.marks = make_number_map()
+    end
+end
+
 const LARGEST_RECORD_COUNT = 8               # a question looks at this many of its known answers that can fit
 
 # A computation always starts with the same question. So the index finds the records that start with its answer.
@@ -162,7 +262,7 @@ function load_records!(program::Program, number::Int)
         stored.records_turn = link.turn
         stored.records_answer = 0
         if length(question.records) > 0
-            question.records = list_new_records(question.records)
+            question.records = place_beside(question, list_new_records(question.records))
         end
     end
     name = find_name_number!(program, question.name)
@@ -251,14 +351,13 @@ function find_input(program::Program, kind::Int, name::Int)
     if kind == ASK_LIBRARY
         return find_library_version!(program.store.store, get_text(program.names, name)).version
     elseif kind == ASK_SETTING
-        return find_setting(get_text(program.names, name))
+        return find_setting(program.store.store.settings, get_text(program.names, name))
     end
     return ""
 end
 
-# The variable `GIULIA_SETTINGS` of the environment has the settings of the compiler, such as `copy limit=0`. A `,` is between two.
-function find_setting(name::String)
-    settings = get_environment("GIULIA_SETTINGS")
+# The value of a setting of the compiler, or "". The variable `GIULIA_SETTINGS` of the environment gives a server its settings, such as `copy limit=0`, with a `,` between two.
+function find_setting(settings::String, name::String)
     start = combine_texts([name, "="])
     first = 1
     for index in 1:(ncodeunits(settings) + 1)
@@ -273,26 +372,60 @@ function find_setting(name::String)
     return ""
 end
 
+const WHOLE_COMPILER = 1000000000000000000  # the number of the whole compiler as a part of it, in the place of the number of a name; its version is the hash of the compiler
+
 # The marks of the functions of the compiler are in the memory of the process. The byte `n` is the mark of the function whose name is `program.part_names[n]`.
 function copy_marks(program::Program)
     requires(length(program.part_names) == length(program.store.store.no_marks))
     link = program.store
     marks = copy(link.store.no_marks)
+    if link.store.marks == 0
+        # A program with the compiler does not know which functions of it ran. So each answer counts as one of the whole compiler, the only part that it names.
+        for index in 1:length(marks)
+            marks[index] = UInt8(1)
+        end
+        return marks
+    end
     ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), marks, link.store.marks, length(marks))
     return marks
 end
 
+# The places of the marks in a list that `copy_marks` gave. About 260 of 6,700 functions have a mark, so C looks for the next one, many bytes in a step. A mark is always 1.
+function list_marked_places(marks::Vector{UInt8})
+    places = Int[]
+    start = get_address(marks)
+    place = start
+    while place < start + length(marks)
+        found = ccall((:memchr, LIBC), Int, (Int, Int32, Int), place, Int32(1), start + length(marks) - place)
+        if found == 0
+            return places
+        end
+        push!(places, found - start + 1)
+        place = found + 1
+    end
+    return places
+end
+
 function restore_marks!(program::Program, marks::Vector{UInt8})
     link = program.store
-    ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), link.store.marks, marks, length(marks))
+    if link.store.marks != 0
+        ccall((:memcpy, LIBC), Int, (Int, Ptr{UInt8}, Int), link.store.marks, marks, length(marks))
+    end
 end
 
 function clear_marks!(program::Program)
     link = program.store
-    ccall((:memset, LIBC), Int, (Int, Int32, Int), link.store.marks, Int32(0), length(program.part_names))
+    if link.store.marks != 0
+        ccall((:memset, LIBC), Int, (Int, Int32, Int), link.store.marks, Int32(0), length(program.part_names))
+    end
 end
 
-# The hash of the versions of some functions of the compiler. The name of the question has the numbers of their names.
+# Whether the record that each question has now is surely from this compiler.
+function is_from_this_compiler(program::Program)
+    return program.store.is_checked
+end
+
+# The hash of the versions of some functions of the compiler. The name of the question has the numbers of their names, or `WHOLE_COMPILER` for an answer that a program made.
 function compute_compiler_parts(program::Program, name::Int)
     link = program.store
     text = get_text(program.names, name)

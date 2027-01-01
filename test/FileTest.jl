@@ -174,14 +174,14 @@ end
     find_messages(body) = map(last, find_errors(ask_about("function f(n::Int, bytes::Vector{UInt8})\n $body\n return n\nend")))
     outside, memory = "`call_system` has an effect outside of the program", "`call_system` changes the memory of the run"
     for (word, body, reason) in (
-        ("no_outside_effect", "x = call_system(:pwrite, n, bytes, 0)", outside), ("no_outside_effect", "x = call_system(:pread, n, bytes, 0)", nothing), ("same_result", "x = call_system(:close, n)", "`call_system` can give another result each time"),
-        ("reads_only", "x = call_system(:close, n)", memory), ("reads_only", "x = call_system(:pwrite, n, bytes, 0)", nothing),
-        ("reads_only", "x = call_system(:pread, n, bytes, 0)", memory), ("ends", "x = call_system(:close, n)", "`call_system` can wait for the outside"),
-        ("throws_nothing", "x = call_system(:close, n)", nothing), ("makes_nothing", "x = call_system(:close, n)", nothing))
+        ("!outside_effect", "x = call_system(:pwrite, n, bytes, 0)", outside), ("!outside_effect", "x = call_system(:pread, n, bytes, 0)", nothing), ("same_result", "x = call_system(:close, n)", "`call_system` can give another result each time"),
+        ("!writes", "x = call_system(:close, n)", memory), ("!writes", "x = call_system(:pwrite, n, bytes, 0)", nothing),
+        ("!writes", "x = call_system(:pread, n, bytes, 0)", memory), ("ends", "x = call_system(:close, n)", "`call_system` can wait for the outside"),
+        ("!throws", "x = call_system(:close, n)", nothing), ("!makes", "x = call_system(:close, n)", nothing))
         @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int, Vector{UInt8})` keeps `$word`, and $reason"])
     end
-    @test find_messages("requires(call_system(:close, n) == 0)\n") == ["a `requires` keeps `reads_only` of `condition`, and $memory"]
-    @test find_messages("requires(call_system(:ftruncate, n, 0) == 0)\n") == ["a `requires` keeps `no_outside_effect` of `condition`, and $outside"]
+    @test find_messages("requires(call_system(:close, n) == 0)\n") == ["a `requires` keeps `!writes` of `condition`, and $memory"]
+    @test find_messages("requires(call_system(:ftruncate, n, 0) == 0)\n") == ["a `requires` keeps `!outside_effect` of `condition`, and $outside"]
 end
 
 @testset "a run breaks a declaration at the calls of the system that the compiler names" begin
@@ -209,7 +209,7 @@ end
         end
         """ for (place, (name, arguments)) in enumerate(values)) * """
         function run_quietly(action::Function, path::String)::String
-            declares(no_outside_effect)
+            declares(!outside_effect)
             return action(path)::String
         end
         function run_equally(action::Function, path::String)::String
@@ -217,7 +217,7 @@ end
             return action(path)::String
         end
         function run_still(action::Function, path::String)::String
-            declares(reads_only)
+            declares(!writes)
             return action(path)::String
         end
         """
@@ -225,7 +225,7 @@ end
     # Here the compiler knows the function. The calls that change files or reach the outside have an effect outside, and the others change the memory of the run. A wait does both.
     find_refused(word) = [slot in Set(first.(find_errors(ask_about(text * join("function keep_$place(path::String)::String\n declares($word)\n return call_$place(path)\nend\n"
                                                                              for place in eachindex(values)))))) for slot in ["keep_$place(String)" for place in eachindex(values)]]
-    has_effect, changes_run = find_refused("no_outside_effect"), find_refused("reads_only")
+    has_effect, changes_run = find_refused("!outside_effect"), find_refused("!writes")
     names = first.(values)
     @test unique(names[has_effect]) == ["open", "pwrite", "ftruncate", "futimens", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "poll", "write", "print_error", "peekinput",
                                         "skipinput", "fflush", "outputfile", "exit"]
@@ -235,9 +235,9 @@ end
     for has_test_clock in (false, true)
         # No path of the calls exists.
         run_all(kind) = [result.text for result in run_calls(program, ["$(kind)_$place" => "/tmp/giulia-test/none/XXXXXX" for place in eachindex(values)]; has_test_clock)]
-        @test run_all("quiet") == map(is_refused -> is_refused ? "`run_quietly(Function, String)` declares `no_outside_effect`, and its run called the function `call_system`" : "true", has_effect)
+        @test run_all("quiet") == map(is_refused -> is_refused ? "`run_quietly(Function, String)` declares `!outside_effect`, and its run called the function `call_system`" : "true", has_effect)
         # `exit` changes no memory. It ends the run where nothing refuses it.
-        @test run_all("still") == map((is_refused, name) -> is_refused ? "`run_still(Function, String)` declares `reads_only`, and its run changed the memory of the run with `call_system`" :
+        @test run_all("still") == map((is_refused, name) -> is_refused ? "`run_still(Function, String)` declares `!writes`, and its run changed the memory of the run with `call_system`" :
                                                             name == "exit" ? "`exit(0)` ended the run" : "true", changes_run, names)
         @test unique(run_all("equal")) == ["`run_equally(Function, String)` declares `same_result`, and its run called the function `call_system`"]
     end

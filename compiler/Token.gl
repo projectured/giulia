@@ -117,7 +117,8 @@ function read_token!(lexer::Lexer)
     elseif is_digit(byte) || byte == 46 && is_digit(peek(lexer, 1))
         read_number!(lexer)
     elseif byte == 34 || byte == 96
-        has_end = byte == 34 && skip_quoted!(lexer) || byte == 96 && skip_command!(lexer)
+        is_plain = byte == 34 && is_behind_name(lexer)
+        has_end = is_plain && skip_plain_text!(lexer) || byte == 34 && !is_plain && skip_quoted!(lexer) || byte == 96 && skip_command!(lexer)
         if has_end
             add_token!(lexer, TOKEN_TEXT, 0, first, line)
         else
@@ -276,11 +277,58 @@ function read_name!(lexer::Lexer)
     elseif peek(lexer, 0) == 34 && (name == NAME_IN || is_after_at(lexer, first))
         # Julia reads `in"\$name"` and `@async"\$name"` as a text with the sign `\$`, and not with the value of the name.
         add_fault!(lexer, combine_texts(["write a space between `", text, "` and the text after it"]), first, lexer.line)
-    elseif name == NAME_IN || name == NAME_ISA || name == NAME_WHERE
+    elseif name == NAME_IN || name == NAME_ISA || name == NAME_WHERE && is_where_operator(lexer)
         add_token!(lexer, TOKEN_SIGN, name, first, lexer.line)
     else
         add_token!(lexer, TOKEN_NAME, name, first, lexer.line)
     end
+end
+
+# Whether the word `where`, which the lexer took, is the operator behind a value. In Julia, it is a name where a value starts, as in `where = 3`, `place.where` and `@show where`. A new
+# line before it ends the statement, but in parentheses it does not. So behind a new line, the word is the operator when a type parameter follows, because no other name follows a name. A
+# keyword is no type parameter: in `struct Place where end`, the `end` can stand on the line of the name.
+function is_where_operator(lexer::Lexer)
+    tokens = lexer.tokens
+    place = length(tokens)
+    while place > 0 && tokens[place].kind == TOKEN_NEW_LINE
+        place = place - 1
+    end
+    if !ends_value(tokens, place) || tokens[place].kind == TOKEN_NAME && place > 1 && tokens[place - 1].kind == TOKEN_SIGN && tokens[place - 1].name == NAME_AT ||
+       is_type_start(tokens, place)
+        return false
+    elseif place == length(tokens)
+        return true
+    end
+    next = lexer.place
+    while peek_byte(lexer.text, next) == 32
+        next = next + 1
+    end
+    word = get_text_part(lexer.text, next, find_name_end(lexer.text, next))
+    return peek_byte(lexer.text, next) == 123 || word != "" && word != "in" && word != "isa" && get_number!(lexer.names, word) > LAST_KEYWORD
+end
+
+# Whether the words `abstract type` or `primitive type` end at a place, so that the name of the type follows, as in `abstract type where end`. In `@abstract type where T`, the first word is
+# the name of a macro.
+function is_type_start(tokens::Vector{Token}, place::Int)
+    if place < 2 || tokens[place].kind != TOKEN_NAME || tokens[place].name != NAME_TYPE || tokens[place - 1].kind != TOKEN_NAME
+        return false
+    end
+    return (tokens[place - 1].name == NAME_ABSTRACT || tokens[place - 1].name == NAME_PRIMITIVE) &&
+           !(place > 2 && tokens[place - 2].kind == TOKEN_SIGN && tokens[place - 2].name == NAME_AT)
+end
+
+# Whether the token at a place ends a value.
+function ends_value(tokens::Vector{Token}, place::Int)
+    if place == 0
+        return false
+    end
+    token = tokens[place]
+    if token.kind == TOKEN_KEYWORD
+        return token.name == NAME_END || token.name == NAME_TRUE || token.name == NAME_FALSE || token.name == NAME_NOTHING ||
+               place > 1 && tokens[place - 1].kind == TOKEN_SIGN && tokens[place - 1].name == NAME_DOT
+    end
+    return token.kind == TOKEN_NAME || token.kind == TOKEN_INTEGER || token.kind == TOKEN_OTHER_NUMBER || token.kind == TOKEN_TEXT || token.kind == TOKEN_FAULT ||
+           token.kind == TOKEN_SIGN && (token.name == NAME_RIGHT_PARENTHESIS || token.name == NAME_RIGHT_BRACKET || token.name == NAME_RIGHT_BRACE)
 end
 
 # Whether the name that starts at a place is that of a macro, such as `async` in `@async`.
@@ -398,6 +446,33 @@ function skip_quoted!(lexer::Lexer)::Bool
     return false
 end
 
+# Whether a name stands directly before the place of a lexer. A text after it is the literal of a macro in Julia, such as `r"[a-z]+"`.
+function is_behind_name(lexer::Lexer)::Bool
+    count = length(lexer.tokens)
+    return count > 0 && lexer.tokens[count].last + 1 == lexer.place && lexer.tokens[count].kind == TOKEN_NAME
+end
+
+# Go over a text in quotes in which a `$` stands for itself, and a `\` too. Return whether it has an end.
+function skip_plain_text!(lexer::Lexer)::Bool
+    requires(peek(lexer, 0) == 34)
+    provides(result -> lexer.place >= 1 && lexer.place <= ncodeunits(lexer.text) + 1)
+    size = 1
+    if peek(lexer, 1) == 34 && peek(lexer, 2) == 34
+        size = 3
+    end
+    lexer.place = lexer.place + size
+    while peek(lexer, 0) != -1
+        if peek(lexer, 0) == 92 && peek(lexer, 1) != -1
+            lexer.place = lexer.place + 1
+        elseif peek(lexer, 0) == 34 && (size == 1 || peek(lexer, 1) == 34 && peek(lexer, 2) == 34)
+            lexer.place = lexer.place + size
+            return true
+        end
+        skip_byte!(lexer)
+    end
+    return false
+end
+
 # Go over a command in backticks. Return whether it has an end, which is the first backtick without a `\` before it, as in Julia: also in the code of a value.
 function skip_command!(lexer::Lexer)::Bool
     requires(peek(lexer, 0) == 96)
@@ -474,13 +549,29 @@ end
 # Add the names in the code of a text to a list, in the order of the text, with those in the texts in quotes: the `name` of `"$name"`, and each name in
 # the code of `"$(…)"`. A mark of a side part, such as `var"#1"`, is a name here, though the lexer gives a fault for it.
 function list_name_tokens!(found::Vector{Token}, code::Lexer)
-    for token in code.tokens
-        if token.kind == TOKEN_NAME || token.kind == TOKEN_FAULT && has_text_at(code.text, token.first, "var\"")
+    for index in 1:length(code.tokens)
+        token = code.tokens[index]
+        if is_in_literal(code, index)
+            continue
+        elseif token.kind == TOKEN_NAME || token.kind == TOKEN_FAULT && has_text_at(code.text, token.first, "var\"")
             push!(found, token)
         elseif token.kind == TOKEN_TEXT && get_byte(code.text, token.first) != 39
             list_text_name_tokens!(found, code, token)
         end
     end
+end
+
+# Whether a token is a part of a literal such as `r"[a-z]+"i`: the name before the text, the text, or the flags. None of them is a name of the program.
+function is_in_literal(code::Lexer, index::Int)::Bool
+    tokens = code.tokens
+    for start in (index - 2):index
+        if start >= 1 && start + 1 <= length(tokens) && tokens[start].kind == TOKEN_NAME && tokens[start + 1].kind == TOKEN_TEXT && tokens[start].last + 1 == tokens[start + 1].first &&
+           get_byte(code.text, tokens[start + 1].first) == 34 &&
+           (index < start + 2 || tokens[index].kind == TOKEN_NAME && tokens[start + 1].last + 1 == tokens[index].first)
+            return true
+        end
+    end
+    return false
 end
 
 function list_text_name_tokens!(found::Vector{Token}, code::Lexer, token::Token)
@@ -571,6 +662,8 @@ function read_operator!(lexer::Lexer)
         name = find_number(lexer.names, get_text_part(lexer.text, start, start + size - 1))
         # Julia reads `a *==(b)` as `a * ==(b)`: an assignment such as `*=` has no `=` after it. But `:==` is `:=` and `=`.
         is_split = name > NAME_ASSIGN && name < NAME_TILDE && peek(lexer, 0) != 58 && peek(lexer, size) == 61
+        # No arrow has a dot before it: `a .->` is `a .- >`, with the function `>` as its second value.
+        is_split = is_split || kind == TOKEN_DOTTED_SIGN && name == NAME_ARROW
         if name >= FIRST_SIGN && name <= LAST_SIGN && !is_split
             lexer.place = start + size
             add_token!(lexer, kind, name, first, lexer.line)

@@ -1,5 +1,5 @@
 # Runs all test files on clean machines, with the official Julia and only the needs that the README and the setup guide name. The testing guide
-# says when it runs, and what a red run means. A branch `queue/<number>-<name>` is a commit that lands on `main` when its run is green. A branch `queue/test-<name>` gets the same run and never lands.
+# says when it runs, and what a red run means. A branch `queue/<number>-<name>` is a commit that lands on `main` when its run is green. A branch `queue/test-<name>` gets the same jobs and never lands.
 name: tests
 
 on:
@@ -118,6 +118,7 @@ jobs:
           retention-days: 1
 
   # The next three groups have the jobs with the tests (share-work.jl). A job that does not pass ends the other jobs of its group, and `land.sh` ends the whole run.
+  # A branch `queue/test-<name>` is there to find its faults, so all jobs of a group go on to their end.
   # The comparisons with stock Julia by commands do not use the build, so they do not wait for it.
   early:
     needs: documents
@@ -126,7 +127,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
-      fail-fast: true
+      fail-fast: ${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}
       matrix:
         work: ${{ fromJSON(needs.documents.outputs.early) }}
     env: &work
@@ -145,20 +146,25 @@ jobs:
       - *libraries
       # One runner can be two times slower than another one, so a file has more time than on the machine of an agent.
       # A round of a comparison has 600 s, because a round of `executables` or `proof` needs more than 360 s on a slow runner.
-      # The first work that does not pass ends the job.
+      # The first work that does not pass ends the job. Only in the run of a branch `queue/test-<name>`, the other works run too, and the job is red at its end.
       - &tests
         name: The tests
         shell: bash
         run: |
+          code=0
           for work in $WORK; do
             IFS=: read -r kind part <<< "$work"
             if [ "$kind" = test-files ]; then command=(--project test/runtests.jl --part "${part:-1/1}" --limit 360)
             elif grep -q "^    $kind = (; file" comparison/compare.jl; then command=(--project=comparison comparison/compare.jl "$kind" --land --time 600 --processes 3)
             else command=(--project test/run-comparisons.jl "$kind" --part "${part:-1/1}" --limit 600); fi
             start=$SECONDS
-            julia "${command[@]}" 2>&1 | tee -a tests.txt
+            if ! julia "${command[@]}" 2>&1 | tee -a tests.txt; then
+              code=1
+              if [[ "$GITHUB_REF" != refs/heads/queue/test-* ]]; then break; fi
+            fi
             printf '%s\t%s\n' "$kind" $((SECONDS - start)) >> times.tsv
           done
+          exit $code
       - &times
         uses: actions/upload-artifact@v7
         with:
@@ -180,7 +186,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
-      fail-fast: true
+      fail-fast: ${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}
       matrix:
         work: ${{ fromJSON(needs.documents.outputs.first) }}
     env: *work
@@ -204,15 +210,16 @@ jobs:
       - *times
       - *summary
 
-  # The random comparisons start only when the test files passed, so a fault that the test files find needs no more machines.
+  # The random comparisons start only when the test files passed, so a fault that the test files find needs no more machines. A branch `queue/test-<name>` is there to find its faults, so
+  # there they start after the test files also when one of these is red. They need only the build.
   second:
     needs: [documents, build, first]
-    if: ${{ !cancelled() && (needs.first.result == 'success' || needs.first.result == 'skipped') && needs.documents.outputs.second != '' && needs.documents.outputs.second != '[]' }}
+    if: ${{ !cancelled() && (needs.first.result == 'success' || needs.first.result == 'skipped' || startsWith(github.ref, 'refs/heads/queue/test-') && needs.build.result == 'success') && needs.documents.outputs.second != '' && needs.documents.outputs.second != '[]' }}
     name: ${{ matrix.work }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
-      fail-fast: true
+      fail-fast: ${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}
       matrix:
         work: ${{ fromJSON(needs.documents.outputs.second) }}
     env: *work

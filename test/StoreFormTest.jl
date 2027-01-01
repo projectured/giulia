@@ -176,7 +176,7 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
             old_answers = with_new_server(folder; seed = 1) do send
                 send("set", "main"; input = EXAMPLE), send("branch", "other", "main"), send("set", "other"; input = make_wrap(7))
                 make_share(sides...) = "function share(row::Row, x::Int)\n$(join("    " .* sides .* "\n"))    return row.width + LIMIT + x + missing_name(row.missing_field)\nend"
-                sides = ("requires(x > 0)", "provides(result -> result >= 0)", "declares(reads_only)", "keeps(no_outside_effect)")
+                sides = ("requires(x > 0)", "provides(result -> result >= 0)", "declares(!writes)", "keeps(!outside_effect)")
                 send("set", "main", "shape.gl"; input = """
                     abstract type Shape end
                     mutable struct Row <: Shape

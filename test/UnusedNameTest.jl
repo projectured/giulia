@@ -45,7 +45,7 @@ const UNUSED_FUNCTIONS = """
         return "another value"
     end
     function count_items(_, _::Vector{Int}, items::Vector{Int}, _...)::Int
-        declares(reads_only)
+        declares(!writes)
         return length(items)
     end
     struct Scale
@@ -87,7 +87,8 @@ end
 
 const UNUSED_ERROR = "`_` can not be a name here, because it only takes a value that nobody reads, as in `for _ in items`"
 const REFUSED_READS = ["for _ in 1:3\n    println(_)\nend", "return [_ for _ in 1:3]", "return sum(_ for _ in 1:3)", "return [1 for _ in 1:3 if _ > 1]", "return map(_ -> _, [1])", "_ = 1\nreturn _", "try\n    println(1)\ncatch _\n    println(_)\nend"]
-const REFUSED_DEFINITIONS = ["function f(_)\n    return _\nend", "function f(; _ = 1)\n    return 1\nend", "function _(value)\n    return value\nend", "struct Item\n    _::Int\nend"]
+const REFUSED_DEFINITIONS = ["function f(_)\n    return _\nend", "function f(; _ = 1)\n    return 1\nend", "function _(value)\n    return value\nend", "struct Item\n    _::Int\nend",
+                             "function f()\n    _(value) = value\n    return 1\nend", "function f()\n    function _()\n        return 1\n    end\n    return 1\nend", "function f()\n    local _(value) = value\n    return 1\nend"]
 
 @testset "no code can read such a name" begin
     texts = [["function f()\n    $(replace(body, "\n" => "\n    "))\nend" for body in REFUSED_READS]; REFUSED_DEFINITIONS]

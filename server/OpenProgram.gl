@@ -3,10 +3,10 @@
 # ------------------------------------------------------------------------------------------------------------------- the start of a server
 
 # What each request must know about the compiler. The server has it in memory that its copies share, and no request changes it: the number of the
-# compiler, the number of its functions, the numbers of the two machines and of the maker, the hash of the server, and for each function the number of its name and the hash of its
-# version.
+# compiler, the number of its functions, the numbers of the two machines and of the maker, the hash of the server, the hash of the compiler, and for each function the number of its name and
+# the hash of its version.
 function load_compiler!(store::Store, address::Int)
-    head = read_words(address, 6)
+    head = read_words(address, 7)
     store.compiler = head[1]
     store.machine = head[3]
     store.general_machine = head[4]
@@ -21,6 +21,7 @@ function load_compiler!(store::Store, address::Int)
             set_value!(store.part_versions, number, words[2 * index])
         end
     end
+    set_value!(store.part_versions, WHOLE_COMPILER, head[7])
 end
 
 # Some 64-bit numbers at an address.
@@ -34,7 +35,7 @@ end
 # this compiler. A process of its own does this, because the server must not have a connection that its copies get. It writes into `output` what
 # `load_compiler!` reads.
 function prepare_store(output::Int)
-    database = open_store()
+    database = open_store("")
     is_new = read_first_number(database, "SELECT COUNT(*) FROM sqlite_master") == 0
     number = read_first_number(database, "PRAGMA user_version")
     if !is_new && read_first_number(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'kept'") == 0
@@ -55,7 +56,7 @@ function prepare_store(output::Int)
     if read_first_number(store.database, "SELECT COUNT(*) FROM programs") == 0
         number = add_program!(store, ProgramLine(Int[], Int[]), Int[], 0)
         add_check!(store, ProgramLine(Int[], Int[]), number, 0)
-        add_branch!(store, "main", number)
+        add_branch!(store, MAIN_BRANCH, number)
     end
     give_waited_programs!(store)
     # A request opens the code file of its state, so the file of a new store must be there before the first block.
@@ -81,7 +82,7 @@ end
 # compiler, a tab, and the hash of its code. A slot without a function of the compiler has an empty line.
 function store_compiler!(store::Store)
     seed = read_seed_source(read_file(combine_texts([get_code_folder(), SEED_SOURCE_FILE])))
-    words = [0, 0, 0, 0, 0, 0]
+    words = [0, 0, 0, 0, 0, 0, 0]
     for line in seed.part_lines
         tab = find_byte(line, 9)
         if tab == 0
@@ -93,7 +94,8 @@ function store_compiler!(store::Store)
         end
         words[2] = words[2] + 1
     end
-    words[1] = store_compiler_hash!(store, compute_compiler_hash(seed))
+    hash = compute_compiler_hash(seed)
+    words[1] = store_compiler_hash!(store, hash)
     store.compiler = words[1]
     words[3] = store_text!(store, describe_machine(find_processor(), seed.blocks))
     store.machine = words[3]
@@ -102,8 +104,9 @@ function store_compiler!(store::Store)
     words[5] = store_text!(store, describe_maker(seed.blocks))
     store.maker = words[5]
     # The settings can change the compiler, so its hash is a part too.
-    words[6] = compute_stored_hash(combine_texts([compute_compiler_hash(seed), seed.program]))
+    words[6] = compute_stored_hash(combine_texts([hash, seed.program]))
     store.server = words[6]
+    words[7] = compute_stored_hash(hash)
     return words
 end
 
@@ -113,8 +116,9 @@ function get_code_folder()
 end
 
 function store_compiler_hash!(store::Store, hash::String)
-    statement = prepare_statement(store.database, "INSERT OR IGNORE INTO compilers (hash) VALUES (?)")
+    statement = prepare_statement(store.database, "INSERT OR IGNORE INTO compilers (hash, settings) VALUES (?, ?)")
     bind_text!(statement, 1, hash)
+    bind_text!(statement, 2, store.settings)
     run_statement!(statement)
     statement = prepare_statement(store.database, "SELECT number FROM compilers WHERE hash = ?")
     bind_text!(statement, 1, hash)
@@ -122,6 +126,8 @@ function store_compiler_hash!(store::Store, hash::String)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ branches
+
+const MAIN_BRANCH = "main"                   # the branch of a new store
 
 # The query of `find_branch` and of `find_branch_state`. Each request needs the first one, and a second query would cost the time to prepare it.
 const FIND_BRANCH = "SELECT program, number FROM branches WHERE name = ?"
@@ -386,7 +392,7 @@ end
 # The safety level of a request: the one that it gave, or that of the process for `PROCESS_LEVEL`.
 function get_request_level(level::Int)
     if level == PROCESS_LEVEL
-        return read_safety_level(find_setting(SAFETY_LEVEL))
+        return read_safety_level(find_setting(get_environment(SETTINGS_VARIABLE), SAFETY_LEVEL))
     end
     return level
 end

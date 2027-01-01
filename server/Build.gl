@@ -19,9 +19,9 @@
 #                     and the two texts. The reason has the names of the program of the build, as the server writes it. They have the order of their slots.
 #   the frames        the other sizes of the frames of each block and of the code that calls the start function (`FrameSizes.gl`)
 #   the code          from a full page on: the blocks in the order of their slots, and then the code that calls the start function
+#   the own store     only in a program that compiles new code: the store that built it (`OwnStore.gl`)
 #   the end           the place of the list in the file, and the mark
 
-const EXECUTABLE_MARK = "giulia:1"           # the last 8 bytes of an executable
 const NATIVE_PROCESSOR = "native"            # the option `--processor`: code for the processor of this machine
 const GENERAL_PROCESSOR = "x86-64"           # the same: code for each x86-64 processor
 const PAGE_SIZE = 4096
@@ -44,6 +44,7 @@ end
 # The bytes of an executable, and what the answer says about it, or the reason why there is none.
 struct Executable
     bytes::Vector{UInt8}
+    build::Int                               # the number of the build, when the program opens its own store, or 0
     function_count::Int
     compiled_count::Int                      # the functions whose code this build made
     libraries::Vector{String}
@@ -78,8 +79,10 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     if executable.fault != ""
         refuse_request(store, executable.fault)
     end
-    keep_build_answers!(bound)
-    write_executable(path, executable.bytes)
+    has_readers = keep_build_answers!(bound, executable.parts, executable.build != 0)
+    while !try_write_build!(bound, executable, path, number, has_readers)
+        wait_some_time(REPLACE_PAUSE)
+    end
     keep_build_parts!(bound, branch, executable.start, executable.parts)
     writer = make_json_writer()
     open_object!(writer)
@@ -99,32 +102,49 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     return make_answer(true, writer)
 end
 
-# Write the answers that a build made into the store as records, so that the next build makes only those that changed. No check asks for them, so an edit has no work with them.
-function keep_build_answers!(bound::BoundProgram)
+# Write the file of a build, and the row of the store that lets a program with the compiler use this store. Return false when another build writes the same path now.
+function try_write_build!(bound::BoundProgram, executable::Executable, path::String, number::Int, has_readers::Bool)
+    if !try_replace_file(path, executable.bytes, true)
+        return false
+    end
+    if executable.build != 0
+        keep_build!(bound, executable.build, path, number, has_readers)
+    end
+    return true
+end
+
+# Write the answers that a build made into the store as records, so that the next build makes only those that changed. No check asks for them, so an edit has no work with them. An edit inside of a
+# program with the compiler must find those that it changes, so with `lists_readers` the store also gets what each one read. Return whether the store has these rows for all answers of the build. A
+# build without new answers has the program of the last build, which wrote the rows: `keep_build_parts!` keeps no build whose rows a `collect` deleted.
+function keep_build_answers!(bound::BoundProgram, build::KeptBuild, lists_readers::Bool)
     program = bound.program
     store = program.store.store
     if program.store.safety_level >= 0
-        return
+        return false
     elseif length(program.answered) == 0
         # The next check has no state for a code only because this build asked it.
         empty_asked!(program)
-        return
+        return lists_readers
     end
     start_writing!(store)
     if !is_program_current(bound)
         cancel_writing!(store)
-        return
+        return false
     end
-    write_records!(program)
+    write_records!(program, lists_readers)
+    if lists_readers
+        write_code_rows!(program, build)
+    end
     end_writing!(store)
+    return lists_readers
 end
 
 function refuse_executable(reason::String)
-    return Executable(UInt8[], 0, 0, String[], "", reason, 0, make_no_build())
+    return Executable(UInt8[], 0, 0, 0, String[], "", reason, 0, make_no_build())
 end
 
 # The executable that starts with a function of a program. The same program, function, options and processor give the same
-# bytes.
+# bytes, and a program that opens its own store also needs a store in the same folder.
 function make_executable(bound::BoundProgram, branch::String, number::Int, function_text::String, options::BuildOptions)
     program = bound.program
     names = program.names
@@ -169,6 +189,10 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         slots = find_executable_slots(program, starts)
     end
     reached = slots.reached
+    wrong_pattern = find_wrong_pattern(bound, reached)
+    if wrong_pattern != ""
+        return refuse_executable(combine_texts([shown, " reaches a wrong pattern\n", wrong_pattern]))
+    end
     target = get_local_target(program.store.store)
     instruction_sets = 0
     if options.is_general
@@ -187,7 +211,14 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     parts = make_build_parts!(bound, number, slots, image, table_count, kept, changes)
     ended = list_end_texts(names, slots.ended, reached, image.slot_numbers)
     frames = join_frame_sizes(program.store.store, image)
-    bytes = read_run_process()
+    compiles_code = opens_own_store(bound, reached)
+    if compiles_code
+        obstacle = find_compiler_obstacle(program.store.store, bound)
+        if obstacle != ""
+            return refuse_executable(obstacle)
+        end
+    end
+    bytes = read_run_process(compiles_code)
     if options.is_small
         bytes = remove_debugger_names(bytes)
     end
@@ -221,9 +252,13 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         push!(bytes, UInt8(0))
     end
     append_bytes!(bytes, image.code)
+    build = 0
+    if compiles_code
+        build = append_own_store!(bytes, get_store_folder(program.store.store))
+    end
     append_word!(bytes, list_place)
     append_text!(bytes, EXECUTABLE_MARK)
-    return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "", start, parts)
+    return Executable(bytes, build, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "", start, parts)
 end
 
 # The functions for the texts of the values in `ended`, in the order of the numbers of the types: the number of the type, or 0 for each type, in the upper half, and the number of the function.
@@ -455,6 +490,44 @@ function list_reached_faults(bound::BoundProgram, start::Int)
     return reached
 end
 
+# The errors that stop a run of a function: those of each definition that it reaches. An answer with no reason says that the function can run. `find_obstacles` looks at all wrong functions in one walk, so
+# this costs much less than `list_reached_faults` when one definition stops most functions of a program.
+function find_stop_of_function(bound::BoundProgram, start::Int)::StopOfFunction
+    definition = find_value(find_obstacles(bound, list_faults(bound)).error_slots, start)
+    stop = StopOfFunction("", ShownError[])
+    if definition == 0
+        return stop
+    end
+    search = make_caller_search(bound)
+    for fault in list_error_faults(bound)
+        if find_error_definition(bound.program, fault.slot) == definition || fault.is_function && can_reach!(search, start, fault.slot)
+            for shown in list_errors(bound, fault.slot, fault.is_function)
+                push!(stop.errors, shown)
+            end
+        end
+    end
+    name = show_name(bound, start)
+    if definition == start
+        return StopOfFunction(combine_texts([name, " has an error"]), stop.errors)
+    end
+    return StopOfFunction(combine_texts([name, " reaches ", show_name(bound, definition), ", which has an error"]), stop.errors)
+end
+
+# Why a function can not run.
+struct StopOfFunction
+    reason::String                           # "" when it can run
+    errors::Vector{ShownError}               # of each definition that the function reaches
+end
+
+# The reason and the errors, each one in a line of its own.
+function describe_stop(stop::StopOfFunction)::String
+    texts = [stop.reason]
+    for shown in stop.errors
+        push!(texts, combine_texts(["\n", shown.slot, ", line ", make_number_text(shown.line), ": ", shown.message]))
+    end
+    return combine_texts(texts)
+end
+
 # Whether a run of a function can reach another one, directly or through other functions, or is this function. The search goes from the slots of the called
 # function to its callers, and to the functions that can select it when they run.
 function can_reach!(search::CallerSearch, slot::Int, called::Int)
@@ -500,8 +573,11 @@ function list_libraries(program::Program, slots::Vector{Int})
     return sorted
 end
 
-# The bytes of the small run process, which `giulia` carries for the executables.
-function read_run_process()
+# The bytes of the run process for an executable: the small one, which `giulia` carries, or `giulia` itself for a program that compiles new code.
+function read_run_process(compiles_code::Bool)
+    if compiles_code
+        return read_own_run_process()
+    end
     size = [0]
     address = ccall((:get_executable_run_process, RUNTIME), Int, (Ptr{UInt8},), size)
     bytes = make_bytes(size[1])
@@ -545,17 +621,4 @@ function append_part!(bytes::Vector{UInt8}, others::Vector{UInt8}, offset::Int, 
     for index in 1:size
         push!(bytes, others[offset + index])
     end
-end
-
-# Write an executable in one step, so a process that runs the old file keeps the old file.
-function write_executable(path::String, bytes::Vector{UInt8})
-    new_path = combine_texts([path, ".new"])
-    file = open_file(new_path, OPEN_WRITE | OPEN_CREATE | OPEN_EMPTY)
-    if file < 0
-        error(combine_texts(["can not write ", path, ": ", describe_error()]))
-    end
-    write_bytes(file, bytes)
-    close_file(file)
-    allow_running(new_path)
-    rename_file(new_path, path)
 end

@@ -226,6 +226,10 @@ function describe_tree(names::TextTable, node::Node)::String
         return describe_parts(["function", get_method_name(names, node.name)], parts)
     elseif kind == NODE_NOINLINE
         return "@noinline"
+    elseif kind == NODE_GLOBAL
+        return describe_parts(["global"], parts)
+    elseif kind == NODE_INSIDE
+        return describe_parts(["inside", name], String[])
     elseif kind == NODE_FUNCTION_NAME
         return describe_parts(["function", name], String[])
     elseif kind == NODE_LIST

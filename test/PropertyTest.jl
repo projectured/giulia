@@ -532,7 +532,7 @@ const PROPERTY_BODIES = [
     "setproperty!(sheet, :size, \"a\")\nreturn 0" => ["field size is Int, the value gives String"],
     "setproperty!(sheet, :depth, 5)\nreturn 0" => ["Sheet has no field depth"],
     "setproperty!((a = 1,), :a, 5)\nreturn 0" => ["the parts of a tuple can not change; make a new tuple"],
-    "return hasproperty(label, 1)" => ["`hasproperty` finds a field by its name; only `getfield` and `isdefined` find it by its number"],
+    "return hasproperty(label, 1)" => ["`hasproperty` finds a field by its name; only `getfield`, `isdefined` and `fieldtype` find it by its number"],
     "return hasproperty(current_task(), :state)" => ["`hasproperty` takes no Task, because Julia has other fields there than the language"],
     "return propertynames((a = value, b = 2))" => "Tuple{Symbol,Symbol}",
     "return propertynames((1, value))" => "Tuple{Int,Int}",
@@ -587,7 +587,7 @@ const PROPERTY_MAKES = [
 
 @testset "a `setproperty!` makes a value only where its facts say so" begin
     for (arguments, write, values, makes_nothing) in PROPERTY_MAKES
-        text = "$(PROPERTY_PROGRAM)function write!($arguments)\n    declares(makes_nothing)\n    $write\n    return nothing\nend\n" *
+        text = "$(PROPERTY_PROGRAM)function write!($arguments)\n    declares(!makes)\n    $write\n    return nothing\nend\n" *
                "function run_write(text::String)\n    write!($values)\n    return text\nend\n"
         errors = [message for (slot, _, message) in find_errors(ask_about(text)) if startswith(slot, "write!(")]
         @test (write, isempty(errors)) == (write, makes_nothing)

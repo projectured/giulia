@@ -204,6 +204,52 @@ function has_refused_type(names::TextTable, slot::Int)
     return false
 end
 
+# Whether an exact slot names a type that the program does not have. An edit can take a struct or its type parameters away, while the store still has the questions about the exact codes for it.
+# Such a code has no tree, so each of these questions gets an empty answer, and no question asks for the layout of the type.
+function names_lost_type(program::Program, slot::Int)
+    for type in get_exact_types(program.names, slot)
+        if type != 0 && is_lost_type(program, type)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a type or a part of it is a struct or an abstract type that the program does not have. The type of a function counts as one that is there: the question about
+# a closure has an empty answer when its method is gone.
+function is_lost_type(program::Program, part::Int)::Bool
+    names = program.names
+    if is_type_value(names, part)
+        return false
+    end
+    type = get_part_type(names, part)
+    if is_plain_type(type) || is_language_supertype(type) || is_unknown_type(names, type) || is_function_type(names, type)
+        return false
+    elseif is_vector_type(names, type)
+        return is_lost_type(program, get_element_type(names, type))
+    elseif is_address_type(names, type)
+        return is_lost_type(program, get_address_target(names, type))
+    elseif is_type_of_type(names, type)
+        return is_lost_type(program, get_type_of_value(names, type))
+    end
+    parts = get_type_parts(names, type)
+    if is_union_type(names, type)
+        parts = get_member_types(names, type)
+    elseif holds_tuples(names, type)
+        parts = list_tuple_types(names, type)
+    end
+    for inner in parts
+        if inner != 0 && is_lost_type(program, inner)
+            return true
+        end
+    end
+    if is_union_type(names, type) || holds_tuples(names, type) || is_language_name(get_type_name(names, type))
+        return false
+    end
+    kind = ask_tree_kind(program, type)
+    return kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT && kind != NODE_ABSTRACT_TYPE
+end
+
 # The result type of such an exact code: the error of each call of it, or `NO_FUNCTION` when an edit took the type parameters or the method away.
 function compute_refused_result_type(program::Program, slot::Int)
     names = program.names
@@ -304,7 +350,7 @@ function remove_lost_parts(names::TextTable, type::Int, parameters::Vector{Node}
     if is_limit(names, type)
         limit = remove_lost_parts(names, get_limit_type(names, type), parameters, types)
         if limit == 0
-            return 0
+            return make_union_type(names, Int[])         # only `Vector{Union{}}` fits `Vector{<:T}` and leaves `T` without a type
         end
         return make_limit(names, limit)
     elseif !has_braces(names, type)
@@ -371,16 +417,6 @@ function put_slot_name!(program::Program, slot::Int, tree::Node)
     end
     put_name!(tree.children[3], argument.name, field, get_number!(names, ask_shown_name(program, field)), object, struct_type)
     return true
-end
-
-# Whether a `let` or a `local` makes a variable with a name.
-function makes_variable(names::TextTable, node::Node, name::Int)
-    for variable in get_new_variables(node)
-        if has_number(list_new_names(names, variable), name)
-            return true
-        end
-    end
-    return false
 end
 
 # Whether a node gives the variable with a name a value, or has another variable with this name.
@@ -453,7 +489,7 @@ function compute_signature(program::Program, method::Int)
     return make_text(bytes)
 end
 
-# Whether the text of the tree of a method has type parameters. They come after its arguments, its result type, its block and its braces.
+# Whether the text of the tree of a method has type parameters. They come after its arguments, its result type, its block, its braces and the struct around it.
 function ends_with_method_parameters(text::String)
     if text == "" || get_byte(text, 1) != NODE_FUNCTION
         return false
@@ -463,7 +499,7 @@ function ends_with_method_parameters(text::String)
     for index in 1:3
         skip_node!(reader)
     end
-    if get_byte(text, reader.place) == NODE_BRACES
+    while get_byte(text, reader.place) == NODE_BRACES || get_byte(text, reader.place) == NODE_INSIDE
         skip_node!(reader)
     end
     return get_byte(text, reader.place) == NODE_TYPE_PARAMETERS
@@ -514,7 +550,7 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     end
     name = find_method_name(program, method)
     if text == ""
-        return MethodSignature(add_called_type(names, get_method_types(program, method), name), Node[])
+        return MethodSignature(add_called_type(names, get_method_types(program, method), put_name_meaning(program, name)), Node[])
     end
     node = read_tree!(TextReader(text, 1), names)
     nodes = node.children[1].children
@@ -529,6 +565,14 @@ function ask_signature(program::Program, method::Int)::MethodSignature
         types = add_called_type(names, types, nodes[length(nodes)].name)
     end
     return MethodSignature(types, node.children[2].children)
+end
+
+# The name of the function of a method with the meaning of each name for a type in its braces: `Box{Int}` for `Box{Name}` and `const Name = Int`.
+function put_name_meaning(program::Program, name::Int)::Int
+    if name == 0 || !has_braces(program.names, name)
+        return name
+    end
+    return put_type_meaning(program, name, ask_type_names(program))
 end
 
 # The number of the arguments that a signature has, without the type in braces at its end.
@@ -561,6 +605,14 @@ function find_constructor_signature(program::Program, slot::Int)::MethodSignatur
     end
     tree = ask_tree(program, name)
     return MethodSignature(list_field_types(tree), get_type_parameters(tree))
+end
+
+# The types of what a value of a struct holds: those of its fields, or the number with the bits of a `primitive type`.
+function list_memory_types(tree::Node)
+    if is_primitive_type(tree)
+        return [get_bits_type(get_primitive_bits(tree))]
+    end
+    return list_field_types(tree)
 end
 
 function list_field_types(tree::Node)
@@ -668,15 +720,30 @@ function find_exact_called_type(program::Program, slot::Int)
     return replace_parameters(names, get_made_type(names, signature), signature.parameters, list_found_types(signature.parameters, types))
 end
 
-# Whether a call of `name` can go to a method, by the type in braces that both name. An unknown type can be each type.
+# Whether a call of `name` can go to a method, by the type in braces that both name. An unknown part can be each type, but each known part must fit the part of the method, and
+# a call of `Box{T,2}` never goes to a method of `Box{T}`.
 function fits_called_type(program::Program, name::Int, method::Int)
     names = program.names
-    if !has_braces(names, name) || names_unknown_type(names, name)
+    if !has_braces(names, name)
         return true
     end
     signature = ask_signature(program, method)
     made = signature.types[length(signature.types)]
-    return fits_signature(program, [get_vector_type(names, name)], MethodSignature([made], signature.parameters), Int[], false)
+    if !names_unknown_type(names, name)
+        return fits_signature(program, [get_vector_type(names, name)], MethodSignature([made], signature.parameters), Int[], false)
+    end
+    parts = get_type_arguments(names, name)
+    made_parts = get_type_arguments(names, get_element_type(names, made))
+    if length(parts) != length(made_parts)
+        return false
+    end
+    for index in 1:length(parts)
+        made_part = MethodSignature([get_vector_type(names, made_parts[index])], signature.parameters)
+        if !names_unknown_type(names, parts[index]) && !fits_signature(program, [get_vector_type(names, parts[index])], made_part, Int[], false)
+            return false
+        end
+    end
+    return true
 end
 
 # Whether the types in the slot of a method have a number for a type parameter, as `f(#1<:Item, #1)`.
@@ -822,7 +889,7 @@ function close_parameter!(match::TypeMatch, place::Int, method_types::Vector{Int
     end
     match.equal_types[place] = type
     limit = match.parameters[place].children[1].name
-    return limit == NAME_ANY || fit_limit!(match, type, limit, match.is_general && !stands_in_braces(match, match.parameters[place].name, method_types))
+    return limit == NAME_ANY || fit_limit!(match, type, limit, match.is_general && !stands_in_type(match, place, method_types))
 end
 
 # Whether a type parameter with two places takes a type of a general call. In each call, the `S` of `Box{S}` is one type, so `Box{S}` is an exact type. But for Julia it is none, so
@@ -846,6 +913,42 @@ function stands_in_braces(match::TypeMatch, name::Int, method_types::Vector{Int}
     end
     for type in types
         if count_uses(match.program.names, type, name, USE_AT_EACH_PLACE) != count_uses(match.program.names, type, name, USE_AS_LIMIT)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a type parameter stands in the braces of a type, also as a limit there, as the `S` of `Vector{<:S}`. It can then be the type `Vector`, which is below no `Vector{T}`. Else it is the type
+# of a value, and each value of the type `Vector` fits a `Vector{T}`. In the limit of another type parameter, it stands where that one stands.
+function stands_in_type(match::TypeMatch, place::Int, method_types::Vector{Int})::Bool
+    names = match.program.names
+    name = match.parameters[place].name
+    for type in method_types
+        if stands_inside(names, type, name)
+            return true
+        end
+    end
+    for index in place+1:length(match.parameters)
+        limit = match.parameters[index].children[1].name
+        if stands_inside(names, limit, name) || count_uses(names, limit, name, USE_AT_EACH_PLACE) != 0 && stands_in_type(match, index, method_types)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a name stands in the braces of a type. The parts of a tuple and the members of a union are types of values too.
+function stands_inside(names::TextTable, type::Int, name::Int)::Bool
+    if !has_braces(names, type)
+        return false
+    elseif is_repeated_part(names, type)
+        return stands_inside(names, get_type_arguments(names, type)[1], name)
+    elseif !grows_with_parts(names, type)
+        return count_uses(names, type, name, USE_AT_EACH_PLACE) != 0
+    end
+    for part in get_type_arguments(names, type)
+        if stands_inside(names, part, name)
             return true
         end
     end
@@ -920,7 +1023,10 @@ function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
     program = match.program
     names = program.names
     index = find_parameter(match, other)
-    if index != 0
+    if is_empty_union(names, type)
+        # `Union{}` in the braces of a type is below each type, and as in Julia it gives a type parameter no type: `Vector{Union{}}` fits `Vector{<:T}`.
+        return true
+    elseif index != 0
         # The `T` of `f(x::T)` is `DataType` for the call `f(Label)`.
         add_lower_type!(match, index, open_filled_type(names, get_stored_type(program, type)))
         match.value_counts[index] = match.value_counts[index] + 1
@@ -943,7 +1049,7 @@ function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
     if above == 0
         return false
     end
-    parts = get_type_parts(names, above)
+    parts = get_parts_above(names, above, get_type_family(names, other))
     other_parts = get_type_arguments(names, other)
     if length(parts) < length(other_parts)
         # The type of the method has more types in its braces than its definition takes, which is an error of the method.
@@ -978,6 +1084,17 @@ function fit_each_member!(match::TypeMatch, type::Int, other::Int)::Bool
     return true
 end
 
+# Whether the limit of an unknown type is a union. The limit can be an unknown type too: the type in `Vector{<:S}` is one below `S`.
+function has_union_limit(names::TextTable, type::Int)
+    if !is_unknown_type(names, type)
+        return false
+    end
+    while is_unknown_type(names, type)
+        type = get_unknown_limit(names, type)
+    end
+    return is_union_type(names, type)
+end
+
 # The same for a union of the method. The order of the members is that of Julia: first those without a type parameter, so `f(nothing)` leaves the `T` of
 # `Union{Nothing,T}` without a type, and last a type parameter itself.
 function fit_member!(match::TypeMatch, type::Int, other::Int)::Bool
@@ -1000,7 +1117,7 @@ function fit_member!(match::TypeMatch, type::Int, other::Int)::Bool
         end
     end
     count = length(open_members)
-    if match.is_at_value && is_unknown_type(names, type) && is_union_type(names, get_unknown_limit(names, type))
+    if has_union_limit(names, type)
         count = count + 1                    # the last choice: each member of the limit fits a member of its own
     end
     if count == 0
@@ -1430,6 +1547,18 @@ function is_free_parameter(signature::MethodSignature, type::Int)
     return false
 end
 
+# Whether a type of a signature is a type parameter without a limit that no other argument has.
+function is_single_parameter(names::TextTable, signature::MethodSignature, type::Int)
+    if !is_free_parameter(signature, type)
+        return false
+    end
+    count = 0
+    for argument in signature.types
+        count = count + count_uses(names, argument, type, USE_AT_EACH_PLACE)
+    end
+    return count == 1
+end
+
 # Whether the second value of a signature has the type `Any`, or a type parameter without a limit that the first type does not name.
 function takes_each_second_value(program::Program, signature::MethodSignature)
     type = signature.types[2]
@@ -1444,23 +1573,40 @@ end
 # - When both have a part that repeats, the types there matter behind a place that decides only when Julia prefers the type of the other method. So `f(::Union{Int,String}...)` wins against
 #   `f(::Any, ::String...)` for `f("a")`.
 # - The method whose arguments end first wins, also when the types at all places are the same, and so does the one with more arguments before two parts that repeat.
+# - A type parameter without a limit that stands in one argument counts as `Any` in a method where no part repeats. So `f(::Int, ::Int...)` wins against `f(::A, ::B) where {A, B}`.
+# - A type that names type parameters counts like each other type when no other argument names them, also not through the limit of another one (`stands_alone`). So
+#   `f(::Vector{T}, ::Any...) where {T<:Item}` wins against `f(::Vector{T}) where {T}`.
+# - A type below a union decides nothing, also when the union is the limit of a type parameter (`stands_for_union`). So `f(::Int...)` and `f(::T) where {T<:Union{Int,String}}` have no order.
+# - A union with a type parameter that takes each value, such as `Union{Nothing,T}`, is not the same as `Any`. So `f(::Any, ::Int...)` and `f(::Union{Nothing,T}, ::Any) where {T}` have no order.
 # - A method with type parameters and a part that repeats loses against one with `Any` at each place when it takes each value there too (`takes_each_value_at_places`), and wins when it does not.
+# - The type in the braces of a constructor is the place before the first value. So `Table{K,V}(::Pair...)` wins against `Table{K,V}(::Any)`, and has no order with `Table{Int,V}(::Any)`.
 #
 # Julia has more rules, for unions and for type parameters. Where one of them can decide, the answer is `false`.
 function is_preferred(program::Program, signature::MethodSignature, other::MethodSignature)
     names = program.names
     repeated = find_repeated_place(names, signature.types)
     other_repeated = find_repeated_place(names, other.types)
-    count = length(signature.types)
-    other_count = length(other.types)
-    if repeated + other_repeated == 0 && count != other_count || repeated + other_repeated != 0 && count_last_types(names, signature, other) != 0 || is_covered(program, other, signature)
+    if repeated + other_repeated == 0 && length(signature.types) != length(other.types) || is_covered(program, other, signature)
         return false
-    elseif repeated != 0 && other_repeated == 0 && length(signature.parameters) > 0 && has_only_any(other.types)
-        return !takes_each_value_at_places(names, signature, other_count)
-    elseif repeated == 0 && other_repeated != 0 && length(other.parameters) > 0 && has_only_any(signature.types)
-        return takes_each_value_at_places(names, other, count)
     end
     is_below = false
+    if repeated + other_repeated != 0 && count_last_types(names, signature, other) != 0
+        called = get_called_signature(signature)
+        other_called = get_called_signature(other)
+        if !is_covered(program, called, other_called) || shares_parameter(names, signature) || shares_parameter(names, other)
+            return false
+        end
+        is_below = !is_covered(program, other_called, called)
+        signature = drop_called_type(names, signature)
+        other = drop_called_type(names, other)
+    end
+    count = length(signature.types)
+    other_count = length(other.types)
+    if !is_below && repeated != 0 && other_repeated == 0 && length(signature.parameters) > 0 && has_only_any(other.types)
+        return !takes_each_value_at_places(names, signature, other_count)
+    elseif !is_below && repeated == 0 && other_repeated != 0 && length(other.parameters) > 0 && has_only_any(signature.types)
+        return takes_each_value_at_places(names, other, count)
+    end
     for index in 1:get_larger(count, other_count)
         if index > count && repeated == 0
             return true
@@ -1469,8 +1615,23 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
         end
         type = get_value_type(names, signature.types, index)
         other_type = get_value_type(names, other.types, index)
+        if repeated != 0 && other_repeated == 0 && is_single_parameter(names, other, other_type)
+            other_type = NAME_ANY
+        end
         if uses_own_parameter(program, type, signature) || uses_own_parameter(program, other_type, other)
-            return false
+            if !stands_alone(names, signature, index) || !stands_alone(names, other, index)
+                return false
+            end
+            single = MethodSignature([type], signature.parameters)
+            other_single = MethodSignature([other_type], other.parameters)
+            if !is_covered(program, single, other_single)
+                return false
+            end
+            is_same = is_covered(program, other_single, single)
+            if is_same && type == NAME_ANY && is_union_type(names, other_type)
+                return false
+            end
+            is_below = is_below || !is_same && !stands_for_union(names, other, other_type)
         elseif is_subtype(program, type, other_type)
             is_below = is_below || !is_subtype(program, other_type, type) && !is_union_type(names, other_type)
         elseif is_preferred_union(program, type, other_type)
@@ -1480,6 +1641,88 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
         end
     end
     return is_below || other_repeated != 0 && (repeated == 0 || count > other_count)
+end
+
+# The signature of the type that a constructor of a type in braces makes, without its values.
+function get_called_signature(signature::MethodSignature)
+    return MethodSignature([signature.types[length(signature.types)]], signature.parameters)
+end
+
+# The signature of the values of a constructor of a type in braces, with the type parameters that they name.
+function drop_called_type(names::TextTable, signature::MethodSignature)
+    types = copy(signature.types)
+    pop!(types)
+    parameters = Node[]
+    for parameter in signature.parameters
+        is_used = false
+        for type in types
+            is_used = is_used || has_number(list_used_parameters(names, signature, type), parameter.name)
+        end
+        if is_used
+            push!(parameters, parameter)
+        end
+    end
+    return MethodSignature(types, parameters)
+end
+
+# Whether a value of a constructor names a type parameter that stands in the type that it makes too, as in `Table{K,V}(::K...)`.
+function shares_parameter(names::TextTable, signature::MethodSignature)
+    used = list_used_parameters(names, signature, signature.types[length(signature.types)])
+    for parameter in drop_called_type(names, signature).parameters
+        if has_number(used, parameter.name)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a type is a union, or a type parameter of a signature whose limit is one, as the `T` of `f(::T) where {T<:Union{Int,String}}`.
+function stands_for_union(names::TextTable, signature::MethodSignature, type::Int)::Bool
+    for parameter in signature.parameters
+        if parameter.name == type
+            return stands_for_union(names, signature, parameter.children[1].name)
+        end
+    end
+    return is_union_type(names, type)
+end
+
+# Whether no other value of a signature has a type parameter that the type of the value `place` names. A part that repeats gives a type to more than one value.
+function stands_alone(names::TextTable, signature::MethodSignature, place::Int)
+    used = list_used_parameters(names, signature, get_value_type(names, signature.types, place))
+    if length(used) == 0
+        return true
+    end
+    repeated = find_repeated_place(names, signature.types)
+    if repeated != 0 && place >= repeated
+        return false
+    end
+    for index in 1:length(signature.types)
+        if index != place
+            for name in list_used_parameters(names, signature, signature.types[index])
+                if has_number(used, name)
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+
+# The type parameters of a signature that a type names, and those that their limits name.
+function list_used_parameters(names::TextTable, signature::MethodSignature, type::Int)
+    used = Int[]
+    types = [type]
+    place = 1
+    while place <= length(types)
+        for parameter in signature.parameters
+            if !has_number(used, parameter.name) && count_uses(names, types[place], parameter.name, USE_AT_EACH_PLACE) > 0
+                push!(used, parameter.name)
+                push!(types, parameter.children[1].name)
+            end
+        end
+        place = place + 1
+    end
+    return used
 end
 
 function has_only_any(types::Vector{Int})
@@ -1598,8 +1841,11 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
     end
     repeated = find_repeated_place(names, signature.types)
     other_repeated = find_repeated_place(names, other.types)
+    # Whether the types at all places before are the same, and name no type parameter, because `T<:Real` and `T` can have one name. The type in the braces of a constructor is a place before the values.
+    is_same = true
     if repeated + other_repeated != 0
         last_count = count_last_types(names, signature, other)
+        is_same = last_count == 0
         count = length(signature.types) - last_count
         if repeated != 0 && (other_repeated == 0 || length(other.types) - last_count > count)
             count = length(other.types) - last_count
@@ -1612,7 +1858,6 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
             repeated = 0
         end
     end
-    is_same = true                           # whether the types at all places before are the same, and name no type parameter, because `T<:Real` and `T` can have one name
     for index in 1:length(signature.types)
         type = signature.types[index]
         other_type = other.types[index]
@@ -1737,7 +1982,7 @@ end
 # `Type{<:Box}`, they are those of `Box` with a sign before each one. The list of each type without such a name is empty. `own_names` are the type parameters of the method.
 #
 # Two methods that are apart at one place (`find_apart_place`) take no common call, because a name has one chain of names above it. A function can have hundreds of methods, each one for its own
-# struct, so almost each pair of them is apart. This test needs no look at the other types of a pair. A method with a part that repeats has no lists, because it takes calls with different numbers of
+# struct, so almost each pair of them is apart, and so is almost each pair of a call and a method. This test needs no look at the other types of a pair, and no signature. A method with a part that repeats has no lists, because it takes calls with different numbers of
 # values.
 function list_name_chains(program::Program, types::Vector{Int}, own_names::Vector{Int})
     names = program.names
@@ -1763,16 +2008,31 @@ function list_name_chains(program::Program, types::Vector{Int}, own_names::Vecto
     return chains
 end
 
-# The name of a type and the names above it. The list is empty for a type parameter of `own_names`, and for a type whose name does not say which values it has: `Any`, a union, a tuple, an array, a
-# function and the type of a type.
+# The name of a type and the names above it. The list is empty for a type parameter of `own_names`, and for a type whose name does not say which values it has: `Any`, a union and
+# the type of a type. Each tuple has the name `Tuple` or `NamedTuple`, and each function and closure the name `Function`, because what stands behind the name can stand for more than one type.
 function list_type_names(program::Program, type::Int, own_names::Vector{Int})
     names = program.names
     found = Int[]
-    if has_number(own_names, type) || get_byte(get_text(names, type), 1) == UNKNOWN_TYPE_START || is_function_type(names, type) || holds_tuples(names, type)
+    if has_number(own_names, type) || get_byte(get_text(names, type), 1) == UNKNOWN_TYPE_START
         return found
+    elseif type == NAME_FUNCTION_TYPE || is_function_type(names, type)
+        return [NAME_FUNCTION_TYPE]
+    elseif type == NAME_NAMED_TUPLE || is_named_tuple_type(names, type)
+        return [NAME_NAMED_TUPLE]
+    elseif holds_tuples(names, type)
+        return [NAME_TUPLE]
     end
     name = get_type_name(names, type)
-    if !names_values(program, name)
+    if is_bare_array_name(name)
+        name = get_type_family(names, name)
+    end
+    if name == NAME_VECTOR
+        return [NAME_VECTOR, NAME_ARRAY, NAME_ABSTRACT_ARRAY]
+    elseif name == NAME_ARRAY
+        return [NAME_ARRAY, NAME_ABSTRACT_ARRAY]
+    elseif name == NAME_ABSTRACT_ARRAY
+        return [NAME_ABSTRACT_ARRAY]
+    elseif !names_values(program, name)
         return found
     end
     while name != NAME_ANY && !has_number(found, name)
@@ -1812,6 +2072,20 @@ function find_apart_place(chains::Vector{Vector{Int}}, other_chains::Vector{Vect
     return 0
 end
 
+# Whether the types of a method are apart from those of a call or of another method, whose names are `chains`. It asks for the names of a type only where `chains` has a name, so the answer for a call
+# with the type `Any` at a place does not read the definitions of the types that stand there.
+function has_apart_type(program::Program, chains::Vector{Vector{Int}}, types::Vector{Int})
+    if length(chains) != length(types) || find_repeated_place(program.names, types) != 0
+        return false
+    end
+    for place in 1:length(chains)
+        if length(chains[place]) > 0 && find_apart_place([chains[place]], list_name_chains(program, [types[place]], Int[])) != 0
+            return true
+        end
+    end
+    return false
+end
+
 # The signatures of some methods for `wins_against`. A comparison of each pair of the methods makes them only one time.
 function list_compared_signatures(program::Program, methods::Vector{Int})
     signatures = MethodSignature[]
@@ -1835,14 +2109,44 @@ function is_covered(program::Program, signature::MethodSignature, other::MethodS
     return fits_each_call(program, make_general_call(program, signature), other, 1)
 end
 
-# Another method of the same name that accepts the same calls as a method, or 0. The two have different slots, as `f(#1<:Int, #1)` and `f(Int, Int)`, and in Julia
+# Whether another text can give the types of a method, or the type in braces that its name is: a name for a type, a union with a member below another one, or a limit in braces,
+# which can be that of the struct. `tree` is the definition with the meaning of each name for a type.
+function has_other_type_text(program::Program, method::Int, tree::Node)::Bool
+    names = program.names
+    if find_part(get_text(names, method), "<:", 1) != 0
+        return true
+    end
+    types = get_slot_types(names, method)
+    for index in 1:length(types)
+        if !is_plain_argument(names, tree, index, types[index]) &&
+           (put_type_meaning(program, types[index], ask_type_names(program)) != types[index] || describe_inner_union(program, types[index]) != "")
+            return true
+        end
+    end
+    if find_made_type(names, tree) == 0
+        return false
+    end
+    name = find_method_name(program, method)
+    return put_name_meaning(program, name) != name
+end
+
+# Whether an argument has a type without braces, and the slot of the method has the same one. The check of each method asks this first, because it needs no question.
+function is_plain_argument(names::TextTable, tree::Node, index::Int, type::Int)
+    arguments = tree.children[1].children
+    return is_plain_type(type) || index <= length(arguments) && arguments[index].kind == NODE_TYPED_NAME && arguments[index].children[1].name == type && !has_braces(names, type)
+end
+
+# Another one of the methods of the same name that accepts the same calls as a method, or 0. The two have different slots, as `f(#1<:Int, #1)` and `f(Int, Int)`, and in Julia
 # they are one method.
-function find_equal_method(program::Program, method::Int)
+function find_equal_method(program::Program, method::Int, methods::Vector{Int})
     names = program.names
     signature = write_signature_limits(program, ask_signature(program, method))
-    count = length(get_slot_types(names, method))
-    for other in ask_methods(program, find_function_name(program, method))
-        if other != method && length(get_slot_types(names, other)) == count && !has_unchecked_type(program, other)
+    types = get_slot_types(names, method)
+    # Two methods that take the same calls take a common one, so they are not apart. The slots have the names of the types, so a method that is apart needs no signature.
+    chains = list_name_chains(program, types, Int[])
+    for other in methods
+        other_types = get_slot_types(names, other)
+        if other != method && length(other_types) == length(types) && !has_apart_type(program, chains, other_types) && !has_unchecked_type(program, other)
             other_signature = write_signature_limits(program, ask_signature(program, other))
             if is_covered(program, signature, other_signature) && is_covered(program, other_signature, signature)
                 return other

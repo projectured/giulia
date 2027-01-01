@@ -11,34 +11,66 @@ abstract type TimePeriod₉₄₈₃ <: Period end
 
 struct Year₉₄₈₄ <: DatePeriod
     value₉₅₅₀::Int
+
+    function Year₉₄₈₄(value::Number)
+        return new(value)
+    end
 end
 
 struct Month₉₄₈₅ <: DatePeriod
     value₉₅₅₁::Int
+
+    function Month₉₄₈₅(value::Number)
+        return new(value)
+    end
 end
 
 struct Week₉₄₈₆ <: DatePeriod
     value₉₅₅₂::Int
+
+    function Week₉₄₈₆(value::Number)
+        return new(value)
+    end
 end
 
 struct Day₉₄₈₇ <: DatePeriod
     value₉₅₅₃::Int
+
+    function Day₉₄₈₇(value::Number)
+        return new(value)
+    end
 end
 
 struct Hour₉₄₈₈ <: TimePeriod
     value₉₅₅₄::Int
+
+    function Hour₉₄₈₈(value::Number)
+        return new(value)
+    end
 end
 
 struct Minute₉₄₈₉ <: TimePeriod
     value₉₅₅₅::Int
+
+    function Minute₉₄₈₉(value::Number)
+        return new(value)
+    end
 end
 
 struct Second₉₄₉₀ <: TimePeriod
     value₉₅₅₆::Int
+
+    function Second₉₄₉₀(value::Number)
+        return new(value)
+    end
 end
 
 struct Millisecond₉₄₉₁ <: TimePeriod
     value₉₅₅₇::Int
+
+    function Millisecond₉₄₉₁(value::Number)
+        return new(value)
+    end
 end
 
 # The count from the last day before the year 1 of the calendar, in the unit `P`.

@@ -19,6 +19,7 @@
 #              and in 50 functions with random methods for `Val`, a call selects the method of stock Julia, and the method gets the same value
 #              and in 50 functions with random methods for tuple types, a call with a tuple whose types only the run knows selects the method of stock Julia, with its types
 #              and 10 structs with a number as a part of their type have the values, the prints and the methods of stock Julia
+#              and 8 calls of each of 50 structs with random constructors, where only the run knows which type it calls, give the value or the exception of stock Julia
 #   keyword-lists 600 calls of 60 functions, also of functions and structs that are values, with random keywords and with `options...`, with keywords from lists whose names the compiler knows, also from `map`, and from lists whose names
 #              only the run knows, also from `NamedTuple{names}(values)`: each call has the result or the exception of stock Julia
 #   closures   900 comparisons of closures from 30 random methods with type parameters, alone and in structs and tuples: `===`, `isequal`, `hash`, `objectid`, the keys of a `Dict` and of a `Set`, and
@@ -29,11 +30,12 @@
 #              library, each one for 4 texts: the values, the type of the list and the exceptions are those of stock Julia
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
-#   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and
+#   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, also with `:compact`, and
 #              `ismutable` and `isbits` its answers; and for 50 pairs of random types, `<:`, `nameof`, `supertype`, the five tests such as `isabstracttype`,
 #              `subtypes` and `list_argument_types` too
 #   patterns   3,000 random regular expressions with 8 texts each, some with bytes that belong to no character: the matches, their prints and the errors are those of stock Julia
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
+#   arenas     20 programs with open arenas, tasks and exceptions give the results of stock Julia
 #   properties 15 programs whose structs have own methods of `getproperty`, `setproperty!`, `hasproperty` and `propertynames`, and 4 programs with the documents, the maps
 #              and the references of an editor, give the results of stock Julia; and after 30 random edits of such methods, and after 20 of own methods for abstract types and of the types above them, the compiler gives the answers of a new program
 #   structs    40 programs that break the conditions of their structs and make them true again: the run names the value and the method that a model names
@@ -51,6 +53,8 @@
 #              some give a method a declaration, or a method or a function a set of restrictions: each kept answer is equal to a new one, the
 #              rule of a set agrees with the facts, the code of a method with exact types selects no method and makes no box, and each summary stays
 #              the same when the functions get other names
+#   lost-types 25 edits that take structs with type parameters away, give them back, change the number of their type parameters, or make them abstract types or
+#              constants, while the program still has the questions about the exact codes for them: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
 #   loads      200 edits: the files for git give the same program again, whatever program was there before
@@ -91,16 +95,23 @@
 #              server with all branches, each commit gives the same files in both stores, and the file `origins` names only programs of commits
 #   kills      about 90 kills of a process of a holder, each before one of its system calls, alone or at the same time as the process that made it or that it made: the agent
 #              gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on
+#   own-edits  200 edits of a program that edits itself with `edit_program`: each version has the definitions and the answers of the check of `giulia set` with the same text, and a refused text
+#              has an error there too; and while the program and other agents edit one branch, no edit goes away
+#   program-changes 300 changes of a program that runs, to versions that it makes with `edit_program`, and back: the picture is that of stock Julia for the text of the version, a closure whose code
+#              changed gives the value of its own version, and the table has the code of the compiler for the version
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
 #   git-moves  40 steps in the server in the language: moves of a branch that a git branch follows, commits of other writers, and kills of git, of the clients and of
 #              the server: git has one commit for each move, in their order, with the files of the program and its text, and the setting `tests` lets each of these moves
 #              pass
 #   reports    3 faults in the compiler: the report names the changed function, or one that calls it
-#   harmless   a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them
+#   harmless   a change without an effect in a quarter of the functions of the compiler whose text starts with `function`: the report of a broken test names none of them.
+#              The seed says which quarter, so four rounds in a row are all the rounds that this kind has
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
+#   executable-types 60 programs as executables that take a type from a value and call it: each file writes what stock Julia gives
 #   executable-tasks 8 programs with tasks and 30 lists of calls for files as executables: each file writes what stock Julia gives
 #   builds     15 edits: a build with the kept code gives the answer and the bytes of a build after all code went away, and after an edit that breaks the
-#              start function the program from before the edit gives its file again; and most edits lead to a file
+#              start function the program from before the edit gives its file again; and most edits lead to a file. Then 15 edits and builds with
+#              starts of the server between them: the file gives what the file of a new store gives, and `readers` has each read of a state
 #   build-texts 30 edits that change names, conditions, structs and the used functions, on two branches: a build that takes texts from an earlier one gives the bytes of a build without them
 #   conditions 7 edits of a program with conditions, declarations and sets in the server in the language: at each safety level, each test gives the
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
@@ -139,6 +150,7 @@ const COMPARISONS = Dict(
     "prints" => (; helper = "PrintComparison", short = 24, night = 900, compare = random -> compare_prints(random, 5, 40)),
     "patterns" => (; helper = "PatternComparison", short = 8, night = 900, compare = random -> compare_pattern_round(random, 3000, 1000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
+    "arenas" => (; helper = "ArenaComparison", short = 24, night = 900, compare = random -> compare_arena_programs(random, 20)),
     "properties" => (; helper = "DocumentComparison", short = 16, night = 600, compare = random -> compare_properties(random, 15, 4, 2, 10)),
     "structs" => (; helper = "StructCheckComparison", short = 16, night = 900, compare = random -> compare_struct_programs(random, 40)),
     "tasks" => (; helper = "TaskComparison", short = 24, night = 600, compare = random -> compare_tasks(random, 10, 3)),
@@ -147,6 +159,7 @@ const COMPARISONS = Dict(
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
     "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),
+    "lost-types" => (; helper = "QuestionComparison", short = 16, night = 600, least = "lost" => 20, compare = random -> compare_lost_types(random, 25)),
     "binder" => (; helper = "BinderComparison", short = 8, night = 500, compare = random -> check_random_edits(random, 1500)),
     "merges" => (; helper = "MergeComparison", short = 16, night = 800, compare = random -> compare_merges(random, 1000)),
     "loads" => (; helper = "LoadComparison", short = 200, night = 3500, compare = random -> compare_loads(random, 200)),
@@ -170,13 +183,17 @@ const COMPARISONS = Dict(
     "agent-texts" => (; helper = "AgentTextComparison", short = 16, night = 700, least = "conflicts" => 5, compare = random -> compare_agent_texts(random, 100)),
     "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 330, compare = random -> compare_git_merges(random, 60)),
     "kills" => (; helper = "HolderKills", short = 8, night = 300, compare = random -> compare_kills(random, 8)),
+    "own-edits" => (; helper = "ProgramEditUse", short = 4, night = 100, least = "versions" => 50, compare = random -> compare_own_edits(random, 200, 30)),
+    "program-changes" => (; helper = "ProgramChangeUse", short = 4, night = 100, least = "old_closures" => 50, compare = random -> compare_program_changes(random, 300)),
     "exchange" => (; helper = "ExchangeComparison", short = 32, night = 500, compare = random -> compare_exchanges(random, 60)),
     "git-moves" => (; helper = "GitBranchComparison", short = 16, night = 700, compare = random -> compare_followed_moves(random, 40)),
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
-    "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_harmless_change(random)),
+    "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, takes_seed = true, compare = seed -> check_harmless_change(seed)),
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
+    "executable-types" => (; helper = "ExecutableTypeComparison", short = 4, night = 100, least = "values" => 20, compare = random -> compare_called_types_in_files(random, 60)),
     "executable-tasks" => (; helper = "ExecutableTaskComparison", short = 8, night = 300, compare = random -> compare_executable_parts(random, 8, 15)),
-    "builds" => (; helper = "ExecutableComparison", short = 20, night = 1000, least = "built" => 10, compare = random -> compare_kept_builds(random, 15)),
+    "builds" => (; helper = "ExecutableComparison", short = 20, night = 1000, least = "built" => 10,
+                 compare = random -> map(+, compare_kept_builds(random, 15), compare_after_starts(random, 15))),
     "build-texts" => (; helper = "ExecutableComparison", short = 8, night = 600, least = "built" => 10, compare = random -> compare_build_texts(random, 30)),
     "conditions" => (; helper = "ConditionComparison", short = 8, night = 440, compare = random -> compare_conditions(random, 7)),
     "again" => (; helper = "AgainComparison", short = 8, night = 250, compare = random -> compare_again(random, 50)))
@@ -204,15 +221,18 @@ const OUTPUT_OF_A_ROUND = 200_000
 # The memory of a process of these kinds, in GB, because it is much more than that of the other ones. A round of `reports` and `harmless` has a server with
 # the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, 1.7 GB. The program that a round edits keeps all that
 # its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
-# does not show here. A process of `harmless` and a round of `instances` need up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two
-# processes. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5.5, "questions" => 6.5, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4)
+# does not show here. A round of `instances` needs up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two processes. A process of
+# `harmless` needs up to 7.1 GB, so a runner has only one. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 8, "questions" => 6.5, "lost-types" => 4, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4, "own-edits" => 3, "program-changes" => 3)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
+# The most memory that a process can use, in MB, and the kinds with a limit of their own. The first check of the whole compiler takes 5.1 GB of a round of `harmless`.
+const MEMORY_LIMIT = 7000
+const MEMORY_LIMITS_OF_KINDS = Dict("harmless" => 8000)
 
-"Do a round, and say what it counted. A round that throws has a fault."
-function run_round(compare, seed)
+"Do a round, and say what it counted. A round that throws has a fault. A kind with `takes_seed` gets the seed, and each other one gets random numbers from it."
+function run_round(comparison, seed)
     counts = try
-        compare(MersenneTwister(seed))
+        comparison.compare(get(comparison, :takes_seed, false) ? seed : MersenneTwister(seed))
     catch exception
         foreach(println, shorten_frames(sprint(showerror, exception, catch_backtrace())))
         (; faults = 1)
@@ -286,13 +306,13 @@ if IS_PROCESS
 end
 
 if IS_PROCESS
-    foreach(seed -> run_round(COMPARISONS[ARGS[2]].compare, parse(Int, seed)), ARGS[3:end])
+    foreach(seed -> run_round(COMPARISONS[ARGS[2]], parse(Int, seed)), ARGS[3:end])
 elseif ARGS == ["jobs"]
     println(show_night_jobs())
 else
     # A test that fills the memory has 4 GB before the run process stops it.
-    options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 7000,
-                                               time = typemax(Int), full = false, part = "1/1"))
+    options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120,
+                                               memory = get(MEMORY_LIMITS_OF_KINDS, get(ARGS, 1, ""), MEMORY_LIMIT), time = typemax(Int), full = false, part = "1/1"))
     comparison = get(COMPARISONS, get(arguments, 1, ""), nothing)
     round_count = comparison === nothing || length(arguments) > 2 || length(arguments) == 2 && options.night ? nothing :
                   length(arguments) == 2 ? tryparse(Int, arguments[2]) : options.night ? comparison.night : comparison.short

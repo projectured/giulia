@@ -9,13 +9,14 @@
 #
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute, with
 # `CALLED_MARK` for a call whose first value is the called struct, with `MADE_MARK` for the call of a type in braces, whose type stands behind the types of the
-# values, and with `MAP_MARK` for a call of `map` that can get a tuple with names; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type numbers of `DataType`, `UnionAll`, `Union` and `Val` follow. Then for each method: the slot of its entry, or in
+# values, with `FEWER_MARK` for a call of a type of `FEWER_NAMES`, and with `MAP_MARK` for a call of `map` that can get a tuple with names; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type numbers of `DataType`, `UnionAll`, `Union`, `Core.TypeofBottom` and `Val` follow. Then for each method: the slot of its entry, or in
 # the block `has f(T)` the place of the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it
 # accepts each value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each method
 # has other numbers after its entry: how many type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at
 # each place. Then for each method a row of bits, one number for each 64 methods: the bit of another method says that this method accepts fewer types than that one.
 # With `HIDDEN_WINNER_MARK`, the same rows come one more time, and the bit of another method says that this method surely does not win against that one in Julia. The run reads this bit only for two
-# methods that fit one call, so the bit of two methods without a common call is always there, and such a pair does not set the mark.
+# methods that fit one call, so the bit of two methods without a common call is always there, and such a pair does not set the mark. With `WRITTEN_MARK`, the written types of an `invoke` select the
+# method, and the types of its values give the type parameters of this method.
 # The names are those of the call and of each method, with a line end between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
 #
 # `below T` and `arguments f(1)` are lists of types, which `TypeQuestion.gl` describes.
@@ -41,12 +42,19 @@ const HIDDEN_WINNER_MARK = 68719476736
 # The bit there, when a method has a type such as `Type{Label}` or `Val{:dark}`. A value of the call that is a type then has the address of its description as its key, with `TYPE_VALUE_MARK`.
 const TYPES_MARK = 137438953472
 const TYPE_VALUE_MARK = 4611686018427387904
-# The bit there, when the call can be `map(f, size)` for a tuple with names (`can_map_named_tuple`). A run that finds no method for such values ends.
+# The bit there, when the call can be `map(f, size)` for a tuple with names (`can_map_named_tuple`). A run that finds no method for such values ends. The words before the methods then have the
+# bit of each method that leaves such a tuple to the language (`leaves_named_tuple`).
 const MAP_MARK = 274877906944
 
 # The bit there, when the block has exact codes of its methods. They stand behind the rows of the methods: the place of the method, the entry, and the type of each type
 # parameter. The last word of the block is the count of the words before it that they need.
 const EXACT_CODES_MARK = 549755813888
+
+# The bit there for an `invoke` whose method can have type parameters (`binds_by_values`). The types of the values then stand behind the written types of the call.
+const WRITTEN_MARK = 1099511627776
+
+# The bit there for a call of a type for which Julia has more constructors than the library (`has_fewer_constructors`). A run that finds no method for the types of the values ends then.
+const FEWER_MARK = 2199023255552
 
 # The kinds of a form, which is the type of a place of a method as a list of numbers: the kind, and then what `runtime/TypeMatch.h` says for each one.
 const TYPE_FORM_KNOWN = 0
@@ -70,11 +78,17 @@ function compute_selection_code(program::Program, slot::Int)
         return compute_property_block(program, slot)
     elseif is_type_list_slot(names, slot)
         return compute_type_list(program, slot)
+    elseif is_type_call_block(names, slot)
+        return compute_type_call_block(program, slot)
+    elseif is_question_block(names, slot)
+        return compute_question_block(program, slot)
+    elseif is_signature_block(names, slot)
+        return compute_signature_block(program, slot)
     elseif has_slot_start(names, slot, SELECT_SLOT_START)
         return compute_select_code(program, slot, false, false)
     elseif has_slot_start(names, slot, CALLED_SLOT_START)
         return compute_called_code(program, slot, false)
-    elseif has_slot_start(names, slot, FIELD_SLOT_START) || has_slot_start(names, slot, ENDED_SLOT_START) || get_text(names, slot) == CALL_NAMES_SLOT
+    elseif has_slot_start(names, slot, FIELD_SLOT_START) || has_slot_start(names, slot, ENDED_SLOT_START) || get_text(names, slot) == CALL_NAMES_SLOT || is_type_call_mark(names, slot)
         return write_code(program, [slot], "@f\$0 = constant i64 0, align 8\n")
     elseif has_slot_start(names, slot, FORMS_SLOT_START)
         return compute_forms_block(program, slot)
@@ -133,6 +147,16 @@ function can_have_call(checker::FunctionChecker, types::Vector{Int}, result::Int
         end
     end
     return true
+end
+
+# Whether one of the types is `Union{}`, as for an element of a `Union{}[]`. No value has this type, so a call with it never starts.
+function has_empty_union(names::TextTable, types::Vector{Int})
+    for type in types
+        if is_empty_union(names, type)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether the entries of the methods that can fit a call give their results in boxes: when the result has an open type, or when the methods give
@@ -208,6 +232,12 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
     writer = make_slot_writer(checker, is_traced)
     llvm_result = get_result_type(checker, result)
     pointers = make_pointer_types(length(types))
+    if has_empty_union(names, types)
+        # LLVM leaves out a function that only has `unreachable`, so this one stops as the read of an element without a value.
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_UNDEFINED), ", i64 0, i64 0)"])
+        add_line!(writer, ["unreachable"])
+        return write_slot_module(program, slot, checker, writer, llvm_result, pointers, [""], is_traced)
+    end
     if is_traced
         write_call_record!(writer, pointers, llvm_result)
         add_line!(writer, ["store volatile i64 ", make_number_text(SELECTION_NODE), ", ptr %node"])
@@ -280,11 +310,36 @@ end
 
 # The count of the words that select the method of a call: the type at each place, and behind these types the address of each value when the types in a tuple can decide.
 function count_key_words(program::Program, call::Int)
-    count = length(list_key_types(program, call))
+    places = length(list_key_types(program, call))
+    count = count_key_types(program, call)
     if selects_by_parts(program, call, find_possible_methods(program, call)) || asks_tuple_equality(program, call)
+        return count + places
+    end
+    return count
+end
+
+# The count of the types in these words: one for each place, and two for an `invoke` whose values give the type parameters.
+function count_key_types(program::Program, call::Int)
+    count = length(list_key_types(program, call))
+    if binds_by_values(program, call)
         return 2 * count
     end
     return count
+end
+
+# Whether the types of the values of an `invoke` give the type parameters of the method that its written types select, as in Julia: `invoke(f, Tuple{Any}, 1)` with `f(value::T) where {T}` has
+# the type `Int` for `T`. With a known method (`find_known_method`), the types of the values are the only ones of the call.
+function binds_by_values(program::Program, call::Int)
+    types = get_selecting_types(program.names, call)
+    if find_known_method(program, call) != 0
+        return false
+    end
+    for place in list_written_places(program.names, call)
+        if !is_exact_type(program, types[place])
+            return has_parameter_method(program, find_possible_methods(program, call))
+        end
+    end
+    return false
 end
 
 # The memory for the types of the values of a call, which select the method.
@@ -292,10 +347,9 @@ function write_key_memory!(writer::LlvmWriter, count::Int)
     return add_value!(writer, ["alloca [", make_number_text(count), " x i64]"])
 end
 
-# Write the address of the value at each place of a call behind the types. A written type has 0 there, because it selects itself.
-function write_key_values!(writer::LlvmWriter, keys::String, arguments::Vector{String})
-    count = length(arguments)
-    for index in 1:count
+# Write the address of the value at each place of a call behind its `count` types. A written type has 0 there when it selects itself and gives no type parameter.
+function write_key_values!(writer::LlvmWriter, keys::String, count::Int, arguments::Vector{String})
+    for index in 1:length(arguments)
         place = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(count + index - 1)])
         add_line!(writer, ["store ptr ", arguments[index], ", ptr ", place])
     end
@@ -309,6 +363,17 @@ function write_selection_keys!(writer::LlvmWriter, call::Int, keys::String)
     key_types = list_key_types(checker.program, call)
     count = length(get_selecting_types(names, call))
     written = list_written_places(names, call)
+    # The type of each value of an `invoke`, as in a value of the type `Any`.
+    value_types = copy(key_types)
+    for index in written
+        if !is_exact_type(checker.program, key_types[index])
+            value_types[index] = NAME_ANY
+        end
+    end
+    if find_known_method(checker.program, call) != 0
+        written = Int[]
+        key_types = value_types
+    end
     takes_types = selects_by_types(checker.program, find_possible_methods(checker.program, call))
     for index in 1:length(key_types)
         key = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(index - 1)])
@@ -326,16 +391,23 @@ function write_selection_keys!(writer::LlvmWriter, call::Int, keys::String)
         end
         add_line!(writer, ["store i64 ", type, ", ptr ", key])
     end
+    has_values = binds_by_values(checker.program, call)
+    if has_values
+        for index in 1:count
+            key = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(count + index - 1)])
+            write_value_key!(writer, value_types[index], combine_texts(["%a", make_number_text(index)]), key, takes_types)
+        end
+    end
     if selects_by_parts(checker.program, call, find_possible_methods(checker.program, call))
         arguments = String[]
         for index in 1:length(key_types)
-            if index <= count && !has_number(written, index)
+            if index <= count && (has_values || !has_number(written, index))
                 push!(arguments, combine_texts(["%a", make_number_text(index)]))
             else
                 push!(arguments, "null")
             end
         end
-        write_key_values!(writer, keys, arguments)
+        write_key_values!(writer, keys, count_key_types(checker.program, call), arguments)
     end
 end
 
@@ -363,7 +435,7 @@ function write_value_key!(writer::LlvmWriter, type::Int, argument::String, key::
     is_type = ""
     is_key = ""
     if takes_types
-        for type_of_types in NAME_DATA_TYPE:NAME_UNION
+        for type_of_types in NAME_DATA_TYPE:NAME_TYPE_OF_BOTTOM
             if can_meet(program, stored_type, type_of_types)
                 has_type = add_value!(writer, ["icmp eq i64 ", number, ", \$", make_number_text(add_slot!(checker, get_type_slot(names, type_of_types)))])
                 if is_type == ""
@@ -400,7 +472,7 @@ function write_selected_entry!(writer::LlvmWriter, call::Int, methods::String, k
         helper = HELPER_SELECT_BY_PARTS
     end
     return add_value!(writer, ["call ptr ", use_helper!(writer, helper), "(ptr %table, i64 \$0, i64 \$", methods, ", ptr ", keys, ", i64 ",
-        make_number_text(length(list_key_types(program, call))), ")"])
+        make_number_text(count_key_types(program, call)), ")"])
 end
 
 # The call of an entry with the arguments of the slot. Return its value, which has the type `result`.
@@ -441,7 +513,8 @@ function write_slot_callers(checker::FunctionChecker)
             caller = write_method_caller(result, make_number_text(index), ["ptr", "ptr"])
         elseif slot == get_change_slot(names)
             caller = write_method_caller("ptr", make_number_text(index), ["ptr", "ptr"])
-        elseif !is_block_slot(names, slot) && !has_slot_start(names, slot, TYPE_SLOT_START) && !has_slot_start(names, slot, ENDED_SLOT_START)
+        elseif !is_block_slot(names, slot) && !has_slot_start(names, slot, TYPE_SLOT_START) && !has_slot_start(names, slot, ENDED_SLOT_START) && !has_slot_start(names, slot, CALLS_SLOT_START) &&
+               !is_question_block(names, slot) && !is_signature_block(names, slot)
             caller = write_direct_caller(checker, slot)
         end
         push!(callers, caller)
@@ -467,7 +540,8 @@ function find_direct_calls(program::Program, call::Int)
     names = program.names
     types = get_selecting_types(names, call)
     possible = find_possible_methods(program, call)
-    if length(possible) > DIRECT_CALL_LIMIT || needs_forms(program, possible) || has_type_key(program, call) || selects_by_parts(program, call, possible)
+    if length(possible) > DIRECT_CALL_LIMIT || needs_forms(program, possible) || has_type_key(program, call) || selects_by_parts(program, call, possible) ||
+       can_map_named_tuple(program, call)
         return DirectCalls(Int[], Int[], 0)
     end
     slots = Int[]
@@ -759,17 +833,29 @@ end
 function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     names = program.names
     call = get_inner_slot(names, slot)
-    if is_closure_slot(names, call) && has_keyword_part(names, call)
-        return compute_keyword_closure_code(program, slot, call, is_traced)
+    if is_closure_slot(names, call) && (has_keyword_part(names, call) || find_repeated_place(names, get_slot_types(names, call)) != 0)
+        return compute_closure_list_code(program, slot, call, is_traced)
     elseif is_closure_slot(names, call)
         return compute_tested_code(program, slot, call, is_traced)
     end
-    if find_function_name(program, call) == NAME_HASH && length(get_slot_types(names, call)) == 1
-        # `hash(x)` has no method of the program, and it is the same method of the language for each value.
+    count = length(get_slot_types(names, call))
+    if find_function_name(program, call) == NAME_HASH && count == 1 || is_fixed_operator(find_function_name(program, call)) && count == 2
+        # `hash(x)` and `a === b` have no method of the program, and each is the same method of the language for each value.
         return compute_tested_code(program, slot, make_selection_slot(names, LANGUAGE_SLOT_START, call), is_traced)
     end
     if has_keyword_part(names, call) || find_repeated_place(names, get_slot_types(names, call)) != 0
         return compute_called_list_code(program, slot, call, is_traced)
+    elseif is_fixed_function(find_function_name(program, call))
+        return compute_tested_code(program, slot, make_selection_slot(names, LANGUAGE_SLOT_START, call), is_traced)
+    elseif calls_type(program, call)
+        made = make_selection_slot(names, LANGUAGE_SLOT_START, call)
+        if is_call_error(ask(program, ASK_RESULT_TYPE, made))
+            # Each constructor for this count of values needs a keyword. The checker refuses such a call by the name, so the made function has no code. The selection throws the exception of Julia.
+            made = make_selection_slot(names, SELECT_SLOT_START, call)
+        end
+        return compute_tested_code(program, slot, made, is_traced)
+    elseif calls_made_type(program, call)
+        return compute_made_type_call(program, slot, call, is_traced)
     end
     methods = find_possible_methods(program, call)
     if find_call_operation(program, call) != 0
@@ -777,7 +863,7 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     elseif length(methods) == 0
         return ""
     end
-    if length(methods) == 1 && !needs_forms(program, methods)
+    if length(methods) == 1 && !needs_forms(program, methods) && !can_map_named_tuple(program, call)
         return compute_tested_code(program, slot, methods[1], is_traced)
     end
     result = find_known_result_type(program, make_selection_slot(names, SELECT_SLOT_START, call))
@@ -786,7 +872,6 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     end
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
-    count = length(get_slot_types(names, call))
     # Only a method of a struct gets the called value, which is the first pointer.
     skipped = 1 - count_called_values(names, call)
     write_slot_mark!(writer)
@@ -810,7 +895,7 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     end
     append_text!(pointers, ")")
     if selects_by_parts(program, call, methods)
-        write_key_values!(writer, keys, arguments)
+        write_key_values!(writer, keys, length(arguments), arguments)
     end
     entry = write_selected_entry!(writer, call, make_number_text(block), keys)
     entry_call = combine_texts([entry, make_text(pointers)])
@@ -841,7 +926,7 @@ function compute_called_list_code(program::Program, slot::Int, call::Int, is_tra
     reason = ""
     if is_language_name(name) && has_keyword && name != NAME_DECLARE
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with a keyword is not in the language yet"])
-    elseif is_language_name(name) && name != NAME_ITERATE && name != NAME_DECLARE
+    elseif is_language_name(name) && name != NAME_ITERATE && name != NAME_DECLARE && !writes_values(name)
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with this count of values is not in the language yet"])
     else
         answer = ask(program, ASK_RESULT_TYPE, spread)
@@ -896,16 +981,22 @@ function compute_called_list_code(program::Program, slot::Int, call::Int, is_tra
     return write_slot_module(program, slot, checker, writer, "ptr", types, [caller], is_traced)
 end
 
-# The code of `called Closure {1, f(Int)}(Vararg{Any}; ...::NamedTuple)`, the entry of a closure for each call with keywords. The run process gives it the address of the values, the
-# closure first, their count, and the tuple with the keywords. The count of the values selects the code of the closure, which finds the keywords in the tuple.
-function compute_keyword_closure_code(program::Program, slot::Int, call::Int, is_traced::Bool)
+# The code of `called Closure {1, f(Int)}(Any, Vararg{Any})`, the entry of a closure with an argument such as `rest...` for each count of values that has no entry of its own, and of
+# `called Closure {1, f(Int)}(Vararg{Any}; ...::NamedTuple)`, the entry of a closure for each call with keywords. The run process gives it the address of the values, the closure first,
+# their count, and for the second one the tuple with the keywords. The count of the values selects the code of the closure. The values for `rest...` go into one tuple, and the code of the
+# closure finds the keywords in theirs.
+function compute_closure_list_code(program::Program, slot::Int, call::Int, is_traced::Bool)
     names = program.names
-    type = find_function_name(program, call)
-    methods = Int[]
+    has_keyword = has_keyword_part(names, call)
+    methods = [call]
+    if has_keyword
+        methods = Int[]
+        for method in ask_closure_slots(program, find_function_name(program, call))
+            push!(methods, make_keyword_slot(names, method, [NAME_DOTS], [NAME_NAMED_TUPLE]))
+        end
+    end
     results = Int[]
-    for method in ask_closure_slots(program, type)
-        method = make_keyword_slot(names, method, [NAME_DOTS], [NAME_NAMED_TUPLE])
-        push!(methods, method)
+    for method in methods
         push!(results, find_known_result_type(program, method))
     end
     if program.worker.needed != 0
@@ -913,7 +1004,10 @@ function compute_keyword_closure_code(program::Program, slot::Int, call::Int, is
     end
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
-    pointers = ["ptr", "i64", "ptr"]
+    pointers = ["ptr", "i64"]
+    if has_keyword
+        push!(pointers, "ptr")
+    end
     write_slot_mark!(writer)
     if has_number(results, 0)
         write_wrong_methods!(writer, [methods[find_number_place(results, 0)]])
@@ -926,21 +1020,43 @@ function compute_keyword_closure_code(program::Program, slot::Int, call::Int, is
     for index in 1:length(methods)
         target = make_number_text(index)
         types = get_called_types(checker, methods[index])
-        count = length(types) - 1            # the closure and the values before the `;`
+        placed = get_selecting_types(names, methods[index])
+        count = count_fixed_arguments(names, placed) + 1         # the closure and the values with an argument of their own
+        has_rest = count <= length(placed)
         number = make_label_number!(writer)
-        is_good = add_value!(writer, ["icmp eq i64 %a2, ", make_number_text(count)])
+        condition = "eq"
+        if has_rest
+            condition = "sge"
+        end
+        is_good = add_value!(writer, ["icmp ", condition, " i64 %a2, ", make_number_text(count)])
         add_line!(writer, ["br i1 ", is_good, ", label %counts", number, ", label %other", number])
         add_label!(writer, "counts", number)
+        rest = ""
+        if has_rest
+            # The other values are read behind it, because a new tuple can move them.
+            first_rest = add_value!(writer, ["getelementptr ptr, ptr %a1, i64 ", make_number_text(count)])
+            rest_count = add_value!(writer, ["sub i64 %a2, ", make_number_text(count)])
+            rest = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_TUPLE), "(ptr %table, i64 ", get_type_number!(writer, NAME_TUPLE), ", i64 ", rest_count,
+                ", ptr ", first_rest, ", ptr null, ptr null)"])
+        end
         values = String[]
         for place in 1:count
             address = add_value!(writer, ["getelementptr ptr, ptr %a1, i64 ", make_number_text(place - 1)])
             push!(values, add_value!(writer, ["load ptr, ptr ", address]))
         end
-        push!(values, "%a3")
-        # The run process found this entry in the closure, and the tuple has names.
+        # The run process found this entry in the closure, and the tuple of the keywords has names.
         tested_types = copy(types)
         tested_types[1] = NAME_ANY
-        tested_types[count + 1] = NAME_ANY
+        if has_rest
+            push!(values, rest)
+            if types[count + 1] == NAME_TUPLE
+                tested_types[count + 1] = NAME_ANY
+            end
+        end
+        if has_keyword
+            push!(values, "%a3")
+            tested_types[length(types)] = NAME_ANY
+        end
         add_line!(writer, ["br i1 ", write_type_tests!(writer, values, tested_types), ", label %fits", number, ", label %other", number])
         add_label!(writer, "fits", number)
         if can_have_call(checker, types, results[index])
@@ -955,7 +1071,10 @@ function compute_keyword_closure_code(program::Program, slot::Int, call::Int, is
         add_label!(writer, "other", number)
     end
     first = add_value!(writer, ["ptrtoint ptr %a1 to i64"])
-    given = add_value!(writer, ["ptrtoint ptr %a3 to i64"])
+    given = "0"
+    if has_keyword
+        given = add_value!(writer, ["ptrtoint ptr %a3 to i64"])
+    end
     add_line!(writer, ["call ptr ", use_helper!(writer, HELPER_REFUSE_CALL), "(ptr %table, i64 ", make_number_text(REFUSED_KEYWORDS), ", i64 ", first, ", i64 %a2, i64 ", given, ")"])
     add_line!(writer, ["unreachable"])
     return write_slot_module(program, slot, checker, writer, "ptr", pointers, callers, is_traced)
@@ -1274,6 +1393,17 @@ function compute_methods_block(program::Program, slot::Int)
             start = BOXED_SLOT_START
         end
     end
+    codes = Int[]
+    if !is_question
+        for method in methods
+            push!(codes, find_call_code(program, method, call))
+        end
+        # Each missing answer starts the work on the block again. So the block asks for those about its methods together, and before it compares the methods, which costs most.
+        ask_each(program, ASK_LINE_CALLS, list_line_methods(program, codes))
+        if program.worker.needed != 0
+            return ""
+        end
+    end
     types = get_selecting_types(names, call)
     has_key = !is_refused_block(names, slot) && has_type_key(program, call)
     if has_key
@@ -1296,25 +1426,37 @@ function compute_methods_block(program::Program, slot::Int)
     if has_key
         count = count + MADE_MARK
     end
-    if !is_question && can_map_named_tuple(program, call)
+    can_map = !is_question && can_map_named_tuple(program, call)
+    if can_map
         count = count + MAP_MARK
+    end
+    if !is_question && binds_by_values(program, call)
+        count = count + WRITTEN_MARK
+    end
+    if !is_question && calls_type(program, call) && has_fewer_constructors(program, find_function_name(program, call))
+        count = count + FEWER_MARK
     end
     words = [make_number_text(count), make_number_text(place_count), ""]
     if takes_types
         count = count + TYPES_MARK
         words[1] = make_number_text(count)
-        for type_of_types in NAME_DATA_TYPE:NAME_UNION
+        for type_of_types in NAME_DATA_TYPE:NAME_TYPE_OF_BOTTOM
             push!(words, add_type_word!(checker, type_of_types))
         end
         push!(words, add_type_word!(checker, NAME_VAL))
     end
-    codes = Int[]
+    if can_map
+        leaving = Bool[]
+        for method in methods
+            push!(leaving, leaves_named_tuple(program, method))
+        end
+        append_bit_rows!(words, [leaving])
+    end
     for index in 1:length(methods)
         method = methods[index]
         if is_question
             push!(words, make_number_text(index))
         else
-            push!(codes, find_call_code(program, method, call))
             push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, codes[index])))]))
         end
         if has_forms
@@ -1482,7 +1624,7 @@ function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeM
             # A type can leave its last type parameters open, and the run process needs each part.
             parts = get_type_arguments(names, fill_open_parts(checker.program, type))
         end
-        if is_made && !is_family_name(family)
+        if is_made && (!is_family_name(family) || family == NAME_ARRAY)
             words_of_family[2] = combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, FORMS_SLOT_START, family)))])
         end
         if is_made

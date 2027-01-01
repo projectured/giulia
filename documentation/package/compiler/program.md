@@ -19,8 +19,8 @@ A program is a set of things. A **thing** is a struct, a field, a function, a me
 | number | a small one, such as 412, that an agent can write behind the name: `wrap₄₁₂`. A method has none, because its function or its struct has it. |
 | requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. A level that is not the default is a second argument, as in `requires(is_sorted(values), 2)`. Only a method has it. |
 | provides | the conditions that a method gives back, after the lines of `requires`, in the same form. Only a method has it. |
-| declares | the facts that a method declares, after the lines of `provides`, as in `declares(terminates, decreases = var"#2")`. A value without a name is a use as each other one: `declares(writes, var"#1", var"~h7c2p9x4ab".var"~t5w8n3k6ye")` names the first argument, and a field with its struct by their numbers. Only a method has it. |
-| keeps | the restrictions that a method keeps, as one statement after the lines of `declares`: words of the language, and sets by their long numbers, as in `keeps(var"~d6r1m8b3zu", reads_only)`. A method has it, and the line of a function. |
+| declares | the facts that a method declares, after the lines of `provides`, as in `declares(terminates(decreases = var"#2"))`. A value without a name is a use as each other one: `declares(writes(var"#1", var"~h7c2p9x4ab".var"~t5w8n3k6ye"))` names the first argument, and a field with its struct by their numbers. Only a method has it. |
+| keeps | the restrictions that a method keeps, as one statement after the lines of `declares`: words of the language, and sets by their long numbers, as in `keeps(var"~d6r1m8b3zu", !writes)`. A method has it, and the line of a function. |
 
 ```julia
 function var"~k3f9a2m7qd"(position::Int)            # the content of the method `wrap(Int)`
@@ -31,6 +31,8 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   changes only the thing that has it. The compiler reads contents, so most of its answers read no name of the program.
   [The questions](questions.md#the-kinds-of-questions) list the answers that read one, under `ASK_NAME`.
 - **A use that no thing fits** keeps its name, and its definition has an error. It gets its number as soon as exactly one thing has this name.
+- **A method can come before the struct of its argument.** `read_size(box::Box)` then waits for `Box`. When an edit brings the struct and this method in one text, the waiting names get their numbers before the edit
+  looks for its methods. So the text changes the method that waits, and makes no second one with the same types. A merge does the same.
 - **A deleted thing** stays an error in each use, also when another thing gets its name. `giulia bind` gives these uses the other thing.
 - **A method is one definition with five parts:** its content, and the **side parts** `requires`, `provides`, `declares` and `keeps`. The binder takes the
   side parts out of its tree, and `read_content` joins the five parts into one text again
@@ -53,7 +55,7 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
 - **A use needs the name and the number of one thing.** `warp₄₁₂` is an error when 412 is `wrap`. In a definition, another name before the number is a new name.
 - **The numbers of a store** come from one counter, so no two things of a store have the same one, and the number of a thing stays. Two stores can give one
   number to two things. When a merge brings these together, the one of the source gets a new number.
-- **A long number** comes by chance, with two exceptions. In a branch that the server makes from its own files, such as `giulia-parser`, the number of each thing comes from the names of the branch and
+- **A long number** comes by chance, with two exceptions. In a branch that the server makes from its own files, such as `giulia-parser` and `giulia-compiler`, the number of each thing comes from the names of the branch and
   of the thing (`make_named_number!` in [Thing.gl](../../../compiler/Thing.gl)). So two stores have the same things there.
 - **The long number of a group** comes from its name in the same way. So two branches that make a group
   with one name, such as `motion.gl`, make the same group. Each branch gives it a small number of its own, and a merge then takes one of them.
@@ -71,6 +73,9 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
 - **The text of a struct** holds its inner methods of the same group, after the fields, and the text of the group does not write them again
   ([decision 110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). The reader makes a
   definition of each method inside a struct, so the store does not change.
+- **A method of another function inside a struct,** such as `reset_size` behind a line `global reset_size`, belongs to the thing of its function. Its content names the struct whose value `new` makes, and the content of the struct has the
+  lines `global`. A new method of this kind goes into the group of the struct
+  ([decision 363](../../design/architecture-decisions.md#363-global-name-in-a-struct-makes-a-function-of-the-program-whose-methods-can-call-new)).
 - **An own method of a function of the language,** such as `Base.length(stack::Stack)`, is a thing as each other method. Its owner is the function
   `length`, whose number is its name, because this name never changes. The function itself has no content, no place and no small number, it is in no store, and no
   edit can change it. So two branches that write different methods of `length` have no conflict
@@ -152,6 +157,8 @@ A request takes effect completely, or not at all. So the merge of a request refu
 | one deleted a function, a struct or a group, the other one put something into it | it stays | refused |
 | a use got its thing by itself, because now one thing has the name | no change | no change |
 | both did this for one use, and each side has another thing with the name | refused | refused |
+
+**A decision about a method means the method with the conflict.** One branch can bring a struct back whose name is open in a method of the other branch. In the merge, this method can then have the types of another method of the function. A delete in the decision takes the method with the conflict away. A text for it is refused, because a function can not have two methods with the same types.
 
 **A merge refuses a decision that it does not use** ([decision 248](../../design/architecture-decisions.md#248-a-merge-without-a-conflict-refuses-a-decision)). Another agent can decide a conflict of `alice` and `main`
 in the branch `alice`, before the first agent sends its text. Then `alice` has all edits of `main`, and there is no conflict left. A text, or a thing that goes away, gives this answer, and nothing changes:
@@ -277,6 +284,7 @@ No text and no call of the test names `isless(Own, Own)`. The test reaches it on
 - **A method comes only when the search reaches the types of its arguments.** The call `isless(a, b)` can select each `isless` of the source. The test reaches `Own`, so `isless(Own, Own)` comes. It reaches no `Other`, so
   `isless(Other, Other)` stays away. One type of a union is enough, a type parameter counts with its limit, and a type of the language is always there.
 - **A definition that a text of the target names** and that only the source has comes too, when the search reaches it.
+- **The name of a function without a call counts too,** as in `hasmethod(weigh, Tuple{Own})`. No code calls the method there, but without the method the answer is another one.
 - **It can bring a method that the test never calls:** the search reaches a type and a call with open values, and the run never brings the two together. The answer lists each such method under `changes`.
 - **For the text of a decision, the answer names only what the text of the source reaches too** (fault 419). An agent decides a conflict with `weigh(Own(1))`. The target has `weigh(Any)`, and only the source has `weigh(Own)`. The program then calls `weigh(Any)`, and `missing` does not
   name `weigh(Own)`. When no method fits in the target, an error of the definition or of a test shows it.
@@ -284,6 +292,11 @@ No text and no call of the test names `isless(Own, Own)`. The test reaches it on
 
 [MergeAnswer.gl](../../../server/MergeAnswer.gl) finds the things of a small merge, [Merge.gl](../../../compiler/Merge.gl) merges them, and
 [MergeReport.gl](../../../server/MergeReport.gl) writes these fields. Only the server in the language has this command.
+
+A merge finds what a definition uses, and what the code of a method for some types uses, only one time (`KnownUses` in [MergeReport.gl](../../../server/MergeReport.gl)). Through an open call such as `x == y`,
+many definitions reach the same codes. In the library, some hundreds of definitions reach the same group of about 900 codes. The definitions with an open call, such as the one of a loop over a value of any
+type, also reach the same blocks of methods, so a merge reads the calls of each slot only one time (`KnownCalls`). The row `merge` of `startswith` of the group `library` in
+[record.tsv](../../../measure/record.tsv) counts the instructions of such a merge.
 
 ## Limits of today
 

@@ -2147,8 +2147,9 @@ get_color(::Val{:dark}) = 0
 - **A type as a function,** as in `map(Label, texts)`, calls the constructor. Section 18 left this to this step.
 - **`get_type_without_braces(Box{Int})` gives `Box`.** It takes the place of `Base.typename(T).wrapper`, and stock Julia gets a function with this name for the comparisons. The type of `Box` as a value
   is `UnionAll`, as in Julia.
-- **`typename`, `unwrap_unionall` and `.parameters` stay out.** This answers proposal P8 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided). The converter lists each
-  place that has one, and the port gives it another form.
+- **`typename` and `unwrap_unionall` stay out.** This answers proposal P8 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided). The converter lists each
+  place that has one, and the port gives it another form. `T.parameters` was a part of this answer until the types had parameters. The branch `parameters-of-a-type` adds it: a tuple with the types and the
+  values, where Julia has a `Core.SimpleVector`. The coordinator gave the work to the session "Giulia operation functions" on 2026-12-31, because 5 functions of the editor read the field.
 
 ### The cost of an edit with type parameters
 
@@ -2180,7 +2181,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 4: types and symbols that select a method.** *Done when* each rule of that section has a test that compares with stock Julia. By the proposal above, also `new{typeof(a), typeof(b)}(a, b)`: it is done when
   a struct with this constructor gives the same value and the same type as stock Julia, with exact values and with values of an open type.
   **`Type` without braces came before this part** (built on 2026-12-24, on the branch `a-type-in-a-field`, ordered by the owner), because the field `cell_type::Type` of an exception of the cells of the editor needs it. It is an abstract type above
-  `DataType` ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). `Type{T}` as the type of an argument, and `Type`, `Vector` and `Box` as values, stay in this part.
+  `DataType` ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-as-a-value-it-is-a-unionall)). `Type{T}` as the type of an argument, and `Type`, `Vector` and `Box` as values, stay in this part.
   **`NamedTuple` as a value has the type `UnionAll`** (built on 2026-12-25 on the branch `union-all`, ordered by the owner), for fault 54
   ([decision 229](../../documentation/design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)). `Vector`, `Box` and `Type` as values get this type here, in the two functions that decision 229 names.
 - [ ] **Part 5: the servers.** The record of a test, a request, an instance with its update, the report of a fault, and an executable. *Done when* both servers give the same answers, and an update that changes the
@@ -3000,6 +3001,9 @@ What the language has for open values then does the work: a field by its name, a
   - *`iterate` of the language takes an array whose type of the elements only the run knows,* as `for` does. An own `iterate(items::Wrap{T}) where {T}` often gives the loop to the array in the struct with
     `iterate(items.values)`, and its general code stopped there. The tree of the language is the same one as for an exact array.
   - *The text of a stop names "a later part of step 4",* because part 3 does not bring `T(value)`, `string(T)`, `invoke` and a type parameter whose value is a tuple.
+  - *A type parameter as a value in a general code,* such as `(T, 1)`, `Any[T]`, `string(T)`, `typeof(T)` and `T(size)`, came later, with the branch `type-parameter-as-a-value` (2026-12-31). The code of these forms
+    could ask the run for the type before that. Only the list of the places in `names_run_type` of `compiler/Stop.gl` did not have them. `TypeValueTest` compares them with stock Julia. The functions that read the
+    type itself, such as `parse(T, text)` and `round(T, number)`, still stop, and so does a closure with `T` as the type of an argument.
   - *The names of the types that a run makes had no limit* (fault 62, found by the session "Giulia adversarial"). A method that gives `Two{T,T}(value, value)` in a loop makes a name that is two times as long in each step:
     2.8 GB after 25 steps, outside of the memory limit of a run, so an executable could take the memory of the machine. Now all these names have at most 16 MB together, which is 256 bytes for each of the 65,536 types.
     The number of 16 MB is a proposal of the assistant. The run counts the bytes before it writes a name. Stock Julia has no such limit. An instance makes no type, so it stops at the first one and answers the next request.
@@ -3256,9 +3260,15 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     - *Known limit: a kept type after an edit of the type parameters* (fault 162). An instance keeps `kept = CellList`, an edit gives the struct `CellList` one type parameter more or less, and `giulia update` accepts it. Then `kept == CellList`
       is `false`, and a call with `kept` selects another method than one with `CellList`. `main` has this fault for a struct that gets its first type parameter. A type with only its first types in braces adds two forms of it. The owner
       decided on 2026-12-26 that this work lands with the known fault.
-  - *After the JSON editor:* the repair of fault 162, `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
-- [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
+  - *`Type`, `AbstractVector` and `AbstractMatrix` as values* have the type `UnionAll`, after step 4.5. The value is the address of the description that `isa` uses, as for `Box`. They also stand in the
+    `Tuple{…}` of a `hasmethod` and of an `invoke`, together with `Type{Label}` and `Type{<:Item}`. The type of a field with the type `Type` is `Type`, so `fieldtype(Mark, :kind)` has its answer. `Type{Label}` and `Box{<:Item}` as values
+    stay refused, because no number of a type stands for them ([decision 227](../../documentation/design/architecture-decisions.md#227-a-type-in-the-text-of-a-call-has-the-type-typelabel-and-only-a-function-with-such-a-method-selects-by-a-type-in-the-run)).
+  - *After the JSON editor:* the repair of fault 162, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
+- [x] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
   struct with only its default constructor, and for a type of numbers.
+  - *Way of the user on 2026-12-30: the run selects the constructor by the type and its arguments.* [The design](#the-design-of-step-45-a-type-is-a-function) stands below.
+  - *Built on 2026-12-30 on the branch `type-as-a-function`,* after the word of the user about the size of an executable. The user approved the land and the push
+    on 2026-12-30 at 21:59, together with the branch `invoke-as-in-julia`, with the sizes and the measures [below](#what-the-build-found).
   - *Proposal of the assistant on 2026-12-25: after the JSON editor.* The converter found 6 methods of the 950 of a key press that call a type in a variable, and each one has a spelling without this step. Four make a cell, with one method
     for each cell type, as in step 4.4. Two copy a document with `base(arguments...)`, where the converter writes `make_from_values(::Type{<:TextLeaf}, values::Vector{Any})` beside the constructors of each document, and one makes an empty
     document with `T()`. One method stands in two of these groups. A probe with 507 calls of such methods gives the results of stock Julia.
@@ -3372,6 +3382,272 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
 type of a value stay out. The exact code in place of the general code (the rest of step 3.6) comes after the JSON editor.
 
+### The design of step 4.5: a type is a function
+
+Written on 2026-12-30, before the code. The user agreed on that day to this way, with a text first: **the run selects the constructor by the type and its arguments, as it selects a method today.** Each other point is a proposal of the assistant. [Decision 335](../../documentation/design/architecture-decisions.md#335-a-type-that-only-the-run-knows-is-a-function) has the short form.
+
+#### The problem
+
+```julia
+abstract type Item end
+struct Label <: Item
+    text::String
+end
+struct Size <: Item
+    count::Int
+end
+function make_item(type::Type{<:Item}, value)::Item
+    return type(value)
+end
+make_item(Label, "a")
+make_item(Size, 3.0)
+```
+
+Julia gives `Label("a")` and `Size(3)`. `Label(value)` and `Size(value)` with the type in the text and an open `value` work in Giulia today. So only the way from the type to its constructors is missing. What Giulia says today, on `main` 3bbc29b29:
+
+| The form | Today |
+|---|---|
+| `type(value)` and `type(; field = value)` with an untyped `type` | the run ends: "Giulia has no call of a type that only the run knows yet, and Julia has one" |
+| `type(value)` with `type::Type{<:Item}` | the edit refuses it: "a call needs a function, type gives Type" |
+| `T(value)` in the general code of a method | the run ends: "the type T in a call that selects its method in the run is not in the language yet". In an exact code it is right |
+| `type(values...)` with a list, also when `type` is a function | the edit refuses it: "the call of a value with a list whose count only the run knows is not in the language yet" |
+| `kind{V}(value)` with a type in the variable `kind` | the edit refuses it: "kind is a variable here" |
+
+#### The forms
+
+A call through `make(type, values...) = type(values...)` in stock Julia. The complete list has 105 calls, and the test of the build compares each one that the step has.
+
+```julia
+struct Title <: Item                        # own constructors
+    text::String
+    level::Int
+    Title(text) = new(text, 1)
+    Title(text, level) = new(text, level)
+end
+struct Entry <: Item                        # an own constructor beside the default one
+    name::String
+    size::Int
+end
+Entry(name::String) = Entry(name, 0)
+struct Loose <: Item
+    text::String
+end
+Loose(value::Int) = "no Loose: $value"      # a constructor that gives a value of another type
+struct Box{T}
+    value::T
+end
+Base.@kwdef struct Mark
+    field::Symbol = :none
+    level::Int = 0
+end
+```
+
+| The type in the variable | The call | Stock Julia |
+|---|---|---|
+| with only the default constructor | `make(Label, "a")`, `make(Size, 3.0)` | `Label("a")`, `Size(3)` |
+| the same, and a value that does not fit | `make(Label, 1)`, `make(Size, 3.5)`, `make(Label)` | `MethodError` of `convert`, `InexactError`, `MethodError` of `Label` |
+| with own constructors | `make(Title, "a")`, `make(Entry, "a")`, `make(Entry, "a", 2)` | `Title("a", 1)`, `Entry("a", 0)`, `Entry("a", 2)` |
+| with a constructor that gives another value | `make(Loose, 1)` | the text `"no Loose: 1"` |
+| with type parameters, without its braces | `make(Box, 1)` | `Box{Int64}(1)` |
+| with its braces | `make(Box{Int}, 1)`, `make(Box{Float64}, 1)`, `make(Box{Int}, 1.5)` | `Box{Int64}(1)`, `Box{Float64}(1.0)`, `InexactError` |
+| a type of numbers | `make(Int, 2.0)`, `make(Int, 'a')`, `make(Int, "2")`, `make(Bool, 2)` | `2`, `97`, `MethodError` of `Int64`, `InexactError` |
+| another type of the language | `make(String, UInt8[97])`, `make(Symbol, "a", 1)`, `make(Vector{Int})`, `make(Dict)` | `"a"`, `:a1`, `Int64[]`, an empty `Dict{Any,Any}` |
+| an abstract type | `make(Item, "a")` | `MethodError` of `Item` |
+| an abstract type of numbers | `make(Real, 1)`, `make(AbstractFloat, 1)` | `1`, `1.0` |
+| a union | `make(Union{Nothing,Int}, 1)` | `MethodError` of the union |
+| with keywords | `type(; field = :a)`, `type(; (field => mark,)...)` with `Mark` | `Mark(:a, 0)`; a wrong name gives a `MethodError` |
+| with a list | `make(Label, ["a"]...)`, `make(Entry, (name = "a", size = 2)...)` | `Label("a")`, `Entry("a", 2)` |
+| a type parameter | `T(value)` for `T` = `Float64` and `T` = `Label`, also in a method that has one code for all types | `1.0`, `Label("a")` |
+| in a function that takes a function | `map(Label, ["a", "b"])`, `foldl(Pair, [1, 2, 3])`, `"a" \|> Label`, `(Label ∘ string)(1)` | `Label[Label("a"), Label("b")]`, `(1 => 2) => 3`, `Label("a")`, `Label("1")` |
+
+A type is no `Function` in Julia either: `Label isa Function` is `false`. So an argument `action::Function` still refuses a type.
+
+#### How a call finds the constructor
+
+1. **The check changes little.** A called value can be a type when its open type holds `DataType`, `UnionAll` or `Type`: `Any`, `Type{<:Item}`, `Type`, and a type parameter `T` in a general code. The call is a `NODE_VALUE_CALL` as today, and its result has the type `Any`.
+2. **A type gets the entries of a function with a name** ([decision 142](../../documentation/design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)): `called Label(Any)` for each count of values that a method of `Label` or
+   its default constructor takes, one for `...`, and one for keywords ([decision 287](../../documentation/design/architecture-decisions.md#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). The code of an entry is that of the call `Label(value)` with an open `value`,
+   which the language has today. So the choice of the method, the `convert` of the default constructor, the conditions of the struct and the text of a `MethodError` need no new rule.
+3. **The entries stand in a block of their own, `calls Label`,** and not in the description of `Label`. Each program that holds a `Label` in an open place has the description, and few of them call the type. So a program without such a call keeps its code.
+4. **The run process finds the block.** The call looks at the description of the called value, as today. The one of `DataType` has no list of calls, so the call goes to the run process, which refuses it today. There, a called type now finds its block, and the run process keeps the
+   answer for the next call.
+5. **A type in braces** such as `Box{Int}` in a variable has the entries of the family, `called Box{…}(Any)`. They get the type as one more value, as the call of a method of a type in braces does ([decision 174](../../documentation/design/architecture-decisions.md#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)).
+   So a type that only the run made, such as `Box{typeof(x)}`, has them too.
+6. **A type of the language** such as `Int`, `Float64`, `String` and `Symbol` has one entry, the call `Int(value)` with an open `value`.
+7. **An abstract type** has the entries of its own methods, such as `function Item(text::String)`. Without one, the call throws the `MethodError` of Julia. The abstract types of the numbers have a constructor in Julia, and `Real(1)` gives `1`. This step has it only where the language has the
+   call by the name. Each other call ends the run with a clear text, as today, and never gives another value than Julia.
+8. **A library function takes a type where it takes a function:** `map(Label, texts)`, `filter`, `foldr` and the others. The library has 25 arguments with `::Function`, and Julia refuses a type at some of them too. The build compares each one with stock Julia.
+
+#### Which constructors a program needs
+
+A run never waits for machine code, so each constructor that a call can reach is there before the start ([decision 309](../../documentation/design/architecture-decisions.md#309-a-test-can-wait-for-the-machine-code-of-a-function-and-set-names-only-a-missing-function-that-a-test-calls)). Without a call of an open
+value that can be a type, no constructor comes in. With one, these come in:
+
+| Where the type comes from | The constructors in the file |
+|---|---|
+| a type in the text as a value, such as `make_item(Label, "a")` and `Any[Label, Size]` | those of these types |
+| `typeof(x)` and `get_type_without_braces(typeof(x))` with an open `x` | those of each type whose values the program can make |
+| `fieldtype`, `supertype`, `subtypes` and each other type that only the run knows | those of each type with a description in the file |
+
+- **The first row is a narrower rule than the one of [the plan of the executables](an-executable-has-only-the-methods-that-its-values-can-reach.md)** (section 4.2), which counts each struct with a description from the first such call on.
+- **A test** has the same rule: it compiles the constructors of a type only when it can also reach such a call. The editor uses types as values at about 400 places, and most of them only select a method.
+
+#### The size of an executable
+
+The measure before the build has a small program with N types in its text as values, one call `type(value)` with an open `value`, and a stand-in for the new call that Giulia has today: a function value for each type, such as `value -> Label(value)`. It
+needs the same entry and the same constructors. The column shows how many bytes more the executable has than the same program without the call, which has 343 to 366 kB.
+
+| Types that can come | One field, only the default constructor | Two own constructors | A document with 5 fields and a check for 3 of them | A call with a keyword |
+|---:|---:|---:|---:|---:|
+| 1 | 2.4 kB (0.7 %) | 1.0 kB (0.3 %) | 17.0 kB (5.0 %) | 9.9 kB (2.9 %) |
+| 2 | 3.2 kB (0.9 %) | 2.8 kB (0.8 %) | 18.7 kB (5.4 %) | |
+| 10 | 12.8 kB (3.7 %) | 20.0 kB (5.8 %) | 31.4 kB (9.0 %) | 32.8 kB (9.5 %) |
+| 50 | 40.3 kB (11.2 %) | 94.1 kB (26.0 %) | 98.8 kB (27.0 %) | 142.7 kB (39.4 %) |
+
+- **Each type costs 0.8 to 2 kB more,** and 2.9 kB for a call with keywords. In the third column, 13 to 16 kB come one time: the text of an `ArgumentError`, which this program prints nowhere else. A type of numbers such as `Float64` costs 0.9 kB.
+- **The branches that the converter writes today are not free either.** A function with one branch for each type costs 7.9 kB for 10 types of the first column, and 17.5 kB for 10 of the second one. So the new call costs 2.5 to 5 kB more there.
+- **Not measured:** the run process gets the code that finds the block. My estimate is 1 kB. Each file has whole pages, so each executable can grow by 4 kB (1.2 %) one time, also without such a call.
+
+**What keeps it small:**
+
+1. **Only the types that can come,** as the table of the constructors above says. The numbers here have this rule already. Without it, each struct with a description would count.
+2. **Only the entries that a call can use.** A call `type(value)` brings the entry for one value, and only a call with keywords brings the one for keywords. The description of a function has all entries, so this is better than today.
+3. **A written limit** such as `Type{<:Item}` leaves out each type that is not below `Item`.
+
+#### The type of the result
+
+- **The result has the type `Any`,** also for `type::Type{<:Item}`. A constructor of Julia can give each value: `function Loose(value::Int) return value end` is a method of `Loose` and gives an `Int`. A better answer would need the results of all methods of all types below
+  `Item`, and then each new type below `Item` checks each such call again.
+- **`type(value)::Item` makes the type exact again,** and so does `::Item` as the result of the function around the call. The converter writes the second one already.
+- **In an exact code, `T` is known.** `T(value)` is then the call by the name, with the type of its method and at the price of a normal call. It works today.
+
+#### What the converter can delete
+
+31 replacement methods wait for a type that only the run knows. "Giulia converter" counted them on 2026-12-30 on the branch `whole-executable`:
+
+| What they wait for | Methods | After this step |
+|---|---:|---|
+| a call of a type | 15 | 13 go. `make_pred_document` also asks `hasmethod(T, Tuple{}, names)`, and `copy_fields_by_kind` stays until the check knows the names of the fields of a type without its braces |
+| `K{V}` with a `K` that only the run knows | 6 | all go, when the step has `K{V}(value)` |
+| `convert(type, value)` with a type that only the run knows | 10 | they stay. It is a form of its own |
+
+- **The larger gain is the code that the converter generates.** The program of trial 3 has 895 methods of `make_from_values` and 544 of `make_from_names`, one for each document. Each one is a branch to the constructor of one type, and all of them go.
+- **Trial 3 stopped at one such call.** Julia has `gutter_type(; (field => mark,)...)` in `_make_filled_gutter`. The converter writes two branches: the first one calls the generated method when `gutter_type` is a type, and the second one calls it as a function. Giulia f51725dbb refused the second branch: "(::Any)(; ...::NamedTuple) gives no value". A small program with the same
+  two branches passes on `main` 3bbc29b29, so the cause of that refusal is not known. The build takes this method from the program of trial 3 as a test. Only one type comes to this
+  call, `TextGutter`, the default value of both projections. After this step, the converter writes the line as Julia has it. Fault 158, `kind(a, b)` with a type in the variable `kind`, is the same gap.
+
+#### The decisions of the user that this step touches
+
+None of them changes.
+
+- [131](../../documentation/design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none): a used result needs a `return`. A constructor without one ends the run at the use, as a function in a variable does.
+- [174](../../documentation/design/architecture-decisions.md#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them): a call above 8 types inside each other ends the run. It holds for `type(value)` too.
+- [309](../../documentation/design/architecture-decisions.md#309-a-test-can-wait-for-the-machine-code-of-a-function-and-set-names-only-a-missing-function-that-a-test-calls): a program, an instance and an executable never wait for the compiler. So the constructors must be there before the start.
+- [317](../../documentation/design/architecture-decisions.md#317-a-missing-form-is-an-exception-in-an-executable): a missing form is an exception in an executable. This call leaves the list of the missing forms.
+
+#### The steps, and what is not in this step
+
+- [x] **1. The entries and the block `calls Label`,** for a struct, a type of the language and an abstract type, also with keywords. *Done when* each row of the table above gives the result of stock Julia. `CalledTypeTest.jl` compares the calls, and
+  [the list of the calls that Giulia still refuses](#what-the-build-found) stands below.
+- [x] **2. A type in braces, `T(value)` in a general code, and `K{V}(value)` with a type `K` that only the run knows.** Step 4.4 left the last form for this step.
+- [x] **3. A list, `type(values...)`,** which the call of a function in a variable gets too, because both use the entry that takes each count. Four methods of the converter wait for it.
+- [x] **4. The rule for executables,** with one program for each row of the table of the constructors in `ExecutableSlotsTest.jl`.
+- [x] **5. The proof:** a type as a function in the random programs of `type-parameters` and `executables`, an edit of a constructor in an instance that runs, and the measures against `main`.
+
+Not in this step: `convert(type, value)` with a type that only the run knows, and `hasmethod(type, …)` with the names of keywords.
+
+#### What the user decides
+
+The user agreed on 2026-12-30 to the build on a branch, with [the size of an executable](#the-size-of-an-executable) as the measure showed it: a program with 10 types that can come grows by 3.7 to 9.5 %, and one with 50 types by 11 to 39 %. The user approved the land and the push on 2026-12-30 at 21:59.
+
+#### What the build found
+
+The build is on the branch `type-as-a-function`, since 2026-12-30. The points are choices of the assistant.
+
+- **The number of the slot `calls Label` stands in the first word of the description of `Label`,** in a half that was always 0. So no description is longer, and the run process finds the constructors of a type with one read.
+- **A type in braces that only the run makes** has the block `calls Box{#T {Any}}`, which the block `forms Box` names. Its entries give the type to the selection, as a call `Box{T}(value)` in a general code does.
+- **A list, `type(values...)` or `action(values...)`,** has a branch for each count up to 12. A longer list ends the run with a clear text.
+- **`kind{V}` is a value.** The check makes the call `%braces(kind, Any[V])` of it, and the run process answers it as each other question about a type. So `value isa kind{V}` works too, and each part in the braces can be an expression, as in `kind{typeof(value)}(value)`.
+  The block `calls Box` ends with the slot of the block `forms Box`, which comes into a file only with such a type.
+- **A running instance keeps the numbers of the blocks** of the types that its variables can hold. So a request that calls `type(2)` for a type of the list `types` calls the constructors of the program of now, also after an update that adds the first constructor with this count.
+- **The prints of the language do not count as code that takes the type of a value.** They take it only to show it. Without this rule, a program that writes the text of an `ArgumentError` had the constructors of each type with a description, 28 kB for one document.
+- **An error in a constructor counts for a type as a value only when the program calls a type that only the run knows.** `is_label(type) = type === Label` runs when `Label(value::Int)` has an error. With a call `type(value)` in the program, a test that has `Label` as a value does not
+  run, and the answer names the constructor. Each walk of the two servers over the slots of a program has the same rule: a block `calls Label` waits until the walk finds the mark of such a call.
+- **The store has no answer about a block that waits.** A first form asked for the constructors of each type with a description after each edit: 470 answers for a program of 12 lines, and 145 with the rule. The store keeps the questions whose answer had a mark in three lists (`LIST_TYPE_MARKS`).
+  An edit that brings the first call walks one time over the whole program.
+- **A type with an error has no block.** No value of such a type exists.
+- **The library takes a type where Julia takes one,** in 43 calls of 21 functions that the test compares, such as `foldl(Pair, items)`, `sum(Float64, items)`, `get(Empty, entries, key)` and `Label ∘ show_count`. Only the two methods of `get` with a function needed another
+  written type. `withenv`, `lock`, `acquire`, `timedwait` and `accept` keep `::Function`, which is a choice of the assistant: a call of them with a type only makes a value. The library has `map` for tuples and not for arrays,
+  so `map(Label, texts)` with an array needs a `map` of the program, also for a function.
+
+**The size of an executable after the build,** measured on 2026-12-30 with the programs of [the table above](#the-size-of-an-executable), on `main` 818b2872d and on the branch bd201c0aa. *Before* is the program without a call on `main`. The three
+numbers of the branch are the program without a call, with one call `type(value)`, and with a function that has one branch for each type, as the converter writes it today. All numbers are kB.
+
+| Types that can come | One field: before; no call, call, branches | Two own constructors: before; no call, call, branches | A document with checks: before; no call, call, branches |
+|---:|---:|---:|---:|
+| 1 | 351.6; 355.7, 358.9, 367.5 | 351.7; 355.8, 357.5, 368.7 | 351.9; 356.0, 369.6, 368.7 |
+| 10 | 353.6; 357.7, 366.6, 370.7 | 354.3; 358.4, 374.5, 383.1 | 355.0; 359.1, 386.6, 383.3 |
+| 50 | 363.1; 367.2, 405.8, 390.1 | 366.3; 370.4, 458.7, 457.1 | 369.6; 373.7, 470.8, 453.3 |
+
+Each program is 4.1 kB larger than on `main`, also without a call, because the code of the run process passes the end of a page. The call costs 2 to 14 kB for one type and 39 to 97 kB for 50, which is what the measure before the build said.
+Against the branches, it is between 11 kB smaller and 18 kB larger.
+
+**The exact measures,** on 2026-12-30, of the branch 8615edf34 against its base, `main` 818b2872d. The run has 175 rows. The first two rows stand with the numbers of bd201c0aa, which corrects two losses that this run found.
+
+| Row | Before | After | |
+|---|---:|---:|---:|
+| from the edit to its results, 10,000 functions, `advance` reaches all | 267.2 million | 267.9 million | +0.3 % |
+| an edit beside an error that stops 2,000 functions | 62.2 million | 62.4 million | +0.3 % |
+| memory of the program `Bodies` | 21,248 kB | 21,760 kB | +2.4 % |
+| the size of `Mandelbrot` | 348,129 | 356,321 | +2.4 % |
+| the size of each other small program, such as the one that only gives a number | 344,155 | 348,251 | +1.2 % |
+| the same with `--small` | 299,099 | 303,195 | +1.4 % |
+| the small run process that `giulia` carries | 343,224 | 347,352 | +1.2 % |
+| from a failed test to its report, 10,000 functions | 1,506.8 million | 1,523.1 million | +1.1 % |
+| the report of a failed test with 100 names of fields in 100 types | 216.5 million | 218.7 million | +1.0 % |
+| the size of the compiler as a file | 4,056,097 | 4,094,817 | +1.0 % |
+| a build without an edit | 250.0 million | 252.3 million | +0.9 % |
+| the seed in git | 6,204,247 | 6,259,550 | +0.9 % |
+| the first build of the compiler | 270.75 billion | 273.12 billion | +0.9 % |
+| the size of `DictionaryCopies` | 556,193 | 560,417 | +0.8 % |
+| a build after an edit of one function | 349.3 million | 351.6 million | +0.7 % |
+| functions that the first build of the compiler compiles | 3,924 | 3,951 | +0.7 % |
+| `list main --in main.gl`, 10,000 functions | 22.34 million | 22.50 million | +0.7 % |
+| the compiler as a file compiles its source | 19.50 billion | 19.63 billion | +0.6 % |
+| the `set` of this edit | 10.57 million | 10.63 million | +0.6 % |
+
+- *The small programs grow by one page of 4,096 bytes.* The run process is in each executable. Its code has 2 kB more, which passes the end of a page.
+- *The two losses* were +2.9 % and +4.9 %. The walk over the slots of a program compared each name with the blocks of types, and made one more list for each slot. Now it looks at the first letter of the name first. The search for the callers
+  of a constructor read all calls of types, also in a program without one. Now it asks for them only when the store had a program with such a call.
+- *The two rows with edits by others* move between 157 and 163 million on `main` too, so they say nothing about this step.
+- *A row that the table above does not have:* "answers that the first edit writes, a program where the run selects much" went from 2,397 to 2,641, 10.2 % more. The list for the approval did not name it, because the script that compared the runs
+  left it out. The program calls a function in a field, and this value can be a type too, so the store has about 6 answers about the constructors of each of its 40 types. The coordinator of the lands accepted it on 2026-12-31, on the word of the user
+  for this night: "Typical losses which are acceptable but a bit higher can go in". It is a count, and the instructions of the edits are at most 0.3 % more.
+
+**On the joined branch `types-and-invoke`,** with `invoke-as-in-julia` and `joined-language-2`, two more rows are worse: the check of 200 functions with 10 open calls each (+1.7 %), and a ring of 300 functions without written result types (+1.3 %). Both come from
+the branch of `invoke`. The check of each call that the run selects asks more than one time whether it is an `invoke` with written types (`find_known_method` and `binds_by_values`). Both could ask first whether the call has a written type at all, which
+almost no call has. Nobody measured this saving yet.
+
+*A test with a large program needs more memory:* the general code of `By` in the library calls a function that only the run knows, so the program of `OrderValueTest` has the constructors of all its types, 3,019 codes in place of 2,399. The file came over the
+limit of 3,500 MB, so it is two files now.
+
+**The calls that Giulia still refuses,** with the text that the user sees. A *gap* is a form that a later step closes, and a *rule* is a decision of Giulia.
+
+| The call | The text | Why |
+|---|---|---|
+| `make(Bool, 2)` | "Giulia has no call of this type that only the run knows yet, and Julia has one" | rule: `Bool(x)` of a number is not in the language by its name either, which says "write `x != 0`" |
+| `make(String, :a)` | "Giulia has no `String` of `Symbol` yet, and Julia has one" | gap: the call by the name has the same one |
+| `make(Symbol, 1)` | "Giulia has no `Symbol` of `Int64` yet, and Julia has one" | gap: the call by the name has the same one |
+| `Any[T, Box{T}, Two{T,Int}]` in a code for all types, four calls of the test | "the type T in a call that selects its method in the run is not in the language yet: a later part of step 4 of the plan `a call selects its method when the program runs`" | gap: a type parameter as an element of an array. `list = Any[]` and `push!(list, T)` have it too |
+| `make(Vector, [1.0])`, `make(Vector{Int})`, `make(Vector{Int}, undef, 2)` | "Giulia has no call of this type that only the run knows yet, and Julia has one" | gap: an array type as a function |
+| `make(Union{Nothing,Int}, 1)`, `make(Tuple{Int,Int}, (1, 2))`, `make(Nothing)`, `make(Real, 1)`, `make(Number, 1)`, `make(Any, 1)`, `make(DataType, 1)` | the same | gap: the call by the name is not in the language either |
+| `kind{V}` with `Tuple`, `Union` or `NamedTuple` in `kind` | "types in the braces of Tuple, when only the run knows this name, are not in the language yet" | gap |
+| `kind{V}` with a struct that takes no types | "the type Label takes no types in braces, as in Julia" | rule: the run ends, and Julia throws a `TypeError`. This is a choice of the assistant |
+| `kind{1}`, `kind{true}` | "the value 1 in braces at the place of a type is not in the language yet" | gap: `Box{1}` by its name has it too |
+| `type(values...)` and `action(values...)` with more than 12 values | "the call of a value with a list of more than 12 values is not in the language yet" | gap |
+| `kind{V}` with fewer types than `kind` takes, such as `Two{Int}` | "Two with fewer types in its braces than it takes, when only the run knows them, is not in the language yet" | gap: `Two{Int}` by its name is a value |
+| `result = action(values...)` with a function that gives no value | "the called function gives no value, and the place of its call needs one" | rule: [decision 131](../../documentation/design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none) |
+
 ### Two designs for the test sets of ProjecturEd
 
 The owner approved on 2026-12-28 that both are built on a branch, in this order, without a land. The counts come from the fifth run of the platform tests of ProjecturEd and from the kernel tests. Stock Julia gives the results
@@ -3442,9 +3718,9 @@ In 12 of them it is `walk_document` of the editor, and in one it is a loop over 
 - [x] `fieldnames(Tuple{Int,Int})`, `fieldnames(typeof(item))`, `propertynames((1, 2))` and `propertynames(item)` give the numbers of the parts, `(1, 2)`, also when only the run knows the tuple.
 - [x] `isdefined(item, name)` takes a name of an open type, a symbol or a number, as `getfield` does. Each other value throws the `TypeError` of Julia.
 - [x] `isdefined(item, :a)` and `hasproperty(item, :a)` are `false` for a tuple that only the run knows. They ended the run before.
-- [ ] A loop over the call itself, `for name in fieldnames(typeof(item))`. This is the open question below. Until then, the run ends for a tuple with a part, with a text that names the other way to write it.
+- [x] A loop over the call itself, `for name in fieldnames(typeof(item))`. It is way B below. The branch is `open-field-names`, from `main` 008e6057b.
 
-**An open question to the owner: the type of `name` in a loop over the call itself.**
+**The type of `name` in a loop over the call itself. The owner chose way B on 2026-12-30** ([decision 341](../../documentation/design/architecture-decisions.md#341-a-name-of-a-field-in-a-loop-is-a-symbol-or-a-number)).
 
 ```julia
 for name in fieldnames(typeof(item))      # item::Any
@@ -3452,9 +3728,9 @@ for name in fieldnames(typeof(item))      # item::Any
 end
 ```
 
-The rule of today gives `name` the type `Symbol`. It is a part of an answer of the owner of 2026-12-23. In Julia, `name` has the type `Union{Int,Symbol}`.
+The rule of 2026-12-23 gave `name` the type `Symbol`. It was a part of an answer of the owner. In Julia, `name` has the type `Union{Int,Symbol}`.
 
-| | A: the rule stays (built now) | B: `name` has an open type |
+| | A: the rule of 2026-12-23 | B: `name` has an open type (chosen) |
 |---|---|---|
 | A tuple in `item` | the run ends, and no `catch` takes the end | the loop gets the numbers, as in Julia |
 | The 59 such loops of the converted editor | compile as today | the name goes to `setproperty!`, `getproperty`, `fieldtype` or `hasfield` in at least 12 of them. These functions refuse a name of an open type today |
@@ -3462,15 +3738,25 @@ The rule of today gives `name` the type `Symbol`. It is a part of an answer of t
 
 Stock Julia 1.12.7 takes 70 to 140 ns when it knows the struct, and 400 ns when it knows neither the struct nor the names. The times are from 2026-12-28, while other programs ran on the computer.
 
-**The proposal of the assistant:** B, together with the exact code for each method. There the compiler knows the type of `item`, so `name` is a `Symbol` or an `Int` again, and the time of A stays. Then `setproperty!`, `getproperty` and `fieldtype`
-take a name of an open type too.
+Where the compiler knows the type of `item`, as in the exact code of a method, `name` is a `Symbol` or an `Int` again, and the time of A stays.
+
+What the step has, with choices of the assistant:
+
+- *The call `fieldnames(typeof(item))` has the type `Tuple{Vararg{Union{Int,Symbol}}}`.* It had the type `Any`. The loop is then a loop over an open tuple, and `write_names_loop!` is gone.
+- *Each function that finds a field or a property takes a name of an open type.* A function with a `T` that only the run knows has the methods `hasfield(value::Any, name::Any)` and `fieldtype(value::Any, name::Any)` of the language.
+- *`hasfield`, `hasproperty`, `getproperty` and `setproperty!` throw a `MethodError` for a value that is no symbol,* as Julia does. The question to the owner named the `TypeError` for all functions. Only `getfield`, `setfield!`, `isdefined` and
+  `fieldtype` throw it in Julia.
+- *`getproperty(pair, 1)` is `pair[1]`,* and `fieldtype(T, 1)` is the type of the first field.
+- *A place changes each part of a tuple.* `push!(found, (name = name, list_view = nothing))` of the editor has a `name` of an open type and rows of the type `@NamedTuple{name::Symbol,list_view::Union{Nothing,Symbol}}`. The place took
+  only a tuple whose parts all have the types of the row. Now it changes each part, as `convert` of Julia does (`changes_parts` in `compiler/Subtype.gl`). A part that needs a method of `convert` stays an error of the edit.
+- *42 loops of the converted editor can lose a form of the converter:* it writes `names = fieldnames(typeof(value))` before the loop. The converter is the work of another session.
 
 **A type parameter that only the run knows.** `fieldcount(T)`, `fieldnames(T)`, `hasfield(T, name)` and `fieldtype(T, name)` with `value::T` ended the run when only the run knew `T`, also for a plain struct: "the type T in a call that selects its method in
 the run is not in the language yet". `return T` and `isabstracttype(T)` worked there. The converted editor has such a call at 14 places. The session that coordinates the work agreed to this step on 2026-12-28.
 
 - [x] The general code asks the run process for `T`, as it does for `isabstracttype(T)` (`names_run_type`, `get_asked_type`).
 - *Stays a stop:* `fieldtype(Box{T}, :value)` and `hasfield(Box{T}, :value)` with a symbol in the text. This symbol holds the number of the field of `Box`, and the run process finds a field only by its name. `fieldtype(Box{T}, name)` works.
-- *Stays a stop:* `fieldtype(T, fieldnames(T)[1])`. The name has an open type there, and `fieldtype` and `hasfield` take only a `Symbol`. `fieldtype(T, fieldnames(T)[1]::Symbol)` works. Way B needs the open name too.
+- [x] `fieldtype(T, fieldnames(T)[1])`, whose name has an open type. It works since way B above.
 - *Stays a stop:* `compute(T, name)` with a function value `compute` and a `T` that only the run knows. `is_field(T, name)` with the name of a function works.
 - *Two small differences to Julia, also with `type::Type` in place of `T`:* `fieldnames(Union{Int,Label})` of a type that only the run knows gives an `ArgumentError`, and in Julia a `MethodError`. The `FieldError` of `fieldtype(Pack, :size)` holds the type `Pack`, and
   in Julia `Pack{T}`, the struct without its `where`.
@@ -3637,6 +3923,8 @@ pair of them is a value in a box: 462,000 characters, 446,000 numbers and 197,00
   refuses `take(; steps::Tuple = (), first::Any = steps[1])` with "`()` has no part", and `take(; n::Union{Nothing,Int} = nothing, m::Int = n + 1)`, also when each call gives the first keyword. Stock Julia takes both
   methods, and only a call without the first keyword throws. The repair needs a code for the default values that knows the written types of the keywords, or an error of the run in place of the refusal: a design step.
   The random programs do not read a keyword with an open tuple type in a later default value (`make_arguments_text` in `test/RandomLanguageProgram.jl`).
+- **The values of a tuple in a call of a type in braces, in a general code.** `Grid{T}(rows::Rows, others::Tuple{Int,Int}) where {T} = Grid{T,2}(rows, others...)` works when the call knows the type of `rows`. When only the
+  run knows it, the run stops with "the type T in a call that selects its method in the run is not in the language yet". The same call with the values one by one works.
 
 ## 20. What the design of step 5 starts from
 
@@ -4332,3 +4620,17 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 - The run brought 437 lists for all 100 methods with type parameters. The trial had 122 of them. Step 4 measures all.
 - Up to 1.2 ms of a draw goes into the look ups that are left. Most of them are in methods without a type parameter, which the exact codes of this design do not reach.
 - The whole editor has more types than the JSON editor. Its count of codes is not known.
+
+## 23. A type that only the run knows: the forms after step 4.5
+
+Written on 2026-12-30. The packages that a table needs have texts that compute a type and use it. "Giulia converter" sent five of them, and each one ran on the branch of [step 4.5](#the-design-of-step-45-a-type-is-a-function) against stock Julia. One of them works:
+`K = keytype(inner)`, `V = valtype(inner)` and then `Kept{K, V, F, D}(default, inner)`. The others need the forms below. This section has no decision and no design. The work needs a word of the user first.
+
+| Nr. | The form | What Giulia says on the branch |
+|---|---|---|
+| 1 | `promote_type(S, T)` as a function, also as a value, as in `mapreduce(eltype, promote_type, columns)` and `promote_type(S, T) <: T` | "there is no function or struct promote_type". The same text with an own function of two types works |
+| 2 | an array of a type that only the run knows: `Vector{S}(undef, count)` with `S = typeof(value)`. The text has `similar(Vector{S}, count)`, and the language has no `similar` | "`undef`: write `Vector{T}(undef, count)` for an array with `count` elements, and `T[]` for an empty array" |
+| 3 | a type of an array as a value that is called: `make_array_type(T, 1)(undef, count)`, where the function gives `Array{T, N}` | the same text |
+| 4 | a computed type in the braces of a type that `convert` takes: `convert(AbstractArray{nonmissingtype(T)}, x)` | "`nonmissingtype(T)`: a type is `Int`, …". With a variable `S` in the braces: "S is a variable here" |
+
+Forms 2 and 3 need the same thing: the run makes an array from a type value, as `T[]` does in a general code. Form 4 needs `convert` with a type that only the run knows, which step 4.5 left out.

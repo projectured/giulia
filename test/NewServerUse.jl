@@ -17,6 +17,12 @@ const get_server_program = OncePerProcess{String}() do
 end
 
 """
+How often a server searches for free memory when it takes in or compiles the whole compiler: as often as that of a person, because the setting `GIULIA_SEARCH_EACH` of the
+tests makes this work 15 to 20 % more expensive. With `GIULIA_SEARCH_IN_SERVER=1`, as in the run of each night, it searches as often as the servers of the other tests.
+"""
+get_search_of_large_server() = get(ENV, "GIULIA_SEARCH_IN_SERVER", "") == "1" ? ENV["GIULIA_SEARCH_EACH"] : nothing
+
+"""
 Start the server of a folder. Return its process when it is ready. With a seed, each edit gives the same numbers to its new things in each run. `settings` are
 those of the compiler. With others than before, the server checks each program again. `search_each` is the count of new values between two searches for free
 memory, in the server and in its run processes. `server` is the path of the server, and `errors` gets what it prints about its own faults. With `has_one_processor`, the
@@ -64,6 +70,17 @@ function run_store_query(folder, query, values...)
 end
 
 """
+The reads without a row in `readers`, for each record that a state names: the number of the question, and that of the answer that read it. An edit finds an answer only through these rows, so
+a store with a missing row can keep the old answer after an edit. The versions of the compiler, of the kinds 3 and 8, and the possible slots of a call, of the kind 52, have no rows.
+"""
+function list_missing_readers(folder)
+    rows = Set((read, reader) for (read, reader) in run_store_query(folder, "SELECT question, reader FROM readers"))
+    records = run_store_query(folder, "SELECT DISTINCT question, reads FROM records WHERE number IN (SELECT abs(record) FROM states)")
+    reads = ((Int(read), reader) for (reader, bytes) in records for read in reinterpret(Int32, Vector{UInt8}(bytes))[1:2:end] if !(read % 64 in (3, 8, 52)))
+    return filter!(!in(rows), unique!(collect(reads)))
+end
+
+"""
 The parts that things got with a program: the long number of the thing, the part, and its version, or `nothing` when the thing lost it. The first program of a line can
 also have rows with the versions of its parent, which are not here. The number of the version of a definition is no part of its text, and `VersionModel.jl` reads it.
 """
@@ -99,6 +116,12 @@ function is_same_in_limit(found::AbstractDict, expected::AbstractDict)
 end
 is_same_in_limit(found::Vector, expected::Vector) = all(((value, other),) -> is_same_in_limit(value, other), zip(found, expected))
 is_same_in_limit(found, expected) = isequal(found, expected)
+
+"The number of the last program of a branch."
+find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"program\": (\\d+)"), last(send("branches")))[1])
+
+"The long number of the struct with a name that is new in a program."
+read_struct_number(folder, program, name) = only(row[1] for row in read_new_parts(folder, program) if startswith(row[1], "~") && row[2] == Giulia.PART_NAME && row[3] == name)
 
 "The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
 const KIND_ROOM = 64

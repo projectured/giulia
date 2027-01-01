@@ -263,6 +263,24 @@ function test_request_takes_a_call_without_a_value_at_the_end_of_a_path()
         RequestCase("(sum_rows(table); add_row!(table, 5))", "arguments: table; value: none; results: -")]) == ""
 end
 
+# A call with a list and an `invoke` can stand at the end as each other call, also when the function gives no value.
+function test_request_takes_a_list_call_and_an_invoke_without_a_value_at_its_end()
+    return find_wrong_request([
+        RequestCase("add_row!((table, 5)...)", "arguments: table; value: none; results: -"),
+        RequestCase("x = total\nadd_row!(table, [x]...)", "arguments: table, total; value: none; results: x::Int"),
+        RequestCase("(x = total; add_row!(table, (x,)...))", "arguments: table, total; value: none; results: x::Int"),
+        RequestCase("let x = 5\n    add_row!((table, x)...)\nend", "arguments: table; value: none; results: -"),
+        RequestCase("total > 2 ? add_row!((table, 5)...) : 1", "arguments: table, total; value: Union{Nothing,Int}; results: -"),
+        RequestCase("total > 2 ? add_row!((table, 5)...) : add_row!(table, 6)", "arguments: table, total; value: none; results: -"),
+        RequestCase("println([total]...)", "arguments: total; value: none; results: -"),
+        RequestCase("invoke(add_row!, Tuple{Table,Int}, table, 5)", "arguments: table; value: none; results: -"),
+        RequestCase("total > 2 ? invoke(add_row!, Tuple{Table,Int}, table, 5) : 1", "arguments: table, total; value: Union{Nothing,Int}; results: -"),
+        RequestCase("invoke(sum_rows, Tuple{Table}, table)", "arguments: table; value: Int; results: -"),
+        RequestCase("error([\"no\"]...)", "arguments: -; value: none; results: -"),
+        RequestCase("sum_rows((table,)...)", "arguments: table; value: Int; results: -"),
+        RequestCase("total > 2 ? sum_rows((table,)...) : 1", "arguments: table, total; value: Int; results: -")]) == ""
+end
+
 # A request that ends with a throw, or whose each path ends with `error`, gives no value.
 function test_request_that_ends_with_a_throw_gives_none()
     return find_wrong_request([
@@ -319,6 +337,17 @@ function test_request_code_reaches_the_slot_of_the_type_of_its_value()
            has_value_slot(program, "typeof(total)", "DataType") && has_value_slot(program, "x = nothing\nx", "Nothing") &&
            has_value_slot(program, "values = Any[]\npush!(values, point)\nvalues[1]", "Any") &&
            describe_request(program, "x = nothing\n1") == "arguments: -; value: Int; results: x::Nothing"
+end
+
+# The default value of an argument or of a keyword is computed before the closure hides the variable with its name.
+function test_request_gives_a_closure_the_variables_of_its_default_values()
+    return find_wrong_request([
+        RequestCase("((x; size = total) -> x + size)(1)", "arguments: total; value: Any; results: -"),
+        RequestCase("((x, y = total) -> x + y)(1)", "arguments: total; value: Any; results: -"),
+        RequestCase("((x::Int; size::Int = total) -> x + size)(1)", "arguments: total; value: Int; results: -"),
+        RequestCase("((total; size = total) -> total + size)(1)", "arguments: -; value: Any; results: -"),
+        RequestCase("((x; total = 2) -> x + total)(1)", "arguments: -; value: Any; results: -"),
+        RequestCase("((x; total = 2, size = total) -> x + size)(1) + total", "arguments: total; value: Any; results: -")]) == ""
 end
 
 # Stock Julia runs each request as a function, with these types for its value and for its variables. The folder `comparison` asks Julia again.

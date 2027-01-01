@@ -1,0 +1,487 @@
+# A small program that edits itself and changes itself: shapes with a picture, cells that hold closures, and functions that wait in tasks. `ChangeChecks.gl` has its tests, and the comparison
+# `program-changes` gives it random edits.
+#
+# A function that waits on a stack stops a change when its code is another one in the new version. So a check calls only functions that no caller copies (`@noinline`) and whose result has the same
+# type in each version.
+
+# ---------------------------------------------------------------------------------------------------------------------------- the part that the versions change
+
+abstract type Shape end
+
+struct Circle <: Shape
+    radius::Int
+end
+
+struct Square <: Shape
+    side::Int
+end
+
+mutable struct Board
+    shape::Shape
+end
+
+# A cell keeps a closure, or a function as a value.
+struct Cell
+    compute::Any
+end
+
+const COLORS = make_colors()
+const MARKS = make_marks()
+const LEVEL = ScopedValue(1)
+const HIDDEN_NAMES = [describe_hidden(1)]
+
+function make_colors()
+    return ["red", "green"]
+end
+
+# The value of `MARKS`, which only a cell reads. So a version can read it for the first time after a change.
+function make_marks()
+    return ["mark"]
+end
+
+function get_scale()
+    return 2
+end
+
+function measure_title(title::String)
+    return length(title)
+end
+
+function describe_shape(circle::Circle)
+    return string("circle ", circle.radius * get_scale())
+end
+
+function describe_shape(square::Square)
+    return string("square ", square.side)
+end
+
+@noinline function describe_any(shape::Shape)
+    return describe_shape(shape)
+end
+
+@noinline function make_shapes()
+    return Any[Circle(3), Square(4)]
+end
+
+@noinline function draw_picture()::String
+    parts = String[]
+    for shape in make_shapes()
+        push!(parts, describe_any(shape))
+    end
+    for index in 1:length(COLORS)
+        push!(parts, string(COLORS[index]))
+    end
+    push!(parts, string("work ", work_once(10)))
+    return join_texts(parts, ", ")
+end
+
+# No caller copies this function, so a task that calls it and waits does not hold its code.
+@noinline function work_once(count::Int)
+    return count + 1
+end
+
+# A task that waits holds a copy of this small function.
+function get_step()
+    return 0
+end
+
+@noinline function make_label_cell(title::String, count::Int)
+    return Cell(() -> string(title, " ", measure_title(title) + count))
+end
+
+@noinline function make_mark_cell()
+    return Cell(() -> MARKS)
+end
+
+@noinline function make_level_cell()
+    return Cell(() -> string("level ", LEVEL[]))
+end
+
+# A cell with a function that a version deletes.
+@noinline function make_note_cell()
+    return Cell(get_note)
+end
+
+function get_note()
+    return "a note"
+end
+
+# A cell whose closure calls the closure of another cell, which can be one of another version.
+@noinline function make_outer_cell(cell::Cell)
+    return Cell(() -> string("(", cell.compute(), ")"))
+end
+
+# A cell whose closure describes the shape of a board. The version of the closure can have no method for this shape.
+@noinline function make_board_cell(board::Board)
+    return Cell(() -> string("board ", describe_any(board.shape)))
+end
+
+# A task that starts later.
+@noinline function make_work(title::String, count::Int)
+    return Task(() -> string("work ", title, " ", measure_title(title) + count))
+end
+
+# No function of the program calls these, so the file does not have them, and only new code brings the struct and the closure.
+struct Hidden
+    count::Int
+end
+
+function make_hidden(count::Int)
+    return Hidden(count)
+end
+
+@noinline function describe_hidden(count::Int)
+    return string(make_hidden(count))
+end
+
+# A result with so many fields has a place in the memory of the caller, so the call gives the address of this place before its other arguments.
+struct HiddenSizes
+    first::Int
+    second::Int
+    third::Int
+    fourth::Int
+    fifth::Int
+    sixth::Int
+end
+
+@noinline function measure_hidden(count::Int)
+    return HiddenSizes(count, 2 * count, 3 * count, 4 * count, 5 * count, 6 * count)
+end
+
+@noinline function make_hidden_cell(title::String)
+    return Cell(() -> string(title, " is hidden"))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- functions that wait
+
+mutable struct Gate
+    is_open::Bool
+end
+
+@noinline function wait_for_gate(gate::Gate)
+    while !gate.is_open
+        yield()
+    end
+    return 1
+end
+
+@noinline function open_gate(gate::Gate, task::Task)::String
+    gate.is_open = true
+    return string(fetch(task))
+end
+
+@noinline function hold_in_task(gate::Gate)
+    return string("held ", wait_for_gate(gate))
+end
+
+@noinline function hold_with_step(gate::Gate)
+    return string("step ", wait_for_gate(gate) + get_step())
+end
+
+@noinline function make_waiting_task(gate::Gate)
+    return Task(() -> string("the closure held ", wait_for_gate(gate)))
+end
+
+# This function waits, and then it makes a closure with a copy of a small function.
+@noinline function hold_and_make(gate::Gate)
+    wait_for_gate(gate)
+    cell = Cell(() -> string("made with ", get_made_text()))
+    return cell.compute()
+end
+
+function get_made_text()
+    return "one"
+end
+
+@noinline function change_inside(version::Int)::String
+    return string("inside: ", get_refusal(version))
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the part that stays
+
+@noinline function get_first_version()::Int
+    return get_new_code().own.program
+end
+
+# Edit the program, and return the number of the new version.
+@noinline function make_version(text::String)::Int
+    return edit_program(text).version
+end
+
+# Change the program to a version. The process has the version then, and `find_wrong_code` finds no fault.
+@noinline function change_and_check(version::Int)
+    change_program(version)
+    check_text(find_wrong_code(), "")
+    return
+end
+
+@noinline function change_to_text(text::String)::Int
+    version = make_version(text)
+    change_and_check(version)
+    return version
+end
+
+# Delete a definition as `giulia delete` does, and return the number of the new version.
+@noinline function delete_definition(name::String)::Int
+    return make_program_edit!(get_new_code(), "", 0, EditCommand("delete", [name], "")).version
+end
+
+# Why the program can not change to a version now, or "" after the change.
+@noinline function get_refusal(version::Int)::String
+    try
+        change_program(version)
+    catch exception
+        if exception isa ChangeException
+            return exception.message
+        end
+        rethrow()
+    end
+    return ""
+end
+
+@noinline function describe_exception(exception::Any)::String
+    if exception isa MethodError
+        return "no method"
+    elseif exception isa CodeException
+        return exception.message
+    elseif exception isa EditException
+        return exception.message
+    elseif exception isa ChangeException
+        return exception.message
+    elseif exception isa ErrorException
+        return exception.msg
+    end
+    return "another exception"
+end
+
+@noinline function call_cell(cell::Cell)::String
+    try
+        return string(cell.compute())
+    catch exception
+        return describe_exception(exception)
+    end
+end
+
+# The value of a new code as a text. The code can use the variables `cells` and `version`.
+@noinline function run_text(text::String, cells::Vector{Cell}, version::Int)::String
+    try
+        return string(run_code(parse_code(text), (; cells, version)))
+    catch exception
+        return describe_exception(exception)
+    end
+end
+
+@noinline function have_same_value(first::Cell, second::Cell)::Bool
+    return first.compute() === second.compute()
+end
+
+@noinline function are_same(first::Cell, second::Cell)::Bool
+    return first.compute === second.compute
+end
+
+@noinline function change_and_give(version::Int, value::Any)
+    change_program(version)
+    return value
+end
+
+# Compare the table of now with the program of the version: each function has the code that the compiler gives for the version, and the table has each slot that this code uses. The check looks at each
+# slot, so it does not depend on the search for the changed codes. The result is "" when all is right.
+@noinline function find_wrong_code()::String
+    new_code = get_new_code()
+    start_reading_program!(new_code)
+    process = new_code.process
+    table = process.tables[1]
+    program = new_code.open.bound.program
+    faults = String[]
+    checks = TableCheck[]
+    has_gone_code = false
+    for number in list_table_numbers(new_code.own, table)
+        code = find_value(table.codes, number)
+        has_gone_code = has_gone_code || code == NO_CODE
+        if !has_table_slot(process, table, number) || code == WAITING_CODE || code > WAITING_CODE && process.jump_tables[code] != 0
+            continue
+        end
+        slot = find_process_slot!(new_code, number)
+        text = get_text(program.names, slot)
+        if is_type_slot(program.names, slot) || has_slot_start(program.names, slot, FORMS_SLOT_START) && find_slot_code!(program, slot) == ""
+            # The process keeps each type, and the block of a type that the run made.
+            continue
+        elseif get_process_number!(new_code, slot) != number
+            push!(faults, string("old ", text))
+        elseif code == CODE_OF_FILE
+            push!(checks, TableCheck(number, text, find_direct_code!(program, slot)))
+        elseif starts_with(get_text(process.names, code), "refused ")
+            if takes_called_values(program, slot)
+                push!(faults, string("refused ", text))
+            end
+        elseif read_table_code!(new_code, number, find_direct_code!(program, slot), faults) != get_text(process.names, code)
+            push!(faults, string("missed ", text))
+        end
+    end
+    if has_gone_code
+        for check in checks
+            read_table_code!(new_code, check.number, check.code, faults)
+        end
+    end
+    if new_code.now != 1
+        find_changed_file_codes!(faults, new_code, checks)
+    end
+    end_reading_program!(new_code)
+    if length(checks) < 100
+        push!(faults, "too few functions")
+    end
+    return join_texts(faults, "; ")
+end
+
+# A slot whose entry is that of the file, and the answer of the compiler about its code in the version of now.
+struct TableCheck
+    number::Int
+    slot::String
+    code::String
+end
+
+# The slots with the code of the file must have the same code in the first version and in the version of now.
+function find_changed_file_codes!(faults::Vector{String}, new_code::NewCode, checks::Vector{TableCheck})
+    now = new_code.now
+    use_version!(new_code, 1)
+    program = new_code.open.bound.program
+    changed = TableCheck[]
+    first_names = String[]
+    for check in checks
+        code = find_direct_code!(program, get_number!(program.names, check.slot))
+        if code != check.code
+            push!(changed, check)
+            push!(first_names, read_table_code!(new_code, check.number, code, String[]))
+        end
+    end
+    use_version!(new_code, now)
+    for index in 1:length(changed)
+        if read_table_code!(new_code, changed[index].number, changed[index].code, String[]) != first_names[index]
+            push!(faults, string("missed ", changed[index].slot))
+        end
+    end
+end
+
+# The numbers of all slots that a table can have.
+function list_table_numbers(own::OwnStore, table::CodeTable)::Vector{Int}
+    numbers = Int[]
+    for number in 1:own.last_slot
+        push!(numbers, number)
+    end
+    for number in table.codes.keys
+        if number > own.last_slot
+            push!(numbers, number)
+        end
+    end
+    return numbers
+end
+
+function find_direct_code!(program::Program, slot::Int)::String
+    return find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
+end
+
+# Whether the function of a slot such as `called f(Any)` has a method for this count of values. The code of its type names the entries of its calls.
+function takes_called_values(program::Program, slot::Int)::Bool
+    code = find_slot_code!(program, get_called_type_slot(program, slot))
+    return code != "" && has_number(read_code(program, code).slots, slot)
+end
+
+# The name of a code in the version that the compiler works on. A slot that the code uses and that the table of now does not have is a fault.
+function read_table_code!(new_code::NewCode, number::Int, text::String, faults::Vector{String})::String
+    if text == ""
+        return "no code"
+    end
+    program = new_code.open.bound.program
+    code = read_code(program, text)
+    table = new_code.process.tables[1]
+    numbers = Int[]
+    for used in code.slots
+        used_number = get_process_number!(new_code, used)
+        push!(numbers, used_number)
+        # A code of the file can name a method that the build left out. It has an entry that makes the code at the first call.
+        is_left_out = find_value(table.codes, number) == CODE_OF_FILE && find_value(table.codes, used_number) != NO_CODE
+        if !is_left_out && !has_table_slot(new_code.process, table, used_number)
+            push!(faults, string("no ", get_text(program.names, used), " for the slot ", number))
+        end
+    end
+    return make_code_name(number, fill_slot_numbers(code.text, numbers))
+end
+
+# ------------------------------------------------------------------------------------------------------------------- the commands of the comparison
+
+mutable struct ChangeState
+    board::Board
+    cells::Vector{Cell}
+    works::Vector{Task}
+end
+
+# Answer the commands of the comparison `program-changes`. Each command and each answer ends with a byte 4. A task waits all the time.
+function answer_changes()
+    gate = Gate(false)
+    @async hold_with_step(gate)
+    state = ChangeState(Board(Circle(3)), Cell[], Task[])
+    while true
+        command = read_command()
+        if command == ""
+            gate.is_open = true
+            return
+        end
+        write_text(1, combine_texts([answer_change_command(state, command), "\x04"]))
+        yield()
+    end
+end
+
+@noinline function read_command()::String
+    bytes = UInt8[]
+    byte = make_bytes(1)
+    while read_bytes!(0, byte, 1, 1) == 1 && byte[1] != 4
+        push!(bytes, byte[1])
+    end
+    return make_text(bytes)
+end
+
+@noinline function answer_change_command(state::ChangeState, command::String)::String
+    if starts_with(command, "edit\n")
+        try
+            return string(edit_program(get_text_part(command, 6, ncodeunits(command))).version)
+        catch exception
+            return describe_exception(exception)
+        end
+    end
+    words = split_words(command)
+    if words[1] == "first"
+        return string(get_first_version())
+    elseif words[1] == "change"
+        return get_refusal(parse(Int, words[2]))
+    elseif words[1] == "check"
+        return find_wrong_code()
+    elseif words[1] == "draw"
+        return draw_picture()
+    elseif words[1] == "keep"
+        return keep_closure!(state, words)
+    elseif words[1] == "call"
+        return call_cell(state.cells[parse(Int, words[2])])
+    elseif words[1] == "same"
+        return string(have_same_value(state.cells[parse(Int, words[2])], state.cells[parse(Int, words[3])]))
+    elseif words[1] == "show"
+        state.board.shape = make_shapes()[parse(Int, words[2])]::Shape
+        return ""
+    end
+    return string(fetch(schedule(state.works[parse(Int, words[2])])))
+end
+
+@noinline function keep_closure!(state::ChangeState, words::Vector{String})::String
+    title = words[3] == "-" ? "" : words[3]
+    if words[2] == "label"
+        push!(state.cells, make_label_cell(title, parse(Int, words[4])))
+    elseif words[2] == "marks"
+        push!(state.cells, make_mark_cell())
+    elseif words[2] == "board"
+        push!(state.cells, make_board_cell(state.board))
+    elseif words[2] == "outer"
+        push!(state.cells, make_outer_cell(state.cells[parse(Int, words[3])]))
+    else
+        push!(state.works, make_work(title, parse(Int, words[4])))
+    end
+    return ""
+end

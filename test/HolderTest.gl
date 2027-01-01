@@ -424,8 +424,8 @@ function test_kept_names_of_run()
     # The layout of a struct reads the answers for `getproperty(Any)` and for `setproperty!(Any)`.
     check_number(count_stored_answers(server, ASK_TAKES_PROPERTY, ""), 2)
     check_parts(change_good(server, "main", "set", String[], "const LIMIT = 3"), ["\"passed\": 1, \"problems\": []"])
-    # The answers for `getproperty(Box)` and for `setproperty!(Box)` came to them.
-    check_number(count_stored_answers(server, ASK_TAKES_PROPERTY, ""), 4)
+    # The answers for `getproperty(Box)` and for `setproperty!(Box)` came to them, and those for the two functions themselves, which name the methods for a name of a type.
+    check_number(count_stored_answers(server, ASK_TAKES_PROPERTY, ""), 6)
     end_test_server(server)
     return true
 end
@@ -1093,9 +1093,11 @@ function measure_request_memory(reserve::String, functions::String)::Int
     return size
 end
 
-# All memory of the process of a request goes back at its end, so it searches late for free memory when the machine has more than the reserve.
+# All memory of the process of a request goes back at its end, so it searches late for free memory when the machine has more than the reserve. An arena frees the garbage of an answer without a
+# search, so the difference is clear only without arenas.
 function test_late_search_of_request()
     declares(outside_effect)
+    set_environment("GIULIA_ARENAS", "0")
     functions = make_work_functions(5000, 0)
     late = measure_request_memory("0", functions)
     usual = measure_request_memory("100000000", functions)
@@ -1111,7 +1113,7 @@ const ERROR_NUMBER_PROGRAM = """
 
     function test_error_number()
         declares(outside_effect)
-        ccall((:delay_searches, RUNTIME), Cvoid, (Int,), 0)
+        ccall((:delay_searches, RUNTIME), Cvoid, (Int, Int), 0, 100)
         place = ccall((:__errno_location, LIBC), Int, ())
         ccall((:memset, LIBC), Int, (Int, Int32, Int), place, Int32(17), 1)
         GC.gc()

@@ -118,8 +118,8 @@ function has_own_lines(node::Node)
     if is_list_loop(node)
         return false
     end
-    return (node.kind == NODE_BLOCK || node.kind == NODE_IF) && node.name == 0 || is_struct(node) || node.kind == NODE_FUNCTION && !is_maintained_condition(node) && !is_precompile_line(node) ||
-           node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_LET
+    return (node.kind == NODE_BLOCK || node.kind == NODE_IF) && node.name == 0 || has_field_lines(node) || node.kind == NODE_FUNCTION && !is_maintained_condition(node) && !is_precompile_line(node) ||
+           node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_LET && !is_own_test(node)
 end
 
 # -------------------------------------------------------------------------------------------------------------------------- parser
@@ -318,7 +318,7 @@ function is_definition_start(parser::Parser)
     end
     return is_keyword(token, NAME_STRUCT) || is_keyword(token, NAME_CONST) ||
            token.kind == TOKEN_NAME && token.name == NAME_MUTABLE && is_keyword(parser.tokens[parser.place + 1], NAME_STRUCT) ||
-           token.kind == TOKEN_NAME && token.name == NAME_ABSTRACT && is_block_start(parser)
+           is_type_line_start(parser)
 end
 
 # `quote … end`. The first token is the `quote`.
@@ -374,7 +374,7 @@ function parse_quoted_value!(parser::Parser, start::Token)::Node
     leave_quote!(parser, was_in_code, kept_count)
     leave_construct!(parser, context)
     restore_tokens!(parser, tokens)
-    if code.kind == NODE_NAME && !is_value_mark(get_text(parser.names, code.name)) && !is_method_operator(code.name)
+    if code.kind == NODE_NAME && !is_value_mark(get_text(parser.names, code.name)) && !is_operator_function(code.name)
         return finish_node(parser, start, NODE_SYMBOL, code.name, Node[])
     elseif is_literal(code) && code.kind != NODE_SYMBOL || is_based_number(parser.text, code)
         return code
@@ -629,7 +629,8 @@ end
 
 # Whether the name of a node is a name or a type, in which the name of a value can stand.
 function has_name_or_type(node::Node)
-    return node.name != 0 && node.kind != NODE_TEXT && node.kind != NODE_INTEGER && node.kind != NODE_BOOL && node.kind != NODE_CHARACTER && node.kind != NODE_COMMAND && node.kind != NODE_OTHER
+    return node.name != 0 && node.kind != NODE_TEXT && node.kind != NODE_INTEGER && node.kind != NODE_BOOL && node.kind != NODE_CHARACTER && node.kind != NODE_COMMAND && node.kind != NODE_PATTERN &&
+           node.kind != NODE_OTHER
 end
 
 # Add the number of each value in a tree, in the order of the tree, when it is not there yet.
@@ -799,7 +800,7 @@ function print_line_call!(printer::Printer, node::Node, rest::Int)
         else
             print_value!(printer, part, false, 0)
         end
-        if !can_start_part(printer, part_count + 1) || index < length(node.children) && ends_with_async(printer, part)
+        if !can_start_part(printer, part_count + 1) || index < length(node.children) && (ends_with_async(printer, part) || ends_with_operator(printer, part))
             remove_bytes!(printer, part_count)
             printer.line_start = part_line
             print_parts!(printer, part, true, 0)

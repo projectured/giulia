@@ -358,6 +358,19 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("(-)(a)", "-a"),
         PrintedText("(!)(a)", "!a"),
         PrintedText("(+)(a...)", "(+)(a...)"),
+        PrintedText("m[:, 1]", "m[:, 1]"),
+        PrintedText("m[1, (:)]", "m[1, :]"),
+        PrintedText("m[ : ]", "m[:]"),
+        PrintedText("f(:)", "f(:)"),
+        PrintedText("f(:; key = :)", "f(:; key = (:))"),
+        PrintedText("(:, 1)", "(:, 1)"),
+        PrintedText("(:)", "(:)"),
+        PrintedText("x === (:)", "x === (:)"),
+        PrintedText("x ? (:) : 1", "x ? (:) : 1"),
+        PrintedText("(:)(1, 3)", "1:3"),
+        PrintedText("m[:a, :]", "m[:a, :]"),
+        PrintedText("x isa typeof(:)", "x isa typeof(:)"),
+        PrintedText("x::typeof(:)", "x::Colon"),
         PrintedText("(-)(1, a..., b).c", "(-)(1, a..., b).c"),
         PrintedText("Tuple( a )[1]", "Tuple(a)[1]"),
         PrintedText("Tuple(x+1 for x in a if x>b)", "Tuple(x + 1 for x in a if x > b)"),
@@ -422,6 +435,42 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("(a >>> 1) * 2", "(a >>> 1) * 2"),
         PrintedText("xor(a, b) & 1", "xor(a, b) & 1"),
         PrintedText("[a, b][1]", "[a, b][1]"),
+        PrintedText("[a;b]", "[a; b]"),
+        PrintedText("[a\n b]", "[a; b]"),
+        PrintedText("[a;\n b;\n]", "[a; b]"),
+        PrintedText("[ a ; ]", "[a;]"),
+        PrintedText("Int[a; b; a]", "Int[a; b; a]"),
+        PrintedText("Vector{Int}[a;]", "Vector{Int}[a;]"),
+        PrintedText("[a...; b]", "[a...; b]"),
+        PrintedText("[[a; b]; [a, b]]", "[[a; b]; [a, b]]"),
+        PrintedText("[a - b; -b]", "[a - b; -b]"),
+        PrintedText("vcat(a, b)", "vcat(a, b)"),
+        PrintedText("typed_vcat(Int, a, b)", "typed_vcat(Int, a, b)"),
+        PrintedText("[a; b][1]", "[a; b][1]"),
+        PrintedText("-((a, b)[1;])", "-((a, b)[1;])"),
+        PrintedText("!((a, b)[1; 2].c)", "!((a, b)[1; 2].c)"),
+        PrintedText("1:(==(a)[1;])", "1:(==(a)[1;])"),
+        PrintedText("2(e1[1;])", "2(e1[1;])"),
+        PrintedText("2(b[1;])", "2b[1;]"),
+        PrintedText("f([a; b]; c = [b; a])", "f([a; b]; c = [b; a])"),
+        PrintedText("f.( a,b )", "f.(a, b)"),
+        PrintedText("f.(a, k = b)", "f.(a; k = b)"),
+        PrintedText("f.(g(a), h.(b))[1].c", "f.(g(a), h.(b))[1].c"),
+        PrintedText("(a -> a + 1).(b)", "(a -> a + 1).(b)"),
+        PrintedText("a.+b", "a .+ b"),
+        PrintedText("(+).(a, b)", "a .+ b"),
+        PrintedText("a .+ b .+ c", "a .+ b .+ c"),
+        PrintedText("a .+ (b .+ c)", "a .+ (b .+ c)"),
+        PrintedText("(a .+ b) .* c", "(a .+ b) .* c"),
+        PrintedText("a .+ b + c", "a .+ b + c"),
+        PrintedText("a .& b .| c", "(a .& b) .| c"),
+        PrintedText(".-(a .+ b)", ".-(a .+ b)"),
+        PrintedText("-a .+ .!b", "-a .+ .!b"),
+        PrintedText("(a .== b) .& c", "(a .== b) .& c"),
+        PrintedText("2f.(a) .^ 2", "2f.(a) .^ 2"),
+        PrintedText("[a .+ b; c]", "[a .+ b; c]"),
+        PrintedText("in.(a, b)", "in.(a, b)"),
+        PrintedText("(isa.(a, Int)).&c", "isa.(a, Int) .& c"),
         PrintedText("Int[][1]", "Int[][1]"),
         PrintedText("a[b[1] + 1]", "a[b[1] + 1]"),
         PrintedText("ccall((:f, L), Int, ()).a", "ccall((:f, L), Int, ()).a"),
@@ -452,7 +501,7 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("==((a, b))", "==((a, b))"),
         PrintedText("[==(a), <(b)]", "[==(a), <(b)]"),
         PrintedText("(==(a), 1)", "(==(a), 1)"),
-        PrintedText("x -> ==(x)", "x -> ==(x)"),
+        PrintedText("x -> ==(x)", "x -> ==(x)"), PrintedText("x -> !in(x)", "x -> !in(x)"), PrintedText("x -> in( x )(1) in [-in(x)(2)]", "x -> in(x)(1) in [-in(x)(2)]"),
         PrintedText("==(x -> x)", "==(x -> x)"),
         PrintedText("==(a) || b", "==(a) || b"),
         PrintedText("\"\$(==(a))\"", "\"\$(==(a))\""),
@@ -498,6 +547,8 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("\"\\x41\n\$a\"", "\"\\x41\n\$a\""),
         PrintedText("\"\$a\\x41\n\"", "\"\$(a)\\x41\n\""),
         PrintedText("'\\u00e9'", "'\\u00e9'"),
+        PrintedText("\"\\e[7m\$a\\a\\b\\f\\v\\'\"", "\"\\e[7m\$a\\a\\b\\f\\v\\'\""),
+        PrintedText("['\\e', '\\'']", "['\\e', '\\'']"),
         PrintedText("\"\"\"a \"b\" c\"\"\"", "\"\"\"a \"b\" c\"\"\""),
         # The new line after the last quotes is no part of the text.
         PrintedText("f(\"\"\"a\"\"\"\n, b)", "f(\"\"\"a\"\"\", b)"),
@@ -536,7 +587,12 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("\"\$(x->x)\"", "\"\$(x -> x)\""),
         # A call without a value stays a statement, so its closure is no `x -> f(x)`.
         PrintedText("f(x -> begin f(x) end, 1)", "f(1) do x\n        f(x)\n    end"),
-        PrintedText("f(1, function (x) f(x) end)", "f(1, function (x)\n        f(x)\n    end)")]
+        PrintedText("f(1, function (x) f(x) end)", "f(1, function (x)\n        f(x)\n    end)"),
+        # Behind an `->`, the call of `print` is a statement without a `return`.
+        PrintedText("x -> print(x)", "x -> print(x)"),
+        PrintedText("x -> (return print(x))", "function (x)\n        return print(x)\n    end"),
+        PrintedText("function (x) return x && println(x) end", "function (x)\n        return x && println(x)\n    end"),
+        PrintedText("f(x -> begin return show(x) end, 1)", "f(1) do x\n        return show(x)\n    end")]
 end
 
 # The tests
@@ -565,6 +621,23 @@ end
 function test_printer_moves_a_comment_behind_end_into_the_block()
     return print_text("function f(a::Int)\n if a == 1 # one\n else return 2 # two\n end # three\n return 0\nend") ==
            "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
+end
+
+# A macro call as a definition loses its parentheses, and no comment before the `)` goes to the next definition.
+function test_printer_keeps_a_comment_before_the_end_of_a_macro_call_in_parentheses()
+    made = make_lines(["# one",
+                       "# two",
+                       "@n b                                         # three",
+                       "",
+                       "# four",
+                       "@n begin",
+                       "    c                                        # five",
+                       "end",
+                       "",
+                       "# six",
+                       "const A = 1"])
+    return print_text("# one\n(@n(b) # three\n# two\n)\n\n(@n begin\n c # five\nend\n# four\n)\n\n# six\nconst A = 1") == made && print_text(made) == made &&
+           print_text("(@n(b)\n# two\n)") == "# two\n@n b\n"
 end
 
 # A function in a value has its lines when a comment stands behind its head, and else it is `s() = 5`. The statement `h() = 1` has the comment behind its line.
@@ -617,7 +690,9 @@ end
 # The names of C mean the types of the language, and `Cvoid` behind an address is `Nothing`.
 function test_printer_writes_the_types_of_the_language_for_the_names_of_c()
     return print_text("function f(x::Cint, y::Ptr{Cvoid})\n return Cdouble(x) + g(Ptr{Csize_t}(y), Clong[], typeof(x) === Cint)\nend") ==
-           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n"
+           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n" &&
+           print_text("function Base.hash(box::Box, seed::UInt)::UInt\n return hash(box.size, seed)\nend") ==
+           "function Base.hash(box::Box, seed::UInt64)::UInt64\n    return hash(box.size, seed)\nend\n"
 end
 
 # `@noinline` stands in the line of its `function`.
@@ -641,11 +716,17 @@ function test_printer_keeps_the_short_form_of_a_method()
         FormPair("Base.:(==)(x::Box, y::Box)::Bool = x === y", "function Base.:(==)(x::Box, y::Box)::Bool\n return x === y\nend"),
         FormPair("(box::Box)(x) = x", "function (box::Box)(x)\n return x\nend"),
         FormPair("@noinline area(box) = 1", "@noinline function area(box)\n return 1\nend"),
-        FormPair("set!(box) = (box.width = 1)", "function set!(box)\n box.width = 1\nend"),
+        FormPair("set!(box) = (box.width = 1)", "function set!(box)\n return box.width = 1\nend"),
+        FormPair("add!(box) = (box.width += 1)", "function add!(box)\n return box.width += 1\nend"),
+        FormPair("get(x) = (y::Int = x)", "function get(x)\n return y::Int = x\nend"),
         FormPair("add!(list) = push!(list, 1)", "function add!(list)\n push!(list, 1)\nend"),
         FormPair("add!(list) = is_open(list) && push!(list, 1)", "function add!(list)\n is_open(list) && push!(list, 1)\nend"),
         FormPair("get_end(x) = (x, the_end)", "function get_end(x)\n return (x, the_end)\nend"),
-        FormPair("make() = x -> x", "function make()\n return x -> x\nend")]) == ""
+        FormPair("make() = x -> x", "function make()\n return x -> x\nend"),
+        FormPair("add((a, b)) = a + b", "function add((a, b))\n return a + b\nend"),
+        FormPair("add((a,)) = a", "function add((a,))\n return a\nend"),
+        FormPair("add((a, (b, _))::Tuple{Int,Any}, c = 2; d = 3) = a + b + c + d", "function add((a, (b, _))::Tuple{Int,Any}, c = 2; d = 3)\n return a + b + c + d\nend"),
+        FormPair("add(x, (a, b)::Tuple = (x, 2)) = a + b", "function add(x, (a, b)::Tuple = (x, 2))\n return a + b\nend")]) == ""
 end
 
 function test_printer_keeps_the_short_form_of_an_update()
@@ -705,6 +786,16 @@ function test_printer_keeps_a_product_without_a_sign()
     return find_wrong_pair(pairs) == ""
 end
 
+# `[]` has the tree of `Any[]`, and each of the two forms stays as it is.
+function test_printer_keeps_an_empty_array_without_a_type()
+    pairs = FormPair[]
+    for text in [FormPair("[]", "Any[]"), FormPair("f([], 1)", "f(Any[], 1)"), FormPair("[[], [1]]", "[Any[], [1]]"), FormPair("[][1]", "Any[][1]"), FormPair("y -> []", "y -> Any[]"),
+                 FormPair("f(y; z = [])", "f(y; z = Any[])"), FormPair("[] == Any[]", "Any[] == Any[]"), FormPair("[z for z in []]", "[z for z in Any[]]")]
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = ", text.short])), wrap_statement(combine_texts(["x = ", text.long]))))
+    end
+    return find_wrong_pair(pairs) == "" && print_text(wrap_statement("x = [ ]")) == combine_texts([wrap_statement("x = []"), "\n"])
+end
+
 function test_printer_keeps_a_comparison_with_a_letter_as_its_sign()
     pairs = FormPair[]
     texts = [FormPair("1 ≤ y", "1 <= y"), FormPair("y ≥ 1", "y >= 1"), FormPair("y ≠ 1", "y != 1"), FormPair("1 ≤ y < 3", "1 <= y && y < 3"), FormPair("1 < y ≤ 3 ≠ 2", "1 < y && y <= 3 && 3 != 2"),
@@ -723,21 +814,22 @@ end
 
 function test_printer_keeps_a_symbol_of_a_sign_or_a_keyword()
     pairs = FormPair[]
-    for name in ["+", "-", "*", "/", "÷", "%", "^", "<", ">", "<=", ">=", "!=", "!==", "<:", "&&", "||", "&", "|", "<<", ">>>", "∘", "|>", "!", "in", "isa", "where", "end", "if", "function"]
+    for name in ["+", "-", "*", "/", "÷", "%", "^", "<", ">", "<=", ">=", "!=", "!==", "<:", "&&", "||", "&", "|", "<<", ">>>", "∘", "|>", "!", "in", "isa", "where", "end", "if", "function",
+                 ".", "...", "->", "+=", "&=", "//", "~", "-->", "..", "\\"]
         text = wrap_statement(combine_texts(["x = f(:", name, ", Val{:", name, "}())"]))
         push!(pairs, FormPair(text, text))
     end
-    for name in ["==", "==="]
+    for name in ["==", "===", "=", "::", ":", "=>", ":="]
         text = wrap_statement(combine_texts(["x = f(:(", name, "), Val{:(", name, ")}())"]))
         push!(pairs, FormPair(text, text))
     end
-    push!(pairs, FormPair(wrap_statement("x = [:+, :in]"), wrap_statement("x = [:(+), :( in )]")))
+    push!(pairs, FormPair(wrap_statement("x = [:+, :in, :., :(=)]"), wrap_statement("x = [:(+), :( in ), :(.), :( = )]")))
     return find_wrong_pair(pairs) == ""
 end
 
 function test_printer_keeps_the_text_above_a_definition()
     pairs = FormPair[]
-    definitions = ["f(x) = x", "function f(x)\n    return x\nend", "function f end", "struct A\n    x::Int\nend", "mutable struct A\nend", "abstract type A end", "const A = \"b\"", "@noinline f(x) = x",
+    definitions = ["f(x) = x", "function f(x)\n    return x\nend", "function f end", "struct A\n    x::Int\nend", "mutable struct A\nend", "abstract type A end", "primitive type A 8 end", "const A = \"b\"", "@noinline f(x) = x",
                    "(x::A)(y) = y", "Base.length(x::A) = 1", "f(x::T) where {T} = x"]
     for description in ["\"a\"", "\"\"", "\"a \\\" \\\$b \\x41 # c\"", "\"\"\"\nThe area.\n\n    area(box)\n\"\"\"", "\"\"\"\\\"\"\"a\"\"\"", "# above\n\"a\""]
         for definition in definitions
@@ -759,6 +851,13 @@ end
 function test_printer_keeps_the_text_above_a_method_of_a_struct()
     return print_text("\"a\" struct A\n \"b\"\n x::Int\n \"c\"\n A(x) = new(x)\n \"\"\"\n   d\n \"\"\"\n function A()\n  return new(1)\n end\n \"e\" y::Int\nend") ==
            "\"a\"\nstruct A\n    \"b\"\n    x::Int\n    \"e\"\n    y::Int\nend\n\n\"c\"\nA(x) = new(x)\n\n\"\"\"\n  d\n\"\"\"\nfunction A()\n    return new(1)\nend\n"
+end
+
+# A method that stands inside a struct and has the name of another function is printed alone with the struct before its name, and this text gives the same definition again.
+function test_printer_keeps_the_struct_around_a_method()
+    text = combine_texts(["struct A{T}\n    x::T\n\n    # why\n    global make, change                      # both\n    global function reset end\nend\n\nA.make(x::T) where {T} = new{T}(x)\n\n",
+                          "# above\n\"b\"\n@inline function A.change(a::A{T}, x)::A{T} where {T} # behind\n    return new{T}(x)\nend\n\n@noinline A.reset(x) = new{Any}(x)\n"])
+    return print_text(text) == text
 end
 
 # A mark such as `@inline` changes no tree, and its words are a note of the method, of the statement or of the value.
@@ -857,6 +956,14 @@ function test_printer_writes_the_head_of_a_loop_in_one_form()
            combine_texts([wrap_statement("for a in x\n        # one\n        for b in y\n        end\n    end"), "\n"])
 end
 
+# The `,` before the next loop is a part of the line. With a name of 70 letters the first loop fits, and with one more letter its values start a new line.
+function test_printer_counts_the_sign_behind_the_first_loop_of_a_head()
+    short = combine_texts(["for a in (", fill_name("N", 70), " & 3):2:"])
+    long = combine_texts(["for a in (", fill_name("N", 71), " & 3):2:"])
+    return print_text(wrap_statement(combine_texts([short, "(x + 1), b in x; end"]))) == combine_texts([wrap_statement(combine_texts([short, "(x + 1),\n        b in x\n    end"])), "\n"]) &&
+           print_text(wrap_statement(combine_texts([long, "(x + 1), b in x; end"]))) == combine_texts([wrap_statement(combine_texts([long, "(x +\n            1), b in x\n    end"])), "\n"])
+end
+
 function test_printer_keeps_a_chain_of_comparisons()
     pairs = FormPair[]
     for place in ["VALUE", "x || VALUE", "x && VALUE", "VALUE && x", "VALUE || x", "!(VALUE)", "(VALUE) == y", "[VALUE, x]", "z -> VALUE", "f(VALUE; z = VALUE)", "x + (VALUE)"]
@@ -931,6 +1038,7 @@ function test_printer_writes_a_short_method_in_one_form()
     return print_text("area( box ,other::Int )=# why\n  (box.width) ;@noinline Base.:+(x::Box,y::Box)=x,y # two") ==
            "# why\narea(box, other::Int) = box.width\n\n@noinline Base.:(+)(x::Box, y::Box) = (x, y) # two\n" &&
            print_text("set!(x) = x.count = 1; get_end(x) = (the_end)") == "set!(x) = (x.count = 1)\n\nget_end(x) = the_end\n" &&
+           print_text("function set!(x)\n x.count = 1\nend") == "function set!(x)\n    x.count = 1\nend\n" &&
            print_text("# why\n\n# more\narea(box) = return 1 # one") == "# why\n\n# more\narea(box) = 1                                # one\n"
 end
 
@@ -968,13 +1076,26 @@ end
 
 # A value without a name stands before each value with a name.
 function test_printer_writes_the_declarations_in_their_form()
-    return print_text("function f(a::Int) declares( terminates,decreases=a+1 ) ; declares(pure); return a+1 end") ==
-           "function f(a::Int)\n    declares(terminates, decreases = a + 1)\n    declares(pure)\n    return a + 1\nend\n"
+    return print_text("function f(a::Int) declares( terminates( decreases=a+1 ) ) ; declares(pure); return a+1 end") ==
+           "function f(a::Int)\n    declares(terminates(decreases = a + 1))\n    declares(pure)\n    return a + 1\nend\n"
 end
 
 function test_printer_writes_a_declaration_of_writes_in_its_form()
-    return print_text("function f(c::Counter) declares( writes,c ,Counter.total ) ; return 1 end") ==
-           "function f(c::Counter)\n    declares(writes, c, Counter.total)\n    return 1\nend\n"
+    return print_text("function f(c::Counter) declares( writes(c ,Counter.total) ) ; return 1 end") ==
+           "function f(c::Counter)\n    declares(writes(c, Counter.total))\n    return 1\nend\n"
+end
+
+# The facts of one line stay in one line, and each line stays as the text has it.
+function test_printer_writes_more_than_one_fact_in_a_declares()
+    return print_text("function f(a::Int) declares( !outside_effect,throws( NotFound,A{Int} ),ends(measure=a) ) ; declares(!writes); return a end") ==
+           "function f(a::Int)\n    declares(!outside_effect, throws(NotFound, A{Int}), ends(measure = a))\n    declares(!writes)\n    return a\nend\n"
+end
+
+function test_printer_breaks_a_long_declares()
+    types = make_numbered_texts("NotFoundInTheSource", "", 6)
+    text = combine_texts(["function f(a::Int)\n declares(!outside_effect, throws(", types, "), ends(measure = a))\n return a\nend"])
+    printed = print_text(text)
+    return !has_line_longer_than(printed, 160) && print_text(printed) == printed
 end
 
 # A condition keeps its comments.
@@ -985,12 +1106,12 @@ end
 
 # A `declares` stands after the conditions, with its comments.
 function test_printer_keeps_the_comments_of_the_declarations()
-    text = "function f(a::Int)::Int\n    requires(a > 0)\n    # why it ends\n    declares(terminates, decreases = a + 1, bound = 2)\n    declares(pure)\n    return a + 1\nend\n"
+    text = "function f(a::Int)::Int\n    requires(a > 0)\n    # why it ends\n    declares(terminates(decreases = a + 1, bound = 2))\n    declares(pure)\n    return a + 1\nend\n"
     return print_text(text) == text
 end
 
 function test_printer_keeps_a_declaration_of_writes()
-    text = "function f(counter::Counter, a::Int)\n    declares(writes, counter, Counter.total)\n    declares(terminates, a + 1, decreases = a)\n    return a\nend\n"
+    text = "function f(counter::Counter, a::Int)\n    declares(writes(counter, Counter.total))\n    declares(terminates(a + 1, decreases = a))\n    return a\nend\n"
     return print_text(text) == text
 end
 
@@ -998,8 +1119,8 @@ end
 function test_printer_keeps_a_keeps_and_the_sets_of_restrictions()
     kept = make_lines([
         "# the smaller language",
-        "const Algorithm = restrictions(no_outside_effect, ends) # of a sort",
-        "const Query = restrictions(Algorithm, reads_only)",
+        "const Algorithm = restrictions(!outside_effect, ends) # of a sort",
+        "const Query = restrictions(Algorithm, !writes)",
         "",
         "function f(a::Int)",
         "    declares(pure)",
@@ -1017,8 +1138,8 @@ function test_printer_writes_the_line_of_a_function_with_its_set()
 end
 
 function test_printer_writes_a_keeps_and_a_set_of_restrictions_in_their_form()
-    return print_text("const A=restrictions( ends,reads_only ); function f(a::Int) keeps( A,ends ) ; return a end") ==
-           "const A = restrictions(ends, reads_only)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"
+    return print_text("const A=restrictions( ends,!writes ); function f(a::Int) keeps( A,ends ) ; return a end") ==
+           "const A = restrictions(ends, !writes)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"
 end
 
 function test_printer_breaks_a_long_set_of_restrictions()
@@ -1030,6 +1151,21 @@ end
 # A text keeps its form, and the lines of a long one get the spaces of their place. A letter that can not stand in quotes gets its number.
 function test_printer_keeps_the_form_of_a_text()
     return print_text(make_written_forms()) == make_printed_forms() && print_text(make_printed_forms()) == make_printed_forms()
+end
+
+# The spaces in the code of a value are no spaces of a line, and a long text whose lines must stand in one line gets the form of a short one.
+# The value of another text stays in one line, so a text with two lines in it is printed as `"…"`, and one with one line keeps its `"""`.
+function test_printer_writes_a_text_with_lines_in_a_text_in_one_line()
+    long_text = "function f(a)\n return \"\"\"\n   one \$(g(\"\"\"\n    b\n   \$a\"\"\", \"\\x41\n\"))\n  two \$(\"\"\"\$a \"b\" \\x41\"\"\")\"\"\"\nend"
+    printed = "function f(a)\n    return \"\"\"\n         one \$(g(\" b\\n\$a\", \"A\\n\"))\n        two \$(\"\"\"\$a \"b\" \\x41\"\"\")\"\"\"\nend\n"
+    return print_text(long_text) == printed && find_printer_fault(long_text) == "" && find_printer_fault("f(a) = \"\$(\"\"\"\n a\n  b\"\"\")\$(\"c\n\\x41\$a\")\"") == ""
+end
+
+function test_printer_keeps_the_values_of_a_long_text()
+    text = wrap_statement("x = \"\"\"\n  a \$(f(1,\n2)) \"b\"\n    \$x\n  \"\"\"")
+    in_a_value = wrap_statement("x = \"\$(f(\"\"\"\n  a\n    \$x\n  \"\"\"))\"")
+    return print_text(text) == combine_texts([wrap_statement("x = \"\"\"\n        a \$(f(1, 2)) \"b\"\n          \$x\n        \"\"\""), "\n"]) &&
+           print_text(in_a_value) == combine_texts([wrap_statement("x = \"\$(f(\"a\\n  \$x\\n\"))\""), "\n"])
 end
 
 function test_printer_keeps_each_form_of_a_closure()
@@ -1128,6 +1264,28 @@ function test_printer_keeps_each_form_of_a_tuple_with_names()
     return print_text(make_named_tuple_program()) == make_named_tuple_program()
 end
 
+# A pattern and the text of a change come back as they were written, also in the code of a text.
+function test_printer_keeps_each_form_of_a_pattern()
+    literals = ["r\"\"", "r\"[a-z]+\"", "r\"a\"i", "r\"\\\"\\\\\"imsx", "r\"\$a \$(b) \\\$\"m", "r\" # é😀 \"", "s\"\\1 \\g<name>\"", "s\"\\\\\\\"\"", "(r\"a\").pattern", "\"\$(r\"a\\\"b\"i) c\"", "f(r\"a\" => s\"b\"; c = r\"d\"i)"]
+    for literal in literals
+        text = wrap_statement(combine_texts(["x = ", literal]))
+        if print_text(text) != combine_texts([text, "\n"])
+            return false
+        end
+    end
+    return true
+end
+
+function test_printer_keeps_where_as_a_name()
+    text = "struct Place\n    where::Int\nend\n\nfunction move(place::T, where::Int)::Int where {T}\n    where = where + place.where\n    place.where = -where\n    where > 0 && return where\n    return draw(where; where)\nend\n"
+    return print_text(text) == text
+end
+
+function test_printer_keeps_names_in_names()
+    text = "function f(xs)\n    for (i, (b, (c, _))) in xs, ((d,), e) in b\n        k, (l, m) = xs\n        (l, m), k = xs\n    end\n    a = map(((i, (b, c)),) -> b + i, xs)\n    return [b for (i, (b, c)) in a if c > i]\nend\n"
+    return print_text(text) == text
+end
+
 function test_printer_keeps_each_form_of_a_command()
     return print_text(make_command_program()) == make_command_program()
 end
@@ -1183,6 +1341,19 @@ function test_printer_writes_a_tuple_behind_a_sign_in_parentheses()
     return print_text("function f(a, b)\nx = -((a, b)); y = -(a, b); return -((a, b)[1])\nend") == "function f(a, b)\n    x = -((a, b))\n    y = a - b\n    return -((a, b)[1])\nend\n"
 end
 
+# In code for a macro, a value can be a statement. Without the parentheses, the block ends at its `end`, and the `:` starts another statement.
+function test_printer_writes_a_block_at_the_start_of_a_range_in_parentheses()
+    for block in ["if a\n        b\n    end", "try\n        g(a)\n    catch\n        1\n    end", "let c = 1\n        c\n    end"]
+        for rest in [":2", ":(a + 1)", ":b:3"]
+            text = combine_texts(["@log begin\n    (", block, ")", rest, "\n    a\nend\n"])
+            if print_text(text) != text
+                return false
+            end
+        end
+    end
+    return true
+end
+
 # A mark before the only statement behind an `else` has no place before an `elseif`.
 function test_printer_keeps_a_mark_before_an_if_behind_else()
     return print_text("function f(a, b)\nif a\ng(2)\nelse\n@inbounds if b\ng(1)\nend\nend\nend") ==
@@ -1201,6 +1372,27 @@ function test_printer_keeps_a_mark_at_the_start_of_a_part()
            print_text("const SIZE = @inline f(1)") == "const SIZE = @inline f(1)\n"
 end
 
+# A call with a dot keeps the comments of its statement, its mark and the lines of its text.
+function test_printer_keeps_the_notes_of_a_call_with_a_dot()
+    text = make_lines(["function f(a, b)", "    # The first one.", "    g.(a)",
+                       "    @inbounds g.(b)                          # behind the call", "    c = @inbounds a .+ b                     # the sum",
+                       "    @inbounds a[1:2] .= b                    # the list of a", "    a.b[g(1)] .-= g.(b)", "    b .= a .= 1", "    return c .* 2                            # two times", "end"])
+    return print_text(text) == text
+end
+
+# A test of a list that makes a variable stands in a `let` that the text does not have. The mark is that of the test.
+function test_printer_keeps_the_mark_of_a_test_with_a_variable()
+    return print_text("f(a) = [x for x in a if @inline((y = x; y > 1))]") == "f(a) = [x for x in a if @inline((y = x; y > 1))]\n" &&
+           find_printer_fault("f(a) = [x for x in a if @inbounds(begin\ny = a[x]\ny > 1\nend) for z in a if (@inline g(x)) && (y = z; y > 1)]") == "" &&
+           find_printer_fault("@log [x for x in a if @inline((begin\ny += 1\n'x'\nend))]") == ""
+end
+
+# The name of a type such as `kind{Int}` with a variable `kind` stands behind a number as each other name does.
+function test_printer_writes_a_type_in_a_variable_behind_a_number()
+    return print_text("function f(kind, e1, a)\nif 2kind{Int}(a) < 2(e1{Int}(a))\nreturn 2kind{a}\nend\nreturn a\nend") ==
+           "function f(kind, e1, a)\n    if 2kind{Int}(a) < 2(e1{Int}(a))\n        return 2kind{a}\n    end\n    return a\nend\n"
+end
+
 # The closure of a `do` block is the first value of its call, also when the text has it behind the other values.
 function test_printer_moves_a_closure_with_kept_values_behind_its_call()
     return find_printer_fault("function f(a)\nreturn g(x -> begin\nb = x < 2x <= 3x\nreturn b\nend, a <= 2a <= 3a; k = 1 < a + 1 < 3)\nend") == "" &&
@@ -1216,6 +1408,29 @@ end
 # The closure that a call gets first goes behind its other values.
 function test_printer_keeps_the_comments_in_the_block_of_a_closure()
     return print_text(make_written_closures()) == make_printed_closures()
+end
+
+# With a mark, the code of a `quote` stays a `begin` block in `:( … )`, and the comment behind this word belongs to the block.
+function test_printer_keeps_the_comments_in_a_block_with_a_mark_in_a_quote()
+    written = make_lines([
+        "function f(c)",
+        "    x = :(@inbounds begin                    # first",
+        "        # second",
+        "        g(c)                                 # third",
+        "        # fourth",
+        "    end)                                     # fifth",
+        "    return x",
+        "end"])
+    return print_text(written) == written &&
+           print_text("f(c) = :(@inline(begin # first\nend))") == "f(c) = :(@inline begin                       # first\nend)\n"
+end
+
+# Julia reads `@name x = == y` as a comparison without a first value, so a part with an operator at its end has parentheses before another part.
+function test_printer_encloses_a_part_that_ends_with_an_operator()
+    return print_text("@document x = (==) y") == "@document (x = ==) y\n" && print_text("@document x = (!) (y, z)") == "@document (x = !) (y, z)\n" &&
+           print_text("@document x += (==) y") == "@document (x += ==) y\n" && print_text("@document (x -> ==) y") == "@document (x -> ==) y\n" &&
+           print_text("@document (x ? y : ==) y") == "@document (x ? y : ==) y\n" && print_text("@document y x = (==)") == "@document y x = ==\n" &&
+           print_text("@document x = (==) * y") == "@document x = (==) * y\n" && print_text("@document x = :(==) y") == "@document x = :(==) y\n"
 end
 
 # Type parameters stand behind the result type, and in the braces behind the name of a type.
@@ -1240,10 +1455,32 @@ function test_printer_writes_the_type_parameters_in_one_form()
            "mutable struct Pair{K, V<:Item} <: Base{K,V}\n    first::K\nend\n\nabstract type Base{K, V} end\n\nconst Cell = Box{Any}\n"
 end
 
+function test_printer_writes_a_primitive_type_in_one_line()
+    return print_text("primitive  type\n Kind 16\nend # a\nprimitive type Place{ T }<:Base{ T } 64 end") == "primitive type Kind 16 end                   # a\n\nprimitive type Place{T} <: Base{T} 64 end\n"
+end
+
 function test_printer_keeps_a_method_of_a_type_in_braces()
     made = "@noinline function Box{Vector{T},S}(x::T; y::Int = 1)::Box{T,S} where {T<:Item, S} # why\n    return new(x)\nend\n"
     return print_text(made) == made &&
            print_text("function Box{ T , Int }( x ) where T\n return x;end") == "function Box{T,Int}(x) where {T}\n    return x\nend\n"
+end
+
+function test_printer_keeps_a_method_of_the_type_array()
+    made = "function Base.Array{T,2}(matrix::A) where {T, A<:AbstractMatrix}\n    return Array{T,2}(undef, size(matrix))\nend\n"
+    text = print_text(made)
+    if text != "function Base.Matrix{T}(matrix::A) where {T, A<:AbstractMatrix}\n    return Matrix{T}(undef, size(matrix))\nend\n" || print_text(text) != text
+        return false
+    end
+    if print_text("function Base.Array{T,1}(grid::Grid) where {T}\n    return T[]\nend\n") != "function Base.Vector{T}(grid::Grid) where {T}\n    return T[]\nend\n"
+        return false
+    end
+    for start in ["Base.Matrix{Int}(grid::Grid)", "Base.Matrix(grid::Grid)", "Base.Vector{T}(grid::Grid) where {T}", "Base.Vector(grid::Grid)", "Base.Array{T,N}(grid::Grid{T,N}) where {T, N}", "Base.Array(grid::Grid)"]
+        kept = combine_texts(["function ", start, "\n    return grid.items\nend\n"])
+        if print_text(kept) != kept
+            return false
+        end
+    end
+    return true
 end
 
 # A long signature with type parameters has a place for a new line, and no line is too long. Each test takes a part of the counts of
@@ -1708,7 +1945,7 @@ end
 # Whether a method with one of the conditions in a side part has the same text after its parts were divided and joined again.
 function join_conditions(conditions::Vector{String})::Bool
     for condition in conditions
-        for part in ["requires(C)", "provides(r -> C)", "declares(ends)\n    declares(terminates, decreases = C)"]
+        for part in ["requires(C)", "provides(r -> C)", "declares(ends)\n    declares(terminates(decreases = C))"]
             text = combine_texts(["\"a\"\nfunction f(x::T, e1, x1) where {T}\n    ", replace_text(part, "C", condition), "\n    return 2x\nend\n"])
             if find_printer_fault(text) != ""
                 return false

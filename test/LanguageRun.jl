@@ -28,8 +28,8 @@ struct CallResult
     waiting::Giulia.WaitingCalls
 end
 
-"The questions of the compiler about a program, with the settings of the compiler. `has_definition` says of each slot of the text whether the program has its definition."
-function ask_about(text::String; has_definition = Returns(true), settings...)
+"A program of the compiler with the definitions of a text and without an answer. `has_definition` says of each slot of the text whether the program has its definition."
+function make_unanswered_program(text::String; has_definition = Returns(true), settings...)
     program = Compiler.make_program()
     names = program.names
     foreach(((name, value),) -> Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(names, replace(string(name), '_' => ' ')), string(value)), collect(settings))
@@ -38,9 +38,21 @@ function ask_about(text::String; has_definition = Returns(true), settings...)
     for (index, definition) in enumerate(reading.definitions)
         has_definition(names.texts[definition.slot]) && Compiler.set_definition!(program, definition.slot, Compiler.get_read_definition_text(reading, index))
     end
+    return program
+end
+
+"The questions of the compiler about a program, with the settings of the compiler."
+function ask_about(text::String; settings...)
+    program = make_unanswered_program(text; settings...)
     Compiler.update_program!(program)
     return program
 end
+
+"""
+The questions of the compiler about a program that is as large as the compiler. The answers are those of `ask_about`. The search for all of them in one call needs 3 GB for the compiler,
+where 0.1 GB are alive, so the function of the build finds them in parts and moves the program between two parts.
+"""
+ask_about_large(text::String) = Giulia.answer_program!(make_unanswered_program(text))
 
 "Free the memory of a program of the compiler. The garbage collector does not see how large it is."
 free_program!(program) = Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(program))
@@ -154,40 +166,81 @@ function find_hidden_error(program, slot)
     return exact_slots
 end
 
+load_helpers("ArenaUse")
+
+"The functions `run_1(String)`, `run_splits(String)` and so on, for the `starts` of `compile_program`."
+const RUN_FUNCTIONS = r"^run_\w*\(String\)$"
+
+"The bytes in the region of a program from which `compile_program` moves the program into a region of its own."
+const LARGE_REGION = 2^28
+
 compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
-compile_program(program::Compiler.Program; is_direct = false) = compile_program(make_stored_block, program, Dict{String,Int}(); is_direct)
-compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, settings...) = compile_program(get_block, ask_about(text; settings...), slot_numbers; is_direct)
+compile_program(program::Compiler.Program; is_direct = false, starts = nothing) = compile_program(make_stored_block, program, Dict{String,Int}(); is_direct, starts)
+function compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, starts = nothing, settings...)
+    haskey(ENV, "GIULIA_TEST_ARENAS") && (text = put_program_in_arenas(text; settings...))
+    program = ask_about(text; settings...)
+    # The check of a program with the library leaves 1.2 GB in its region, where 16 MB are alive, and the code of its functions then needs 2 GB more.
+    Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(program)) > LARGE_REGION && (program = move_program!(program))
+    return compile_program(get_block, program, slot_numbers; is_direct, starts)
+end
 
 """
 Compile a program that `ask_about` gave, with the function that gives the block of a text for LLVM. The slots in `slot_numbers` keep their numbers there, and the other slots of the
 program get the next ones. With `is_direct`, the calls with a value of an open type call the methods themselves, as in an executable. A test asks the run
 process for the method.
+
+A program has a block with the constructors of each type that is a value somewhere. With `starts`, only the functions whose slots match it start a run, and the program has these blocks only
+when such a run can call a type that it does not know, as in a server and in an executable. The library needs this: it calls a value in `|>`, so without `starts` a program with the library has the
+constructors of 90 types, which are a sixth of its functions.
 """
-function compile_program(get_block::Function, program::Compiler.Program, slot_numbers::Dict{String,Int}; is_direct = false)
+function compile_program(get_block::Function, program::Compiler.Program, slot_numbers::Dict{String,Int}; is_direct = false, starts = nothing)
     errors = find_errors(program)
     isempty(errors) || error(join(("$slot, line $line: $message" for (slot, line, message) in errors), '\n'))
     number_slot!(slot) = get!(() -> length(slot_numbers) + 1, slot_numbers, slot)
     offsets = Dict{String,Int}()
+    named_slots = Dict{String,Vector{String}}()             # for each slot the names in its code
+    waiting = Pair{String,String}[]                         # a slot, and a block with the constructors of a type that its code names
     code_path = tempname()
     caller_offset = 0
     open(code_path, "w") do file
         # Each argument is a text, so the run process needs the number of its type.
-        slots = [filter(endswith(')'), get_slots(program)); TEXT_SLOT]
+        functions = filter(endswith(')'), get_slots(program))
+        slots = [functions; TEXT_SLOT]
         for slot in slots
             kind = is_direct && startswith(slot, "select ") ? Compiler.ASK_DIRECT_CODE : Compiler.ASK_CODE
             code_text = get_answer(program, kind, slot)
             if code_text == ""
-                append!(slots, setdiff(find_hidden_error(program, slot), slots))
-                continue
+                named_slots[slot] = find_hidden_error(program, slot)
+                append!(slots, setdiff(named_slots[slot], slots))
+            else
+                code = Compiler.read_code(program, code_text)
+                named_slots[slot] = unique(program.names.texts[code.slots])
+                offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, [number_slot!(program.names.texts[name]) for name in code.slots]), get_block)
+                for name in setdiff(filter(Giulia.is_made_slot, named_slots[slot]), slots)
+                    is_waiting = starts !== nothing && !isempty(Giulia.list_needed_marks(slot, name))
+                    is_waiting ? push!(waiting, slot => name) : push!(slots, name)         # the loop also comes to them
+                end
             end
-            code = Compiler.read_code(program, code_text)
-            numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
-            offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers), get_block)
-            append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), unique(program.names.texts[code.slots])))         # the loop also comes to them
+            slot == last(slots) && !isempty(waiting) && append!(slots, find_needed_blocks(named_slots, waiting, filter(contains(starts), functions)))
         end
         caller_offset = append_block!(file, get_answer(program, Compiler.ASK_CALLER, "String\nString"), get_block)
     end
     return CompiledProgram(program, code_path, slot_numbers, offsets, caller_offset)
+end
+
+"The blocks with the constructors of a type that a run from the functions `starts` needs and that have no code yet, because the run reaches a name of the block and the marks for which the block waits."
+function find_needed_blocks(named_slots, waiting, starts)
+    reached = Set{String}(starts)
+    next = collect(reached)
+    while !isempty(next)
+        caller = pop!(next)
+        for slot in get(named_slots, caller, String[])
+            (slot in reached || !haskey(named_slots, slot) && !isempty(Giulia.list_needed_marks(caller, slot))) && continue
+            push!(reached, slot)
+            push!(next, slot)
+        end
+    end
+    return unique(slot for (caller, slot) in waiting if !haskey(named_slots, slot) && caller in reached && issubset(Giulia.list_needed_marks(caller, slot), reached))
 end
 
 """
@@ -236,8 +289,9 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         exception = Compiler.get_exception_name(program.questions.names, kind, kind == Compiler.FAULT_THROWN ? Compiler.get_number!(program.questions.names, slots[first]) : 0, 0, "")
         !is_complete || exception in ("", "StackOverflowError", "InterruptException") || can_throw(program.questions, "$name(String)", exception) ||
             error("$name($(repr(argument))) throws $exception, and the compiler says that it can throw only $(join(find_thrown_types(program.questions, "$name(String)"), ", "))")
-        CallResult(outcome, signal == 0 ? text : "signal $signal", name_size > 0 ? whole_text[1:name_size] : find_exception_name(program, slots, kind, first, text), used_slots,
-                   Giulia.WaitingCalls(waiting_count, waiting))
+        result = CallResult(outcome, signal == 0 ? text : "signal $signal", name_size > 0 ? whole_text[1:name_size] : find_exception_name(program, slots, kind, first, text), used_slots,
+                            Giulia.WaitingCalls(waiting_count, waiting))
+        haskey(ENV, "GIULIA_TEST_ARENAS") ? hide_arenas(result) : result
     end
 end
 
@@ -338,6 +392,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "type does not have a definite") && return "the type has no definite number of fields"
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
     exception isa ArgumentError && startswith(exception.msg, "invalid index: ") && return describe_wrong_index(replace(exception.msg, "$program_module." => ""))
+    exception isa ArgumentError && startswith(exception.msg, "cannot convert a value to Union{}") && return exception.msg
     exception isa UndefRefError && return "the program reads "
     exception isa ArgumentError && startswith(exception.msg, "cannot convert NULL") && return "`unsafe_string` of the null address"
     # The message of `parse` is the reason.
@@ -371,7 +426,7 @@ function define_struct_prints(program_module::Module)
     for name in Base.invokelatest(names, program_module; all = true)
         Base.invokelatest(isdefined, program_module, name) || continue
         type = Base.invokelatest(getglobal, program_module, name)
-        type isa Union{DataType,UnionAll} && isstructtype(type) && type <: Union{Integer,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
+        type isa Union{DataType,UnionAll} && (isstructtype(type) || isprimitivetype(type)) && type <: Union{Integer,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
         has_own(printer, types = Tuple{IO,type}) = parentmodule(Base.invokelatest(which, printer, types)) === program_module
         has_own(show) || Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
         has_own(print) || Core.eval(program_module, :(Base.print(io::IO, value::$type) = show(io, value)))

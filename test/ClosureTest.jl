@@ -721,6 +721,21 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         push!(texts, tell(calls))
         return join_texts(texts, " ")
     end
+    # A closure and a local function below it use each other. The local function also calls itself, and it goes as a value to another function.
+    function run_local_circle(text::String)
+        base = ncodeunits(text)
+        start = value -> make_small(value) + base
+        function make_small(value::Int)::Int
+            if value > 100
+                return make_small(value - 100)
+            elseif value > 10
+                return start(value - 10)
+            end
+            return value * 2
+        end
+        texts = [tell(start(123)::Int), tell(make_small(204)), map_numbers(make_small, [3, 114])]
+        return join_texts(texts, " ")
+    end
     # A local function in each pass of a loop, and one that changes a variable of the function around it.
     function run_local_passes(text::String)
         actions = Function[]
@@ -826,7 +841,9 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         for (give, count) in pairs
             shown = join_texts([shown, give(), tell(count)], " ")
         end
-        return shown
+        last_test = pop!(tests)
+        first_test = popfirst!(tests)
+        return join_texts([shown, tell(last_test(0)), tell(first_test(3)), tell(length(tests))], " ")
     end
     function run_catch(text::String)
         try
@@ -1025,6 +1042,144 @@ const OPERATION_TEXT = TEXT_FUNCTIONS * """
     """
 
 const OPERATION_CALLS = [name => argument for name in ("run_compare", "run_sum", "run_actions", "run_short") for argument in ("", "abc")]
+
+# Only a closure gives the variable a value that can run. The other assignments stand in a branch that a test of a type takes out, or there is none.
+const FIRST_VALUE_TEXT = TEXT_FUNCTIONS * """
+    mutable struct Stream
+        size::Int
+    end
+    open_stream(action::Function, size::Int) = action(Stream(size))
+    call_with(action::Function, value::Int) = action(value)::Int
+    measure(value::Int) = value
+    measure(value::String) = ncodeunits(value)
+    function run_only_local(text::String)
+        local found
+        return string(call_with(ncodeunits(text)) do value
+            found = value + 1
+            return found * 2
+        end)
+    end
+    function run_excluded_branch(text::String)
+        if text isa Int
+            found = 1
+        end
+        return string(call_with(ncodeunits(text)) do value
+            found = value + 2
+            return found * 2
+        end)
+    end
+    function add_for_type(value::T) where {T}
+        if T === Int
+            found = value * 100
+        end
+        return call_with(3) do step
+            found = step + 1
+            return found * step
+        end
+    end
+    run_type_parameter(text::String) = string(add_for_type(text), " ", add_for_type(ncodeunits(text)))
+    function run_download(text::String)
+        local file
+        names = String[]
+        total = open_stream(ncodeunits(text)) do stream
+            stream.size == 0 && return 0
+            file = combine_texts(["file ", text])
+            report() = push!(names, file)
+            report()
+            for step in 1:stream.size::Int
+                stream.size = stream.size::Int - 1
+                report()
+            end
+            return length(names)
+        end
+        return combine_texts([string(total), " ", join_texts(names, ", ")])
+    end
+    function run_deep(text::String)
+        local found
+        return string(call_with(ncodeunits(text)) do value
+            local inner
+            total = call_with(value + 1) do other
+                found = other * 2
+                inner = combine_texts([text, "!"])
+                return found + ncodeunits(inner)
+            end
+            return total + value
+        end)
+    end
+    function run_two_closures(text::String)
+        local found
+        first = call_with(ncodeunits(text)) do value
+            if text isa Int
+                found = 1
+            end
+            return value
+        end
+        second = call_with(first) do value
+            found = value + 1
+            return found * 2
+        end
+        third = call_with(second) do value
+            found = value * 3
+            return found
+        end
+        return string(first, " ", second, " ", third)
+    end
+    function run_no_value(text::String)
+        local found
+        return string(call_with(ncodeunits(text)) do value
+            local other
+            if text isa Int
+                found = 1
+            end
+            return value + call_with(value) do step
+                if value isa String
+                    other = "none"
+                end
+                return step
+            end
+        end)
+    end
+    function run_passes(text::String)
+        actions = Function[]
+        for index in 1:3
+            local label, count::Int
+            push!(actions, step -> (label = combine_texts([text, string(index)]); count = step + ncodeunits(label); count))
+        end
+        total = 0
+        for action in actions
+            total = total * 10 + action(length(actions))::Int
+        end
+        return string(total)
+    end
+    function run_open_type(text::String)
+        local found::Any
+        first = call_with(1) do value
+            found = combine_texts([text, "ab"])
+            return measure(found)
+        end
+        return string(first, " ", call_with(first) do value
+            found = value + 5
+            return measure(found)
+        end)
+    end
+    function run_local_function(text::String)
+        local kept
+        function keep(value::Int)
+            kept = [value, value + 1]
+            push!(kept, 9)
+            return kept[1] + length(kept)
+        end
+        return string(keep(ncodeunits(text)) + keep(4))
+    end
+"""
+
+@testset "a closure gives a variable its first value" begin
+    names = ["only_local", "excluded_branch", "type_parameter", "download", "deep", "two_closures", "no_value", "passes", "open_type", "local_function"]
+    for is_direct in (false, true)
+        program = compile_program(FIRST_VALUE_TEXT; is_direct)
+        @test find_differences(program, FIRST_VALUE_TEXT, ["run_$name" => text for name in names for text in ("", "abc")]) == []
+    end
+end
 
 # The method of default values keeps the exact type of each value that holds no closure, so a wrong type is an error of the edit, and a number needs no memory.
 @testset "a call that leaves out a default value hides only the types of closures" begin
@@ -1233,11 +1388,11 @@ end
             return actions[way + 1]
         end
         function call_quietly(action::Function, way::Int)
-            declares(throws_nothing)
+            declares(!throws)
             return action(way)
         end
         function call_known(cell::Cell, way::Int)
-            declares(throws, NotFound, TypeError)
+            declares(throws(NotFound, TypeError))
             return cell.compute(way)::Int
         end
         function run_quietly(text::String)
@@ -1275,7 +1430,7 @@ end
             end
         end
         function call_through(way::Int, is_caught::Bool)
-            declares(throws, NotFound)
+            declares(throws(NotFound))
             return pass_on(make_action(way), way, is_caught)
         end
         function run_through(text::String, is_caught::Bool)
@@ -1315,7 +1470,7 @@ end
             return cell.compute()
         end
         function ask_inside(cell::Cell)
-            declares(no_outside_effect)
+            declares(!outside_effect)
             return cell.compute()
         end
         function make_question(way::Int)
@@ -1335,7 +1490,7 @@ end
         end
         # The array that a closure holds is a part of the closure, and so is the box of a shared variable.
         function call_reader(action::Function)
-            declares(reads_only)
+            declares(!writes)
             return action()
         end
         function run_reader(text::String)
@@ -1361,7 +1516,7 @@ end
         end
         # A cycle of calls through a function has the measure of the method in it.
         function walk(depth::Int, next::Function)::Int
-            declares(ends, measure = depth)
+            declares(ends(measure = depth))
             if depth == 0
                 return 0
             end
@@ -1378,7 +1533,7 @@ end
             size = ncodeunits(text)
             rest = 2
             while rest > 0
-                declares(ends, measure = rest)
+                declares(ends(measure = rest))
                 rest = rest - 1
             end
             count = 3
@@ -1386,11 +1541,11 @@ end
                 passes = 0
                 inner = (other::Int) -> begin
                     while other > 0
-                        declares(ends, measure = other)
+                        declares(ends(measure = other))
                         other = other - 1
                     end
                     while count > 0
-                        declares(ends, measure = count)
+                        declares(ends(measure = count))
                         count = count - step
                         passes = passes + 1
                     end
@@ -1398,7 +1553,7 @@ end
                 end
                 found = inner(2)
                 while passes > 0
-                    declares(ends, measure = passes - step)
+                    declares(ends(measure = passes - step))
                     passes = passes - 1
                 end
                 return found
@@ -1412,7 +1567,7 @@ end
         function count_named(start::Int; step::Int = 1)
             down = () -> begin
                 while start > 0
-                    declares(ends, measure = start)
+                    declares(ends(measure = start))
                     start = start - step
                 end
                 return start
@@ -1430,11 +1585,11 @@ end
     results = Dict(call => result.text for (call, result) in zip(calls, run_calls(compile_program(text; safety_level = 2), calls)))
     list_results(name) = [results["run_$name" => "a"^count] for count in 0:4 if haskey(results, "run_$name" => "a"^count)]
     threw(method, words, name) = "`$method` declares `$words`, and its run threw `$name`"
-    quietly(name) = threw("call_quietly(Function, Int)", "throws_nothing", name)
-    known(name) = threw("call_known(Cell, Int)", "throws, NotFound, TypeError", name)
+    quietly(name) = threw("call_quietly(Function, Int)", "!throws", name)
+    known(name) = threw("call_known(Cell, Int)", "throws(NotFound, TypeError)", name)
     @test list_results("quietly") == ["a number", quietly("DivideError"), quietly("NotFound"), "another value", quietly("MethodError")]
     @test list_results("known") == ["7", known("DivideError"), "caught", "caught", known("MethodError")]
-    through(name) = threw("call_through(Int, Bool)", "throws, NotFound", name)
+    through(name) = threw("call_through(Int, Bool)", "throws(NotFound)", name)
     @test list_results("rethrow") == list_results("finally") == ["a number", through("DivideError"), "caught", "another value", through("MethodError")]
 end
 

@@ -1,4 +1,4 @@
-# The functions of the library that take a type: `typemax`, `typemin`, `zero`, `ceil(Int, x)`, `floor(Int, x)`, `eltype`, `keytype`, `valtype`, `ndims`, `sizeof`, `one`, `float`, `bswap` and `unsigned`, and those whose result has a type that
+# The functions of the library that take a type: `typemax`, `typemin`, `bitcast`, `zero`, `ceil(Int, x)`, `floor(Int, x)`, `eltype`, `keytype`, `valtype`, `ndims`, `sizeof`, `one`, `float`, `bswap` and `unsigned`, and those whose result has a type that
 # the arguments decide: `oftype` and `prod`. The program calls each one with a type of the text and with a type that only the run knows, and stock Julia runs the same program with its own functions.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls")
@@ -123,6 +123,7 @@ const VALUE_PROGRAM = """
     function Base.getindex(row::Row{T}, place::Int)::T where {T}
         return row.values[place]
     end
+    primitive type Mark 16 end
     """
 
 "Each call with its argument as it stands, and with one that only the run knows."
@@ -141,7 +142,11 @@ const FACTOR_LISTS = ["Int[]", "Int32[]", "UInt8[]", "Bool[]", "[7]", "Int32[7]"
                       "(Int32(2000000000), Int32(4))", "(true, Int8(100), Int8(100))", "(true, true)", "(1.5, 2, true)", "(2, 1.5)", "()"]
 # Three factors for each pair of types: the first product has one of each type, and the second one has the result of the first one.
 const FACTOR_PAIRS = ["($first, $second, $second)" for first in ["$type(100)" for type in WHOLE_TYPES] ∪ ["true", "Float32(1.5)", "2.5"] for second in ["$type(101)" for type in WHOLE_TYPES] ∪ ["false", "Float32(0.5)", "-3.25"]]
-const VALUE_CALLS = [write_both_calls("keytype", KEYED_VALUES); write_both_calls("valtype", KEYED_VALUES); write_both_calls("ndims", DIMENSION_VALUES); write_both_calls("sizeof", [WHOLE_TYPES; "Bool"; "Char"; "Float32"; "Float64"; "[1, 2]"; "UInt8[]"; "UInt8[1, 2, 3]"; "['a']"; "[true, false]"; "[1.5]"]); write_both_calls("unsigned", [WHOLE_NUMBERS; WHOLE_TYPES; "Bool"]);
+const LIMITED_TYPES = [WHOLE_TYPES; "Bool"; "Char"; "Float32"; "Float64"]
+# `Base.bitcast` of Julia, which takes the exact type of a value.
+const BIT_CALLS = ["bitcast(UInt32, 'a')", "bitcast(Char, 0xc3a90000)", "bitcast(Char, 0xffffffff)", "bitcast(UInt64, 1.5)", "bitcast(Float32, Int32(5))", "bitcast(Int8, 0xff)", "bitcast(Mark, 0x0005)", "bitcast(Int16, bitcast(Mark, 0xffff))",
+                   "bitcast(UInt32, typemax(Char))", "typemax(Char) == typemin(Char)", "typemax(Char) > '\\U10ffff'", "bitcast(Mark, 0x0005) === bitcast(Mark, Int16(5))"]
+const VALUE_CALLS = [BIT_CALLS; write_both_calls("typemax", LIMITED_TYPES); write_both_calls("typemin", LIMITED_TYPES); write_both_calls("keytype", KEYED_VALUES); write_both_calls("valtype", KEYED_VALUES); write_both_calls("ndims", DIMENSION_VALUES); write_both_calls("sizeof", [WHOLE_TYPES; "Bool"; "Char"; "Float32"; "Float64"; "[1, 2]"; "UInt8[]"; "UInt8[1, 2, 3]"; "['a']"; "[true, false]"; "[1.5]"]); write_both_calls("unsigned", [WHOLE_NUMBERS; WHOLE_TYPES; "Bool"]);
                      write_both_calls("isone", [WHOLE_NUMBERS; "1.0"; "1.5"; "0.0 / 0.0"; "Float32(1)"]); write_both_calls("prod", FACTOR_LISTS);
                      write_both_calls("zero", [WHOLE_NUMBERS; WHOLE_TYPES; GENERAL_TYPES; FLOAT_VALUES]); write_both_calls("one", [WHOLE_NUMBERS; WHOLE_TYPES; GENERAL_TYPES; FLOAT_VALUES; "\"ab\""; "String"]); write_both_calls("float", [WHOLE_NUMBERS; WHOLE_TYPES; FLOAT_VALUES]); write_both_calls("bswap", WHOLE_NUMBERS); ["prod(open_value($factors))" for factors in FACTOR_PAIRS];
                      ["oftype($first, $second)" for (one, other) in ("3" => "2.0", "3" => "true", "3" => "UInt8(7)", "2.5" => "300", "UInt8(1)" => "7", "Int32(1)" => "-1", "\"b\"" => "\"a\"", "Any[1]" => "[1]", "[1.5]" => "[2]")
@@ -151,5 +156,5 @@ const VALUE_CALLS = [write_both_calls("keytype", KEYED_VALUES); write_both_calls
 const REFUSED_CALLS = ["oftype(3, open_value(2.5))", "oftype(UInt8(1), open_value(300))", "oftype(open_value(3), open_value(\"a\"))", "oftype(\"b\", open_value(nothing))", "keytype(open_value(3))", "ndims(open_value(\"a\"))"]
 
 @testset "the keys, the dimensions, and the numbers of another type are those of stock Julia" begin
-    @test compare_bodies(CALL_LIBRARY, VALUE_PROGRAM, [write_bodies(VALUE_CALLS); write_body.(REFUSED_CALLS)]; julia_head = "import Base: size\n", forget = text -> first(eachsplit(text, '\n'))) == []
+    @test compare_bodies(CALL_LIBRARY, VALUE_PROGRAM, [write_bodies(VALUE_CALLS); write_body.(REFUSED_CALLS)]; julia_head = "import Base: size, bitcast\n", forget = text -> first(eachsplit(text, '\n'))) == []
 end

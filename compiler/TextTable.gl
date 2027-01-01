@@ -4,10 +4,13 @@
 mutable struct TextTable
     texts::Vector{String}
     places::Vector{Int}          # the number of the text at the place of its hash, or 0; the length is a power of 2
+    type_places::Vector{Int}     # for the texts that are types with braces: where the parts of a type start in `type_parts`, or 0, at the place of its number
+    type_parts::Vector{Int}      # for each such type: its number, the number of its family, the count of its parts, and their numbers, as `find_type_parts!` finds them
+    type_count::Int
 end
 
 function make_text_table()
-    return TextTable(String[], make_zeros(64))
+    return TextTable(String[], make_zeros(64), make_zeros(64), Int[], 0)
 end
 
 function make_zeros(count::Int)
@@ -18,7 +21,7 @@ function make_zeros(count::Int)
     return numbers
 end
 
-# The hash of Fowler, Noll and Vo, with a last step that brings the high bits down.
+# The hash of Fowler, Noll and Vo, with a last step that brings the high bits down. The store keeps it for each text, so it is the same in each version.
 function compute_text_hash(text::String)
     hash = UInt64(1469598103934665603)
     for index in 1:ncodeunits(text)
@@ -27,9 +30,10 @@ function compute_text_hash(text::String)
     return xor(hash, hash >>> 32)
 end
 
-# The place of a text in `places`: the one that holds its number, or the free one where it belongs.
+# The place of a text in `places`: the one that holds its number, or the free one where it belongs. Only the memory has this table, so it takes the number that the
+# language makes from the bytes of a text, 16 in a step. `hash` gives the same quality, but it is a definition, and the source of the compiler can call only its own.
 function find_place(table::TextTable, text::String)
-    place = Int(compute_text_hash(text) & UInt64(length(table.places) - 1)) + 1
+    place = Int(objectid(text) & UInt64(length(table.places) - 1)) + 1
     while table.places[place] != 0 && table.texts[table.places[place]] != text
         place = place + 1
         if place > length(table.places)
@@ -52,7 +56,7 @@ function get_number!(table::TextTable, text::String)
         if 2 * length(table.texts) > length(table.places)
             # The table grows at any time, so it calls no function that would be in the record of only some answers.
             size = 4 * length(table.places)
-            table.places = Int[]
+            table.places = place_beside(table, Int[])
             for place in 1:size
                 push!(table.places, 0)
             end

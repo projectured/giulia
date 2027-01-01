@@ -93,7 +93,7 @@ const MISSING_FORMS = """
         end
     end
     @noinline function use_quiet(kind::String)::String
-        declares(throws_nothing)
+        declares(!throws)
         return use_kind(kind)
     end
     function describe_quiet(kind::String)::String

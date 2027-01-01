@@ -17,7 +17,7 @@ own_power(x::Float32, n::Int) = ccall((:compute_single_power, LIBRARY), Float32,
 
 function write_own(x::Union{Float64,Float32}, is_typed, mark)
     bytes = Vector{UInt8}(undef, 64)
-    size = ccall((:write_float_text, LIBRARY), Csize_t, (Ptr{UInt8}, Float64, Bool, Bool, Cchar), bytes, Float64(x), x isa Float32, is_typed, mark)
+    size = ccall((:write_float_text, LIBRARY), Csize_t, (Ptr{UInt8}, Float64, Bool, Bool, Cchar, Bool), bytes, Float64(x), x isa Float32, is_typed, mark, false)
     return String(bytes[1:size])
 end
 

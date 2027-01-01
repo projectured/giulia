@@ -9,6 +9,10 @@
 # does not run at the safety level of the run do not count, and those of a `declares` without code do not count.
 const COPY_LIMIT = 20
 
+# The same number for the read and the write of one item of an array, as `matrix[row, column]` and `view[index] = value`. Such a method tests each index first,
+# and it stands in the loops that need the most time.
+const ITEM_COPY_LIMIT = 64
+
 # The nodes of the test for the place of a buffer in the `write` of a text or of a byte. They do not count, so a program copies these writes.
 const PLACE_TEST_SIZE = 10
 
@@ -37,6 +41,8 @@ function compute_copy(program::Program, slot::Int)
     setting = ask(program, ASK_SETTING, get_number!(program.names, "copy limit"))
     if setting != ""
         limit = read_integer(setting, 1, ncodeunits(setting))
+    elseif is_item_access(program, slot)
+        limit = ITEM_COPY_LIMIT
     end
     if has_slot_start(program.names, slot, "language write(IOBuffer, ")
         limit = limit + PLACE_TEST_SIZE
@@ -68,6 +74,28 @@ function compute_copy(program::Program, slot::Int)
     return text
 end
 
+# Whether a method reads or writes one item of an array: a `getindex` or a `setindex!` whose first argument is an array, with an `Int` for each dimension.
+function is_item_access(program::Program, slot::Int)
+    name = find_function_name(program, slot)
+    if name != NAME_GETINDEX && name != NAME_SETINDEX
+        return false
+    end
+    types = get_slot_types(program.names, slot)
+    first = 2
+    if name == NAME_SETINDEX
+        first = 3
+    end
+    if length(types) < first
+        return false
+    end
+    for index in first:length(types)
+        if types[index] != NAME_INT
+            return false
+        end
+    end
+    return is_subtype(program, types[1], NAME_ABSTRACT_ARRAY)
+end
+
 # Whether the code of a function with some slots puts values into the list of the run whose conditions wait for a check.
 function has_touched_slot(names::TextTable, slots::Vector{Int})
     for slot in slots
@@ -92,15 +120,21 @@ function count_unchecked_nodes(program::Program, tree::Node)
     for loop in loops
         if level < 2
             count = count + count_nodes(loop.children[2].children[1])
+        else
+            count = count + 1
         end
     end
     place = 1
     while place <= length(body.children) && is_side_statement(body.children[place])
         statement = body.children[place]
         if statement.kind == NODE_DECLARES
-            word = get_text(program.names, statement.name)
-            if level < 2 || word == OUTSIDE_EFFECT_WORD || find_declared_fact(word) == 0
-                count = count + count_nodes(statement)
+            # The line has no code of its own, so facts in one line count as facts in more lines.
+            count = count + 1
+            for fact in statement.children
+                word = get_text(program.names, fact.name)
+                if level < 2 || word == OUTSIDE_EFFECT_WORD || find_declared_fact(word) == 0
+                    count = count + count_nodes(fact)
+                end
             end
         elseif statement.kind == NODE_KEEPS || get_condition_level(statement) > level
             count = count + count_nodes(statement)

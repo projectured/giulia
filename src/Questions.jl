@@ -158,7 +158,9 @@ function make_check(questions::Questions, slot::String)
     called_slots = [program.names.texts[name] for name in answer.called_slots]
     warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
     value_slots = [program.names.texts[name] for name in answer.value_slots]
-    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots, slot, isempty(definition.keywords))
+    has_body = isempty(definition.keywords)
+    body_slot = has_body ? nothing : program.names.texts[Compiler.get_body_slot(program.names, number, Compiler.list_keywords(Compiler.ask_tree(program, number)))]
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots, slot, has_body, body_slot)
 end
 
 function read_answer(questions::Questions, slot::String)
@@ -220,7 +222,8 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START, Compiler.PROPERTIES_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.FORMS_SLOT_START, Compiler.ENDED_SLOT_START)) ||
+                                          Compiler.HAS_SLOT_START, Compiler.PROPERTIES_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.FORMS_SLOT_START, Compiler.ENDED_SLOT_START, Compiler.CALLS_SLOT_START,
+                                          Compiler.ASKS_SLOT_START, Compiler.SIGNATURE_SLOT_START)) ||
     is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
 
 "Whether the entry of a slot is a list of types that only the run process reads, such as `below Item`."
@@ -310,25 +313,42 @@ is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)
 The slots without a definition that the functions and the constants in some slots need, and the slots without a definition that the code of these needs in turn, such as
 the block and the entries behind a call with values of open types.
 """
-function get_made_slots(checks::Dict{String,Check}, slots)
+get_made_slots(checks::Dict{String,Check}, slots) = walk_made_slots(slot -> get(checks, slot, nothing), slots)
+
+"""
+The same walk, for which `find_check` gives the check of a slot. The blocks with the constructors of the types that are values wait until the walk has a call of a type that only the run knows.
+"""
+function walk_made_slots(find_check, slots)
     found = Set{String}()
-    waiting = [made_slot for slot in slots for made_slot in get_needed_made_slots(checks[slot])]
+    held = Pair{String,Vector{String}}[]
+    waiting = collect(String, slots)
     while !isempty(waiting)
-        slot = pop!(waiting)
-        slot in found && continue
-        push!(found, slot)
-        check = get(checks, slot, nothing)
-        check isa FunctionCheck && append!(waiting, get_needed_made_slots(check))
+        caller = pop!(waiting)
+        check = find_check(caller)
+        for slot in (check === nothing ? String[] : get_needed_made_slots(check))
+            slot in found && continue
+            marks = list_needed_marks(caller, slot)
+            if issubset(marks, found)
+                push!(found, slot)
+                push!(waiting, slot)
+            else
+                push!(held, slot => marks)
+            end
+        end
+        if isempty(waiting)
+            append!(waiting, unique(slot for (slot, marks) in held if !(slot in found) && issubset(marks, found)))
+            union!(found, waiting)
+        end
     end
     return found
 end
 
 """
-The slots without a definition that a function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. This code can be
+The slots without a definition that a function calls, the trees of the comparisons that it has as values, the body of a definition with keywords, and the exact code that blocks it. This code can be
 behind another exact code whose method has an error, and then no called slot names it. A computed constant needs the slot of its value.
 """
 get_needed_made_slots(check::FunctionCheck) = [filter(is_made_slot, check.called_slots); filter(has_made_tree, check.value_slots);
-                                               filter(is_exact_slot, [something(check.blocked_by, "")])]
+                                               filter(is_exact_slot, [something(check.blocked_by, "")]); something(check.body_slot, String[])]
 get_needed_made_slots(check::StructCheck) = check.value_slot === nothing ? String[] : [check.value_slot]
 
 """
@@ -341,6 +361,11 @@ function make_made_check(questions::Questions, slot::String)
     (; program) = questions
     number = Compiler.get_number!(program.names, slot)
     called_slots, value_slots = last(get_llvm_text(questions, slot)), String[]
+    if isempty(called_slots) && startswith(slot, Compiler.SELECT_SLOT_START)
+        # A method with an error leaves the call without a code. The call still needs the codes of its other methods, and these can have errors of their own.
+        codes = Compiler.find_possible_codes(program, Compiler.get_inner_slot(program.names, number))
+        called_slots = filter(is_made_slot, program.names.texts[codes])
+    end
     errors, warnings, result_type = CodeError[], CodeError[], nothing
     code_definition = Compiler.find_code_definition(program, number)
     if has_made_tree(slot) && !isempty(get_answer_text(questions, slot))
@@ -359,7 +384,7 @@ function make_made_check(questions::Questions, slot::String)
     end
     definition = find_name(questions, Compiler.find_made_method(program, number))
     obstacle = isempty(errors) ? find_made_obstacle(questions, slot) : nothing
-    return FunctionCheck(result_type, filter(!=(slot), called_slots), errors, obstacle, warnings, value_slots, definition, code_definition != 0)
+    return FunctionCheck(result_type, filter(!=(slot), called_slots), errors, obstacle, warnings, value_slots, definition, code_definition != 0, nothing)
 end
 
 """
@@ -380,13 +405,9 @@ key and a slot too. Return the slots of the new checks.
 """
 function add_made_checks!(checks::Dict{String,Check}, questions::Questions, slots)
     added = String[]
-    waiting = collect(get_made_slots(checks, slots))
-    while !isempty(waiting)
-        slot = pop!(waiting)
-        haskey(checks, slot) && continue
-        check = checks[slot] = make_made_check(questions, slot)
-        push!(added, slot)
-        append!(waiting, get_needed_made_slots(check))
+    walk_made_slots(slots) do slot
+        haskey(checks, slot) || push!(added, slot)
+        return get!(() -> make_made_check(questions, slot), checks, slot)
     end
     return added
 end

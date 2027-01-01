@@ -49,12 +49,17 @@ compiler/FieldNumber.gl
 compiler/OwnProperty.gl
 compiler/OpenProperty.gl
 compiler/TypeQuestion.gl
+compiler/TypeCall.gl
+compiler/MethodQuestion.gl
+compiler/Signature.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/PlacedValue.gl
 compiler/BlockValue.gl
+compiler/DottedCall.gl
 compiler/Command.gl
+compiler/PatternLiteral.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
 compiler/MadeType.gl
@@ -65,6 +70,7 @@ compiler/Place.gl
 compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
+compiler/Arena.gl
 compiler/ComputedConstant.gl
 compiler/Iteration.gl
 compiler/JoinedLoop.gl
@@ -83,6 +89,7 @@ compiler/Edit.gl
 compiler/ShownText.gl
 compiler/SavedText.gl
 compiler/Query.gl
+compiler/NeededSlots.gl
 compiler/ExactMessage.gl
 compiler/Load.gl
 compiler/WholeText.gl
@@ -92,6 +99,7 @@ server/Sha256.gl
 server/Sha1.gl
 server/Json.gl
 server/Database.gl
+server/OwnStore.gl
 server/Sort.gl
 server/Store.gl
 server/ProgramStore.gl
@@ -101,6 +109,7 @@ server/OriginGraph.gl
 server/StoreWrite.gl
 server/Version.gl
 server/StateOrder.gl
+server/BuildReaders.gl
 server/OpenProgram.gl
 server/BranchMove.gl
 server/GitBranch.gl
@@ -115,6 +124,7 @@ server/WaitingCalls.gl
 server/ProgramOutput.gl
 server/AnswerList.gl
 server/TestRun.gl
+server/PatternCheck.gl
 server/ShowAnswer.gl
 server/VersionAnswer.gl
 server/EditAnswer.gl
@@ -127,10 +137,12 @@ server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl
 server/Profile.gl
+server/LiveProfile.gl
 server/FactsAnswer.gl
 server/SavedOrigins.gl
 server/SaveAnswer.gl
 server/LoadAnswer.gl
+server/OwnStoreBuild.gl
 server/Collect.gl
 server/ComputedTables.gl
 server/Seed.gl
@@ -147,6 +159,7 @@ server/Holder.gl
 server/Instance.gl
 server/InstanceUpdate.gl
 server/Tools.gl
+server/ParserBranch.gl
 server/Usage.gl
 server/Command.gl
 test/Reading.gl

@@ -1,4 +1,4 @@
-# The reasons why Giulia refuses a check, from its messages.
+# What Giulia did with a check, and the reasons why it refuses one, from its messages.
 
 using Base.JuliaSyntax: JuliaSyntax, @K_str
 
@@ -10,6 +10,25 @@ end
 
 "Between two messages of one check."
 const MESSAGE_END = " ⏎ "
+
+"""
+What Giulia did with the program of a check, and its message. `answer` is the value of the JSON text that the server gave.
+
+- `passes`: the test of the check runs and passes.
+- `refused`: Giulia does not take the program.
+- `differs`: the test runs and does not pass, so Giulia gives another result than Julia.
+- `fault`: the server stopped its work at a fault of its own. This is never the answer to a program, so it is not `refused`.
+"""
+function read_result(answer, text)
+    answer isa Dict || return "refused", first(text, 300)
+    startswith(get(answer, "error", ""), "a fault in the server") && return "fault", answer["error"]
+    isempty(get(answer, "errors", [])) || return "refused", join(unique(String[entry["message"] for entry in answer["errors"]]), MESSAGE_END)
+    haskey(answer, "tests") || return "refused", first(text, 300)
+    # a function of the file such as `test_old()` is a test of Giulia too
+    isempty(answer["tests"]["problems"]) && return answer["tests"]["passed"] > 0 ? ("passes", "") : ("refused", "the test does not run")
+    problem = first(answer["tests"]["problems"])
+    return "differs", strip(string(problem["outcome"], ": ", get(problem, "exception", ""), " ", get(problem, "reason", "")), [':', ' '])
+end
 
 "The different reasons of a refused check, in the order of the messages."
 list_reasons(row::TestRow) = unique(map(read_reason, split(row.message, MESSAGE_END)))
@@ -34,8 +53,7 @@ const REASONS_BY_CODE = [
     (r"^write each argument as", r"^\(", "a tuple in the place of an argument"),
     (r"^only a variable, a field or an element", r"^\w+\{", TYPE_WITH_PARAMETERS),
     (r"^only a variable, a field or an element", r"^\w+::", "a variable with a written type"),
-    (r"^`Val` takes", r"", "a value as a type parameter"),
-    (r"^write the type of the elements before", r"", "an array `[]` without the type of its elements")]
+    (r"^`Val` takes", r"", "a value as a type parameter")]
 
 """
 The reason in a message, without the code of the check. A name of Julia that Giulia does not have is a function, an exception, a type or a value of `Base`,

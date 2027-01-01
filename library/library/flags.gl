@@ -1,8 +1,15 @@
 # A list of `true` and `false`.
 
-# A list of `true` and `false`, as `falses` and `trues` make it.
+# A list of `true` and `false`, as `falses` and `trues` make it. It never shares the list that it gets.
 mutable struct BitVector₈₈₁₉ <: AbstractVector{Bool}
     items₈₈₂₂::Vector{Bool}
+
+    function BitVector₈₈₁₉(items::Vector{T}) where {T}
+        if items isa Vector{Bool}
+            return new(copy(items))
+        end
+        return new(Bool[item for item in items])
+    end
 end
 
 function falses₈₈₂₀(count::Int)::BitVector
@@ -48,4 +55,49 @@ end
 function fill!₈₂₈₉(flags::BitVector, flag::S)::BitVector where {S}
     fill!(flags.items, flag)
     return flags
+end
+
+# Flags and other lists of flags give flags, as in Julia.
+function start_joined_list₂₀₉₂₇(::Type{Bool}, first::BitVector)::BitVector
+    return falses(0)
+end
+
+function add_part!₂₀₉₂₈(joined::BitVector, part::A)::Nothing where {A<:AbstractVector}
+    for flag in part
+        push!(joined, flag)
+    end
+    return nothing
+end
+
+# The index in the `BoundsError` of `items[flags]`. Its text gives the number of the flags and their type.
+struct LogicalIndex₂₁₀₅₇{F}
+    mask₂₁₀₅₉::F
+end
+
+function Base.show(io::IO, index::LogicalIndex{F})::Nothing where {F}
+    summary(io, index.mask)
+    return nothing
+end
+
+# The places that a list or a matrix of `true` and `false` selects, as in `items[items .> 2]`.
+function find_flagged_places₂₁₀₅₈(items::A, flags::F)::Vector{Int} where {A<:AbstractArray,
+        F<:AbstractArray{Bool}}
+    if length(items) != length(flags) || flags isa AbstractMatrix && size(items) != size(flags)
+        throw(BoundsError(items, (LogicalIndex{F}(flags),)))
+    end
+    return Int[place for place in 1:length(flags) if flags[place]]
+end
+
+function Base.getindex(items::A, flags::F) where {A<:AbstractArray, F<:AbstractArray{Bool}}
+    return items[find_flagged_places(items, flags)]
+end
+
+function Base.setindex!(items::A, values::X, flags::F)::A where {A<:AbstractArray, X,
+        F<:AbstractArray{Bool}}
+    items[find_flagged_places(items, flags)] = values
+    return items
+end
+
+function view₈₈₉₇(items::A, flags::F) where {A<:AbstractArray, F<:AbstractArray{Bool}}
+    return view(items, find_flagged_places(items, flags))
 end

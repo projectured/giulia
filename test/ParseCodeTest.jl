@@ -2,19 +2,6 @@
 
 load_helpers("LanguageText", "JuliaCode", "CodeTexts", "WrittenCode", "ParserMerge")
 
-parse_code_in_julia(text) = invokelatest(CompilerInJulia.parse_code, text)
-
-"The text of each definition of a program, with the comment above it."
-function split_expressions(program)
-    texts, place = String[], 1
-    while true
-        expression, next = Meta.parse(program, place)
-        expression === nothing && return texts
-        push!(texts, program[place:prevind(program, next)])
-        place = next
-    end
-end
-
 @testset "parse_code gives the tree of the parser of Julia" begin
     @test compare_codes(parse_code_in_julia, CODE_TEXTS) == (; same = length(CODE_TEXTS), rejected = 0, wrong = 0, different = 0)
     # A text that is not in the language is an error, also when Julia can read it.
@@ -45,6 +32,8 @@ repr_code(code) = code isa Expr ? string("Code(", repr(code.head), ", Any[", joi
             path = joinpath(folder, "print-code")
             @test first(send("build", "main", "print_code(Vector{String})", path)) == 0
             @test read(`$path "limit + 1"`, String) == "Code(:call, Any[:+, :limit, 1])\n"
+            # `RunCodeProgramTest` checks the same number in the branch `giulia-compiler`. So a program can take things from both branches.
+            @test read_struct_number(folder, find_branch_program(send, "giulia-parser"), "Code") == "~mpczwxw0sc"
             # A second merge gives the branch no new program, and a new branch has the same things. So neither of them brings anything.
             number, things = find_branch_program(send, "giulia-parser"), read_parser_things(send, folder)
             code, answer = send(MERGE_OF_PARSER...)

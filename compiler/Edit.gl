@@ -23,7 +23,7 @@ function find_things(bound::BoundProgram, reference::String)::Vector{Int}
     reference = get_slot_reference(names, reference)
     parenthesis = find_byte(reference, 40)
     dot = find_byte(reference, 46)
-    if takes_methods(find_number(names, reference))
+    if has_base_methods(find_number(names, reference))
         found = copy(load_members!(bound, get_thing!(bound, find_number(names, reference))))
     elseif parenthesis != 0
         name = get_text_part(reference, 1, parenthesis - 1)
@@ -106,7 +106,7 @@ function get_slot_reference(names::TextTable, reference::String)
     number = find_number(names, get_text_part(name, 1, last))
     if get_sign_function(number) != number
         return combine_texts([get_text(names, get_sign_function(number)), get_text_part(name, last + 1, ncodeunits(name))])
-    elseif takes_methods(number)
+    elseif has_base_methods(number)
         return name
     end
     return reference
@@ -231,7 +231,7 @@ end
 
 # Whether a type in a slot is the one of a request. What stands before a `<:` is the same: nothing in `<:Item`, or the number in `#1<:Item`.
 function is_type_meant(bound::BoundProgram, type::String, reference::String)::Bool
-    if type == reference
+    if type == reference || reference == "Colon" && type == COLON_FUNCTION_TYPE
         return true
     end
     limit = find_limit(type)
@@ -301,7 +301,7 @@ end
 # differ.
 function describe_same_names(bound::BoundProgram, reference::String, found::Vector{Int})
     needed = "; write its number too"
-    if takes_methods(find_number(bound.program.names, get_slot_reference(bound.program.names, reference)))
+    if has_base_methods(find_number(bound.program.names, get_slot_reference(bound.program.names, reference)))
         needed = "; write its types too"
     end
     return combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, found), needed])

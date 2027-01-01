@@ -21,8 +21,13 @@
 #define sigev_notify_thread_id _sigev_un._tid
 #endif
 
-// A function that runs seldom. It has small code, and its callers do not hold it.
+// A function that runs seldom. It has small code, and its callers do not hold it. The C compiler also takes each path to a call of it as rare. So a function that each search calls does
+// not have this mark: with it, the whole search would get small and slow code.
 #define RARE __attribute__((noinline, cold))
+
+// The mark of a fixed table of 2,000 bytes or more, with the name of the table. The linker puts these tables behind all small variables. So the small ones lie close
+// together, and a process that writes many of them touches few pages. The tables take no bytes in the file.
+#define LARGE_TABLE(name) __attribute__((section(".lbss." #name)))
 
 // Adds the calls that wait for an instruction to a list (`WaitingCalls.c`).
 struct WaitingCalls;
@@ -30,6 +35,8 @@ typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction,
 
 enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
 enum { MADE_TYPE_LIMIT = 1 << 16 };    // the most types that one run can make; their numbers are above those of the slots
+enum { PLACE_COUNT = SLOT_LIMIT + MADE_TYPE_LIMIT + 1 };     // the entries of a program table, before the list with the values of the constants; `compiler/ComputedConstant.gl` has the same number
+enum { CONSTANT_VERSION_LIMIT = 1 << 16 };                   // the system maps no memory below this address
 enum { MADE_NAME_LIMIT = 1 << 24 };    // the most bytes of the names of these types together
 enum { KEPT_NAME_LIMIT = 1 << 18 };    // the most bytes of these names in a test whose result the server keeps
 
@@ -40,6 +47,7 @@ typedef struct {
     size_t code_space;                  // the size of the range of addresses that is for the code
     char **table;
     int64_t slot_count;
+    char *missing_entry;                // what stands in the table for a slot without code, or NULL
     char *marks;                        // the first page of the marks
     size_t marks_size;
     struct Text **names;                // the names of some slots, which the server gives: the name that Julia prints of a type, and for a
@@ -78,30 +86,36 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
 // place and the size of each part. Only `isa`, a call with values of open types, a write into a field that the run finds, `===` and the walk over a
 // tuple read what follows the places. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT` or `DESCRIPTION_UNION`. The second one
-// is a union, `Any` or `Type`: it has the type numbers of its members in the place of the supertypes, `Any` has a 0 there, and `Type` has `DataType`, `UnionAll` and `Union`. `DESCRIPTION_TUPLE` is the kind
-// of two descriptions only, those of the slots `type Tuple` and `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
-// `DESCRIPTION_TASK` is `Task`, a struct whose stack keeps values alive too. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value
-// has: the types of its parts are in the place of the supertypes, and the last one is that of each part from there on. The description of `Tuple` has the type number of
-// `Any` at its end, which is the type of each part.
+// is a union, `Any` or `Type`: it has the type numbers of its members in the place of the supertypes. `Any` has a 0 there, `Union{}` has none, and `Type`
+// has `DataType`, `UnionAll`, `Union` and `Core.TypeofBottom`. `DESCRIPTION_TUPLE` is the kind of two descriptions only, those of the slots `type Tuple` and
+// `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive. `DESCRIPTION_TASK` is `Task`, a struct whose stack
+// keeps values alive too. `DESCRIPTION_MISSING` is `Missing`, a struct without fields. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value has: the types of its parts are in the place of
+// the supertypes, and the last one is that of each part from there on. The description of `Tuple` has the type number of `Any` at its end, which is the type
+// of each part.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK,
-                       DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_REPEATED = 10 };
-// `IDENTITY_FIELDS` is that of a closure of a general code that uses a type parameter, and of a struct with such a closure in a field: the closure has the list of the types that a
-// selection found, and only the types that its text uses count. So `===` walks over the fields. The size of a part that is a type, the address of its description, is `TYPE_PART_SIZE`,
-// because two types at two addresses can be one type in Julia.
+                       DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_MISSING, DESCRIPTION_REPEATED };
+// `IDENTITY_FIELDS` is that of a closure that uses a type parameter which its type does not tell, and of a struct with such a closure in a field. A closure of a general code has the
+// list of the types that a selection found, and only the types that its text uses count. In an exact code, the type can be that of a closure with a variable of an open type. So `===`
+// walks over the fields and over these types. The size of a part that is a type, the address of its description, is `TYPE_PART_SIZE`, because two types at two addresses can be one type
+// in Julia.
 enum { TYPE_PART_SIZE = -8 };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS, IDENTITY_FIELDS };
 typedef struct {
-    int64_t kind;
+    int32_t kind;
+    int32_t constructors;               // the number of the slot with the calls of the type itself, such as `calls Label`, or 0. The program has this block only when it can call the type
     int64_t size;                       // of a struct or a box, or of one element of an array
     int32_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0 for a value that no call takes; only the code reads the list
-    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0, and `PLACED_CLOSURE_MARK`
+    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0, and the marks `PLACED_CLOSURE_MARK` and `ARRAY_MARK`
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
 // Added to `braces_place` for the type of a closure with a place in the text (`ClosurePlace`), and for a type with such a type in its braces or as its elements. Two such types can be one
 // type in Julia. For each other type, two descriptions at two addresses are two types.
-enum { PLACED_CLOSURE_MARK = 1 };
+//
+// `ARRAY_MARK` stands in the description of `Array` and of each type of it, such as `Matrix{Int}` and `Array{Int}`. `Vector{Int}` is `Array{Int,1}` for these types, and it has no such mark.
+enum { PLACED_CLOSURE_MARK = 1, ARRAY_MARK = 2 };
+static inline bool is_array_struct(const TypeDescription *description) { return description->braces_place & ARRAY_MARK; }
 static inline bool has_placed_closure(const TypeDescription *description) { return description->braces_place & PLACED_CLOSURE_MARK; }
 
 // The names of the language in the place of a type number before the types in braces. The number of a slot is 1 or more, and the slot with the number 1 can be a type too.
@@ -127,7 +141,7 @@ typedef struct {
 static inline bool is_part_value(int64_t word) { return word >= PART_VALUE_SYMBOL_START; }
 
 static inline const BracesPart *find_braces_part(const TypeDescription *description) {
-    int32_t place = description->braces_place & ~PLACED_CLOSURE_MARK;
+    int32_t place = description->braces_place & ~(PLACED_CLOSURE_MARK | ARRAY_MARK);
     return place ? (const BracesPart *)((const char *)description + place) : NULL;
 }
 
@@ -148,7 +162,8 @@ enum ValueKind {
     VALUE_TUPLE,                        // a tuple in a field, in an array or as a result: as a struct whose type names its parts
     VALUE_OPEN_TUPLE,                   // a tuple in the place of an open type: the address of a `Tuple`
     VALUE_NAMED_TUPLE,                  // as `VALUE_TUPLE`, for a tuple whose parts have names
-    VALUE_VAL                           // a `Val`: 8 bytes that hold a symbol, a whole number or a `Bool`; its part has the count 0, and then the type numbers of these three types
+    VALUE_VAL,                          // a `Val`: 8 bytes that hold a symbol, a whole number or a `Bool`; its part has the count 0, and then the type numbers of these three types
+    VALUE_PRIMITIVE                     // a value of a `primitive type`: as a struct with one field, its bits, which Julia does not have
 };
 
 // The 8 bytes of a `Val`, which are also its key in a selection: the bit 62, 2 bits that say what stands in the braces, a 0, and 59 bits with the address of the symbol, the whole
@@ -165,19 +180,22 @@ static inline bool is_address_kind(int64_t kind) {
     return kind == VALUE_TEXT || kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_OPEN_TUPLE;
 }
 
+// Whether a value of a kind has the form of a struct that can not change.
+static inline bool is_fixed_struct_kind(int64_t kind) { return kind == VALUE_STRUCT || kind == VALUE_PRIMITIVE; }
+
 // Whether the parts of a value of a kind lie in the value itself: the fields of a struct that can not change, the variables of a closure, or the parts of a tuple whose type names them.
 static inline bool has_inline_parts(int64_t kind) {
-    return kind == VALUE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE;
+    return is_fixed_struct_kind(kind) || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE;
 }
 
 // The definition behind a type such as `Box` without all its types in braces, whose kind is `VALUE_OPEN` as that of an abstract type. `Vector` is a struct that can change.
-enum OpenStruct { OPEN_STRUCT = 2, OPEN_MUTABLE_STRUCT };
+enum OpenStruct { OPEN_STRUCT = 2, OPEN_MUTABLE_STRUCT, OPEN_PRIMITIVE };
 
 typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
     int64_t seed;                       // the number with which `objectid` starts for the type; for a struct that can change 1 when it can not change in Julia, and else 0
-    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll`, `Union` and `Type`;
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll`, `Union` and `Type`; 2 for `Core.TypeofBottom`;
                                         // for a struct that leaves a type parameter open, an `OpenStruct`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
@@ -203,7 +221,7 @@ static inline const JuliaPart *find_julia_part(const TypeDescription *descriptio
     return (const JuliaPart *)word;
 }
 
-// The type beside `Nothing` of a place: the type of the place, or the only other type in a union. It is 0 for a union with more types and for `Any`.
+// The type beside `Nothing` and `Missing` of a place: the type of the place, or the only other type in a union. It is 0 for a union with more types and for `Any`.
 static inline int64_t find_needed_type(char *const *table, int64_t type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     if (description->kind != DESCRIPTION_UNION) return type;
@@ -211,17 +229,21 @@ static inline int64_t find_needed_type(char *const *table, int64_t type) {
     int64_t needed = 0;
     for (int64_t index = 0; index < members[-1]; index++) {
         if (!members[index]) return 0;
-        if (find_julia_part((const TypeDescription *)table[members[index]])->kind == VALUE_NOTHING) continue;
+        const TypeDescription *member = (const TypeDescription *)table[members[index]];
+        if (member->kind == DESCRIPTION_MISSING || find_julia_part(member)->kind == VALUE_NOTHING) continue;
         if (needed) return 0;
         needed = members[index];
     }
     return needed;
 }
 
-// Whether a type has only one value: `Nothing`, and a struct that can not change, a function or a tuple whose parts all have such types.
+// Whether a type is `Core.TypeofBottom`, whose only value is `Union{}`.
+static inline bool is_type_of_empty_union(const JuliaPart *part) { return part->kind == VALUE_DATA_TYPE && part->count == 2; }
+
+// Whether a type has only one value: `Nothing`, the type of `Union{}`, and a struct that can not change, a function or a tuple whose parts all have such types.
 static inline bool has_one_value(char *const *table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (part->kind == VALUE_NOTHING) return true;
+    if (part->kind == VALUE_NOTHING || is_type_of_empty_union(part)) return true;
     if (!has_inline_parts(part->kind)) return false;
     for (int64_t index = 0; index < part->count; index++)
         if (!has_one_value(table, part->fields[2 * index + 1])) return false;
@@ -371,7 +393,7 @@ typedef struct MeasureRecord {
     const struct MeasureRecord *outer;  // the record of the group before it
 } MeasureRecord;
 
-// Which exceptions can leave a method that declares `throws_nothing` or `throws`: a constant of its code.
+// Which exceptions can leave a method that declares `!throws` or `throws`: a constant of its code.
 typedef struct {
     int64_t slot;
     int64_t kinds;                      // for each kind of fault whose exception can leave the method, the bit with the number of the kind
@@ -418,11 +440,11 @@ typedef struct {
     char *end;
 } ConstantEntry;
 
-// The computed constants of a run. The code reads the list `values`, with an address for each slot: that of the value of a constant in the form of a value of an open type, and
-// NULL before the first use. `ConstantValue.h` describes the memory.
+// The computed constants of a run. Each program table has a list of their values behind its entries, with an address for each slot: that of the value of a constant in the form of a value
+// of an open type. Before the first use, it is a number below `CONSTANT_VERSION_LIMIT`: two tables with the same number have the same constant, so the first use gives its value to both.
+// `ConstantValue.h` describes the memory.
 typedef struct {
-    char **values;
-    int64_t slot_room;                  // of the list
+    char **tables[2];                   // those of the run: both of a side of a traced run, or the one of now, beside `version_tables`
     char *memory, *end, *next;          // NULL before the first value; the entries lie before `end`, and the copies that the run makes now before `next`
     size_t size, place_size;            // of the memory, and of the places in bytes
     uint32_t *places;                   // of the copies in units of 8 bytes, one for each 8 bytes of the regions; empty but for the time of a copy
@@ -439,6 +461,8 @@ enum PartKind {
     PART_HEXADECIMAL_2, PART_HEXADECIMAL_4, PART_HEXADECIMAL_8, PART_HEXADECIMAL_16,
     PART_SHOWN_FLOAT32, PART_KNOWN_FLOAT32,     // as `1.0f0`, and as `1.0` where the type is known
     PART_SHOWN_CHARACTER,
+    PART_SHORT_FLOAT64, PART_SHORT_FLOAT32, PART_SHORT_SHOWN_FLOAT32,       // the floats above with at most six digits, and without `f0`
+    // The machine makes the text of each of the next ones before it joins the texts.
     PART_SHOWN_VALUE,                   // a plain value of an open type
     PART_TYPE,                          // the name of the type at an address of a description
     PART_VALUE_TYPE,                    // the name of the type of a value of an open type, or the name of a function
@@ -485,6 +509,7 @@ typedef struct {
     int64_t last_number;                // that of the last new entry; no other entry gets it, also when its entry goes out of the list
     int64_t uncounted;                  // what `count_memory` leaves out: the bytes of the exceptions that ended a check before a call, which no method threw, and
                                         // those of a move that only a traced run makes, less the bytes that an array did not take because it grew in its place
+    int64_t beside;                     // the bytes of the code that `run_beside_method` runs, which no method with `makes` made
 } TouchedValues;
 // Takes the text of one `print` of a program.
 typedef void TakeOutput(const char *bytes, int64_t size);
@@ -520,6 +545,8 @@ typedef struct Task {
     int64_t state;                      // a symbol: `:runnable`, `:done` or `:failed`
     char *result;                       // what the function of the task gave, or the exception that ended it
     char *exception;                    // this exception, or `nothing`
+    char *storage;                      // what the program keeps for this task, or `nothing`
+    bool is_sticky;                     // whether the task stays on the thread of its maker
     char *backtrace;                    // the calls that waited at the exception
     char *code;                         // the function, until the task ends
     TaskList waiting;                   // the tasks that wait for the end of this one
@@ -533,6 +560,28 @@ typedef struct Task {
     RandomState random;                 // of each task but the first one of a run
 } Task;
 
+// A block of `run_in_arena` or of `make_beside` that runs. `Machine` has the innermost one of the task that runs. `Arena.h` describes the memories.
+typedef struct Block {
+    struct Block *before;               // the block around it. For a record without a block, the next one of these
+    struct Block *beside;               // the innermost block of `make_beside` from this one outwards, or NULL
+    const char *frame;                  // an address behind the frame of the function that started the block, and before the frames of its later calls
+    int64_t taken;                      // the bytes that the run took at its start
+    int64_t limit;                      // the number of `search_after`, or 0
+    int64_t opens_at;                   // after its arena joined: how many bytes the run took when the block gets a new one
+    int64_t first_touch;                // the number of the newest touched value at its start
+    int64_t first_used;                 // of `make_beside`: its new values start behind so many bytes of the page `first_page`,
+    int32_t first_page, last_page;      // which can be `NO_PAGE`, and go on in the pages of its memory behind `last_page` in the chain
+    uint16_t memory;                    // the number of the memory that takes the new values while this block is the innermost one
+    uint16_t arena;                     // that of its open arena, or 0
+    uint16_t innermost_arena;           // that of the innermost open arena from this block outwards, or 0
+    bool wants_arena;                   // of `run_in_arena`
+    bool is_beside;                     // of `make_beside`
+    bool starts_chain;                  // of `make_beside`: the common memory has a chain of its new pages until the end of the block
+} Block;
+
+// The kinds of a result for `end_block` of `Machine`: the address of a value, and a value without a reference.
+enum { END_ADDRESS = -1, END_PLAIN = 0 };
+
 // The words of the machine that belong to the task that runs. `Machine` describes them.
 typedef struct {
     Handler *handler;
@@ -541,6 +590,7 @@ typedef struct {
     const MeasureRecord *active_measures[MEASURE_GROUP_COUNT];
     const ConstantRecord *active_constants;
     int64_t stop_delays;
+    Block *blocks;
 } TaskWords;
 
 // What a task has outside of the memory of the run: its stack, and the words of the machine that belong to it. A switch between two tasks saves the words
@@ -623,13 +673,13 @@ typedef struct Machine {
     void (*arrive_at_check)(char **table);
     // `objectid` of a value of an open type uses this one.
     int64_t (*compute_open_object_id)(char **table, char *value);
-    // The declaration `no_outside_effect` or `same_result` that is active in the run, or 0: the slot of the method that declares, and the number of
+    // The declaration `!outside_effect` or `same_result` that is active in the run, or 0: the slot of the method that declares, and the number of
     // the fact times `CONDITION_PLACE_UNIT`. At the safety level 2, the code of a method that declares one of them and of a test writes the word
     // at its start and writes the old value back at its end, and the code of a C function without the pure declaration ends the run when the
     // word is not 0. `objectid` of a value that can change and a read of the value of a `WeakRef` end the run when the fact is `FACT_SAME_RESULT`.
     // A test that declares nothing about its effect can print, so its word is this number below 0.
     int64_t active_declaration;
-    // The same for the declaration of what a method changes, `reads_only` or `writes`. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
+    // The same for the declaration of what a method changes, `!writes` or `writes`. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
     // of a value that can change end the run when the word is not 0.
     int64_t active_writes_declaration;
     // The code of a method that declares what it changes uses this one, at the safety level 2. It gives a number of the content of the value
@@ -690,8 +740,9 @@ typedef struct Machine {
     char *(*write_field)(char **table, int64_t slot, char *value, char *new_value, const int64_t *types);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
-    // The code of a method that declares `makes_nothing` or `makes` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that
+    // The code of a method that declares `!makes` or `makes` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that
     // the run took for its values until now. A search for free memory does not change the number, and an array that grows in its place counts as one that moves.
+    // It leaves out the bytes of the code that `run_beside_method` runs.
     int64_t (*count_memory)(char **table);
     // `unsafe_string` uses this one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
     Text *(*copy_c_text)(char **table, const char *address, bool has_count, int64_t count, int64_t type);
@@ -750,30 +801,38 @@ typedef struct Machine {
     // `call_system` uses the next one. `call` is the number of a function of Linux for files. The result is its number, or that of its error below 0.
     int64_t (*call_system)(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
     int64_t needed_value;
-    // The entries 148 to 152 are empty.
-    void *other_empty_entries[5];
+    // Before a write of `value` into the value `owner`, `keep_reference` gives what the write puts there: the value or its copy. `run_in_arena`, `make_beside`, `place_beside`,
+    // `search_arena` and `set_search_limit!` use the next four and the entry 186.
+    // `end_block` gets the address of the result, and the number of its type when it is a struct or a tuple with references, `END_ADDRESS` for one address, and `END_PLAIN` for a
+    // value without a reference.
+    char *(*keep_reference)(char **table, const char *owner, char *value);
+    void (*start_arena_block)(char **table, int64_t limit);
+    void (*start_beside_block)(char **table, const char *owner);
+    void (*end_block)(char **table, char *result, int64_t type);
+    void (*search_arena)(char **table);
     // The methods of `write` for an `IOBuffer` use the next one. It adds the bytes of a text to the end of an array of bytes.
     void (*append_text)(char **table, Array *array, const Text *text);
-    // The entry 154 is empty.
-    void *empty_entry;
+    // The size of `region` in a run with pages. The check of a write reads it with `region`.
+    int64_t region_size;
     // The print of a value of an open type uses the next three. `runtime/ShownValue.h` describes them.
     char *(*read_part)(char **table, char *value, int64_t index);
     int64_t (*describe_value)(char **table, int64_t question, const char *value, int64_t index);
     const TypeDescription *(*get_part_type)(char **table, const TypeDescription *type, int64_t index);
-    // The entry 158 is empty.
-    void *last_empty_entry;
+    // The check of a write, in a program that uses `run_in_arena`. While a block is open, this is the address of the numbers of the memories of all pages, and else NULL. The code
+    // calls the entry `keep_reference` only while a block is open. The entry looks here for the memories of the value and of its new owner, and calls the function only when they are
+    // different and the value has not the common one. The entry `region` has the address of the first page.
+    const uint16_t *page_memories;
     // The functions that find a field by its name, such as `getfield(x, name)`, use the next four. `name` is the symbol of a name that is a value, or NULL: then
     // `slot` is the slot `field size` of the name. `take_called_field` gives the field as `enum CalledField` says. `write_called_field` writes a value of an
     // open type and gives NULL. For a value that has not the type of the field, it writes nothing and gives this type. With `types`, it does what `write_field` does.
     // `ask_fields` answers an `enum FieldQuestion` about the type `asked`, or about a value. `list_field_names` gives an open tuple with the names of all fields of a type, as
-    // symbols, or with the names of the properties of the value `asked`. The names of the parts of a tuple are their numbers, of the type `number_type`. It is 0 in a loop, which takes
-    // only symbols.
+    // symbols, or with the names of the properties of the value `asked`. The names of the parts of a tuple are their numbers, of the type `number_type`.
     char *(*take_called_field)(char **table, int64_t slot, char *value, const Text *name, int64_t form);
     const char *(*write_called_field)(char **table, int64_t slot, char *value, const Text *name, char *new_value, const int64_t *types);
     int64_t (*ask_fields)(char **table, int64_t slot, int64_t question, const char *asked, const Text *name);
     char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value, int64_t number_type);
     // `getfield(x, i)` and `isdefined(x, i)` with a number use the next one. It gives the field at this place, as `enum FieldUse` says: as a value of an open type, as
-    // its address, or NULL for a field that Julia calls undefined. `slot` is the slot `field ()`.
+    // its address, or NULL for a field that Julia calls undefined, or as the symbol of its name. `slot` is the slot `field ()`.
     char *(*take_field_at)(char **table, int64_t slot, char *value, int64_t number, int64_t use);
     // The code of a method with type parameters that compiles one time for each type uses the next six. `make_type` gives the number of the type of a form of
     // `MadeType.h`, in which the type parameters have the types at `types`. `make_struct` gives a struct of a type from the `count` values of its first fields, which are
@@ -782,7 +841,7 @@ typedef struct Machine {
     // `selected_types` has the types that the last selection of a method found for its type parameters, a 0 for one without a type, or it is NULL.
     int64_t (*make_type)(char **table, const int64_t *form, const int64_t *types);
     char *(*make_struct)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
-    Array *(*make_array)(char **table, int64_t type, int64_t count, const char *filler);
+    Array *(*make_array)(char **table, int64_t type, int64_t count, char *nothing);
     Array *(*collect_values)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
     // `holds_value` says whether a value is one of a type.
     const int64_t *selected_types;
@@ -820,14 +879,14 @@ typedef struct Machine {
     // the values stand behind the types.
     char *(*select_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
     bool (*has_method_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
-    // The entries 186, 188 and 189 are empty.
-    void *entry_without_use;
+    // `set_search_limit!` uses this one. It gets the bytes that the run takes between two searches of the common memory, or 0. The entries 188 and 189 are empty.
+    void (*set_search_limit)(char **table, int64_t size);
     // `new{typeof(a), typeof(b)}(a, b)` uses this one: `make_type` for `count` type parameters.
     int64_t (*make_computed_type)(char **table, const int64_t *form, const int64_t *types, int64_t count);
     void *empty_entries_before_questions[2];
     // The questions about a type that only the run knows, such as `supertype(T)`, use the next one. `runtime/TypeQuestion.h` describes it.
     int64_t (*ask_type)(char **table, int64_t question, const char *asked, const char *other);
-    // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`.
+    // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`, or that of `uniontypes(T)` for the slot 0.
     char *(*list_types)(char **table, int64_t slot, const char *asked, int64_t array_type, int64_t element_type);
     // The use of a computed constant reads the first word, a list with an address for each slot, and calls the method of the constant when the address is NULL. The method
     // uses the two others. `start_constant` puts its record in the frame into the list of the computations, and ends the run when the same one waits already. `keep_constant`
@@ -842,11 +901,13 @@ typedef struct Machine {
     int64_t name_count;
     Text **field_names;
     char *region;
+    char *missing_entry;                // as in its `Program`
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
     void (*switch_task)(char **table, TaskRecord *next);
     ConstantValues *constant_values;
     const ConstantRecord *active_constants;     // the innermost computation of the task that runs, or NULL
+    Block *blocks;                      // the innermost block of `run_in_arena` or of `make_beside` of the task that runs, or NULL
 } Machine;
 
 // Gets a type whose name decides something in a run, because the result of a test then depends on this name. It is NULL for a print, whose text is no part of a result.
@@ -864,10 +925,19 @@ static inline bool is_entry_type(char **table, int64_t type, const JuliaPart *pa
     return name->count > 7 && (memcmp(name->bytes, "Dict{", 5) == 0 || memcmp(name->bytes, "IdDict{", 7) == 0);
 }
 
+// The number of the dimensions of an array with a size, such as 2 for a `Matrix{Int}`, or 0 for a value of each other type, also for a `Vector{Int}`.
+static inline int64_t count_dimensions(const TypeDescription *description) {
+    return is_array_struct(description) && find_julia_part(description)->kind == VALUE_STRUCT ? find_braces_part(description)->parts[1].type - PART_VALUE_NUMBER_START : 0;
+}
+
+// The size of such an array in each dimension, which is its second field.
+static inline const int64_t *get_array_size(const JuliaPart *part, const char *value) { return (const int64_t *)(value + part->fields[2]); }
+
 // Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
 static inline bool is_implicit_type(char **table, int64_t type, RecordName *record) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (part->kind == VALUE_ARRAY) return is_implicit_type(table, part->count, record);
+    if (count_dimensions((const TypeDescription *)table[type])) return is_implicit_type(table, part->fields[1], record);
     if (is_entry_type(table, type, part, record)) return is_implicit_type(table, part->fields[1], record) && is_implicit_type(table, part->fields[3], record);
     if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE)
         return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT || has_one_value(table, type);
@@ -877,7 +947,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 }
 
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
-// `FAULT_SYMBOL`, for `FAULT_DECLARES`, for `FAULT_TEXT_BOUNDS`, for `FAULT_ARGUMENT`, for `FAULT_UNDEFINED` and for `FAULT_FIELD_BOUNDS`. The code and the machine give these numbers to `stop`:
+// `FAULT_SYMBOL`, for `FAULT_DECLARES`, for `FAULT_TEXT_BOUNDS`, for `FAULT_ARGUMENT`, for `FAULT_UNDEFINED`, for `FAULT_VARIABLE` and for `FAULT_FIELD_BOUNDS`. The code and the machine give these numbers to `stop`:
 //   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array, of the tuple or of the text
 //   FAULT_NUMBER                                       the number, and the number of `make_conversion_number` for the function of Julia that
 //                                                      throws the exception and for the two types
@@ -892,12 +962,13 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
 //   FAULT_UNDEFINED                                    the number of a struct and the slot of the name of its field, or a number of `enum UndefinedRead`
+//   FAULT_VARIABLE                                     the address of the name of a variable without a value: a constant text of the code, or a symbol
 //   FAULT_LANGUAGE_LIMIT                               0, because the machine has the text of the reason
 //   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
 //                                                      the value, whose print is the text of the fault
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 //   FAULT_NOT_YET                                      the address of the text of the reason
-//   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value
+//   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value. For a type, the negative address of its description
 //   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, an `exit`, or a C function that ended the process, and the machine has the text
 //   FAULT_CONSTANT                                     the slot of the method of a computed constant, and a number of `enum ConstantFault`. The fault has the sum: the number
 //                                                      times `CONDITION_PLACE_UNIT`, and the slot
@@ -913,7 +984,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
-             FAULT_STACK, FAULT_TYPE = 26, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
+             FAULT_STACK, FAULT_VARIABLE, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
              FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_NOT_YET, FAULT_MAINTAINS, FAULT_NO_NUMBER, FAULT_OVERFLOW,
              FAULT_FIELD_BOUNDS, FAULT_FILE, FAULT_CONSTANT };
 // What a run did with a computed constant that it can not do: its computation needed its own value, the run wrote into the value, or the value has a task that did not end.
@@ -923,7 +994,7 @@ enum ConstantFault { CONSTANT_NEEDS_ITSELF = 1, CONSTANT_IS_WRITTEN, CONSTANT_HA
 enum UndefinedRead { UNDEFINED_ELEMENT, UNDEFINED_FIELD = -1, UNDEFINED_THROWN = -2 };
 // The step 0 of a loop, a count of elements that is negative or too large, an index of an array that is no whole number, whose text the machine has, and a type
 // without a definite number of fields, as an abstract type.
-enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS };
+enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS, ARGUMENT_NO_VALUE };
 // The number `first` of `refuse_call`: the address of the called value, which is the first value then, the address of the text of the reason, or the slot of the block
 // of a call that no method fits. `compiler/LlvmHelper.gl` has the same numbers.
 //
@@ -933,13 +1004,15 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 // others.
 //
 // `REFUSED_KEYWORDS` is for the call of a value with keywords. `first` is the address of the list of the values, the called one first, `count` is their count, and `called` is the address
-// of the tuple with the keywords. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry of the called value for such a call, so only a value without this entry refuses it.
+// of the tuple with the keywords, or 0 for a call without keywords that a closure with an argument such as `rest...` refuses. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry
+// of the called value for such a call, so only a value without this entry refuses it.
 //
 // `REFUSED_LIST_WITH_NAMES` is `REFUSED_LIST` for a call with keywords whose names only the run knows: `count` is the address of the tuple with them.
 enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST, REFUSED_KEYWORDS, CALL_WITH_KEYWORDS, REFUSED_LIST_WITH_NAMES };
 
-// The marks in the place of the count in a list of calls: the entry for each count without an entry of its own, and the entry for each call with keywords.
-enum CallMark { CALL_WITH_EACH_COUNT = -1, CALL_WITH_NAMES = -2 };
+// The marks in the place of the count in a list of calls: the entry for each count without an entry of its own, and the entry for each call with keywords. The last one has no entry:
+// Julia has more constructors for the type than the library.
+enum CallMark { CALL_WITH_EACH_COUNT = -1, CALL_WITH_NAMES = -2, CALL_WITH_FEWER = -3 };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -976,6 +1049,9 @@ enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPP
 Program open_program(const char *code_path, int64_t slot_count);
 Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count);
 Program copy_program(const Program *program);
+char **copy_table(const Program *program, int64_t made_count);
+static inline char **get_constant_list(char **table) { return table + PLACE_COUNT; }
+static inline bool is_constant_value(const char *entry) { return (uintptr_t)entry >= CONSTANT_VERSION_LIMIT; }
 void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
@@ -1013,6 +1089,10 @@ void take_end_signal(void);
 void finish_end_signal(void);
 void end_at_signal(int number);
 _Noreturn void end_at_asked_signal(void);
+// The code in the empty places of the table of an executable.
+const char *get_missing_method(void);
+// The program of the last call.
+Program *get_called_program(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 int64_t call_end_functions(bool is_of_last_run);
 bool was_stack_full(void);
@@ -1028,7 +1108,7 @@ Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
 void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void clear_touched_values(TouchedValues *touched);
-void map_constants(Machine *machine, int64_t slot_count);
+void map_constants(Machine *machine, char **table, int index);
 void clear_constants(ConstantValues *constants);
 void close_constants(ConstantValues *constants);
 int64_t find_constant_slot(const ConstantValues *constants, const char *address);
@@ -1097,6 +1177,12 @@ void start_tasks(Machine *machine, const CallStack *stack);
 void switch_task(char **table, TaskRecord *next);
 void save_task_words(const Machine *machine, TaskWords *words);
 void load_task_words(Machine *machine, const TaskWords *words);
+void switch_blocks(Machine *run, Block *blocks);
+void leave_lost_blocks(Block *blocks);
+void leave_ended_blocks(Machine *run, Block *blocks);
+char *keep_reference(char **table, const char *owner, char *value);
+uint16_t enter_common_memory(char **table);
+void leave_common_memory(char **table, uint16_t before);
 int64_t count_open_tasks(void);
 void end_tasks(char **table, bool is_complete);
 void return_to_first_task(char **table);
@@ -1224,7 +1310,10 @@ enum WayStart {
     START_C,                            // C keeps the address
     START_WORD,                         // a word of a variable that can be an address; `number` as for a variable
     START_TASK,                         // a task that waits or can run; `number` is the type of its function, or 0
-    START_STACK                         // the stack of a task; `number` is the type of its function, or 0 for the task that runs
+    START_STACK,                        // the stack of a task; `number` is the type of its function, or 0 for the task that runs
+    // Only for the list of the values that stay alive (`LiveValue.h`):
+    START_CALL,                         // a call that waits; `number` is the slot of its method
+    START_CONSTANT                      // a computed constant, with its slot
 };
 typedef struct {
     int64_t type, index;                // the type of what has the part, and the number of the part from 1 on
@@ -1254,6 +1343,39 @@ void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t b
 void start_value_samples(char **table);
 void end_value_samples(char **table);
 AddWaitingCalls add_waiting_calls;
+
+// What `LiveValue.h` gives about the runs of a function: the most bytes that lived after a search, and the bytes that the run took until then. Then the list of the second run: the calls that waited at
+// this moment, and the words that `write_live_groups` writes, or none.
+enum { LIVE_WORD_ROOM = 1 << 26 };
+typedef struct {
+    int64_t living_bytes, moment_bytes;
+    WaitingCalls calls;
+    int64_t word_count;
+    int64_t words[LIVE_WORD_ROOM];
+} LiveReport;
+void start_live_watch(char **table, LiveReport *report, bool makes_list);
+void start_register_notes(Machine *run);
+int64_t end_live_watch(char **table);
+void list_held_values(char **table, const OldTypes *held, LiveReport *report);
+
+// The frame of a function of the program on a stack. The words of the frame lie between the stack pointer and the return address.
+enum { SAVED_REGISTER_COUNT = 6 };      // `rbx`, `rbp` and `r12` to `r15`, which each function gives back as it got them
+// The registers of the code when it called the machine the last time: `rbx`, `rbp` and `r12` to `r15`, and the place on the stack with the address behind the call, as in `entry_stack`. Only a process that lists its living
+// values notes them (`Samples.c`).
+typedef struct {
+    const char *values[SAVED_REGISTER_COUNT];
+    const char *const *entry;
+} NotedRegisters;
+extern __attribute__((visibility("hidden"))) NotedRegisters noted_registers;
+typedef struct {
+    int64_t slot;                       // of the method, or 0 for made code, which belongs to its caller
+    int64_t distance;                   // the words of the frame
+    bool is_start;                      // it is the frame of the code that started the run
+    int64_t saved_depths[SAVED_REGISTER_COUNT];         // how many words before the return address the function saved each register, or 0
+} StackFrame;
+bool read_stack_frame(const char *instruction, StackFrame *frame);
+int64_t read_block_distance(const char *block, int64_t offset);
+int64_t find_executable_frame(const char *instruction, int64_t *slot);
 // The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
 // the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
 enum { SAMPLED_CALL_LIMIT = 1000, LAST_SAMPLED_CALLS = 100 };
@@ -1271,10 +1393,13 @@ void correct_type_values(char **table, const OldTypes *types);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
 size_t get_written_memory(void);
+size_t get_spare_memory(void);
 void give_back_free_memory(void);
-void delay_searches(int64_t reserve);
+void delay_searches(int64_t reserve, int64_t percent);
 void end_search_delay(void);
 void watch_free_memory(int64_t size, int64_t reserve);
+int64_t count_memory(char **table);
+int64_t count_memory_kills(void);
 const Fault *get_fault(void);
 // The reason of the last fault for a process that has no names of the program: a broken condition names the slot of its method and the place
 // of the condition.
@@ -1315,7 +1440,7 @@ void free_answer_print(AnswerPrint *print);
 const Array *find_backtrace_calls(char **table, int64_t type, const char *place);
 // The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
 // `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
-size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);
+size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark, bool is_short);
 // The 64 highest bits of 5^exponent.
 enum { LEAST_POWER_OF_FIVE = -291, MOST_POWER_OF_FIVE = 308 };
 uint64_t get_power_of_five(int64_t exponent);

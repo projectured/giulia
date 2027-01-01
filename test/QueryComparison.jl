@@ -79,8 +79,11 @@ function find_written_uses(text)
                 add(code.args[2].value, true)
                 find_code_uses(code.args[1])
             elseif code.head === :call && code.args[1] === :declares
-                # A declaration is no call. The name of its fact and the name of a value are no uses. A value without a name is a use.
-                foreach(value -> find_code_uses(Meta.isexpr(value, :kw) ? value.args[2] : value), code.args[3:end])
+                # A declaration is no call. The word of a fact, which can have a `!`, and the name of a value are no uses. A value without a name is a use.
+                remove_not(fact) = Meta.isexpr(fact, :call, 2) && fact.args[1] === :! ? fact.args[2] : fact
+                for fact in remove_not.(code.args[2:end]), value in (Meta.isexpr(fact, :call) ? fact.args[2:end] : [])
+                    find_code_uses(Meta.isexpr(value, :kw) ? value.args[2] : value)
+                end
             elseif code.head === :call && code.args[1] === :keeps
                 # The names of a `keeps` are sets, also when a variable has such a name.
                 foreach(add, filter(is_set_name, code.args[2:end]))
@@ -132,6 +135,7 @@ function compare_uses(checked)
     for (slot, check) in checked.checks
         check isa FunctionCheck && Giulia.is_exact_slot(slot) && check.definition !== nothing && push!(get!(() -> String[], made_codes, check.definition), slot)
     end
+    slot_things = Dict(Giulia.find_definition_slot(program, thing) => thing for thing in definitions)
     count = 0
     for thing in collect(keys(program.names))
         haskey(program.contents, thing) && is_group(program.contents[thing]) && continue
@@ -175,8 +179,13 @@ function compare_uses(checked)
         others = [user for user in definitions if shown(user) in found && !calls(user) && !reaches(user, value_slot)]
         is_only_method = !any(other -> other != method && program.contents[other].definition isa FunctionDefinition &&
                                        program.contents[other].definition.name == program.contents[method].definition.name, definitions)
-        # The code after a call that never returns does not run either.
-        never_returns(called) = (check = get(checked.checks, called, nothing); check isa FunctionCheck && check.result_type === nothing)
+        # The code after a call that never returns does not run either. The exact code of a method can stop before each `return` with a value, and then its result type is that of a function
+        # without a value.
+        function never_returns(called)
+            check = get(checked.checks, called, nothing)
+            check isa FunctionCheck || return false
+            return check.result_type === nothing || check.result_type == "nothing" && haskey(slot_things, check.definition) && contains(get_definition_text(program, slot_things[check.definition]), r"^ *return \S"m)
+        end
         function calls_without_return(user)
             own_slot = Giulia.find_definition_slot(program, user)
             codes = [get(checked.checks, code, nothing) for code in [own_slot; get(made_codes, own_slot, String[])]]
@@ -281,7 +290,7 @@ end
 
 """
 Write a method with a type parameter that reads a field of a random struct, and two calls of it: one with a value of an open type, and one that gives the method an exact code for this struct. The run can
-then give the method a value of each struct, so its use counts for each struct that has a field with this name. Without the open call, it counts only for the struct of the exact call. The program itself
+then give the method a value of each struct, so its use counts for each struct that has a field with this name. Without the open call, it counts only for the struct of the exact call and for a struct below it. The program itself
 does not change. Return for how many other structs the use counts.
 """
 function compare_general_uses(random, checked)
@@ -307,7 +316,10 @@ function compare_general_uses(random, checked)
         name in names || continue
         answer = ask_query(find_uses, now, ["$(exact(thing)).$name"])
         is_found = haskey(answer, :open_uses) && any(entry -> startswith(entry.slot, "read_general("), only(answer.open_uses).definitions)
-        is_found == (is_open || thing == owner) ||
+        # A random struct can stand below another struct, which is an error. The exact call for the struct above then takes its values too.
+        questions = Giulia.use_questions!(now).program
+        get_number(other) = Compiler.get_number!(questions.names, get_thing_slot(now.program, other))
+        is_found == (is_open || Compiler.can_meet(questions, get_number(owner), get_number(thing))) ||
             error("the open uses of $(exact(thing)).$name $(is_found ? "have" : "do not have") the general method $(is_open ? "with" : "without") the open call:\n$text")
         count += is_open && thing != owner
     end

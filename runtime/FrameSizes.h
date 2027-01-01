@@ -93,3 +93,13 @@ static void add_executable_calls(WaitingCalls *list, const char *instruction, bo
         is_waiting = true;
     }
 }
+
+// The words between the stack pointer and the return address at a call in the code of the file, or -1 when nobody knows them, and -2 for another address. `slot` gets the function of
+// the call, or 0 for the code that calls the start function.
+int64_t find_executable_frame(const char *instruction, int64_t *slot) {
+    if (instruction < frames.code || instruction >= frames.code + frames.code_size) return -2;
+    if (!frames.rows) read_frame_sizes();
+    const FrameRow *row = find_row(instruction);
+    *slot = row->slot;
+    return row->size - 1;
+}

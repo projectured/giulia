@@ -120,6 +120,7 @@ void save_task_words(const Machine *machine, TaskWords *words) {
     words->active_throws = machine->active_throws;
     words->active_constants = machine->active_constants;
     words->stop_delays = machine->stop_delays;
+    words->blocks = machine->blocks;
     memcpy(words->active_measures, machine->active_measures, sizeof words->active_measures);
 }
 
@@ -130,6 +131,7 @@ void load_task_words(Machine *machine, const TaskWords *words) {
     machine->active_throws = words->active_throws;
     machine->active_constants = words->active_constants;
     machine->stop_delays = words->stop_delays;
+    switch_blocks(machine, words->blocks);
     memcpy(machine->active_measures, words->active_measures, sizeof words->active_measures);
 }
 
@@ -220,13 +222,16 @@ static TaskRecord *add_record(char **table, Task *task) {
     return record;
 }
 
+// What another task can get from now on: the value itself after its arena joined the common memory, or a copy.
+static char *share_value(char **table, char *value) { return keep_reference(table, NULL, value); }
+
 // The value that a `with` gives now is the one in the list of the machine. Each slot is empty there until all of them are in the record.
 static void copy_scopes(char **table, TaskRecord *record) {
     ScopedValues *scoped = get_machine(table)->scoped_values;
     for (int64_t index = scoped->change_count; index-- > 0 && record->change_count < record->change_room;) {
         const ScopedChange *change = &scoped->changes[index];
         if (!scoped->values[change->slot]) continue;
-        record->changes[record->change_count++] = (ScopedChange){.value = change->value, .slot = change->slot, .frame = record->stack.end};
+        record->changes[record->change_count++] = (ScopedChange){.value = share_value(table, change->value), .slot = change->slot, .frame = record->stack.end};
         scoped->values[change->slot] = NULL;
     }
     for (int64_t index = 0; index < record->change_count; index++) scoped->values[record->changes[index].slot] = record->changes[index].value;
@@ -314,6 +319,7 @@ void free_lost_tasks(char **table) {
     for (TaskRecord *record = tasks->records, *next; record; record = next) {
         next = record->next;
         if (record == tasks->current || is_marked((const char *)record->task)) continue;
+        leave_lost_blocks(record->words.blocks);
         unlink_record(tasks, record);
         record->next = tasks->free;
         tasks->free = record;
@@ -505,7 +511,7 @@ static char *wait_in_list(char **table, TaskList *list, char *holder, enum TaskW
     if (!tasks->first && !tasks->sleeping.first && !tasks->polling.first && wait != WAIT_TIME && wait != WAIT_FILE) stop_in_run(table, FAULT_WAIT, 0, 0);
     Task *task = find_current_task(table);
     if (task->wait != WAIT_NONE) throw_error(table, "the task waits already");
-    task->holder = holder;
+    task->holder = share_value(table, holder);
     task->wait = wait;
     if (wait == WAIT_TIME) add_sleeper(tasks, task);
     else add_to_list(list, task);
@@ -560,6 +566,8 @@ void return_to_first_task(char **table) {
     TaskLine *tasks = machine->tasks;
     TaskRecord *record = tasks->current, *first = &tasks->first_record;
     Task *task = first->task;
+    leave_ended_blocks(machine, machine->blocks);
+    if (record != first) leave_ended_blocks(machine, first->words.blocks);
     if (task && task->wait != WAIT_NONE) take_from_list(tasks, task);
     if (task) task->is_exception = false;
     if (record != first) {
@@ -594,7 +602,7 @@ Task *make_task(char **table, char *function, const int64_t *types) {
     Machine *machine = get_machine(table);
     machine->tasks->types = types;
     Task *task = make_task_object(table, types);
-    task->code = function;
+    task->code = share_value(table, function);
     task->active_declaration = machine->active_declaration;
     task->active_writes_declaration = machine->active_writes_declaration;
     split_random_state(&task->random, find_random_state(machine->tasks));
@@ -614,7 +622,7 @@ void schedule_task(char **table, Task *task, char *value, bool is_exception, con
     tasks->types = types;
     if (task->is_ended || (task->wait != WAIT_NONE && !is_exception)) throw_error(table, "schedule: Task not runnable");
     if (task->wait != WAIT_NONE) take_from_list(tasks, task);
-    task->given = value;
+    task->given = share_value(table, value);
     task->is_exception = is_exception;
     add_to_line(tasks, task);
 }
@@ -650,7 +658,7 @@ int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_
     int64_t count = 0;
     while (condition->first && (wakes_all || count == 0)) {
         Task *task = take_first(condition);
-        task->given = value;
+        task->given = share_value(table, value);
         task->is_exception = is_exception;
         add_to_line(tasks, task);
         count++;

@@ -11,6 +11,7 @@ compiler	488
 conditions	165
 exchange	104
 executable-tasks	47
+executable-types	100
 executables	534
 field-renames	76
 files	54
@@ -35,10 +36,12 @@ numbers	50
 obstacles	103
 operations	146
 orders	271
+own-edits	240
 own-errors	65
 patterns	105
 printer	358
 prints	315
+program-changes	140
 program-merges	40
 programs	181
 proof	573

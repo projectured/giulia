@@ -214,6 +214,9 @@ function reduce_empty₉₆₄₂(join::typeof(+), ::Type{Bool})::Int
 end
 
 function reduce_empty₉₆₄₂(join::typeof(*), ::Type{T}) where {T<:Union{AbstractString,Number}}
+    if T === Union{}
+        check_not_empty(0)
+    end
     return one(T)
 end
 
@@ -259,4 +262,24 @@ function mapreduce_empty₉₆₄₃(change::C, join::typeof(*),
                                                T<:Union{AbstractString,Char}}
     text::Any = ""
     return change(text)
+end
+
+function fold_empty₉₆₄₀(join::F, items::A)::Any where {F, T, A<:AbstractMatrix{T}}
+    return reduce_empty(join, T)
+end
+
+function fold_no_items₉₆₄₁(change::C, join::F, items::A)::Any where {C, F, T, A<:AbstractMatrix{T}}
+    return mapreduce_empty(change, join, T)
+end
+
+# Julia has a result for no items here: the number 0 of the type of the items.
+function maximum₈₃₀₆(change::C, items::A;
+                     init = use_first_item)::Any where {C<:Union{typeof(abs2),typeof(abs)},
+        A<:AbstractVector}
+    if init !== use_first_item
+        return find_largest(change, items, 1, init)
+    elseif length(items) == 0
+        return fold_no_items(change, max, items)
+    end
+    return find_largest(change, items, 2, change(items[1]))
 end

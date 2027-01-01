@@ -1,79 +1,7 @@
 # When an assignment reads its place, before or after the new value. In each program, a closure gives another value to a variable, to a field or to an index while the assignment runs, and
 # the result shows which object got the new value. Each program runs in Giulia and in stock Julia, and both give the same text.
 
-load_helpers("CallComparison", "LanguageComparison", "LanguageRun", "LanguageText")
-
-"The functions of the library that the programs call, such as `map`. Stock Julia has its own ones."
-const PLACE_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl", "range.gl",
-                                                    "power.gl"]), "\n")
-
-const PLACE_DEFINITIONS = """
-    mutable struct Inner
-        count::Int
-    end
-    mutable struct Own
-        count::Int
-    end
-    Base.getproperty(own::Own, name::Symbol) = getfield(own, :count)
-    Base.setproperty!(own::Own, name::Symbol, value::Int) = setfield!(own, :count, value)
-    struct Shelf
-        items::Vector{Int}
-    end
-    Base.getindex(shelf::Shelf, place::Int) = shelf.items[place]
-    function Base.setindex!(shelf::Shelf, value::Int, place::Int)
-        shelf.items[place] = value
-        return shelf
-    end
-    Base.lastindex(shelf::Shelf) = length(shelf.items)
-    struct Board
-        items::Vector{Int}
-    end
-    Base.getindex(board::Board, row::Int, place::Int) = board.items[place]
-    function Base.setindex!(board::Board, value::Int, row::Int, place::Int)
-        board.items[place] = value
-        return board
-    end
-    Base.lastindex(board::Board, place::Int) = length(board.items)
-    struct Radius
-        size::Int
-    end
-    Base.convert(::Type{Radius}, size::Int) = Radius(size)
-    mutable struct Disc
-        radius::Radius
-    end
-    mutable struct Outer
-        inner::Inner
-        items::Vector{Int}
-    end
-    """
-
-"A program with one function `run_<place>` for each case: the first lines, what the closure changes, the assignment, and the values of the result. The closure gives 9."
-make_place_program(cases) =
-    PLACE_DEFINITIONS * join("""function run_$place(argument::String)
-        a = Inner(1)
-        b = Inner(2)
-        c = [1, 2]
-        d = [3, 4]
-        $start
-        change = () -> begin
-            $changes
-            return 9
-        end
-        $assignment
-        return string($shown)
-        end
-        """ for (place, (start, changes, assignment, shown)) in enumerate(cases))
-
-"The assignments that give another result than in stock Julia, for each kind of code."
-function find_wrong_places(cases)
-    calls = ["run_$place" => "abc" for place in eachindex(cases)]
-    text = make_place_program(cases)
-    return [(cases[place][3], is_direct, found) for is_direct in (false, true) for found in find_differences(compile_program("$PLACE_LIBRARY\n$text"; is_direct), text, calls)
-            for place in parse(Int, match(r"run_(\d+)", string(found)).captures[1])]
-end
-
-const TWO_INNER = "a.count, \" \", b.count"
-const TWO_LISTS = "c[1], \" \", c[2], \" \", d[1], \" \", d[2]"
+load_helpers("CallComparison", "LanguageComparison", "LanguageRun", "LanguageText", "PlaceOrder")
 
 const FIELD_CASES = [
     # A variable is read after the value.
@@ -199,5 +127,5 @@ end
             return log.text
         end
         """
-    @test find_differences(compile_program("$PLACE_LIBRARY\n$text"), text, ["run_array" => "", "run_tuple" => ""]) == []
+    @test find_differences(compile_program("$PLACE_LIBRARY\n$text"; starts = RUN_FUNCTIONS), text, ["run_array" => "", "run_tuple" => ""]) == []
 end

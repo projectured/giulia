@@ -19,7 +19,7 @@ function check_general_method(program::Program, slot::Int, tree::Node)
     lost_messages = String[]
     signature = MethodSignature(add_called_type(names, list_node_names(list_argument_nodes(tree)), find_made_type(names, tree)), parameters)
     for index in 1:length(parameters)
-        if !is_always_found(names, signature, index)
+        if !is_always_found(names, signature, index) && !has_method_for_rest(program, find_function_name(program, slot), signature, index)
             use = find_parameter_use(names, tree, parameters[index].name)
             if use.kind != NODE_NONE
                 push!(lost_nodes, use)
@@ -144,7 +144,7 @@ function write_blocked_code(program::Program, slot::Int)
         return ""
     elseif length(answer.error_nodes) == 0
         text = ask(program, ASK_BODY, slot)
-        if program.worker.needed != 0 || text == "" || !is_function_valid(read_function_answer(program, text))
+        if program.worker.needed != 0 || text == "" || !is_valid_answer(text)
             return ""
         end
     end
@@ -152,18 +152,21 @@ function write_blocked_code(program::Program, slot::Int)
 end
 
 # Whether an exact code stops, and its method has an error of its own. Then the error can be the reason of the stop, so a call of the exact code has no result type, as
-# the call of each other method with an error. `text` is the answer about the body of the exact code.
+# the call of each other method with an error. `text` is the answer about the body of the exact code. A code that the compiler makes, such as a default constructor, has no method.
 function stops_by_own_error(program::Program, slot::Int, text::String)
-    answer = read_function_answer(program, text)
-    if length(answer.warning_nodes) == 0
+    if length(read_function_warnings(text).nodes) == 0
         return false
     end
-    text = ask(program, ASK_BODY, find_made_method(program, slot))
+    method = find_made_method(program, slot)
+    if method == 0
+        return false
+    end
+    text = ask(program, ASK_BODY, method)
     if program.worker.needed != 0
         # When the method waits for this result type, the exact code gives the type that it has.
         return length(program.worker.circle) == 0
     end
-    return text != "" && !is_function_valid(read_function_answer(program, text))
+    return text != "" && !is_valid_answer(text)
 end
 
 function list_node_names(nodes::Vector{Node})
@@ -203,25 +206,34 @@ function check_name_braces!(checker::FunctionChecker, tree::Node)
             return false
         end
     end
-    if replaces_default_constructor(program, get_general_slot(names, get_positional_slot(names, checker.slot)), tree)
+    method = get_positional_slot(names, checker.slot)
+    if replaces_default_constructor(program, get_general_slot(names, method), tree)
         add_sure_error!(checker, tree, combine_texts([get_method_text(checker), " takes the same values as the default constructor of ", get_text(names, tree.name),
             "; this method makes the value with `new`"]))
         return false
     end
-    if checker.has_unknown_types
+    if is_value_method(tree) && find_code_definition(program, checker.slot) == method
+        # The reader refuses the text of another type here, and a name for a type hides it from the reader.
+        called = get_method_types(program, method)[1]
+        if called != get_slot_types(names, method)[1] && !is_own_type(names, called)
+            add_sure_error!(checker, tree, NOT_OWN_CALLED_TYPE)
+            return false
+        end
+    end
+    if checker.has_unknown_types || has_other_type_text(program, method, tree) && find_code_definition(program, checker.slot) == method
         check_equal_method!(checker, tree)
     end
     return true
 end
 
-# Check that no other method accepts the same calls as a method with type parameters.
+# Check that no other method accepts the same calls as a method whose types have another text in that one.
 function check_equal_method!(checker::FunctionChecker, tree::Node)
     names = checker.program.names
     method = get_general_slot(names, get_positional_slot(names, checker.slot))
     if has_unchecked_type(checker.program, method)
         return
     end
-    other = find_equal_method(checker.program, method)
+    other = find_equal_method(checker.program, method, ask_methods(checker.program, find_function_name(checker.program, method)))
     if other != 0
         add_sure_error!(checker, tree, combine_texts([get_text(names, method), " and ", get_text(names, other),
             " accept the same calls, and Julia has one method for them; take one of them away"]))
@@ -258,7 +270,7 @@ function replaces_default_constructor(program::Program, method::Int, tree::Node)
         return false
     end
     definition = ask_tree(program, tree.name)
-    if !is_struct(definition) || has_inner_method(program, tree.name) || has_inner_method(program, get_braces_list_name(names, tree.name))
+    if !has_field_lines(definition) || has_inner_method(program, tree.name) || has_inner_method(program, get_braces_list_name(names, tree.name))
         return false
     end
     if find_made_type(names, tree) == 0
@@ -284,6 +296,21 @@ function is_always_found(names::TextTable, signature::MethodSignature, index::In
         end
     end
     return false
+end
+
+# Whether the program has a method for exactly the calls that give a type parameter no type. For `f(::Type{Union{Missing,T}}) where {T}`, only the call `f(Missing)` gives `T` no type, and the
+# method `f(::Type{Missing})` takes this call.
+function has_method_for_rest(program::Program, name::Int, signature::MethodSignature, index::Int)
+    names = program.names
+    types = Int[]
+    is_named = false
+    for type in signature.types
+        rest = replace_parameters(names, type, [signature.parameters[index]], [make_union_type(names, Int[])])
+        is_named = is_named || rest != type
+        push!(types, rest)
+    end
+    # When only a keyword names the type parameter, the method for these types is the same method.
+    return is_named && ask(program, ASK_SOURCE, get_slot!(names, name, types)) != ""
 end
 
 # Whether each value of a type gives a type parameter a type. A union does it when each member does, and a part that repeats does not, because a tuple can end
@@ -319,8 +346,12 @@ function always_names(names::TextTable, type::Int, name::Int, is_in_braces::Bool
     return false
 end
 
-# The first place of a method outside of the types of its arguments that uses a type parameter, or a node of the kind `NODE_NONE`.
+# The first place of a method outside of the types of its arguments that uses a type parameter, or a node of the kind `NODE_NONE`. A method that asks `@isdefined(T)` can keep
+# each use of `T` away from a call that gives it no type, so only the check of an exact code says whether it does.
 function find_parameter_use(names::TextTable, tree::Node, name::Int)
+    if asks_for_value(tree, name)
+        return make_node(NODE_NONE, 0, Node[])
+    end
     for argument in tree.children[1].children
         typed = get_argument(argument)
         if argument.kind == NODE_KEYWORD && count_uses(names, typed.children[1].name, name, USE_AT_EACH_PLACE) != 0
@@ -337,6 +368,19 @@ function find_parameter_use(names::TextTable, tree::Node, name::Int)
         return find_name_use(names, tree.children[3], name)
     end
     return use
+end
+
+# Whether a text has `@isdefined(name)`.
+function asks_for_value(node::Node, name::Int)::Bool
+    if node.kind == NODE_IS_DEFINED && node.children[1].name == name
+        return true
+    end
+    for child in node.children
+        if asks_for_value(child, name)
+            return true
+        end
+    end
+    return false
 end
 
 function find_name_use(names::TextTable, node::Node, name::Int)::Node
@@ -477,6 +521,10 @@ function join_value_types(checker::FunctionChecker, type::Int, other::Int)
         return get_hidden_type(names)
     end
     joined = join_types(checker.program, type, other)
+    if joined == 0 && type == 0
+        # A closure can read a variable before the check knows a value of it, so no value has a type yet.
+        return 0
+    end
     is_wider = joined != 0 && joined != type && joined != other &&
                (holds_only(checker.program, joined, NAME_NAMED_TUPLE) || holds_only(checker.program, joined, NAME_TUPLE))
     if (joined == 0 || is_wider) && checker.hides_types && (names_unknown_type(names, type) || names_unknown_type(names, other))
@@ -580,7 +628,7 @@ function can_name_same_type(program::Program, type::Int, other::Int)
     if above == 0
         return false
     end
-    parts = get_type_parts(names, above)
+    parts = get_parts_above(names, above, get_type_name(names, other))
     other_parts = get_type_parts(names, other)
     for index in 1:length(other_parts)
         if index > length(parts) || !can_be_same_part(program, parts[index], other_parts[index])

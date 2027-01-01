@@ -1950,6 +1950,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
 
     @testset "a request can have closures, and a variable keeps one over later requests and updates" begin
         text = """
+            const LIMIT = 100
             struct Cell
                 compute::Function
             end
@@ -2031,6 +2032,10 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test list_old_values(answer) == [("closure 1 of a request", 1, ["cells[1].compute"]), ("typeof(double)", 1, ["cells[3].compute"])]
             ask_json(send, "forget", "a", "cells")
             @test ask_json(send, "update", "a")["code"] == 0 && ask_value("twice(1) + step() + grow(5)") == "146"
+            # The default value of an argument and of a keyword reads a variable of the instance, also one with the name of a function or of a constant of the program.
+            ask_value("keep = 40\nLIMIT = 7")
+            @test [ask_value("((x::Int$sign size = $name) -> x + size)(1)") for sign in (",", ";") for name in ("limit", "keep", "LIMIT")] == ["11", "41", "8", "11", "41", "8"]
+            @test ask_value("((x::Int; limit = 2) -> x + limit)(1) + limit") == "13"
         end
     end
 

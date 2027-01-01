@@ -583,6 +583,13 @@ end
     @test order_count > 60
 end
 
+# The type `Vector` can stand for `S` in `f(::Type{<:S}) where {T,S<:Vector{T}}`, and it is below no `Vector{T}`. So `f(::Type{<:Vector})` takes a call that this method does not take.
+@testset "the limit of a type parameter in braces leaves no part open in the order of two methods" begin
+    differences, order_count = compare_method_orders(BRACES_LIMIT_HEADS)
+    @test differences == []
+    @test order_count > 150
+end
+
 # Without a winner here, an open call throws a `MethodError` only when each of the two methods surely does not win in stock Julia.
 @testset "a method that surely does not win against another one does not win in Julia" begin
     differences, sure_count, winner_count = compare_sure_losses(Xoshiro(1), 100)
@@ -634,11 +641,45 @@ end
 
 # A type parameter with two places takes a type such as `Box{S}` only when its limit accepts more types than `Box`.
 @testset "the method that wins in the compiler wins in Julia" begin
-    for (seed, count, make_head, least_count) in ((1, 100, make_repeated_head, 500), (2, 50, make_random_method, 10), (3, 100, make_union_head, 500))
+    for (seed, count, make_head, least_count) in ((1, 100, make_repeated_head, 500), (2, 50, make_random_method, 10), (3, 100, make_union_head, 500), (4, 60, make_list_head, 300), (5, 60, make_limited_head, 300))
         differences, order_count = compare_winners(Xoshiro(seed), count, make_head)
         @test differences == []
         @test order_count > least_count
     end
+    # Each program has some constructors only, because all of them belong to one struct.
+    found = [compare_winners(Xoshiro(seed), 5, make_list_constructor) for seed in 1:10]
+    @test reduce(vcat, first.(found)) == []
+    @test sum(last, found) > 200
+    @test reduce(vcat, first(compare_sure_losses(Xoshiro(seed), 5; make_head = make_list_constructor)) for seed in 1:10) == []
+end
+
+# In Julia, the type in the braces is the place before the first value of a constructor. It decides nothing when two constructors make the same types.
+@testset "a constructor of a type in braces for a list of values wins against one for each value" begin
+    text = """
+        struct Move
+            size::Int
+        end
+        struct Table{K,V}
+            names::Vector{K}
+            kind::String
+        end
+        function Table{K,V}(moves::Move...) where {K,V}
+            return Table{K,V}(K[], string(length(moves), " moves"))
+        end
+        function Table{K,V}(source) where {K,V}
+            return Table{K,V}(K[], "a source")
+        end
+        function hide(value)::Any
+            return value
+        end
+        function name_all(text::String)
+            move = Move(1)
+            return string(Table{Int,String}(move).kind, ", ", Table{Int,String}(text).kind, ", ", Table{Int,String}().kind, ", ", Table{Int,String}(move, move).kind, ", ",
+                          Table{Int,String}(hide(move)).kind, ", ", Table{Int,String}(hide(text)).kind, ", ", Table{Int,String}(hide(move), move).kind)
+        end
+        """
+    answer = only(run_calls(compile_program(text), ["name_all" => "a"]))
+    @test answer.text == Base.invokelatest(getglobal(define_in_julia(text), :name_all), "a")
 end
 
 # A call of `new` with types in braces names one type for each type parameter of the struct, and each type fits its limit.

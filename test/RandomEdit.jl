@@ -107,7 +107,9 @@ function make_narrower_method(random, program)
     definition, place, narrower = rand(random, places)
     # A definition has the type of a tuple with names as the compiler has it.
     write_type = Compiler.show_function_types
-    arguments = join(("$(argument.name)::$(write_type(index == place ? narrower : argument.type))" for (index, argument) in enumerate(definition.arguments)), ", ")
+    # An argument `values::Any...` has the type `Vararg{Any}`, and no text has this type behind the name of an argument.
+    write_argument(name, type) = startswith(type, "Vararg{") ? "$name::$(write_type(chop(type; head = 7, tail = 1)))..." : "$name::$(write_type(type))"
+    arguments = join((write_argument(argument.name, index == place ? narrower : argument.type) for (index, argument) in enumerate(definition.arguments)), ", ")
     written = definition.result_type === nothing ? "" : "::$(write_type(definition.result_type))"
     body = replace(definition.text, r"^function [^\n]*\n" => ""; count = 1)
     # The conditions stay as they are, because a number there can be the level of the condition.
@@ -214,15 +216,15 @@ is_broken_condition(message) = startswith(message, "the caller broke `") || occu
 
 """
 Whether the message of an error in stock Julia is the reason of a run that broke a declaration: it reached a C function while a declaration
-`no_outside_effect` was active, it reached another result while a `same_result` was active, it changed what a declaration `reads_only` or `writes` keeps, or the measure of a declaration `ends` was
-below 0 or did not get smaller, an exception left a method whose declaration does not name it, or a method that declares `makes_nothing` or `makes` made a value or too many bytes.
+`!outside_effect` was active, it reached another result while a `same_result` was active, it changed what a declaration `!writes` or `writes` keeps, or the measure of a declaration `ends` was
+below 0 or did not get smaller, an exception left a method whose declaration does not name it, or a method that declares `!makes` or `makes` made a value or too many bytes.
 """
 is_broken_declaration(message) =
     occursin(", and its run called the function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_depth(message) || is_broken_loop(message) ||
     is_broken_throws(message) || is_broken_makes(message)
 
-"Whether the message is the reason of a run in which a method that declares `makes_nothing` made a value, or one that declares `makes` too many bytes. Stock Julia has no such error."
-is_broken_makes(message) = endswith(message, "` declares `makes_nothing`, and its run made a value") || occursin("` declares `makes`, and its run made more bytes than `", message)
+"Whether the message is the reason of a run in which a method that declares `!makes` made a value, or one that declares `makes` too many bytes. Stock Julia has no such error."
+is_broken_makes(message) = endswith(message, "` declares `!makes`, and its run made a value") || occursin("` declares `makes`, and its run made more bytes than `", message)
 
 "Whether the message of an error in stock Julia is the reason of a run in which an exception left a method whose declaration does not name its type."
 is_broken_throws(message) = occursin("`, and its run threw `", message)
@@ -233,7 +235,7 @@ is_broken_result(message) = occursin("` declares `same_result`, and its run call
 "Whether a message of the compiler is the error of a method that breaks a word of its set. A condition and a test, which keep a set without a `keeps`, have another start."
 is_broken_set(message) = occursin(r"^`[^`]+` keeps `", message)
 
-"Whether the message of an error in stock Julia is the reason of a run that changed what a declaration `reads_only` or `writes` keeps."
+"Whether the message of an error in stock Julia is the reason of a run that changed what a declaration `!writes` or `writes` keeps."
 is_broken_writes(message) = occursin("`, and its run changed the ", message)
 
 "Whether the message of an error in stock Julia is the reason of a run with a measure below 0, or with a measure that did not get smaller."

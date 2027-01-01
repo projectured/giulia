@@ -167,11 +167,13 @@ function test_constant_in_code_has_each_value()
            are_rejected(["const A = +"], 1, CONSTANT_FORM)
 end
 
-function test_scoped_value_in_code_has_each_first_value()
+function test_scoped_value_has_each_first_value()
     return find_wrong_form([
+        ExpectedText("const A = ScopedValue( f( b ) )", "const A = ScopedValue(f(b))\n"), ExpectedText("const A = ScopedValue{Int}( 1+2 )", "const A = ScopedValue{Int}(1 + 2)\n"),
+        ExpectedText("const A = ScopedValue{Any}(x -> x)", "const A = ScopedValue{Any}(x -> x)\n"), ExpectedText("const A = ScopedValue([1]) # one", "const A = ScopedValue([1])                   # one\n"),
         ExpectedText("@m const A = ScopedValue( 0 )", "@m const A = ScopedValue(0)\n"), ExpectedText("@m const A = ScopedValue{Int}(f(b))", "@m const A = ScopedValue{Int}(f(b))\n")], "", "", "", "") == "" &&
            are_read(make_quote_texts([":(const A = ScopedValue(\$a))", ":(const \$a = ScopedValue{\$b}(\$(f(a))))"])) &&
-           are_rejected(["@m const A = ScopedValue()", "@m const A = ScopedValue{Int}(; b)", "@m const A = ScopedValue{Int}(; b = 1)", "@m const A = ScopedValue(1, 2)", "@m ScopedValue(1)", "const A = ScopedValue(f(b))"], 1, SCOPED_VALUE_FORM)
+           are_rejected(["@m const A = ScopedValue()", "@m const A = ScopedValue{Int}(; b)", "@m const A = ScopedValue{Int}(; b = 1)", "@m const A = ScopedValue(1, 2)", "@m const A = ScopedValue(b::Int)", "const A = ScopedValue(b::Int)", "@m ScopedValue(1)", "const A = ScopedValue(f(b), 1)", "const A = ScopedValue(b...)", "const A = ScopedValue{Int}(b...)", "const A::Int = ScopedValue(f(b))"], 1, SCOPED_VALUE_FORM)
 end
 
 function test_macro_call_refuses_a_macro_of_julia_and_of_a_module()
@@ -225,7 +227,7 @@ end
 
 function test_quote_takes_a_value_at_each_place_of_a_name()
     return are_read(make_quote_texts([
-        ":(function \$a(x::\$b) return x end)", ":(function \$a end)", ":(struct \$a <: \$b\n \$a::\$b = \$a\n \$(list...)\n end)", ":(abstract type \$a end)", ":(const \$a = \$b)",
+        ":(function \$a(x::\$b) return x end)", ":(function \$a end)", ":(struct \$a <: \$b\n \$a::\$b = \$a\n \$(list...)\n end)", ":(struct \$a\n size::Int\n global make\n make(size) = new(size)\n end)", ":(abstract type \$a end)", ":(const \$a = \$b)",
         ":(new(\$(list...)))", ":(for \$a in \$b\n g(\$a)\n end)", ":(\$a = \$b)", ":(\$a[1] = \$b)", ":(\$a -> \$b)", ":((\$a = 1,))", ":(\$a isa \$b)", ":(@m \$a \$b)", ":(@m(\$a))",
         ":(function f(x::T) where {T<:\$a}\n return x\n end)", ":(\$a{\$b}(1))", ":(Val{\$a}())", ":(try\n \$a\n catch \$b\n \$b\n end)"]))
 end
@@ -262,7 +264,8 @@ end
 # Behind the head of a construct and behind a value, Julia reads a `$` as an operator.
 function test_quote_refuses_a_value_in_the_line_of_a_head()
     return are_rejected(make_quote_texts([":(if a \$b end)", ":(while a \$(b) end)", ":(for x in a \$b end)", ":(struct A \$b end)"]), 2, "a new line is missing before this `\$`") &&
-           are_unread(make_quote_texts([":(a \$b)", ":(a\$b)", ":(\$a \$b)", ":([a \$b])"])) && are_read(make_quote_texts([":(if a; \$b end)", ":(try \$b catch end)"]))
+           are_unread(make_quote_texts([":(a \$b)", ":(a\$b)", ":(\$a \$b)", ":([a\$b])"])) &&
+           are_read(make_quote_texts([":(if a; \$b end)", ":(try \$b catch end)", ":([a \$b])", ":([\$a \$b; c \$(b)])"]))
 end
 
 # Behind a signature and behind the variable of a `catch`, Julia reads a `[` in the same line as an index. Nothing else is before a list behind the braces of a `where`.
@@ -288,8 +291,8 @@ end
 
 # The values of a `quote` are code of the function around it, so the rules of this function hold for them.
 function test_quote_checks_its_values_as_code_of_the_function()
-    return are_refused([RefusedText("function f(a)\n if a\n  c = 1\n end\n return :(\$c + c)\nend", 5, "before it has a value")]) &&
-           are_read(["function f(a)\n if a\n  c = 1\n end\n return :(c + 1)\nend"])
+    # Only the value `$c` is a read of the variable, so only it has the mark of a read that can come without a value.
+    return count_late_reads("function f(a)\n if a\n  c = 1\n end\n return :(\$c + c)\nend") == 1 && count_late_reads("function f(a)\n if a\n  c = 1\n end\n return :(c + 1)\nend") == 0
 end
 
 # The rules for the paths of a function hold for the code that a macro makes, and not for its parts.
@@ -372,7 +375,8 @@ function test_function_without_a_name_in_code_for_a_macro_keeps_its_form()
     are_same = is_form_kept("x -> x + 1") && is_form_kept("x -> let y = x\n    y\nend") && is_form_kept("x -> begin\n    x\nend") && is_form_kept("(x, y = 2) -> begin\n    z = x\n    z + y\nend") &&
                is_form_kept("(x -> return x)") && is_form_kept("(x -> return)") && is_form_kept("function (x)\n    x\nend") && is_form_kept("function (x)\n    y = x\n    return y\nend") &&
                is_form_kept("h(a) do x\n    x\nend") && is_form_kept("h(a, b; k = 1) do x, y\n    z = x\n    return z\nend") && is_form_kept("h() do\n    1\nend") && is_form_kept("h(x -> begin\n    x\nend, a)") &&
-               is_form_kept("h(function (x)\n    x\nend, a)")
+               is_form_kept("h(function (x)\n    x\nend, a)") &&
+               is_form_kept("Threads.@spawn begin\n    a\nend") && is_form_kept("Threads.@spawn :default begin\n    a\nend") && is_form_kept("@async begin\n    a\nend")
     # A comment stands in no short form, and a mark takes the rest of a macro call.
     are_kept = is_printed_as_written("@m begin\n    x -> x + 1                               # c\nend\n") && is_printed_as_written("@m (x -> @inbounds begin\n    y = x\n    y + 1\nend) b\n") &&
                is_printed_as_written("@m a ? (x -> begin\n    x\nend) : b\n") && is_printed_as_written("@m begin\n    |>(f) do x\n        x\n    end\nend\n")

@@ -8,19 +8,19 @@ load_helpers("LanguageRun")
 const OPEN_VALUES = ["7", "-3", "true", "UInt8(200)", "Int32(5)", "UInt32(9)", "reinterpret(UInt64, -2)", "Int8(-7)", "Int16(4)", "UInt16(6)", "2.5", "-0.0", "1.5f0",
     "'b'", "\"ab\"", ":ab", "nothing", "Int", "C_NULL", "[1, 2]", "make_items()", "make_colors()", "[1.0, 2.0]", "[\"a\", \"b\"]", "(1, 2)", "(1.0, 2)", "(size = 1, name = \"a\")",
     "make_color(1)", "make_color(2)", "Money(3)", "Coin(3)", "Tag(3)", "Letter(3)", "Word(3)", "Pen(3)", "add_one", "make_adder(3)", "DivideError()", "WeakRef(nothing)",
-    "make_pairs()", "make_pairs()[2]", "current_task()", "Base.Condition()", "String[]", "Whole(3)"]
+    "make_pairs()", "make_pairs()[2]", "current_task()", "Base.Condition()", "String[]", "Whole(3)", "Missing()", "Union{}[]"]
 
 "The conditions, the places with a type, the constructors, and the calls of a function of the language as a value."
 const PLACE_ACTIONS = ["choose(a)", "count_while(a)", "take_and(a, a)", "take_and(true, a)", "take_or(a, a)", "take_or(false, a)",
     ("give_$name(a)" for name in ("int", "float", "byte", "char", "bool", "text", "symbol", "item", "numbers", "color", "pair", "open_pair"))...,
     "set_width(a)", "set_item(a)", "set_open_width(a)", "set_open_item(a)", "set_element(a)", "add_element(a)", "make_floats(a)", "make_choices(a)", "give_scale(a)",
-    "make_row(a)", "make_own_row(a)", "make_own_row(a, 1)", "make_own_row(1, a)",
+    "make_row(a)", "make_own_row(a)", "make_own_row(a, 1)", "make_own_row(1, a)", "compare_local(a)",
     ("call_one($name, a)" for name in ("length", "copy", "sqrt", "round", "ncodeunits", "pop!", "-", "!", "+", "*", "xor", "==", "codeunit", "isless", "isequal"))...,
     ("call_two($name, a, b)" for name in ("+", "==", "<", "isless", "isequal", "length"))..., "call_two_only(push!, a, b)", "call_three(+, a, a, a)", "call_three(-, a, a, a)"]
 
 "The operations with one value whose type the compiler knows."
 const KNOWN_ACTIONS = ["a < Color(2)", "Color(2) >= a", "a <= Color(2)", "Color(2) > a", "a == Color(2)", "Color(2) != a", "isless(Color(2), a)", "isequal(a, Color(2))", "isequal(2, a)", "a + Color(2)", "Color(2) + a",
-    "a + 1", "1.5 * a", "2 < a", "a >= 1.5", "a == [1, 2]", "a[1]", "[1, 2][a]"]
+    "a + 1", "1.5 * a", "2 < a", "a >= 1.5", "a == [1, 2]", "a == Union{}[]", "isequal(Union{}[], a)", "a[1]", "[1, 2][a]"]
 
 "The operations on `a`, `b` and `c`. After one that changes `a`, the result is `a`."
 const OPEN_ACTIONS = ["a + b", "a - b", "a * b", "a / b", "a ^ b", "a & b", "a | b", "xor(a, b)", "a << b", "a >> b", "a >>> b", "a ÷ b", "a % b", "a ∘ b", "a |> b", "a in b", "a == b", "a != b", "a < b",
@@ -298,6 +298,17 @@ $(join("    function give_$name(a)::$type\n        return a\n    end\n" for (nam
             return 1
         end
         return 2
+    end
+    # How many of the values are a local function that uses `a`, or hold it.
+    function compare_local(a)::Int
+        take() = a
+        count = 0
+        for item in Any[take, a, (take, 1), nothing]
+            if item === take || item === (take, 1)
+                count = count + 1
+            end
+        end
+        return count
     end
     function call_one(action, a)
         return action(a)

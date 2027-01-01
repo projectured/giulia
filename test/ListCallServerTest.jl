@@ -37,7 +37,6 @@ const WRONG_CALLS = [
     "draw(\"a\"; (size = \"b\",)...)" => "the keyword size of draw(String) needs Int, the call gives String",
     "draw(1; options...)" => "there is no draw(Int); draw exists as draw(String)",
     "pair((1,)...)" => "there is no pair(Int); pair exists as pair(Any, Any)",
-    "(a -> a)(items...)" => "the call of a value with a list whose count only the run knows is not in the language yet",
     "no_such(items...)" => "there is no function or struct no_such",
     "no_such(1, items...)" => "there is no function or struct no_such",
     "no_such((1, 2)...)" => "there is no function or struct no_such",
@@ -66,6 +65,29 @@ const KEYWORD_CLOSURE_TEXT = """
 
     function test_open()
         return call_open(Any[make_draw(3)]) == 132 && call_open(Any[(x; scale, rest...) -> x + scale]) == 3
+    end
+    """
+
+# A closure with an argument that takes each other value, and its calls in two other functions, as above.
+const LIST_CLOSURE_TEXT = """
+    function make_join(kept::Int)
+        return (first::Int, others::Int...) -> first + kept * length(others)
+    end
+
+    function call_known()
+        return make_join(10)(1, 2, 3)
+    end
+
+    function call_open(joins::Vector{Any})
+        return joins[1](1, 2, 3)
+    end
+
+    function test_known()
+        return call_known() == 21
+    end
+
+    function test_open()
+        return call_open(Any[make_join(10)]) == 21
     end
     """
 
@@ -201,6 +223,18 @@ read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for
                 @test any(((slot, text),) -> slot == "call_known()" && contains(text, message), read_errors(answer))
             end
             @test is_right(set_program(ask, KEYWORD_CLOSURE_TEXT))
+        end
+
+        @testset "an edit of a closure that takes any number of values reaches the calls of the closure" begin
+            is_right(answer) = read_errors(answer) == [] && read_problems(answer) == []
+            @test is_right(set_program(ask, LIST_CLOSURE_TEXT))
+            @test is_right(set_program(ask, replace(LIST_CLOSURE_TEXT, "length(others)" => "length(others) + 1", "21" => "22")))
+            edits = [("others::Int...", "others::String...", "is String, the value gives Int"), ("others::Int...", "second::Int, third::Int, fourth::Int, others::Int...", "takes 4 or more values, the call gives 3")]
+            for (before, after, message) in edits
+                answer = set_program(ask, replace(LIST_CLOSURE_TEXT, before => after))
+                @test any(((slot, text),) -> slot == "call_known()" && contains(text, message), read_errors(answer))
+            end
+            @test is_right(set_program(ask, LIST_CLOSURE_TEXT))
         end
 
         @testset "an error of a call with a list has its message" begin

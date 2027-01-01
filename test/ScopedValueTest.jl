@@ -532,8 +532,8 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
                 return action()
             end
             function keep_inside(action::Function)
-                declares(no_outside_effect)
-                declares(reads_only)
+                declares(!outside_effect)
+                declares(!writes)
                 return action()
             end
             function run_same(text::String)
@@ -555,6 +555,160 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
     end
 end
 
+# A first value that the program computes, one time at the first read that finds no `with`.
+const COMPUTED_FIRST_TEXT = TEXT_FUNCTIONS * """
+    abstract type Shape end
+    struct Empty <: Shape
+    end
+    struct Box <: Shape
+        size::Int
+    end
+    struct Radius
+        size::Int
+    end
+    function Base.convert(::Type{Radius}, size::Int)
+        return Radius(size * 10)
+    end
+    mutable struct Log
+        lines::Vector{String}
+    end
+    function get_size(shape::Empty)
+        return 0
+    end
+    function get_size(shape::Box)
+        return shape.size
+    end
+    function make_box(size::Int)
+        return Box(size * 2)
+    end
+    function make_names()
+        names = String[]
+        for index in 1:20
+            push!(names, combine_texts(["name ", make_number_text(index)]))
+        end
+        return names
+    end
+    # The same call for each scoped value that a method with an open call can reach.
+    function call_quietly(action::Function)
+        declares(!writes)
+        return action()
+    end
+    function sum_quietly()
+        return call_quietly(() -> 1 + 2)::Int
+    end
+
+    const WIDTH = 2 + 3
+    const SHAPE = ScopedValue{Shape}(Empty())
+    const BOX = ScopedValue(make_box(4))
+    const MAYBE = ScopedValue{Union{Box, Nothing}}(make_box(WIDTH))
+    const NAMES = ScopedValue(make_names())
+    const LOG = ScopedValue{Union{Log, Nothing}}(Log(["first"]))
+    const SUM = ScopedValue(1 + 2)
+    const QUIET = ScopedValue{Int}(sum_quietly())
+    const SCALE = ScopedValue{Float64}(1 + 2)
+    const HALF = ScopedValue{Float64}(1)
+    const BYTE = ScopedValue{Union{UInt8, Nothing}}(7)
+    const LETTER = ScopedValue{Char}(97)
+    const RADIUS = ScopedValue{Radius}(1 + 1)
+    const TITLE = ScopedValue("size \$WIDTH")
+    const ACTION = ScopedValue{Function}(x::Int -> x * WIDTH)
+    const PAIR = ScopedValue((WIDTH, "pair"))
+    const ANY = ScopedValue{Any}([1, 2, 3])
+    const COUNT = ScopedValue(length(make_names()))
+
+    function show_shape()
+        return make_number_text(get_size(SHAPE[]) + 10 * BOX[].size)
+    end
+    function show_numbers()
+        byte = BYTE[]
+        number = 0
+        if byte isa UInt8
+            number = Int(byte)
+        end
+        return join_texts([make_number_text(SUM[]), make_number_text(QUIET[]), make_number_text(Int(SCALE[] * 2.0)), make_number_text(Int(HALF[] * 2.0)), make_number_text(number),
+                           make_number_text(Int(UInt32(LETTER[]))), make_number_text(RADIUS[].size), make_number_text(COUNT[])], " ")
+    end
+    function run_first(text::String)
+        return combine_texts([show_shape(), ", ", show_numbers(), ", ", TITLE[], ", ", PAIR[][2]])
+    end
+    function run_with(text::String)
+        inside = with(SHAPE => Box(3), BOX => Box(ncodeunits(text))) do
+            return show_shape()
+        end
+        numbers = with(show_numbers, SUM => 5, SCALE => 4, HALF => 0.5, BYTE => nothing, LETTER => 'z', RADIUS => 7, COUNT => 1)
+        return join_texts([show_shape(), inside, show_shape(), numbers, show_numbers()], "; ")
+    end
+    # The same object at each read, also after a `with`.
+    function run_same(text::String)
+        names = NAMES[]
+        is_same = with(() -> NAMES[] === names, NAMES => String["other"])
+        waste = 0
+        for index in 1:3000
+            waste = waste + length([index, index])
+        end
+        return combine_texts([make_number_text(Int(names === NAMES[]) + 2 * Int(is_same) + 4 * Int(ANY[] === ANY[])), names[20], NAMES[][1]])
+    end
+    function run_union(text::String)
+        box = MAYBE[]
+        size = 0
+        if box !== nothing
+            size = box.size
+        end
+        return make_number_text(size + 100 * Int(with(() -> MAYBE[] === nothing, MAYBE => nothing)))
+    end
+    function run_action(text::String)
+        return make_number_text((ACTION[](3)::Int) + 100 * (with(() -> ACTION[](3)::Int, ACTION => (x::Int) -> x)))
+    end
+    # A value that a `with` gives can change, as each other value.
+    function run_log(text::String)
+        log = Log(String[])
+        with(LOG => log) do
+            current = LOG[]
+            if current isa Log
+                push!(current.lines, text)
+            end
+        end
+        first = LOG[]
+        if first isa Log
+            return combine_texts([log.lines[1], first.lines[1]])
+        end
+        return "no log"
+    end
+    function run_task(text::String)
+        task = with(() -> Task(() -> get_size(SHAPE[]) + SUM[]), SHAPE => Box(20))
+        schedule(task)
+        return make_number_text(fetch(task)::Int)
+    end
+    """
+
+@testset "a computed first value" begin
+    names = [String(found[1]) for found in eachmatch(r"^function (run_\w+)\(text::String\)"m, COMPUTED_FIRST_TEXT)]
+    @test length(names) == 7
+    calls = [name => argument for name in names for argument in ("", "abc")]
+    for copy_limit in (Compiler.COPY_LIMIT, 0)
+        @test find_differences(COMPUTED_FIRST_TEXT, calls; copy_limit) == []
+    end
+    program = compile_program(COMPUTED_FIRST_TEXT; safety_level = 2)
+    for each in ("1", "100")
+        withenv("GIULIA_SEARCH_EACH" => each) do
+            @test find_differences(program, COMPUTED_FIRST_TEXT, calls) == []
+        end
+    end
+
+    # Stock Julia keeps the change of a first value for each later read. Here nothing can change the value of a constant, and no `catch` takes the end of the run.
+    program = compile_program(COMPUTED_FIRST_TEXT * """
+        function fail_write(text::String)
+            try
+                push!(NAMES[], text)
+            catch
+                return "caught"
+            end
+            return "no fault"
+        end
+        """)
+    @test [result.text for result in run_calls(program, ["fail_write" => "", "run_same" => ""])] == ["the run changed the value of the constant `NAMES`", "5name 20name 1"]
+end
+
 "The errors of the definition in a slot of a program, or those of the reader."
 function find_messages(text, slot)
     try
@@ -566,8 +720,7 @@ function find_messages(text, slot)
 end
 
 const WITH_FORM = ": write `with(NAME => value) do … end` or `with(f, NAME => value)`, where each NAME is a scoped value"
-const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, where the value is a number, `true`, " *
-                    "`false`, a character, a symbol, a text or `nothing`"
+const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`"
 
 @testset "the errors of a scoped value" begin
     constants = "const DEPTH = ScopedValue(0)\nconst NAMES = ScopedValue{Union{Vector{String}, Nothing}}(nothing)\nconst LIMIT = 5\n"
@@ -593,11 +746,23 @@ const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)`
     end
     @test only(find_method_messages("return 1 => 2")) |> startswith("there is no method =>(Int, Int); `a => b` needs a method of the program, ")
     @test all(isempty ∘ find_method_messages, ("return with(g, DEPTH => 5)", "y = with(() -> x, DEPTH => 5)\n return y + DEPTH[]", "DEPTH = 5\n return DEPTH"))
-    for (value, message) in ("{Int}(1.5)" => "the scoped value A needs Int, its first value gives Float64", "{Other}(nothing)" => "there is no type Other",
+    for (value, message) in ("{Int}(\"a\")" => "the scoped value A needs Int, its first value gives String", "{Other}(nothing)" => "there is no type Other",
                              "{Vector{Int}}(nothing)" => "the scoped value A needs Vector{Int}, its first value gives Nothing")
         @test (value, find_messages("const A = ScopedValue$value", "A")) == (value, [message])
     end
-    for value in ("()", "(f(1))", "(1, 2)", "{Int}(x)", "([1])", "(nothing, 1)", "(0::Int)", "{Int}(0::Int)", "(\"a \$(1)\")")
+    # The errors of a computed first value are those of a computed constant.
+    functions = "function f(x::Int)\n println(x)\n return x\nend\nfunction get_size()\n return OTHER[]\nend\nfunction get_own()::Int\n return A[]\nend\nconst OTHER = ScopedValue(1)\n"
+    for (value, message) in (
+        "(1 + \"a\")" => "`+` needs two numbers, it gets Int and String", "(x)" => "there is no variable or constant x", "{Other}(f(1))" => "there is no type Other",
+        "{Vector{Int}}(1 + 1)" => "the type of the constant A is Vector{Int}, the value gives Int",
+        "(f(1))" => "f(Int) can have an effect outside of the program, and nothing says when a constant computes its value",
+        "(get_size())" => "get_size() can give another result each time, and the value of a constant never changes",
+        "(OTHER)" => "OTHER is a scoped value; `OTHER[]` is its value", "(A)" => "A is a scoped value; `A[]` is its value")
+        @test (value, find_messages("$(functions)const A = ScopedValue$value", "A")) == (value, [message])
+    end
+    @test find_messages("$(functions)const A = ScopedValue(get_own())", "A") == ["the value of the constant A needs the constant itself", "get_own() can give another result each time, and the value of a constant never changes"]
+    @test all(value -> isempty(find_messages("$(functions)const A = ScopedValue$value", "A")), ("([1])", "{Float64}(1)", "{Union{Nothing,UInt8}}(5)", "{Int}(0::Int)", "(\"a \$(1)\")", "{Any}(get_text)\nconst get_text = x -> x"))
+    for value in ("()", "(1, 2)", "(nothing, 1)", "(0::Int)", "(size = 1)", "{Int}(size = 1)")
         @test find_messages("const A = ScopedValue$value", "A") == ["`const A = ScopedValue$value`" * SCOPED_FORM]
     end
     for (text, slot) in ("function with(x::Int)\n return x\nend" => "with(Int)", "struct ScopedValue\n x::Int\nend" => "ScopedValue", "const with = 1" => "with")
@@ -628,7 +793,7 @@ const SCOPED_ITEMS = """
         with(rename_current!, CURRENT => item)
     end
     function get_current()::Item
-        declares(reads_only)
+        declares(!writes)
         item = CURRENT[]
         if item isa Item
             return item
@@ -688,7 +853,7 @@ const SCOPED_ITEMS = """
     # The task holds what each scoped value has where it is made. CURRENT has the item of the `with`.
     @test describe(read_method("make_task(Item)").held) == last.(collect(places))
     @test read_method("make_task(Item)").scoped == [other]
-    # A condition can not change the object of a scoped value, also when it gets the object from a method that declares `reads_only`.
+    # A condition can not change the object of a scoped value, also when it gets the object from a method that declares `!writes`.
     find_condition_messages(call) = find_messages(SCOPED_ITEMS * """
         function is_renamed(item::Item)::Bool
             $call(item)
@@ -700,7 +865,7 @@ const SCOPED_ITEMS = """
         end
         """, "get_size(Item)")
     for (call, way) in ("rename_in_scope!" => "which calls rename_current!(), where an assignment changes a value", "rename_result!" => "where an assignment changes a value")
-        @test find_condition_messages(call) == ["a `requires` keeps `reads_only` of `condition`, and this call can change item: is_renamed(Item) calls $call(Item), $way"]
+        @test find_condition_messages(call) == ["a `requires` keeps `!writes` of `condition`, and this call can change item: is_renamed(Item) calls $call(Item), $way"]
     end
 end
 
@@ -727,12 +892,12 @@ const COUNTED_SHAPES = """
         return shape.size
     end
     function count_shape!(shape::Shape, counter::Counter)
-        declares(writes, counter)
+        declares(writes(counter))
         counter.total = counter.total + describe(shape)
         return counter.total
     end
     function add_shape!(shape::Shape, counter::Counter)
-        declares(writes, Counter.total)
+        declares(writes(Counter.total))
         counter.total = counter.total + describe(shape)
         return counter.total
     end
@@ -747,10 +912,10 @@ const COUNTED_SHAPES = """
     one_call = "    $call\n"
     two_calls = one_call * one_call
     loops = ["    for step in 1:count\n        $call\n    end\n", "    while counter.total < count\n        $call\n    end\n", "    for step in Steps(count)\n        $call\n    end\n"]
-    write_own(body) = "function f(box::Box, count::Int)\n    declares(reads_only)\n    counter = Counter(0, Int[])\n$(body)    return counter.total\nend\n"
-    write_given(body) = "function f(box::Box, counter::Counter, count::Int)\n    declares(writes, counter)\n$(body)    return counter.total\nend\n"
+    write_own(body) = "function f(box::Box, count::Int)\n    declares(!writes)\n    counter = Counter(0, Int[])\n$(body)    return counter.total\nend\n"
+    write_given(body) = "function f(box::Box, counter::Counter, count::Int)\n    declares(writes(counter))\n$(body)    return counter.total\nend\n"
     refused = "count_box!(Box, Counter) can change an object of a scoped value, and "
-    own_end, given_end = "the method declares `reads_only`", "the `writes` of the method does not have it"
+    own_end, given_end = "the method declares `!writes`", "the `writes` of the method does not have it"
     without_object = ["", "const DEPTH = ScopedValue(0)\nconst LABEL = ScopedValue(\"a\")\n"]
     with_object = "const CURRENT = ScopedValue{Union{Counter, Nothing}}(nothing)\n"
     find_all(text) = last.(find_errors(ask_about(COUNTED_SHAPES * text)))

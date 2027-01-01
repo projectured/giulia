@@ -1823,6 +1823,15 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   2026-12-23, and the owner approved it on this day.
 - [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
   The regular expressions have [a design](#the-design-of-the-regular-expressions-part-45) since 2026-12-27.
+- [ ] **Part 4.6: the small forms that the conversion of ProjecturEd meets.** *Done when* each form reads, prints and runs as in stock Julia, and the converter no longer writes another text for it. The numbers of the functions in ProjecturEd are from the converter.
+  - [x] A closure that stands before the first value of its variable (45 functions), [decision 365](../../documentation/design/architecture-decisions.md#365-a-closure-can-stand-before-the-first-value-of-its-variable). **Open for the next seed:** the exception is an
+    `UndefRefError`, and Julia throws an `UndefVarError`.
+  - [x] A function of the language as a value, as in `map(string, items)`, for the functions whose calls take a value of an open type (18 places), and `string(parts...)` with a list whose count only the run knows,
+    [decision 366](../../documentation/design/architecture-decisions.md#366-a-function-that-takes-no-own-method-is-a-value-such-as-string).
+  - [x] `Vector{T}(items)`, `Vector{T}()`, `Vector(items)` and `Vector{T}(nothing, count)`, also with the type as a value,
+    [decision 367](../../documentation/design/architecture-decisions.md#367-vectortitems-selects-a-method-of-the-library-and-vectortundef-count-stays-a-form-of-the-language).
+  - [x] `invokelatest(f, values...; options...)` in the library, which is the call `f(values...; options...)` (105 calls in ProjecturEd, 13 of them with keywords). **The owner** agreed to it on 2026-12-31.
+  - [ ] The functions that need a value of an exact type, such as `wait` in `foreach(wait, tasks)` (1 place). Each one first needs a call with a value of the type `Any`.
 
 **Step 5: the library**
 
@@ -2407,6 +2416,9 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
   - *A rule whose text starts with a digit,* such as `(1 for x in items)`, looked like a number such as `0x1f`. The parser for a program showed this at the merge of the common land, because its random texts have such elements.
   - *What stays refused:* `string(rule...)` and `Dict(rule...)`, `max(rule...)` with more than three numbers, `Tuple()` and `Tuple(a, b)`, and a `for` directly over a rule. `extrema`, `allequal`, `prod` and `IdDict` take no rule yet.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
+  - [x] *`enumerate(items)` as a value* is an `Enumerate` of the library, with its count, its last item, its type and its list. A `for` over it never makes this value. The random bodies of the comparison `library` have it.
+  - [x] *`zip(items, others)` as a value* is a `Zip` of the library for two and three collections, in the same way.
+  - [ ] `pairs` of a named tuple.
 - [x] **4.3.4: the comparison.** 1,000 random lists from a rule give the elements and the type of stock Julia, but for an empty list of an open type, where the comparison takes the type that the compiler of Giulia knows. The
   form with brackets has its comparison in step B4 below. The comparison is `list-rules`,
   with 50 lists in each round, with and without brackets, before `...` and in `Tuple(…)`. It lands with step 4.3.2.
@@ -2932,8 +2944,8 @@ One difference stayed: the reader took `x,` with `= value` in the next line, whi
 **The merge with the text from values and `popfirst!`, 2026-12-23.** The decisions are of the assistant:
 
 - **One function reads each text in quotes.** It knows the letters by their numbers and stops at a `$`. So `"\x41$name\u00e9"` has both forms, and `show` gives back each part with such a letter as it is written.
-- **A `"""…"""` holds no value yet.** The common spaces of its lines need a rule for a new line in `$(…)`, and the printer needs the lines of each part. The message says what to write. Julia reads such a text, so this
-  is a row under "Limits of today" in [language.md](../../documentation/package/compiler/language.md#limits-of-today).
+- **A `"""…"""` holds values too** (built on 2026-12-31). A new line in the code of a value starts no line of the text, so its spaces do not count for the common spaces. The printer has a note for the quotes and one for each
+  part, and it writes a value in one line. 1,355 random texts have the tree that the parser of Julia gives.
 - **`end` in a `$(…)` in an index is the last index,** as in Julia: `values[ncodeunits("$(end)")]`.
 - **`popfirst!` checks its element as `pop!` does.** An element without a value throws an `UndefRefError`, and the array keeps it.
 
@@ -3178,3 +3190,85 @@ executable.
 | the state of a loop over `eachsplit(text, ",")` | a tuple | an own struct, because an open call can not choose a method by the types in a tuple |
 | a read of a view whose list became shorter | reads the old memory | throws a `BoundsError` |
 | `collect(take(items, 2))` and `length` of it | a list, and a number | a missing method |
+
+### A type as a number of bits: `primitive type`
+
+The missing `primitive type` stopped 184 of the 567 definitions of the package JuliaSyntax 1.0.2, whose `Kind` is one, and for 164 of them it was the only cause. The package JSON has such a type too. The coordinator of the sessions gave this step on 2026-12-31, after the order of the owner that the
+conversion of ProjecturEd comes first. The branch is `primitive-type`, and its land needs a question of its own. The design below is one of the assistant
+([decision 357](../../documentation/design/architecture-decisions.md#357-a-primitive-type-is-a-struct-with-hidden-bits)).
+
+```julia
+primitive type Kind 16 end
+
+function Kind(number::Integer)
+    return reinterpret(Kind, convert(UInt16, number))
+end
+```
+
+**What a program writes:** `primitive type Name N end` and `primitive type Name <: Supertype N end`, with 8, 16, 32 or 64 bits, also with type parameters. `reinterpret` changes a number into such a value, such a value into a number, and one such value
+into another one, when both have the same size. As in Julia, the type has no constructor of its own, no `new` and no field, and `==`, `===`, `hash`, a field, an array, a union, a type parameter and the print `Kind(0x0005)` need no code of the program.
+
+**The way:** a value of the type is a struct that can not change and has one hidden field, the number with its bits. LLVM sees `{ i16 }`, which has the size and the place of an `i16`. So each part of the compiler that takes a struct takes the
+new type too, without a rule of its own. Only these parts know the difference:
+
+- **The tree** is that of a struct, with the number of the bits in the place of the fields. So there is no new kind of node.
+- **The layout** makes the hidden field. Its name has blanks, so no program can name it. The names of the fields that a run gets have a mark for it, as for the hidden text of an `InexactError`.
+- **A default constructor** does not exist.
+- **`reinterpret`** takes the number out of the struct or puts it in.
+- **The run process** has a kind of value of its own, `VALUE_PRIMITIVE`, because `isstructtype` of a type that only the run knows must give `false`.
+
+**Rejected:** a type like `UInt16` inside the compiler. 73 calls ask whether a type is a plain one. Each of them means a type of the language with a fixed number, and an own type of a program has none.
+
+**Left out:** other sizes, such as 24 and 128 bits. The language has no number with them, so `reinterpret` could make no value. The error names the four sizes.
+
+- [x] The parser, the printer and the code values.
+- [x] The compiler and the run process. The refusals have a test in [CheckerTest.gl](../../test/CheckerTest.gl).
+- [x] The library and the server. `sort`, `minimum`, `Dict`, `Set`, `unique`, `in`, `Ref`, `fill`, `copy` and `isprimitivetype` take the new types and give the results of stock Julia without a change.
+- [x] The two functions that the constructor of `Kind` in JuliaSyntax calls: `typemax` and `typemin` of each type of a number, `Bool` and `Char`, and `bitcast` in the library. `reinterpret` takes a `Char` for them, and a type parameter as its type.
+  `typemax(Char)` has each bit set, as in Julia. JuliaSyntax uses it as the mark of the end of a text.
+- [ ] The documents, and the comparison with stock Julia.
+
+**What the work showed:**
+
+- **The count of JuliaSyntax 1.0.2:** the converter gives 502 of its 568 definitions a text with the first commits of this step, and 328 of 567 before it. The session with the conversion of the editor made both counts.
+- **A `maintains` of a primitive type is refused.** A constructor checks the condition of a struct, and `reinterpret` is no constructor. An open struct with type parameters gets its parameters before this check, so a primitive type stays out of that step too.
+- **`reinterpret(Place{T}, number)` is an error in a call that selects its method in the run,** as each other use of `T` there that makes a value.
+- **JuliaSyntax also writes forms that are not part of this step.** `Base.string(x::Kind)` is refused, because `string` takes
+  no method of a program. `reinterpret.(Kind, range)` stands in its tokenizer. `sizeof` knows no type of a program, neither a struct nor a primitive type.
+
+**The fourth join, `joined-language-4`.** It stands on `joined-language-3` and lands after it, with one save of the library and one seed. On 2026-12-31 at 08:00 the join takes what is green, and after that only repairs. The other parts wait for the next join.
+
+**The memory of IteratorSizeTest (2026-12-31).** The test compiles one program with 93 calls and the library, two times. One run of a probe on 1d739fb70 gave these numbers for the first time: the process has
+430 MB at its start, the region of the program has 1,222 MB after the check and 3,157 MB after the code of the functions, and the process then has 3,679 MB. Only 16 MB are alive after the check, and 31 MB after the code.
+The join is not the cause: on its own branch 0440906b4 the region has 3,041 MB, and the join has 4 % more. With the move after the check, the largest memory of the process goes from 3,810 to 2,509 MB. The move takes
+0.2 s, and the share of the limit of instructions stays the same in the near files. The other way, two test files, was not taken: each program of a test with the library has this garbage, and the limit of the memory stays. MatrixPlaceTest was over the
+memory limit on this join too. With the move it passed with 100 % of its limit of instructions, because the library that it compiles has 9 % more text than on the third join. It had two programs for one way only because of the memory. With one
+program for each way it needs 79 %.
+
+| part | commit | session | state on 2026-12-31, 08:00 |
+| --- | --- | --- | --- |
+| the third join | 8c1c1d833 (`joined-language-3-next`) | Giulia compatibility | merged with its library and its seed; the save and the seed of this join replace them |
+| `joined-lists-in-a-store`: a store keeps `[a; b]`, because `vcat` has the name `Base.vcat` without a number | 2f83d7510 | Giulia text and number | merged; JoinedListTest is green here, and the places of a list have a test file of their own because of the memory |
+| `primitive-type` | 9a8d4d742 | Giulia values | merged |
+| `types-as-values-and-questions` | 85ec08cf0 | Giulia operation functions | merged, without the refusal of `Vector{typeof(a)}(undef, count)`, which the third join takes |
+| `versions-name-a-program-that-has-them` (fault 455) | d620c97fe | Giulia CI | merged |
+| `julia-forms` (fault 456, and the elements of `String[part for part in parts]`) | 62ebece8b | Giulia bootstrap | merged; fault 456 was repaired here already with fault 424 |
+| `version-number` | 9fd593912 | Giulia compatibility | merged and saved in the library here; green |
+| `zip-values`: `zip` as a value, `Iterators.product`, the literals `r"…"` and `s"…"`, `Dict` with pairs of different types | dafd251ab | Giulia bootstrap | merged; its near files and the comparisons `reader` and `printer` are green on its branch, and the random collections of `library` too; SetLibraryTest stands in two files (d06ce4696) |
+| `iterators-for-the-parser`: ranges of each type of whole numbers, `reverse_iterator`, `truncate` of a buffer, the type of an item of `1:count` | d65910049, 5470f88cb and 37d41eb05 | Giulia update struct | merged and saved in the library here; green, with LibraryFunctionTest |
+| `questions-green-2`: `applicable`, `hasmethod` and `which` in the language, `which(f, Tuple{T...})`, faults 460, 462, 467 and 485 | 7a483ac20 | Giulia operation functions | merged and saved in the library here; its near files are green on its branch |
+| `iterator-size`: `IteratorSize` and `IteratorEltype`, and the right answer for each collection of the library | 0440906b4 and 6064370f3 | Giulia update struct | merged; the near files are green here and on its branch |
+| the memory of IteratorSizeTest, which was over 3,500 MB | on this branch | Giulia compatibility | green; `compile_program` of the tests moves a large program into a region of its own before its functions get their code |
+| the message about the top level with `primitive type` in four test files and two documents, and `server/PatternCheck.gl` in the list `program-groups` | ce9eabdb5 | Giulia server | merged; ServerProgramTest is green |
+| `read-a-character`: `read(io, Char)`, `peek(io, Char)` | f30a4d960 | Giulia text and number | merged and saved in the library here; green |
+| `random-number-of-a-type`: `rand(T)` | eb72f7bde | Giulia text and number | merged; `rand(random, T)`, `rand(T, n)` and the matrix forms go into the next join |
+| `comparisons-of-the-night`: the comparisons `patterns` and `orders` (fault 457) | db435dd8e | Giulia CI | merged; only tests and one document |
+| `a-question-needs-its-methods`: fault 465 | 1d933aa6c | Giulia CI | merged; green on its branch |
+| `open-orders-call-other-functions`: fault 459 | f5c2dfdea | Giulia CI | merged; green on its branch |
+| `errors-behind-a-broken-method`: fault 470 | 3837c5400 | Giulia CI | merged; green on its branch |
+| `comparisons-of-the-night-2`: faults 476 and 480 | 1d1070ea2 | Giulia CI | merged; green on its branch |
+| `closures-from-arrays`: fault 477 | f7a8d40a5 | Giulia tasks | merged; green on its branch |
+| two corrected tests of the third join | 61256a017 | Giulia compatibility | merged |
+| `Vector{typeof(a)}(undef, count)` is an error at the edit again | on this branch | Giulia values | its test runs; the third join lets the form pass, and the run then stops |
+| `<:` as a value in the writer of a code, and the written code of `(<:)(a, b)` | 9f2ae6d95 | Giulia values | green, and the third join has it as bbb08e9b8; only the form `(<:)(a, b...)` waits for its tests |
+| `decided-text-reaches`: fault 419 | 1c8f56a59 | Giulia team | not in this join: the worst case of a decided small merge goes from 545–638 ms to 1,085–1,445 ms, and the user decides about this price |

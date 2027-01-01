@@ -50,6 +50,10 @@ const OPEN_AT_END₈₄₂₃ = 1024
 # The number of an open file, as Julia has it. The files 0, 1 and 2 are those of this process.
 struct RawFD₈₄₃₉
     fd₈₅₁₉::Int32
+
+    function RawFD₈₄₃₉(fd::Integer)
+        return new(fd)
+    end
 end
 
 # A file that a program reads or writes, with its path.
@@ -224,10 +228,17 @@ function open_program_file₈₄₅₁(target::FileRedirect, is_read::Bool)::Pro
     return ProgramFile(result, true, nothing)
 end
 
+# An end of a pipe that is open. The program waits for its data, as in Julia, so the pipe loses the mode that never waits. This mode belongs to the open file, which the
+# two processes share.
+function share_pipe_end₂₀₉₁₇(state::StreamState)::ProgramFile
+    ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int), Int32(state.file), Int32(SET_FILE_FLAGS), 0)
+    return ProgramFile(state.file, false, nothing)
+end
+
 # A new end of a pipe gets the end of this process, and the program gets the other one.
 function open_program_file₈₄₅₁(target::PipeEndpoint, is_read::Bool)::ProgramFile
     if target.state.status !== :init
-        return ProgramFile(target.state.file, false, nothing)
+        return share_pipe_end(target.state)
     elseif is_read
         files = make_pipe_files(WRITER_IS_OURS)
         open_stream!(target.state, files[2], false, true)
@@ -243,9 +254,9 @@ function open_program_file₈₄₅₁(target::Pipe, is_read::Bool)::ProgramFile
         link_pipe!(target)
     end
     if is_read
-        return ProgramFile(target.out.state.file, false, nothing)
+        return share_pipe_end(target.out.state)
     end
-    return ProgramFile(target.in.state.file, false, nothing)
+    return share_pipe_end(target.in.state)
 end
 
 function open_program_file₈₄₅₁(target::T, is_read::Bool)::ProgramFile where {T<:AbstractPipe}
@@ -445,24 +456,6 @@ function isexecutable₈₉₀₈(path::S)::Bool where {S<:AbstractString}
     name = get_string(path)
     check_c_text("access", name)
     return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), name, Int32(1)) == Int32(0)
-end
-
-# The whole path of a program, or `nothing`. A name without a `/` stands in a folder of `PATH`. Julia has this function as `Sys.which`.
-function which₈₉₀₉(name::S)::Union{Nothing,String} where {S<:AbstractString}
-    if ncodeunits(name) == 0
-        return nothing
-    end
-    folders = [dirname(name)]
-    if folders[1] == ""
-        folders = list_search_folders(get(ENV, "PATH", ""))
-    end
-    for folder in folders
-        path = joinpath(abspath(folder), basename(name))
-        if is_program(path)
-            return path
-        end
-    end
-    return nothing
 end
 
 # Whether a path names a file that this process can start. A folder that the process can not read has none.
@@ -1086,4 +1079,22 @@ end
 
 function eachline₆₈₄₀(chain::ProcessChain; keep::Bool = false)::EachLine{ProcessChain}
     return EachLine(chain, () -> nothing, keep)
+end
+
+# The whole path of a program, or `nothing`. A name without a `/` stands in a folder of `PATH`. Julia has this function as `Sys.which`.
+function Base.which(name::S)::Union{Nothing,String} where {S<:AbstractString}
+    if ncodeunits(name) == 0
+        return nothing
+    end
+    folders = [dirname(name)]
+    if folders[1] == ""
+        folders = list_search_folders(get(ENV, "PATH", ""))
+    end
+    for folder in folders
+        path = joinpath(abspath(folder), basename(name))
+        if is_program(path)
+            return path
+        end
+    end
+    return nothing
 end

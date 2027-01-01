@@ -1,5 +1,5 @@
 # The questions about types: `nameof(T)`, `nameof(f)`, `supertype(T)`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)`,
-# `isbitstype(T)`, `S <: T`, and `value isa T` with a type that only the run knows. Each answer is the one of Julia. Only Giulia has `get_type_without_braces(T)`, which gives
+# `isbitstype(T)`, `promote_type(S, T)`, `S <: T`, and `value isa T` with a type that only the run knows. Each answer is the one of Julia. Only Giulia has `get_type_without_braces(T)`, which gives
 # `Box` for `Box{Int}`.
 #
 # The compiler has the answer about a type that it knows: one in the text, or `typeof` of a value with an exact type. For each other type, the run process reads the
@@ -7,6 +7,8 @@
 # name compiles nothing.
 #
 # A side of `<:` in the text can also be a type that is no value, as after `isa`: `T <: Box{<:Item}`.
+#
+# `uniontypes(T)` gives an array with the members of a union, in the order of Julia, which the run process reads in the description of the type.
 #
 # `subtypes(T)` and `list_argument_types(f, place)` give arrays of types. The list of the types is the entry of a slot, which only the run process reads: `below Item` for
 # `subtypes(Item)`, and `arguments get_extensions(1)`. So a new type or a new method makes a new list, and it compiles no function that asks for the list. The process puts
@@ -21,7 +23,9 @@
 function find_type_question_type!(checker::FunctionChecker, node::Node)
     requires(asks_type(node.name))
     program = checker.program
-    if tests_kind_of_type(node.name) && node.children[1].kind == NODE_NAME && is_union_type(program.names, node.children[1].name)
+    if node.name == NAME_PROMOTE_TYPE
+        return find_promotion_type!(checker, node)
+    elseif tests_kind_of_type(node.name) && node.children[1].kind == NODE_NAME && is_union_type(program.names, node.children[1].name)
         # A union is no value, but a type parameter can be one, as in `isconcretetype(T)`.
         if !check_subtype_side!(checker, node, node.children[1])
             return 0
@@ -81,10 +85,43 @@ end
 function find_open_question_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     types = [NAME_ANY]
-    if takes_field_name(node.name)
+    if takes_field_name(node.name) && has_open_name(node)
+        push!(types, NAME_ANY)
+    elseif takes_field_name(node.name)
         push!(types, NAME_SYMBOL)
     end
     return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, node.name, types)))
+end
+
+# The type of `promote_type(S, T)`, which takes one type or more. The answer is the type of the elements of `[a, b]` for values of these types (`compiler/ArrayType.gl`), so it can be a union.
+# A value that can be a type and another thing goes to a method of the language (`QUESTION_METHODS`), which has at most `PROMOTED_COUNT` values.
+const PROMOTED_COUNT = 4
+
+function find_promotion_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    is_good = true
+    is_open = false
+    for side in node.children
+        is_good = check_subtype_side!(checker, node, side) && is_good
+        is_open = is_open || is_good && needs_type_test(program, side)
+    end
+    if !is_good
+        return 0
+    elseif is_open && length(node.children) > PROMOTED_COUNT
+        add_check_error!(checker, node, "`promote_type` of a value that can be another thing than a type takes at most 4 values; write a call in a call, as in `promote_type(promote_type(a, b), c)`")
+        return 0
+    elseif is_open
+        types = Int[]
+        for side in node.children
+            push!(types, NAME_ANY)
+        end
+        return find_method_result_type!(checker, node, make_selection_slot(program.names, LANGUAGE_SLOT_START, get_slot!(program.names, node.name, types)))
+    end
+    type = get_question_type(program, node)
+    if type != 0
+        return get_type_of_type(program, type)
+    end
+    return NAME_TYPE_TYPE
 end
 
 # The answer of `get_type_without_braces`: the name of a type, and `Tuple` or `NamedTuple` for the type of a tuple.
@@ -111,16 +148,16 @@ end
 
 # Check one side of `<:`: a type in the text, or a value that can be a type. The code tests a value of an open type, and a value that is no type throws a `TypeError`, as in
 # Julia. Return whether the side is good. A type in the text can be one without all its braces, a union or a tuple type. A member of a union below another one changes no
-# answer, also when only the run knows the member, so these two are no values here.
+# answer, also when only the run knows the member, so these two are no values here. The type of a signature is a value in each place.
 function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
     program = checker.program
     is_text = side.kind == NODE_NAME && find_checked_variable(checker, side.name) == 0
-    if is_text && (is_union_type(program.names, side.name) || holds_tuples(program.names, side.name) || stands_only_in_text(program, side.name))
+    if is_text && !is_signature_type(program.names, side.name) && (is_union_type(program.names, side.name) || holds_tuples(program.names, side.name) || stands_only_in_text(program, side.name))
         side.type = NAME_DATA_TYPE
         return find_type!(checker, side.name, side) != 0
     end
     type = find_value_type!(checker, side)
-    if (node.name == NAME_SUBTYPE || node.name == NAME_SUBTYPES) && type != 0 && can_be_type(program, type)
+    if (node.name == NAME_SUBTYPE || lists_types_of_type(node.name) || node.name == NAME_PROMOTE_TYPE) && type != 0 && can_be_type(program, type)
         return true
     end
     return check_type_value!(checker, node, side, type)
@@ -152,7 +189,7 @@ function can_be_type(program::Program, type::Int)
         if is_subtype(program, member, NAME_TYPE_TYPE)
             return true
         end
-        for type_of_types in NAME_DATA_TYPE:NAME_UNION
+        for type_of_types in NAME_DATA_TYPE:NAME_TYPE_OF_BOTTOM
             if is_subtype(program, type_of_types, member)
                 return true
             end
@@ -166,12 +203,12 @@ function needs_type_test(program::Program, side::Node)
     return !is_subtype(program, side.type, NAME_TYPE_TYPE)
 end
 
-# Whether a type is no value of the language, so it can stand only in the text: a type with a limit in its braces, `Type`, or a union with such a member or with a member below another
-# one, also inside of a tuple type. `Pair{Int}` for a `Pair{S,T}` is a value (`gives_first_types`).
+# Whether a type is no value of the language, so it can stand only in the text: a type with a limit in its braces, or a union with such a member or with a member below another one, also
+# inside of a tuple type. `Pair{Int}` for a `Pair{S,T}` is a value (`gives_first_types`), and so are the names `AbstractVector` and `AbstractMatrix`, which have no braces in the text.
 function stands_only_in_text(program::Program, type::Int)
     names = program.names
     for member in get_member_types(names, type)
-        if member == NAME_TYPE_TYPE || has_braces(names, member) && leaves_part_open(program, member) && !gives_first_types(program, member)
+        if has_braces(names, member) && member != NAME_ABSTRACT_VECTOR && member != NAME_ABSTRACT_MATRIX && leaves_part_open(program, member) && !gives_first_types(program, member)
             return true
         end
     end
@@ -227,6 +264,8 @@ function find_other_supertype(program::Program, type::Int)
     names = program.names
     if get_type_name(names, type) == NAME_VECTOR
         return "a `DenseVector`"
+    elseif get_type_name(names, type) == NAME_ARRAY
+        return "a `DenseArray`"
     elseif is_address_type(names, type)
         return "a `Ref`"
     elseif type == NAME_IO_CONTEXT
@@ -238,7 +277,7 @@ function find_other_supertype(program::Program, type::Int)
     return ""
 end
 
-# The type of `subtypes(T)` or of `list_argument_types(f, place)`.
+# The type of `subtypes(T)`, of `uniontypes(T)`, of `list_argument_types(f, place)` or of `%type_parameters(T)`.
 function find_type_list_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     asked = node.children[1]
@@ -259,7 +298,7 @@ function find_type_list_type!(checker::FunctionChecker, node::Node)
         return find_open_question_type!(checker, node)
     end
     type = get_question_type(program, asked)
-    if type != 0 && !is_own_abstract_type(program, type)
+    if node.name == NAME_SUBTYPES && type != 0 && !is_own_abstract_type(program, type)
         reason = " is no abstract type; test it with `isabstracttype` first"
         if type == NAME_ANY || is_language_supertype(type) || is_abstract_array_type(program.names, type)
             reason = " is a type of the language, and Julia has other types below it"
@@ -291,16 +330,34 @@ end
 
 # ------------------------------------------------------------------------------------------------------- the answers of the compiler
 
-# The type that a question asks about: that in the text, or that of the value in a `typeof`. It is 0 when only the run knows it, and for a type with a type parameter: in the own
-# check of a method each exact code knows the type, and in a general code only the run does.
+# The type that a question asks about: that in the text, that of the value in a `typeof`, or that of a `promote_type` whose types the compiler knows. It is 0 when only the run knows it, and for a type with a type parameter: in the own
+# check of a method each exact code knows the type, and in a general code only the run does. The run answers each question about the type of a signature too.
 function get_question_type(program::Program, asked::Node)
-    if is_named_type(asked) && !names_unknown_type(program.names, asked.name)
+    if is_named_type(asked) && !names_unknown_type(program.names, asked.name) && !is_signature_type(program.names, asked.name)
         return asked.name
     elseif asked.kind == NODE_CALL && asked.name == NAME_TYPEOF && length(asked.children) == 1 && asked.children[1].type != 0 &&
            is_exact_type(program, asked.children[1].type)
         return asked.children[1].type
+    elseif asked.kind == NODE_CALL && asked.name == NAME_PROMOTE_TYPE
+        return find_promoted_type(program, asked)
     end
     return 0
+end
+
+# The type that a `promote_type` gives, or 0 when only the run knows one of its types. It is also 0 for two ranges and two tuples with the same names: the run stops there, as for `[a, b]`.
+function find_promoted_type(program::Program, node::Node)::Int
+    types = Int[]
+    for side in node.children
+        push!(types, get_question_type(program, side))
+    end
+    if has_number(types, 0)
+        return 0
+    end
+    element = find_element_type(program, types, false)
+    if element == NO_ELEMENT_TYPE
+        return 0
+    end
+    return element
 end
 
 # What the compiler knows about a question whose answer is a `Bool`.
@@ -319,7 +376,9 @@ end
 function needs_type_of_question(checker::FunctionChecker, node::Node)
     program = checker.program
     asked = node.children[1]
-    if node.name == NAME_NAMEOF && is_subtype(program, asked.type, NAME_FUNCTION_TYPE)
+    if node.name == NAME_PROMOTE_TYPE
+        return get_question_type(program, node) == 0
+    elseif node.name == NAME_NAMEOF && is_subtype(program, asked.type, NAME_FUNCTION_TYPE)
         return asked.type == NAME_FUNCTION_TYPE
     elseif node.name == NAME_NAMEOF || node.name == NAME_SUPERTYPE || node.name == NAME_GET_TYPE_WITHOUT_BRACES
         return get_question_type(program, asked) == 0
@@ -353,7 +412,7 @@ function find_type_answer(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_ISBITSTYPE
         return make_type_answer(is_bits_type(checker, type))
     elseif node.name == NAME_ISSTRUCTTYPE
-        return make_type_answer(!has_abstract_definition(program, type) && !is_union_type(program.names, type) && !is_real_type(type) && type != NAME_CHAR &&
+        return make_type_answer(!has_abstract_definition(program, type) && !is_primitive_definition(program, type) && !is_union_type(program.names, type) && !is_real_type(type) && type != NAME_CHAR &&
                                 !is_address_type(program.names, type))
     end
     if leaves_part_open(program, type)
@@ -368,6 +427,12 @@ function has_abstract_definition(program::Program, type::Int)
         return get_definition_kind(program, type) == NODE_ABSTRACT_TYPE
     end
     return type == NAME_ANY || type != NAME_NAMED_TUPLE && !holds_tuples(program.names, type) && is_abstract_type(program, type)
+end
+
+# Whether a type is a `primitive type` of the program, also without its types in braces.
+function is_primitive_definition(program::Program, type::Int)
+    return is_own_type(program.names, type) && ask_tree_kind(program, get_type_name(program.names, type)) == NODE_STRUCT &&
+           is_primitive_type(ask_tree(program, get_type_name(program.names, type)))
 end
 
 # The kind of the definition of a type without its types in braces. Julia defines `Vector` as a struct that can change.
@@ -468,11 +533,19 @@ const TYPE_QUESTION_OF_VALUE = 16            # the number of the exact type of a
 const TYPE_QUESTION_SELECTED = 17            # the types of the type parameters of a call, when one of them stands for a tuple in the place of an open type
 const TYPE_QUESTION_SAME = 18                # whether a type is the type `other`, for two types that can name one closure of the text in two codes of its method
 const TYPE_QUESTION_SAME_OF_VALUES = 19      # whether two values of open types have one type
+const TYPE_QUESTION_VECTOR = 20              # the number of `Vector{T}` for the type `T`
+const TYPE_QUESTION_BRACES = 21              # the type `Box{V}` for the type `Box` and the array `other` with the values in the braces
+const TYPE_QUESTION_PROMOTED = 22            # the type of the elements for a type and another one: `other` is a list with the address of the other type, and that of `write_array_types!`
+const TYPE_QUESTION_APPLICABLE = 23          # whether a method takes the values of an array, whose first element is the function (`MethodQuestion.gl`)
+const TYPE_QUESTION_HAS_METHOD = 24          # whether a method takes the types of an array, whose first elements are the function and the names of keywords
+const TYPE_QUESTION_SIGNATURE = 25           # the type of the signature of the method that takes the types of an array, from the block with the slot `other` (`Signature.gl`)
 
 function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     requires(asks_type(node.name))
     if tests_kind_of_type(node.name)
         return write_type_bool!(writer, node)
+    elseif node.name == NAME_PROMOTE_TYPE
+        return write_promotion!(writer, node)
     end
     program = writer.checker.program
     asked = node.children[1]
@@ -493,12 +566,35 @@ function write_type_question_call!(writer::LlvmWriter, node::Node)::String
         return write_type_answer!(writer, node, TYPE_QUESTION_NAME, write_side!(writer, asked), "null")
     end
     value = write_side!(writer, asked)
+    note_each_type!(writer.checker)
     if node.name == NAME_GET_TYPE_WITHOUT_BRACES
         found = write_type_answer!(writer, node, TYPE_QUESTION_WITHOUT_BRACES, value, write_type_value!(writer, NAME_VECTOR))
         return write_open_type_value!(writer, node, add_value!(writer, ["inttoptr i64 ", found, " to ptr"]))
     end
     supertype = write_type_answer!(writer, node, TYPE_QUESTION_SUPERTYPE, value, write_type_value!(writer, NAME_ANY))
     return add_value!(writer, ["inttoptr i64 ", supertype, " to ptr"])
+end
+
+# `promote_type(S, T)`. The run process joins the types from the first one to the last one, as the compiler does.
+function write_promotion!(writer::LlvmWriter, node::Node)::String
+    type = get_question_type(writer.checker.program, node)
+    if type != 0
+        write_unread_side!(writer, node)
+        return write_type_value!(writer, type)
+    end
+    sides = String[]
+    for side in node.children
+        push!(sides, write_side!(writer, side))
+    end
+    promoted = sides[1]
+    for index in 2:length(sides)
+        list = make_memory!(writer, "[2 x ptr]")
+        add_line!(writer, ["store ptr ", sides[index], ", ptr ", list])
+        types = add_value!(writer, ["getelementptr ptr, ptr ", list, ", i64 1"])
+        add_line!(writer, ["store ptr ", write_array_types!(writer, true), ", ptr ", types])
+        promoted = add_value!(writer, ["inttoptr i64 ", write_type_answer!(writer, node, TYPE_QUESTION_PROMOTED, promoted, list), " to ptr"])
+    end
+    return write_open_type_value!(writer, node, promoted)
 end
 
 # `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)` or `isbitstype(T)`.
@@ -552,7 +648,8 @@ function write_open_type_test!(writer::LlvmWriter, node::Node)
     end
     address = write_side_address!(writer, test, type)
     answer = ""
-    if is_exact_type(program, source.type)
+    # The run process compares the parts of a tuple, because a part `Label` is a `Type{Label}` too.
+    if is_exact_type(program, source.type) && !holds_tuples(program.names, source.type)
         answer = write_type_answer!(writer, node, TYPE_QUESTION_BELOW, write_type_value!(writer, source.type), address)
     else
         answer = write_type_answer!(writer, node, TYPE_QUESTION_HOLDS, address, write_converted!(writer, value, source.type, NAME_ANY))
@@ -605,7 +702,7 @@ function write_named_type!(writer::LlvmWriter, node::Node)
     return add_value!(writer, ["inttoptr i64 ", write_type_answer!(writer, node, TYPE_QUESTION_DATA_TYPE, address, "null"), " to ptr"])
 end
 
-# The address of a description that only the run knows, as a value of the type `Type`. The run process makes its box, because the type of the value is `DataType`, `UnionAll` or `Union`.
+# The address of a description that only the run knows, as a value of the type `Type`. The run process makes its box, because the type of the value is `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom`.
 function write_open_type_value!(writer::LlvmWriter, node::Node, type::String)::String
     box = write_type_answer!(writer, node, TYPE_QUESTION_VALUE, type, write_type_value!(writer, NAME_TYPE_TYPE))
     return add_value!(writer, ["inttoptr i64 ", box, " to ptr"])
@@ -625,6 +722,10 @@ end
 function write_unread_side!(writer::LlvmWriter, asked::Node)
     if get_question_type(writer.checker.program, asked) == 0
         write_value!(writer, asked)
+    elseif asked.kind == NODE_CALL && asked.name == NAME_PROMOTE_TYPE
+        for side in asked.children
+            write_unread_side!(writer, side)
+        end
     elseif asked.kind == NODE_CALL
         write_value!(writer, asked.children[1])
     end
@@ -632,18 +733,52 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------ the lists of types
 
-# `subtypes(T)` or `list_argument_types(f, place)`. The run process makes the array.
+# Change `T.parameters` of a type into the tuple `(%type_parameters(T)...,)`, where Julia has a `Core.SimpleVector` with the same elements. Return whether it did. `type` is that of `T`.
+function make_parameters_tuple!(checker::FunctionChecker, node::Node, type::Int)
+    if type != NAME_DATA_TYPE && type != NAME_TYPE_TYPE || get_text(checker.program.names, node.name) != "parameters"
+        return false
+    end
+    list = make_inner_node(node, NODE_CALL, NAME_TYPE_PARAMETERS, node.children)
+    node.kind = NODE_SPLAT_TUPLE
+    node.name = 0
+    node.children = [make_inner_node(node, NODE_SPLAT, 0, [list])]
+    return true
+end
+
+# Change `typeof(name).parameters` into a tuple with the value in the braces of the `Val` with this name. Return whether it did. `typeof` of a `Val` alone is not in the language.
+function make_val_parameters!(checker::FunctionChecker, node::Node)
+    object = node.children[1]
+    if object.kind != NODE_CALL || object.name != NAME_TYPEOF || length(object.children) != 1 || object.children[1].kind != NODE_NAME ||
+       get_text(checker.program.names, node.name) != "parameters" || find_value_type!(checker, object.children[1]) != NAME_VAL
+        return false
+    end
+    value = make_inner_node(node, NODE_CALL, NAME_PART, [object.children[1], make_inner_node(node, NODE_INTEGER, 1, Node[])])
+    node.kind = NODE_TUPLE
+    node.name = 0
+    node.children = [value]
+    return true
+end
+
+# `subtypes(T)`, `uniontypes(T)`, `list_argument_types(f, place)` or `%type_parameters(T)`. The run process makes the array. The slot 0 asks for the members of a union, which the description of the
+# type has, and the number of `Val` below 0 for the type parameters, which can be a symbol, a number or a `Bool`.
 function write_type_list!(writer::LlvmWriter, node::Node)::String
     program = writer.checker.program
     names = program.names
     asked = node.children[1]
     slot = 0
+    list = "0"
     value = "null"
     element = "0"
     if node.name == NAME_LIST_ARGUMENT_TYPES
         write_value!(writer, asked)
         called = combine_texts([get_text(names, get_named_function(names, asked.type)), "(", make_number_text(node.children[2].name), ")"])
         slot = make_selection_slot(names, ARGUMENTS_SLOT_START, get_number!(names, called))
+    elseif node.name == NAME_UNIONTYPES || node.name == NAME_TYPE_PARAMETERS
+        value = write_side!(writer, asked)
+        element = get_type_number!(writer, NAME_TYPE_TYPE)
+        if node.name == NAME_TYPE_PARAMETERS
+            list = combine_texts(["-", get_type_number!(writer, NAME_VAL)])
+        end
     else
         type = get_question_type(program, asked)
         if type == 0
@@ -656,7 +791,11 @@ function write_type_list!(writer::LlvmWriter, node::Node)::String
         element = get_type_number!(writer, NAME_TYPE_TYPE)
     end
     note_node!(writer, node)
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_LIST_TYPES), "(ptr %table, i64 \$", make_number_text(add_slot!(writer.checker, slot)), ", ptr ", value,
+    note_each_type!(writer.checker)
+    if slot != 0
+        list = combine_texts(["\$", make_number_text(add_slot!(writer.checker, slot))])
+    end
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_LIST_TYPES), "(ptr %table, i64 ", list, ", ptr ", value,
         ", i64 ", get_type_number!(writer, node.type), ", i64 ", element, ")"])
 end
 

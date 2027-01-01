@@ -12,8 +12,8 @@
 #   julia --project test/run-measures.jl record --new               the same for each exact row without a record, such as a new row
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
-# stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `kept-tests`, `field-names`, `listed-callers`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `library`, `queries`, `whole-texts`, `quiet-edits`,
+# `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `kept-tests`, `repeated-tests`, `field-names`, `listed-callers`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, or one for the edits of `cycles`, and stops when the job has fewer than 4. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -91,10 +91,21 @@ function with_counted_server(action; program = "", processor_count = PROCESSOR_C
         startswith(readline(counter), "The server is ready.") || error("the server did not start")
         return action(CountedServer(folder, counter, path, 0))
     finally
-        foreach(process -> ccall(:kill, Cint, (Cint, Cint), process.id, SIGNAL_KILL), list_process_tree(getpid(counter)))
-        wait(counter)
+        process_exited(counter) || end_server(counter)
         rm(folder; recursive = true, force = true)
     end
+end
+
+"Stop a server and each process under it."
+function end_server(counter)
+    foreach(process -> ccall(:kill, Cint, (Cint, Cint), process.id, SIGNAL_KILL), list_process_tree(getpid(counter)))
+    wait(counter)
+end
+
+"Stop the server, and return the largest memory in kB that it or a process that it waited for had, with the memory that this process shared."
+function end_with_largest_memory(server::CountedServer)
+    end_server(server.counter)
+    return parse(Int, match(r"largest_kB (\d+)", last(readlines(server.counts_path)))[1])
 end
 
 "The tasks that make the prepared stores, by their program. The first part that needs a store makes it, and the others wait for it."
@@ -244,7 +255,8 @@ const LABELED_PROGRAMS = ["the example" => EXAMPLE; ["$FUNCTION_COUNT functions,
 """
 Make the edit many times. The results: the time of `set`, which also runs the tests, its instructions, the time of the first edit, and how many
 functions compiled and how many tests ran. The server makes the program itself: after a load of a program with 10,000 functions from the store, each edit
-of it needs up to 52 % more instructions.
+of it needs up to 52 % more instructions. In a large program, the largest process of the server is a copy of the first edit that makes machine code.
+This number guards the memory of the server. These programs are too small for the search before the copies (`prepare_copies` in `Holder.gl`), so it does not show the gain of that search.
 """
 function measure_cycles(label, program)
     with_counted_server(; processor_count = EDIT_PROCESSOR_COUNT) do server
@@ -257,10 +269,12 @@ function measure_cycles(label, program)
         # `wrap`, and the two functions with a copy of it: `advance` and `test_wrap`. The same edit does the same work in a large program.
         compiled_count = find_count(answer, "compiled_count")
         compiled_count == 3 || push!(CHECK_FAILURES, "the edit of `wrap` compiles $compiled_count functions, and not 3, $label")
-        return [make_request_results("from the edit to its results, $label", samples);
-                MeasureResult("the first edit with its tests, $label", 1000first_time);
-                MeasureResult("functions that the edit compiles, $label", compiled_count);
-                MeasureResult("tests that the edit runs, $label", find_count(answer, "ran_count"))]
+        results = [make_request_results("from the edit to its results, $label", samples);
+                   MeasureResult("the first edit with its tests, $label", 1000first_time);
+                   MeasureResult("functions that the edit compiles, $label", compiled_count);
+                   MeasureResult("tests that the edit runs, $label", find_count(answer, "ran_count"))]
+        program === EXAMPLE || push!(results, MeasureResult("the largest process of the server, $label", end_with_largest_memory(server)))
+        return results
     end
 end
 
@@ -423,6 +437,41 @@ function measure_git()
                     make_request_results("`load` of $COMMIT_COUNT commits in one command, for each commit", each_commit)]
         end
     end
+end
+
+"""
+Load the library of this checkout into an empty store, and bring `startswith` with all that it uses into an empty branch, both many times. Most definitions of the library use many others through open
+calls, so these are the edits and the merges with the most uses. A library that grows makes both dearer. Then change one small function in the branch with the library: the price of this edit must not
+follow the size of the library.
+"""
+function measure_library()
+    files = mktempdir()
+    cp(joinpath(PROJECT, "library"), joinpath(files, "library"))
+    run_git(files, "init", "-q")
+    run_git(files, "add", "-A")
+    run_git(files, "commit", "-q", "-m", "library")
+    loads, merges, edits = RequestSamples(), RequestSamples(), RequestSamples()
+    warm_count, counted_count = LOAD_RUNS
+    small_function(number) = "function add_number(x::Int)\n    return x + $number\nend"
+    for index in 1:warm_count+counted_count
+        with_counted_server() do server
+            answer = measure_run!(() -> run_command(server.folder, "load", joinpath(files, "library"), "library"), loads, server, index, warm_count)
+            occursin("\"commits\": ", answer) || push!(CHECK_FAILURES, "the library does not load: $(first(answer, 500))")
+            number = read_program(answer)
+            run_command(server.folder, "branch", "other", "main")
+            answer = measure_run!(() -> run_command(server.folder, "merge", "library", "other", "--only", "startswith", "--with-used"), merges, server, index, warm_count)
+            occursin("\"with_used\": 0, ", answer) && occursin("\"errors\": []", answer) || push!(CHECK_FAILURES, "`startswith` does not come with all that it uses: $(first(answer, 500))")
+            for value in 1:2
+                number = read_program(run_command(server.folder, "set", "library", "--from", number; input = small_function(value)))
+            end
+            answer = measure_run!(() -> run_command(server.folder, "set", "library", "--from", number; input = small_function(3)), edits, server, index, warm_count)
+            occursin("\"slot\": \"add_number(Int)\", \"change\": \"changed\"", answer) || push!(CHECK_FAILURES, "the edit of the library does not change one function: $(first(answer, 500))")
+        end
+    end
+    rm(files; recursive = true)
+    return [make_request_results("`load` of the library into an empty store", loads);
+            make_request_results("`merge` of `startswith` of the library with all that it uses into an empty branch", merges);
+            make_request_results("`set` of one small function in the branch with the library", edits)]
 end
 
 "Edit 100 functions of the branch `other` from its program with the number, with another text for each index, and return the number of the new program."
@@ -851,6 +900,21 @@ function measure_kept_tests()
 end
 
 """
+Run the test that reaches each function again and again. It has a kept result. The first request leaves the answers of its plan in the holder, so the requests that count find each of them there.
+"""
+function measure_repeated_tests()
+    with_counted_server(; program = REACHING_PROGRAM) do server
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            answer = measure_run!(() -> run_command(server.folder, "test", "main", "test_advance", "--again"), samples, server, index, warm_count)
+            occursin("\"passed\": 1, ", answer) && occursin("\"ran\": [\"test_advance()\"]", answer) || push!(CHECK_FAILURES, "a repeated test did not run: $(last(answer, 500))")
+        end
+        return make_request_results("a repeated test that reaches $FUNCTION_COUNT functions", samples)
+    end
+end
+
+"""
 The memory in kB that a process has alone, from `smaps_rollup`: the clean pages of files, which the system can drop, and the other pages. A page of a
 library that no other process maps counts as clean memory of this process alone.
 """
@@ -977,9 +1041,9 @@ end
 "The highest minor version of the C library 2 that a file needs."
 find_highest_glibc(path) = maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", read(`objdump -T $path`, String))).minor
 
-"Send a command, and stop when it fails."
+"Send a command, and stop when it fails. The first build of the compiler needs more than 30 s on a machine with other work."
 function send_checked(folder, arguments...; input = "")
-    code, answer = send_request(folder, collect(String, arguments), input)
+    code, answer = send_request(folder, collect(String, arguments), input, 600)
     code == 0 || error("the command $(join(arguments, ' ')) failed: $(first(answer, 2000))")
     return answer
 end
@@ -1151,6 +1215,12 @@ function measure_executables()
         write(fixed_input, read_compiler_source(FIXED_COMMIT))
         fixed_counts = last(count_command(`$compiler $fixed_input`; has_fixed_addresses = IS_EXACT))
         push!(results, MeasureResult("the compiler as a file compiles its source of $FIXED_COMMIT, instructions", fixed_counts["instructions"]))
+        # A value that the compiler keeps, and that does not lie beside its tables, makes the arena of a computation join the common memory. The answers stay right, so only this number shows it.
+        report = joinpath(folder, "report")
+        read(addenv(`$compiler $fixed_input`, "GIULIA_SEARCH_REPORT" => report))
+        blocks, joins = parse.(Int, match(r" blocks (\d+) joins (\d+) ", read(report, String)).captures)
+        blocks > 1000 || push!(CHECK_FAILURES, "the compiler as a file ran $blocks blocks with an arena, and not one for each large computation")
+        push!(results, MeasureResult("the compiler as a file compiles its source of $FIXED_COMMIT, arenas that join", joins))
         # The comparison `compiler` of the folder `comparison` and the program `CompilerRounds` compare the compiler as an executable with stock Julia. So an
         # exact run leaves out this check, whose compile takes 12 s in this process and stops the other parts.
         if !IS_EXACT
@@ -1356,14 +1426,14 @@ end
 The groups, and the parts of each one. No part uses a server of another part, so an exact run does some parts at the same time. The groups with the longest
 parts stand first, because a long part that starts last makes the run longer.
 """
-const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" => [() -> measure_late_edits(1), () -> measure_late_edits(20)],
+const GROUPS = ["git" => [measure_git], "library" => [measure_library], "disk" => [measure_disk], "late-edits" => [() -> measure_late_edits(1), () -> measure_late_edits(20)],
                 "programs" => [() -> measure_programs(filter(program -> program.is_compiler, MEASURE_PROGRAMS)),
                                () -> measure_programs(filter(program -> !program.is_compiler, MEASURE_PROGRAMS))],
                 "reports" => [() -> measure_reports(label, program) for (label, program) in LABELED_PROGRAMS],
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "field-names" => [measure_field_names], "listed-callers" => [measure_listed_callers], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "repeated-tests" => [measure_repeated_tests], "field-names" => [measure_field_names], "listed-callers" => [measure_listed_callers], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],

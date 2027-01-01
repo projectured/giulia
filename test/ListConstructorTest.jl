@@ -94,6 +94,8 @@ const CONSTRUCTOR_METHODS = """
     """
 
 const CONSTRUCTOR_CALLS = [
+    # The constructor of the struct is a method for each `Frame{A,B}`, so `Frame{Int,String}(items...)` wins for two values too.
+    "Frame{Int,String}(1, \"a\")", "Frame{Int,String}(hide(1), hide(\"a\"))", "Frame{Int,String}(1, 2)", "fill_frame(1, \"a\")", "fill_frame(hide(1), hide(2))",
     "Frame{Int,String}(1).second", "Frame{Int,String}(\"a\").first", "Frame{Int,String}()", "Frame{Int,String}(1, 2, 3)", "Frame{Int,String}(hide(1)).second",
     "Frame{Int,String}(1, hide(2)).second", "Frame{Int,Int}(1, 2).second", "Frame{Int,String}([3]...).second", "Frame{Int,String}((hide(1), 2)...).second",
     "fill_frame(1).second", "fill_frame(hide(1)).second", "fill_frame(1, 2, 3)", "fill_frame()", "Shelf{Int}().cells", "Shelf{Int}(1).cells", "Shelf{Int}(1, 2, 3).cells",
@@ -112,11 +114,7 @@ const CONSTRUCTOR_CALLS = [
     @test find_call_differences(CONSTRUCTORS_START * CONSTRUCTOR_METHODS, show_calls(CONSTRUCTOR_CALLS)) == []
 end
 
-# Julia takes `Frame{Int,String}(items...)` for two values, because the constructor of the struct is a method for each `Frame{A,B}`. The language does not know this rule.
-const NO_WINNER = "and none of them accepts fewer types"
 const CONSTRUCTOR_ERRORS = [
-    "Frame{Int,String}(1, \"a\")" => "the call Frame{Int,String}(Int, String) fits Frame{Int,String}(Vararg{Any}) and Frame{Int,String}(Int, String), $NO_WINNER; write a method for " *
-                                     "Frame{Int,String}(Int, String), or make one of them narrower",
     "Count{Int}(\"a\")" => "there is no Count{Int}(String); Count{Int} exists as Count{Int}(Vararg{Int})",
     "Count{String}(1)" => "there is no Count{String}(Int); Count{String} exists as Count{Int}(Vararg{Int})",
     "Shelf{Int}([1, 2]...)" => "the call of Shelf{#1}(Vararg{Any}) with a list whose count only the run knows is not in the language yet: the method has a type parameter or an argument for " *
@@ -124,9 +122,6 @@ const CONSTRUCTOR_ERRORS = [
 
 @testset "the errors of a call of a constructor with types in braces" begin
     @test [body => found for (body, expected) in CONSTRUCTOR_ERRORS for found in [find_body_errors(body, CONSTRUCTOR_METHODS)] if found != [expected]] == []
-    # The same limit for a call whose types only the run knows.
-    @test only(find_stops(CONSTRUCTOR_METHODS, ["Frame{Int,String}(hide(1), hide(\"a\"))"])) == NO_WINNER_FACT * "the call Frame{Int,String}(Any, Any) fits Frame{Int,String}(Int, String) and " *
-          "Frame{Int,String}(Vararg{Any}) with the types of its values, $NO_WINNER"
 end
 
 # `Crate` has only the constructor of the struct. `Shelf` and `Tray` also have methods for some types, and `Sack` has one for each type.
@@ -220,21 +215,21 @@ end
 @testset "a call with a list of a type that only the run knows ends the run" begin
     # The type of an open value is the one of the type parameter.
     calls = ["make_crate(hide(\"a\"), 2)", "make_crate(1, hide(2))", "make_of_tuple(hide(1), (2,))", "make_of_pair(hide(1), hide(2))", "make_shelf(hide(1), 2)", "make_sack(hide(1), 2)",
-             "make_of_type(typeof(hide(1)), 1, 2)", "make_by_type(typeof(hide(1)), 1)"]
+             "make_of_type(typeof(hide(1)), 1, 2)"]
     stops = find_stops(LIST_CONSTRUCTORS, calls)
-    @test [call => stop for (call, stop) in zip(calls, stops) if !contains(stop, r"^the type [TC] in a call that selects its method in the run is not in the language yet")] == []
+    @test [call => stop for (call, stop) in zip(calls, stops) if !contains(stop, r"^the type T in a call that selects its method in the run is not in the language yet")] == []
 end
 
 const LIST_CONSTRUCTOR_ERRORS = [
-    "typeof(x)" => "DataType", "x" => "Int", "Crate(1, 2)" => "Crate{Int}"]
+    "x" => "Int", "Crate(1, 2)" => "Crate{Int}"]
 
 @testset "a value that no call can call has the same error with a list" begin
     for (value, type) in LIST_CONSTRUCTOR_ERRORS, values in ("(1, 2)...", "[1, 2]...", "1")
         errors = find_body_errors("0\nend\nfunction g(x::Int)\n    value = $value\n    return value($values)", LIST_CONSTRUCTORS)
         @test (value, values, length(errors)) == (value, values, 1) && contains(only(errors), r"^a call needs a function, (the )?value gives ") && endswith(only(errors), " gives $type")
     end
-    @test find_body_errors("make_of_list(Vector{Int}, [x])", LIST_CONSTRUCTORS) == [] && contains(only(find_stops(LIST_CONSTRUCTORS, ["make_of_list(Vector{Int}, [1])"])),
-                                                                                               "a call of Vector{Int} as a value is not in the language yet")
+    # The library has the constructors of a list, and this program is without the library.
+    @test find_body_errors("make_of_list(Vector{Int}, [x])", LIST_CONSTRUCTORS) == [] && contains(only(find_stops(LIST_CONSTRUCTORS, ["make_of_list(Vector{Int}, [1])"])), "there is no function or struct Vector{Int}")
 end
 
 # The type of a keyword has the type parameter, so the code for each type tests the default value too. Each struct has four fields, so no call below fits the constructor of the struct itself.

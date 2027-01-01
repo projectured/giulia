@@ -154,13 +154,17 @@ last: a row without it is empty.
 
 ### The near rows
 
-Before the table of selections, a search looks at one place of a small table, the near rows ([decision 296](../../design/architecture-decisions.md#296-a-call-that-a-run-repeats-finds-its-row-with-numbers)). The key of a near row is two
+Before the table of selections, a search looks at two places of a small table, the near rows ([decision 296](../../design/architecture-decisions.md#296-a-call-that-a-run-repeats-finds-its-row-with-numbers)). The key of a near row is two
 words of numbers. The first word has the use (a call, a field, a called field or a property), the slot and the number of the first type. The second word has the numbers of the other types, or the address of the
 name. So a call that finds its row there reads no description, no name and no block of methods.
 
 - **The second search of a call writes its near row,** from the row of the table of selections. A call that runs one time writes nothing here. A call without a method, a property that is written and can reach an own
   method, and a call with more numbers than the key can hold always ask the table of selections.
-- **Each key has one place,** and a new row takes the place of the old one. There are 64 places of 32 bytes first, and at most 1,024: their count doubles when the table of selections doubles. They lie
+- **Each key has two places,** which its hash gives. A new row takes its first place, and the old row there moves to its other one. A new row moves at most four others (`NEAR_MOVES`), and the last one is lost. With one
+  place for each key, two calls of a loop could take it from each other in each round. The code of a call looks only at the first place. The rare functions that ask the table of selections look at the other one before.
+- **No search sees a row in the middle of a move.** Only the thread of the run reads and writes its near rows, and a search copies its answer before other code runs. The time limit can end a move, but the next run
+  empties all near rows first. A program with more threads gives each thread its own near rows.
+- **The room grows.** There are 64 places of 32 bytes first, and at most 1,024: their count doubles when the table of selections doubles. They lie
   behind this table in the same memory, so a program with few calls writes into no more pages.
 - **A type keeps its number when its description changes.** So each event that can change an answer empties all near rows: the start of a run, a new code file, a new name of a field, and the end of the types that a run
   made (`clear_near_rows` in [Machine.c](../../../runtime/Machine.c)).
@@ -213,6 +217,8 @@ The process keeps a table of the types that its code names and of those that it 
 [Description.gl](../../../compiler/Description.gl) writes, so the search, the print, `===` and the selection work with such a type as with each other one. For a struct, the block `forms Box` says how each type
 with the name `Box` looks: the calls of its values, the limits of the type parameters, the types above it, and the types of the fields.
 
+- **`kind{V}` takes the same way** when only the run knows the type in `kind`. The question `%braces` of [TypeQuestion.h](../../../runtime/TypeQuestion.h) gets the type and an array with the values of the braces (`fill_braces`). The search in the table of the known
+  types comes first, and then the block `forms Box`, which the block `calls Box` names.
 - **`make_type` keeps the last types that it gave,** by the address of the form and the address of the list, because equal lists have one address. A loop that makes the same types again reads no form, which takes about half of the
   instructions away. The list has 256 places with two types each, and the older one of the two goes away first. The place follows from an address, which is another one in each run. So two types of one loop can
   get the same place, and with one type in each place they push each other out at each turn. An update of an instance empties this list and the table of the known types, so the next use finds the types of the new program.
@@ -259,7 +265,12 @@ All tuples with names have another number, and the first part of each one is a s
 `hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
 gives `false`, and the row gets the entry 0, so a call with these types stops as on a miss ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
 
-`invoke` with `typeof` of such a value asks `select_method` as a call does. At the place of a written type, it gives this type in place of the type of the value
+`applicable`, a `hasmethod` about a function value and `which` ask `answer_type_question` with the array of the function and the values or the types. [MethodQuestion.h](../../../runtime/MethodQuestion.h) finds the block `asks typeof(f)`
+in the description of the function, reads the entry for this count of values, and asks `has_method` with the types of the values. When no method of the program fits, the entry says whether the language takes the
+values itself ([decision 361](../../design/architecture-decisions.md#361-a-question-about-the-methods-of-a-function-takes-each-function-that-is-a-value)).
+
+`invoke` with `typeof` of such a value asks `select_method` as a call does. At the place of a written type, it gives this type in place of the type of the value.
+When the method can have type parameters, the block has `WRITTEN_MARK`, and the types of the values stand behind these types: they give the type parameters of the method that the first ones select
 ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
 
 ## The operations with open types
@@ -551,7 +562,8 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 | --- | --- | --- |
 | `GIULIA_SEARCH_EACH`, `GIULIA_SEARCH_EACH_CHECKS`, `GIULIA_MOVE_ALL`, `GIULIA_CHECK_MEMORY` | each run of a function | the settings of the search for free memory for the tests ([memory.md](memory.md#the-settings-of-the-tests)) |
 | `GIULIA_SEARCH_THREADS` | each run of a function | the largest number of the threads of a search for free memory, from 1 to 64 ([memory.md](memory.md#the-threads-of-a-search)). Another value is an error at the start |
-| `GIULIA_SEARCH_REPORT` | an executable | the file to which the process adds a line about its searches at its end ([memory.md](memory.md#the-report-about-the-searches)) |
+| `GIULIA_ARENAS`, `GIULIA_JOIN_EACH` | each run of a function | the settings of the open arenas for the tests ([memory.md](memory.md#the-settings-of-the-tests)) |
+| `GIULIA_SEARCH_REPORT` | an executable | the file to which the process adds a line about its searches and its arenas at its end ([memory.md](memory.md#the-report-about-the-searches)) |
 | `GIULIA_MISSING_FORM` | an executable | with the value `stop`, a form that Giulia does not have yet ends the run, also when a `catch` waits ([executable.md](executable.md#a-form-that-giulia-does-not-have-yet)) |
 | `TMPDIR`, `TMP`, `TEMP`, `TEMPDIR` | each run of a function | the first one that exists names the folder for files that nobody needs later: that of `tempdir()`, and the one in which [the folder of a test](#the-files-of-a-test) stands |
 | `GIULIA_TEST_POINTS` | `run-instance`, only in a build with `-DTEST_POINTS` | stops the instance at the points that it names, as a kill from outside does |
@@ -578,6 +590,15 @@ hash of the files in `runtime/` and of the options that the command gives. So tw
 with the hash of these sources. The server in the language is this program itself: at its start it copies its own file into the store, when the
 file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) has the steps.
 
+### The order of the fixed variables
+
+The C runtime has about 240 small fixed variables, 8 kB together, and 27 large tables, 5.8 MB together. The system gives a process a page of 4 kB when the process first writes into
+it. So the small variables must lie close together: a new instance writes many of them, and it touches almost no table.
+
+Each fixed table of 2,000 bytes or more has the mark `LARGE_TABLE` of [Runtime.h](../../../runtime/Runtime.h), which puts it into the section `.lbss`, behind all small
+variables. Without the mark, a table that lies between small variables splits them, and each new variable can move a group of them over the border of a page. On 2026-12-30, a new
+instance had 220 kB alone with the marks, and 240 kB without them. `TestRunTest` finds a table without the mark.
+
 ## The files
 
 | File | What it does |
@@ -594,6 +615,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h), [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the samples of a run, and the runs of a function for its profile |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [TypeMatch.h](../../../runtime/TypeMatch.h) | the match of a call with a method with type parameters: a part of `Machine.c` in a file of its own |
+| [Arena.h](../../../runtime/Arena.h), [ArenaValue.h](../../../runtime/ArenaValue.h) | two parts of `Machine.c`: the memories of a run with their pages, their searches and their blocks; the check of a write, the copies, the join and the end of a block ([memory.md](memory.md#the-open-arenas)) |
 | [OpenOperation.h](../../../runtime/OpenOperation.h) | the operations of the language for values of open types, and `convert` for a place with a type |
 | [ConstantValue.h](../../../runtime/ConstantValue.h) | the values of the computed constants: the copy into read-only memory, and the report of a write into it ([memory.md](memory.md#the-values-of-the-constants)) |
 | [MadeType.h](../../../runtime/MadeType.h) | the types that only the run makes, with their descriptions and names, and the arrays and the structs of these types |
@@ -613,10 +635,12 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
 | [InstanceRun.c](../../../runtime/InstanceRun.c) | `giulia run-instance`: an instance; `giulia_send_question` and `giulia_read_answer`, which the tools of an agent call to ask the server, and the word that keeps or drops the edit of a request |
 | [FloatText.c](../../../runtime/FloatText.c) | the shortest text of a float that reads back as the same float, as `show` and `string` of Julia write it; the first 64 bits of a power of five |
+| [DigitText.h](../../../runtime/DigitText.h) | the decimal digits of a whole number, for the text of a number in `Machine.c` and for the digits of a float |
 | [NumberText.c](../../../runtime/NumberText.c) | reads the number in a text, for `parse` and `tryparse`, and makes the messages of the exceptions of Julia |
 | [FloatArithmetic.c](../../../runtime/FloatArithmetic.c) | `^` of floats and of whole numbers as Julia computes it, and an exact `fma` and remainder, so that the run process needs no `libm` |
 | [ShownValue.h](../../../runtime/ShownValue.h) | a part of `Machine.c`: what the print in the language asks about a value of an open type, and the names in a text ([The print of a value](../compiler/machine-code.md#the-print-of-a-value)) |
 | [TypeQuestion.h](../../../runtime/TypeQuestion.h) | a part of `Machine.c`: the answers to the questions about a type that only the run knows, the names of types and functions as symbols, and the arrays of `subtypes` and `list_argument_types` ([A question about a type](../compiler/machine-code.md#a-question-about-a-type)) |
+| [MethodQuestion.h](../../../runtime/MethodQuestion.h) | a part of `Machine.c`: the answers to `applicable`, to a `hasmethod` about a function value and to `which`, from the blocks `asks typeof(f)` and `signature f(Any)` |
 | [JoinedType.h](../../../runtime/JoinedType.h) | a part of `Machine.c`: the nearest type above two types that only the run knows, as `typejoin` of Julia |
 | [PromotedType.h](../../../runtime/PromotedType.h) | a part of `Machine.c`: the type of the elements of `[a, b]` for values whose types only the run knows, as `promote_type` of Julia, and that of a list from a rule, as `promote_typejoin` |
 | [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value that ends a run in `giulia`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol; `is_space` says what `isspace` of Julia says |

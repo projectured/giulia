@@ -154,6 +154,41 @@ end
     @test Giulia.compute_function_key(Giulia.use_questions!(first_check), "wrap(Int)") == first_check.keys["wrap(Int)"] != known.keys["wrap(Int)"]
 end
 
+@testset "what the memory keeps about a type and about the names for types changes no record" begin
+    "What a call of the compiler gives, and the functions of the compiler that it ran."
+    marks = Compiler.get_part_marks()
+    function run_marked(action)
+        fill!(marks, 0x00)
+        result = action()
+        return result, Set(Compiler.PART_NAMES[findall(!=(0x00), collect(marks))])
+    end
+    # A type, its family, its parts, and the same as its text has them.
+    types = [("Vector{Int}", "Vector", ["Int"], "Vector", ["Int"]), ("Box{Int,Vector{Bag{Int,Bool}}}", "Box", ["Int", "Vector{Bag{Int,Bool}}"], "Box", ["Int", "Vector{Bag{Int,Bool}}"]),
+             ("Tuple{}", "Tuple", [], "Tuple", []), ("Array{<:Item,3}", "Array", ["<:Item", "3"], "Array", ["<:Item", "3"]),
+             ("AbstractVector{Int}", "AbstractArray", ["Int", "1"], "AbstractVector", ["Int"]), ("Matrix{Int}", "Array", ["Int", "2"], "Matrix", ["Int"]),
+             ("AbstractMatrix", "AbstractArray", ["<:Any", "2"], "AbstractMatrix", []),
+             [("Held$index{Item$index,$index}", "Held$index", ["Item$index", "$index"], "Held$index", ["Item$index", "$index"]) for index in 1:200]...]
+    readers = [Compiler.get_type_family, Compiler.get_type_arguments, Compiler.get_written_family, Compiler.get_written_arguments]
+    for (place, reader) in enumerate(readers)
+        # Each reader is the first one that asks for a type of its program.
+        program = Compiler.make_marked_program()
+        (; names) = program
+        read_type(number) = (value = reader(names, number); value isa Int ? names.texts[value] : [names.texts[part] for part in value])
+        numbers = [Compiler.get_number!(names, first(type)) for type in types]
+        new = [run_marked(() -> read_type(number)) for number in numbers]
+        kept = [run_marked(() -> read_type(number)) for number in numbers]
+        @test first.(new) == [type[1+place] for type in types]
+        @test kept == new && all(ran -> "split_type_list(TextTable, String, Int)" in ran, last.(first(new, 6)))
+    end
+
+    # The list of the names for types is kept too, until a definition changes it.
+    program = ask_about("const Cell = Vector{Int}\nconst Row = Vector{Cell}\nfunction f(x::Row)\n    return x[1]\nend\n")
+    read_names() = [program.names.texts[name] for name in Compiler.ask_type_names(program)]
+    program.type_names_text = ""
+    new, kept = run_marked(read_names), run_marked(read_names)
+    @test kept == new && sort(first(new)) == ["Cell", "Row"] && "read_lines(Program, String)" in last(new)
+end
+
 @testset "a program moves to other memory with all that it holds" begin
     (; CompilerMemory) = Giulia
     program = ask_about(EXAMPLE)
@@ -240,6 +275,42 @@ function edit_program!(program, text)
     return kind -> Set(get_name(program, question) for question in program.questions[program.computed] if question.kind == kind)
 end
 
+# The program of the edits below. The struct, the name for a type and the signature of a method say what a type means.
+const TYPES_TO_EDIT = [
+    "Bag" => "struct Bag{T}\n    items::Vector{T}\nend", "Box" => "struct Box{T, S}\n    first::T\n    second::Bag{S}\nend", "Row" => "const Row = Vector{Int}", "Cell" => "",
+    "take_first" => "function take_first(box::Box{Int, Bool})\n    return box.first\nend", "take_second" => "function take_second(box::Box{Int, Bool})\n    return box.second.items[1]\nend",
+    "take_row" => "function take_row(row::Row)\n    return row[1]\nend", "make_rows" => "function make_rows()\n    rows = Row[]\n    return rows\nend"]
+
+# The memory keeps the family and the parts of each type with braces, and an edit changes what such a type means.
+@testset "an edit that changes a type gives the answers of a new program" begin
+    texts = Dict(TYPES_TO_EDIT)
+    write_program() = join((texts[name] * "\n" for (name, _) in TYPES_TO_EDIT if texts[name] != ""), "\n")
+    "The definition, the errors and the text for LLVM of each function of a program."
+    function describe_functions(program)
+        ask(kind, slot) = Compiler.ask(program, kind, Compiler.get_number!(program.names, slot))
+        return [(slot, ask(Compiler.ASK_SOURCE, slot), get_function_errors(program, slot), ask(Compiler.ASK_CODE, slot))
+                for slot in sort!(filter(endswith(')'), get_slots(program)))]
+    end
+    program = ask_about(write_program())
+    answers = [describe_functions(program)]
+    # The last edits go back to the first program.
+    for (name, text) in ["Box" => "struct Box{T, S}\n    first::S\n    second::Bag{T}\nend", "Bag" => "struct Bag{T}\n    items::Vector{Vector{T}}\nend",
+                         "Row" => "const Row = Vector{Box{Bool, Int}}", "Row" => "", "Row" => "struct Row\n    size::Int\nend", "Row" => texts["Row"],
+                         "make_rows" => replace(texts["make_rows"], "Row[]" => "Cell[]"), "Cell" => "const Cell = Vector{Bool}", "make_rows" => texts["make_rows"],
+                         "Bag" => texts["Bag"], "Box" => texts["Box"]]
+        slot(text) = get_slot(only(read_definitions(text * "\n")))
+        old = texts[name]
+        texts[name] = text
+        # The old definition goes when the new one has another slot, or when there is none.
+        old != "" && (text == "" || slot(old) != slot(text)) && Compiler.set_definition!(program, Compiler.get_number!(program.names, slot(old)), "")
+        text == "" ? Compiler.update_program!(program) : edit_program!(program, text * "\n")
+        push!(answers, describe_functions(program))
+        @test last(answers) == describe_functions(ask_about(write_program()))
+        @test last(answers) != answers[end-1]
+    end
+    @test last(answers) == first(answers) && length(first(answers)) == 4 && all(answer -> answer[3] == [] && answer[4] != "", first(answers))
+end
+
 @testset "an edit makes a list of the methods that can fit a call again only when it can change the list" begin
     program = Compiler.make_program()
     edit_program!(program, OPEN_CALLS)
@@ -263,6 +334,42 @@ end
     check_edit("struct Square\n    size::Int\nend\n", ["measure(Shape)"], ["measure(Square)"])
     @test get_list("measure(Shape)") == ["measure(Circle)"]
     @test get_list("measure(Any)") == ["measure(Circle)", "measure(Label)", "measure(Square)"]
+end
+
+# A question of a later layer waits while many answers of the first layer change. The list must have it one time, because in a large program it grew to 2 GB.
+@testset "a question waits one time, although many answers that it read changed" begin
+    write_part(index, type) = "function part$index(x::Int)::$type\n    return $type(x)\nend\n"
+    parts = 1:12
+    program = ask_about(join(write_part(index, "Int") for index in parts) * "function use(x::Int)\n    return $(join(("part$index(x)" for index in parts), " + "))\nend\n")
+    get_answer(program, Compiler.ASK_CODE, "use(Int)")
+    for index in parts
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, "part$index(Int)"), write_part(index, "Float64"))
+    end
+    Compiler.update_method_groups!(program)
+    Compiler.add_input_readers!(program)
+    @test allunique(program.waiting)
+    for layer in 1:Compiler.LAYER_COUNT
+        Compiler.answer_layer!(program, layer)
+        # The questions that wait are those with a mark, so that a later change can let each other one wait.
+        @test (layer, allunique(program.waiting)) == (layer, true)
+        @test (layer, findall(program.is_waiting)) == (layer, sort(program.waiting))
+        layer < Compiler.LAYER_COUNT && @test length(program.waiting) > 1
+    end
+    @test get_answer(program, Compiler.ASK_RESULT_TYPE, "use(Int)") == "Float64"
+end
+
+@testset "the name of a type has the tree of a type call after an edit deleted its last own method" begin
+    program = Compiler.make_program()
+    edit_program!(program, "function Base.Vector()\n    return Any[]\nend\nfunction Base.Vector(size::Bool)\n    return Any[size]\nend\n")
+    slots = ["Vector()", "Vector(Bool)"]
+    get_trees() = [get_answer(program, Compiler.ASK_TREE, "language $slot") for slot in slots]
+    trees = get_trees()
+    @test all(!isempty, trees)
+    foreach(slot -> Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), ""), slots)
+    Compiler.update_program!(program)
+    @test get_trees() == trees
+    types = [Compiler.get_text(program.names, name) for name in Compiler.FIRST_TYPE:Compiler.FIRST_VALUE - 1]
+    @test all(type -> !isempty(get_answer(program, Compiler.ASK_TREE, "language $type(Bool)")), filter(type -> Base.isidentifier(type), types))
 end
 
 @testset "a method for a tuple refuses no call with a value of an open type" begin
