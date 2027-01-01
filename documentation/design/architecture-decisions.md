@@ -3746,12 +3746,15 @@ have no value.
 - **Cost:** 2.1 % more bytes of machine code for the sources of the compiler (1,204,049 to 1,228,881 bytes), and 1.8 % more instructions when the compiler
   compiles a fixed source. The program `Bodies`, whose rounds read 10,000 structs from an array, needs 6.6 % more instructions. A time showed no difference outside its noise of about 3 %.
 - **What it changes in the facts:** a method that reads an address from an array can throw an `UndefRefError`, so the fact "throws nothing" is unknown for it, as it is for the index.
+- **An element can lose its value again:** `Base._unsetindex!(items, place)` of Julia writes the address 0 into it. This function and `resize!` of the library call one step of the language, `Base._empty_items!(items, first, last, count)`, which only they can call. The run
+  process does it, because it knows the type of each array, also where the code does not. No other code gets slower, because each read of an address has the check already. **Rejected:** a function that does nothing. OrderedCollections asks `isassigned` which
+  keys it deleted, so stock Julia writes behind the end of an array with such a function.
 - **A field without a value** has the same form, and only some reads have the check ([decision 206](#206-an-empty-field-is-the-address-0-and-only-a-field-that-a-new-leaves-empty-has-a-check)).
 - **Rejected:** a type of its own for an array that can have such elements. Julia has one type, so a call with the array selects the same method.
 - **Rejected:** a value of each type for the elements, such as an empty text. Julia throws, and a wrong value hides the fault.
 - **Rejected:** no check while no code of the program makes an array with `undef`. The first line with `undef` would then make each function that reads such an element compile again.
 - **Rejected:** the check at the end of the function that made the array. The array can leave the function before, and Julia permits it.
-- **Shown by:** [SmallFormTest.jl](../../test/SmallFormTest.jl), also with a search for free memory at each new value, [InstanceTest.jl](../../test/InstanceTest.jl) for the print, and the comparison `language`.
+- **Shown by:** [SmallFormTest.jl](../../test/SmallFormTest.jl), also with a search for free memory at each new value, [EmptyPlaceTest.jl](../../test/EmptyPlaceTest.jl) for an element that loses its value, [InstanceTest.jl](../../test/InstanceTest.jl) for the print, and the comparison `language`.
 
 ## 154. A method keeps a set of restrictions, and each caller can rely on it
 
@@ -4697,6 +4700,8 @@ and `take!` belong to the library. The other points are proposals of the assista
 - **A list has at most 20 calls,** the first 15 and the last 5, as [the answer to an agent](../package/runtime/runtime.md#the-calls-that-waited). Julia joins calls that repeat. This would need the whole list, and the run process keeps only these 20.
 - **`Base.get` and `Base.take!` are the names of the language,** so the library has `get` and `take!` with methods for dictionaries and channels too.
 - **`:key => value` stands only in the brackets of an `IOContext`,** until the language has pairs as values.
+- **`for (key, value) in io.dict` goes through the pairs of an output** (2027-01-01). `show_circular` of Julia has this loop, and the other uses of the field are in functions that Giulia has in another form, such as `haskey(io, key)`. The checker makes the
+  value of the loop a call of `%list_keys`, and no other use of the field is in the language. **Rejected:** a dictionary as the value. `AbstractDict` is a type of the library, and the compiler knows no type of the library.
 - **What is shorter than in Julia:** the list of the fields in a `FieldError`, and the methods that Julia proposes behind a `MethodError`. An agent gets both from the compiler, with the names of now.
 - **Cost:** `showerror`, `IOContext`, `Base.get` and three names with a `%` are names of the language. An exception of a call that finds no method has one text more in memory.
 - **Shown by:** [ShowErrorTest.jl](../../test/ShowErrorTest.jl), with 151 exceptions, 62 uses of an output and its keys and 9 lists of calls against stock Julia or against their exact texts, and with the names in both servers.
@@ -5217,9 +5222,8 @@ on 2026-12-24. The points below are proposals of the assistant. [language.md](..
 - **The types of the item and of the array are exact.** A call with an open value can not reach a method with type parameters yet ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)). A method `in(item::Any, items::Vector{T})` does not
   help, because the rule asks all values of the call.
 - **`findfirst` takes only a `Function`,** as the one of Julia. `any` and `foreach` take each value that can be called.
-- **`resize!` makes an array longer when its items are only bits,** and each new place has the value 0. The owner approved this on 2026-12-29, because the package JSON makes its list of bytes longer with it. Julia gives any bits there, so no
-  right program can see a difference. An array of texts, structs or open values can not become longer: the language has no step that adds a place without a value to an array, and `push!` needs an item.
-- **`resize!` to a shorter array first gives a place without an item some value of the array,** because `pop!` reads the item that it removes.
+- **`resize!` gives an array another count in one call of the run process,** and each new place has [no value](#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it). For a number this is 0, where Julia gives any bits, so no
+  right program can see a difference. The owner approved the longer array for numbers on 2026-12-29, because the package JSON makes its list of bytes longer with it. No call reads an item, so a place without an item can go too.
 - **The keywords `lt` and `by` of `sort!` are open values,** because the value of a keyword gives a type parameter no type. So each comparison with `by` or `lt` puts its items into boxes. A sort of 200,000 items with
   `by` takes 150 ms, where Julia takes 15 ms. The cells sort a few dependencies at a time. The type parameters of keywords make this better, and not a second sort. Without `by` and `lt`, the same sort gets the exact value `Forward` or `Reverse`
   ([decision 329](#329-an-order-is-a-value-with-a-plain-name)), and its code has no box.
@@ -5512,7 +5516,7 @@ entries, that a loop can remove entries and ends with an exception after a new k
   run knows gave each entry to the general code. `Dict{K,V}(table)` with 56 entries and `table::AbstractDict` then needed 40 µs in place of 0.6 µs, and 778,000 in place of 5,700 instructions, where stock Julia needs 0.6 µs. The measure `DictionaryCopies` keeps this.
 - **`merge!` and `union!` read a source of the library by number,** and put in one key after the other. **Rejected:** a list of all entries before the first one. It needs memory, and 28 % more time when only the run knows the type of the source: 36 µs in place of 28 µs for
   a copy into a `Dict{Any,Any}`. `merge!(combine, dictionary, other)` and `setdiff!` keep the list, because `combine` can change the source, and a set can lose its own keys.
-- **Limit: a removed key or value stays alive** until its gap closes, because an array has no way to empty one element. Julia has `Base._unsetindex!` for this.
+- **Limit: a removed key or value stays alive** until its gap closes. The library has `Base._unsetindex!` of Julia, which empties one element of an array, and the dictionaries do not call it yet.
 - **Cost for a program without a dictionary:** a program with exact types only keeps its code. An executable leaves out each method that no value of the program can reach. So a program that calls `length`, `push!` or `==` with a value of an open type, or prints one, gets at most
   3,520 bytes more from the library, the dictionaries included. [The plan](../../plan/pending/the-program-gets-its-memory-back.md#the-size-of-a-program-that-makes-no-dictionary) has the table.
 - **Shown by:** [DictionaryTest.jl](../../test/DictionaryTest.jl), 10,080 random series of edits, also in loops, against a model with the same order in stock Julia, with exact code and with general code, and [DictionaryUseTest.jl](../../test/DictionaryUseTest.jl), against the
@@ -7592,6 +7596,11 @@ each method. Now it goes over them once for each name, and writes down two lists
   `g(x::P) where {P<:C} = flip(x)`, the call `g(C(1))` makes the code `g(C)`, and this code calls `flip`. The code stays in the store after a delete of the call. A new store with the same program does not have it, so
   `show flip(C)` must not name `g(C)`: an answer depends on the program, and not on the edits before it. For the program before the edit no list of the needed codes exists. There a code counts when a definition
   called it, directly or through other codes.
+- **The calls in a body that no call reaches count too** (`is_checked_code`). `use(value::Int; size::Int = pass(3))` has the small code `use(Int)`, which computes the default value, and the body `use(Int; size::Int)`. When `pass` has an
+  error, the small code ends before its call of the body, and no call reaches the body of `use(value::Int; size::Int)` without the keyword. But the check of the slot without keywords checks the body in each store. So the search goes from a
+  body to this slot, and `show pass(Int)` names `use(Int)`. The same holds for the code of exact types, such as `use(C) where {C}`, and for all that the body calls. A call that does not give a keyword which it must give has the error
+  itself, so its answer names no code. Here the read of the result type is the step back to the caller. The text alone is no rule: `g(x::P) where {P<:C} = flip(x)` has the call of `flip` too, and without a call of `g` the compiler does not
+  know the method of `flip`. The rule for errors stays that of `is_needed_slot`.
 - **The order of the callers stays,** because the lists have the order of the readers.
 - **The warnings of an exact code need no readers of a name** (`ExactCallers` in [ExactMessage.gl](../../compiler/ExactMessage.gl)). Each edit lists these warnings again with their callers, also when it changed something else. With one such warning for a method of `getindex`, the search over all uses of
   `getindex` in the library cost each edit 7 million instructions. A function that calls an exact code reads its result type, so it is a reader of this one question. Only a function that an error stops can have a call that it did not ask for, and the answer of the edit has the list of these

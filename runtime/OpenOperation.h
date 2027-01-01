@@ -15,7 +15,7 @@ enum OpenOperation {
     OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_COMPOSE, OPERATION_PIPE, OPERATION_OTHER_COUNT,
     OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_IS_EQUAL,
     OPERATION_HASH, OPERATION_LAST_INDEX, OPERATION_IN, OPERATION_PAIR, OPERATION_ITERATE, OPERATION_RANGE,
-    OPERATION_PLACES, OPERATION_GENERATOR, OPERATION_ENUMERATE, OPERATION_ZIP
+    OPERATION_PLACES, OPERATION_GENERATOR, OPERATION_ENUMERATE, OPERATION_ZIP, OPERATION_OTHER_BITS
 };
 // The code adds the first number to the number of an operation when no method of the program takes the values. The function then computes the operation or ends the run. Without it, the code
 // looks for a method when a value can have an own one, and when the language computes nothing for the kinds of the values. The code adds the second number to a comparison that also has
@@ -35,7 +35,8 @@ static const char *const operation_names[] = {
     [OPERATION_EQUAL] = "==", [OPERATION_NOT_EQUAL] = "!=", [OPERATION_LESS] = "<", [OPERATION_LESS_EQUAL] = "<=", [OPERATION_GREATER] = ">",
     [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless", [OPERATION_IS_EQUAL] = "isequal", [OPERATION_HASH] = "hash",
     [OPERATION_LAST_INDEX] = "lastindex", [OPERATION_IN] = "in", [OPERATION_PAIR] = "=>", [OPERATION_ITERATE] = "iterate",
-    [OPERATION_RANGE] = ":", [OPERATION_PLACES] = "eachindex", [OPERATION_GENERATOR] = "Base.Generator", [OPERATION_ENUMERATE] = "enumerate", [OPERATION_ZIP] = "zip"};
+    [OPERATION_RANGE] = ":", [OPERATION_PLACES] = "eachindex", [OPERATION_GENERATOR] = "Base.Generator", [OPERATION_ENUMERATE] = "enumerate", [OPERATION_ZIP] = "zip",
+    [OPERATION_OTHER_BITS] = "~"};
 
 // The places of the types in the list that the code gives, as `write_language_types!` of the compiler writes it: the types of numbers and characters, `Symbol`
 // and `Bool`, in their order, four abstract types above a struct, `String`, and `Integer` and `AbstractFloat`, which are above a struct too.
@@ -1328,6 +1329,17 @@ static char *iterate_value(char **table, char *value, int64_t *place, int64_t ne
     return NULL;
 }
 
+// The number of the elements of a value that has too few of them for an index or for `a, b = value`. A number and a character have one, and a pair has two. An array of a program
+// without open values, such as the compiler, can have no number of a type.
+static int64_t count_few_elements(char **table, char *value) {
+    if (get_type(value) == 0) return ((const Array *)value)->count;
+    Operand operand = read_operand(table, value);
+    if (is_open_tuple_kind(operand.kind)) return count_shown_parts(table, (const Tuple *)value);
+    if (operand.kind == VALUE_TEXT) return ((const Text *)value)->count;
+    if (operand.kind == VALUE_STRUCT) return is_entry_type(table, operand.type, operand.part, record_type_name) ? 2 : 1;
+    return is_number_kind(operand.kind) || operand.kind == VALUE_CHAR ? 1 : ((const Array *)value)->count;
+}
+
 static char *make_nothing(char **table, const int64_t *types) { return make_object(table, types[TYPE_NOTHING], 0); }
 
 // What `iterate` gives for an element: a tuple with the element and the next state.
@@ -1580,7 +1592,7 @@ static RARE char *refuse_count(char **table, int64_t operation, int64_t count, c
     bool takes_value = false;
     switch (operation) {
     case OPERATION_BYTE: takes_value = kind == VALUE_TEXT; break;
-    case OPERATION_AND: case OPERATION_OR: case OPERATION_XOR: takes_value = is_julia_whole(table, first, types) || is_missing(table, first); break;
+    case OPERATION_AND: case OPERATION_OR: case OPERATION_XOR: case OPERATION_OTHER_BITS: takes_value = is_julia_whole(table, first, types) || is_missing(table, first); break;
     case OPERATION_ADD: takes_value = is_julia_number(table, first, types) || is_missing(table, first) || (count == 1 && is_julia_array(table, first)); break;
     case OPERATION_MULTIPLY: takes_value = is_julia_number(table, first, types) || is_missing(table, first) || is_julia_text(table, first, types); break;
     case OPERATION_READ: takes_value = is_julia_array(table, first) || is_number_kind(kind) || kind == VALUE_CHAR; break;

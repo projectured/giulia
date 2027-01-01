@@ -1043,6 +1043,20 @@ const PRINT_FUNCTIONS = """
         end
         return true
     end
+
+    function list_keys(io::IO)::Vector{Tuple{Symbol,Any}}
+        keys = Tuple{Symbol,Any}[]
+        context = io
+        while context isa IOContext
+            if context.key === :typeinfo
+                push!(keys, (:typeinfo, Base.get(context, :typeinfo, Any)))
+            elseif context.key !== Symbol("%none")
+                push!(keys, (context.key, context.value))
+            end
+            context = context.next
+        end
+        return keys
+    end
     """
 
 # ------------------------------------------------------------------------------------------------------------------------------- the selection

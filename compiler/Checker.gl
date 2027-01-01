@@ -2880,6 +2880,7 @@ function check_walk!(checker::FunctionChecker, node::Node, shown::Node)
     if has_range_form(values)
         found = find_range_type!(checker, values)
     else
+        change_to_key_list!(checker, values)
         found = find_value_type!(checker, values)
     end
     if !is_counted(values)
@@ -2894,6 +2895,16 @@ function check_walk!(checker::FunctionChecker, node::Node, shown::Node)
         type = find_loop_type!(checker, values, shown, found)
     end
     check_passes!(checker, node, type)
+end
+
+# Let the value of `for (key, value) in io.dict` be a call of `%list_keys` when `io` is an `IOContext`. No other use of this field is in the language, so no program sees the type of the list.
+function change_to_key_list!(checker::FunctionChecker, values::Node)
+    names = checker.program.names
+    if values.kind == NODE_FIELD && length(values.children) == 1 && get_text(names, values.name) == KEYS_FIELD &&
+       get_checked_type(checker, values.children[1], find_value_type!(checker, values.children[1])) == NAME_IO_CONTEXT
+        values.kind = NODE_CALL
+        values.name = get_number!(names, "%list_keys")
+    end
 end
 
 # The type of the values of a loop with the form of a range, or 0 for a loop that only counts: over `first:last` with values of the type `Int`, and over the places of an array. Each other range is a value
@@ -3707,10 +3718,6 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         end
         return get_variable_type!(checker, node.target)
     elseif node.target != 0 && has_number(checker.waiting_variables, node.target)
-        # The reader marks each read that a path can reach without a value, and only such a read has a test in the code.
-        add_sure_error!(checker, node, combine_texts(["a path reads ", get_text(program.names, node.name), " before it has a value"]))
-        return 0
-    elseif node.target != 0 && !is_late_read(node) && has_number(checker.waiting_variables, node.target)
         # The reader marks each read that a path can reach without a value, and only such a read has a test in the code.
         add_sure_error!(checker, node, combine_texts(["a path reads ", get_text(program.names, node.name), " before it has a value"]))
         return 0
@@ -4671,7 +4678,9 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
     name = get_text(names, node.name)
     other = combine_texts(["; the language compares two values, and `", name, "(value)` needs a method of the program, such as `function Base.:(", name,
         ")(value)`, or a closure `x -> x ", name, " value`"])
-    if node.name == NAME_COMPOSE
+    if node.name == NAME_TILDE
+        other = "; `~x` needs a method of the program, such as `function Base.:(~)(x::Int)`, which the library has for whole numbers and `missing`"
+    elseif node.name == NAME_COMPOSE
         other = "; `f ∘ g` needs a method of the program, such as `function Base.:(∘)(f, g)`, or a closure `x -> f(g(x))`"
     elseif node.name == NAME_PIPE
         other = "; `value |> f` needs a method of the program, such as `function Base.:(|>)(value, f)`, or the call `f(value)`"
@@ -5580,6 +5589,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)::Int
         end
         return 0
     end
+    if joins_values(node.name) && length(types) > 2 && !has_number(types, 0) && length(find_possible_methods(program, get_slot!(program.names, node.name, types))) == 0
+        return find_joined_type!(checker, node)
+    end
     type = find_method_type!(checker, node, node.name, types)
     if type != NO_METHOD
         return type
@@ -5647,12 +5659,7 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)::Int
             return 0
         end
     elseif joins_values(node.name) && length(types) > 2
-        # No method takes all the values, so `xor(a, b, c)` is `xor(xor(a, b), c)`.
-        while length(node.children) > 2
-            join_first_values!(node)
-            node.children[1].number = node.number
-        end
-        return find_language_method_type!(checker, node)
+        return find_joined_type!(checker, node)
     elseif count != length(types)
         needed = " values"
         if count == 1
@@ -5665,6 +5672,15 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)::Int
         return find_conversion_type!(checker, node, types[1])
     end
     return find_array_call_type!(checker, node, types)
+end
+
+# The type of a call such as `xor(a, b, c)` when no method of the program takes all the values. The call becomes `xor(xor(a, b), c)`, as in Julia.
+function find_joined_type!(checker::FunctionChecker, node::Node)::Int
+    while length(node.children) > 2
+        join_first_values!(node)
+        node.children[1].number = node.number
+    end
+    return find_language_method_type!(checker, node)
 end
 
 # The type that a function of the language gives which computes a value from its arguments. `types` are those of the values.
@@ -5780,6 +5796,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return find_type_list_type!(checker, node)
     elseif node.name == NAME_NEW_STRUCT
         return find_copied_struct_type!(checker, node)
+    elseif node.name == NAME_EMPTY_ITEMS
+        return check_emptied_items!(checker, node)
     elseif node.name == NAME_ERROR
         types = find_argument_types!(checker, node)
         if length(types) != 1 || types[1] != 0 && types[1] != NAME_STRING
@@ -5951,16 +5969,22 @@ function make_shown_part(checker::FunctionChecker, value::Node, type::Int)
 end
 
 # `repr(x)` is the text of `show(io, x)`: a text of one part for a plain value, and a call of the method `language repr(T)` for each other value. With the keyword
-# `context`, it is a call of a method with two values.
+# `context` and an `IO` or `nothing` as its value, it is a call of a method with two values. Each other context, such as `:limit => true`, goes to the method with this keyword that the
+# library has, because the language knows no pair.
 function find_repr_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     type = find_value_type!(checker, node.children[1])
-    if length(node.children) == 2
+    has_methods = length(ask_methods(checker.program, NAME_REPR)) > 0
+    if has_methods && length(node.children) == 2 && get_text(names, node.children[2].name) != "context"
+        return find_method_call_type!(checker, node)
+    elseif length(node.children) == 2
         context = get_argument(node.children[2])
         context_type = find_value_type!(checker, context)
         needed = make_union_type(names, [NAME_NOTHING_TYPE, NAME_IO])
         if type == 0 || context_type == 0
             return NAME_STRING
+        elseif has_methods && !is_subtype(checker.program, context_type, needed)
+            return find_method_call_type!(checker, node)
         elseif !is_subtype(checker.program, context_type, needed)
             add_check_error!(checker, context, combine_texts(["the `context` of a `repr` is an `IO`, as in `IOContext(IOBuffer(), :limit => true)`, or `nothing`, ",
                 describe_value(checker, context), " gives ", get_text(names, context_type)]))
@@ -6053,7 +6077,16 @@ function find_rounded_type!(checker::FunctionChecker, node::Node, types::Vector{
     value = node.children[1]
     digits = get_argument(node.children[2])
     type = types[1]
-    check_found_type!(checker, digits, types[2], NAME_INT, combine_texts(["the keyword `", keyword, "` of `round`"]))
+    digits_type = types[2]
+    if is_open_type(program, digits_type) || digits_type != NAME_INT && is_integer_type(digits_type)
+        # As in Julia, each whole number can be the count of the digits.
+        word = make_inner_node(node, NODE_TEXT, get_number!(names, keyword), Node[])
+        word.type = NAME_STRING
+        digits = make_inner_node(node, NODE_CALL, get_number!(names, "%take_digit_count"), [digits, word])
+        digits_type = find_helper_type!(checker, digits, [digits_type, NAME_STRING])
+        digits.type = digits_type
+    end
+    check_found_type!(checker, digits, digits_type, NAME_INT, combine_texts(["the keyword `", keyword, "` of `round`"]))
     if type == 0
         return 0
     elseif is_open_type(program, type)
@@ -6082,7 +6115,7 @@ function find_rounded_type!(checker::FunctionChecker, node::Node, types::Vector{
         type = wide
     end
     node.children = [value, digits]
-    if types[2] != NAME_INT
+    if digits_type != NAME_INT
         return 0
     end
     return find_helper_type!(checker, node, [type, NAME_INT])

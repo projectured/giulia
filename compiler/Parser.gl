@@ -2169,7 +2169,7 @@ function parse_dotted_prefix!(parser::Parser, start::Token)::Node
             parse_arguments!(parser)
         end
         return finish_other(parser, start, LETTER_SIGN_FORM)
-    elseif start.name == NAME_AND || start.name == NAME_OR || get_rank(start.name) == RANK_ASSIGNMENT
+    elseif start.name == NAME_AND || start.name == NAME_OR || get_rank(start.name) == RANK_ASSIGNMENT && start.name != NAME_TILDE
         return fail!(parser, combine_texts(["a value is missing before `.", get_text(parser.names, start.name), "`"]))
     elseif is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         place = parser.place
@@ -2595,10 +2595,11 @@ function ends_joined_part(parser::Parser, is_line_end::Bool)
 end
 
 # Whether one more value of a row of `[a b; c d]` starts here, in the line of the value before it. In brackets, a space ends a value. In an index, `end` is a value. A `...` ends a value too, so the sign in
-# `[a... - b]` starts the next one.
+# `[a... - b]` starts the next one. A `~` with a space behind it stands between two values, as in Julia: `[a... ~ b]` is one call.
 function starts_row_value(parser::Parser)
     token = get_token(parser)
-    is_row_sign = token.kind == TOKEN_SIGN && (token.name == NAME_PLUS || token.name == NAME_MINUS || token.name == NAME_TILDE) && is_sign(parser.tokens[parser.place - 1], NAME_DOTS)
+    is_prefix = token.name == NAME_PLUS || token.name == NAME_MINUS || token.name == NAME_TILDE && peek_token(parser).first == token.last + 1
+    is_row_sign = token.kind == TOKEN_SIGN && is_prefix && is_sign(parser.tokens[parser.place - 1], NAME_DOTS)
     return !is_adjacent(parser) && !is_keyword(token, NAME_FOR) && (has_other_value(parser, true) || parser.is_in_index && is_keyword(token, NAME_END) || is_row_sign)
 end
 
@@ -3162,6 +3163,8 @@ function find_module_function(names::TextTable, node::Node)
         return NAME_GET
     elseif owner == "Base" && field == "_new_struct"
         return NAME_NEW_STRUCT
+    elseif owner == "Base" && field == "_empty_items!"
+        return NAME_EMPTY_ITEMS
     elseif owner == "Random" && field == "seed!"
         return NAME_SEED
     elseif owner == "Base"
@@ -3175,7 +3178,7 @@ end
 
 # Whether a function of the language has the name of its module before its own, as `GC.gc` has.
 function has_module_name(name::Int)
-    return name == NAME_GC || name == NAME_IS_EMPTY || name == NAME_ADD_WAITER || name == NAME_SEED || name == NAME_TAKE || name == NAME_GET || name == NAME_NEW_STRUCT || is_dotted_form_name(name)
+    return name == NAME_GC || name == NAME_IS_EMPTY || name == NAME_ADD_WAITER || name == NAME_SEED || name == NAME_TAKE || name == NAME_GET || name == NAME_NEW_STRUCT || name == NAME_EMPTY_ITEMS || is_dotted_form_name(name)
 end
 
 # Whether a field is `Base.Condition`, whose type is one of the language. A program can have a struct `Condition` of its own.

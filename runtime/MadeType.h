@@ -93,6 +93,10 @@ static void add_form_type(FormTypes *list, bool is_open, int64_t type) {
 
 static bool is_made_type(int64_t type) { return type > SLOT_LIMIT; }
 static MadeType *get_made_type(int64_t type) { return &made_types[type - SLOT_LIMIT - 1]; }
+
+// The place with the names of the fields of a type: a struct that the run made has those of its block `forms Box`.
+static int64_t get_names_place(int64_t type) { return is_made_type(type) && get_made_type(type)->forms_slot ? get_made_type(type)->forms_slot : type; }
+
 static bool is_union(const MadeType *type) { return type->kind == VALUE_OPEN && type->parts.count == 0 && !type->is_open_tuple; }
 
 // The type that the server knows for a type of the run: a made type has the name before its braces.
@@ -605,15 +609,9 @@ static void write_made_description(char **table, int64_t type);
 // The blocks `forms Box` that have another content since a change of the program.
 static LARGE_TABLE(is_changed_block) bool is_changed_block[SLOT_LIMIT + 1];
 
-// The tables of the older versions of a program that changed while it runs (`NewCode.h`). A value can go from a function of one version to that of another one, so each table has each type.
-static struct {
-    char ***items;
-    int64_t count, room;
-} version_tables;
-
 static void set_type_entry(char **table, int64_t type, char *description) {
     table[type] = description;
-    for (int64_t index = 0; index < version_tables.count; index++) version_tables.items[index][type] = description;
+    for (int64_t index = 0; index < version_tables.count; index++) version_tables.items[index].table[type] = description;
     // A closure of an older version runs with the table of this version.
     if (version_tables.count) get_called_program()->table[type] = description;
 }
@@ -1202,24 +1200,20 @@ static const int64_t *find_made_calls(char **table, int64_t type) {
     return block && block[2] > 0 ? block + 2 : NULL;
 }
 
-// The names of the fields of a new type. A tuple without names has none.
-static Text *find_made_fields(char **table, const MadeType *type) {
-    if (type->forms_slot) return get_machine(table)->field_names[type->forms_slot];
+// The names of the fields of a new type that is no struct of the program. A tuple without names has none.
+static Text *find_made_fields(const MadeType *type) {
     if (type->kind == VALUE_ARRAY || type->open_struct) return get_array_fields();
     if (type->kind != VALUE_NAMED_TUPLE) return find_tuple_names("", 0, 0)->fields;
     const Text *names = get_part_names(type->names);
     return find_tuple_names(names->bytes, names->count, type->names->fields[2 * type->names->count])->fields;
 }
 
-// A change of the program gave a block `forms Box` another content. Each type of it gets the new text with the names of its fields, because the change freed the old one. Its description loses the
-// list of its calls, which can differ between the versions, so a call of a value goes to `find_made_calls`.
+// A change of the program gave a block `forms Box` another content. The description of each type of it loses the list of its calls, which can differ between the versions, so a call of a value goes to
+// `find_made_calls`.
 static void change_made_types(Program *program, int64_t forms_slot) {
     is_changed_block[forms_slot] = true;
     for (int64_t place = 0; place < ready_count; place++) {
-        if (made_types[place].forms_slot != forms_slot) continue;
-        int64_t type = SLOT_LIMIT + 1 + place;
-        program->field_names[type] = program->field_names[forms_slot];
-        ((TypeDescription *)program->table[type])->calls_place = 0;
+        if (made_types[place].forms_slot == forms_slot) ((TypeDescription *)program->table[SLOT_LIMIT + 1 + place])->calls_place = 0;
     }
 }
 
@@ -1244,7 +1238,7 @@ static void complete_new_types(char **table) {
         // The name of a type and the size of a struct can need those of a newer type.
         if (!run->names[type]) run->names[type] = write_made_name(table, &made_types[place]);
         if (!table[type]) write_made_description(table, type);
-        if (run->field_names) run->field_names[type] = find_made_fields(table, &made_types[place]);
+        if (run->field_names && !made_types[place].forms_slot) run->field_names[type] = find_made_fields(&made_types[place]);
     }
     for (int64_t place = ready_count; place < made_count; place++) {
         const char *start = "the type ", *end = ", whose type parameter is outside of its limit,";
@@ -1386,6 +1380,26 @@ static char *find_first_value(char **table, int64_t type, char *nothing) {
     for (int64_t index = 1; index <= members[0]; index++)
         if (((const TypeDescription *)table[members[index]])->kind == DESCRIPTION_MISSING) return make_object(table, members[index], 0);
     return is_type_below(table, get_type(nothing), type, NULL) ? nothing : NULL;
+}
+
+// Takes the values out of the elements `first` to `last` of an array, which has `count` elements then. So one function does three things: it empties an element as `_unsetindex!` of Julia, and for `resize!` it
+// makes new places at the end or drops the last elements. A new place is as in `Vector{T}(undef, count)`: it has no value, or `missing` or `nothing`. As in Julia, an element that stays keeps its value when its type holds
+// no address. The search for free memory reads the whole room of an array, so the place of a dropped element gets 0.
+static void empty_items(char **table, char *items, int64_t first, int64_t last, int64_t count, char *nothing) {
+    const Operand object = read_operand(table, items);
+    Array *array = (Array *)items;
+    const int64_t before = array->count, type = object.part->count, size = get_element_size(table, &object);
+    const bool is_longer = count > before, is_shorter = count < before;
+    const bool is_right = is_longer ? first == before + 1 && last == count : is_shorter ? count >= 0 && first == count + 1 && last == before : first >= 1 && last <= before;
+    if (!is_right) fail("the library empties an element that an array does not have");
+    if (size > 0 && last > MOST_ELEMENT_BYTES / size) stop(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
+    char *value = is_longer ? find_first_value(table, type, nothing) : NULL;
+    while (array->room < last) grow_array(table, array, size);
+    if (is_longer || is_shorter || !has_no_address(table, type, NULL)) memset(array->elements + (first - 1) * size, 0, (last - first + 1) * size);
+    for (int64_t place = first; value && place <= last; place++) write_into_value(table, type, items, array->elements + (place - 1) * size, value);
+    array->count = count;
+    for (int64_t place = first; place <= last && place <= count; place++) note_array_write(table, &object, place);
+    if (is_shorter) note_array_write(table, &object, 0);
 }
 
 // A value of a list needs a method of `convert`. The code changes this value in the list and calls the function again.

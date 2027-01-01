@@ -90,7 +90,8 @@ const INPUT_TEXT = FAILURE_TEXT * """
             if line == "later"
                 @async begin
                     sleep(0.01)
-                    println(stdout, "now")
+                    # `stdout` has no key `:color`, so the line has no codes.
+                    printstyled("now\\n"; color = :red, bold = true)
                     flush(stdout)
                 end
             else

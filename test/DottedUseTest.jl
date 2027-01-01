@@ -232,7 +232,7 @@ const DOTTED_USES = """
     function run_signs(text::String)
         items = [7, 8, -9]
         count = length(text)
-        parts = [describe(items .÷ 2), describe(items .% [2, 3, 4]), describe(20 .÷ (3, 4)), describe(make_grid(2, 2) .÷ 3), describe([2.5, -7.5] .% 2), describe_try(() -> items.÷count), describe_try(() -> items.%count)]
+        parts = [describe(items .÷ 2), describe(items .% [2, 3, 4]), describe(20 .÷ (3, 4)), describe(make_grid(2, 2) .÷ 3), describe([2.5, -7.5] .% 2), describe_try(() -> items.÷count), describe_try(() -> items.%count), describe(.~items), describe(items .& .~2), describe((~).(count))]
         others = [describe(items .|> twice), describe([[1, 2], [3]] .|> length), describe(5 .|> [twice, half]), describe(([twice] .∘ [half])[1](9)), describe(items .÷= 2), describe(items .%= 3)]
         return string(join_texts(parts, "; "), "; ", join_texts(others, "; "))
     end

@@ -501,6 +501,9 @@ function count_shown_fields(type::Int, count::Int)
     return count
 end
 
+# The field of an `IOContext` with its keys in Julia. Here, each key is an output of its own.
+const KEYS_FIELD = "dict"
+
 # Why a program can not use a field of a type of the language or the bits of a `primitive type`, or "". The field `f` of a `MethodError` is the called function in Julia, and here the text of the
 # reason. A `TypeError` of an `invoke` has the types of all its values and all the values in Julia, and here the type and the value of the first place that does not fit.
 function describe_missing_field(type::Int, field::String)
@@ -522,6 +525,8 @@ function describe_missing_field(type::Int, field::String)
         return "is not for a program: it holds the tasks that wait"
     elseif type == NAME_IO_BUFFER
         return "needs a value that the compiler knows as an `IOBuffer`"
+    elseif type == NAME_IO_CONTEXT && field == KEYS_FIELD
+        return "stands only behind the `in` of a loop, as in `for (key, value) in io.dict`; `get(io, :key, default)` and `haskey(io, :key)` read one key"
     elseif type == NAME_IO_CONTEXT
         return "is not for a program: it holds what a print knows about the place of its value"
     elseif type == NAME_VAL
