@@ -273,7 +273,8 @@ const QUERY_ADD_BUILD_READER = 150
 const QUERY_BUILD_READERS = 151
 const QUERY_ADD_READER_GROUP = 152
 const QUERY_ADD_BUILD_READER_GROUP = 153
-const QUERY_COUNT = 153
+const QUERY_THINGS_WITH_WORD = 154
+const QUERY_COUNT = 154
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer

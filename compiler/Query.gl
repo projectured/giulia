@@ -1268,15 +1268,105 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lists
 
-# The definitions and the comments of groups that contain a text, with the lines that contain it.
+# The definitions of some groups.
+struct GroupLists
+    places::NumberMap                        # the place of a group in `lists`, or 0
+    lists::Vector{Vector{Int}}
+end
+
+const SHORTEST_WORD = 3                      # most definitions contain a shorter one
+
+# The definitions that can contain a word, for each group: those that `load_word_things!` finds, and each one whose text has the text of such a thing inside it.
+function list_word_definitions!(bound::BoundProgram, word::String)
+    things = load_word_things!(bound, word)
+    known = make_number_map()
+    lists = GroupLists(make_number_map(), Vector{Int}[])
+    place = 1
+    while place <= length(things)
+        index = things[place]
+        place = place + 1
+        if find_value(known, index) == 0
+            set_value!(known, index, 1)
+            thing = load_thing!(bound, index)
+            # The text of a struct has its fields and some of its methods, and the call of a macro has what it defines.
+            if thing.owner != 0
+                push!(things, thing.owner)
+            end
+            if find_struct_around(bound, index) != 0
+                push!(things, find_struct_around(bound, index))
+            end
+            if thing.group != 0 && has_shown_text(bound, index)
+                add_group_definition!(lists, thing.group, index)
+            end
+        end
+    end
+    return lists
+end
+
+function add_group_definition!(lists::GroupLists, group::Int, index::Int)
+    if find_value(lists.places, group) == 0
+        push!(lists.lists, Int[])
+        set_value!(lists.places, group, length(lists.lists))
+    end
+    push!(lists.lists[find_value(lists.places, group)], index)
+end
+
+# The definitions of a group in their order.
+function list_group_definitions(bound::BoundProgram, lists::GroupLists, group::Int)
+    place = find_value(lists.places, group)
+    if place == 0
+        return Int[]
+    end
+    return sort_things(bound, lists.lists[place])
+end
+
+# The longest word of a text, or "" when each word is short. A word has only the letters of the Latin alphabet and `_`: a digit can be the factor before a name, as in `2x`, and the
+# short number of a name stands only in the text that an agent sees.
+function find_longest_word(text::String)
+    first = 1
+    size = 0
+    start = 1
+    for place in 1:(ncodeunits(text) + 1)
+        if !is_word_letter(peek_byte(text, place))
+            if place - start > size
+                first = start
+                size = place - start
+            end
+            start = place + 1
+        end
+    end
+    if size < SHORTEST_WORD
+        return ""
+    end
+    return get_text_part(text, first, first + size - 1)
+end
+
+function is_word_letter(byte::Int)
+    return byte >= 65 && byte <= 90 || byte >= 97 && byte <= 122 || byte == 95
+end
+
+# The definitions and the comments of groups that contain a text, with the lines that contain it. To make the text of a definition takes much longer than to find the definitions that can have
+# a word of the text, so only these get their texts.
 function find_definitions(bound::BoundProgram, text::String, part::SearchedPart, size_limit::Int)
     found = make_found_texts(size_limit)
+    word = find_longest_word(text)
+    lists = GroupLists(make_number_map(), Vector{Int}[])
+    is_word_known = word != "" && can_find_words(bound)
+    if is_word_known
+        lists = list_word_definitions!(bound, word)
+    end
     for group in list_group_files(bound)
         if is_group_chosen(part, group.index)
             if is_thing_chosen(part, group.index)
                 add_lines_with!(found, group.index, show_group_comment(bound, group.index), text)
             end
-            for index in list_definitions!(bound, group.index)
+            definitions = Int[]
+            if is_word_known
+                definitions = list_group_definitions(bound, lists, group.index)
+            else
+                definitions = list_definitions!(bound, group.index)
+            end
+            for index in definitions
                 if is_thing_chosen(part, index)
                     add_lines_with!(found, index, show_own_definition(bound, index), text)
                 end
