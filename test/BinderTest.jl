@@ -820,6 +820,19 @@ end
     # A test has rules of its own. The check of the body of a method without an argument reads whether its name is that of a test, and so does
     # the answer about the method, because a test declares that it has no effect outside of the program.
     @test count_answers("call_type", "test_type") == 2
+    # The block of methods for a call of a type with an open value reads whether Julia has more constructors for the name, and not the name.
+    checked = start_program("struct Pack{T}\n item::T\nend\nfunction pack_open(item)\n return Pack{Int}(item)\nend")
+    slot = "methods $(only(Giulia.find_things(checked, "Pack"))){Int}(Any)"
+    function read_block(checked)
+        (; program) = Giulia.use_questions!(checked)
+        name = Compiler.get_number!(program.names, slot)
+        Compiler.find_answer!(program, Compiler.get_question!(program, Compiler.ASK_CODE, name))
+        return Compiler.ask(program, Compiler.ASK_CODE, name)
+    end
+    block = read_block(checked)
+    @test isempty(find_name_readers(checked))
+    @test read_block(first(change(checked, "rename", "Pack", "Parcel"))) == block
+    @test read_block(first(change(checked, "rename", "Pack", "Set"))) != block
 end
 
 @testset "the parts of a method with conditions" begin
@@ -864,7 +877,7 @@ end
         function get_first(list::Vector{T}, other::S) where {T, S<:Vector{T}}
             requires(list[1] isa T)
             provides(found -> found isa Union{Nothing,T} && Box{T} === S)
-            declares(ends, measure = T(other))
+            declares(ends(measure = T(other)))
             return list[1]
         end"""
     parts(edited) = sort!([change.part for change in edited.changes])
@@ -874,7 +887,7 @@ end
     @test show_thing(start, slot) == method
     @test start.program.requires[thing] == "    requires(var\"#1\"[1] isa var\"#T1\")"
     @test replace(start.program.provides[thing], r"~\w+" => "~N") == "    provides(found -> found isa Union{Nothing,var\"#T1\"} && var\"~N\"{var\"#T1\"} === var\"#T2\")"
-    @test start.program.declares[thing] == "    declares(ends, measure = var\"#T1\"(var\"#2\"))"
+    @test start.program.declares[thing] == "    declares(ends(measure = var\"#T1\"(var\"#2\")))"
     @test isempty(change(start, "set"; input = method)[2].changes)
     edit_parts(changes...) = parts(change(start, "set"; input = replace(method, changes...))[2])
     @test edit_parts(r"\bT\b" => "K") == [Giulia.PART_CONTENT]                      # another name of the type parameter
@@ -886,12 +899,12 @@ end
     @test parts(edited) == [Giulia.PART_NAME] && show_thing(renamed, slot) == replace(method, "Box" => "Crate")
 
     # The types of the exceptions that can leave a method are uses, and a type parameter among them has its place.
-    method = "function fail(x::T) where {T<:Exception}\n    declares(throws, T, Box{T}, Box)\n    throw(x)\nend"
+    method = "function fail(x::T) where {T<:Exception}\n    declares(throws(T, Box{T}, Box))\n    throw(x)\nend"
     start = start_program("struct Box\n size::Int\nend\n" * method)
     slot = "fail(Exception)"
     @test show_thing(start, slot) == method
     @test replace(start.program.declares[only(Giulia.find_things(start, slot))], r"~\w+" => "~N") ==
-          "    declares(throws, var\"#T1\", var\"~N\"{var\"#T1\"}, var\"~N\")"
+          "    declares(throws(var\"#T1\", var\"~N\"{var\"#T1\"}, var\"~N\"))"
     @test parts(change(start, "set"; input = replace(method, r"\bT\b" => "K"))[2]) == [Giulia.PART_CONTENT]
     @test show_thing(change(start, "rename", "Box", "Crate")[1], slot) == replace(method, "Box" => "Crate")
     @test show_thing(change(start, "rename", "Box", "T")[1], slot) == replace(method, r"\bBox\b" => "T$(get_exact_name(change(start, "rename", "Box", "T")[1], "T")[2:end])")
@@ -902,7 +915,7 @@ end
         function get_share(part::Int, whole::Int)
             requires(0 <= part && part <= whole)
             # the part gets small
-            declares(terminates, decreases = part + LIMIT)
+            declares(terminates(decreases = part + LIMIT))
             return part * LIMIT ÷ whole
         end"""
     parts(edited) = sort!([change.part for change in edited.changes])
@@ -911,36 +924,36 @@ end
     @test show_thing(start, "get_share(Int, Int)") == method
     # The content holds no declaration. A declaration names an argument by its place and a thing by its number, and its comment belongs to it.
     @test !contains(start.program.contents[thing].text, "declares") && !contains(start.program.requires[thing], "declares")
-    @test startswith(start.program.declares[thing], "    # the part gets small\n    declares(terminates, decreases = var\"#1\" + var\"~")
+    @test startswith(start.program.declares[thing], "    # the part gets small\n    declares(terminates(decreases = var\"#1\" + var\"~")
     @test isempty(change(start, "set"; input = method)[2].changes)
     # No fact takes a declaration, so each one is an error of its method.
     @test get_errors(start) == ["`terminates` is no fact that a method can declare"]
     edit_parts(old, new) = parts(change(start, "set"; input = replace(method, old => new))[2])
     @test edit_parts("part + LIMIT", "part") == [Giulia.PART_DECLARES]
-    @test edit_parts("    # the part gets small\n    declares(terminates, decreases = part + LIMIT)\n", "") == [Giulia.PART_DECLARES]
+    @test edit_parts("    # the part gets small\n    declares(terminates(decreases = part + LIMIT))\n", "") == [Giulia.PART_DECLARES]
     @test edit_parts("part * LIMIT", "LIMIT * part") == [Giulia.PART_CONTENT]
     @test edit_parts("part <= whole", "part < whole") == [Giulia.PART_REQUIRES]
     @test edit_parts("whole", "total") == [Giulia.PART_CONTENT]
     @test edit_parts("the part gets", "the share gets") == [Giulia.PART_DECLARES]
-    without = set(start, replace(method, "    # the part gets small\n    declares(terminates, decreases = part + LIMIT)\n" => ""))
+    without = set(start, replace(method, "    # the part gets small\n    declares(terminates(decreases = part + LIMIT))\n" => ""))
     @test !haskey(without.program.declares, thing) && isempty(get_errors(without))
     # A use in a declaration is a use of the method: a new name of the thing is in the text, and a deleted thing gives the method an error.
     renamed, edited = change(start, "rename", "LIMIT", "CAP")
     @test parts(edited) == [Giulia.PART_NAME]
     @test show_thing(renamed, "get_share(Int, Int)") == replace(method, "LIMIT" => "CAP")
-    only_declared = "function check(part::Int)\n    declares(terminates, decreases = LIMIT)\n    return part\nend"
+    only_declared = "function check(part::Int)\n    declares(terminates(decreases = LIMIT))\n    return part\nend"
     deleted, _ = change(set(start_program("const LIMIT = 100"), only_declared), "delete", "LIMIT")
     @test get_errors(deleted) == ["LIMITₙ was deleted", "`terminates` is no fact that a method can declare"]
     # The name of a fact and the name of a value are no names of things.
-    named = set(start_program("const terminates = 1\nconst decreases = 2"), "function check(part::Int)\n    declares(terminates, decreases = part)\n    return part\nend")
-    @test named.program.declares[only(Giulia.find_things(named, "check(Int)"))] == "    declares(terminates, decreases = var\"#1\")"
+    named = set(start_program("const terminates = 1\nconst decreases = 2"), "function check(part::Int)\n    declares(terminates(decreases = part))\n    return part\nend")
+    @test named.program.declares[only(Giulia.find_things(named, "check(Int)"))] == "    declares(terminates(decreases = var\"#1\"))"
     # A value without a name is a use too: an argument by its place, and a field with its struct by their numbers. So a new name of the
     # struct or of the field is in the text.
-    count = "function count!(counter::Counter)\n    declares(writes, counter, Counter.total)\n    counter.total = 1\n    return counter\nend"
+    count = "function count!(counter::Counter)\n    declares(writes(counter, Counter.total))\n    counter.total = 1\n    return counter\nend"
     counted = start_program("mutable struct Counter\n    total::Int\nend\n\n" * count)
     @test isempty(get_errors(counted)) && show_thing(counted, "count!(Counter)") == count
     @test replace(counted.program.declares[only(Giulia.find_things(counted, "count!(Counter)"))], r"~[a-z0-9]+" => "~N") ==
-          "    declares(writes, var\"#1\", var\"~N\".var\"~N\")"
+          "    declares(writes(var\"#1\", var\"~N\".var\"~N\"))"
     renamed = first(change(first(change(counted, "rename", "Counter.total", "sum")), "rename", "Counter", "Tally"))
     @test isempty(get_errors(renamed)) && show_thing(renamed, "count!(Tally)") == replace(count, "Counter" => "Tally", "total" => "sum")
     without_field = set(counted, "mutable struct Counter\n    count::Int\nend")
@@ -958,30 +971,30 @@ end
     method = """
         function get_share(part::Int, whole::Int)
             requires(0 <= part && part <= whole)
-            declares(ends, measure = part)
+            declares(ends(measure = part))
             # the smaller language
-            keeps(Algorithm, reads_only)
+            keeps(Algorithm, !writes)
             return part * 100 ÷ whole
         end"""
     parts(edited) = sort!([change.part for change in edited.changes])
-    start = start_program("const Algorithm = restrictions(no_outside_effect)\n\n" * method)
+    start = start_program("const Algorithm = restrictions(!outside_effect)\n\n" * method)
     thing = only(Giulia.find_things(start, "get_share(Int, Int)"))
     @test show_thing(start, "get_share(Int, Int)") == method
     @test !contains(start.program.contents[thing].text, "keeps") && !contains(start.program.declares[thing], "keeps")
-    @test replace(start.program.keeps[thing], r"~[a-z0-9]+" => "~N") == "    # the smaller language\n    keeps(var\"~N\", reads_only)"
+    @test replace(start.program.keeps[thing], r"~[a-z0-9]+" => "~N") == "    # the smaller language\n    keeps(var\"~N\", !writes)"
     @test isempty(change(start, "set"; input = method)[2].changes) && isempty(get_errors(start))
     edit_parts(old, new) = parts(change(start, "set"; input = replace(method, old => new))[2])
-    @test edit_parts(", reads_only", "") == edit_parts("smaller", "small") == [Giulia.PART_KEEPS]
-    @test edit_parts("    # the smaller language\n    keeps(Algorithm, reads_only)\n", "") == [Giulia.PART_KEEPS]
+    @test edit_parts(", !writes", "") == edit_parts("smaller", "small") == [Giulia.PART_KEEPS]
+    @test edit_parts("    # the smaller language\n    keeps(Algorithm, !writes)\n", "") == [Giulia.PART_KEEPS]
     @test edit_parts("part * 100", "100 * part") == [Giulia.PART_CONTENT] && edit_parts("measure = part", "measure = whole") == [Giulia.PART_DECLARES]
     # An argument with the name of a word changes nothing in the part.
-    named = set(start, replace(method, "part" => "reads_only"))
-    @test named.program.keeps[thing] == start.program.keeps[thing] && show_thing(named, "get_share(Int, Int)") == replace(method, "part" => "reads_only")
+    named = set(start, replace(method, "part" => "ends"))
+    @test named.program.keeps[thing] == start.program.keeps[thing] && show_thing(named, "get_share(Int, Int)") == replace(method, "part" => "ends")
     # A type parameter with the name of a word changes nothing either.
-    generic = "function hold(value::reads_only)::reads_only where {reads_only}\n    keeps(Algorithm, reads_only)\n    return value\nend"
+    generic = "function hold(value::ends)::ends where {ends}\n    keeps(Algorithm, ends)\n    return value\nend"
     held = set(start, generic)
     @test show_thing(held, "hold(Any)") == generic && isempty(change(held, "set"; input = generic)[2].changes)
-    @test replace(held.program.keeps[only(Giulia.find_things(held, "hold(Any)"))], r"~[a-z0-9]+" => "~N") == "    keeps(var\"~N\", reads_only)"
+    @test replace(held.program.keeps[only(Giulia.find_things(held, "hold(Any)"))], r"~[a-z0-9]+" => "~N") == "    keeps(var\"~N\", ends)"
     @test isempty(get_errors(held))
     # A set has uses as each other thing: a new name is in the text, and each method that keeps a deleted set gets an error.
     renamed, edited = change(start, "rename", "Algorithm", "Computation")
@@ -998,23 +1011,23 @@ end
     hidden = set(start, replace(method, "whole" => "Computation"))
     hidden = first(change(hidden, "rename", "Algorithm", "Computation"))
     shown = Giulia.show_text(hidden, thing)
-    @test occursin(r"keeps\(Computation[₀-₉]+, reads_only\)", shown)
+    @test occursin(r"keeps\(Computation[₀-₉]+, !writes\)", shown)
     @test isempty(Giulia.edit_program(Giulia.make_edit("set", String[], shown), hidden).changes) && isempty(get_errors(hidden))
 end
 
 @testset "the line of a function has the set of the function" begin
-    line = "# The size of a shape.\nkeeps(area, Algorithm, reads_only)"
+    line = "# The size of a shape.\nkeeps(area, Algorithm, !writes)"
     method = "function area(size::Int)\n    return size * size\nend"
     parts(edited) = sort!([change.part for change in edited.changes])
-    start = start_program("const Algorithm = restrictions(no_outside_effect)\n\n$line\n\n$method")
+    start = start_program("const Algorithm = restrictions(!outside_effect)\n\n$line\n\n$method")
     thing = only(Giulia.find_things(start, "area"))
     show_line(checked) = Giulia.show_text(checked, thing)
     @test show_line(start) == line && isempty(get_errors(start))
     @test replace(start.program.contents[thing].text, r"~[a-z0-9]+" => "~N") == "# The size of a shape.\nfunction var\"~N\" end"
-    @test replace(start.program.keeps[thing], r"~[a-z0-9]+" => "~N") == "    keeps(var\"~N\", reads_only)"
+    @test replace(start.program.keeps[thing], r"~[a-z0-9]+" => "~N") == "    keeps(var\"~N\", !writes)"
     # The set and the comment are parts of their own, and a method changes neither.
     @test isempty(change(start, "set"; input = line)[2].changes) && isempty(change(start, "set"; input = method)[2].changes)
-    @test parts(change(start, "set"; input = replace(line, ", reads_only" => ""))[2]) == [Giulia.PART_KEEPS]
+    @test parts(change(start, "set"; input = replace(line, ", !writes" => ""))[2]) == [Giulia.PART_KEEPS]
     @test parts(change(start, "set"; input = replace(line, "size" => "area"))[2]) == [Giulia.PART_CONTENT]
     other, edited = change(start, "set"; input = "function area(size::Float64)\n    return size * size\nend")
     @test show_line(other) == line && !(thing in [change.thing for change in edited.changes])

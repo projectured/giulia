@@ -359,16 +359,16 @@ end
         """
     keep(type, words, body = "count = count + 1") =
         last.(find_errors(ask_about(text * "function check(items::$type)\n    keeps($words)\n    count = 0\n    for item in items\n        $body\n    end\n    return count\nend\n")))
-    @test keep("Stack", "reads_only, no_outside_effect, same_result") == []
-    @test keep("Endless", "throws_nothing") == []
-    @test startswith(only(keep("Rows", "throws_nothing")), "`check(Rows)` keeps `throws_nothing`, and ")
+    @test keep("Stack", "!writes, !outside_effect, same_result") == []
+    @test keep("Endless", "!throws") == []
+    @test startswith(only(keep("Rows", "!throws")), "`check(Rows)` keeps `!throws`, and ")
     # No rule says that `iterate` gives `nothing` at the end.
     @test keep("Stack", "ends") == ["`check(Stack)` keeps `ends`, and a `for` that calls `iterate` has no known last pass"]
-    @test startswith(only(keep("Taken", "reads_only")), "`check(Taken)` keeps `reads_only`, and this call can change items: ")
+    @test startswith(only(keep("Taken", "!writes")), "`check(Taken)` keeps `!writes`, and this call can change items: ")
     @test only(keep("Link", "exact_types")) == "`check(Link)` keeps `exact_types`, and the call iterate(Link) selects its method when the program runs"
     # An element is a part of the value, and an error in the body stands at its own line.
-    declared = find_errors(ask_about(text * "function check(items::Node)\n    declares(reads_only)\n    for item in items\n        item.value = 1\n    end\n    return 1\nend\n"))
-    @test declared == [("check(Node)", 4, "this assignment changes items, and the method declares `reads_only`")]
+    declared = find_errors(ask_about(text * "function check(items::Node)\n    declares(!writes)\n    for item in items\n        item.value = 1\n    end\n    return 1\nend\n"))
+    @test declared == [("check(Node)", 4, "this assignment changes items, and the method declares `!writes`")]
 end
 
 # The values below have a type that only the run knows, so the run selects the methods of `iterate`, which have a type parameter. `Wrap` and `Deep` give the loop to the value in them.
@@ -683,17 +683,26 @@ const TAKE_NAMES = ["take_two", "take_three", "take_places", "take_typed", "take
     pop_first = "function Base.iterate(items::Taken, state::Int = 1)\n    if length(items.values) == 0\n        return nothing\n    end\n    return (pop!(items.values), 1)\nend\n"
     for body in ("first, second = items\n    return 1", "for (first, second) in Any[items]\n    end\n    return 0", "return length((items..., 1))"), type in ("Any", "Union{Taken,Vector{Any}}")
         keep(words, methods) = find_errors(ask_about(types * methods * "function check(items::$type)\n    keeps($words)\n    $body\nend\n"))
-        @test keep("ends, reads_only", "") == []
+        @test keep("ends, !writes", "") == []
         # The own `iterate` changes its value, and no rule says that it gives `nothing` at the end. The message names no function that the program does not have.
-        for (word, reason) in ("ends" => "the compiler can not say that this call ends", "reads_only" => "the compiler can not say what this call changes")
+        for (word, reason) in ("ends" => "the compiler can not say that this call ends", "!writes" => "the compiler can not say what this call changes")
             # The own `iterate` can also change the array of the loop.
             word == "ends" && startswith(body, "for") && (@test contains(last(only(keep(word, pop_first))), "can change the array of the loop"); continue)
             @test keep(word, pop_first) == [("check($type)", 3, "`check($type)` keeps `$word`, and $reason: it takes the elements with `iterate`, which selects its method when the program runs; test each value of an open type with `isa` first, or write its type behind it")]
         end
     end
     keep(word) = last(only(find_errors(ask_about(types * pop_first * "function check(items)\n    keeps($word)\n    return length((items..., 1))\nend\n"))))
-    @test keep("makes_nothing") == "`check(Any)` keeps `makes_nothing`, and this call can make a value: it makes an array for the elements"
+    @test keep("!makes") == "`check(Any)` keeps `!makes`, and this call can make a value: it makes an array for the elements"
     @test find_missing_facts(TAKE_FORMS, ["$name(hide(1))" for name in TAKE_NAMES]) == []
+end
+
+@testset "`a, b = value` takes the elements of a value whose type the compiler knows as one of the program" begin
+    values = filter(contains(r"^(Stack|Pairs|Head|Wrap|TextView|Endless|Failing|Never|Mixed|Lost|Named|Once|Rows)\("), OPEN_VALUES)
+    # The value stands in the text, in a variable with this type, and in a loop, which checks its body more than one time.
+    bodies = [replace(form, "VALUE" => value) for value in values for form in ("first, second = VALUE\n    return name_all(first, second)", "first, _, third = VALUE\n    return name_all(first, third)",
+                  "value = VALUE\n    list = Any[0, 0]\n    for index in 1:2\n        list[2], list[1] = value\n    end\n    return name_all(list[1], list[2])")]
+    runs = join("function run_$place(text::String)\n    $body\nend\n" for (place, body) in enumerate(bodies))
+    @test [(bodies[parse(Int, chopprefix(name, "run_"))], expected, result) for ((name, _), expected, result) in find_differences(TAKE_FORMS * runs, ["run_$place" => "a" for place in eachindex(bodies)])] == []
 end
 
 @testset "a value whose type only the run knows gives its elements to `a, b = items` and to `f(items...)`" begin

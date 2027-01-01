@@ -7,6 +7,7 @@ const FAULT_PLACES = """
     const ABSENT_LIBRARY = "libabsent-for-a-test.so.0"
     const LIMITS = [3, 4, 5]
     const LAST_LIMIT = read_deep(LIMITS, 1)
+    const READERS = Any[read_listed]
     struct NoLabel <: Exception
         index::Int
     end
@@ -16,6 +17,13 @@ const FAULT_PLACES = """
     end
     @noinline function read_item(items::Vector{Int}, index::Int)::Int
         return items[index]
+    end
+    @noinline function read_listed(indices...)::Int
+        return read_item([1, 2, 3], length(indices)) + 1
+    end
+    @noinline function call_listed(call)::Int
+        value = call(1, 2, 3, 4, 5)::Int
+        return value + 1
     end
     @noinline function read_deep(items::Vector{Int}, depth::Int)::Int
         if depth == 0
@@ -91,7 +99,7 @@ const FAULT_PLACES = """
         return Int(ccall((:getppid, LIBC), Int32, ()))
     end
     @noinline function run_quiet(work::Function)::Int
-        declares(no_outside_effect)
+        declares(!outside_effect)
         return work()::Int + 1
     end
     @noinline function read_number(text::String)::Int
@@ -151,6 +159,8 @@ const FAULT_PLACES = """
             return LAST_LIMIT + 1
         elseif kind == "write"
             return write_item(LIMITS, length(kind))
+        elseif kind == "listed"
+            return call_listed(READERS[1])
         elseif kind == "grow"
             note_end(LIMITS)
         elseif kind == "long"
@@ -167,7 +177,7 @@ const FAULT_PLACES = """
         return value + length(arguments) - 1    # a call at the end would be a jump, so `main` would not wait
     end
     """
-const EXACT_KINDS = ["deep", "copy", "closure", "throw", "error", "division", "finally", "after", "task", "open", "frame", "condition", "parse", "library", "constant", "write", "grow"]
+const EXACT_KINDS = ["deep", "copy", "closure", "throw", "error", "division", "finally", "after", "task", "open", "frame", "condition", "parse", "library", "constant", "write", "grow", "listed"]
 const FAULT_KINDS = [EXACT_KINDS; "rethrow"; "wait"; "long"; "stack"; "wide"]
 
 "The calls of an entry as texts, the innermost one first, without the function that called `run_kind`."

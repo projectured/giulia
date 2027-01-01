@@ -1,0 +1,376 @@
+# Edits of a program with errors, and the errors that each edit brings by two rules: that of `list_faults`, which looks at the whole program only when it must, and a walk over the whole program for each question. Most
+# errors stand in code that the compiler made, because only a walk says whether a program needs such code. An edit can take the last need away and leave the code with its error in the store, and a later edit can
+# give the need back.
+
+# The definitions that no random edit changes.
+const EDITED_PROGRAM = """
+    abstract type Shape
+    end
+
+    struct Dot <: Shape
+        size::Int
+    end
+
+    struct Frame <: Shape
+        wide::Int
+        high::Int
+    end
+
+    function Frame(values::Shape...)
+        return Frame(1, 2)
+    end
+
+    struct Keeper{F}
+        action::F
+    end
+
+    struct Counter
+        step::Int
+    end
+
+    struct Row{T}
+        items::Vector{T}
+    end
+
+    mutable struct Queue{T}
+        values::Vector{T}
+        size::Int
+    end
+
+    function Queue{T}(size::Int) where {T}
+        return Queue{T}(T[], size)
+    end
+
+    function open_it(value)::Any
+        return value
+    end
+    """
+
+# A method that calls itself without a written result type. Its general code has an error, and the program needs this code only when a call selects the method in the run.
+const COUNTS_WITH_ERROR = "function count_down(size::T) where {T}\n    if size < 1\n        return 1\n    end\n    return count_down(size - 1)\nend"
+const COUNTS_WITH_RESULT = "function count_down(size::T)::Int where {T}\n    if size < 1\n        return 1\n    end\n    return count_down(size - 1)\nend"
+
+# The bodies that give the value of the functions `run_first`, `run_second` and `run_third`. Some of them let a value get into an open place, and some do not.
+const VALUE_FORMS = ["1", "apply(count_down, size)", "Holder(count_down)", "Any[(count_down, 1)]", "[count_down]", "string((count_down, 1))", "Holder(() -> count_down)", "(() -> Holder(count_down))()", "Holder(make())", "Holder(make)",
+                     "hold(count_down)", "Holder(Keeper(count_down))", "Holder(Counter(1))", "string(Counter(1))", "count_down", "(count_down, 1)", "(() -> count_down)()", "() -> Holder(count_down)", "make()",
+                     "Keeper(count_down).action", "Counter(1)", "count_down(size)", "Queue", "fill_braces(Queue, Int, 1)", "fill_braces(make(), Int, 1)", "Queue{Int}(1, 2)", "open_it(Row([1])).big", "open_it(Row([1])).items",
+                     "open_it(Row([1])).small", "Row([1]).big", "propertynames(open_it(Row([1])))", "measure(open_it(Row([1])))", "measure(Row([1]))", "read_big(Row([1]))", "read_big(Pocket(1))", "read_big(open_it(Pocket(1)))",
+                     "open_it(Pocket(1)).small", "add_shape(Shape[], Row([1]))", "add_shape(Shape[Dot(1)], open_it(Row([1])))", "Shape[open_it(Row([1]))]", "use_pick(open_it(Row([1])))", "use_pick(1)", "pick(Row([1]), 2)", "Any[pick]", "Any[get_area]",
+                     "Any[Frame]", "call_value(get_area, Any[])", "call_value(Frame, Any[])", "call_value(open_it(Frame), Any[1, 2])", "sum_area(Any[])", "sum_area(Shape[])", "get_area(Any[]...)", "Frame(Any[1, 2]...)", "stretch(1)", "stretch(open_it(1))",
+                     "stretch(open_it(1), 2; scale = 3)", "Any[stretch]", "call_value(stretch, Any[1])"]
+
+# The definitions that another agent takes away. A later edit can bring one back with the same text, so its answers are in the store.
+const TAKEN_SLOTS = ["count_down(Any)", "make()", "hold(Any)", "apply(Any, Any)", "measure(Row, Int)", "fill_braces(Any, Any, Any)", "getproperty(Row, Symbol)", "getproperty(Pocket, Symbol)", "convert(Type{Shape}, Row)", "read_big(Any)",
+                     "add_shape(Vector{Shape}, Any)", "Pocket", "pick(Row, Int)", "pick(Int, Int)", "get_area(Shape...)", "get_area()", "Frame()", "sum_area(Any)", "stretch(Any, Int)"]
+
+# For each definition that the edits change, its variants.
+function list_edit_variants()::Vector{Vector{String}}
+    variants = [
+        [COUNTS_WITH_ERROR, COUNTS_WITH_RESULT],
+        ["struct Holder\n    action::Any\nend", "struct Holder\n    action::Any\n    size::Int\n    function Holder(action::Any)\n        return new(action, 1)\n    end\nend"],
+        ["function (counter::Counter)(size::T) where {T}\n    if size < 1\n        return 1\n    end\n    return counter(size - counter.step)\nend", "function (counter::Counter)(size::T)::Int where {T}\n    return size\nend"],
+        ["function Queue{T}(first::T, size::Int = 4) where {T}\n    queue = Queue{T}(size)\n    push!(queue.values, first)\n    return queue\nend",
+         "function Queue{T}(first::T, size::Int = 4)::Queue{T} where {T}\n    queue = Queue{T}(size)\n    push!(queue.values, first)\n    return queue\nend"],
+        ["function fill_braces(kind, part, value)\n    return kind{part}(value)\nend", "function fill_braces(kind, part, value)\n    return kind\nend"],
+        ["function apply(action, x)\n    return action(x)\nend", "function apply(action, x)\n    return x\nend"],
+        ["function make()\n    return count_down\nend", "function make()\n    return 1\nend", "function make()\n    return Counter(1)\nend", "function make()\n    return Queue\nend"],
+        ["function hold(action::F) where {F}\n    return Holder(action)\nend", "function hold(action::F) where {F}\n    return action\nend"],
+        ["function measure(row::Row{T}, place::Int = 1) where {T}\n    return count_down(row.items[place])\nend", "function measure(row::Row{T}, place::Int = 1) where {T}\n    return row.items[place]\nend"],
+        ["function Base.getproperty(row::Row{T}, name::Symbol) where {T}\n    return name == :big ? count_down(getfield(row, :items)[1]) : getfield(row, name)\nend",
+         "function Base.getproperty(row::Row{T}, name::Symbol) where {T}\n    return name == :small ? count_down(row) : getfield(row, name)\nend",
+         "function Base.getproperty(row::Row{T}, name::Symbol) where {T}\n    return getfield(row, name)\nend"],
+        ["struct Pocket{T} <: Shape\n    big::T\nend", "struct Pocket{T}\n    big::T\nend", "struct Pocket{T} <: Shape\n    small::T\nend"],
+        ["function Base.getproperty(pocket::Pocket{T}, name::Symbol) where {T}\n    return name == :small ? count_down(getfield(pocket, :big)) : getfield(pocket, name)\nend",
+         "function Base.getproperty(pocket::Pocket{T}, name::Symbol) where {T}\n    return getfield(pocket, name)\nend"],
+        ["function Base.convert(::Type{Shape}, row::Row{T}) where {T}\n    return Dot(count_down(1))\nend", "function Base.convert(::Type{Shape}, row::Row{T}) where {T}\n    return Dot(1)\nend"],
+        ["function read_big(item)\n    return item.big\nend", "function read_big(item)\n    return item.small\nend", "function read_big(item)\n    return 1\nend"],
+        ["function add_shape(list::Vector{Shape}, item)\n    push!(list, item)\n    return length(list)\nend", "function add_shape(list::Vector{Shape}, item)\n    return 1\nend"],
+        ["function pick(row::Row{T}, size::Int) where {T}\n    if size < 1\n        return 1\n    end\n    return pick(row, size - 1)\nend",
+         "function pick(row::Row{T}, size::Int)::Any where {T}\n    return count_down(getfield(row, :items)[1])\nend", "function pick(row::Row{T}, size::Int)::Any where {T}\n    return 1\nend"],
+        ["function pick(value::Int, size::Int)::Any\n    return value\nend", "function pick(value::Int, size::Int)\n    return value\nend"],
+        ["function use_pick(item)\n    return pick(item, 1)\nend", "function use_pick(item)::Any\n    return pick(item, 1)\nend", "function use_pick(item)\n    return 1\nend"]]
+    # Each call of `get_area` without a value lacks the keyword, and so does each such call of the constructor.
+    variants = join_variants(variants, [
+        ["function get_area(; scale::Int)\n    return scale\nend", "function get_area(; scale::Int = 1)\n    return scale\nend"],
+        ["function get_area(values::Shape...)\n    return 1\nend", "function get_area(values::Shape...)\n    return count_down(length(values))\nend"],
+        ["function Frame(; wide::Int)\n    return Frame(wide, wide)\nend", "function Frame(; wide::Int = 1)\n    return Frame(wide, wide)\nend"],
+        ["function sum_area(list)\n    return get_area(list...)\nend", "function sum_area(list)\n    return 1\nend"],
+        ["function call_value(value, list)\n    return value(list...)\nend", "function call_value(value, list)\n    return value(list...; scale = 1)\nend", "function call_value(value, list)\n    return 1\nend"],
+        ["function stretch(size::T, count::Int = 2; scale::Int) where {T}\n    return count_down(size)\nend", "function stretch(size::T, count::Int = 2; scale::Int = 1) where {T}\n    return count_down(size)\nend",
+         "function stretch(size::T, count::Int = 2; scale::Int = 1) where {T}\n    return size\nend"]])
+    for name in ["run_first", "run_second", "run_third"]
+        texts = String[]
+        for form in VALUE_FORMS
+            push!(texts, combine_texts(["function ", name, "(size::Int)::Int\n    value = ", form, "\n    return 1\nend"]))
+        end
+        push!(variants, texts)
+    end
+    return variants
+end
+
+function join_variants(first::Vector{Vector{String}}, second::Vector{Vector{String}})::Vector{Vector{String}}
+    joined = copy(first)
+    for texts in second
+        push!(joined, texts)
+    end
+    return joined
+end
+
+# What a round of edits had. A round without a new need of an old error shows little.
+mutable struct EditCounts
+    edits::Int
+    with_errors::Int                         # the edits that bring an error
+    new_needs::Int                           # of these, those where code had its error before the edit and the program did not need it
+    searches::Int                            # the edits whose errors need a search over the whole program
+end
+
+function draw_place!(state::Vector{UInt64}, count::Int)::Int
+    value = xor(state[1], state[1] << 13)
+    value = xor(value, value >> 7)
+    state[1] = xor(value, value << 17)
+    return Int(rem(state[1] >> 8, UInt64(count))) + 1
+end
+
+# Half of the drawn definitions are one of the last three, because these give code its need and take it away.
+function draw_variant!(state::Vector{UInt64}, variants::Vector{Vector{String}})::String
+    place = draw_place!(state, length(variants))
+    if draw_place!(state, 2) == 1
+        place = length(variants) + 1 - draw_place!(state, 3)
+    end
+    texts = variants[place]
+    return texts[draw_place!(state, length(texts))]
+end
+
+# Make `count` random edits of a program. Return the first difference between the two rules, or "".
+function compare_random_edits!(counts::EditCounts, seed::Int, count::Int)::String
+    server = make_test_server()
+    state = [UInt64(seed) * 0x9e3779b97f4a7c15 + 0x0000000000000001]
+    variants = list_edit_variants()
+    texts = [EDITED_PROGRAM]
+    for variant in variants
+        push!(texts, variant[draw_place!(state, length(variant))])
+    end
+    set_main(server, join_texts(texts, "\n\n"))
+    difference = ""
+    index = 0
+    while index < count && difference == ""
+        index = index + 1
+        if draw_place!(state, 5) == 1
+            change_main(server, "delete", [TAKEN_SLOTS[draw_place!(state, length(TAKEN_SLOTS))]], "")
+        end
+        text = draw_variant!(state, variants)
+        while draw_place!(state, 3) == 1
+            text = combine_texts([text, "\n\n", draw_variant!(state, variants)])
+        end
+        difference = compare_edit!(server, counts, text, String[])
+        if difference != ""
+            difference = combine_texts(["seed ", make_number_text(seed), ", edit ", make_number_text(index), ": ", difference, " for\n", text])
+        end
+    end
+    end_test_server(server)
+    return difference
+end
+
+# Make an edit of the branch `main` as `edit_program` does, but let the branch have it also with errors. Return the difference between the two rules, or "". An edit that is refused or that changes nothing has none.
+# `found` gets the names of the definitions and of the code with an error that the edit brings.
+function compare_edit!(server::TestServer, counts::EditCounts, text::String, found::Vector{String})::String
+    store = open_test_store(server)
+    number = find_branch(store, "main")
+    last_number = find_last_short_number(store)
+    edited = open_program(store, number)
+    before = list_error_definitions(edited)
+    start_edit!(edited, draw_edit_seed(store), last_number)
+    set_text!(edited, text, "")
+    finish_edit!(edited)
+    changes = list_changes(edited)
+    if length(edited.error_messages) > 0 || edited.fault != "" || length(changes) == 0
+        disconnect_store!(store)
+        return ""
+    end
+    start_writing!(store)
+    state = find_branch_state(store, "main")
+    move_short_numbers!(edited, last_number)
+    newest = store_program!(edited, [number], changes, BoundProgram[])
+    broken = Int[]
+    divide_definitions!(broken, Int[], list_error_definitions(edited), before)
+    if edited.program.store.needed_slots.change_count == edited.program.change_count
+        counts.searches = counts.searches + 1
+    end
+    old_faults = list_known_faults(open_program(store, number))
+    is_new_need = false
+    for slot in broken
+        push!(found, show_name(edited, slot))
+        for old in old_faults
+            is_new_need = is_new_need || old.slot == slot
+        end
+    end
+    bound = open_program(store, newest)
+    walked = Int[]
+    earlier = open_program(store, number)
+    divide_definitions!(walked, Int[], select_error_definitions(bound, list_walked_faults(bound)), select_error_definitions(earlier, list_walked_faults(earlier)))
+    texts = [show_found_slots(edited, broken), show_found_slots(bound, walked), show_faults(edited, list_faults(edited)), show_faults(bound, list_walked_faults(bound))]
+    move_branch!(store, state, newest)
+    end_writing!(store)
+    disconnect_store!(store)
+    counts.edits = counts.edits + 1
+    if length(broken) > 0
+        counts.with_errors = counts.with_errors + 1
+    end
+    if is_new_need
+        counts.new_needs = counts.new_needs + 1
+    end
+    if texts[1] != texts[2] || texts[3] != texts[4]
+        return combine_texts(["the edit brings ", texts[1], ", and by the walk ", texts[2], "; the program has ", texts[3], ", and by the walk ", texts[4]])
+    end
+    return ""
+end
+
+# The faults that count, by the walk over the whole program alone.
+function list_walked_faults(bound::BoundProgram)::Vector{Fault}
+    needed = find_needed_slots!(bound.program)
+    faults = Fault[]
+    for fault in list_known_faults(bound)
+        if !is_made_slot(bound.program.names, fault.slot) || find_value(needed, fault.slot) != 0
+            push!(faults, fault)
+        end
+    end
+    return faults
+end
+
+function show_faults(bound::BoundProgram, faults::Vector{Fault})::String
+    slots = Int[]
+    for fault in faults
+        push!(slots, fault.slot)
+    end
+    return show_found_slots(bound, slots)
+end
+
+function show_found_slots(bound::BoundProgram, slots::Vector{Int})::String
+    texts = String[]
+    for slot in slots
+        push!(texts, show_name(bound, slot))
+    end
+    return combine_texts(["[", join_texts(sort_shown_texts(texts), ", "), "]"])
+end
+
+# Make `count` random requests to one program that stays in the memory, as the process of a branch keeps it. After each one, compare the two searches that read the slots of the answers from the tables of
+# the program with the same searches and empty tables, and each list in the tables with the text of its answer. Return the first difference, or "". `counts` gets how many requests changed the program.
+function compare_kept_slots!(counts::EditCounts, seed::Int, count::Int)::String
+    server = make_test_server()
+    state = [UInt64(seed) * 0x9e3779b97f4a7c15 + 0x0000000000000001]
+    variants = list_edit_variants()
+    texts = [EDITED_PROGRAM]
+    for variant in variants
+        push!(texts, variant[draw_place!(state, length(variant))])
+    end
+    set_main(server, join_texts(texts, "\n\n"))
+    send_request(server, ["branch", "other", "main"], "")
+    store = open_test_store(server)
+    holder = make_holder()
+    holder.branch = "main"
+    holder.socket = 0                        # a holder in a server has a socket, and then a request leaves its program in the holder
+    number = find_branch(store, "main")
+    take_held_program!(holder, open_program(store, number), number)
+    difference = find_slots_difference(holder.programs[1])
+    index = 0
+    while index < count && difference == ""
+        index = index + 1
+        words = ["set", "main", "--from", make_number_text(number)]
+        text = draw_variant!(state, variants)
+        action = draw_place!(state, 8)
+        if action == 1
+            words[1] = "delete"
+            push!(words, TAKEN_SLOTS[draw_place!(state, length(TAKEN_SLOTS))])
+        elseif action == 2
+            words[1] = "rename"
+            push!(words, "use_pick")
+            push!(words, "take_pick")
+        elseif action == 3
+            change_branch(server, "other", "set", String[], text)
+            words = ["merge", "main", "other"]
+        end
+        if words[1] != "set"
+            text = ""
+        end
+        take_newest_state!(store)
+        holder.is_given = false
+        answer_request(store, holder, words, text)
+        take_newest_state!(store)
+        newest = find_branch(store, "main")
+        if newest != number
+            counts.edits = counts.edits + 1
+            number = newest
+            take_held_program!(holder, holder.programs[1], number)
+            difference = find_slots_difference(holder.programs[1])
+        end
+        if length(list_faults(holder.programs[1])) > 0
+            counts.with_errors = counts.with_errors + 1
+        end
+        if difference != ""
+            difference = combine_texts(["seed ", make_number_text(seed), ", request ", make_number_text(index), ": ", difference, " after ", join_texts(words, " "), "\n", text])
+        end
+    end
+    disconnect_store!(store)
+    end_test_server(server)
+    return difference
+end
+
+# What the tables of a program change in the searches for the needed codes and for the functions that an error stops, or "".
+function find_slots_difference(bound::BoundProgram)::String
+    program = bound.program
+    faults = list_faults(bound)
+    needed = find_needed_slots!(program)
+    stopped = compute_obstacles(bound, faults).error_slots
+    made_slots = program.store.made_slots
+    reached_slots = program.store.reached_slots
+    program.store.made_slots = make_answer_slots()
+    program.store.reached_slots = make_answer_slots()
+    other_needed = find_needed_slots!(program)
+    other_stopped = compute_obstacles(bound, faults).error_slots
+    program.store.made_slots = made_slots
+    program.store.reached_slots = reached_slots
+    if !has_same_values(needed, other_needed)
+        return "another set of needed codes"
+    elseif !has_same_values(stopped, other_stopped)
+        return "another set of stopped functions"
+    end
+    # The search for the stopped functions reads the callers of many slots only one time. This search reads them for each slot, so it finds a caller that the other one left out.
+    search = make_caller_search(bound)
+    for slot in stopped.keys
+        if slot != 0
+            for caller in list_reaching_callers!(search, slot)
+                if find_value(stopped, caller) == 0
+                    return combine_texts([show_name(bound, caller), " reaches ", show_name(bound, slot), " and is not stopped"])
+                end
+            end
+        end
+    end
+    for slot in needed.keys
+        if slot != 0 && !has_made_code(program.names, slot)
+            calls = read_function_calls(program, find_question_text!(program, ASK_FUNCTION, slot))
+            listed = list_needed_made_slots(program, slot)
+            for called in calls.called_slots
+                if is_made_slot(program.names, called) && !has_number(listed, called)
+                    return combine_texts([show_name(bound, slot), " needs also ", show_name(bound, called)])
+                end
+            end
+            if calls.obstacle != 0 && is_exact_slot(program.names, calls.obstacle) && !has_number(listed, calls.obstacle)
+                return combine_texts([show_name(bound, slot), " needs also the code that blocks it, ", show_name(bound, calls.obstacle)])
+            end
+        end
+    end
+    return ""
+end
+
+# Whether two maps have the same keys with the same values.
+function has_same_values(first::NumberMap, second::NumberMap)::Bool
+    if first.count != second.count
+        return false
+    end
+    for index in 1:length(first.keys)
+        if first.keys[index] != 0 && find_value(second, first.keys[index]) != first.values[index]
+            return false
+        end
+    end
+    return true
+end

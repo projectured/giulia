@@ -66,14 +66,14 @@ The table follows the order of [server/groups](../../../server/groups). The last
 
 | File | What it does |
 | --- | --- |
-| [Text.gl](../../../compiler/Text.gl), [TextTable.gl](../../../compiler/TextTable.gl), [NumberMap.gl](../../../compiler/NumberMap.gl) | texts as bytes; a table that gives each text a number; a table from a number to a number |
+| [Text.gl](../../../compiler/Text.gl), [TextTable.gl](../../../compiler/TextTable.gl), [NumberMap.gl](../../../compiler/NumberMap.gl) | texts as bytes; a table that gives each text a number; a table from a number to a number, the slots that each answer names, and the slots that a program needs now |
 | [FixedNames.gl](../../../compiler/FixedNames.gl) | the names that the compiler knows |
 | [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [FloatBits.gl](../../../compiler/FloatBits.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; the bits of a written float, exactly rounded, which the compiler computes with whole numbers; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
 | [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names of functions, types and macros that Julia has already |
 | [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone; a definition of each method inside a struct, and the text of each definition |
 | [BracesType.gl](../../../compiler/BracesType.gl) | the types with type parameters, such as `Box{Int}`, `Box` and `Box{<:Item}`: their trees, what they share, and the names for a type |
 | [TypeMatch.gl](../../../compiler/TypeMatch.gl) | the methods with type parameters: the slots of an exact code and of a general code, the types that a call finds for the type parameters, and which of two methods accepts fewer types |
-| [GeneralCheck.gl](../../../compiler/GeneralCheck.gl) | the own check of a method with type parameters: it finds what is wrong for each type, with an unknown type in the place of each type parameter; and the second check of a function with a blocked call, which decides which of its errors stay |
+| [GeneralCheck.gl](../../../compiler/GeneralCheck.gl) | the own check of a method with type parameters: it finds what is wrong for each type, with an unknown type in the place of each type parameter; and the second check of a function with a blocked call, which decides which of its errors stay and which uses of a field get its number |
 | [Stop.gl](../../../compiler/Stop.gl) | the places where an exact code stops because of its types, those where a general code stops because it names a type parameter, and the calls that never come back |
 | [TypeParameter.gl](../../../compiler/TypeParameter.gl) | the type parameters of a definition, the types in braces, and the slot of a method with type parameters |
 | [Val.gl](../../../compiler/Val.gl) | `Val(x)` and `Val{K}`: the type of such a call, the value that a type parameter stands for, and the 8 bytes of a `Val` |
@@ -115,7 +115,9 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Arena.gl](../../../compiler/Arena.gl) | the open arenas: the forms of `run_in_arena`, `make_beside`, `place_beside`, `search_arena` and `set_search_limit!`, the check, the facts and the code of each one, and the check of a write of a reference |
 | [PlacedValue.gl](../../../compiler/PlacedValue.gl) | the value of a place that a method of `convert` changes: the call that the check puts around the value, and the code of this call at the place |
 | [ComputedConstant.gl](../../../compiler/ComputedConstant.gl) | the computed constants: the method that gives the value, the errors of a definition and of a write, and the facts and the code of a read |
+| [DottedCall.gl](../../../compiler/DottedCall.gl) | the meaning of a call with a dot, such as `f.(items)`, `a .+ b` and `items .= f.(values)`: one list from a rule or one loop with writes over the places of its values, and the calls of the library around it |
 | [BlockValue.gl](../../../compiler/BlockValue.gl) | the value of a block, of an `if`, of a `?`, of a `try` and of an assignment: the steps that the check puts in its place; the blocks for a `let` and a `local` |
+| [Jump.gl](../../../compiler/Jump.gl) | the labels and the jumps of a function: the rules of the reader for their places and for the values of the variables, the types at a label, and the way of a run to a label |
 | [Command.gl](../../../compiler/Command.gl) | the literal of a command: its words, the call of `cmd_gen` that the checker puts in its place, and its print |
 | [PatternLiteral.gl](../../../compiler/PatternLiteral.gl) | the literals of a pattern and of the text of a change: their text and flags, the constant of each one, and the call of `r_str` or `s_str` that computes it |
 | [Task.gl](../../../compiler/Task.gl) | the tasks: the forms of `Task`, `schedule`, `wait`, `fetch` and `notify`, and the check, the facts and the code of each one |
@@ -129,6 +131,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [ShownText.gl](../../../compiler/ShownText.gl) | the names that an agent sees, and the inner methods in the text of a struct |
 | [SavedText.gl](../../../compiler/SavedText.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed |
 | [Query.gl](../../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
+| [NeededSlots.gl](../../../compiler/NeededSlots.gl) | which codes that the compiler makes itself the definitions of a program need now, such as the general code of a function that a call reaches only as a value |
 | [ExactMessage.gl](../../../compiler/ExactMessage.gl) | what a server says about the exact codes of the methods with type parameters: a warning at the call that leads to a stop, and an error in the method |
 | [Load.gl](../../../compiler/Load.gl) | the way back from the files to the things |
 | [WholeText.gl](../../../compiler/WholeText.gl) | the text of a whole program with a line for each group, and the edit that makes the program equal to such a text |

@@ -10,7 +10,7 @@ const PARSER_GROUPS_FILE = "parser/groups"   # in the folder of the program `giu
 const COMPILER_BRANCH = "giulia-compiler"
 const COMPILER_GROUPS_FILE = "parser/compiler-groups"        # it also names each file of the parser
 const COMPILER_HASH_NAME = "COMPILER_HASH"   # the constant with the hash of the compiler of the branch, as the table `compilers` of the store has it
-const NAMES_FOR_PROGRAMS = ["Code", "CodeException", "UndefVarError", "parse_code", "parse_written_code", "write_code_text", "convert_julia_code", "run_code", "open_own_store", "edit_program", "ProgramEdit", "EditException", "change_program", "ChangeException",
+const NAMES_FOR_PROGRAMS = ["Code", "CodeException", "parse_code", "parse_written_code", "write_code_text", "convert_julia_code", "run_code", "open_own_store", "ask_program", "edit_program", "ProgramEdit", "EditException", "build_program", "BuildException", "change_program", "ChangeException",
                             COMPILER_HASH_NAME]
 
 # Before a merge from one of the two branches, give this branch the files of now.
@@ -37,18 +37,28 @@ function prepare_program_branch(store::Store, source::String)
     set_branch_text!(store, source, PARSER_BRANCH, combine_texts(texts))
 end
 
-# Why the compiler that a program has can not use the answers of this store, or "". A program can come from a store with another version of Giulia.
+# Why the compiler that a program has can not use the answers of this store, or "". A program can come from a store with another version of Giulia, and it can have more than one compiler.
 function find_compiler_obstacle(store::Store, bound::BoundProgram)::String
-    things = find_things(bound, COMPILER_HASH_NAME)
-    if length(things) == 1
-        tree = ask_tree(bound.program, load_thing!(bound, things[1]).number)
+    for index in find_things(bound, COMPILER_HASH_NAME)
+        tree = ask_tree(bound.program, load_thing!(bound, index).number)
         value = tree.children[length(tree.children)]
         if value.kind != NODE_TEXT || get_text(bound.program.names, value.name) != get_compiler_hash(store)
-            return combine_texts(["the program has the compiler of another version of Giulia, so it can not run new code; `giulia merge ", COMPILER_BRANCH,
-                                  " <branch> --known --with-used` brings the compiler of this version"])
+            return combine_texts(["the program has the compiler of another version of Giulia, so it can not run new code; ", describe_compiler_change(store, bound, index),
+                                  ". The other version is that of ", get_exact_name(bound, index)])
         end
     end
     return ""
+end
+
+# What brings the compiler of this version into a program, whose constant with the hash of another version has the place `index`. A merge changes only the things that the branch of the compiler has
+# too, and a text gives each thing a new number. A store without this branch makes it in the first merge, so only the next build knows the difference.
+function describe_compiler_change(store::Store, bound::BoundProgram, index::Int)
+    source = find_branch(store, COMPILER_BRANCH)
+    if source == 0 || has_stored_thing(open_program(store, source), find_name_number!(bound.program, load_thing!(bound, index).number))
+        return combine_texts(["`giulia merge ", COMPILER_BRANCH, " <branch> --known --with-used` brings the compiler of this version"])
+    end
+    return combine_texts(["its compiler came in as a text, so a merge can not change it. Give the branch its text without the groups that `giulia list ", COMPILER_BRANCH,
+                          " --all` names, and then run `giulia merge ", COMPILER_BRANCH, " <branch> --only run_code parse_code --with-used`"])
 end
 
 # The hash of the compiler of this server, with its settings.

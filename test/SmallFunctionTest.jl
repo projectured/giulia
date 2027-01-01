@@ -195,38 +195,44 @@ end
 draw_list_call(random) = (rand(random, 0:9, rand(random, 0:14))..., rand(random, -1:16))
 
 """
-The sum with the order of the additions that Giulia has on each processor: four rows of 8 floats, then one row of 4, then one float after the other. A list with more than 1,024 floats has two halves.
-Stock Julia has this order on a processor with AVX-512, but not in each process, so a comparison with it can not have a list of 16 floats or more.
+The sum or the product with the order that Giulia has on each processor: four rows of 8 floats, then one row of 4, then one float after the other. A list with more than 1,024 floats has two halves.
+Stock Julia has this order on a processor with AVX-512, but not in each process, so a comparison with it can not have a list of 16 floats or more. `neutral` is the float that changes no other one.
 """
-function add_in_rows(items)
-    length(items) < 16 && return foldl(+, items; init = -0.0)
+function join_in_rows(join, neutral, items)
+    length(items) < 16 && return foldl(join, items; init = neutral)
     middle = (length(items) + 1) ÷ 2
-    length(items) > 1024 && return add_in_rows(items[1:middle]) + add_in_rows(items[middle+1:end])
-    total, rest = items[1] + items[2], items[3:end]
+    length(items) > 1024 && return join(join_in_rows(join, neutral, items[1:middle]), join_in_rows(join, neutral, items[middle+1:end]))
+    total, rest = join(items[1], items[2]), items[3:end]
     for (width, rows) in ((8, 4), (4, 1))
         count = length(rest) ÷ (width * rows) * width * rows
         count == 0 && continue
-        lanes = fill(-0.0, width, rows)
+        lanes = fill(neutral, width, rows)
         lanes[1] = total
         for block in Iterators.partition(rest[1:count], width * rows)
-            lanes .+= reshape(block, width, rows)
+            lanes .= join.(lanes, reshape(block, width, rows))
         end
-        row = foldl((sum, lane) -> lane .+ sum, eachcol(lanes))
+        row = foldl((joined, lane) -> join.(lane, joined), eachcol(lanes))
         while length(row) > 1
-            row = row[1:end÷2] .+ row[end÷2+1:end]
+            row = join.(row[1:end÷2], row[end÷2+1:end])
         end
         total, rest = only(row), rest[count+1:end]
     end
-    return foldl(+, rest; init = total)
+    return foldl(join, rest; init = total)
 end
 
-const SUM_PROGRAM = """
-    function run_sum(text::String)
+const FLOAT_PROGRAM = """
+    function read_floats(text::String)
         items = Float64[]
         for part in split(text, ' ')
             push!(items, reinterpret(Float64, parse(Int, String(part))))
         end
-        return string(reinterpret(Int, sum(items)::Float64))
+        return items
+    end
+    function run_sum(text::String)
+        return string(reinterpret(Int, sum(read_floats(text))::Float64))
+    end
+    function run_product(text::String)
+        return string(reinterpret(Int, prod(read_floats(text))::Float64))
     end
     """
 
@@ -247,10 +253,14 @@ end
     @test compare_small_program(LIST_PROGRAM, calls; is_direct = true) == Dict()
 end
 
-@testset "the sum of a long list of floats has one order on each processor" begin
+@testset "the sum and the product of a long list of floats have one order on each processor" begin
     random = MersenneTwister(3)
-    lists = [randn(random, count) .* 10.0 .^ rand(random, -8:8, count) for count in [1:70; 1022:1030; 2047:2052; rand(random, 70:1022, 40); 5000]]
+    counts = [1:70; 1022:1030; 2047:2052; rand(random, 70:1022, 40); 5000]
+    lists = [randn(random, count) .* 10.0 .^ rand(random, -8:8, count) for count in counts]
     push!(lists, fill(-0.0, 100), fill(-0.0, 3))
-    results = run_calls(compile_program("$SMALL_LIBRARY\n$SUM_PROGRAM"), ["run_sum" => join(reinterpret.(Int, list), " ") for list in lists])
-    @test [length(list) for (list, result) in zip(lists, results) if result.text != string(reinterpret(Int, add_in_rows(list)))] == []
+    factors = [1 .+ randn(random, count) ./ 100 for count in counts]
+    calls = [["run_sum" => list for list in lists]; ["run_product" => list for list in factors]]
+    results = run_calls(compile_program("$SMALL_LIBRARY\n$FLOAT_PROGRAM"), [name => join(reinterpret.(Int, list), " ") for (name, list) in calls])
+    expected = [[join_in_rows(+, -0.0, list) for list in lists]; [join_in_rows(*, 1.0, list) for list in factors]]
+    @test [(name, length(list)) for ((name, list), value, result) in zip(calls, expected, results) if result.text != string(reinterpret(Int, value))] == []
 end

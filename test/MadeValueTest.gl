@@ -204,7 +204,7 @@ function select_width(shape::Shape, count::Int)
     return width(shape)
 end
 function select_declared(shape::Shape, count::Int)
-    declares(makes_nothing)
+    declares(!makes)
     return width(shape)
 end
 # A caller of a method that declares makes no value by this declaration, and so does a caller of the caller, also in a cycle of calls.

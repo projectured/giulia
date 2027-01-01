@@ -14,17 +14,55 @@ struct ExactWay
     steps::String                            # the exact codes on the way, each one with the line of its call
 end
 
+# What a search for the callers of exact codes knows. A function that calls an exact code reads the result type of this code, so it is a reader of this one question. Only a function that an error
+# stops can have a call whose result type it did not read, because this call stands behind the error. With the list of these functions, the search does not go over all readers of the name of the
+# exact code, and its price does not grow with their number.
+mutable struct ExactCallers
+    reached::ReachedLists
+    knows_stopped::Bool                      # whether the search has the list of the stopped functions
+    stopped::Vector{Int}                     # the functions with an error, or with a call of one, whose calls are not in `stopped_callers` yet
+    stopped_callers::SlotLists               # for each exact code, the stopped functions that call it
+end
+
+function make_exact_callers(program::Program, knows_stopped::Bool, stopped::Vector{Int})
+    return ExactCallers(make_reached_lists(program), knows_stopped, stopped, make_slot_lists())
+end
+
+# The slots of the functions that call an exact code now.
+function list_exact_callers!(callers::ExactCallers, slot::Int)
+    reached = callers.reached
+    program = reached.program
+    if !callers.knows_stopped || !is_exact_slot(program.names, slot)
+        return list_callers!(reached, slot)
+    end
+    while length(callers.stopped) > 0
+        caller = pop!(callers.stopped)
+        if is_program_function(program.names, caller)
+            question = program.questions[get_question!(program, ASK_FUNCTION, caller)]
+            for called in read_exact_slots(program, get_answer_text!(program, question.answer))
+                add_to_slot_list!(callers.stopped_callers, called, caller)
+            end
+        end
+    end
+    found = Int[]
+    known = make_number_map()
+    add_reading_callers!(found, known, reached, slot)
+    for caller in get_slot_list(callers.stopped_callers, slot)
+        add_unknown_number!(found, known, caller)
+    end
+    return found
+end
+
 # The definitions whose code can come to an exact code, each with its shortest way. An edit can leave an exact code that nothing calls, and then the list is empty.
-function list_exact_ways(bound::BoundProgram, slot::Int)
+function list_exact_ways(bound::BoundProgram, callers::ExactCallers, slot::Int)
     program = bound.program
     ways = ExactWay[]
     definitions = Int[]
     slots = [slot]
     steps = [""]
-    reached = make_reached_lists(program)
     place = 1
     while place <= length(slots)
-        for caller in list_callers!(reached, slots[place])
+        for caller in list_exact_callers!(callers, slots[place])
             definition = find_code_definition(program, caller)
             if has_number(slots, caller) || has_number(definitions, definition)
                 continue
@@ -138,9 +176,9 @@ function list_reached_codes(bound::BoundProgram, slot::Int, takes_selected::Bool
         return codes
     end
     texts = String[]
-    for code in list_code_slots!(make_reached_lists(program), slot)
-        if is_exact_slot(program.names, code) && find_code_definition(program, code) != 0 &&
-           (length(list_exact_ways(bound, code)) > 0 || (takes_selected || !is_general_code(program.names, code)) && is_selected_in_run(bound, code))
+    callers = make_exact_callers(program, false, Int[])
+    for code in list_code_slots!(callers.reached, slot)
+        if is_exact_slot(program.names, code) && find_code_definition(program, code) != 0 && is_reached_code(bound, callers, code, takes_selected)
             push!(texts, get_text(program.names, code))
         end
     end
@@ -149,6 +187,16 @@ function list_reached_codes(bound::BoundProgram, slot::Int, takes_selected::Bool
         push!(codes, get_number!(program.names, text))
     end
     return codes
+end
+
+# Whether a call reaches an exact code, or, with `takes_selected`, whether only a run comes to a general code. A run comes to it also by a value: `g` in `handlers = Any[g]` can get each object.
+function is_reached_code(bound::BoundProgram, callers::ExactCallers, code::Int, takes_selected::Bool)
+    if length(list_exact_ways(bound, callers, code)) > 0
+        return true
+    elseif is_general_code(bound.program.names, code)
+        return takes_selected && is_needed_slot(bound, code)
+    end
+    return is_selected_in_run(bound, code)
 end
 
 # The line of the first call of a slot in the text of the code in another slot.
@@ -290,7 +338,7 @@ function find_function_answer!(program::Program, slot::Int)
 end
 
 # The warnings about an exact code, at each definition that leads to it. Each one says each step of the way.
-function list_exact_warnings(bound::BoundProgram, slot::Int)
+function list_exact_warnings(bound::BoundProgram, callers::ExactCallers, slot::Int)
     program = bound.program
     messages = ExactMessage[]
     find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
@@ -300,7 +348,7 @@ function list_exact_warnings(bound::BoundProgram, slot::Int)
     end
     lines = find_message_lines(bound, slot, warnings.nodes)
     shown = describe_exact_slot(program, slot)
-    for way in list_exact_ways(bound, slot)
+    for way in list_exact_ways(bound, callers, slot)
         for index in 1:length(lines)
             push!(messages, ExactMessage(way.slot, way.line, combine_texts([way.steps, shown, ", line ", make_number_text(lines[index]), ": ", warnings.messages[index]])))
         end

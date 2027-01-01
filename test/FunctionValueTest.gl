@@ -1,0 +1,389 @@
+# Tests of a function of the language as a value, such as `string` and `typeof`, and of a call of `string`, `print`, `println` and `error` with a list. Stock Julia runs the same tests
+# (`compare_language_tests` of the folder `comparison`).
+
+mutable struct ValuePoint
+    x::Int
+    y::Any
+end
+
+struct ExactHolder{F}
+    change::F
+end
+
+struct OpenHolder
+    change::Function
+end
+
+abstract type ValueShape end
+
+# Give a value whose type only the run knows.
+@noinline function hide_function(value)
+    return value
+end
+
+function call_exact(change::F, value) where {F}
+    return change(value)
+end
+
+function call_open(change, value)
+    return change(value)
+end
+
+function call_with_list(change, values)
+    return change(values...)
+end
+
+function join_changed(change::F, values)::String where {F}
+    texts = String[]
+    for value in values
+        push!(texts, string(change(value)))
+    end
+    return combine_texts(texts)
+end
+
+# The text of the exception of a call.
+function catch_text(change, values)::String
+    try
+        change(values...)
+    catch exception
+        if exception isa ErrorException
+            return exception.msg
+        end
+        return string(exception)
+    end
+    return "no exception"
+end
+
+function test_function_value_with_a_known_function()
+    return join_changed(string, [1, 2]) == "12" && join_changed(repr, Any["a", :b]) == "\"a\":b" && join_changed(typeof, Any[1, "a"]) == "Int64String" &&
+           join_changed(isbits, (1, "a")) == "truefalse"
+end
+
+function test_function_value_of_the_run()
+    return call_open(hide_function(string), 1.5) == "1.5" && call_open(hide_function(repr), "a") == "\"a\"" && call_open(hide_function(typeof), 'a') === Char &&
+           call_open(hide_function(ismutable), ValuePoint(1, 2)) === true && call_open(hide_function(objectid), 1) === objectid(1)
+end
+
+function test_function_value_of_a_question_about_a_type()
+    texts = String[]
+    for ask in Any[nameof, supertype, isabstracttype, isconcretetype, isstructtype, ismutabletype, isbitstype]
+        for type in Any[Int, String, ValueShape, ValuePoint]
+            push!(texts, string(ask(type), " "))
+        end
+    end
+    return combine_texts(texts) == combine_texts(["Int64 String ValueShape ValuePoint Signed AbstractString Any Any false false true false true true false true ",
+                                                  "false true false true false true false true true false false false "])
+end
+
+function test_function_value_of_the_fields()
+    point = ValuePoint(1, "b")
+    set = hide_function(setfield!)
+    set(point, :x, 5)
+    return hide_function(getfield)(point, :x) === 5 && call_with_list(getfield, (point, :y)) == "b" && hide_function(isdefined)(point, :y) && !hide_function(isdefined)(point, :z) &&
+           hide_function(hasfield)(ValuePoint, :x) && hide_function(fieldtype)(ValuePoint, :x) === Int && hide_function(fieldnames)(ValuePoint) === (:x, :y) && hide_function(fieldcount)(ValuePoint) === 2
+end
+
+function test_function_value_without_a_value()
+    clock = time
+    ticks = hide_function(time_ns)
+    return clock() > 1.0 && hide_function(time)() > 1.0 && ticks() isa UInt64 && hide_function(current_task)() === current_task()
+end
+
+function test_function_value_with_each_count()
+    text = hide_function(string)
+    return text() == "" && text(1) == "1" && text(1, "b") == "1b" && text(1, "b", :c, nothing, 2.5) == "1bcnothing2.5" && call_with_list(text, [1, 2, 3]) == "123" &&
+           call_with_list(string, Any["a", 1]) == "a1"
+end
+
+function test_function_value_in_a_struct()
+    return ExactHolder(string).change(1) == "1" && OpenHolder(repr).change("a") == "\"a\"" && OpenHolder(typeof).change(1) === Int
+end
+
+function test_function_value_as_a_value()
+    text = hide_function(string)
+    return text === string && string !== repr && string isa Function && typeof(string) !== typeof(repr) && hash(text) === hash(string) && nameof(text) === :string
+end
+
+function test_function_value_as_a_text()
+    return string(string, " ", repr(typeof), " ", typeof(repr), " ", (time, 1)) == "string typeof typeof(repr) (time, 1)"
+end
+
+function test_function_value_that_throws()
+    return catch_text(error, ("a", 1, :b)) == "a1b" && catch_text(hide_function(error), ("a", 1)) == "a1" && catch_text(hide_function(error), ("one",)) == "one" &&
+           catch_text(hide_function(throw), (ErrorException("two"),)) == "two" && catch_text(throw, (ErrorException("three"),)) == "three"
+end
+
+function test_function_value_with_a_wrong_count()
+    clock = hide_function(time)
+    text = hide_function(repr)
+    is_first = false
+    try
+        clock(1)
+    catch exception
+        is_first = exception isa MethodError
+    end
+    try
+        text(1, 2)
+    catch exception
+        return is_first && exception isa MethodError
+    end
+    return false
+end
+
+function test_list_of_values_of_string()
+    items = Any["a", 2.5, :b, nothing, 'c', (1, 2)]
+    return string(items...) == "a2.5bnothingc(1, 2)" && string("<", [1, 2]..., ">", "xy"...) == "<12>xy" && string(Int[]...) == "" && string((1, "b")...) == "1b"
+end
+
+# A method gives the print of a list, as a method of `print` with a known count of values does.
+write_values(io, values) = print(io, "(", values..., ")")
+write_line(io, values) = println(io, values...)
+
+function test_list_of_values_of_print()
+    io = IOBuffer()
+    print(io, [1, 2]...)
+    println(io, Any["a", :b]...)
+    println(io, Int[]...)
+    write_values(io, [3, 4])
+    write_line(io, ("x", 5))
+    print(Any[io, "y", 6]...)
+    return String(Base.take!(io)) == "12ab\n\n(34)x5\ny6"
+end
+
+function test_list_of_values_of_error()
+    fail(values) = error("bad ", values...)
+    return catch_text(fail, ([1, 2],)) == "bad 12" && catch_text(fail, (Any[],)) == "bad "
+end
+
+# ------------------------------------------------------------------------------------------------------- a name for a type whose values are types
+
+struct NamedDot <: ValueShape
+    size::Int
+end
+
+struct NamedLine <: ValueShape
+    size::Int
+end
+
+const NamedDotType = Type{NamedDot}
+const OtherDotType = NamedDotType
+const NamedShapeType = Type{<:ValueShape}
+const NamedChoice = Union{Nothing,Type{NamedDot}}
+const NamedValue = Val{:dark}
+
+function select_by_name(kind::NamedDotType)
+    return "a dot"
+end
+
+function select_by_name(kind::NamedShapeType)
+    return "a shape"
+end
+
+function select_by_name(kind::NamedValue)
+    return "dark"
+end
+
+function select_by_name(kind)
+    return "other"
+end
+
+function select_by_other_name(kind::OtherDotType, count::Int = 1)
+    return count
+end
+
+function select_by_choice(kind::NamedChoice)
+    return 1
+end
+
+function select_by_choice(kind)
+    return 2
+end
+
+function select_through(kind::Type)
+    return select_by_name(kind)
+end
+
+function test_name_for_the_type_of_a_type_selects_a_method()
+    return select_by_name(NamedDot) == "a dot" && select_by_name(NamedLine) == "a shape" && select_by_name(Int) == "other" && select_by_name(1) == "other" &&
+           select_by_name(Val(:dark)) == "dark" && select_by_name(Val(:light)) == "other" && select_by_choice(nothing) == 1 && select_by_choice(NamedDot) == 1 && select_by_choice(NamedLine) == 2
+end
+
+function test_name_for_the_type_of_a_type_selects_a_method_in_the_run()
+    return select_by_name(hide_function(NamedDot)) == "a dot" && select_by_name(hide_function(NamedLine)) == "a shape" && select_by_name(hide_function(Int)) == "other" &&
+           select_by_name(hide_function(Val(:dark))) == "dark" && select_by_name(hide_function(Val(:light))) == "other" && select_through(NamedDot) == "a dot" &&
+           select_through(hide_function(NamedLine)) == "a shape" && select_through(String) == "other" && select_by_choice(hide_function(nothing)) == 1 &&
+           select_by_choice(hide_function(NamedDot)) == 1 && select_by_choice(hide_function(NamedLine)) == 2
+end
+
+function test_name_for_the_type_of_a_type_without_another_method()
+    return select_by_other_name(hide_function(NamedDot)) == 1 && select_by_other_name(hide_function(NamedDot), 3) == 3 && applicable(select_by_other_name, hide_function(NamedDot)) &&
+           !applicable(select_by_other_name, hide_function(NamedLine))
+end
+
+# An operator between two values with another count of values.
+# Only the run knows the type of the result.
+function hide_operand(value)::Any
+    return value
+end
+
+struct FlagSet
+    bits::Int
+end
+
+function Base.:(|)(first::FlagSet, second::FlagSet)
+    return FlagSet(first.bits | second.bits)
+end
+
+function Base.:(|)(flags::FlagSet)
+    return FlagSet(flags.bits + 100)
+end
+
+function Base.:(*)(flags::FlagSet)
+    return flags.bits
+end
+
+function Base.:(+)(flags::FlagSet)
+    return FlagSet(-flags.bits)
+end
+
+function Base.:(&)(flags::FlagSet)
+    return "all"
+end
+
+mutable struct CallOrder
+    text::String
+end
+
+function note_value(order::CallOrder, value)
+    order.text = string(order.text, value)
+    return value
+end
+
+function apply_to_three(f, first, second, third)
+    result = f(first, second, third)
+    for step in 1:2
+        result = f(result, second, third)
+    end
+    return result
+end
+
+function throws_method_error(f, value)
+    try
+        f(value)
+    catch exception
+        return exception isa MethodError
+    end
+    return false
+end
+
+function test_operator_with_one_value_calls_a_method_of_the_program()
+    flags = FlagSet(1)
+    return |(flags) === FlagSet(101) && *(flags) === 1 && +flags === FlagSet(-1) && (&)(flags) === "all" && hide_operand(|)(flags) === FlagSet(101) && |(hide_operand(flags)) === FlagSet(101) &&
+           hide_operand(*)(hide_operand(flags)) === 1 && +hide_operand(flags) === FlagSet(-1) && (&)(hide_operand(flags)) === "all"
+end
+
+function test_operator_with_one_value_that_no_method_takes()
+    return throws_method_error(|, hide_operand("a")) && throws_method_error(|, hide_operand(2.5)) && throws_method_error(+, hide_operand("a")) && throws_method_error(*, hide_operand(:a)) &&
+           throws_method_error(&, hide_operand(nothing))
+end
+
+function test_operator_with_more_than_two_values()
+    order = CallOrder("")
+    sum = hide_operand(+)(note_value(order, 1), note_value(order, 2), note_value(order, 3))
+    return |(1, 2, 4) === 7 && (&)(7, 6, 3) === 2 && |(FlagSet(1), FlagSet(2), FlagSet(4)) === FlagSet(7) && apply_to_three(+, 1, 2, 3) === 16 && apply_to_three(+, 1, 2.5, 3) === 17.5 &&
+           apply_to_three(|, FlagSet(1), FlagSet(2), FlagSet(4)) === FlagSet(7) && apply_to_three(hide_operand(xor), 1, 2, 4) === 7 && hide_operand(*)(2, 3, 4, 5) === 120 &&
+           hide_operand(|)(FlagSet(1), FlagSet(2), FlagSet(4), FlagSet(8)) === FlagSet(15) && sum === 6 && order.text == "123"
+end
+
+# `wait`, `fetch` and `notify` with a value whose type only the run knows, and as values.
+mutable struct Gate
+    is_open::Bool
+end
+
+function Base.wait(gate::Gate)
+    return gate.is_open
+end
+
+function Base.notify(gate::Gate)
+    gate.is_open = true
+    return "opened"
+end
+
+struct Signal
+    number::Int
+end
+
+function Base.notify(condition::Base.Condition, signal::Signal)
+    return "a signal"
+end
+
+function wait_for_value(value)
+    return wait(value)
+end
+
+function fetch_value(value)
+    return fetch(value)
+end
+
+function notify_value(value)
+    return notify(value)
+end
+
+function find_failed_wait(f)
+    task = @async throw(BoundsError([1], 2))
+    try
+        f(hide_operand(task))
+    catch exception
+        return exception isa TaskFailedException && exception.task === task
+    end
+    return false
+end
+
+function wake_with(value)
+    condition = Base.Condition()
+    first = @async wait(hide_operand(condition))
+    second = @async wait_for_value(condition)
+    yield()
+    count = notify(hide_operand(condition), value)
+    return count === 2 && fetch(first) === value && fetch_value(second) === value
+end
+
+function test_wait_and_fetch_of_a_task_in_the_run()
+    return fetch_value(@async 5) === 5 && fetch(hide_operand(@async "a")) == "a" && wait_for_value(@async 5) === nothing && find_failed_wait(wait) && find_failed_wait(fetch) &&
+           find_failed_wait(wait_for_value)
+end
+
+function test_fetch_of_another_value_gives_the_value()
+    gate = Gate(false)
+    return fetch(5) === 5 && fetch("a") == "a" && fetch_value(5) === 5 && fetch_value(nothing) === nothing && fetch_value(gate) === gate && fetch(gate) === gate
+end
+
+function test_condition_in_the_run()
+    condition = Base.Condition()
+    waiting = @async wait_for_value(condition)
+    yield()
+    return notify_value(condition) === 1 && fetch(waiting) === nothing && wake_with(7) && wake_with("text")
+end
+
+function test_wait_of_the_program_in_the_run()
+    gate = Gate(false)
+    return wait_for_value(gate) === false && notify_value(gate) == "opened" && wait_for_value(gate) === true && hide_operand(wait)(gate) === true && throws_method_error(notify, 5) &&
+           throws_method_error(wait_for_value, 5) && throws_method_error(wait, hide_operand(nothing)) && throws_method_error(notify_value, "a")
+end
+
+function test_notify_with_a_value_of_the_program()
+    condition = Base.Condition()
+    return notify(condition, Signal(1)) == "a signal" && notify(hide_operand(condition), Signal(1)) == "a signal" && notify(condition, hide_operand(Signal(1))) == "a signal" &&
+           notify(hide_operand(condition), hide_operand(Signal(1))) == "a signal" && notify(condition, 5) === 0 && notify(condition, hide_operand(5)) === 0 &&
+           notify(hide_operand(condition), 5) === 0
+end
+
+function test_functions_of_the_tasks_as_values()
+    condition = Base.Condition()
+    return apply_to_one(fetch, @async 3) === 3 && apply_to_one(fetch, 4) === 4 && apply_to_one(wait, @async 3) === nothing && hide_operand(fetch)(@async 5) === 5 &&
+           hide_operand(notify)(condition, 5) === 0 && applicable(wait, condition) && !applicable(wait, hide_operand(5)) && applicable(fetch, hide_operand(5)) && !applicable(notify, hide_operand(5))
+end
+
+function apply_to_one(f, value)
+    return f(value)
+end

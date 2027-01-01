@@ -4,7 +4,7 @@
 using Random: MersenneTwister
 load_helpers("CallComparison", "Example", "InstanceUse", "LanguageRun", "LanguageText", "GeneratorUse")
 
-const JOINED_LIBRARY = string(GENERATOR_LIBRARY, "\n", join(map(read_library_group, ["flags.gl", "substring.gl", "search.gl"]), "\n"), "\n")
+const JOINED_LIBRARY = string(GENERATOR_LIBRARY, "\n", join(map(read_library_group, ["flags.gl", "substring.gl", "search.gl", "matrix.gl"]), "\n"), "\n")
 
 const JOINED_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Shape end

@@ -212,12 +212,13 @@ const LIST_CONSTRUCTOR_CALLS = [
     @test find_call_differences(CONSTRUCTORS_START * LIST_CONSTRUCTORS, show_calls(LIST_CONSTRUCTOR_CALLS)) == []
 end
 
-@testset "a call with a list of a type that only the run knows ends the run" begin
+@testset "a call with a list of a type that only the run knows" begin
     # The type of an open value is the one of the type parameter.
-    calls = ["make_crate(hide(\"a\"), 2)", "make_crate(1, hide(2))", "make_of_tuple(hide(1), (2,))", "make_of_pair(hide(1), hide(2))", "make_shelf(hide(1), 2)", "make_sack(hide(1), 2)",
+    calls = ["make_crate(hide(\"a\"), 2)", "make_crate(1, hide(2))", "make_of_tuple(hide(1), (2,))", "make_of_pair(hide(1), hide(2))", "make_shelf(hide(1), 2)",
              "make_of_type(typeof(hide(1)), 1, 2)"]
-    stops = find_stops(LIST_CONSTRUCTORS, calls)
-    @test [call => stop for (call, stop) in zip(calls, stops) if !contains(stop, r"^the type T in a call that selects its method in the run is not in the language yet")] == []
+    @test find_call_differences(CONSTRUCTORS_START * LIST_CONSTRUCTORS, show_calls(calls)) == []
+    # The only constructor of `Sack` takes each number of values.
+    @test only(find_stops(LIST_CONSTRUCTORS, ["make_sack(hide(1), 2)"])) |> startswith("a call of a type that only the run knows is not in the language yet when its constructor takes any number of values")
 end
 
 const LIST_CONSTRUCTOR_ERRORS = [
@@ -228,8 +229,8 @@ const LIST_CONSTRUCTOR_ERRORS = [
         errors = find_body_errors("0\nend\nfunction g(x::Int)\n    value = $value\n    return value($values)", LIST_CONSTRUCTORS)
         @test (value, values, length(errors)) == (value, values, 1) && contains(only(errors), r"^a call needs a function, (the )?value gives ") && endswith(only(errors), " gives $type")
     end
-    @test find_body_errors("make_of_list(Vector{Int}, [x])", LIST_CONSTRUCTORS) == [] && contains(only(find_stops(LIST_CONSTRUCTORS, ["make_of_list(Vector{Int}, [1])"])),
-                                                                                               "a call of Vector{Int} as a value is not in the language yet")
+    # The library has the constructors of a list, and this program is without the library.
+    @test find_body_errors("make_of_list(Vector{Int}, [x])", LIST_CONSTRUCTORS) == [] && contains(only(find_stops(LIST_CONSTRUCTORS, ["make_of_list(Vector{Int}, [1])"])), "there is no function or struct Vector{Int}")
 end
 
 # The type of a keyword has the type parameter, so the code for each type tests the default value too. Each struct has four fields, so no call below fits the constructor of the struct itself.

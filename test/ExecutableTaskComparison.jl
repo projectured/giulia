@@ -61,7 +61,7 @@ end
 "Compare executables with stock Julia: `task_count` random programs with tasks, and `file_count` random lists of calls for paths and for files that stay open."
 function compare_executable_parts(random, task_count, file_count)
     mktempdir() do folder
-        with_new_server(folder) do send
+        with_new_server(folder; seed = draw_server_seed(random)) do send
             tasks = compare_executable_tasks(send, folder, random, task_count)
             files = compare_executable_files(send, folder, "files", FILE_LIBRARY * "\n" * ACTION_TEXT, "run_actions", get_file_base_module(), () -> draw_actions(random, 40), file_count)
             streams = compare_executable_files(send, folder, "streams", STREAM_LIBRARY * "\n" * ACTION_TEXT * STREAM_ACTION_TEXT, "run_stream_actions", get_stream_base_module(),

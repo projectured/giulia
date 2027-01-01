@@ -1,0 +1,418 @@
+# Checks of a first call that comes inside of the computation of a constant, inside of a method with a declaration, and inside of a test. The program is `ChangingProgram.gl`, and the helpers are those of
+# `ChangeChecks.gl`. `FirstCallTest.jl` builds the program, and `run_first_call_checks` runs each check in a copy of the process.
+#
+# `describe_hidden` and the other functions with this word are in the program, and nothing calls them. So an edit that calls one of them gives the process a function that waits for its first call.
+
+const HIDE_VALUE = "@noinline function hide_value(value)::Any\n    return value\nend\n\n"
+
+# The marks of a version, which only a cell reads, so this is the first use of the constant.
+@noinline function read_marks(text::String)::String
+    change_to_text(text)
+    return call_cell(make_mark_cell())
+end
+
+function check_first_call_in_constant()
+    check_text(read_marks("const MARKS = [describe_hidden(3)]"), "[\"Hidden(3)\"]")
+    return check_text(draw_picture(), FIRST_PICTURE)
+end
+
+# The function comes from a value that the compiler does not know.
+function check_first_open_call_in_constant()
+    return check_text(read_marks(combine_texts([HIDE_VALUE, "const MARKS = Any[hide_value(describe_hidden)(4)]"])), "Any[\"Hidden(4)\"]")
+end
+
+# The text of the constant stays, and a function that it calls gets another one.
+function check_first_call_in_changed_function()
+    check_text(call_cell(make_mark_cell()), "[\"mark\"]")
+    check_text(read_marks("function make_marks()\n    return [describe_hidden(5)]\nend"), "[\"Hidden(5)\"]")
+    return check_text(read_marks("function describe_hidden(count::Int)\n    return string(\"hidden \", measure_hidden(count).second)\nend"), "[\"hidden 10\"]")
+end
+
+# A constant reads another one, a default value and a test read a constant first, and new code reads one that only it needs.
+function check_first_call_behind_other_reads()
+    texts = ["const LATE = [measure_hidden(2).third]", "const LAST = LATE[1] + 1", "function get_late(late = LAST)\n    return late\nend",
+             "const EARLY = string(measure_hidden(2).sixth, describe_hidden(6))", "function test_early()\n    return EARLY == \"12Hidden(6)\"\nend"]
+    change_to_text(join_texts(texts, "\n\n"))
+    cells = Cell[]
+    check_text(run_text("get_late()", cells, 0), "7")
+    check_text(run_text("test_early()", cells, 0), "true")
+    return check_text(run_text("string(LATE, LAST, EARLY)", cells, 0), "[6]712Hidden(6)")
+end
+
+# A test and a method with a declaration make the first call themselves, each one of a function that no other code called before.
+function check_first_call_with_a_declaration()
+    declarations = ["same_result", "!outside_effect", "!writes", "!throws", "!makes", "makes(bytes = 64)"]
+    parts = ["function test_hidden()\n    return describe_hidden(7) == \"Hidden(7)\"\nend"]
+    for index in eachindex(declarations)
+        push!(parts, string("@noinline function compute_late", index, "(count::Int)::Int\n    return xor(count, ", index, ")\nend"))
+        push!(parts, string("@noinline function count_late", index, "(count::Int)::Int\n    declares(", declarations[index], ")\n    return compute_late", index, "(count)\nend"))
+    end
+    change_to_text(join_texts(parts, "\n\n"))
+    cells = Cell[]
+    for index in eachindex(declarations)
+        check_text(run_text(string("count_late", index, "(8)"), cells, 0), string(xor(8, index)))
+    end
+    return check_text(run_text("test_hidden()", cells, 0), "true")
+end
+
+# No change comes before: the program has the constant, and nothing in it reads the constant.
+function check_first_call_in_new_code()
+    return check_text(run_text("HIDDEN_NAMES[1]", Cell[], 0), "Hidden(1)")
+end
+
+# The computation calls a function with an error, so its first call throws. The constant has no value then, and an edit that repairs the function gives it one. After the exception, the declaration of another
+# constant still counts: its computation calls a C function with an effect, so the run ends.
+function check_first_call_with_an_error()
+    texts = ["@noinline function get_broken()::String\n    return \"good\"\nend", "const LATE = [get_broken()]", combine_texts([HIDE_VALUE, "const OUTSIDE = Any[hide_value(get_process_number)()]"])]
+    change_to_text(join_texts(texts, "\n\n"))
+    broken = set_as_other_agent("@noinline function get_broken()::String\n    return missing_name\nend")
+    edit = edit_program(OTHER_SCALE; from = broken)
+    change_and_check(edit.version)
+    cells = Cell[]
+    for index in 1:2
+        check_problem(run_text("LATE[1]", cells, 0), ["get_broken()", "missing_name"])
+    end
+    check_text(string(ends_run("OUTSIDE[1]")), "true")
+    change_to_text("@noinline function get_broken()::String\n    return \"repaired\"\nend")
+    check_text(run_text("LATE[1]", cells, 0), "repaired")
+    return check_text(draw_picture(), "circle 7.5, square 4, red, green, work 11")
+end
+
+# A hook runs while a constant computes its value, and while the compiler works for it. It calls C functions, as a hook that draws does.
+function check_hook_in_constant()
+    change_to_text(combine_texts(["function make_slow_marks()\n    sum = 0\n    for index in 1:300000000\n        sum = xor(sum * 31, index)\n    end\n    return [string(sum != 1, describe_hidden(8))]\nend\n\n",
+                                  "const LATE = make_slow_marks()"]))
+    calls = HookCalls(0, 0, false, 0, String[])
+    value = run_code(parse_code("LATE[1]"), (;); hook = () -> note_file_state(calls))
+    return check_text(string(value, " ", calls.count > 2), "trueHidden(8) true")
+end
+
+# Whether the value of a code ends the process. A copy of the process runs the code.
+@noinline function ends_run(text::String)::Bool
+    process = copy_process()
+    if process == 0
+        run_text(text, Cell[], 0)
+        end_process(0)
+    end
+    return wait_for_process(process) != 0
+end
+
+# The declarations still count for what a method does itself. The compiler sees an effect in the computation of a constant. Behind a value that it does not know, the run sees it. New code with a hook is no way around this: the constant calls `run_code` itself.
+function check_effects_in_constant()
+    check_problem(get_edit_problem("const LATE = [time_ns()]", 0), ["LATE", "time_ns"])
+    texts = ["const OUTSIDE = Any[hide_value(get_process_number)()]", "const HOOKED = Any[hide_value(count_with_hook)()]",
+             "@noinline function count_inside(count::Any)::Int\n    declares(!outside_effect)\n    return hide_value(count)()\nend", "function test_hook()\n    return hide_value(count_with_hook)() == 0\nend",
+             "@noinline function count_made(count::Int)::Int\n    declares(makes(bytes = 8))\n    return ncodeunits(describe_hidden(count))\nend"]
+    change_to_text(combine_texts([HIDE_VALUE, join_texts(texts, "\n\n")]))
+    check_text(string(count_with_hook() > 0), "true")
+    return check_text(string(ends_run("OUTSIDE[1]"), " ", ends_run("HOOKED[1]"), " ", ends_run("count_inside(count_with_hook)"), " ", ends_run("test_hook()"), " ", ends_run("count_made(9)"), " ",
+                             ends_run("count_with_hook()")), "true true true true true false")
+end
+
+# A code whose compilation takes longer than the time between two calls of a hook.
+function make_long_code(number::Int = 1)
+    text = combine_texts(["value = xor(", string(number), ", 1) + 3"])
+    for index in 1:10
+        text = combine_texts([text, "\n", text])
+    end
+    return parse_code(text)
+end
+
+# Run new code with a hook, and return how often the hook ran. The hook runs while the compiler works, so it can not wait for its machine code. This function and its hook are a part of the program, and
+# not of a change, so they have their machine code from the build.
+@noinline function count_with_hook()::Int
+    calls = HookCalls(0, 0, false, 0, String[])
+    run_code(make_long_code(), (;); hook = () -> note_file_state(calls))
+    return calls.count
+end
+
+# Run new code with a hook that does some work only while the compiler reads the store, and return how often it did so.
+@noinline function count_work_in_compiler(work::Any)::Int
+    calls = HookCalls(0, 0, false, 0, String[])
+    run_code(make_long_code(), (;); hook = () -> do_in_compiler(calls, work))
+    return calls.count
+end
+
+@noinline function do_in_compiler(calls::HookCalls, work::Any)
+    if get_new_code().is_reading
+        calls.count = calls.count + 1
+        work()
+    end
+    return
+end
+
+# The first call of a hook comes before the compiler starts. So a function that only a change brought gets its machine code there, and the next calls come while the compiler works. The next change is the same.
+function check_new_function_in_hook()
+    for word in ["first", "second"]
+        change_to_text(combine_texts(["@noinline function describe_", word, "(count::Any)\n    return string(\"", word, " \", measure_hidden(count).fifth, \" \", get_new_code().is_reading)\nend\n\n",
+                                      "@noinline function draw_late()\n    return describe_", word, "(3)\nend"]))
+        check_text(run_text(combine_texts(["draw_in_hook(draw_late, ", string(ncodeunits(word)), ")"]), Cell[], 0), combine_texts([word, " 15 false; ", word, " 15 true"]))
+    end
+    return true
+end
+
+# Run new code, and return what the first call of its hook draws, and the first other picture after it. Each `number` gives another code.
+@noinline function draw_in_hook(draw::Any, number::Int)::String
+    texts = String[]
+    run_code(make_long_code(number), (;); hook = () -> push!(texts, string(draw())))
+    for text in texts
+        if text != texts[1]
+            return string(texts[1], "; ", text)
+        end
+    end
+    return string(length(texts), " times ", texts[1])
+end
+
+# A code that the process knows needs no compiler, so it does not wait for a call of the hook. Only a run that takes 10 ms calls it, which can happen in a machine with much work.
+function check_hook_of_known_code()
+    first = count_hook_calls("xor(7, 8)")
+    least = first
+    for index in 1:20
+        count = count_hook_calls("xor(7, 8)")
+        least = count < least ? count : least
+    end
+    return check_text(string(first > 0, " ", least), "true 0")
+end
+
+@noinline function count_hook_calls(text::String)::Int
+    calls = HookCalls(0, 0, false, 0, String[])
+    run_code(parse_code(text), (;); hook = () -> note_file_state(calls))
+    return calls.count
+end
+
+# A hook whose function waits for its machine code, which takes longer than the time between two calls, and that runs new code itself. No call comes inside of another one. The first call gets the refusal, as
+# each call while the compiler works, and the code goes on. A call while the code runs can run other code.
+function check_hook_that_needs_compiler()
+    lines = "value = xor(value, 3) + 1"
+    for index in 1:10
+        lines = combine_texts([lines, "\n    ", lines])
+    end
+    change_to_text(combine_texts(["@noinline function measure_long(value::Int)\n    ", lines, "\n    return value\nend"]))
+    calls = HookCalls(0, 0, false, 0, String[])
+    check_text(run_text("run_with_busy_hook(cells[1].compute::HookCalls, measure_long)", [Cell(calls)], 0), "3")
+    refusal = "a hook can not run new code while the compiler works"
+    check_text(calls.messages[1], refusal)
+    for message in calls.messages
+        check_text(message == "no exception" ? refusal : message, refusal)
+    end
+    check_text(string(calls.limit, " ", calls.count), "1 0")
+    return check_text(run_text("xor(5, 6)", Cell[], 0), "3")
+end
+
+# The work before the first call takes longer than the time between two calls here, because `run_code` searches the code for each name. No check calls the hook in this time, so the first call is the one that
+# gets the refusal.
+function check_first_call_behind_long_work()
+    names = Symbol[]
+    values = Any[]
+    for index in 1:3000
+        push!(names, Symbol(string("name", index)))
+        push!(values, index)
+    end
+    messages = String[]
+    run_code(make_long_code(5), names, values; hook = () -> push!(messages, get_problem(() -> run_code(parse_code("xor(5, 6)"), (;)))))
+    return check_text(messages[1], "a hook can not run new code while the compiler works")
+end
+
+# The process knows the outer code, so its hook has no first call before the code. The code that it runs without a hook of its own is new, or it is an edit, or its given values are types. Then the compiler
+# works, and the outer hook calls a function that only the last change brought. It does so only while the compiler works or in the call before it, because a check in the outer code can come earlier.
+@noinline function run_inner_code(number::Int)::Int
+    return run_code(make_long_code(number), (;))::Int
+end
+
+@noinline function run_inner_edit(number::Int)::Int
+    return edit_program(combine_texts(["@noinline function get_inner_number()\n    return ", string(number), "\nend"])).version
+end
+
+@noinline function run_inner_types(number::Int, types::Vector{Any})::Int
+    if number == 0
+        return 0
+    end
+    names = Symbol[]
+    words = ["Any["]
+    for index in 1:length(types)
+        push!(names, Symbol(string("type", index)))
+        push!(words, string("type", index, index == length(types) ? "]" : ", "))
+    end
+    return length(run_code(parse_code(combine_texts(words)), names, types)::Vector{Any})
+end
+
+# The definition of a constant with types of 200 parts, so that the read of these types takes longer than the time between two calls of the hook.
+function write_inner_types()
+    names = ["Int8", "Int16", "Int32", "UInt8", "UInt16", "UInt32", "Float32"]
+    parts = String[]
+    for index in 1:33
+        push!(parts, ",Int8,Int16,Int32,Bool,Char,Int")
+    end
+    texts = ["const INNER_TYPES = Any[Int"]
+    for first in names
+        for second in names
+            push!(texts, combine_texts([", Tuple{", first, ",", second, combine_texts(parts), "}"]))
+        end
+    end
+    push!(texts, "]\n\n")
+    return combine_texts(texts)
+end
+
+@noinline function draw_around(text::String, number::Int, draw::Any)::String
+    texts = String[]
+    problem = get_problem(() -> run_code(parse_code(text), (; number); hook = () -> draw_with_compiler(texts, draw)))
+    return string(problem, "; ", length(texts) == 0 ? "no call" : texts[1])
+end
+
+@noinline function draw_with_compiler(texts::Vector{String}, draw::Any)
+    new_code = get_new_code()
+    if new_code.is_reading || new_code.is_editing
+        push!(texts, string(draw()))
+    end
+    return
+end
+
+function check_outer_hook(text::String, first::Int, next::Int, definitions::String = "")
+    change_to_text(combine_texts([definitions, "@noinline function describe_late", string(next), "(count::Any)\n    return string(\"late \", measure_hidden(count).fifth)\nend\n\n@noinline function draw_late()\n    return describe_late",
+                                  string(next), "(3)\nend"]))
+    # A change lets the process forget each code that it knows, so this run comes after it.
+    run_code(parse_code(text), (; number = first))
+    return check_text(run_text(combine_texts(["draw_around(\"", text, "\", ", string(next), ", draw_late)"]), Cell[], 0), "no exception; late 15")
+end
+
+function check_outer_hook_of_new_code()
+    return check_outer_hook("run_inner_code(number)", 31, 32)
+end
+
+function check_outer_hook_of_edit()
+    return check_outer_hook("run_inner_edit(number)", 41, 42)
+end
+
+function check_outer_hook_of_types()
+    return check_outer_hook("run_inner_types(number, INNER_TYPES)", 0, 52, write_inner_types())
+end
+
+@noinline function run_in_finally(number::Int)::Int
+    result = 0
+    try
+        result = number
+    finally
+        result = run_inner_code(number)
+    end
+    return result
+end
+
+@noinline function run_in_disabled(number::Int)::Int
+    return disable_sigint(() -> run_inner_code(number))::Int
+end
+
+# In a `finally` and in `disable_sigint`, no check calls the outer hook, and the new code there makes no first call with it.
+function check_outer_hook_of_finally()
+    for text in ["run_in_finally(number)", "run_in_disabled(number)"]
+        run_code(parse_code(text), (; number = 61))
+        check_text(draw_around(text, 62, () -> "a call"), "no exception; no call")
+    end
+    return true
+end
+
+@noinline function start_late_code(number::Int, tasks::Vector{Task})::Int
+    push!(tasks, @async begin
+        sleep(0.2)
+        return run_inner_code(number)
+    end)
+    return 1
+end
+
+# Run code whose task runs new code after the end of the outer code, and return how often the hook of the outer code ran after this end. `other_hook` is that of another code, which waits for the task.
+function count_late_calls(number::Int, other_hook::Any)::Int
+    tasks = Task[]
+    calls = HookCalls(0, 0, false, 0, String[])
+    run_code(parse_code("start_late_code(number, tasks)"), (; number, tasks); hook = () -> note_file_state(calls))
+    calls.count = 0
+    run_code(parse_code("wait(task)"), (; task = tasks[1]); hook = other_hook)
+    return calls.count
+end
+
+function check_outer_hook_after_end()
+    return check_text(string(count_late_calls(71, nothing)), "0")
+end
+
+# The checks call hooks here, because the other code has one.
+function check_outer_hook_beside_another()
+    return check_text(string(count_late_calls(72, () -> nothing)), "0")
+end
+
+# `count` is the count of the calls that run now, and `limit` the largest one.
+@noinline function run_with_busy_hook(calls::HookCalls, measure::Any)::Any
+    return run_code(make_long_code(4), (;); hook = () -> use_compiler(calls, measure)) == 8 ? 3 : 0
+end
+
+@noinline function use_compiler(calls::HookCalls, measure::Any)
+    calls.count = calls.count + 1
+    calls.limit = calls.count > calls.limit ? calls.count : calls.limit
+    measure(calls.count)
+    push!(calls.messages, get_problem(() -> run_code(parse_code("xor(5, 6)"), (;))))
+    calls.count = calls.count - 1
+    return
+end
+
+# A hook that stops the work in its first call. The code did not start, and the program and its branch have nothing of the edit. Then both work.
+function check_stop_at_first_call()
+    cells = Cell[]
+    edited = get_new_code().edited
+    text = "push!(cells, Cell(nothing)); length(cells)"
+    check_text(get_problem(() -> run_code(parse_code(text), (; cells, version = 0); hook = () -> throw(StopOfHook()))), "another exception")
+    check_text(string(length(cells)), "0")
+    check_text(run_text(text, cells, 0), "1")
+    check_text(get_problem(() -> edit_program(OTHER_SCALE; hook = () -> throw(StopOfHook()))), "another exception")
+    check_text(string(get_new_code().edited == edited, " [", get_new_code().branch, "] ", find_program_of_branch(FIRST_BRANCH)), "true [] 0")
+    check_text(find_wrong_code(), "")
+    check_text(draw_picture(), FIRST_PICTURE)
+    change_to_text(OTHER_SCALE)
+    return check_text(draw_picture(), "circle 7.5, square 4, red, green, work 11")
+end
+
+# A person clicks while the compiler works, and the hook needs a function that only the last change brought. The code stops, and the next try works, because the first call of the hook has the click already.
+function check_new_way_of_hook()
+    change_to_text("@noinline function open_late(count::Any)\n    return string(\"open \", measure_hidden(count).fifth)\nend")
+    calls = HookCalls(0, 0, false, 0, String[])
+    cells = [Cell(calls)]
+    text = "run_with_click(cells[1].compute::HookCalls, () -> open_late(3))"
+    check_problem(run_text(text, cells, 0), ["a function needs its machine code while the compiler works"])
+    check_text(string(calls.count, " ", length(calls.messages)), "1 0")
+    check_text(run_text(text, cells, 0), "8")
+    return check_text(calls.messages[1], "open 15")
+end
+
+@noinline function run_with_click(calls::HookCalls, open::Any)::Any
+    return run_code(make_long_code(4), (;); hook = () -> open_after_click(calls, open))
+end
+
+@noinline function open_after_click(calls::HookCalls, open::Any)
+    if get_new_code().is_reading
+        calls.count = 1
+    end
+    if calls.count == 1
+        push!(calls.messages, string(open()))
+    end
+    return
+end
+
+# A hook that calls a function for the first time only while the compiler works: the function can not get its machine code, and the call throws. A function of the program has it.
+function check_first_call_in_new_hook()
+    check_text(string(count_work_in_compiler(() -> describe_hidden(8)) > 0), "true")
+    change_to_text("function count_new_work()\n    return count_work_in_compiler(() -> describe_hidden(12))\nend")
+    check_problem(run_text("count_new_work()", Cell[], 0), ["a function needs its machine code while the compiler works"])
+    return true
+end
+
+@noinline function note_file_state(calls::HookCalls)
+    calls.count = calls.count + 1
+    push!(calls.messages, string(has_file(get_own_store_path(get_new_code().own))))
+    return
+end
+
+const FIRST_CALL_CHECKS = Any[check_first_call_in_constant, check_first_open_call_in_constant, check_first_call_in_changed_function, check_first_call_behind_other_reads,
+                              check_first_call_with_a_declaration, check_first_call_in_new_code, check_first_call_with_an_error, check_hook_in_constant, check_effects_in_constant,
+                              check_new_function_in_hook, check_hook_of_known_code, check_hook_that_needs_compiler, check_first_call_behind_long_work,
+                              check_outer_hook_of_new_code, check_outer_hook_of_edit, check_outer_hook_of_types, check_outer_hook_of_finally, check_outer_hook_after_end, check_outer_hook_beside_another,
+                              check_stop_at_first_call, check_new_way_of_hook, check_first_call_in_new_hook]
+
+function run_first_call_checks()
+    run_checks(FIRST_CALL_CHECKS)
+end

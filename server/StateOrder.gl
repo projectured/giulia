@@ -58,7 +58,7 @@ function order_states!(program::Program, has_parent::Bool)::StateOrder
 end
 
 # Answer the questions about the blocks that wait, when the program has a call that can reach them. A program without such a call has no answer about a constructor that nothing calls. When an edit
-# brings the first call, each definition that did not change can name a block too, and only a walk over the whole program finds these blocks.
+# brings the first call, each definition that did not change can name a block too, and only a walk over the whole program finds these blocks. The first edit of a branch has no such definition.
 function answer_type_blocks!(order::StateOrder, program::Program)
     marks = order.marks_of_types
     is_new = false
@@ -72,7 +72,7 @@ function answer_type_blocks!(order::StateOrder, program::Program)
             is_new = is_new || order.has_parent && !has_type_mark(program, marks, index, true)
         end
     end
-    if is_new
+    if is_new && had_methods(program)
         find_needed_slots!(program)
     end
     blocks = Int[]
@@ -80,6 +80,12 @@ function answer_type_blocks!(order::StateOrder, program::Program)
     for slot in blocks
         answer_made_slot!(program, slot)
     end
+end
+
+# Whether the program had a method before the edit.
+function had_methods(program::Program)
+    answer = program.store.questions[get_question!(program, ASK_METHOD_GROUPS, NAME_MODULE)].answer
+    return answer != 0 && get_answer_text!(program, answer) != ""
 end
 
 # Whether an answer of the program names the mark at a place of `marks`, or an answer of the program before the edit.

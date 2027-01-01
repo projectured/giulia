@@ -1,0 +1,119 @@
+# The errors that an edit brings to a program with older errors, beside a walk over the whole program (`EditRules.gl`).
+
+# An edit, and the code with an error that it brings.
+struct ErrorEdit
+    text::String
+    errors::String
+end
+
+const GENERAL_COUNT = "count_down(Any) where {*}"
+
+# The outcome of edits one after the other, each one compared with the walk. Return the first wrong one, or "".
+function find_wrong_edit(program::String, edits::Vector{ErrorEdit})::String
+    server = make_test_server()
+    set_main(server, program)
+    wrong = ""
+    for edit in edits
+        found = String[]
+        difference = compare_edit!(server, EditCounts(0, 0, 0, 0), edit.text, found)
+        if wrong == "" && (difference != "" || join_texts(sort_shown_texts(found), ", ") != edit.errors)
+            wrong = combine_texts([edit.text, "\nbrings [", join_texts(found, ", "), "] ", difference])
+        end
+    end
+    end_test_server(server)
+    return wrong
+end
+
+# The code of a call that the run selects has an error, and the edits take its last need away and give it back.
+function test_need_of_code_that_goes_and_comes()
+    declares(outside_effect)
+    actions(value) = combine_texts(["function get_actions()\n    return ", value, "\nend"])
+    other(value) = combine_texts(["function get_other()\n    return ", value, "\nend"])
+    edits = [ErrorEdit(other("1"), ""), ErrorEdit(actions("Any[count_down]"), GENERAL_COUNT), ErrorEdit(other("2"), ""), ErrorEdit(actions("1"), ""), ErrorEdit(other("3"), ""),
+             ErrorEdit(actions("Any[count_down]"), GENERAL_COUNT), ErrorEdit(other("missing_name"), "get_other()"), ErrorEdit(other("other_name"), ""), ErrorEdit(COUNTS_WITH_RESULT, ""), ErrorEdit(COUNTS_WITH_ERROR, GENERAL_COUNT)]
+    return check_text(find_wrong_edit(COUNTS_WITH_ERROR, edits), "")
+end
+
+# The first call of a type that only the run knows gives a need to the constructors of each type that is a value, and no answer about them changes.
+function test_need_through_first_call_of_open_type()
+    declares(outside_effect)
+    program = combine_texts([EDITED_PROGRAM, "\nfunction Queue{T}(first::T, size::Int = 4) where {T}\n    queue = Queue{T}(size)\n    push!(queue.values, first)\n    return queue\nend\n\nfunction get_kind()\n    return Queue\nend\n"])
+    call(result) = combine_texts(["function fill_braces(kind, part, value)\n    return ", result, "\nend"])
+    errors = "Queue{#1}(#1, Int) where {*}, default Queue{#1}(#1) where {*}"
+    edits = [ErrorEdit(call("kind"), ""), ErrorEdit(call("kind{part}(value)"), errors), ErrorEdit(call("kind"), ""), ErrorEdit("function get_other()\n    return 1\nend", ""), ErrorEdit(call("kind{part}(value)"), errors)]
+    return check_text(find_wrong_edit(program, edits), "")
+end
+
+# The check of `row.items` reads the result type of `count_down`. Then it drops the call, because the call is there only for the name `big`. So the program needs no code of `count_down` for a call that selects in
+# the run, and the error of this code does not count. An older version that needed the code must not change this.
+function test_error_does_not_depend_on_older_versions()
+    declares(outside_effect)
+    row = "struct Row{T}\n    items::Vector{T}\nend\n\nfunction Base.getproperty(row::Row{T}, name::Symbol) where {T}\n    return name == :big ? count_down(getfield(row, :items)[1]) : getfield(row, name)\nend\n\nfunction measure(row::Row{T}) where {T}\n    return length(row.items)\nend\n"
+    server = make_test_server()
+    check_text(show_errors(set_main(server, combine_texts([COUNTS_WITH_ERROR, "\n\n", row]))), "")
+    end_test_server(server)
+    server = make_test_server()
+    check_parts(show_errors(set_main(server, combine_texts([COUNTS_WITH_ERROR, "\n\nfunction get_actions()\n    return Any[count_down]\nend\n"]))), ["for a call that selects in the run"])
+    change_main(server, "delete", ["get_actions()"], "")
+    check_text(show_errors(set_main(server, row)), "")
+    end_test_server(server)
+    return true
+end
+
+# A search over the whole program takes seconds in a large one. So an edit with an error in a function with keywords, or in a function that it calls, must find its errors without a search, also when only a run selects
+# the function.
+function test_error_behind_keywords_needs_no_search()
+    declares(outside_effect)
+    fill(call) = combine_texts(["function fill_disc(size::Int)::Int\n    return ", call, "\nend"])
+    draw(call) = combine_texts(["function draw(item::Disc; scale::Int = 1)::Int\n    return ", call, "\nend"])
+    program = combine_texts(["struct Disc\n    size::Int\nend\n\nstruct Line\n    size::Int\nend\n\n", fill("size"), "\n\n", draw("fill_disc(item.size * scale)"),
+                             "\n\nfunction draw(item::Line; scale::Int = 1)::Int\n    return item.size\nend\n\nfunction draw_each(items::Vector{Any})\n    for item in items\n        draw(item; scale = 2)\n    end\n    return\nend\n"])
+    server = make_test_server()
+    set_main(server, program)
+    counts = EditCounts(0, 0, 0, 0)
+    for text in [fill("missing_name"), fill("size"), draw("fill_disc(item.size, scale)"), draw("fill_disc(item.size)")]
+        check_text(compare_edit!(server, counts, text, String[]), "")
+    end
+    end_test_server(server)
+    check_text(combine_texts([make_number_text(counts.edits), " edits, ", make_number_text(counts.with_errors), " with an error, ", make_number_text(counts.searches), " searches"]), "4 edits, 2 with an error, 0 searches")
+    return true
+end
+
+function check_random_edits(seed::Int)::Bool
+    counts = EditCounts(0, 0, 0, 0)
+    check_text(compare_random_edits!(counts, seed, 40), "")
+    if counts.new_needs < 2
+        error(combine_texts(["only ", make_number_text(counts.new_needs), " of ", make_number_text(counts.edits), " edits give a need to an older error"]))
+    end
+    return true
+end
+
+function test_first_random_edits()
+    declares(outside_effect)
+    return check_random_edits(11)
+end
+
+function test_second_random_edits()
+    declares(outside_effect)
+    return check_random_edits(20)
+end
+
+# The process of a branch keeps the slots of the answers from one edit to the next, and each search finds the same with them as without them.
+function check_kept_slots(seed::Int)::Bool
+    counts = EditCounts(0, 0, 0, 0)
+    check_text(compare_kept_slots!(counts, seed, 60), "")
+    if counts.edits < 30 || counts.with_errors < 10
+        error(combine_texts(["only ", make_number_text(counts.edits), " of 60 requests change the program, and ", make_number_text(counts.with_errors), " leave an error"]))
+    end
+    return true
+end
+
+function test_kept_slots_of_answers_after_random_edits()
+    declares(outside_effect)
+    return check_kept_slots(3)
+end
+
+function test_kept_slots_of_answers_after_other_random_edits()
+    declares(outside_effect)
+    return check_kept_slots(8)
+end

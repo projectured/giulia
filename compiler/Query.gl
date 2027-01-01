@@ -107,6 +107,10 @@ end
 # These questions without the result type of a slot: they are the same for each slot of a function. A caller reads the methods of the name itself, by the list of those that can fit its
 # call, or by a selection. The list for a call with keywords comes from the list for the call without them.
 function list_name_questions!(program::Program, name::Int)
+    if name != 0 && has_slot_start(program.names, name, CONSTANT_SLOT_START)
+        # A function with an obstacle before the constant did not ask for the type of its value, but it read the definition.
+        return [get_question!(program, ASK_TREE, get_inner_slot(program.names, name))]
+    end
     lists = [get_question!(program, ASK_METHODS, get_list_name(program.names, name))]
     selections = Int[]
     known = make_number_map()
@@ -227,16 +231,22 @@ function list_callers!(reached::ReachedLists, slot::Int)
     add_name_readers!(reached, get_called_name!(reached, slot))
     callers = Int[]
     known = make_number_map()
+    add_reading_callers!(callers, known, reached, slot)
+    for caller in get_slot_list(reached.callers, slot)
+        add_unknown_number!(callers, known, caller)
+    end
+    return callers
+end
+
+# Add the callers that read the result type of the function in a slot.
+function add_reading_callers!(callers::Vector{Int}, known::NumberMap, reached::ReachedLists, slot::Int)
+    program = reached.program
     for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slot))
         question = program.questions[reader]
         if is_checked_body(program, reader) && has_number(list_reached_slots!(reached, question.answer), slot) && is_program_function(program.names, question.name)
             add_unknown_number!(callers, known, question.name)
         end
     end
-    for caller in get_slot_list(reached.callers, slot)
-        add_unknown_number!(callers, known, caller)
-    end
-    return callers
 end
 
 # The definitions whose text has a call of a method. A call goes to one of `slots`: the slot of the method, a slot that the compiler makes from the method, such as
@@ -245,10 +255,11 @@ struct MethodCallers
     method::Int
     slots::Vector{Int}
     definitions::Vector{Int}
+    codes::Vector{Int}                       # the codes that the compiler makes from a definition, such as `f(Vector) where {Int}`, and that call one of `slots`
 end
 
 function make_method_callers!(reached::ReachedLists, method::Int)
-    return MethodCallers(method, list_code_slots!(reached, method), Int[])
+    return MethodCallers(method, list_code_slots!(reached, method), Int[], Int[])
 end
 
 # The slot of a method, and each slot that the compiler makes from the method. The trees and the result types of these slots read the tree of the method. A caller with
@@ -307,7 +318,11 @@ function note_caller!(callers::MethodCallers, program::Program, caller::Int)
     if definition == 0 && has_made_tree(program.names, caller)
         add_number!(callers.slots, caller)
     elseif definition != 0 && (definition != callers.method || find_code_definition(program, caller) != 0)
-        add_number!(callers.definitions, definition)
+        if caller == definition
+            add_number!(callers.definitions, definition)
+        else
+            push!(callers.codes, caller)
+        end
     end
 end
 
@@ -320,6 +335,13 @@ function find_method_callers!(reached::ReachedLists, method::Int)
             note_caller!(callers, reached.program, caller)
         end
         place = place + 1
+    end
+    # An edit can leave a code in the store that the check of no definition of now leads to. Such a code does not count, because a new store with the same program does not have it.
+    for code in callers.codes
+        definition = find_made_method(reached.program, code)
+        if !has_number(callers.definitions, definition) && is_checked_code(reached, code)
+            push!(callers.definitions, definition)
+        end
     end
     return callers
 end

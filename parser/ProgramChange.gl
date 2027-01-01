@@ -16,6 +16,11 @@ struct ChangeException <: Exception
     message::String
 end
 
+function Base.showerror(io::IO, exception::ChangeException)
+    print(io, "ChangeException: ", exception.message)
+    return
+end
+
 const WAITING_NUMBER_COUNT = 4               # for each function that waits: the task, the slot, the address of its code, and whether it waits for sure
 
 # What the last change did, for a measure.
@@ -51,6 +56,10 @@ function change_to_program!(new_code::NewCode, program::Int, start::Int)::String
     return change_to_version!(new_code, prepare_version!(new_code, program), start)
 end
 
+function has_stored_program(database::Int, number::Int)::Bool
+    return read_first_number(database, combine_texts(["SELECT COUNT(*) FROM programs WHERE number = ", make_number_text(number)])) != 0
+end
+
 # Why a number that no version of this process has can not be one of its versions, or "". The program of another branch does not have a function that waits here. The comparison with such a program would
 # look at almost each function.
 function find_foreign_program!(new_code::NewCode, program::Int)::String
@@ -59,10 +68,11 @@ function find_foreign_program!(new_code::NewCode, program::Int)::String
             return ""
         end
     end
-    if read_first_number(new_code.own.database, combine_texts(["SELECT COUNT(*) FROM programs WHERE number = ", make_number_text(program)])) == 0
+    if !has_stored_program(new_code.own.database, program)
         return combine_texts(["the store has no program ", make_number_text(program)])
     end
-    other = make_bound_program(open_stored_program(new_code.connection, program)).program
+    bound = make_bound_program(open_stored_program(new_code.connection, program))
+    other = bound.program
     names = new_code.open.bound.program.names
     waiting = list_table_waits(new_code)
     for index in 1:length(waiting.numbers)
@@ -73,6 +83,10 @@ function find_foreign_program!(new_code::NewCode, program::Int)::String
             end
         end
     end
+    stop = find_stop_of_process(bound)
+    if stop.reason != ""
+        return combine_texts(["the program ", make_number_text(program), " can not run: ", describe_stop(stop)])
+    end
     return ""
 end
 
@@ -81,7 +95,7 @@ struct TableChange
     numbers::Vector{Int}
     codes::Vector{Int}
     slots::Vector{Int}                       # in the memory of the compiler
-    gone_calls::Vector{Int}                  # the entries `called f(Any)` that the version does not have
+    gone_calls::Vector{Int}                  # the entries `called f(Any)` of functions that the version does not have
     added::Vector{Int}                       # those of the numbers that belong to new code, and not to the version
 end
 
@@ -100,13 +114,23 @@ function change_to_version!(new_code::NewCode, place::Int, start::Int)::String
     end
     use_version!(new_code, place)
     set = make_code_set()
-    for number in list_changed_numbers(new_code.versions, now, place)
-        add_code!(set, find_process_slot!(new_code, number), number, find_version_code(new_code.versions, place, number))
+    unknown = Int[]                          # the numbers of the slots that the version does not know
+    for number in list_numbers_once([list_changed_numbers(new_code.versions, now, place), new_code.process.added])
+        code = find_version_code(new_code, place, number)
+        if code == UNKNOWN_CODE
+            push!(unknown, number)
+        else
+            add_code!(set, find_process_slot!(new_code, number), number, code)
+        end
     end
     kept = make_code_set()                   # the new code that waits, with all that it needs
-    reason = find_waiting_function!(new_code, set, kept, place)
+    reason = find_waiting_function!(new_code, set, unknown, kept, place)
     if reason == ""
         reason = find_struct_change!(new_code, set, kept, place)
+        if reason != ""
+            # The next edit comes on top of this one, so without such an edit it is refused too.
+            reason = combine_texts([reason, "; write it as in that version again in the next edit, or give the new struct another name"])
+        end
     end
     if reason == ""
         reason = find_scoped_change!(new_code, place)
@@ -114,36 +138,27 @@ function change_to_version!(new_code::NewCode, place::Int, start::Int)::String
     if reason != ""
         return reason
     end
+    gather_own_descriptions!(new_code, unknown, kept, place)
     change = TableChange(Int[], Int[], Int[], Int[], Int[])
-    leaves_values = add_version_codes!(change, new_code, set, place)
-    leaves_values = add_new_codes!(change, new_code, set, kept, place) || leaves_values
-    address = 0
-    if leaves_values
+    leaves_values = add_version_codes!(change, new_code, set, kept)
+    leaves_values = add_unknown_codes!(change, new_code, unknown, kept) || leaves_values
+    if leaves_values || length(change.gone_calls) > 0
         keep_version_table!(new_code)
         address = new_code.process.tables[new_code.versions[now].table].address
-    end
-    for number in change.gone_calls
-        slot = find_process_slot!(new_code, number)
-        if has_called_type!(new_code, slot, number)
-            add_change!(change, slot, number, get_refused_code!(new_code.process, new_code.open.bound.program.names, slot))
-        elseif leaves_values
-            add_change!(change, slot, number, get_table_jump!(new_code.process, number, address))
+        for number in change.gone_calls
+            slot = find_process_slot!(new_code, number)
+            add_change!(change, slot, number, get_table_jump!(new_code.process, new_code.open.bound.program.names, slot, number, address))
         end
     end
-    shown = list_change_names(new_code.open.bound, change)
+    renamed = list_renamed_things!(new_code, now, place)
+    process_names = list_change_names(new_code, change, list_named_numbers(new_code, renamed), place)
     constants = list_changed_constants(new_code, place)
     versions = list_closure_versions(new_code)
     shared = list_shared_codes!(new_code, new_code.process.tables[1], change.slots, change.numbers, change.codes)
     compared = Int(time_ns())
-    disable_sigint(() -> write_change!(new_code, place, change, constants, versions, shared, shown))
+    disable_sigint(() -> write_change!(new_code, place, change, constants, versions, shared, process_names, length(renamed) > 0))
     new_code.last_change = ChangeFacts(length(change.numbers), prepared - start, compared - prepared, Int(time_ns()) - compared)
     return ""
-end
-
-# Whether the version that the compiler works on has the function, the closure or the struct that a slot such as `called f(Any)` calls. A closure with another code has another number.
-function has_called_type!(new_code::NewCode, slot::Int, number::Int)
-    program = new_code.open.bound.program
-    return get_process_number!(new_code, slot) == number && find_slot_code!(program, get_called_type_slot(program, slot)) != ""
 end
 
 # The versions whose differences lie between two versions. A version was made after the one that it was compared with.
@@ -163,83 +178,132 @@ end
 
 # The numbers of the slots that can have another code in one of two versions.
 function list_changed_numbers(versions::Vector{ProgramVersion}, first::Int, second::Int)
+    return list_numbers_once([versions[place].numbers for place in list_versions_between(versions, first, second)])
+end
+
+# The numbers of some lists, each one once.
+function list_numbers_once(lists::Vector{Vector{Int}})
     found = Int[]
     is_known = make_number_map()
-    for place in list_versions_between(versions, first, second)
-        for number in versions[place].numbers
+    for numbers in lists
+        for number in numbers
             add_unknown_number!(found, is_known, number)
         end
     end
     return found
 end
 
-# Add the slots with another code in the version. Return whether a closure or a function that a value can name is another one or gone: then an old value can still call it.
-function add_version_codes!(change::TableChange, new_code::NewCode, set::CodeSet, place::Int)
-    process = new_code.process
+# Add the slots whose code the version knows, but for what waits. Return whether a closure or a function that a value can name is another one or gone: then an old value can still call it.
+function add_version_codes!(change::TableChange, new_code::NewCode, set::CodeSet, kept::CodeSet)
     names = new_code.open.bound.program.names
-    table = process.tables[1]
     leaves_values = false
     for index in 1:length(set.numbers)
         number = set.numbers[index]
         slot = set.slots[index]
         code = find_value(set.codes, number)
-        is_gone = code == NO_CODE || code == CODE_OF_FILE && !has_file_slot(process, number)
-        if is_gone && is_type_slot(names, slot)
+        if find_value(kept.codes, number) != 0
+            continue
+        elseif code != NO_CODE
+            add_other_code!(change, new_code, slot, number, code)
+        elseif is_type_slot(names, slot)
             # The process keeps each type. A value of a struct can still be there, and no function of the version takes it.
             leaves_values = leaves_values || is_function_type(names, get_slot_type(names, slot)) && has_version_slot(new_code, new_code.now, number)
-        elseif is_gone && is_value_entry(new_code, slot)
-            if has_version_slot(new_code, new_code.now, number)
-                push!(change.gone_calls, number)
-            end
-        elseif code != find_value(table.codes, number)
-            add_change!(change, slot, number, code)
+        elseif is_value_entry(new_code, slot)
+            add_call_code!(change, new_code, slot, number)
+        elseif !has_slot_start(names, slot, FORMS_SLOT_START)
+            # The run can ask the block of a type that it made for the names of the fields and for the calls, so such a block stays.
+            add_other_code!(change, new_code, slot, number, code)
         end
     end
     return leaves_values
 end
 
-# Take away what new code and first calls brought into the table of now, but for the types and for what waits. The entry for the call of a value stays as one that waits, because a value can still have
-# this function.
-# Return as `add_version_codes!`.
-function add_new_codes!(change::TableChange, new_code::NewCode, set::CodeSet, kept::CodeSet, place::Int)
+# Add what waits, and the slots that new code and first calls brought into the process and that the version does not know. The types and the entries for the calls of values stay, because a value can still
+# have them. Each other slot loses its code, and its next use asks the version. Return as `add_version_codes!`.
+function add_unknown_codes!(change::TableChange, new_code::NewCode, unknown::Vector{Int}, kept::CodeSet)
     program = new_code.open.bound.program
     names = program.names
     leaves_values = false
+    for number in unknown
+        slot = find_process_slot!(new_code, number)
+        if find_value(kept.codes, number) != 0
+            continue
+        elseif is_type_slot(names, slot)
+            push!(change.added, number)
+            leaves_values = leaves_values || is_function_type(names, get_slot_type(names, slot)) && (get_process_number!(new_code, slot) != number || find_slot_code!(program, slot) == "")
+        elseif is_value_entry(new_code, slot)
+            push!(change.added, number)
+            add_call_code!(change, new_code, slot, number)
+        elseif has_slot_start(names, slot, FORMS_SLOT_START) && find_slot_code!(program, slot) == ""
+            push!(change.added, number)
+        else
+            add_other_code!(change, new_code, slot, number, UNKNOWN_CODE)
+        end
+    end
     for index in 1:length(kept.numbers)
         number = kept.numbers[index]
         push!(change.added, number)
-        add_change!(change, kept.slots[index], number, find_value(kept.codes, number))
-    end
-    for number in new_code.process.added
-        if find_value(kept.codes, number) != 0 || find_value(set.codes, number) != 0
-            continue
-        end
-        slot = find_process_slot!(new_code, number)
-        is_type = is_type_slot(names, slot)
-        if has_version_slot(new_code, place, number)
-            add_change!(change, slot, number, find_version_code(new_code.versions, place, number))
-        elseif !is_type && !is_value_entry(new_code, slot)
-            add_change!(change, slot, number, CODE_OF_FILE)
-        elseif is_type && !is_function_type(names, get_slot_type(names, slot))
-            push!(change.added, number)
-        elseif get_process_number!(new_code, slot) != number || find_slot_code!(program, slot) == ""
-            if is_type
-                leaves_values = true
-            else
-                push!(change.gone_calls, number)
-            end
-        else
-            push!(change.added, number)
-            if !is_type
-                add_change!(change, slot, number, WAITING_CODE)
-            end
+        if !is_answer_of_other_version(change, new_code, kept.slots[index], number, find_value(kept.codes, number))
+            add_other_code!(change, new_code, kept.slots[index], number, find_value(kept.codes, number))
         end
     end
     return leaves_values
 end
 
-# The names of the types, the fields and the lists of methods among the changed slots.
-function list_change_names(bound::BoundProgram, change::TableChange)
+# Whether the questions about the calls of a value go to a version that had a method for it. The code that waits can name a function without a method, and then it brings a block without answers. A call of the
+# value still goes on in the last version with a method, so the block of the questions does too.
+function is_answer_of_other_version(change::TableChange, new_code::NewCode, slot::Int, number::Int, code::Int)::Bool
+    if !is_question_block(new_code.open.bound.program.names, slot) || find_call_code!(new_code, slot, number) != NO_CODE
+        return false
+    elseif has_number(change.gone_calls, number)
+        return true
+    end
+    process = new_code.process
+    old_code = find_table_code(process, process.tables[1], number)
+    if !is_known_code(old_code) || old_code == code
+        return false
+    elseif !is_gone_call(process, old_code)
+        push!(change.gone_calls, number)
+    end
+    return true
+end
+
+function add_other_code!(change::TableChange, new_code::NewCode, slot::Int, number::Int, code::Int)
+    if code != find_table_code(new_code.process, new_code.process.tables[1], number)
+        add_change!(change, slot, number, code)
+    end
+end
+
+# Add the entry for a call of a value, or the block with the questions about it. An entry that refuses the call or goes on with an older table stays when the version does not have the function either.
+function add_call_code!(change::TableChange, new_code::NewCode, slot::Int, number::Int)
+    process = new_code.process
+    code = find_call_code!(new_code, slot, number)
+    if code != NO_CODE
+        add_other_code!(change, new_code, slot, number, code)
+    elseif has_table_slot(process, process.tables[1], number) && !is_gone_call(process, find_value(process.tables[1].codes, number))
+        push!(change.gone_calls, number)
+        add_gone_questions!(change, new_code, slot)
+    end
+end
+
+# The block with the questions about a call that is gone goes on with the same table as the call. The process gets its number here when nobody asked such a question yet.
+function add_gone_questions!(change::TableChange, new_code::NewCode, slot::Int)
+    program = new_code.open.bound.program
+    names = program.names
+    if is_question_block(names, slot)
+        return
+    end
+    questions = get_question_block(names, get_slot_type(names, get_called_type_slot(program, slot)))
+    number = get_process_number!(new_code, questions)
+    if !has_table_slot(new_code.process, new_code.process.tables[1], number) && !has_number(change.gone_calls, number)
+        note_slot_name!(new_code.process, number, get_text(names, questions))
+        push!(change.added, number)
+        push!(change.gone_calls, number)
+    end
+end
+
+# The names of the types, the fields and the lists of methods among the changed slots. A slot that the version does not have keeps its names, because an old closure can read a field of a value by its name.
+function list_change_names(new_code::NewCode, change::TableChange, renamed::Vector{Int}, place::Int)
     slots = Int[]
     numbers = Int[]
     for index in 1:length(change.numbers)
@@ -248,7 +312,96 @@ function list_change_names(bound::BoundProgram, change::TableChange)
             push!(numbers, change.numbers[index])
         end
     end
-    return make_added_names(bound, slots, numbers)
+    for number in join_numbers(renamed, list_changed_structs(new_code, place))
+        push!(slots, find_process_slot!(new_code, number))
+        push!(numbers, number)
+    end
+    return make_process_names!(new_code, new_code.process.tables[1], place, slots, numbers)
+end
+
+# The types in the process whose fields can have other names, and the blocks `forms Box`. An edit can give a field another name, and the description of the type stays as it is.
+function list_changed_structs(new_code::NewCode, place::Int)
+    names = new_code.open.bound.program.names
+    found = Int[]
+    is_known = make_number_map()
+    for between in list_versions_between(new_code.versions, new_code.now, place)
+        for text in new_code.versions[between].structs
+            type = get_number!(names, text)
+            slots = [get_type_slot(names, type)]
+            if !has_braces(names, type)
+                push!(slots, make_selection_slot(names, FORMS_SLOT_START, type))
+            end
+            for slot in slots
+                number = get_process_number!(new_code, slot)
+                if number < MADE_TYPE_START && has_process_type(new_code.process, number) && find_slot_code!(new_code.open.bound.program, slot) != ""
+                    add_unknown_number!(found, is_known, number)
+                end
+            end
+        end
+    end
+    return found
+end
+
+# The things whose name is another one in the version at `place` than in that at `now`. The type of a struct has the names of its fields, so a field also gives its struct.
+function list_renamed_things!(new_code::NewCode, now::Int, place::Int)
+    bound = new_code.open.bound
+    found = Int[]
+    is_known = make_number_map()
+    for between in list_versions_between(new_code.versions, now, place)
+        for text in new_code.versions[between].renamed
+            thing = load_thing!(bound, get_thing!(bound, get_number!(bound.program.names, text)))
+            add_unknown_number!(found, is_known, thing.number)
+            if thing.owner != 0
+                add_unknown_number!(found, is_known, load_thing!(bound, thing.owner).number)
+            end
+        end
+    end
+    return found
+end
+
+# The numbers of the slots of the process whose name has one of some things. The search reads the name of each slot one time.
+function list_named_numbers(new_code::NewCode, things::Vector{Int})
+    texts = String[]
+    conditions = String[]
+    for thing in things
+        push!(texts, get_text(new_code.open.bound.program.names, thing))
+        push!(conditions, "instr(texts.text, ?) > 0")
+    end
+    if length(texts) == 0
+        return Int[]
+    end
+    query = combine_texts(["SELECT slots.number FROM slots JOIN texts ON texts.number = slots.slot WHERE slots.number <= ? AND (", join_texts(conditions, " OR "), ")"])
+    statement = prepare_statement(new_code.open.bound.program.store.store.database, query)
+    bind_number!(statement, 1, new_code.own.last_slot)
+    for index in 1:length(texts)
+        bind_text!(statement, 1 + index, texts[index])
+    end
+    found = take_numbers!(statement)
+    ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+    process = new_code.process
+    for number in process.slot_places.keys
+        if number <= new_code.own.last_slot || number > MADE_TYPE_START
+            # The run gives its own types their names.
+            continue
+        end
+        name = get_text(process.slot_texts, find_value(process.slot_places, number))
+        for text in texts
+            if find_part(name, text, 1) != 0
+                push!(found, number)
+                break
+            end
+        end
+    end
+    return found
+end
+
+# Whether the code of an entry is that of a call that the version does not have: it refuses the call, or it goes on with the table of an older version.
+function is_gone_call(process::ProcessCode, code::Int)
+    return is_jump_code(process, code) || code > WAITING_CODE && starts_with(get_text(process.names, code), "refused ")
+end
+
+function is_jump_code(process::ProcessCode, code::Int)
+    return code > WAITING_CODE && process.jump_tables[code] != 0
 end
 
 # Give the version of now a table of its own, for the closures of it that stay. A table that it left behind before gets what new code brought since then.
@@ -267,10 +420,11 @@ function keep_version_table!(new_code::NewCode)
     for number in own.codes.keys
         code = find_value(own.codes, number)
         if number != 0 && code >= WAITING_CODE
-            is_jump = process.jump_tables[code] != 0
-            if is_jump && is_new || !has_table_slot(process, table, number)
+            is_jump = is_jump_code(process, code)
+            # The table can have a jump to the table of now for a function that has its code only there, and the table of now gets a jump back.
+            if is_jump && is_new || !has_table_slot(process, table, number) || !is_jump && is_jump_code(process, find_value(table.codes, number))
                 if is_jump
-                    code = get_table_jump!(process, number, own.address)
+                    code = get_table_jump!(process, new_code.open.bound.program.names, find_process_slot!(new_code, number), number, own.address)
                 end
                 push!(numbers, number)
                 push!(codes, code)
@@ -280,9 +434,11 @@ function keep_version_table!(new_code::NewCode)
     write_table!(process, table, numbers, codes)
 end
 
-function write_change!(new_code::NewCode, place::Int, change::TableChange, constants::ConstantStates, versions::Vector{Int}, shared::Vector{SharedCodes}, shown::SlotNames)
+function write_change!(new_code::NewCode, place::Int, change::TableChange, constants::ConstantStates, versions::Vector{Int}, shared::Vector{SharedCodes}, process_names::ProcessNames, has_other_names::Bool)
     process = new_code.process
     table = process.tables[1]
+    new_code.change_count += 1
+    new_code.versions[place].last_use = new_code.change_count
     note_types!(new_code, place, change.slots, change.numbers, change.codes)
     write_table!(process, table, change.numbers, change.codes)
     write_shared_codes!(process, shared)
@@ -292,7 +448,10 @@ function write_change!(new_code::NewCode, place::Int, change::TableChange, const
     for index in 1:length(versions)
         set_closure_version(process.closure_types[index], versions[index])
     end
-    write_shown_names(shown)
+    write_process_names(process_names)
+    if has_other_names
+        ccall((:rename_made_types, RUNTIME), Cvoid, ())
+    end
     while length(process.added) > 0
         pop!(process.added)
     end
@@ -305,6 +464,9 @@ function write_change!(new_code::NewCode, place::Int, change::TableChange, const
     new_code.known_codes = make_text_table()
     new_code.known_addresses = Int[]
     new_code.known_sizes = Int[]
+    # The version can lack a type of the one before.
+    new_code.type_places = make_number_map()
+    new_code.type_codes = Any[]
     ccall((:forget_old_program, RUNTIME), Cvoid, ())
     return
 end
@@ -399,7 +561,7 @@ function find_struct_change!(new_code::NewCode, set::CodeSet, kept::CodeSet, pla
         number = set.numbers[index]
         slot = set.slots[index]
         code = find_value(set.codes, number)
-        if !is_type_slot(names, slot) || code <= WAITING_CODE && !(code == CODE_OF_FILE && has_file_slot(process, number)) || code == find_value(process.tables[1].codes, number) ||
+        if !is_type_slot(names, slot) || code <= WAITING_CODE && code != CODE_OF_FILE || code == find_value(process.tables[1].codes, number) ||
            !has_process_type(process, number) || is_function_type(names, get_slot_type(names, slot))
             continue
         end
@@ -410,24 +572,98 @@ function find_struct_change!(new_code::NewCode, set::CodeSet, kept::CodeSet, pla
     end
     for number in process.own_types
         slot = find_process_slot!(new_code, number)
-        if find_value(set.codes, number) == 0 && has_other_description!(new_code, number, slot)
+        if find_value(set.codes, number) == 0
             reason = find_type_change!(new_code, place, number, slot)
             if reason != ""
                 return reason
+            elseif has_other_description!(new_code, number, slot)
+                gather_kept_codes!(new_code, kept, place, [slot], 0)
             end
-            gather_kept_codes!(new_code, kept, place, [slot], 0)
+        end
+    end
+    reason = find_field_change!(new_code, place)
+    if reason != ""
+        return reason
+    end
+    for index in 1:length(set.numbers)
+        if has_slot_start(names, set.slots[index], FORMS_SLOT_START) && has_file_slot(process, set.numbers[index])
+            reason = find_forms_change!(new_code, 1, place, set.slots[index])
+            if reason != ""
+                return reason
+            end
+        end
+    end
+    for number in process.own_forms
+        reason = find_forms_change!(new_code, find_value(process.type_versions, number), place, find_process_slot!(new_code, number))
+        if reason != ""
+            return reason
         end
     end
     return ""
 end
 
-# Why a scoped value is another one in a version, or "". The process has one place for the value of a `with`, and an old closure takes it for a value of the type in its own version.
+# Gather the block of each struct with type parameters and the description of each function that new code brought, as the version has them. So an old value gets a call that only the version has.
+function gather_own_descriptions!(new_code::NewCode, unknown::Vector{Int}, kept::CodeSet, place::Int)
+    program = new_code.open.bound.program
+    names = program.names
+    slots = Int[]
+    for number in unknown
+        slot = find_process_slot!(new_code, number)
+        type = is_type_slot(names, slot) ? get_slot_type(names, slot) : 0
+        is_description = has_slot_start(names, slot, FORMS_SLOT_START) || type != 0 && is_function_type(names, type) && !is_closure_type(names, type)
+        if is_description && find_slot_code!(program, slot) != ""
+            push!(slots, slot)
+        end
+    end
+    gather_kept_codes!(new_code, kept, place, slots, 0)
+end
+
+# Why a struct of the file has other fields in a version, or "". Two fields in another order, or another name of a field, can leave the description of the struct as it is.
+function find_field_change!(new_code::NewCode, place::Int)::String
+    process = new_code.process
+    names = new_code.open.bound.program.names
+    for between in list_versions_between(new_code.versions, new_code.now, place)
+        for text in new_code.versions[between].structs
+            type = get_number!(names, text)
+            slot = get_type_slot(names, type)
+            number = get_process_number!(new_code, slot)
+            reason = ""
+            if has_file_slot(process, number)
+                reason = find_type_change!(new_code, place, number, slot)
+            end
+            if reason == "" && !has_braces(names, type)
+                forms = make_selection_slot(names, FORMS_SLOT_START, type)
+                if has_file_slot(process, get_process_number!(new_code, forms))
+                    reason = find_forms_change!(new_code, 1, place, forms)
+                end
+            end
+            if reason != ""
+                return reason
+            end
+        end
+    end
+    return ""
+end
+
+# Why the types that only the run makes, such as `Box{Float64}`, look different in a version, or "". The slot is their block `forms Box`, and `old_place` is a version whose block the process has. An old
+# closure can make such a type at each time, so a block counts also before the first type.
+function find_forms_change!(new_code::NewCode, old_place::Int, place::Int, slot::Int)::String
+    names = new_code.open.bound.program.names
+    name = get_text(names, get_inner_slot(names, slot))
+    if old_place == place || find_slot_code!(new_code.open.bound.program, slot) == ""
+        return ""
+    end
+    return compare_type(new_code, old_place, place, slot, name)
+end
+
+# Why a scoped value is another one in a version, or "". A new scoped value is no reason. The process has one place for the value of a `with`, and an old closure takes it for a value of the type in its own
+# version. So the process never loses the type of a scoped value, and one that the version of now does not have counts too.
 function find_scoped_change!(new_code::NewCode, place::Int)::String
     now = new_code.now
     for between in list_versions_between(new_code.versions, now, place)
         for text in new_code.versions[between].scoped
             use_version!(new_code, now)
-            old_type = find_scoped_type!(new_code.open.bound, text)
+            old_type = keep_scoped_type!(new_code.process, text, find_scoped_type!(new_code.open.bound, text))
             use_version!(new_code, place)
             type = find_scoped_type!(new_code.open.bound, text)
             if old_type != "" && type != "" && type != old_type
@@ -441,7 +677,22 @@ end
 
 # The type of a scoped value as the program shows it, or "" in a version without the scoped value.
 function find_scoped_type!(bound::BoundProgram, text::String)::String
-    return show_names(bound, find_question_text!(bound.program, ASK_RESULT_TYPE, get_number!(bound.program.names, text)))
+    type = find_question_text!(bound.program, ASK_RESULT_TYPE, get_number!(bound.program.names, text))
+    return type == NO_FUNCTION ? "" : show_names(bound, type)
+end
+
+# The type of a scoped value in the process, or "" when no version that ran had it. `type` is its type in the version of now.
+function keep_scoped_type!(process::ProcessCode, text::String, type::String)::String
+    for index in 1:length(process.scoped_names)
+        if process.scoped_names[index] == text
+            return process.scoped_types[index]
+        end
+    end
+    if type != ""
+        push!(process.scoped_names, text)
+        push!(process.scoped_types, type)
+    end
+    return type
 end
 
 # Whether a struct that the process got while it runs has another description in the version that the compiler works on.
@@ -453,26 +704,94 @@ end
 # Why a struct is another one in a version than the one in the process, or "". The compiler works on the version.
 function find_type_change!(new_code::NewCode, place::Int, number::Int, slot::Int)::String
     process = new_code.process
-    if find_value(process.type_texts, number) != 0 && !has_other_description!(new_code, number, slot)
-        return ""
-    end
-    bound = new_code.open.bound
-    text = get_text(bound.program.names, get_slot_type(bound.program.names, slot))
+    names = new_code.open.bound.program.names
+    type = get_slot_type(names, slot)
+    shown = get_text(names, get_type_name(names, type))
     old_place = find_value(process.type_versions, number)
     if old_place == 0
         old_place = 1
     end
+    if find_value(process.type_texts, number) != 0 && !has_other_description!(new_code, number, slot) && !has_other_text(new_code.versions, old_place, place, shown)
+        return ""
+    elseif find_slot_code!(new_code.open.bound.program, slot) == ""
+        # The version does not have the struct.
+        return ""
+    end
+    return compare_type(new_code, old_place, place, slot, shown)
+end
+
+# Whether an edit between two versions gave a struct another text.
+function has_other_text(versions::Vector{ProgramVersion}, first::Int, second::Int, name::String)
+    for between in list_versions_between(versions, first, second)
+        if has_text(versions[between].structs, name)
+            return true
+        end
+    end
+    return false
+end
+
+# Why a type has other values in a version than in the version at `old_place`, or "". The reason has the name `shown`, and the slot is that of the type or the block `forms Box`. The compiler works on the
+# version, before and after. The values of the process fit each version that ran after the process got the type. So a type that is the same as in one of them is no other type: a field can get another name,
+# and edits can take this name away and write it again. The reason names a version with the type that the values have.
+function compare_type(new_code::NewCode, old_place::Int, place::Int, slot::Int, shown::String)::String
+    reason = compare_type_of_version(new_code, old_place, place, slot, shown, "")
+    first_use = find_value(new_code.process.type_starts, get_process_number!(new_code, slot))
+    other_place = length(new_code.versions)
+    while reason != "" && other_place > 0
+        version = new_code.versions[other_place]
+        is_like_base = version.base != 0 && new_code.versions[version.base].last_use >= first_use && length(version.renamed) == 0 && !has_text(version.structs, shown)
+        if version.last_use >= first_use && other_place != old_place && !is_like_base && compare_type_of_version(new_code, other_place, place, slot, shown, reason) == ""
+            return ""
+        end
+        other_place = other_place - 1
+    end
+    if reason == ""
+        return ""
+    end
+    shown_place = has_type_of_slot!(new_code, new_code.now, place, slot) ? new_code.now : old_place
+    return combine_texts([reason, " than in version ", make_number_text(new_code.versions[shown_place].program)])
+end
+
+# Whether the version at `place` has the type of a slot of the version that the compiler works on, which is that at `back`, before and after.
+function has_type_of_slot!(new_code::NewCode, place::Int, back::Int, slot::Int)::Bool
+    text = get_text(new_code.open.bound.program.names, slot)
+    use_version!(new_code, place)
+    program = new_code.open.bound.program
+    has_type = find_type_of_slot!(program, get_number!(program.names, text)) != 0
+    use_version!(new_code, back)
+    return has_type
+end
+
+# The same for one older version. `missing` is the answer for a version that does not have the type.
+function compare_type_of_version(new_code::NewCode, old_place::Int, place::Int, slot::Int, shown::String, missing::String)::String
+    bound = new_code.open.bound
+    text = get_text(bound.program.names, slot)
     use_version!(new_code, old_place)
     old_bound = new_code.open.bound
+    old_type = find_type_of_slot!(old_bound.program, get_number!(old_bound.program.names, text))
     use_version!(new_code, place)
-    comparison = TypeComparison(old_bound, bound, make_number_map())
-    old_type = get_number!(old_bound.program.names, text)
-    if find_old_kind!(comparison, old_type) != KEPT_TYPE
-        return combine_texts(["the struct ", show_names(bound, text), " has other fields"])
+    comparison = TypeComparison(old_bound, bound, make_number_map(), true)
+    if old_type == 0
+        return missing
+    elseif find_old_kind!(comparison, old_type) != KEPT_TYPE
+        return combine_texts(["the struct ", show_names(bound, shown), " has other fields"])
     elseif has_new_supertypes(comparison, old_type)
-        return combine_texts(["the type ", show_names(bound, text), " has other types above it"])
+        return combine_texts(["the type ", show_names(bound, shown), " has other types above it"])
     end
     return ""
+end
+
+# The type of a slot, or for a block `forms Box` the type `Box` with unknown types in its braces. The answer is 0 when the program does not have the type.
+function find_type_of_slot!(program::Program, slot::Int)::Int
+    names = program.names
+    type = 0
+    if !has_slot_start(names, slot, FORMS_SLOT_START)
+        type = get_slot_type(names, slot)
+    elseif has_slot_things!(program, slot)
+        name = get_inner_slot(names, slot)
+        type = make_braces_type(names, name, list_unknown_types(names, list_type_parameters(program, name)))
+    end
+    return type != 0 && is_type_known(program, type) ? type : 0
 end
 
 # The functions that wait with the table of now.
@@ -484,10 +803,10 @@ end
 
 # Why a function that waits can not go on after a change, or "". A function holds the address of its table, so one of the version of now goes on with the table of the new version, which must have the
 # same code of it. One of an older version keeps its table. `kept` gets the new code that waits, with all that it needs in the version.
-function find_waiting_function!(new_code::NewCode, set::CodeSet, kept::CodeSet, place::Int)::String
+function find_waiting_function!(new_code::NewCode, set::CodeSet, unknown::Vector{Int}, kept::CodeSet, place::Int)::String
     waiting = list_table_waits(new_code)
     for index in 1:length(waiting.numbers)
-        if !can_stay!(new_code, set, kept, place, waiting.numbers[index], waiting.requests[index])
+        if !can_stay!(new_code, set, unknown, kept, place, waiting.numbers[index], waiting.requests[index])
             return describe_waiting_function(new_code, waiting.numbers[index], waiting.requests[index], waiting.tasks[index])
         end
     end
@@ -554,7 +873,7 @@ function find_table_holder(process::ProcessCode, number::Int, address::Int, hold
 end
 
 # Whether a function that waits with the table of now has the same code in a version.
-function can_stay!(new_code::NewCode, set::CodeSet, kept::CodeSet, place::Int, number::Int, request::Int)::Bool
+function can_stay!(new_code::NewCode, set::CodeSet, unknown::Vector{Int}, kept::CodeSet, place::Int, number::Int, request::Int)::Bool
     program = new_code.open.bound.program
     if request != 0
         code = find_request_code!(new_code, new_code.requests[request])
@@ -568,7 +887,7 @@ function can_stay!(new_code::NewCode, set::CodeSet, kept::CodeSet, place::Int, n
     is_changed = has_number(set.numbers, number)
     if is_changed && find_value(set.codes, number) != WAITING_CODE
         return find_value(set.codes, number) == old_code
-    elseif !is_changed && !has_number(new_code.process.added, number)
+    elseif !is_changed && !has_number(unknown, number)
         return true
     end
     slot = find_process_slot!(new_code, number)
@@ -600,7 +919,8 @@ function describe_waiting_function(new_code::NewCode, number::Int, request::Int,
         return combine_texts(["the code of `run_code`", end_text])
     end
     use_version!(new_code, new_code.now)
-    text = get_text(new_code.open.bound.program.names, find_process_slot!(new_code, number))
+    slot = find_process_slot!(new_code, number)
+    text = get_text(new_code.open.bound.program.names, get_selected_call(new_code.open.bound.program.names, slot))
     if starts_with(text, CALLED_SLOT_START)
         # The code of a closure lies in the entry `called closure 1 of f(Int)()`.
         text = get_text_part(text, ncodeunits(CALLED_SLOT_START) + 1, ncodeunits(text))

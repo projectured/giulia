@@ -65,6 +65,7 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
                        removed::Vector{String}, text::String)
     requires(base_count >= 0)
     provides(result -> length(result) == 0 || bound.fault == "")
+    bound.is_merge = !is_request
     places = Int[]
     for number in numbers
         push!(places, get_thing!(bound, get_number!(bound.program.names, number)))
@@ -110,7 +111,11 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
     end
     separate_fields!(merge)
     bound.emptied_structs = list_emptied_structs(merge)
+    bound.conflict_methods = list_conflict_methods(merge)
+    bound.conflict_slots = list_conflict_slots(merge, bound.conflict_methods)
     decide!(bound, removed, text)
+    bound.conflict_methods = Int[]
+    bound.conflict_slots = Int[]
     remove_emptied_things!(merge)
     join_fields!(merge)
     separate_fields!(merge)
@@ -125,8 +130,9 @@ end
 function decide!(bound::BoundProgram, removed::Vector{String}, text::String)
     found = Int[]
     for reference in removed
-        push!(found, find_meant_thing!(bound, reference))
+        push!(found, find_decided_thing!(bound, reference, found))
     end
+    put_removed_methods_last!(bound, found)
     if bound.fault == "" && text != ""
         set_text!(bound, text, "")
     end
@@ -138,6 +144,83 @@ function decide!(bound::BoundProgram, removed::Vector{String}, text::String)
             delete_found_thing!(bound, found[item], removed[item])
         end
     end
+end
+
+# The methods whose content is a conflict. An open name can get its thing from the source, so a method with a conflict can have the types of another method of the function
+# until the end of the merge. A decision is then about the one with the conflict.
+function list_conflict_methods(merge::Merge)
+    methods = Int[]
+    for conflict in merge.conflicts
+        if load_thing!(merge.bound, conflict.index).kind == NODE_FUNCTION && !has_number(methods, conflict.index)
+            push!(methods, conflict.index)
+        end
+    end
+    return methods
+end
+
+# The slot that each method with a conflict has in the source. An open name can have another thing there, so the text of the source has other types than the method here. An agent can give this text as
+# the decision.
+function list_conflict_slots(merge::Merge, methods::Vector{Int})
+    slots = Int[]
+    for index in methods
+        source = ""
+        for conflict in merge.conflicts
+            if conflict.index == index && conflict.part == PART_CONTENT
+                source = conflict.source
+            end
+        end
+        item = find_item(merge, index)
+        if source == "" && item != 0
+            source = get_version(merge, item, 0, PART_CONTENT)
+        end
+        if source == ""
+            push!(slots, 0)
+        else
+            push!(slots, find_slot(merge.bound.program.names, read_content_text(merge.bound, source).tree))
+        end
+    end
+    return slots
+end
+
+# A text of the decision means a method that stays. The types that a method has in the source do not count when the method goes away, so a text with these types is another method.
+function put_removed_methods_last!(bound::BoundProgram, removed::Vector{Int})
+    methods = Int[]
+    slots = Int[]
+    removed_methods = Int[]
+    for place in 1:length(bound.conflict_methods)
+        if has_number(removed, bound.conflict_methods[place])
+            push!(removed_methods, bound.conflict_methods[place])
+        else
+            push!(methods, bound.conflict_methods[place])
+            push!(slots, bound.conflict_slots[place])
+        end
+    end
+    for index in removed_methods
+        push!(methods, index)
+        push!(slots, 0)
+    end
+    bound.conflict_methods = methods
+    bound.conflict_slots = slots
+end
+
+# The thing that goes away in a decision. Two methods with a conflict can have one name. Then the decision has the name one time for each method that goes away, and `removed` has the ones before.
+function find_decided_thing!(bound::BoundProgram, reference::String, removed::Vector{Int})
+    requires(reference != "")
+    found = find_things(bound, reference)
+    is_named = false
+    for index in found
+        if length(found) > 1 && has_number(bound.conflict_methods, index)
+            if !has_number(removed, index)
+                return index
+            end
+            is_named = true
+        end
+    end
+    if is_named
+        refuse!(bound, combine_texts(["the command removes ", reference, " more often than there are conflicts about it"]))
+        return 0
+    end
+    return find_meant_thing!(bound, reference)
 end
 
 # The version of a part of a thing in the source, which is the side 0, or in a base.
@@ -666,7 +749,7 @@ function find_source_call(merge::Merge, index::Int)
     return 0
 end
 
-# A function can not have two methods with the same types. The one of the target stays. It is a conflict when they are not equal.
+# A function can not have two methods with the same types. The one of the target stays. It is a conflict when they are not equal. Two methods that the source changed both stay.
 function drop_double_method!(merge::Merge, index::Int)
     bound = merge.bound
     method = load_thing!(bound, index)
@@ -675,7 +758,7 @@ function drop_double_method!(merge::Merge, index::Int)
     end
     for other_index in copy(load_members!(bound, method.owner))
         other = load_thing!(bound, other_index)
-        if other_index != index && other.slot == method.slot && method.kind == NODE_FUNCTION
+        if other_index != index && other.slot == method.slot && method.kind == NODE_FUNCTION && !has_source_edit(merge, other_index, method)
             conflicts = OpenConflict[]
             for conflict in merge.conflicts
                 is_about_methods = conflict.part == PART_CONTENT && (conflict.index == index || conflict.index == other_index)
@@ -705,6 +788,30 @@ function drop_double_method!(merge::Merge, index::Int)
             remove_thing!(bound, index)
         end
     end
+end
+
+# Whether the source has an edit of its own in the other one of two methods that have the same types now. An open name of the source got its thing from the target, and the source changed both
+# methods. Then none of them goes away, because nothing says that the edit is lost: the merge is refused, until an agent changes one of the branches.
+function has_source_edit(merge::Merge, other_index::Int, method::Thing)
+    item = find_item(merge, other_index)
+    if item == 0
+        return false
+    end
+    source = get_version(merge, item, 0, PART_CONTENT)
+    if has_number(merge.taken_things, other_index)
+        # Its open names have their things here, and not in the text of the source.
+        if load_thing!(merge.bound, other_index).content == method.content
+            return false
+        end
+    elseif source == "" || source == method.content || !has_types(merge.bound, source, method.slot)
+        return false
+    end
+    for part in PART_REQUIRES:PART_KEEPS
+        if !is_unchanged(merge, item, part, get_version(merge, item, 0, part))
+            return true
+        end
+    end
+    return !is_unchanged(merge, item, PART_CONTENT, source)
 end
 
 # Whether a content is a method with the types of a slot. No method is one too.

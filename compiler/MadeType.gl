@@ -3,9 +3,11 @@
 # (`runtime/MadeType.h`). For the checker, a value of such a type has the open type of all values that it can be: `Vector{<:Item}` for `Vector{T}` with `T<:Item`.
 #
 # The block `forms Box` says how each type with the name `Box` looks, for a struct or an abstract type with type parameters. It is a list of numbers of 8 bytes: the kind of a
-# value of such a type, where `VALUE_OPEN` is an abstract type; the slot of the block with the calls of such a type itself (`TypeCall.gl`), or 0; the list of the calls of such a value with the slot of the questions about them, as in the description of a type; the number of the type
-# parameters, and the form of the limit of each one; the number of the types above the type, and their forms; and the number of the fields, and the form of the type of
-# each one; and the numbers of the fields in the order of the memory. In these forms, a type parameter is one of the type. Only the code that makes such a type reaches the block, so a program without general code has none.
+# value of such a type, where `VALUE_OPEN` is an abstract type; the slot of the block with the calls of such a type itself (`TypeCall.gl`); the list of the calls of such a value with the slot of
+# the questions about them, as in the description of a type; the number of the type parameters; the slot of the block with the calls of `Box{A}`, of `Box{A,B}` and so on, for each count of types
+# below this number (`write_partial_block!`); the form of the limit of each type parameter; the number of the types above the type, and their forms; the number of the fields, and the form of
+# the type of each one; and the numbers of the fields in the order of the memory. In these forms, a type parameter is one of the type. Only the code that makes such a type reaches the block, so a
+# program without general code has none.
 
 const FORMS_SLOT_START = "forms "
 
@@ -38,14 +40,10 @@ function compute_forms_block(program::Program, slot::Int)
         # The type of the called value selects the method in the run too.
         calls = list_called_calls(program, open_unknown_type(names, filled))
     end
-    constructors = "0"
-    block = find_made_type_block(program, filled)
-    if block != 0
-        constructors = combine_texts(["\$", make_number_text(add_slot!(checker, block))])
-    end
+    constructors = combine_texts(["\$", make_number_text(add_slot!(checker, get_type_call_block(names, filled)))])
     words = [make_number_text(kind), constructors, make_number_text(length(calls))]
     for call in calls
-        push!(words, make_number_text(count_entry_values(names, call)))
+        push!(words, make_number_text(count_entry_values(program, call)))
         push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, CALLED_SLOT_START, call)))]))
     end
     if length(calls) == 0
@@ -54,6 +52,9 @@ function compute_forms_block(program::Program, slot::Int)
         push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, get_question_block(names, open_unknown_type(names, filled))))]))
     end
     push!(words, make_number_text(length(parts)))
+    for count in 1:(length(parts) - 1)
+        push!(words, write_partial_block!(checker, make_braces_type(names, type, copy_first_types(parts, count))))
+    end
     for parameter in parameters
         add_form!(checker, words, match, replace_parameters(names, parameter.children[1].name, parameters, parts), true)
     end
@@ -83,6 +84,15 @@ function compute_forms_block(program::Program, slot::Int)
         push!(slots, called)
     end
     return write_code(program, slots, combine_texts(["; how a type with the name ", get_text(names, type), " looks\n@f\$0 = constant ", write_words(words), ", align 8\n"]))
+end
+
+# The slot of the block with the calls of a type that gives only its first types, such as `Grid{#T {Any}}` for a `Grid{T,C}`, for the block `forms Grid`. It is -1 for a type that is no value,
+# because the limit of an open type parameter names one that has its type (`gives_first_types`).
+function write_partial_block!(checker::FunctionChecker, partial::Int)::String
+    if !gives_first_types(checker.program, partial)
+        return "-1"
+    end
+    return combine_texts(["\$", make_number_text(add_slot!(checker, get_type_call_block(checker.program.names, partial)))])
 end
 
 # The fields of each type that a run makes with a block `forms Box`, in the form of `make_field_names`: their names of now.
@@ -200,9 +210,34 @@ function copies_each_value(checker::FunctionChecker)::Bool
     return length(types) == 2 && types[1] == NAME_ANY
 end
 
+# `Base._empty_items!(items, first, last, count)` of the library. Julia has no function of this name, so a program can not call it.
+function check_emptied_items!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    types = find_argument_types!(checker, node)
+    if !changes_item_count(checker)
+        add_check_error!(checker, node, "only the library can call `Base._empty_items!`, in its methods of `_unsetindex!` and `resize!`")
+    elseif types[1] != 0 && !is_array_type(program.names, types[1])
+        check_type_of!(checker, node.children[1], get_vector_type(program.names, NAME_ANY), get_text(program.names, node.name))
+    end
+    for place in 2:4
+        check_found_type!(checker, node.children[place], types[place], NAME_INT, "Base._empty_items!")
+    end
+    return NAME_NOTHING
+end
+
+# Whether the checked function is `_unsetindex!` or `resize!`. The library has both, so the compiler finds them by their names of now.
+function changes_item_count(checker::FunctionChecker)::Bool
+    name = find_function_name(checker.program, checker.slot)
+    if name == 0 || is_language_name(name)
+        return false
+    end
+    shown = ask_shown_name(checker.program, name)
+    return shown == "_unsetindex!" || shown == "resize!"
+end
+
 # The type of `Box{T}(value)`, or of `new(value)` for such a struct. The run process changes each value into the type of its field, so the check only counts the values. When
 # a method of the program can take the call, the run process selects it. The last method of this selection is then the default constructor (`find_braces_constructor`).
-function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
+function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)::Int
     program = checker.program
     has_keyword = false
     has_error = false
@@ -221,6 +256,8 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
             return 0
         end
         return find_select_type!(checker, node, slot)
+    elseif has_keyword && !is_name_of_new(program.names, node.name)
+        return find_keyword_constructor_type!(checker, node)
     elseif is_abstract_type(program, name) || has_keyword || !is_name_of_new(program.names, node.name) && !calls_only_constructor(program, name, length(node.children))
         add_check_error!(checker, node, combine_texts(["a method of ", show_unknown_types(get_text(program.names, name)), " in a call that selects its method in the run",
             NOT_IN_RUN_YET]))
@@ -245,6 +282,17 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
     return made_type
 end
 
+# The type of `Box{T}(value; size = 1)`. The call gets the type as a value, because the block of the constructors has one entry for all calls with keywords (`compute_made_keyword_call`).
+function find_keyword_constructor_type!(checker::FunctionChecker, node::Node)::Int
+    called = make_node(NODE_NAME, node.name, Node[])
+    called.line = node.line
+    called.number = node.number
+    node.kind = NODE_VALUE_CALL
+    node.name = 0
+    node.children = join_nodes([called], node.children)
+    return find_value_call_type!(checker, node)
+end
+
 # `new{typeof(a), T}(a, b)`. It is the call of `new` with the types of the variables in its braces. For a variable with an open type, an unknown type such as
 # `#typeof:a {Any}` stands there, as for a type parameter in a general code. The call stands behind the braces in the node, as for the call of a function with a name.
 function find_computed_new_type!(checker::FunctionChecker, node::Node)
@@ -254,7 +302,7 @@ function find_computed_new_type!(checker::FunctionChecker, node::Node)
     values = list_call_values(node)
     limits = Int[]
     if checker.tree.name != 0
-        limits = list_parameter_limits(checker.program, get_type_name(names, checker.tree.name))
+        limits = list_parameter_limits(checker.program, get_type_name(names, get_made_struct(checker.tree)))
     end
     types = Int[]
     for index in 1:length(braces.children)
@@ -354,6 +402,15 @@ function write_type_number!(writer::LlvmWriter, type::Int)
         append_text!(writer.constants, combine_texts([get_form_name(place), " = private unnamed_addr constant ", write_words(words), ", align 8\n"]))
     end
     return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MAKE_TYPE), "(ptr %table, ptr ", get_form_name(place), ", ptr %selected)"])
+end
+
+# Whether the call gives a type parameter of a general code a type, which is the unknown type `type` there. The word of a type parameter without a type is 0.
+function write_has_type!(writer::LlvmWriter, type::Int)
+    use_selected_types!(writer)
+    place = find_number_place(list_code_parameters(writer.checker.program, writer.checker.slot), type)
+    address = add_value!(writer, ["getelementptr i64, ptr %selected, i64 ", make_number_text(place - 1)])
+    word = add_value!(writer, ["load i64, ptr ", address])
+    return add_value!(writer, ["icmp ne i64 ", word, ", 0"])
 end
 
 function get_form_name(place::Int)

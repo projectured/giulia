@@ -71,6 +71,17 @@ const HOLDER_PROGRAM = """
         table = make_table(4000)
         return make_waste(1000) > 0 && length(table.rows) == 4000
     end
+    const LISTED_CALLS = Any[make_listed_waste]
+    function make_listed_waste(counts...)::Int
+        return make_waste(counts[1]::Int)
+    end
+    function call_listed(call)::Int
+        return 1 + call(1000, 2)::Int
+    end
+    function test_listed()
+        table = make_table(4000)
+        return call_listed(LISTED_CALLS[1]) > 0 && length(table.rows) == 4000
+    end
     function test_list()
         first = Link(nothing, make_line(0))
         last = first
@@ -229,6 +240,8 @@ const HOLDERS = [
     "tuples" => ("String", "Vector{Any}[…].name", "a value of test_tuples()"),
     "parents" => ("Vector{Int}", "Parent.children[…].data", "a value of test_parents()"),
     "arena" => ("String", "Vector{Row}[…].text", "a value of test_arena()"),
+    # A call between them goes through the entry of a value with `...` for each count.
+    "listed" => ("String", "Vector{Row}[…].text", "a value of test_listed()"),
     # A hundred calls wait with the same table. The outermost one holds it.
     "depth" => ("String", "Vector{Row}[…].text", "a value of test_depth()"),
     # The table is in a register, which the inner call does not use.

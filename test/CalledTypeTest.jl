@@ -57,7 +57,7 @@ const PLAIN_TYPES = TYPE_CALLERS * """
     end
     struct Empty <: Item
     end
-    mutable struct Count
+    mutable struct Counted
         count::Int
     end
     abstract type Shape end
@@ -100,7 +100,7 @@ const PLAIN_TYPES = TYPE_CALLERS * """
 
 const PLAIN_CALLS = [
     "make(Label, \"a\")", "make(Size, 3)", "make(Size, 3.0)", "make(Label, 1)", "make(Size, 3.5)", "make(Label)", "make(Label, \"a\", 1)", "make(Title, \"a\")", "make(Title, \"a\", 3)", "make(Entry, \"a\")",
-    "make(Entry, \"a\", 2)", "make(Entry, 1)", "make(Loose, 1)", "make(Loose, \"b\")", "make(Empty)", "make(Empty, 1)", "make(Count, 1).count", "make(Shape, 1)", "make(Shape, \"a\")", "make(Item, \"a\")",
+    "make(Entry, \"a\", 2)", "make(Entry, 1)", "make(Loose, 1)", "make(Loose, \"b\")", "make(Empty)", "make(Empty, 1)", "make(Counted, 1).count", "make(Shape, 1)", "make(Shape, \"a\")", "make(Item, \"a\")",
     "make_item(Label, \"a\")", "make_item(Size, 3.0)", "make_item(Loose, 1)", "make_same(Label(\"a\"), \"b\")", "make_same(open_value(Size(1)), 2)", "make_same(open_value(1.5), 2)",
     "make_all(Any[Label, Title], \"a\")", "make_all([Size, Int, Float64], 3)", "make((Label, 1)[1], \"a\")", "Label isa Function",
     "make(Keyed, \"a\", 2)", "make(Keyed, \"a\")", "make_keyed(Keyed; text = \"a\")", "make_keyed(Keyed, :a; size = 2)", "make_keyed(Keyed, \"a\", 3)"]
@@ -371,9 +371,76 @@ const TYPE_LIST_CALLS = [
     "make_with(Marked, (); level = 3)", "make_with(draw, [\"a\", 2]; color = :blue)", "make_with(draw, [\"a\", 2])", "make_with(draw, [\"a\"])", "make_with(Two, (1, 2))", "make_from(Watch([1, 2]), ())",
     "convert_list(open_value(Two), Any[1, 2.0])", "convert_list(Two, Any[1, 2.0])", "call_statement(keep_nothing, [1])", "make_from(Item, [1])", "make_from(Watch(Int[]), (1, 2, 3))"]
 
+# A variable that a closure shares lies in a box. No program can call the type of the box, so the change of an open value into the type of the variable is never a part of the program. For a
+# `Vector{<:Vertex}`, it is an error, because the own conversion needs this type as a value.
+const SHARED_TYPES = TYPE_CALLERS * """
+    abstract type Part end
+    abstract type Cell end
+    struct Plain <: Cell
+        size::Int
+    end
+    struct Vertex{A<:Cell,B<:Cell} <: Part
+        first::A
+        second::B
+    end
+    struct Listed
+        items::Vector{Any}
+    end
+    function Base.convert(type::Type{V}, list::Listed)::Any where {V<:AbstractVector}
+        return [item for item in list.items]
+    end
+    function Base.convert(type::Type{T}, list::Listed)::Any where {T<:Part}
+        return list.items[1]
+    end
+    function copy_cell(cell)
+        kind = typeof(cell)
+        return kind(cell.size)
+    end
+    function pass_list(list::Vector{<:Vertex})
+        return list
+    end
+    function pass_part(part::Union{Nothing,Vertex{<:Cell,<:Cell}})
+        return part
+    end
+    function share_list(items)
+        found = pass_list(items)
+        read(place) = found[place].second.size
+        found = pass_list([Vertex(Plain(1), copy_cell(item.first)) for item in items])
+        return open_value(read)(1)
+    end
+    function share_part(item)
+        found = pass_part(nothing)
+        put() = (found = pass_part(Vertex(copy_cell(item.second), item.first)); nothing)
+        open_value(put)()
+        return string(found.first.size, found.second.size)
+    end
+    """
+
+@testset "the box of a shared variable is no type that the run can call" begin
+    @test compare_type_calls(SHARED_TYPES, ["share_list([Vertex(Plain(5), Plain(6))])", "share_part(Vertex(Plain(5), Plain(6)))"]) == []
+end
+
 @testset "a type as a function with keywords and with a list" begin
     @test compare_type_calls(KEYWORD_CALLERS, TYPE_KEYWORD_CALLS; library = CALL_LIBRARY) == []
     @test compare_type_calls(LIST_CALLERS, TYPE_LIST_CALLS) == []
+end
+
+@testset "a call that Julia has and Giulia does not have ends the run, and no `catch` takes the end" begin
+    lists = ["Symbol, \"a\", 1", "Symbol, :a, \"b\", 'c'", "Symbol", "Set, \"aba\"", "Set, 1", "Dict, 1"]
+    ends = ["make_list($(is_hidden ? replace(list, r"^\w+" => s"open_value(\0)") : list))" for list in lists for is_hidden in (false, true)]
+    append!(ends, ["make(Symbol, \"a\", 1)", "make(Set, \"aba\")", "make_from(Symbol, [\"a\", \"b\"])", "make_from(open_value(Symbol), [\"a\", \"b\"])", "make(AbstractArray{Float64}, [1, 2])", "make(open_value(AbstractArray{Float64}), [1, 2])", "make_list(AbstractArray{Any}, [1, 2])"])
+    # A type of the program has the same constructors in Julia, so its call throws the `MethodError`.
+    others = ["make(Label, \"a\", 1)", "make(Label, 1)", "make_list(Label, 1, 2, 3)", "make_from(open_value(Label), [1, 2])", "make(Set) isa Set", "make(Set, [1, 1]) == Set([1])", "make(Dict, 1 => 2) == Dict(1 => 2)", "make(Symbol, \"a\")"]
+    # A dictionary from pairs of different types takes its entries from a rule of the library, which needs two more groups.
+    for caller in ["make_list(Dict, 1 => 2, \"a\" => 4.5)", "make_list(open_value(Dict), 1 => 2, \"a\" => 4.5)", "make(open_value(Dict), 1 => 2, \"a\" => 4.5)"]
+        push!(others, "$caller == Dict{Any,Any}(1 => 2, \"a\" => 4.5) && $caller isa Dict{Any,Float64}")
+    end
+    append!(others, ["string(typeof(make_list(Dict, 1 => 2, \"a\" => 4.5)))", "string(typeof(make(open_value(Dict), 1 => 2, 3 => 4.5)))"])
+    @test compare_type_calls(LIST_CALLERS, others; library = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl")) == []
+    text, runs = make_call_program(LIST_CALLERS, ["repr(open_value($call))" for call in ends])
+    results = run_calls(compile_program(CALL_LIBRARY * text), runs)
+    is_end(result) = result.outcome == Giulia.stopped && contains(result.text, r"^Giulia has no call of (the type .+ that only the run knows yet, and Julia has one|this type with these values yet, and Julia can have one)$")
+    @test [call => result.text for (call, result) in zip(ends, results) if !is_end(result)] == []
 end
 
 @testset "random calls of types select the constructor as in stock Julia" begin

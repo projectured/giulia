@@ -5,6 +5,10 @@ load_helpers("LanguageRun", "LanguageText", "LibraryCalls", "MatrixPrograms")
 
 "Calls with a matrix, with one element and with a type of an array."
 const MATRIX_CALLS = split_calls("""
+    map((x, y) -> string(x, y), make_matrix(2, 2), [1, 2, 3])
+    map((x, y) -> string(x, y), [1, 2, 3], hide(make_matrix(2, 2)))
+    map((x, y) -> string(x, y), make_matrix(1, 2), 5)
+    map((x, y, z) -> string(x, y, z), make_matrix(2, 2), (1, 2, 3), make_matrix(2, 1))
     make_matrix(2, 3)
     hide(make_matrix(2, 3))
     make_matrix(2, 3)[2, 3]
@@ -72,6 +76,9 @@ const MATRIX_CALLS = split_calls("""
     Matrix{Int}(undef, -1, 2)
     Matrix{Int}(undef, 0, -1)
     Matrix{Int}(undef, 0, 2^62)
+    Matrix{Int}(undef, 0, typemax(Int))
+    Matrix{Int}(undef, typemax(Int), 0)
+    reduce(max, zeros(0, 3))
     Matrix{Int8}(undef, 2^32, 2^32)
     Matrix{Int8}(undef, 2^32, 2^31)
     zeros(2^32, 2^32)
@@ -209,6 +216,13 @@ const MATRIX_CALLS = split_calls("""
 
 "Bodies with more than one statement."
 const MATRIX_STEPS = [
+    # A matrix with one `Bool` or one `Char`: `+` makes an `Int`, and `*` makes a `String`.
+    "one = fill(true, 1, 1)\nreturn string(mapreduce(x -> x, +, one), typeof(reduce(+, one)), typeof(foldl(+, one)), typeof(reduce(*, one)), typeof(sum(one)))",
+    # A sum of floats has the bits of a sum of the list of the elements. Stock Julia does not give the same bits in each process for so many floats.
+    "matrix = zeros(50, 41)\nfor place in 1:length(matrix)\n    matrix[place] = place / 3\nend\nreturn string(sum(matrix) === sum([matrix[place] for place in 1:length(matrix)]), \" \", sum(matrix; init = 0.1), \" \", sum(zeros(0, 2); init = 2))",
+    # The joins of a matrix without elements have a result for the type of the elements.
+    "whole, floats, part = zeros(Int, 0, 3), hide(zeros(3, 0)), view(ones(Int, 2, 2), 1:0, 1:2)\nreturn string(sum(whole), \" \", sum(floats), \" \", sum(zeros(Bool, 0, 2)), \" \", sum(abs, floats), \" \", sum(part), \" \", sum(whole; init = 1.5), \" \", size(Matrix{Int}(undef, 0, typemax(Int) - 1)))",
+    "whole, floats = zeros(Int, 0, 3), zeros(3, 0)\nreturn string(reduce(+, whole), \" \", reduce(*, floats), \" \", foldl(+, whole), \" \", mapreduce(abs, +, whole), \" \", mapreduce(abs, max, floats), \" \", maximum(abs, whole), \" \", maximum(abs2, make_matrix(2, 3); init = 0), \" \", maximum(abs, Int[]))",
     "matrix = make_matrix(2, 3)\nmatrix[2, 1] = 9\nreturn string(matrix)",
     "matrix = make_matrix(2, 3)\nmatrix[2, 1] = 2.5\nreturn string(matrix)",
     "matrix = make_matrix(2, 3)\nmatrix[3, 1] = 9\nreturn string(matrix)",
@@ -253,6 +267,9 @@ const MATRIX_STEPS = [
     "columns = [Float32[1, 2], Float32[3, 4], Float32[5, 6]]\nmatrix = isempty(columns) ? Matrix{Float32}(undef, 0, 0) : reduce(hcat, columns)\nreturn string(size(matrix), matrix, matrix[:, 2])",
     "matrix = make_matrix(2, 3)\npart = view(matrix, 1:2, [3, 1])\npart[2, 1] = 9\npart[1, :] = [7, 8]\nreturn string(matrix, part, size(part), part[4])", "return string(view(make_matrix(2, 3), 1:2, 2:3)[3, 1])",
     "matrix = make_matrix(2, 3)\nview(matrix, :, 2)[1] = 9\nview(matrix, 1, :)[3] = 8\nreturn string(matrix)",
+    # `map` over two or three matrices keeps their shape.
+    "return string(map((x, y) -> string(x, y), make_matrix(2, 2), make_matrix(2, 2)))", "return string(map((x, y) -> string(x, y), hide(make_matrix(2, 2)), make_matrix(2, 3)))",
+    "return string(map((x, y, z) -> string(x, y, z), make_matrix(2, 2), make_matrix(2, 2), hide(make_matrix(2, 2))))",
 ]
 
 "Calls with a matrix type of the program, which has only a `size` and a `getindex`."
@@ -261,6 +278,14 @@ const OWN_MATRIX_CALLS = ["Table(2, 3)[2, 3]", "Table(2, 3)[4]", "Table(2, 3)[:,
 
 @testset "the functions for matrices give what those of stock Julia give" begin
     @test compare_matrix_bodies([map(write_body, [MATRIX_CALLS; OWN_MATRIX_CALLS]); MATRIX_STEPS]) == []
+end
+
+@testset "`map` over two characters ends the run" begin
+    # Julia gives an array without a dimension, and the library does not have it yet. No `catch` takes the end.
+    bodies = ["return string(map((x, y) -> string(x, y), $pair))" for pair in ["'a', 'b'", "1, hide('a')"]]
+    results = run_calls(compile_program(string(MATRIX_LIBRARY, "\n", MATRIX_TYPES, write_runs(bodies))), ["run_$index" => "" for index in eachindex(bodies)])
+    reason = "`map` over two collections with one shape, such as two characters, is not in the library yet; write a loop that fills a new array"
+    @test [(result.outcome, result.text) for result in results] == fill((Giulia.stopped, reason), length(bodies))
 end
 
 @testset "the compiler knows the type of the result" begin

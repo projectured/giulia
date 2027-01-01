@@ -1,7 +1,7 @@
 # The places where an exact code of a method with type parameters stops because of its types. Each method runs for values of many types, and each call is compared with
 # stock Julia: its result, or the type of its exception, and what it did before.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("CallComparison", "LanguageRun", "LanguageText")
 
 const STOP_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item
@@ -441,7 +441,7 @@ const SUPERTYPE_CALLS = [
     ("a + b", ["Money(1), 1", "2.5, Level(1)"], ["Point(1), 1", "Money(1), Point(1)", "\"a\", 1"]),
     ("div(a, b)", ["Level(1), 2"], ["Point(1), 2"]),
     ("xor(a, b)", ["Level(1), 2"], ["Point(1), 2"]),
-    ("fetch(a)", ["Point(1), 1", "2, 1", "nothing, 1"], []),
+    ("in(a)", ["Point(1), 1", "2, 1", "nothing, 1"], []),
     ("round(a)", ["Level(1), 1"], ["Point(1), 1"]),
     ("length(a)", ["Money(1), 1", "Letter(98), 1"], ["Point(1), 1", "nothing, 1"]),
     ("a[1]", ["Money(1), 1", "Stream(1), 1"], ["Point(1), 1", ":b, 1"]),
@@ -495,6 +495,12 @@ const SUPERTYPE_CALLS = [
     results = run_calls(compile_program(text), [("call_$(place)_$index", "") for (place, (_, others, missing_methods)) in enumerate(SUPERTYPE_CALLS)
                                                 for index in length(others) .+ eachindex(missing_methods)])
     @test Set(result.text for result in results) == Set(["MethodError"])
+end
+
+# The language has the method of `fetch` for a value that is no task, so an exact code calls it.
+@testset "an exact code calls a method that the language has for each value" begin
+    calls = ["string(fetch_exact($value))" for value in ("Point(1)", "2", "nothing", "\"b\"", "Money(1)")]
+    @test find_call_differences(SUPERTYPE_PROGRAM * "function fetch_exact(a::T) where {T}\n    return fetch(a)\nend\n", calls) == []
 end
 
 # A method can call itself with a type around the type of its value. Each call has an exact code of its own, up to 8 types inside each other.

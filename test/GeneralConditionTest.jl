@@ -133,14 +133,14 @@ end
 @testset "the measures and the declarations of a general code" begin
     ends = run_both_ways("""
         function count_down(values::Vector{T}, count::Int)::Int where {T}
-            declares(ends, measure = length(values) + count)
+            declares(ends(measure = length(values) + count))
             if count <= 0
                 return length(values)
             end
             return count_down(values, count - 1)
         end
         function count_same(values::Vector{T}, count::Int)::Int where {T}
-            declares(ends, measure = length(values))
+            declares(ends(measure = length(values)))
             if count <= 0
                 return length(values)
             end
@@ -148,7 +148,7 @@ end
         end
         function drain!(values::Vector{T}, step::Int) where {T}
             while length(values) > 0
-                declares(ends, measure = length(values))
+                declares(ends(measure = length(values)))
                 if step > 0
                     pop!(values)
                 end
@@ -168,9 +168,9 @@ end
     @test only(run_calls(program, ["use" => ""])).text == "2"
     summary = Compiler.read_summary(get_answer(ask_about(open * use("count_all(hide([1]))")), Compiler.ASK_SUMMARY, "count_all(Vector) where {*}"))
     @test summary.values[[Compiler.FACT_READS_ONLY, Compiler.FACT_NO_OUTSIDE_EFFECT, Compiler.FACT_SAME_RESULT, Compiler.FACT_ENDS]] == fill(Compiler.FACT_UNKNOWN, 4)
-    error = "a `requires` keeps `reads_only` of `condition`, and this call can change values: in change!(Vector{Int}), `push!` changes a value"
+    error = "a `requires` keeps `!writes` of `condition`, and this call can change values: in change!(Vector{Int}), `push!` changes a value"
     @test_throws error compile_program(open * use("count_all([1])"))
-    declared = "function read_all(values::Vector{T}) where {T}\n declares(reads_only)\n change!(values)\n return length(values)\nend\n"
+    declared = "function read_all(values::Vector{T}) where {T}\n declares(!writes)\n change!(values)\n return length(values)\nend\n"
     program = compile_program(declared * use("read_all(hide([1]))"); safety_level = 2)
     @test only(run_calls(program, ["use" => ""])).exception == "DeclarationError"
     # The type of `others` is exact in each code of the method, so the general code has the error too.

@@ -21,10 +21,11 @@ struct ArrayItems₉₉₀₂{T}
     items₉₉₃₃::Vector{T}
 end
 
-# The count of the elements of a matrix with a size.
+# The count of the elements of a matrix with a size. As in Julia, no side has the length `typemax(Int)`, also when the matrix has no element.
 function count_elements₉₉₀₃(size::Tuple{Int,Int})::Int
     height, width = size
-    if height < 0 || width < 0 || height > 0 && width > typemax(Int) ÷ height
+    if height < 0 || width < 0 || height == typemax(Int) || width == typemax(Int) ||
+       height > 0 && width > typemax(Int) ÷ height
         throw(ArgumentError("invalid Array dimensions"))
     end
     return height * width
@@ -862,6 +863,10 @@ end
 # ------------------------------------------------------------------------------------------------------------- a matrix of `true` and `false`
 mutable struct BitMatrix₉₉₂₉ <: AbstractMatrix{Bool}
     held₉₉₃₇::Matrix{Bool}
+
+    function BitMatrix₉₉₂₉(held::Matrix{Bool})
+        return new(held)
+    end
 end
 
 function check_flag_dimension₉₉₃₀(count::Int, dimension::Int)::Nothing
@@ -972,4 +977,629 @@ end
 # In Julia, a matrix as a part of `[a; b]` puts its rows below each other.
 function add_part!₂₀₉₂₈(joined::J, part::A)::Nothing where {J, A<:AbstractMatrix}
     stop_at_missing_form("a matrix as a part of `[a; b]` is not in the library yet; make the matrix with a loop over its rows")
+end
+
+# Julia joins the elements as those of a list with them, column after column. This order decides the last bits of a sum of floats.
+function sum₈₂₆₅(matrix::Matrix{T})::Any where {T}
+    return sum(matrix.items)
+end
+
+function sum₈₂₆₅(change::F, matrix::Matrix{T}; init::Union{Nothing,Number} = nothing)::Any where {F,
+        T}
+    return sum(change, matrix.items; init)
+end
+
+function reduce₈₃₁₈(join::F, matrix::Matrix{T}; init = use_first_item)::Any where {F, T}
+    return reduce(join, matrix.items; init)
+end
+
+function mapreduce₉₆₃₆(change::C, join::F, matrix::Matrix{T}; init = use_first_item)::Any where {C,
+        F, T}
+    return mapreduce(change, join, matrix.items; init)
+end
+
+function maximum₈₃₀₆(change::F, matrix::Matrix{T}; init = use_first_item)::Any where {F, T}
+    return maximum(change, matrix.items; init)
+end
+
+function prod₉₄₄₆(matrix::Matrix{T}; init = use_first_item)::Any where {T}
+    return prod(matrix.items; init)
+end
+
+function prod₉₄₄₆(change::F, matrix::Matrix{T}; init = use_first_item)::Any where {F, T}
+    return prod(change, matrix.items; init)
+end
+
+function give_shape₂₂₀₀₄(items::Vector{T}, rule::R, size::HasShape{2})::Matrix{T} where {T, R}
+    return shape_items(items, find_shape(rule))
+end
+
+# The rows and the columns of a collection whose items have them.
+function find_shape₂₂₀₀₅(items::C)::Tuple{Int,Int} where {C}
+    return size(items)
+end
+
+function find_shape₂₂₀₀₅(items::Enumerate{I})::Tuple{Int,Int} where {I}
+    return find_shape(items.itr)
+end
+
+function find_shape₂₂₀₀₅(rule::Generator{I,F})::Tuple{Int,Int} where {I, F}
+    return find_shape(rule.iter)
+end
+
+function find_shape₂₂₀₀₅(items::Zip{I})::Tuple{Int,Int} where {I<:Tuple}
+    shape = find_shape(items.is[1])
+    for list in items.is
+        other = find_shape(list)
+        if other != shape
+            place = other[1] == shape[1] ? 2 : 1
+            throw(DimensionMismatch(string("a has size ", shape, ", b has size ", other,
+                                           ", mismatch at dim ", place)))
+        end
+    end
+    return shape
+end
+
+# As in Julia, the results have the rows and the columns of the items.
+function map₇₂₀₃(change::F, items::C)::Array where {F, C<:Union{AbstractMatrix,ComputedItems}}
+    return collect(Generator(change, items))
+end
+
+function map₇₂₀₃(change::F, items::A, others::B)::Matrix where {F, A<:AbstractMatrix,
+        B<:AbstractMatrix}
+    shape = find_shape(zip(items, others))
+    return shape_items([change(items[place], others[place]) for place in 1:length(items)], shape)
+end
+
+function map₇₂₀₃(change::F, items::A, others::B, more::C)::Matrix where {F, A<:AbstractMatrix,
+        B<:AbstractMatrix, C<:AbstractMatrix}
+    shape = find_shape(zip(items, others, more))
+    return shape_items([change(items[place], others[place], more[place])
+                        for place in 1:length(items)], shape)
+end
+
+# The call of a type as a value, such as `kind(undef, count)`. `Vector{T}(undef, count)` is a form of the language.
+function Base.Vector{T}(::UndefInitializer, count::Int) where {T}
+    return Vector{T}(undef, count)
+end
+
+function Base.Vector(::UndefInitializer, count::Int)
+    return Vector{Any}(undef, count)
+end
+
+# ------------------------------------------------------------------------------------------------------------- a list from a rule with two loops
+#
+# `[f(r, c) for r in rows, c in columns]` calls `Base._find_rule_shape(rows, columns)`, and then `shape_rule_items` with the items, the first variable fastest, and with this shape.
+#
+# The shape that the items of a value have for a loop, as `size` gives it: `(count,)` for a list, a dictionary or a text, two counts for a matrix, `()` for a number, and `nothing` for a value that
+# finds its count only with a loop, such as a list with a test.
+function find_item_shape₂₁₀₀₁(items::X) where {X}
+    return find_known_shape(items, IteratorSize(X))
+end
+
+function find_known_shape₂₁₀₀₂(items::X, size::Union{HasLength,HasShape{1}})::Tuple{Int} where {X}
+    return (length(items),)
+end
+
+function find_known_shape₂₁₀₀₂(items::X, size::HasShape{0})::Tuple{} where {X}
+    return ()
+end
+
+function find_known_shape₂₁₀₀₂(items::X, size::SizeUnknown)::Nothing where {X}
+    return nothing
+end
+
+function find_known_shape₂₁₀₀₂(items::X, shape::HasShape{2})::Tuple{Int,Int} where {X}
+    return size(items)
+end
+
+function find_known_shape₂₁₀₀₂(items::X, size::IteratorSize)::Nothing where {X}
+    stop_at_missing_form("a list from a rule with two loops, of which one has no end")
+end
+
+# The places of the items of `zip(items, others)`, which ends with its shortest value.
+function Base._find_zip_places(items::A, others...)::OneTo{Int} where {A}
+    count = length(items)
+    for other in others
+        count = min(count, length(other))
+    end
+    return OneTo(count)
+end
+
+function Base._find_rule_shape(rows::A, columns::B) where {A, B}
+    return join_item_shapes(find_item_shape(rows), find_item_shape(columns))
+end
+
+# A rule can hold a closure, and only a function with a written result type takes one.
+function Base._find_rule_shape(rows::A,
+                               columns::B)::Union{Nothing,Tuple{Int,Int},Tuple{Int}} where {A<:ComputedItems,
+        B}
+    return join_item_shapes(find_item_shape(rows), find_item_shape(columns))
+end
+
+function Base._find_rule_shape(rows::A,
+                               columns::B)::Union{Nothing,Tuple{Int,Int},Tuple{Int}} where {A,
+        B<:ComputedItems}
+    return join_item_shapes(find_item_shape(rows), find_item_shape(columns))
+end
+
+function Base._find_rule_shape(rows::A,
+                               columns::B)::Union{Nothing,Tuple{Int,Int},Tuple{Int}} where {A<:ComputedItems,
+        B<:ComputedItems}
+    return join_item_shapes(find_item_shape(rows), find_item_shape(columns))
+end
+
+function join_item_shapes₂₁₀₀₃(rows::Tuple{Int}, columns::Tuple{Int})::Tuple{Int,Int}
+    return (rows[1], columns[1])
+end
+
+function join_item_shapes₂₁₀₀₃(rows::Tuple{}, columns::Tuple{Int})::Tuple{Int}
+    return columns
+end
+
+function join_item_shapes₂₁₀₀₃(rows::Tuple{Int}, columns::Tuple{})::Tuple{Int}
+    return rows
+end
+
+function join_item_shapes₂₁₀₀₃(rows::A, columns::B)::Nothing where {A, B}
+    if rows === nothing || columns === nothing
+        return nothing
+    end
+    stop_at_missing_form("a list from a rule with two loops over a matrix, or over two numbers")
+end
+
+function Base._shape_rule_items(items::Vector{T}, size::Tuple{Int,Int})::Matrix{T} where {T}
+    return Matrix{T}(ArrayItems{T}(items), size)
+end
+
+function Base._shape_rule_items(items::Vector{T},
+                                size::Union{Nothing,Tuple{Int}})::Vector{T} where {T}
+    return items
+end
+
+# ------------------------------------------------------------------------------------------------------------- the values of `[a b; c d]`
+#
+# `[a b; c d]` calls `Base._join_rows((2, 2), (a, b, c, d))` with the count of the values in each row, `[a b]` calls `Base._join_rows((), (a, b))`, and `T[a b]` calls `Base._join_typed_rows(T, (), (a, b))`.
+# A matrix as a value takes its rows and its columns, a list is a column, and each other value is one element.
+#
+# The items have the type that the values have in `[a, b]`. The compiler knows it for plain values and for values of one type.
+function Base._join_rows(counts::C, values::P) where {C<:Tuple,
+        P<:Tuple{Vararg{Union{Missing,Nothing,AbstractChar,AbstractString,Number,Symbol}}}}
+    check_row_counts(counts, values)
+    return place_row_values(counts, [values...])
+end
+
+function Base._join_rows(counts::C, values::P) where {C<:Tuple, P<:Tuple}
+    return join_row_parts(counts, values)
+end
+
+function join_row_parts₂₁₀₀₄(counts::C, values::Tuple{Vararg{A}}) where {C<:Tuple, A<:AbstractArray}
+    return join_equal_parts(counts, values, values[1])
+end
+
+function join_equal_parts₂₁₀₀₅(counts::C, values::P, first::A) where {C<:Tuple, P<:Tuple, T,
+        A<:AbstractArray{T}}
+    return join_typed_values(T, measure_row_parts(counts, values, false), counts, values)
+end
+
+function join_row_parts₂₁₀₀₄(counts::C, values::Tuple{Vararg{X}}) where {C<:Tuple, X}
+    check_row_counts(counts, values)
+    return place_row_values(counts, [values...])
+end
+
+# Only the run knows the type of the elements.
+function join_row_parts₂₁₀₀₄(counts::C, values::P)::AbstractMatrix where {C<:Tuple, P<:Tuple}
+    size = measure_row_parts(counts, values, false)
+    type::Type = get_item_type(find_item_type(values[1]))
+    for value in values
+        type = promote_type(type, get_item_type(find_item_type(value)))
+    end
+    return join_typed_values(type, size, counts, values)
+end
+
+function Base._join_typed_rows(::Type{T}, counts::C, values::P) where {T, C<:Tuple, P<:Tuple}
+    return join_typed_parts(T, counts, values)
+end
+
+function join_typed_parts₂₀₉₃₅(::Type{T}, counts::C, values::P) where {T, C<:Tuple, P<:Tuple}
+    return join_typed_values(T, measure_row_parts(counts, values, true), counts, values)
+end
+
+function find_item_type₂₀₉₂₅(part::A) where {T, A<:AbstractMatrix{T}}
+    return ItemType{T}()
+end
+
+# A matrix from elements in the order of the text, row after row.
+function place_row_values₂₁₀₀₆(counts::Tuple{}, items::Vector{T})::Matrix{T} where {T}
+    return Matrix{T}(ArrayItems{T}(items), (1, length(items)))
+end
+
+function place_row_values₂₁₀₀₆(counts::C, items::Vector{T})::Matrix{T} where {C<:Tuple, T}
+    height = length(counts)
+    width = counts[1]
+    placed = T[]
+    for column in 1:width
+        for row in 1:height
+            push!(placed, items[(row - 1) * width + column])
+        end
+    end
+    return Matrix{T}(ArrayItems{T}(placed), (height, width))
+end
+
+function join_typed_values₂₁₀₀₇(::Type{T}, size::Tuple{Int,Int}, counts::C, values::P) where {T,
+        C<:Tuple, P<:Tuple}
+    ends = find_row_ends(counts, length(values))
+    joined = start_joined_matrix(T, values[1], size)
+    place = 1
+    row = 1
+    top = 0
+    left = 0
+    for value in values
+        write_matrix_part!(joined, value, top, left)
+        height, width = find_part_size(value)
+        left = left + width
+        if place == ends[row]
+            top = top + height
+            left = 0
+            row = row + 1
+        end
+        place = place + 1
+    end
+    return joined
+end
+
+# The count of the rows and of the columns that a value takes.
+function find_part_size₂₁₀₀₈(part::A)::Tuple{Int,Int} where {A<:AbstractMatrix}
+    return size(part)
+end
+
+function find_part_size₂₁₀₀₈(part::A)::Tuple{Int,Int} where {A<:AbstractVector}
+    return (length(part), 1)
+end
+
+function find_part_size₂₁₀₀₈(part::X)::Tuple{Int,Int} where {X}
+    return (1, 1)
+end
+
+# The place of the last value of each row.
+function find_row_ends₂₁₀₀₉(counts::C, count::Int)::Vector{Int} where {C<:Tuple}
+    ends = Int[]
+    place = 0
+    for size in counts
+        place = place + size
+        push!(ends, place)
+    end
+    if place == 0
+        push!(ends, count)
+    end
+    return ends
+end
+
+# The size of the matrix from some values. The values of a row must have the same count of rows, and the rows the same count of columns. The checks have the order and the texts of Julia, which has other ones for
+# rows with the same count of values than for other rows.
+function measure_row_parts₂₁₀₁₀(counts::Tuple{}, values::P,
+                                is_typed::Bool)::Tuple{Int,Int} where {P<:Tuple}
+    return measure_one_row(values, list_part_sizes(values), is_typed)
+end
+
+function measure_row_parts₂₁₀₁₀(counts::C, values::P,
+                                is_typed::Bool)::Tuple{Int,Int} where {C<:Tuple, P<:Tuple}
+    if has_only_numbers(values)
+        check_number_counts(counts, values, is_typed)
+        return (length(counts), counts[1])
+    elseif has_even_rows(counts)
+        return measure_even_rows(counts[1], list_part_sizes(values))
+    end
+    return measure_uneven_rows(counts, list_part_sizes(values))
+end
+
+function list_part_sizes₂₁₀₁₁(values::P)::Vector{Tuple{Int,Int}} where {P<:Tuple}
+    sizes = Tuple{Int,Int}[]
+    for value in values
+        push!(sizes, find_part_size(value))
+    end
+    return sizes
+end
+
+# The same for values that are no arrays.
+function check_row_counts₂₁₀₁₂(counts::Tuple{}, values::P)::Nothing where {P<:Tuple}
+    return nothing
+end
+
+function check_row_counts₂₁₀₁₂(counts::C, values::P)::Nothing where {C<:Tuple, P<:Tuple}
+    if !has_even_rows(counts)
+        measure_row_parts(counts, values, false)
+    end
+    return nothing
+end
+
+function has_even_rows₂₁₀₁₃(counts::C)::Bool where {C<:Tuple}
+    for count in counts
+        if count != counts[1]
+            return false
+        end
+    end
+    return true
+end
+
+function has_only_numbers₂₁₀₁₄(values::P)::Bool where {P<:Tuple}
+    for value in values
+        if !(value isa Number)
+            return false
+        end
+    end
+    return true
+end
+
+# Julia counts numbers of one type before it looks at the rows.
+function check_number_counts₂₁₀₁₅(counts::C, values::P, is_typed::Bool)::Nothing where {C<:Tuple,
+        P<:Tuple}
+    width = counts[1]
+    if !is_typed && has_one_type(values) && length(counts) * width != length(values)
+        throw(ArgumentError(string("argument count does not match specified shape (expected ",
+                                   length(counts) * width, ", got ", length(values), ")")))
+    end
+    for row in 1:length(counts)
+        if counts[row] != width
+            throw(DimensionMismatch(string("row ", row,
+                                           " has mismatched number of columns (expected ", width,
+                                           ", got ", counts[row], ")")))
+        end
+    end
+    return nothing
+end
+
+function has_one_type₂₁₀₁₆(values::P)::Bool where {P<:Tuple}
+    type = typeof(values[1])
+    for value in values
+        if typeof(value) !== type
+            return false
+        end
+    end
+    return true
+end
+
+function measure_one_row₂₁₀₁₇(values::P, sizes::Vector{Tuple{Int,Int}},
+                              is_typed::Bool)::Tuple{Int,Int} where {P<:Tuple}
+    height = sizes[1][1]
+    width = 0
+    for size in sizes
+        if size[1] != height
+            throw(DimensionMismatch(describe_different_heights(values, sizes, is_typed)))
+        end
+        width = width + size[2]
+    end
+    return (height, width)
+end
+
+function describe_different_heights₂₁₀₁₈(values::P, sizes::Vector{Tuple{Int,Int}},
+                                         is_typed::Bool)::String where {P<:Tuple}
+    has_only_arrays = true
+    has_only_vectors = true
+    for value in values
+        has_only_arrays = has_only_arrays && value isa AbstractArray
+        has_only_vectors = has_only_vectors && value isa Vector
+    end
+    if !is_typed && has_only_vectors && has_one_type(values)
+        return "vectors must have same lengths"
+    elseif has_only_arrays && (is_typed || !has_only_vectors)
+        return string("number of rows of each array must match (got (",
+                      join([size[1] for size in sizes], ", "), "))")
+    end
+    for size in sizes
+        if size[1] != sizes[1][1]
+            return string("mismatch in dimension 1 (expected ", sizes[1][1], " got ", size[1], ")")
+        end
+    end
+    return ""
+end
+
+# Rows with the same count of values. The first row gives the width, and lists without a column count as one column each.
+function measure_even_rows₂₁₀₁₉(count::Int, sizes::Vector{Tuple{Int,Int}})::Tuple{Int,Int}
+    for place in eachindex(sizes)
+        if sizes[place][1] != sizes[place - (place - 1) % count][1]
+            throw(DimensionMismatch(string("incompatible shape in element ", place)))
+        end
+    end
+    width = 0
+    for place in 1:count
+        width = width + sizes[place][2]
+    end
+    is_empty = width == 0
+    if is_empty
+        width = count
+    end
+    row_count = length(sizes) ÷ count
+    rows = 0
+    height = 0
+    top = 0
+    left = 0
+    items = 0
+    for place in eachindex(sizes)
+        part_height, part_width = sizes[place]
+        items = items + part_height * part_width
+        if is_empty
+            part_width = 1
+        end
+        left = left + part_width
+        if left > width
+            throw(DimensionMismatch(string("argument ", place,
+                                           " has too many elements along axis 2")))
+        elseif left == width
+            left = 0
+            top = top + part_height
+            if height == 0
+                rows = rows + 1
+                if rows == row_count
+                    height = top
+                    top = 0
+                    rows = 0
+                end
+            elseif top == height
+                top = 0
+            elseif top > height
+                throw(DimensionMismatch(string("argument ", place,
+                                               " has too many elements along axis 1")))
+            end
+        end
+    end
+    if is_empty
+        width = 0
+    end
+    if items != height * width
+        throw(DimensionMismatch(string("mismatched number of elements; expected ", height * width,
+                                       ", got ", items)))
+    end
+    return (height, width)
+end
+
+# Rows with different counts of values, such as `[matrix list; list list list]`.
+function measure_uneven_rows₂₁₀₂₀(counts::C,
+                                  sizes::Vector{Tuple{Int,Int}})::Tuple{Int,Int} where {C<:Tuple}
+    width = -1
+    height = 0
+    row = 1
+    count = 0
+    left = 0
+    items = 0
+    for place in eachindex(sizes)
+        part_height, part_width = sizes[place]
+        items = items + part_height * part_width
+        count = count + 1
+        left = left + part_width
+        starts_row = count == 1
+        if count == counts[row]
+            if width != -1 && width != left
+                throw(DimensionMismatch(string("argument ", place,
+                                               " has a mismatched number of elements along axis 2; expected ",
+                                               abs(width - left + part_width), ", got ",
+                                               part_width)))
+            end
+            width = left
+            left = 0
+            count = 0
+            row = row + 1
+        end
+        if starts_row
+            height = height + part_height
+        elseif part_height != sizes[place - 1][1]
+            throw(DimensionMismatch(string("argument ", place,
+                                           " has a mismatched number of elements along axis 1; expected ",
+                                           sizes[place - 1][1], ", got ", part_height)))
+        end
+    end
+    if items != height * width
+        throw(ArgumentError(string("mismatched number of elements; expected ", height * width,
+                                   ", got ", items)))
+    end
+    return (height, width)
+end
+
+# As in Julia, the type of the first value selects the matrix: flags give flags.
+function start_joined_matrix₂₁₀₂₁(::Type{T}, first::A, size::Tuple{Int,Int})::Matrix{T} where {T, A}
+    return Matrix{T}(undef, size)
+end
+
+function start_joined_matrix₂₁₀₂₁(::Type{Bool}, first::A,
+                                  size::Tuple{Int,Int})::BitMatrix where {A<:Union{BitMatrix,BitVector}}
+    return falses(size)
+end
+
+function write_matrix_part!₂₁₀₂₂(joined::J, part::A, top::Int, left::Int)::Nothing where {J,
+        A<:AbstractMatrix}
+    for column in 1:size(part, 2)
+        for row in 1:size(part, 1)
+            joined[top + row, left + column] = part[row, column]
+        end
+    end
+    return nothing
+end
+
+function write_matrix_part!₂₁₀₂₂(joined::J, part::A, top::Int, left::Int)::Nothing where {J,
+        A<:AbstractVector}
+    for row in 1:length(part)
+        joined[top + row, left + 1] = part[row]
+    end
+    return nothing
+end
+
+function write_matrix_part!₂₁₀₂₂(joined::J, part::X, top::Int, left::Int)::Nothing where {J, X}
+    joined[top + 1, left + 1] = part
+    return nothing
+end
+
+# `[a; b]` puts matrices below each other, and a list between them is a matrix with one column. The first matrix selects the method, so no two of them take the same values.
+function Base.vcat(first::A, second::B) where {A<:AbstractMatrix,
+                                               B<:Union{AbstractMatrix,AbstractVector}}
+    return join_row_parts(count_matrix_rows((first, second)), (first, second))
+end
+
+function Base.vcat(first::A, second::B) where {A<:AbstractVector, B<:AbstractMatrix}
+    return join_row_parts(count_matrix_rows((first, second)), (first, second))
+end
+
+function Base.vcat(first::A, second::B, third::C) where {A<:AbstractMatrix,
+        B<:Union{AbstractMatrix,AbstractVector}, C<:Union{AbstractMatrix,AbstractVector}}
+    return join_row_parts(count_matrix_rows((first, second, third)), (first, second, third))
+end
+
+function Base.vcat(first::A, second::B, third::C) where {A<:AbstractVector, B<:AbstractMatrix,
+        C<:Union{AbstractMatrix,AbstractVector}}
+    return join_row_parts(count_matrix_rows((first, second, third)), (first, second, third))
+end
+
+function Base.vcat(first::A, second::B, third::C) where {A<:AbstractVector, B<:AbstractVector,
+        C<:AbstractMatrix}
+    return join_row_parts(count_matrix_rows((first, second, third)), (first, second, third))
+end
+
+function Base.typed_vcat(::Type{T}, first::A, second::B) where {T, A<:AbstractMatrix,
+        B<:Union{AbstractMatrix,AbstractVector}}
+    return join_typed_parts(T, count_matrix_rows((first, second)), (first, second))
+end
+
+function Base.typed_vcat(::Type{T}, first::A, second::B) where {T, A<:AbstractVector,
+        B<:AbstractMatrix}
+    return join_typed_parts(T, count_matrix_rows((first, second)), (first, second))
+end
+
+function Base.typed_vcat(::Type{T}, first::A, second::B, third::C) where {T, A<:AbstractMatrix,
+        B<:Union{AbstractMatrix,AbstractVector}, C<:Union{AbstractMatrix,AbstractVector}}
+    return join_typed_parts(T, count_matrix_rows((first, second, third)), (first, second, third))
+end
+
+function Base.typed_vcat(::Type{T}, first::A, second::B, third::C) where {T, A<:AbstractVector,
+        B<:AbstractMatrix, C<:Union{AbstractMatrix,AbstractVector}}
+    return join_typed_parts(T, count_matrix_rows((first, second, third)), (first, second, third))
+end
+
+function Base.typed_vcat(::Type{T}, first::A, second::B, third::C) where {T, A<:AbstractVector,
+        B<:AbstractVector, C<:AbstractMatrix}
+    return join_typed_parts(T, count_matrix_rows((first, second, third)), (first, second, third))
+end
+
+# One value in each row, when all have the same count of columns.
+function count_matrix_rows₂₁₀₂₃(values::P) where {P<:Tuple}
+    widths = [find_part_size(value)[2] for value in values]
+    for width in widths
+        if width != widths[1]
+            throw(DimensionMismatch(string("number of columns of each array must match (got (",
+                                           join(widths, ", "), "))")))
+        end
+    end
+    return map(value -> 1, values)
+end
+
+# Julia reads `items[1 -1]` as a list with a type before the `[`.
+function Base._join_typed_rows(items::A, counts::C, values::P)::Nothing where {A<:AbstractArray,
+        C<:Tuple, P<:Tuple}
+    throw(ArgumentError("It is unclear whether you intend to perform an indexing operation or typed concatenation. If you intend to perform indexing (v[1 + 2]), adjust spacing or insert missing operator to clarify. If you intend to perform typed concatenation (T[1 2]), ensure that T is a type."))
+end
+
+function Base.:(+)(matrix::A)::A where {A<:AbstractMatrix{<:Number}}
+    return matrix
+end
+
+function Base.:(*)(matrix::A)::A where {A<:AbstractMatrix{<:Number}}
+    return matrix
 end

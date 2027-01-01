@@ -56,6 +56,7 @@ const OPERATION_PLACES = 47
 const OPERATION_GENERATOR = 48                # the calls of `(f(x) for x in items if test(x))` need the methods of the library
 const OPERATION_ENUMERATE = 49                # so do `enumerate(items)` and `zip(items, others)` as values
 const OPERATION_ZIP = 50
+const OPERATION_OTHER_BITS = 51               # `~x` needs the methods of the library
 # The code adds the first number to the number of an operation when no method of the program takes the values, and the second one to that of a comparison which has no tree either.
 const OPERATION_WITHOUT_METHOD = 256
 const OPERATION_WITHOUT_TREE = 512
@@ -67,8 +68,7 @@ function find_open_operation(name::Int, count::Int)
     elseif name == NAME_ITERATE && (count == 1 || count == 2)
         return OPERATION_ITERATE
     elseif name == NAME_GETINDEX && count != 2 || name == NAME_SETINDEX || name == NAME_PUSH && count != 2 || name == NAME_CODEUNIT && count == 1 ||
-           name == NAME_XOR && count != 2 || name == NAME_SYMBOL && count != 1 ||
-           count == 1 && (name == NAME_PLUS || name == NAME_TIMES || name == NAME_AMPERSAND || name == NAME_BAR) || needs_program_method(name, count)
+           name == NAME_XOR && count > 2 || name == NAME_SYMBOL && count != 1 || needs_program_method(name, count)
         return OPERATION_OTHER_COUNT
     elseif count == 1
         return find_single_operation(name)
@@ -927,7 +927,7 @@ function write_equality_call!(writer::LlvmWriter, equality::Int)
     result = find_known_result_type(checker.program, equality)
     value = add_value!(writer, ["call ", get_llvm_type!(checker, result), " @f\$", make_number_text(find_number_place(checker.called_slots, equality)), write_pointer_arguments(2)])
     if result != NAME_BOOL
-        write_type_check!(writer, value, result, NAME_BOOL)
+        write_type_check!(writer, value, result, NAME_BOOL, make_node(NODE_NONE, 0, Node[]))
     end
     return write_converted!(writer, value, result, NAME_BOOL)
 end
@@ -1188,6 +1188,8 @@ function find_usual_operation(name::Int)
         return OPERATION_ENUMERATE
     elseif name == NAME_ZIP
         return OPERATION_ZIP
+    elseif name == NAME_TILDE
+        return OPERATION_OTHER_BITS
     end
     return find_open_operation(name, 2)
 end

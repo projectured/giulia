@@ -299,3 +299,9 @@ function is_id_char₁₀₀₇₄(character::Char)::Bool
     return is_id_start_char(character) ||
            isvalid(character) && is_in_ranges(NAME_REST_BORDERS, Int(character))
 end
+
+# Whether a character is a number in any writing, such as `7`, `Ⅷ` and `½`: the categories `Nd`, `Nl` and `No` of Unicode.
+function isnumeric₅₅₄₃₅(character::Char)::Bool
+    code = category_code(character)
+    return code >= Int32(9) && code <= Int32(11)
+end

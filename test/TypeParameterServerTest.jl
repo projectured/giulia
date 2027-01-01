@@ -131,7 +131,7 @@ const NO_ORDER = "there is no method isless(Label, Label) for the order of two v
                 return 2
             end
             function read_items(items::Vector{T})::Int where {T}
-                declares(reads_only)
+                declares(!writes)
                 return change(items)
             end
             function test_texts()
@@ -608,7 +608,7 @@ end
             @test (method, contains(ask("show", method), "\"errors\": [], \"blocked_by\": \"measure\"")) == (method, true)
         end
         @test ask("explain", "test_measure()") == "{\"error\": \"test_measure() can not run, because measure has an error\"}\n"
-        ask("set"; input = "keeps(measure, reads_only)")
+        ask("set"; input = "keeps(measure, !writes)")
         @test contains(ask("test"), "\"passed\": 1, \"problems\": []")
     end
 end
@@ -726,7 +726,7 @@ end
                 if count > 4
                     return length(T(value))
                 elseif count > 3
-                    return length(string(T))
+                    return length(string(round(T, 1.5)))
                 elseif count > 2
                     items = T[]
                     push!(items, value)
@@ -787,7 +787,7 @@ end
 end
 
 @testset "a circle through the general code of a method that stops is an error of the method" begin
-    # The general code of `draw(Kept)` stops at the text of `T`, so the check of this code does not see the call that closes the circle. The field `items` makes `T` a type:
+    # The general code of `draw(Kept)` stops at the `T` of `round(T, 1.5)`, so the check of this code does not see the call that closes the circle. The field `items` makes `T` a type:
     # without it, `T` can be a number too, and then it is a value with a text.
     make_program(result) = """
         struct Plain
@@ -802,7 +802,7 @@ end
             return nothing
         end
         function draw(kept::Kept{T})$result where {T}
-            print(T)
+            print(round(T, 1.5))
             draw(kept.value)
             return nothing
         end
@@ -819,7 +819,7 @@ end
         answer = ask("set", "--all"; input = make_program(""))
         @test contains(answer, "\"errors\": [{\"slot\": \"draw(Kept)\", \"line\": 3, \"message\": \"draw(Kept) calls itself and has no written result type\"}]")
         @test contains(ask("show", "draw(Plain)"), "\"blocked_by\": \"draw(Kept)\"")
-        answer = ask("set"; input = "function draw(kept::Kept{T})::Nothing where {T}\n    print(T)\n    draw(kept.value)\n    return nothing\nend")
+        answer = ask("set"; input = "function draw(kept::Kept{T})::Nothing where {T}\n    print(round(T, 1.5))\n    draw(kept.value)\n    return nothing\nend")
         @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1")
     end
     # Two methods that wait for each other name each other.
@@ -834,12 +834,12 @@ end
                 items::Vector{T}
             end
             function draw(left::Left{T}) where {T}
-                print(T)
+                print(round(T, 1.5))
                 paint(left.value)
                 return nothing
             end
             function paint(right::Right{T}) where {T}
-                print(T)
+                print(round(T, 1.5))
                 draw(right.value)
                 return nothing
             end
@@ -1018,7 +1018,7 @@ end
         for thing in ("", "test_item", "Item")
             thing == "" || @test contains(ask("delete", thing), "\"errors\": [], ")
             @test contains(ask("set"; input = "const limit = 0"), "\"message\": \"limit is no type\"}], \"blocked_count\": 0, ")
-            @test count("the type Val{:dark} is not in the language yet", ask("set"; input = "const limit = Val{:dark}")) == 2
+            @test count("the type Val{:dark} is not in the language yet", ask("set"; input = "const limit = Val{:dark}")) == 1
             @test contains(ask("set"; input = "const limit = Integer"), "\"errors\": [], \"blocked_count\": 0, ")
         end
     end
@@ -1379,7 +1379,7 @@ end
                     function get_item(row::Row{T}, place::Int = 1)::Int where {T}
                         return row.items[place]
                     end
-                    keeps(get_item, no_outside_effect)
+                    keeps(get_item, !outside_effect)
                     function open_it(value)::Any
                         return value
                     end
@@ -1442,7 +1442,7 @@ end
             """),
         # A general code, which only a call that selects its method reaches.
         ("get_item(Row, Int)", """
-            keeps(get_item, no_outside_effect)
+            keeps(get_item, !outside_effect)
             function get_item(row::Row{T}, place::Int)::Int where {T}
                 return row.items[place]
             end
@@ -1514,7 +1514,7 @@ end
         """
     plain = "function get_item(row::Row{T}, place::Int = 1)::Int where {T}\n    return row.items[place]\nend\n"
     number = "function get_item(number::Int, place::Int)\n    return number\nend\n"
-    line = "keeps(get_item, no_outside_effect)\n"
+    line = "keeps(get_item, !outside_effect)\n"
     found = "for a call that selects in the run: "
     is_blocked(answer) = contains(answer, "\"blocked\": [{\"test\": \"test_open()\", ") && !contains(answer, "fault in the server")
     for call in ("chosen(Row([1, 2]), 2) == 2", "chosen(Row([1, 2])) == 1")
@@ -1594,7 +1594,7 @@ end
             return value
         end
         """
-    general = "function (taker::Taker)(row::Row{T})::Int where {T}\n    keeps(no_outside_effect)\n    return row.items[taker.place]\nend\n"
+    general = "function (taker::Taker)(row::Row{T})::Int where {T}\n    keeps(!outside_effect)\n    return row.items[taker.place]\nend\n"
     number = "function (taker::Taker)(number::Int)\n    return number\nend\n"
     exact = "function test_open()\n    return Taker(2)(Row([1, 2])) == 2\nend\n"
     found = "for a call that selects in the run: "

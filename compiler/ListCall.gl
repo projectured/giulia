@@ -35,7 +35,8 @@ const SPREAD_SLOT_START = "spread "
 const SPREAD_NAME = "list call"
 const CERTAIN_SPREAD_NAME = "certain list call"
 
-# The most values of a list whose count only the run knows, in the call of a value such as `f(values...)`. Its code has a branch for each count.
+# The most values of a list whose count only the run knows for which the call of a value, such as `f(values...)`, has a branch of its own. A longer list goes to the entry of the value for
+# each count (`make_counted_call`), and each function with a method for so many values has this entry.
 const OPEN_LIST_LIMIT = 12
 
 function find_list_call_type!(checker::FunctionChecker, node::Node)
@@ -43,6 +44,14 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     names = program.names
     node.target = 0
     values = node.children[1]
+    if node.name != 0 && is_run_struct(checker, node.name)
+        # As in `find_keyword_constructor_type!`, the type is the first value.
+        called = make_node(NODE_NAME, node.name, Node[])
+        called.line = node.line
+        called.number = node.number
+        values.children = join_nodes([called], values.children)
+        node.name = 0
+    end
     is_unknown = false                       # whether the call is one of a type that each exact code has for itself, as `T(parts...)`
     if node.name == 0 && values.children[1].kind == NODE_NAME
         first = values.children[1]
@@ -57,8 +66,6 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     types = find_argument_types!(checker, node)
     if is_unknown
         return 0
-    elseif node.name != 0 && is_vector_type(names, node.name)
-        return find_array_type_call!(checker, node)
     end
     if has_number(types, 0) && !checker.hides_types || !check_listed_name!(checker, node) || has_number(types, 0)
         return 0
@@ -67,7 +74,7 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     if parts.repeated != 0 && node.name == 0 && !finds_call_in_run(names, parts.types[1]) && !has_value_method(program, parts.types[1])
         add_sure_error!(checker, node, combine_texts(["a call needs a function, ", describe_value(checker, values.children[1]), " gives ", get_text(names, parts.types[1])]))
         return 0
-    elseif parts.repeated != 0 && is_language_name(node.name) && node.name != NAME_ITERATE && node.name != NAME_PUSH
+    elseif parts.repeated != 0 && is_language_name(node.name) && node.name != NAME_ITERATE && node.name != NAME_PUSH && !(length(types) == 1 && takes_open_list(node.name))
         add_check_error!(checker, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list whose count only the run knows is not in the language yet"]))
         return 0
     end
@@ -155,6 +162,10 @@ function make_spread_tree(program::Program, slot::Int)
     tuple_type = get_selecting_types(names, get_inner_slot(names, slot))[1]
     if name == NAME_PUSH && adds_each_value(program, call, tuple_type)
         return make_push_tree(program, call, tuple_type)
+    elseif joins_values(name) && length(given) == 0 && (is_open_tuple_type(names, tuple_type) || count == 1 || count > 2)
+        return make_operator_tree(program, call, tuple_type)
+    elseif is_open_tuple_type(names, tuple_type) && writes_values(name)
+        return make_written_list_tree(program, name, tuple_type)
     elseif is_open_tuple_type(names, tuple_type)
         return make_open_spread_tree(program, call, tuple_type)
     elseif is_language_name(name) && name != NAME_DECLARE && (name != NAME_PUSH || count == 2)
@@ -272,13 +283,59 @@ function is_in_list_tree(checker::FunctionChecker)::Bool
 end
 
 # When a call in the made tree of a call with a list comes back without a value, the call with the list gives none. Then let no `return` have the value of its call, and return true: the
-# tree needs another check.
+# tree needs another check. An operator between more than two values needs the value of each call, so the run stops in the place of such a statement.
 function drop_list_results!(checker::FunctionChecker)::Bool
-    if !is_in_list_tree(checker) || !has_return_without_value(checker, checker.tree.children[3])
+    if !is_in_list_tree(checker)
+        return false
+    end
+    names = checker.program.names
+    name = find_function_name(checker.program, get_spread_call(names, checker.slot))
+    if joins_values(name) && stop_lost_values!(checker, checker.tree.children[3], get_text(names, name))
+        return true
+    elseif !has_return_without_value(checker, checker.tree.children[3])
         return false
     end
     drop_returned_values!(checker.tree.children[3])
     return true
+end
+
+# In the made tree of the operator `name`, put a stop in the place of the first statement in each block that needs the value of a call which comes back without one, and let the block
+# end there. Return whether there is one.
+function stop_lost_values!(checker::FunctionChecker, block::Node, name::String)::Bool
+    is_changed = false
+    for place in 1:length(block.children)
+        statement = block.children[place]
+        if needs_lost_value(checker, statement)
+            stop = make_node(NODE_STOP, get_number!(checker.program.names, combine_texts(["the call of `", name,
+                "` with a list is not in the language yet when a method that can fit has no `return` with a value"])), Node[])
+            stop.target = STOP_NOT_YET
+            kept = Node[]
+            for index in 1:(place - 1)
+                push!(kept, block.children[index])
+            end
+            push!(kept, stop)
+            block.children = kept
+            return true
+        end
+        for child in statement.children
+            if child.kind == NODE_BLOCK && stop_lost_values!(checker, child, name)
+                is_changed = true
+            end
+        end
+    end
+    return is_changed
+end
+
+# Whether a statement needs the value of a call in it that comes back without one. A `return` of the call itself can go without it, and a block in the statement has statements of its own.
+function needs_lost_value(checker::FunctionChecker, node::Node)::Bool
+    for child in node.children
+        if child.kind == NODE_BLOCK
+            continue
+        elseif child.type == NAME_NOTHING && node.kind != NODE_RETURN && child.kind != NODE_STOP && !is_listed(checker.never_calls, child) || needs_lost_value(checker, child)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether the call of a `return` comes back without a value.
@@ -431,18 +488,22 @@ function make_part_call(program::Program, call::Int, count::Int)
     names = program.names
     values = make_part_values(names, count)
     add_given_keywords!(names, values, call)
-    return make_named_call(find_function_name(program, call), values)
+    return make_named_call(names, find_function_name(program, call), values)
 end
 
-# The call of a function with some values and keywords, or the call of the first value for the function `::`.
-function make_named_call(name::Int, values::Vector{Node})
+# The call of a function with some values and keywords, or the call of the first value for the function `::`. The call of an array type is that of a type as a value, because
+# `Vector{T}(undef, count)` has the other form.
+function make_named_call(names::TextTable, name::Int, values::Vector{Node})
     if name == NAME_DECLARE
         return make_node(NODE_VALUE_CALL, 0, values)
+    elseif is_vector_type(names, name)
+        return make_node(NODE_VALUE_CALL, 0, join_nodes([make_name_node(name)], values))
     end
     return make_node(NODE_CALL, name, values)
 end
 
-# The tree of the call of a value that can be a function or a type, with a count that only the run knows: `if length(t) == 2 return t[1](t[2]) end` for each count up to a limit.
+# The tree of the call of a value that can be a function or a type, with a count that only the run knows: `if length(t) == 2 return t[1](t[2]) end` for each count up to a limit, and then the
+# call for each larger count.
 function make_open_value_tree(program::Program, call::Int, tuple_type::Int, first::Int)
     names = program.names
     statements = Node[]
@@ -452,17 +513,24 @@ function make_open_value_tree(program::Program, call::Int, tuple_type::Int, firs
     for count in first:first + OPEN_LIST_LIMIT
         push!(statements, make_count_branch(program, call, count))
     end
-    stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the call of a value with a list of more than ", make_number_text(OPEN_LIST_LIMIT), " values is not in the language yet"])), Node[])
-    stop.target = STOP_NOT_YET
-    push!(statements, stop)
+    push!(statements, make_node(NODE_RETURN, NAME_NOTHING, [make_counted_call(names, call)]))
     return make_function_tree(get_number!(names, SPREAD_NAME), make_spread_arguments(names, call, tuple_type), statements)
+end
+
+# The call of the first part of a made tuple with all other parts, in one piece of code for each count. Its second child is the list `Any[t...]...` with all parts, also the called one. The code
+# gives the address of these values and their count to the entry of the called value for each count (`write_counted_call!`).
+function make_counted_call(names::TextTable, call::Int)
+    list = make_node(NODE_LIST_ARRAY, NAME_ANY, [make_node(NODE_SPLAT, 0, [make_tuple_name(names)])])
+    values = join_nodes(make_part_values(names, 1), [make_node(NODE_SPLAT, 0, [list])])
+    add_given_keywords!(names, values, call)
+    return make_node(NODE_VALUE_CALL, 0, values)
 end
 
 # The tree of the call of a value that is a known function: `return f((t[2:end]...,)...)`, the call with the list by the name. A function of the language, such as `===`, has the calls of its counts.
 function make_named_function_tree(program::Program, call::Int, tuple_type::Int, name::Int)
     names = program.names
     arguments = make_spread_arguments(names, call, tuple_type)
-    if !is_language_name(name)
+    if !is_language_name(name) || writes_values(name) || joins_values(name) && length(arguments) == 1
         values = [make_node(NODE_SPLAT_TUPLE, 0, [make_node(NODE_SPLAT, 1, [make_tuple_name(names)])])]
         add_given_keywords!(names, values, call)
         # The name `nothing` of the `return` says that the call can give no value.
@@ -562,7 +630,7 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     end
     for index in 1:length(counts)
         if can_fit && throwing[index]
-            counted[index] = make_named_call(name, join_nodes(make_part_values(names, counts[index]), [make_given_list(names, call)]))
+            counted[index] = make_named_call(names, name, join_nodes(make_part_values(names, counts[index]), [make_given_list(names, call)]))
         end
         test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)]), make_node(NODE_INTEGER, counts[index], Node[])])
         push!(statements, make_node(NODE_IF, 0, [test, make_last_block(counted[index], gives_value), make_node(NODE_BLOCK, 0, Node[])]))
@@ -705,6 +773,191 @@ function make_push_tree(program::Program, call::Int, tuple_type::Int)
         push!(statements, make_node(NODE_FOR, value.name, [values, make_node(NODE_BLOCK, 0, [make_node(NODE_CALL, NAME_PUSH, [list, value])])]))
     end
     return make_list_call_tree(names, false, arguments, statements)
+end
+
+# Whether a function of the language takes a list whose count only the run knows.
+function takes_open_list(name::Int)
+    return joins_values(name) || writes_values(name)
+end
+
+# Whether a function writes the text of each of its values, one after the other: `string`, `error`, `print` and `println`.
+function writes_values(name::Int)
+    return name == NAME_STRING_CALL || name == NAME_ERROR || is_print_name(name)
+end
+
+# The tree of such a function with a list whose count only the run knows, such as `println(io, values...)`:
+#
+#     for value in (t[2:end]...,)
+#         print(t[1], value)
+#     end
+#     println(t[1])
+#
+# Without an output, `print(values...)` is `print(string(values...))`, so the text comes in one piece. When only the run knows whether `t[1]` is an output, a test chooses one of the two.
+# `string(values...)` prints into an `IOBuffer`, and `error(values...)` is `error(string(values...))`. So each value has the text that a call with this value alone gives it.
+function make_written_list_tree(program::Program, name::Int, tuple_type::Int)
+    names = program.names
+    parts = read_tuple_parts(names, tuple_type)
+    lines = ["function compute(parts::Int, rest::Int)"]
+    if name == NAME_ERROR
+        push!(lines, "error(string(parts...))")
+    elseif name == NAME_STRING_CALL
+        push!(lines, combine_texts(["io = IOBuffer()\n", make_print_loop(name, "io"), "\nreturn String(Base.take!(io))"]))
+    else
+        first = parts.repeated
+        if length(parts.types) > 0
+            first = parts.types[1]
+        end
+        if length(parts.types) > 0 && is_subtype(program, first, NAME_IO)
+            push!(lines, make_print_loop(name, "parts[1]"))
+        elseif !can_meet(program, first, NAME_IO)
+            push!(lines, make_joined_print(names, name))
+        else
+            push!(lines, combine_texts(["if length(parts) > 0 && parts[1] isa IO\n", make_print_loop(name, "parts[1]"), "\nelse\n", make_joined_print(names, name), "\nend"]))
+        end
+    end
+    push!(lines, "end")
+    tree = read_definitions(join_texts(lines, "\n"), names, true).definitions[1].tree
+    arguments = tree.children[1].children
+    arguments[1].children[1].name = tuple_type
+    tuple = make_name_node(arguments[1].name)
+    pop!(arguments)
+    set_walked_parts!(tree.children[3], tuple)
+    tree.name = get_number!(names, SPREAD_NAME)
+    return tree
+end
+
+# The loop of a print with a list, in which `rest` stands for the values, and for `println` the end of the line. `output` is the text of the output.
+function make_print_loop(name::Int, output::String)
+    loop = combine_texts(["for value in rest\nprint(", output, ", value)\nend"])
+    if name == NAME_PRINTLN
+        return combine_texts([loop, "\nprintln(", output, ")"])
+    end
+    return loop
+end
+
+# The print of a list without an output.
+function make_joined_print(names::TextTable, name::Int)
+    return combine_texts([get_text(names, name), "(string(parts...))"])
+end
+
+# Let the loops of such a tree go over the values of the tuple, without the first one when it is the output `parts[1]`.
+function set_walked_parts!(block::Node, tuple::Node)
+    for statement in block.children
+        if statement.kind == NODE_IF
+            set_walked_parts!(statement.children[2], tuple)
+            set_walked_parts!(statement.children[3], tuple)
+        elseif statement.kind == NODE_FOR
+            output = statement.children[2].children[1].children[1]
+            first = 0
+            if output.kind == NODE_INDEX
+                first = 1
+            end
+            statement.children[1] = make_node(NODE_SPLAT_TUPLE, 0, [make_node(NODE_SPLAT, first, [copy_tree(tuple)])])
+        end
+    end
+end
+
+# The tree of an operator with a list, such as `|(flags...)`. When only the run knows the count, it is:
+#
+#     if length(t) < 2
+#         if length(t) == 1
+#             return t[1]
+#         end
+#         throw(MethodError(|, t))
+#     end
+#     result = t[1] | t[2]
+#     for value in (t[3:end]...,)
+#         result = result | value
+#     end
+#     return result
+#
+# For a known count, it is `return t[1]` or `return (t[1] | t[2]) | t[3]`. Each `|` selects its method for its two values. The reader reads the tree from a text, in which `parts` is the tuple
+# and `rest` stands for the values behind those with an own type.
+function make_operator_tree(program::Program, call::Int, tuple_type::Int)
+    names = program.names
+    name = find_function_name(program, call)
+    parts = read_tuple_parts(names, tuple_type)
+    is_open = parts.repeated != 0
+    has_short_list = length(parts.types) < 2
+    count = get_larger(length(parts.types), 2)
+    lines = ["function compute(parts::Int, rest::Int)"]
+    if has_short_list
+        element = parts.repeated
+        if length(parts.types) == 1
+            element = parts.types[1]
+        end
+        if is_open
+            push!(lines, "if length(parts) < 2\nif length(parts) == 1")
+        end
+        push!(lines, "value = parts[1]")
+        for line in list_one_value_lines(program, name, element)
+            push!(lines, line)
+        end
+        if is_open
+            push!(lines, "end\nthrow(\"no value\")\nend")
+        end
+    end
+    if is_open || !has_short_list
+        operator = combine_texts(["(", get_text(names, name), ")"])   # `&(a, b)` is no call in Julia, and `(&)(a, b)` is one.
+        text = "parts[1]"
+        for index in 2:count
+            text = combine_texts([operator, "(", text, ", parts[", make_number_text(index), "])"])
+        end
+        if is_open
+            text = combine_texts(["result = ", text, "\nfor value in rest\nresult = ", operator, "(result, value)\nend\nreturn result"])
+        else
+            text = combine_texts(["return ", text])
+        end
+        push!(lines, text)
+    end
+    push!(lines, "end")
+    tree = read_definitions(join_texts(lines, "\n"), names, true).definitions[1].tree
+    arguments = tree.children[1].children
+    arguments[1].children[1].name = tuple_type
+    tuple = make_name_node(arguments[1].name)
+    pop!(arguments)
+    statements = tree.children[3].children
+    if is_open && has_short_list
+        block = make_refused_block(names, get_slot!(names, name, [NAME_ANY]))
+        thrown = statements[1].children[2].children
+        thrown[length(thrown)] = make_throw(make_node(NODE_CALL, block, [make_node(NODE_SPLAT, 0, [tuple])]))
+    end
+    if is_open
+        loop = statements[length(statements) - 1]
+        loop.children[1] = make_node(NODE_SPLAT_TUPLE, 0, [make_node(NODE_SPLAT, count, [tuple])])
+    end
+    tree.name = get_number!(names, SPREAD_NAME)
+    return tree
+end
+
+# The lines of such a text for a list with one value, which Julia gives back: a number, or for `|`, `&` and `xor` a whole number. `+(true)` is the `Int` 1, and `*` takes a text or a character too.
+# Julia also takes `missing` and some arrays there, and throws a `MethodError` for each other value. Here the run ends for all of them.
+function list_one_value_lines(program::Program, name::Int, type::Int)
+    lines = String[]
+    if name == NAME_PLUS && is_subtype(program, type, NAME_BOOL)
+        return ["return Int(value)"]
+    elseif name == NAME_PLUS && can_meet(program, type, NAME_BOOL)
+        push!(lines, "if value isa Bool\nreturn Int(value)\nend")
+    end
+    number = NAME_INTEGER
+    if name == NAME_PLUS || name == NAME_TIMES
+        number = NAME_NUMBER
+    end
+    if is_subtype(program, type, number)
+        push!(lines, "return value")
+        return lines
+    elseif can_meet(program, type, number)
+        push!(lines, combine_texts(["if value isa ", get_text(program.names, number), "\nreturn value\nend"]))
+    end
+    if name == NAME_TIMES
+        for text in [NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR]
+            if can_meet(program, type, text)
+                push!(lines, combine_texts(["if value isa ", get_text(program.names, text), "\nreturn string(value)\nend"]))
+            end
+        end
+    end
+    push!(lines, combine_texts(["stop_at_missing_form(\"the call of `", get_text(program.names, name), "` with a list of one value that is no number is not in the language yet\")"]))
+    return lines
 end
 
 # Whether one of many values for `push!` can have another type than the elements of its list, a `Vector` whose element type the compiler knows.
@@ -1043,7 +1296,7 @@ function compute_spread_result_type(program::Program, slot::Int)
         return make_call_error([answer.error_messages[1]])
     elseif answer.obstacle != 0
         return ""
-    elseif answer.result_type == NAME_NOTHING && is_spread_without_end(program, tree, answer)
+    elseif answer.result_type == NAME_NOTHING && is_spread_without_end(program, slot, tree, answer)
         return NEVER_RESULT
     end
     return get_text(names, answer.result_type)
@@ -1059,19 +1312,28 @@ function has_call_without_value(program::Program, slots::Vector{Int})::Bool
     return false
 end
 
-# Whether no call in a made tree comes back. `answer` is the answer about its body, which gives no value.
-function is_spread_without_end(program::Program, tree::Node, answer::FunctionAnswer)
+# Whether no call in the made tree of a slot `spread f(Tuple{A,B})` comes back. `answer` is the answer about its body, which gives no value.
+function is_spread_without_end(program::Program, slot::Int, tree::Node, answer::FunctionAnswer)
     if length(tree.children[3].children) == 0
         return false                         # `push!(list, ()...)` adds nothing
     end
     statement = tree.children[3].children[1]
     if is_throw(statement)
         return true
-    elseif statement.kind != NODE_RETURN || statement.name != NAME_NOTHING
+    elseif has_result(tree.children[3]) && (statement.kind != NODE_RETURN || statement.name != NAME_NOTHING)
         # The methods have a result, and no call gives one.
-        return has_result(tree.children[3]) && (get_text(program.names, tree.name) == CERTAIN_SPREAD_NAME || !has_call_without_value(program, answer.called_slots))
+        return get_text(program.names, tree.name) == CERTAIN_SPREAD_NAME || !has_call_without_value(program, answer.called_slots)
+    elseif statement.kind != NODE_RETURN
+        # No method has a result in its text, as `function stop_always() error("no") end`. A function of the language such as `push!` can come back without a call of a method.
+        name = find_function_name(program, get_spread_call(program.names, slot))
+        return (name == NAME_DECLARE || !is_language_name(name)) && !has_call_without_value(program, answer.called_slots) && has_endless_call(program, answer.called_slots)
     end
-    for slot in answer.called_slots
+    return has_endless_call(program, answer.called_slots)
+end
+
+# Whether one of the slots that a made tree calls never comes back.
+function has_endless_call(program::Program, slots::Vector{Int})::Bool
+    for slot in slots
         if ask(program, ASK_RESULT_TYPE, slot) == NEVER_RESULT
             return true
         end

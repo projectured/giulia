@@ -452,6 +452,11 @@ function check_taken_apart!(checker::FunctionChecker, node::Node)
     places = node.children[1].children
     source = node.children[2]
     type = get_checked_type(checker, source, find_value_type!(checker, source))
+    if has_own_elements(checker.program, type) && !can_have_own_elements(checker.program, type)
+        # A value of the program with an own `iterate` goes the way of a value of an open type, which takes the elements of this method.
+        node.children[2] = make_inner_node(source, NODE_TYPED_VALUE, PLACED_VALUE, [source, make_inner_node(source, NODE_NAME, NAME_ANY, Node[])])
+        type = find_value_type!(checker, node.children[2])
+    end
     types = find_taken_types!(checker, node, describe_value(checker, source), type, length(places))
     put_elements_call!(checker, node, type, length(places))
     has_values = source.kind == NODE_TUPLE
@@ -689,13 +694,13 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     return true
 end
 
-# Whether the types in a tuple at a place of a call can say if a method fits: the method has a tuple type there, or a type parameter that another value decides too, as in
-# `f(a::T, b::T) where {T}`.
+# Whether the types in a tuple at a place of a call can say if a method fits, or which type parameters it gets: the method has a tuple type there, or a type parameter that another value
+# decides too, as in `f(a::T, b::T) where {T}`, or that only the tuple gives, as the count `N` in `f(parts::NTuple{N,Any}) where {N}`.
 function reads_parts(program::Program, method::Int, place::Int, type::Int)
     if !can_hold_tuple(program.names, type)
         return false
     end
-    return needs_tuple_test(program, type, get_method_types(program, method)[place]) || shares_parameter(program, method, place)
+    return needs_tuple_test(program, type, get_method_types(program, method)[place]) || gives_part_types(program, method, place)
 end
 
 # Whether a method gives the value at a place the type of a type parameter that must also fit at another place, as `T` in `f(pair::T, list::Vector{T}) where {T}`. A value with the type
@@ -770,7 +775,7 @@ function selects_by_parts(program::Program, call::Int, methods::Vector{Int})
     return false
 end
 
-# Whether the types in a tuple at the place of a written type of an `invoke` give a type parameter of a method, as `T` in `f(pair::Tuple{T,Int}) where {T}`.
+# Whether the types in a tuple at a place give a type parameter of a method, as `T` in `f(pair::Tuple{T,Int}) where {T}`, or one that another place must agree with.
 function gives_part_types(program::Program, method::Int, place::Int)
     names = program.names
     signature = ask_signature(program, method)

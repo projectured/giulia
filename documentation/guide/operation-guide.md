@@ -14,7 +14,7 @@ commands in `~/shop`.
 | To | Run |
 | --- | --- |
 | start the server | `~/giulia/giulia start store &` |
-| check that it answers | `store/giulia branches` |
+| check that it answers | `store/giulia instances` |
 | print its process ID | `fuser store/lock` |
 | stop it | `fuser -k -TERM store/lock` |
 | remove unused data | `store/giulia collect` |
@@ -48,12 +48,17 @@ The server prints `The server is ready.` once it accepts commands. The first sta
 minute; later starts take about 0.1 seconds. A script can wait for the server like this:
 
 ```sh
-until store/giulia branches > /dev/null 2>&1; do sleep 0.2; done
+until store/giulia instances > /dev/null 2>&1; do sleep 0.2; done
 ```
+
+Do not use `giulia branches` for this check: it counts the tests of every branch, which can take up to a minute in a large program with errors.
 
 Without a running server, every command prints `no server has this store open` and exits with status 100.
 
 Only one server can open a store at a time. A second one prints `another server has this store open` and exits.
+
+The path of a store can have at most 100 bytes, because the system limits the path of a socket. With a longer path, the server prints `the path of the store is too long` with the path and
+exits with status 100.
 
 ## Stopping the server
 
@@ -246,7 +251,8 @@ To reduce memory use:
   tests, so that the next `test` starts sooner, but only if the branch then fits into this limit. With 0, no branch keeps it.
 
 If the system runs out of memory, the kernel kills one of these processes. The agent receives an error that mentions signal 9 or the outcome
-`crashed`; the store is not affected.
+`crashed`; the store is not affected. When the process was an instance with a backup, the field `reason` says that
+[the memory was full](../package/runtime/instance.md#the-reason-of-a-crash), and the instance keeps the variables from before the request.
 
 ## After a crash or a power failure
 

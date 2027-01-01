@@ -91,21 +91,58 @@ end
     calls = [("a*?", "", ["aaa", ""]), ("(?:a|)*?", "", ["aab"]), (raw"(ab|b)\w{2}", "", ["xbcd", "abcd"]), (raw".+\R", "", ["ab\r", "ab\r\n"]), (raw"(abc|b\1*)", "", ["b", "ab"]), (raw"(\S{0,2}){1,3}(\.|.)*+b", "", ["a"^200 * "b" * "a"^100]), ("(a|b)+c", "", ["ab"^20_000 * "c"]),
              ("(?:a?){3}?b", "", ["aab"]), (raw"^a$", "m", ["a\na\n", "\na", "a\r\na"]), (raw"a$", "", ["a\n", "a\n\n"]), (raw"a\Z|b\z", "", ["a\n", "b\n", "b"]), (raw"(?<=a|bc)(?<!xa)\w", "", ["xab bcd"]), (raw"(a)?(b)?\2", "", ["abb", "b"]),
              ("k", "i", ["K\u212a"]), ("[^k]", "i", ["K\u212aa"]), ("ß", "i", ["ẞ"]), (raw"\bé\B", "", ["é éa"]), (raw"a b # note", "x", ["ab"]), (raw"[ab]\"\\", "", ["b\"\\"]), ("", "", ["", "aé"]), (raw"(?i)a(?-i)b", "", ["Ab AB"]), (raw"\x{1F600}|\u00e9|\101|\e", "", ["😀éA\e"]),
-             ("(a{1,2}){2,3}", "", ["aaaaaaa"]), ("(?>a+)b|a", "", ["aaab", "aaa"]), ("(?<x>a)(b)(?<y>c)?", "", ["ab"])]
-    (; found, different) = compare_pattern_calls(COMPILED_PATTERNS, EXACT_PATTERNS, [make_pattern_call(call...) for call in calls])
-    @test different == 0
+             ("(a{1,2}){2,3}", "", ["aaaaaaa"]), ("(?>a+)b|a", "", ["aaab", "aaa"]), ("(?<x>a)(b)(?<y>c)?", "", ["ab"]),
+             (raw"(*CRLF)^((?>(?>Proxy-)?Authorization|(?>Set-)?Cookie): ).+$", "mi", ["Host: a\r\nCookie: b\nc\r\n\r\n", "Cookie: b\n", "x\nCookie: b"]), (raw"(*CRLF).+$", "m", ["a\rb\nc\r\nd", "\r\n\r\n"]), (raw"(*CR)^.$", "m", ["a\rb\nc\r\n"]), (raw"(*ANYCRLF)^.*$", "m", ["a\rb\nc\r\nd\u2028e"]),
+             (raw"(*ANY)^.*$", "m", ["a\vb\u2028c\r\nd"]), (raw"(*NUL)^.$", "m", ["a\0b\nc"]), (raw"(*LF)a$", "", ["a\n", "a\r\n"]), (raw"(*UTF8)(*CRLF)a\Z", "", ["a\r\n", "a\n"]), (raw"(*BSR_ANYCRLF)\R", "", ["\v\r\n\u2028\r"]), ("(*CRLF)a # b\nc\r\nd", "x", ["ad"]),
+             (raw"(*CRLF)[^\r]", "", ["\r\n\r\na"]), (raw"(*CRLF)[^\ra]", "", ["\r\n"]), (raw"(*ANYCRLF)\s$", "", ["\r\n"]), (raw"(*ANYCRLF)^\s*[^\r\n]+", "m", ["a\r\nb"])]
+    (; found, different, line_starts) = compare_pattern_calls(COMPILED_PATTERNS, EXACT_PATTERNS, [make_pattern_call(call...) for call in calls])
+    @test different == line_starts == (startswith(read_pcre_version(), "10.50") ? 1 : 0)
     @test found > length(calls)
 end
 
+@testset "a difference from the line start of PCRE2 10.50 has a name, and no other difference has it" begin
+    # The pattern with another form of its line starts gives what the pattern itself gives, when PCRE2 finds each line start. So the answers of Giulia take the place of those of stock Julia here.
+    random, checked = MersenneTwister(1), 0
+    for _ in 1:600
+        pattern, flags, texts... = split(draw_pattern_call(random, 8), '\1')
+        pattern = string(rand(random, ("(*ANY)", "(*ANYCRLF)")), rand(random, ("^", "(?:^|b)", "\\s*^")), replace(pattern, r"^(\(\*\w+\))+" => ""))
+        flags = 'm' in flags ? flags : string(flags, 'm')
+        other = write_line_starts(pattern, flags)
+        other === nothing && continue
+        call, other_call = join([pattern, flags, texts...], '\1'), join([other, flags, texts...], '\1')
+        (outcome, text), (other_outcome, other_text) = search_each_place(EXACT_PATTERNS, call), search_each_place(EXACT_PATTERNS, other_call)
+        outcome == other_outcome == Giulia.passed || continue
+        checked += 1
+        startswith(read_pcre_version(), "10.50") && continue
+        # A text with a `-` has bytes that belong to no character, and PCRE2 looks behind no such byte. Each text has two answers.
+        @test all(startswith(texts[(place + 1) ÷ 2], '-') || has_equal_results(answer, other_answer) for (place, (answer, other_answer)) in enumerate(zip(split(text, '\2')[2:end], split(other_text, '\2')[2:end])))
+    end
+    @test checked > 300
+    line_start = raw"(?:\A|(?<=\v)(?!\z))"
+    @test write_line_starts(raw"(*ANY)^a[^b]\^\Q^\E(?-m)^(?m:^)^", "m") == "(*ANY)$(line_start)a[^b]\\^\\Q^\\E(?-m)^(?m:$line_start)^"
+    @test write_line_starts("(*ANY)(?m)^|(a(?-m)b|^)^", "") == "(*ANY)(?m)$line_start|(a(?-m)b|^)$line_start"
+    @test all(isnothing, (write_line_starts("^a", "m"), write_line_starts("(*CRLF)^a", "m"), write_line_starts("(*ANY)^a", ""), write_line_starts("(*ANY)[^a]", "m")))
+    # The answers that stock Julia with PCRE2 10.50 and Giulia gave for the same call.
+    call = make_pattern_call(raw"(*ANYCRLF)^.*$", "m", ["a\rb\nc\r\nd\u2028e"])
+    own = "1 <a> Int64[] RegexMatch(\"a\") 0 Any[] true | 1 <c> Int64[] RegexMatch(\"c\") 0 Any[] | 5 <c> Int64[] RegexMatch(\"c\") 0 Any[]"
+    find_cause(own; call = call, place = 2, version = "10.50 2026-12-01") = find_pattern_cause(EXACT_PATTERNS, call, place, own; version)
+    @test find_cause(own) == LINE_START_CAUSE
+    @testset "$name" for (name, cause) in ("PCRE2 has another version" => find_cause(own; version = "10.49 2026-10-21"), "a match begins at another place" => find_cause(replace(own, "5 <c>" => "4 <c>")),
+            "a match has another group" => find_cause(replace(own, "0 Any[] true" => "1 [1] true")), "the print of the pattern differs" => find_cause(own; place = 1), "the pattern has no line start" => find_cause(own; call = replace(call, "^" => "")),
+            "the line ends are those of Julia" => find_cause(own; call = replace(call, "(*ANYCRLF)" => "")))
+        @test cause == ""
+    end
+end
+
 @testset "a wrong pattern has the text and the offset of stock Julia" begin
-    patterns = ["(a", "a)", "[a", "[z-a]", raw"[a-\d]", raw"[\w-a]", "[[:foo:]]", "[:alpha:]", "[[.a.]]", "*a", "a**", "a{3,1}", "a{65536}", "(?", "(?z)", "(?<", "(?<>a)", "(?<1>a)", "(?<a", "(?<a>b)(?<a>c)", "(?<=a+)", "(?<=a|b*)c", "\\", "a\\", raw"\y", raw"(a)\2", raw"\x{110000}",
+    patterns = ["(a", "a)", "[a", "[z-a]", raw"[a-\d]", raw"[\w-a]", "[[:alpha:]-z]", raw"[\w-\x{110000}]", raw"[\w-\Qa\E]", "[[:foo:]]", "[:alpha:]", "[[.a.]]", "*a", "a**", "a{3,1}", "a{65536}", "(?", "(?z)", "(?<", "(?<>a)", "(?<1>a)", "(?<a", "(?<a>b)(?<a>c)", "(?<=a+)", "(?<=a|b*)c", "\\", "a\\", raw"\y", raw"(a)\2", raw"\x{110000}",
                 "[a\\", "(?i", "(?#a", "((?:a)", "a|*"]
     (; wrong, other_texts, different) = compare_pattern_calls(COMPILED_PATTERNS, STOCK_PATTERNS, [make_pattern_call(pattern, "", [""]) for pattern in patterns])
     @test (; wrong, other_texts, different) == (; wrong = length(patterns), other_texts = 0, different = 0)
 end
 
 @testset "a form that the library does not have is an error" begin
-    forms = [raw"\K" => raw"\K", raw"a\p{L}" => raw"\p", raw"\X" => raw"\X", raw"\h" => raw"\h", raw"\N" => raw"\N", raw"\G" => raw"\G", "(?R)" => "(?R", "(?1)" => "(?1", "(?|a|b)" => "(?|", "(*UTF)a" => "(*", "(?*a)" => "(?*", "(?<*a)" => "(?<*", "(a)(?(1)b)" => "(?(", "[[:punct:]]" => "[:punct:]"]
+    forms = [raw"\K" => raw"\K", raw"a\p{L}" => raw"\p", raw"\X" => raw"\X", raw"\h" => raw"\h", raw"\N" => raw"\N", raw"\G" => raw"\G", "(?R)" => "(?R", "(?1)" => "(?1", "(?|a|b)" => "(?|", "(*SKIP)a" => "(*SKIP)", "a(*CRLF)" => "(*", "(*CRLF" => "(*", "(?*a)" => "(?*", "(?<*a)" => "(?<*", "(a)(?(1)b)" => "(?(", "[[:punct:]]" => "[:punct:]"]
     results = run_calls(COMPILED_PATTERNS, ["run_pattern" => make_pattern_call(pattern, "", ["a"]) for (pattern, form) in forms])
     @test [result.text for result in results] == ["Giulia has no `$form` in a pattern" for (pattern, form) in forms]
     @test all(result -> result.exception == "ErrorException", results)

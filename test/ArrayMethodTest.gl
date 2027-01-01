@@ -1,0 +1,120 @@
+# Tests of a call of an array type, such as `Vector{Int}(row)`, with methods of the program. `Vector{T}(undef, count)` is a form of the language. Stock Julia runs the same tests
+# (`compare_language_tests` of the folder `comparison`).
+
+struct ArrayRow{T}
+    cells::Vector{T}
+end
+
+struct ArrayRange
+    first::Int
+    last::Int
+end
+
+function Base.Vector{T}(row::ArrayRow) where {T}
+    result = Vector{T}(undef, length(row.cells))
+    for place in 1:length(row.cells)
+        result[place] = row.cells[place]
+    end
+    return result
+end
+
+# The array has the type of the cells.
+function Base.Vector(row::ArrayRow{T}) where {T}
+    return Vector{T}(row)
+end
+
+# The first cells of a row.
+function Base.Vector{T}(row::ArrayRow, count::Int) where {T}
+    result = T[]
+    for place in 1:count
+        push!(result, row.cells[place])
+    end
+    return result
+end
+
+function Base.Vector{Int}(range::ArrayRange)
+    result = Int[]
+    for number in range.first:range.last
+        push!(result, number)
+    end
+    return result
+end
+
+struct ArrayGrid <: AbstractMatrix{Int}
+    count::Int
+end
+
+@noinline function hide_array_value(value)
+    return value
+end
+
+function make_array(::Type{V}, value) where {V}
+    return V(value)
+end
+
+function make_array_of(::Type{T}, value) where {T}
+    return Vector{T}(value)
+end
+
+function change_each(change::F, values) where {F}
+    result = Any[]
+    for value in values
+        push!(result, change(value))
+    end
+    return result
+end
+
+# The name of the exception of a call.
+function catch_array_error(change)::String
+    try
+        change()
+    catch exception
+        return string(typeof(exception))
+    end
+    return "no exception"
+end
+
+function test_array_method_makes_an_array_of_the_type()
+    numbers = Vector{Int}(ArrayRow([1, 2]))
+    values = Vector{Any}(ArrayRow([1, 2]))
+    values[1] = "a"
+    return numbers == [1, 2] && typeof(numbers) == Vector{Int} && typeof(values) == Vector{Any} && values[1] == "a" && values[2] == 2
+end
+
+function test_array_method_without_braces_takes_the_type_of_the_cells()
+    texts = Vector(ArrayRow(["a", "b"]))
+    push!(texts, "c")
+    return typeof(texts) == Vector{String} && texts == ["a", "b", "c"]
+end
+
+function test_array_method_for_one_type_in_braces()
+    return Vector{Int}(ArrayRange(2, 4)) == [2, 3, 4] && catch_array_error(() -> Vector{Any}(hide_array_value(ArrayRange(2, 4)))) == "MethodError"
+end
+
+function test_array_method_takes_a_list()
+    values = (ArrayRow([1, 2, 3]), 2)
+    return Vector{Int}(values...) == [1, 2] && typeof(Vector{Any}(ArrayRow([1, 2]), (1,)...)) == Vector{Any}
+end
+
+function test_array_method_with_a_type_parameter()
+    row = ArrayRow([1, 2])
+    return make_array(Vector{Int}, row) == [1, 2] && typeof(make_array(Vector{Any}, row)) == Vector{Any} && make_array_of(Int, row) == [1, 2] &&
+           typeof(make_array_of(Any, hide_array_value(row))) == Vector{Any}
+end
+
+function test_array_type_as_a_value()
+    made = change_each(Vector{Any}, [ArrayRow([1, 2]), ArrayRow([3, 4])])
+    kind = hide_array_value(Vector{Int})
+    return length(made) == 2 && typeof(made[2]) == Vector{Any} && (made[2]::Vector{Any})[1] == 3 && kind(ArrayRow([5, 6])) == [5, 6] && kind(ArrayRange(1, 2)) == [1, 2]
+end
+
+# The array keeps its type, so a value of another type has no place in it.
+function test_array_method_that_always_throws()
+    return catch_array_error(() -> Vector{Int}(ArrayRow(["a"]))) == "MethodError" && catch_array_error(() -> Vector{String}(hide_array_value(ArrayRow([1])))) == "MethodError"
+end
+
+# An array with two dimensions is no value for a place of the type `Vector{Int}`.
+function test_matrix_is_no_vector()
+    return catch_array_error(() -> convert(Vector{Int}, hide_array_value(ArrayGrid(2)))) == "MethodError" &&
+           catch_array_error(() -> ArrayRow{Int}(hide_array_value(ArrayGrid(2)))) == "MethodError" && catch_array_error(() -> hide_array_value(ArrayGrid(2))::Vector{Int}) == "TypeError"
+end

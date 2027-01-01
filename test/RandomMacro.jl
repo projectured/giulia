@@ -170,12 +170,18 @@ function make_update(place, depth)
     return string(target, choose(place, (" += ", " -= ", " *= ", " |= ", " >>>= ", " ÷= ")), make_macro_value(place, depth))
 end
 
+"A label in the block of a loop, with or without a jump to it from the same block. No other label has its name, because two labels of a function have different names, and each jump needs its label."
+function make_jump(place)
+    name = string("again", choose(place, 1:99999))
+    return choose(place, ("@label $name", "@label $name\na && @goto $name", "a && @goto $name\n@label $name", "@label $name\n@goto $name"))
+end
+
 "A loop with `=`, with more than one variable, or with a mark."
 function make_short_loop(place, depth)
     list() = make_macro_value(place, 0)
     head = choose(place, (() -> string("for x = ", list()), () -> string("for x in ", list(), ", y in ", list()), () -> string("for x = ", list(), ", (y, z) = ", list(), ", i in 1:3"), () -> string("@simd for x in ", list())))()
     can_leave = !startswith(head, "@")
-    block = join([make_update(place, depth - 1); can_leave && is_chosen(place, 0.5) ? choose(place, ("break", "a && break", "if a\n continue\n end")) : "f1(x)"], "\n")
+    block = join([make_update(place, depth - 1); can_leave && is_chosen(place, 0.5) ? choose(place, ("break", "a && break", "if a\n continue\n end", make_jump(place), make_jump(place), make_jump(place))) : "f1(x)"], "\n")
     return string(head, "\n", block, "\nend")
 end
 

@@ -39,3 +39,12 @@ function Base.setindex!(items::SubArray{T,P,I}, item::S, place::Int)::SubArray{T
     items.parent[items.indices[place]] = item
     return items
 end
+
+function Base.write(io::IO, part::SubArray)::Int
+    return write(io, collect(part))
+end
+
+# The text of some bytes that are no `Vector`, such as `view(codeunits(text), 1:3)`.
+function Base.String(bytes::A)::String where {P, I, A<:SubArray{UInt8,P,I}}
+    return String(collect(bytes))
+end

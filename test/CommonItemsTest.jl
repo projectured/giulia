@@ -2,7 +2,7 @@
 
 load_helpers("LibraryCalls")
 
-const COMMON_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl")
+const COMMON_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "joinedset.gl", "generator.gl", "fold.gl")
 
 const COMMON_FUNCTIONS = """
     function open_value(value)::Any
@@ -12,7 +12,7 @@ const COMMON_FUNCTIONS = """
     function describe_common(items::I, others::J)::String where {I, J}
         found = intersect(items, others)
         if found isa AbstractSet
-            return string("a set ", sort(collect(found)))
+            return string(typeof(found), " ", sort(collect(found)))
         end
         return string(typeof(found), " ", found)
     end

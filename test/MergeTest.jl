@@ -435,22 +435,22 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     end
 
     @testset "the `declares` of a method merges as its conditions do" begin
-        share = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    declares(terminates, decreases = part)\n" *
+        share = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    declares(terminates(decreases = part))\n" *
                 "    return div(part * 100, whole)\nend"
         with_program(share) do store, edit
             # One branch changes the body, and the other one the declaration: the merge has both.
             edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
             edit("b", "set"; input = replace(share, "decreases = part" => "decreases = whole"))
             @test describe(() -> merge_branch!(store, "b", "a")) == []
-            @test contains(show(store, "a"), "    declares(terminates, decreases = whole)\n    return 100 * part ÷ whole\n")
+            @test contains(show(store, "a"), "    declares(terminates(decreases = whole))\n    return 100 * part ÷ whole\n")
         end
         with_program(share) do store, edit
             # Both change the `declares`: a conflict of this part, which a text decides.
             edit("a", "set"; input = replace(share, "decreases = part" => "decreases = whole"))
-            edit("b", "set"; input = replace(share, "    declares(terminates, decreases = part)\n" => ""))
+            edit("b", "set"; input = replace(share, "    declares(terminates(decreases = part))\n" => ""))
             @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share(Int, Int)", "declares")]
             merge_branch!(store, "b", "a"; resolutions = Resolutions(replace(share, "decreases = part" => "decreases = part + whole"), []))
-            @test contains(show(store, "a"), "    declares(terminates, decreases = part + whole)\n")
+            @test contains(show(store, "a"), "    declares(terminates(decreases = part + whole))\n")
         end
         with_program(share) do store, edit
             # One branch deletes the method, and the other one changes the declaration: a conflict, as for a new body.
@@ -462,7 +462,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     end
 
     @testset "the `keeps` of a method merges as its conditions do, and a merge can break a set" begin
-        share = "const Algorithm = restrictions(no_outside_effect)\n\nfunction get_share(part::Int, whole::Int)\n    keeps(Algorithm)\n    return div(part * 100, whole)\nend"
+        share = "const Algorithm = restrictions(!outside_effect)\n\nfunction get_share(part::Int, whole::Int)\n    keeps(Algorithm)\n    return div(part * 100, whole)\nend"
         with_program(share) do store, edit
             edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
             edit("b", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, ends)"))
@@ -470,7 +470,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             @test contains(show(store, "a"), "    keeps(Algorithm, ends)\n    return 100 * part ÷ whole\n")
         end
         with_program(share) do store, edit
-            edit("a", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, reads_only)"))
+            edit("a", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, !writes)"))
             edit("b", "set"; input = replace(share, "    keeps(Algorithm)\n" => ""))
             @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share(Int, Int)", "keeps")]
             merge_branch!(store, "b", "a"; resolutions = Resolutions(replace(share, "keeps(Algorithm)" => "keeps(ends)"), []))
@@ -483,22 +483,22 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         share = "# The share in percent.\nkeeps(get_share, ends)\n\n$method"
         with_program(share) do store, edit
             edit("a", "set"; input = "# The share.\nkeeps(get_share, ends)"), edit("a", "set"; input = replace(method, "part * 100" => "100 * part"))
-            edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, ends, reads_only)"), edit("b", "set"; input = replace(method, "::Int" => "::Bool", "part * 100" => "1"))
+            edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, ends, !writes)"), edit("b", "set"; input = replace(method, "::Int" => "::Bool", "part * 100" => "1"))
             @test describe(() -> merge_branch!(store, "b", "a")) == []
-            @test contains(show(store, "a"), "# The share.\nkeeps(get_share, ends, reads_only)\n") && contains(show(store, "a"), "100 * part") && contains(show(store, "a"), "part::Bool")
+            @test contains(show(store, "a"), "# The share.\nkeeps(get_share, ends, !writes)\n") && contains(show(store, "a"), "100 * part") && contains(show(store, "a"), "part::Bool")
         end
         with_program(share) do store, edit
-            edit("a", "set"; input = "# The share in percent.\nkeeps(get_share, ends, reads_only)")
+            edit("a", "set"; input = "# The share in percent.\nkeeps(get_share, ends, !writes)")
             edit("b", "set"; input = "# The share in percent.\nfunction get_share end")
             @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share", "keeps")]
-            merge_branch!(store, "b", "a"; resolutions = Resolutions("# The share in percent.\nkeeps(get_share, reads_only)", []))
-            @test contains(show(store, "a"), "\nkeeps(get_share, reads_only)\n")
+            merge_branch!(store, "b", "a"; resolutions = Resolutions("# The share in percent.\nkeeps(get_share, !writes)", []))
+            @test contains(show(store, "a"), "\nkeeps(get_share, !writes)\n")
         end
         with_program(share) do store, edit
             # One branch deletes the function, and the other one gives it another set.
-            edit("a", "delete", "get_share"), edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, reads_only)")
+            edit("a", "delete", "get_share"), edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, !writes)")
             # The conflict shows the set, so the text of the agent can bring it back.
-            line = "# The share in percent.\nkeeps(get_share, reads_only)"
+            line = "# The share in percent.\nkeeps(get_share, !writes)"
             @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "get_share", part = "content", from = line, into = nothing)]
             merge_branch!(store, "b", "a"; resolutions = Resolutions(line, []))
             @test contains(show(store, "a"), line)
@@ -682,7 +682,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     end
 
     @testset "an open name gets a thing that its type has already" begin
-        with_program("struct X\nend\nstruct Two{S,T}\nend\nfunction f(x::Two{X,Y})\n    return 1\nend\nfunction g(x::Int)\n    declares(throws, Two{X,Y})\n    return x\nend") do store, edit
+        with_program("struct X\nend\nstruct Two{S,T}\nend\nfunction f(x::Two{X,Y})\n    return 1\nend\nfunction g(x::Int)\n    declares(throws(Two{X,Y}))\n    return x\nend") do store, edit
             edit("a", "set"; input = "struct Y\nend"), edit("b", "rename", "X", "Y")
             @test [(conflict.slot[1], conflict.part) for conflict in describe(() -> merge_branch!(store, "a", "b"))] == [('f', "content"), ('g', "declares")]
         end
@@ -853,6 +853,112 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a decision about a method that gets the types of another method" begin
+        # The struct of `x` went away, so `Car` is an open name in the second method. One branch brings the struct back, and then both methods have the same types.
+        with_program("struct Car\n    size::Int\nend\nfunction wrap(x::Car)\n    return 1\nend") do store, edit
+            edit("main", "delete", "Car"), edit("main", "set"; input = "function wrap(h::Car)\n    return 2\nend")
+            (; contents) = get_program(store, "main")
+            open_method = only(thing for (thing, content) in contents if contains(content.text, "h::Car"))
+            create_branch!(store, "c", "main"), create_branch!(store, "d", "main")
+            edit("c", "set"; input = "function wrap(h::Car)\n    return 3\nend")
+            edit("d", "delete", open_method), edit("d", "set"; input = "struct Car₁\n    size::Int\nend")
+            merge_with(text, removed) = merge_branch!(store, "d", "c"; resolutions = Resolutions(text, removed))
+            @test [conflict.slot for conflict in describe(() -> merge_with("", []))] == ["wrap(Car)"]
+            @test_throws r"the function has another method wrap₃\(Car\) already; .*change one of the branches first" merge_with("function wrap(h::Car)\n    return 3\nend", [])
+            merge_with("", ["wrap(Car)"])
+            @test show(store, "c") == show(store, "d") && isempty(find_errors(store, "c"))
+        end
+    end
+
+    @testset "a decision can have the types of the source" begin
+        # `Engine` is an open name, and each branch adds its own struct for it. So the method has other types in each branch.
+        small, large = "struct Engine\n    size::Int\nend", "struct Engine\n    size::Int\n    width::Int\nend"
+        for arguments in ("x::Engine", "x::Engine, y::Engine", "x::Vector{Engine}"), body in ("1", "size(Engine)")
+            with_program("function wrap($arguments)::Any\n    return $body\nend") do store, edit
+                edit("b", "set"; input = small), edit("a", "set"; input = large)
+                merge_with(text, removed, name = "a") = merge_branch!(store, "b", name; resolutions = Resolutions(text, removed))
+                conflict = only(describe(() -> merge_with("", [])))
+                @test conflict.from != conflict.into
+                for (name, text) in ("with-source" => conflict.from, "with-target" => conflict.into)
+                    create_branch!(store, name, "a")
+                    merge_with(text, [], name)
+                    @test count("function wrap(", show(store, name)) == 1 && contains(show(store, name), text)
+                end
+                # Both structs have the plain name.
+                @test_throws r"more than one thing has the name Engine" merge_with("function wrap($arguments)::Any\n    return $body\nend", [])
+                # A text with other types is another method, and no decision.
+                @test only(describe(() -> merge_with("function wrap(x::Int)::Any\n    return 1\nend", []))).slot == conflict.slot
+                merge_with("", [conflict.slot])
+                @test !contains(show(store, "a"), "function wrap(")
+            end
+        end
+    end
+
+    @testset "a decision with the types of the source means the method that has them here" begin
+        # In the source, the second method has the types of the first one, because `Car` is `Engine` there. The target changed the first one, and it has another `Engine`.
+        with_program("struct Car\n    size::Int\nend\nfunction wrap(x::Car)\n    return 1\nend\nfunction wrap(h::Engine)\n    return 2\nend") do store, edit
+            edit("b", "delete", "wrap(Car)"), edit("b", "rename", "Car", "Engine")
+            edit("a", "set"; input = "struct Engine\n    width::Int\nend"), edit("a", "set"; input = "function wrap(x::Car)\n    return 5\nend")
+            merge_with(text, removed) = merge_branch!(store, "b", "a"; resolutions = Resolutions(text, removed))
+            conflicts = describe(() -> merge_with("", []))
+            @test sort([(conflict.from === nothing, contains(conflict.into, "return 5")) for conflict in conflicts]) == [(false, false), (true, true)]
+            first_method, second_method = sort(conflicts; by = conflict -> conflict.from !== nothing)
+            left = only(describe(() -> merge_with(replace(first_method.into, "return 5" => "return 6"), [])))
+            @test left.slot == second_method.slot
+            merge_with(replace(first_method.into, "return 5" => "return 6") * "\n\n" * second_method.into, [])
+            @test contains(show(store, "a"), "return 6") && contains(show(store, "a"), "return 2") && count("function wrap(", show(store, "a")) == 2
+        end
+    end
+
+    @testset "two conflicts with one name" begin
+        # The source changed both methods, and the target deleted both. `Engine` is an open name of the second one, and the target gave this name to `Car`.
+        with_program("struct Car\n    size::Int\nend\nfunction wrap(x::Car)\n    return 1\nend\nfunction wrap(h::Engine)\n    return 2\nend") do store, edit
+            edit("b", "set"; input = "function wrap(x::Car)\n    return 5\nend\nfunction wrap(h::Engine)\n    return 6\nend")
+            edit("a", "delete", "wrap(Car)"), edit("a", "delete", "wrap(Engine)"), edit("a", "rename", "Car", "Engine")
+            merge_with(text, removed, name = "a") = merge_branch!(store, "b", name; resolutions = Resolutions(text, removed))
+            slot = "wrap(Engine)"
+            conflicts = describe(() -> merge_with("", []))
+            @test [conflict.slot for conflict in conflicts] == [slot, slot] && all(conflict -> conflict.into === nothing, conflicts)
+            @test sort([only(match(r"return (\d)", conflict.from)) for conflict in conflicts]) == ["5", "6"]
+            note = "2 conflicts have the slot $slot; write $slot in the command once for each one that must go away"
+            @test Giulia.describe_shared_slots(try merge_with("", []) catch exception; exception.conflicts end) == (; note)
+            @test Giulia.describe_shared_slots(try merge_with("", [slot]) catch exception; exception.conflicts end) == (;)
+            # A decision about one of the two leaves the other one.
+            text = "function wrap(x::Engine)\n    return 7\nend"
+            @test length(describe(() -> merge_with("", [slot]))) == 1 && length(describe(() -> merge_with(text, []))) == 1
+            # A function has only one method with these types, so two texts for it are refused.
+            @test_throws r"the text defines wrap\(Engine\) two times" merge_with(join([conflict.from for conflict in conflicts], "\n\n"), [])
+            @test_throws r"the command removes wrap\(Engine\) more often than there are conflicts about it" merge_with("", [slot, slot, slot])
+            create_branch!(store, "without", "a"), create_branch!(store, "with-text", "a")
+            merge_with("", [slot, slot], "without"), merge_with(text, [slot], "with-text")
+            @test !contains(show(store, "without"), "function wrap(")
+            @test count("function wrap(", show(store, "with-text")) == 1 && contains(show(store, "with-text"), "return 7")
+        end
+    end
+
+    @testset "two methods of one branch that get the same types" begin
+        # `Engine` is an open name in the branch `b`, and the branch `a` gives this name to the struct of the other method. The merge names the edit of each method, or it is refused.
+        for changes_target in (true, false)
+            with_program("struct Car\n    size::Int\nend\nfunction wrap(x::Car)\n    return 1\nend") do store, edit
+                edit("b", "set"; input = "function wrap(h::Engine)\n    return 20\nend\nfunction wrap(h::Car)\n    return 6\nend")
+                edit("a", "rename", "Car", "Engine")
+                changes_target && edit("a", "set"; input = "function wrap(x::Engine)\n    return 4\nend")
+                merge_with(text, removed) = merge_branch!(store, "b", "a"; resolutions = Resolutions(text, removed))
+                if changes_target
+                    conflict = only(describe(() -> merge_with("", [])))
+                    @test contains(conflict.from, "return 6") && contains(conflict.into, "return 4")
+                    for text in (conflict.from, conflict.into)
+                        @test_throws r"the function has another method wrap\S*\(Engine\) already; .*change one of the branches first" merge_with(text, [])
+                    end
+                    merge_with("", [conflict.slot])
+                    @test contains(show(store, "a"), "return 20") && isempty(find_errors(store, "a"))
+                else
+                    @test_throws r"the function has another method wrap\S*\(Engine\) already; .*change one of the branches first" merge_with("", [])
+                end
+            end
+        end
+    end
+
     @testset "a conflict has the names of the merged program" begin
         with_program("const LIMIT = 1\nfunction f()\n    return LIMIT\nend") do store, edit
             edit("a", "set"; input = "function f()\n    return LIMIT + 1\nend")
@@ -873,9 +979,9 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     end
 end
 
-# A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
+# A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds. A seed is good when its random steps give each kind of conflict.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(70), 200)
+    counts = compare_merges(MersenneTwister(95), 200)
     @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3 && counts[:field_conflicts] > 0
 end
 

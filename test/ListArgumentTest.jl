@@ -157,6 +157,40 @@ end
     @test find_call_differences(REPEATED_METHODS, REPEATED_CALLS) == []
 end
 
+# In Julia, `texts::Vararg{String,N}` takes the same values as `texts::String...`, and `N` is their count.
+const COUNTED_METHODS = """
+    stop_inside(texts::Vararg{String,N}) where {N} = error(string("Internal error: ", texts[1]))
+    count_texts(texts::Vararg{String,N}) where {N} = N
+    function name_count(first::Int, texts::Vararg{String,N}; size = 1) where {N}
+        find = other -> N + other
+        if N == 0
+            return "none"
+        end
+        return string(N, " ", first, " ", size, " ", texts, " ", find(1))
+    end
+    function add_counted(items::Vararg{Int,N}) where {N}
+        requires(length(items) > 0)
+        return count_all(items...) + N
+    end
+    count_all(items::Vararg{Int}) = length(items)
+    keep_texts(items::Vararg) = items
+    count_equal(items::Vararg{T,N}) where {T,N} = N
+    count_nameless(::Int, ::Vararg{Any,N}) where {N} = "a number and others"
+    """
+const COUNTED_CALLS = ["stop_inside(\"a\", \"b\")", "count_texts()", "count_texts(\"a\", \"b\")", "count_texts(hide(1))", "count_texts(\"a\", hide(\"b\"), \"c\")", "count_texts([\"a\", \"b\"]...)", "name_count(1)",
+                       "name_count(1, \"a\", \"b\"; size = 3)", "name_count(hide(1), hide(\"a\"))", "name_count(hide(\"a\"))", "add_counted(1, 2, 3)", "count_all()", "keep_texts(1, \"a\")", "count_equal(1, 2)",
+                       "count_equal(hide(1), \"a\")", "count_nameless(1)", "count_nameless(1, 2, \"a\")", "hasmethod(count_texts, Tuple{String,String})", "hasmethod(count_texts, Tuple{Int})"]
+
+@testset "an argument with the type Vararg{T,N}" begin
+    @test find_call_differences(COUNTED_METHODS, COUNTED_CALLS) == []
+    # A second type with the count needs a comparison of the counts.
+    for text in ("function f(first::NTuple{N,Int}, items::Vararg{Int,N}) where {N}\n    return 1\nend\n", "function f(items::Vararg{Int,2})\n    return 1\nend\n",
+                 "function f(items::Vararg{Int,N}) where {N}\n    return Val{N}\nend\n")
+        message = only(Compiler.read_definitions(text, Compiler.make_program().names).error_messages)
+        @test (text, contains(message, "write each other argument as `items::Int...`")) == (text, true)
+    end
+end
+
 "The errors of the program with one method more, without the slot and the line."
 find_added_errors(text, methods = REPEATED_METHODS) = [message for (_, _, message) in find_errors(ask_about(VALUES_START * methods * text))]
 find_body_errors(body, methods = REPEATED_METHODS) = find_added_errors("function f(x::Int)\n$body\nend\n", methods)
@@ -200,20 +234,20 @@ const DECLARED_METHODS = """
         return Change()
     end
     function read_lists(action::Action, lists::Vector{Int}...)
-        declares(reads_only)
+        declares(!writes)
         return act!(action, lists[2])
     end
     function count_lists!(action::Action, counter::Counter, lists...)
-        declares(writes, counter)
+        declares(writes(counter))
         counter.total = length(lists)
         return act!(action, [1])
     end
     function change_lists!(action::Action, lists::Vector{Int}...)
-        declares(writes, lists)
+        declares(writes(lists))
         return act!(action, lists[1])
     end
     function read_unnamed(action::Action, count::Int, ::Vector{Int}...)
-        declares(reads_only)
+        declares(!writes)
         return act!(action, [count])
     end
     function add_positive(first::Int, others::Int...)
@@ -366,9 +400,9 @@ const SPREAD_ERRORS = [
     "return same((1, \"a\")...)" => "there is no same(Int, String); same exists as same(#1, #1)",
     "return Point((1,)...)" => "Point has 2 fields, it gets 1 values",
     "throw((\"a\", 1)...)" => "`throw` needs 1 values",
-    "return (+)((1,)...)" => "`+` needs two values",
-    "return (+)([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
-    "return +([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
+    "return (+)(()...)" => "`+` needs two values",
+    "return (-)([1, 2]...)" => "the call of `-` with a list whose count only the run knows is not in the language yet",
+    "return -([1, 2]...)" => "the call of `-` with a list whose count only the run knows is not in the language yet",
     "return pair(nothing...)" => "`...` needs a tuple, a pair, an array, a text, a character, a number or a value with an `iterate`, nothing gives Nothing"]
 
 @testset "the errors of a call with a list" begin
@@ -510,9 +544,20 @@ const LIST_METHODS = """
         end
         return numbers
     end
+    function stop_always()
+        error("always")
+    end
+    function stop_rest(first, rest...)
+        error(string("stopped at ", first))
+    end
+    function call_for_text(action::F, parts::Vector{Any})::String where {F<:Function}
+        return action(parts...)
+    end
     """
 
 const LIST_CALLS = [
+    "stop_always(Any[]...)", "stop_always(Any[1]...)", "stop_rest([1, 2]...)", "stop_rest(Any[]...)", "call_for_text(stop_always, Any[])", "call_for_text(stop_always, Any[1])", "call_for_text(stop_rest, Any[1])",
+    "call_for_text(stop_rest, Any[])", "call_for_text(hide(stop_always), Any[])", "call_for_text(() -> error(\"a closure\"), Any[])", "call_for_text(string, Any[1, 'a'])",
     "pair([1, 2]...)", "pair([1]...)", "pair(Int[]...)", "pair(1, [2]...)", "pair([1]..., [\"a\"]...)", "pair([1, 2, 3]...)", "pair([\"a\"]...)", "pair(\"ab\"...)", "pair(hide((1, 2))...)",
     "pair(hide([1.5])...)", "pair(hide(7)...)", "pair(hide(\"é\")...)", "pass_pair()", "pass_pair(1)", "pass_pair(1, 'a')", "pass_pair(1, 2, 3)",
     "pass()", "pass(1)", "pass(1, 2)", "pass(1, 2, 3)", "pass(1, 2, 3, 4)", "pass(1, 2, 3, \"a\")", "pass(1, 'a')", "pass('a')", "pass(\"a\", \"b\")", "pass(\"a\")", "pass(\"a\", \"b\", \"c\")",
@@ -532,7 +577,7 @@ const LIST_CALLS = [
 end
 
 const LIST_ERRORS = [
-    "return string(make_numbers(x)...)" => "the call of `string` with a list whose count only the run knows is not in the language yet",
+    "return div(make_numbers(x)...)" => "the call of `div` with a list whose count only the run knows is not in the language yet",
     "return no_such(make_numbers(x)...)" => "there is no function or struct no_such",
     "return no_such(x, make_numbers(x)...; width = 1)" => "there is no function or struct no_such",
     "return no_such((1, 2)...)" => "there is no function or struct no_such"]

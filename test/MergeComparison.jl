@@ -130,8 +130,11 @@ function check_merged_parts(bases, source, target, merged; is_decided = false, i
         is_changed(program, version) = is_side_part(part) ? haskey(program.contents, thing) : part == PART_CONTENT || version !== nothing && !has_left_name(program)
         has_edit(program, version) = is_changed(program, version) && any(base -> !is_version(program, version, base), old)
         has_source_edit, has_target_edit = has_edit(source, from), has_edit(target, into)
-        # Two methods with the same types. The number of the one of the target stays.
-        part == PART_CONTENT && (has_twin(target, thing, from, merged) || from === nothing && has_twin(source, thing, into, merged) && is_version(merged, new, into)) && continue
+        # Two methods with the same types. The number of the one of the target stays. The edit of each side is there, perhaps under the number of the other method.
+        if part == PART_CONTENT && (has_twin(target, thing, from, merged) || from === nothing && has_twin(source, thing, into, merged) && is_version(merged, new, into))
+            is_decided || is_replaced || is_used || foreach(((version, has_side_edit),) -> check_kept_method(merged, thing, version, has_side_edit), ((from, has_source_edit), (into, has_target_edit)))
+            continue
+        end
         part == PART_CONTENT && new === nothing && any(program -> has_equal_method(merged, program, thing), (source, target)) && continue
         # An agent can also choose a version with other types, and then the method has another number. But each method comes from one of the two sides.
         if is_decided && any(program -> is_method(get_part(program, thing, PART_CONTENT)), (source, target, merged))
@@ -159,6 +162,25 @@ function check_merged_parts(bases, source, target, merged; is_decided = false, i
         takes_source = is_replaced || is_used && !haskey(target.contents, thing)
         any(version -> is_version(merged, new, version), allowed) || takes_source && (is_version(merged, new, from) || is_version(source, from, new)) ||
             error("a wrong version of the part $part of $thing: $(describe_versions([("old" => version for version in old)..., "from" => from, "into" => into, "merged" => new]))")
+    end
+end
+
+"Stop when the merged program has the edit of a method under no number. No conflict named it, so nobody would know that it went away."
+function check_kept_method(merged, thing, version, has_edit)
+    !has_edit || version === nothing || any(content -> is_method(content) && is_version(merged, content, version), values(merged.contents)) ||
+        error("an edit of the method $thing went away, and no conflict names it: $(version.text)")
+end
+
+"""
+Stop when a request from an older program holds and does not give what the same edit gives as a branch of its own with a merge. A request refuses more than a merge, so only a request
+that holds must agree with it.
+"""
+function check_request_as_merge(merged, other)
+    merged === nothing && return
+    other === nothing && error("the request holds, and the merge of the same edit has conflicts")
+    for thing in list_things(merged.program, other.program), part in (PART_NAME, PART_PLACE, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
+        version, other_version = get_part(merged.program, thing, part), get_part(other.program, thing, part)
+        get_hash(version) == get_hash(other_version) || error("the request and the merge give two versions of the part $part of $thing: $(describe_versions(["request" => version, "merge" => other_version]))")
     end
 end
 
@@ -206,10 +228,32 @@ function find_number_ancestors(origins, number)
 end
 
 """
+Edits for two branches whose merge has to compare the types of two methods, or `nothing`: one edit before the second branch starts, then the edits of the source, and those of the target. They use the
+name of a struct that the program does not have.
+
+- `:twins`: both branches change a method for a struct. The source also gets a second method, for the open name, and the target gives the struct this name. So the two methods of the source get the same
+  types.
+- `:same_names`: a method has the open name as its type. Each branch gets a struct of its own with this name, and changes the method. So the method has other types in each branch.
+"""
+function make_branch_edits(random, kind, checked)
+    open_names = [name for name in [RANDOM_NAMES["struct"]; "D"; "E"; "F"] if isempty(get_live_things(checked.program, name))]
+    structs = show_names(checked, sort!([thing for (thing, content) in checked.program.contents if content.definition isa StructDefinition]))
+    (isempty(open_names) || kind == :twins && isempty(structs)) && return nothing
+    open_name, name = rand(random, open_names), rand(random, RANDOM_NAMES["function"])
+    make_method(type) = "function $name(value::$type)\n    return $(rand(random, 0:9))\nend\n"
+    if kind == :twins
+        type = rand(random, structs)
+        return (["set"], make_method(type)), [(["set"], make_method(type) * make_method(open_name))], [(["rename", type, open_name], ""), (["set"], make_method(open_name))]
+    end
+    make_struct() = "struct $open_name\n    $(rand(random, RANDOM_NAMES["field"]))::Int\nend\n"
+    return (["set"], make_method(open_name)), [(["set"], make_struct() * make_method(open_name))], [(["set"], make_struct() * make_method(open_name))]
+end
+
+"""
 Make random edits, requests and merges in three branches. Stop at the first fault. Return how often each kind of step came.
 """
 function compare_merges(random, step_count)
-    counts = Dict(name => 0 for name in (:edits, :refused, :requests, :stopped_requests, :merges, :conflicts, :field_conflicts, :decisions, :unclear, :same_types))
+    counts = Dict(name => 0 for name in (:edits, :refused, :requests, :stopped_requests, :merges, :conflicts, :field_conflicts, :decisions, :unclear, :twins, :same_names, :same_types))
     programs, origins, branches = [make_checked_program(Giulia.EMPTY_PROGRAM.program)], Dict(1 => Int[]), [1, 1, 1]
     function try_edit(checked, arguments, input)
         try
@@ -236,11 +280,32 @@ function compare_merges(random, step_count)
             return nothing, exception.conflicts
         end
     end
+    next_merge = nothing
     for _ in 1:step_count
         branch, choice = rand(random, 1:3), rand(random)
+        source_branch = rand(random, setdiff(1:3, branch))
+        if next_merge !== nothing
+            (source_branch, branch), choice, next_merge = next_merge, 1.0, nothing
+        end
         number = branches[branch]
         target, ancestors = programs[number], find_number_ancestors(origins, number)
-        if choice < 0.4
+        if choice < 1 && rand(random) < 0.02
+            kind = rand(random, (:twins, :same_names))
+            edits = make_branch_edits(random, kind, programs[branches[source_branch]])
+            edits === nothing && continue
+            common_edit, source_edits, target_edits = edits
+            edited = try_edit(programs[branches[source_branch]], common_edit...)
+            edited === nothing && continue
+            add_program!(source_branch, edited, branches[source_branch])
+            # The other branch starts again from this program, and the next step merges the two branches.
+            branches[branch] = branches[source_branch]
+            next_merge = source_branch, branch
+            for (place, edits) in ((source_branch, source_edits), (branch, target_edits)), edit in edits
+                edited = try_edit(programs[branches[place]], edit...)
+                edited === nothing || add_program!(place, edited, branches[place])
+            end
+            counts[kind] += 1
+        elseif choice < 0.4
             edited = try_edit(target, choose_random_edit(random, target)...)
             edited === nothing || (add_program!(branch, edited, number); counts[:edits] += 1)
         elseif choice < 0.7
@@ -256,6 +321,15 @@ function compare_merges(random, step_count)
                 exception isa EditException && contains(exception.message, r"is not empty now|has another method") || rethrow()
                 nothing, [exception]
             end
+            # The same edit as a branch of its own, and then a merge.
+            seed = rand(random, UInt64)
+            as_merge, _ = try
+                try_merge(() -> merge_programs([old], edited.program, target, number; seed))
+            catch exception
+                exception isa EditException && contains(exception.message, r"is not empty now|has another method") || rethrow()
+                nothing, []
+            end
+            check_request_as_merge(merged, as_merge)
             if merged === nothing
                 old_number == number && error("a request from the newest program has a conflict: $conflicts")
                 counts[:stopped_requests] += 1
@@ -266,7 +340,6 @@ function compare_merges(random, step_count)
             add_program!(branch, merged, number)
             counts[:requests] += 1
         else
-            source_branch = rand(random, setdiff(1:3, branch))
             source_number = branches[source_branch]
             source, source_ancestors = programs[source_number].program, find_number_ancestors(origins, source_number)
             haskey(ancestors, source_number) && continue

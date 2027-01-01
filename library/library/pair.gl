@@ -123,3 +123,20 @@ end
 function Base.convert(::Type{Pair{A,B}}, pair::Pair{A,B})::Pair{A,B} where {A, B}
     return pair
 end
+
+# A pair has two places.
+function Base.length(pair::Pair)::Int
+    return 2
+end
+
+function firstindex₇₁₇₃(pair::Pair)::Int
+    return 1
+end
+
+function Base.lastindex(pair::Pair)::Int
+    return 2
+end
+
+function reverse₇₁₇₇(pair::Pair{A,B})::Pair{B,A} where {A, B}
+    return Pair{B,A}(pair.second, pair.first)
+end

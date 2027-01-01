@@ -12,7 +12,7 @@
 #   julia --project test/run-measures.jl record --new               the same for each exact row without a record, such as a new row
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
-# stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
+# stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `library`, `queries`, `whole-texts`, `quiet-edits`,
 # `closures`, `open-calls`, `open-builds`, `first-set`, `circles`, `errors`, `open-properties`, `kept-tests`, `repeated-tests`, `field-names`, `listed-callers`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, or one for the edits of `cycles`, and stops when the job has fewer than 4. Run `times` in a job with 8
@@ -395,6 +395,32 @@ function measure_late_edits(edit_count)
     end
 end
 
+"""
+Make the first edit of a branch many times, and then show the whole branch. Each time the branch has the name of a deleted one, whose program is newer than the one of the new branch. A request
+that gets no copy of the holder of `main` reads only what an edit needs, and then the `show` reads the rest.
+"""
+function measure_first_edits()
+    with_counted_server(; program = REACHING_PROGRAM) do server
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        function use_branch(index)
+            answer = run_command(server.folder, "set", "agent", "--from", PROGRAM_NUMBERS[server.folder]; input = make_edit(1000 + index))
+            run_command(server.folder, "show", "agent")
+            return answer
+        end
+        run_command(server.folder, "show", "main", "wrap")
+        run_command(server.folder, "branch", "agent", "main")
+        use_branch(0)
+        for index in 1:warm_count+counted_count
+            run_command(server.folder, "delete-branch", "agent")
+            run_command(server.folder, "branch", "agent", "main")
+            answer = measure_run!(() -> use_branch(index), samples, server, index, warm_count)
+            occursin(r"^\{\"program\": .*\"errors\": \[\]", answer) || push!(CHECK_FAILURES, "the first edit of a branch makes no program: $(first(answer, 500))")
+        end
+        return make_request_results("the first edit and the first `show` of a branch with the name of a deleted one, $FUNCTION_COUNT functions", samples)
+    end
+end
+
 run_git(folder, arguments...) = run(pipeline(addenv(`git -C $folder $(collect(String, arguments))`, "GIT_AUTHOR_NAME" => "agent", "GIT_AUTHOR_EMAIL" => "agent",
                                                     "GIT_COMMITTER_NAME" => "agent", "GIT_COMMITTER_EMAIL" => "agent"); stdout = devnull))
 
@@ -437,6 +463,49 @@ function measure_git()
                     make_request_results("`load` of $COMMIT_COUNT commits in one command, for each commit", each_commit)]
         end
     end
+end
+
+"""
+Load the library of this checkout into an empty store, and bring `startswith` with all that it uses into an empty branch, both many times. Most definitions of the library use many others through open
+calls, so these are the edits and the merges with the most uses. A library that grows makes both dearer. Then change one small function in the branch with the library: the price of this edit must not
+follow the size of the library. After this, the branch gets a method of `getindex` with a warning in its exact code. Each answer names the callers of this code, and the many uses of `getindex` in the
+library must not make this dear.
+"""
+function measure_library()
+    files = mktempdir()
+    cp(joinpath(PROJECT, "library"), joinpath(files, "library"))
+    run_git(files, "init", "-q")
+    run_git(files, "add", "-A")
+    run_git(files, "commit", "-q", "-m", "library")
+    loads, merges, edits, warned_edits = RequestSamples(), RequestSamples(), RequestSamples(), RequestSamples()
+    warm_count, counted_count = LOAD_RUNS
+    warned_code = "struct Grid{T}\n    value::T\nend\nfunction Base.getindex(grid::Grid{T}, index::Int)::Int where {T}\n    return grid.value.size + index\nend\nfunction read_grid()\n    return Grid{Int}(1)[2]\nend"
+    small_function(number) = "function add_number(x::Int)\n    return x + $number\nend"
+    for index in 1:warm_count+counted_count
+        with_counted_server() do server
+            answer = measure_run!(() -> run_command(server.folder, "load", joinpath(files, "library"), "library"), loads, server, index, warm_count)
+            occursin("\"commits\": ", answer) || push!(CHECK_FAILURES, "the library does not load: $(first(answer, 500))")
+            number = read_program(answer)
+            run_command(server.folder, "branch", "other", "main")
+            answer = measure_run!(() -> run_command(server.folder, "merge", "library", "other", "--only", "startswith", "--with-used"), merges, server, index, warm_count)
+            occursin("\"with_used\": 0, ", answer) && occursin("\"errors\": []", answer) || push!(CHECK_FAILURES, "`startswith` does not come with all that it uses: $(first(answer, 500))")
+            for value in 1:2
+                number = read_program(run_command(server.folder, "set", "library", "--from", number; input = small_function(value)))
+            end
+            answer = measure_run!(() -> run_command(server.folder, "set", "library", "--from", number; input = small_function(3)), edits, server, index, warm_count)
+            occursin("\"slot\": \"add_number(Int)\", \"change\": \"changed\"", answer) || push!(CHECK_FAILURES, "the edit of the library does not change one function: $(first(answer, 500))")
+            for input in (warned_code, small_function(4), small_function(5))
+                number = read_program(run_command(server.folder, "set", "library", "--from", number; input))
+            end
+            answer = measure_run!(() -> run_command(server.folder, "set", "library", "--from", number; input = small_function(6)), warned_edits, server, index, warm_count)
+            occursin("\"warnings\": [{\"slot\": \"read_grid()\", \"line\": 2, ", answer) || push!(CHECK_FAILURES, "the edit of the library does not name the caller with the warning: $(first(answer, 500))")
+        end
+    end
+    rm(files; recursive = true)
+    return [make_request_results("`load` of the library into an empty store", loads);
+            make_request_results("`merge` of `startswith` of the library with all that it uses into an empty branch", merges);
+            make_request_results("`set` of one small function in the branch with the library", edits);
+            make_request_results("`set` of one small function in the library with a warning of an exact code", warned_edits)]
 end
 
 "Edit 100 functions of the branch `other` from its program with the number, with another text for each index, and return the number of the new program."
@@ -678,6 +747,50 @@ function measure_first_set()
         occursin("\"errors\": []", answer) || push!(CHECK_FAILURES, "the program where the run selects much has an error")
         return [MeasureResult("answers that the first edit writes, a program where the run selects much", count_states(server.folder))]
     end
+end
+
+"The types of the program of `measure_test_after_start`."
+const CALLED_TYPE_COUNT = 200
+
+"""
+Add a test that calls a type which only the run knows, as the first request after a start of the server. The plan of such a test asks for the constructors of each type that the test has as a value.
+The store has these answers from the test before it, so the server computes only what the new test needs. Each run has a server of its own.
+"""
+function measure_test_after_start()
+    types = join(("Item$index" for index in 1:CALLED_TYPE_COUNT), ", ")
+    test(name) = "function test_$name()\n    types = Any[$types]\n    return make_item(types[1], [1, 2]) isa Item1{Int}\nend\n"
+    # The check of the program asks for no code of a constructor with a type parameter. Only the plan of a test does.
+    make_type(index) = """
+        struct Item$index{T}
+            items::Vector{T}
+            count::Int
+            function Item$index{T}(items::Vector{T}) where {T}
+                count = 0
+                for place in 1:length(items)
+                    if items[place] == items[1] && place > $index
+                        count = count + $index
+                    elseif place % 2 == 0
+                        count = count - place
+                    end
+                end
+                return new(items, count)
+            end
+        end
+        function Item$index(items::Vector{T}) where {T}
+            return Item$index{T}(items)
+        end
+        """
+    program = join(make_type(index) for index in 1:CALLED_TYPE_COUNT) *
+              "function make_item(type, value)\n    return type(value)\nend\n" * test("before")
+    samples = RequestSamples()
+    for _ in 1:(IS_EXACT ? 1 : 5)
+        with_counted_server(; program) do server
+            IS_EXACT && wait_until_quiet!(server)
+            answer = measure_request!(() -> send_edit(server.folder, "set"; input = test("after")), samples, server)
+            occursin("\"passed\": 2, ", answer) || push!(CHECK_FAILURES, "a test after a start of the server did not pass: $(last(answer, 500))")
+        end
+    end
+    return make_request_results("a new test that calls one of $CALLED_TYPE_COUNT types, after a start of the server", samples)
 end
 
 "The answers of all checks in the store of a folder."
@@ -1391,14 +1504,14 @@ end
 The groups, and the parts of each one. No part uses a server of another part, so an exact run does some parts at the same time. The groups with the longest
 parts stand first, because a long part that starts last makes the run longer.
 """
-const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" => [() -> measure_late_edits(1), () -> measure_late_edits(20)],
+const GROUPS = ["git" => [measure_git], "library" => [measure_library], "disk" => [measure_disk], "late-edits" => [() -> measure_late_edits(1), () -> measure_late_edits(20), measure_first_edits],
                 "programs" => [() -> measure_programs(filter(program -> program.is_compiler, MEASURE_PROGRAMS)),
                                () -> measure_programs(filter(program -> !program.is_compiler, MEASURE_PROGRAMS))],
                 "reports" => [() -> measure_reports(label, program) for (label, program) in LABELED_PROGRAMS],
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "repeated-tests" => [measure_repeated_tests], "field-names" => [measure_field_names], "listed-callers" => [measure_listed_callers], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds, measure_open_checks], "first-set" => [measure_first_set, measure_test_after_start], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "kept-tests" => [measure_kept_tests], "repeated-tests" => [measure_repeated_tests], "field-names" => [measure_field_names], "listed-callers" => [measure_listed_callers], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],

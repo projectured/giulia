@@ -10,6 +10,7 @@ load_helpers("ProgramEditUse")
         # As the other programs with the whole server, it searches for free memory seldom, because the compiler makes many values.
         readlines(addenv(`$path`, "GIULIA_SEARCH_EACH" => "1000000"))
     end
+    @test filter(!endswith(" passed"), outcomes) == String[]
     # A check without an outcome is not in the list `CHANGE_CHECKS`.
-    @test sort(outcomes) == sort(["$(found[1]) passed" for found in eachmatch(r"^function (check_\w+)\(\)"m, program)])
+    @test find_wrong_outcomes(outcomes, program) == []
 end

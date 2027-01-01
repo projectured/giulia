@@ -262,7 +262,7 @@ function find_nearest_type(program::Program, type::Int, other::Int, is_limit_typ
             found = find_type_above(program, above, name)
         end
         if found != 0
-            return join_type_parts(names, name, current, found)
+            return join_type_parts(program, name, current, found)
         end
         current = find_next_supertype(program, current)
     end
@@ -285,19 +285,32 @@ function find_next_supertype(program::Program, type::Int)
 end
 
 # The type of a name with the parts that two types below it have both. The other parts stay open: `AbstractBox{Int}` is above a `Box{Int}` and a `Crate{Int}`, and `Box` above a `Box{Int}` and
-# a `Box{String}`.
-function join_type_parts(names::TextTable, name::Int, type::Int, other::Int)
+# a `Box{String}`. An open part before one that both have gets the limit of its type parameter: `Stack{<:Real,String}` for a `Stack{T<:Real,A}`.
+function join_type_parts(program::Program, name::Int, type::Int, other::Int)
+    names = program.names
     if type == other && !names_unknown_type(names, type)
         return type
     end
     parts = get_parts_above(names, type, name)
     others = get_parts_above(names, other, name)
+    last = length(parts)
+    while last > 0 && (parts[last] != others[last] || names_unknown_type(names, parts[last]))
+        last = last - 1
+    end
+    if last == 0
+        return name
+    end
+    parameters = list_type_parameters(program, name)
     joined = Int[]
-    for index in 1:length(parts)
+    for index in 1:last
         if parts[index] == others[index] && !names_unknown_type(names, parts[index])
             push!(joined, parts[index])
         else
-            push!(joined, make_limit(names, NAME_ANY))
+            limit = replace_parameters(names, parameters[index].children[1].name, parameters, joined)
+            if !is_limit(names, limit)
+                limit = make_limit(names, limit)
+            end
+            push!(joined, limit)
         end
     end
     return make_braces_type(names, name, joined)
@@ -308,8 +321,13 @@ function widen_open_parts(program::Program, type::Int)::Int
     names = program.names
     if is_unknown_type(names, type)
         return widen_open_parts(program, get_unknown_limit(names, type))
+    elseif is_empty_union(names, type)
+        return type
     elseif is_union_type(names, type)
         members = get_member_types(names, type)
+        if length(members) == 0
+            return type
+        end
         widened = members[1]
         for member in members
             widened = find_nearest_type(program, widened, member, true)
@@ -329,7 +347,7 @@ function widen_open_parts(program::Program, type::Int)::Int
         end
         return make_joined_tuple(names, parts)
     elseif has_braces(names, type) && leaves_part_open(program, type) || names_unknown_type(names, type)
-        return join_type_parts(names, get_type_name(names, type), fill_open_parts(program, type), fill_open_parts(program, type))
+        return join_type_parts(program, get_type_name(names, type), fill_open_parts(program, type), fill_open_parts(program, type))
     end
     return type
 end

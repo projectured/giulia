@@ -393,7 +393,7 @@ typedef struct MeasureRecord {
     const struct MeasureRecord *outer;  // the record of the group before it
 } MeasureRecord;
 
-// Which exceptions can leave a method that declares `throws_nothing` or `throws`: a constant of its code.
+// Which exceptions can leave a method that declares `!throws` or `throws`: a constant of its code.
 typedef struct {
     int64_t slot;
     int64_t kinds;                      // for each kind of fault whose exception can leave the method, the bit with the number of the kind
@@ -509,6 +509,7 @@ typedef struct {
     int64_t last_number;                // that of the last new entry; no other entry gets it, also when its entry goes out of the list
     int64_t uncounted;                  // what `count_memory` leaves out: the bytes of the exceptions that ended a check before a call, which no method threw, and
                                         // those of a move that only a traced run makes, less the bytes that an array did not take because it grew in its place
+    int64_t beside;                     // the bytes of the code that `run_beside_method` runs, which no method with `makes` made
 } TouchedValues;
 // Takes the text of one `print` of a program.
 typedef void TakeOutput(const char *bytes, int64_t size);
@@ -672,13 +673,13 @@ typedef struct Machine {
     void (*arrive_at_check)(char **table);
     // `objectid` of a value of an open type uses this one.
     int64_t (*compute_open_object_id)(char **table, char *value);
-    // The declaration `no_outside_effect` or `same_result` that is active in the run, or 0: the slot of the method that declares, and the number of
+    // The declaration `!outside_effect` or `same_result` that is active in the run, or 0: the slot of the method that declares, and the number of
     // the fact times `CONDITION_PLACE_UNIT`. At the safety level 2, the code of a method that declares one of them and of a test writes the word
     // at its start and writes the old value back at its end, and the code of a C function without the pure declaration ends the run when the
     // word is not 0. `objectid` of a value that can change and a read of the value of a `WeakRef` end the run when the fact is `FACT_SAME_RESULT`.
     // A test that declares nothing about its effect can print, so its word is this number below 0.
     int64_t active_declaration;
-    // The same for the declaration of what a method changes, `reads_only` or `writes`. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
+    // The same for the declaration of what a method changes, `!writes` or `writes`. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
     // of a value that can change end the run when the word is not 0.
     int64_t active_writes_declaration;
     // The code of a method that declares what it changes uses this one, at the safety level 2. It gives a number of the content of the value
@@ -739,8 +740,9 @@ typedef struct Machine {
     char *(*write_field)(char **table, int64_t slot, char *value, char *new_value, const int64_t *types);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
-    // The code of a method that declares `makes_nothing` or `makes` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that
+    // The code of a method that declares `!makes` or `makes` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that
     // the run took for its values until now. A search for free memory does not change the number, and an array that grows in its place counts as one that moves.
+    // It leaves out the bytes of the code that `run_beside_method` runs.
     int64_t (*count_memory)(char **table);
     // `unsafe_string` uses this one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
     Text *(*copy_c_text)(char **table, const char *address, bool has_count, int64_t count, int64_t type);
@@ -877,11 +879,13 @@ typedef struct Machine {
     // the values stand behind the types.
     char *(*select_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
     bool (*has_method_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
-    // `set_search_limit!` uses this one. It gets the bytes that the run takes between two searches of the common memory, or 0. The entries 188 and 189 are empty.
+    // `set_search_limit!` uses this one. It gets the bytes that the run takes between two searches of the common memory, or 0. The entry 189 is empty.
     void (*set_search_limit)(char **table, int64_t size);
     // `new{typeof(a), typeof(b)}(a, b)` uses this one: `make_type` for `count` type parameters.
     int64_t (*make_computed_type)(char **table, const int64_t *form, const int64_t *types, int64_t count);
-    void *empty_entries_before_questions[2];
+    // `Base._empty_items!` of the library uses this one. The elements of the array from `first` to `last` get no value, and the array has `count` elements then.
+    void (*empty_items)(char **table, char *items, int64_t first, int64_t last, int64_t count, char *nothing);
+    void *empty_entry_before_questions;
     // The questions about a type that only the run knows, such as `supertype(T)`, use the next one. `runtime/TypeQuestion.h` describes it.
     int64_t (*ask_type)(char **table, int64_t question, const char *asked, const char *other);
     // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`, or that of `uniontypes(T)` for the slot 0.
@@ -945,7 +949,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 }
 
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
-// `FAULT_SYMBOL`, for `FAULT_DECLARES`, for `FAULT_TEXT_BOUNDS`, for `FAULT_ARGUMENT`, for `FAULT_UNDEFINED` and for `FAULT_FIELD_BOUNDS`. The code and the machine give these numbers to `stop`:
+// `FAULT_SYMBOL`, for `FAULT_DECLARES`, for `FAULT_TEXT_BOUNDS`, for `FAULT_ARGUMENT`, for `FAULT_UNDEFINED`, for `FAULT_VARIABLE` and for `FAULT_FIELD_BOUNDS`. The code and the machine give these numbers to `stop`:
 //   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array, of the tuple or of the text
 //   FAULT_NUMBER                                       the number, and the number of `make_conversion_number` for the function of Julia that
 //                                                      throws the exception and for the two types
@@ -960,6 +964,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
 //   FAULT_UNDEFINED                                    the number of a struct and the slot of the name of its field, or a number of `enum UndefinedRead`
+//   FAULT_VARIABLE                                     the address of the name of a variable without a value: a constant text of the code, or a symbol
 //   FAULT_LANGUAGE_LIMIT                               0, because the machine has the text of the reason
 //   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
 //                                                      the value, whose print is the text of the fault
@@ -981,7 +986,7 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
-             FAULT_STACK, FAULT_TYPE = 26, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
+             FAULT_STACK, FAULT_VARIABLE, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
              FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_NOT_YET, FAULT_MAINTAINS, FAULT_NO_NUMBER, FAULT_OVERFLOW,
              FAULT_FIELD_BOUNDS, FAULT_FILE, FAULT_CONSTANT };
 // What a run did with a computed constant that it can not do: its computation needed its own value, the run wrote into the value, or the value has a task that did not end.
@@ -991,7 +996,7 @@ enum ConstantFault { CONSTANT_NEEDS_ITSELF = 1, CONSTANT_IS_WRITTEN, CONSTANT_HA
 enum UndefinedRead { UNDEFINED_ELEMENT, UNDEFINED_FIELD = -1, UNDEFINED_THROWN = -2 };
 // The step 0 of a loop, a count of elements that is negative or too large, an index of an array that is no whole number, whose text the machine has, and a type
 // without a definite number of fields, as an abstract type.
-enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS };
+enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS, ARGUMENT_NO_VALUE };
 // The number `first` of `refuse_call`: the address of the called value, which is the first value then, the address of the text of the reason, or the slot of the block
 // of a call that no method fits. `compiler/LlvmHelper.gl` has the same numbers.
 //
@@ -1002,13 +1007,17 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 //
 // `REFUSED_KEYWORDS` is for the call of a value with keywords. `first` is the address of the list of the values, the called one first, `count` is their count, and `called` is the address
 // of the tuple with the keywords, or 0 for a call without keywords that a closure with an argument such as `rest...` refuses. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry
-// of the called value for such a call, so only a value without this entry refuses it.
+// of the called value for such a call, so only a value without this entry refuses it. A `count` below 0 says that a constructor with keywords and any number of values can take the
+// call, which the language does not have yet for a type that only the run makes. `CALL_WITH_LIST` asks in the same way for the entry for this count of values, for a call without keywords.
 //
-// `REFUSED_LIST_WITH_NAMES` is `REFUSED_LIST` for a call with keywords whose names only the run knows: `count` is the address of the tuple with them.
-enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST, REFUSED_KEYWORDS, CALL_WITH_KEYWORDS, REFUSED_LIST_WITH_NAMES };
+// `REFUSED_LIST_WITH_NAMES` is `REFUSED_LIST` for a call with keywords whose names only the run knows: `count` is the address of the tuple with them. The high 32 bits
+// of `first` are the slot of the called type when the names of the block have only the numbers of its type parameters, and 0 else.
+enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST, REFUSED_KEYWORDS, CALL_WITH_KEYWORDS, REFUSED_LIST_WITH_NAMES, CALL_WITH_LIST };
 
-// The marks in the place of the count in a list of calls: the entry for each count without an entry of its own, and the entry for each call with keywords.
-enum CallMark { CALL_WITH_EACH_COUNT = -1, CALL_WITH_NAMES = -2 };
+// The marks in the place of the count in a list of calls: the entry for each count without an entry of its own, and the entry for each call with keywords. `CALL_WITH_FEWER` has no entry:
+// Julia has more constructors for the type than the library. `CALL_WITH_MANY` is the entry of a function without `...` that has a method for so many values that a call with a list has no branch
+// for their count. It takes only the counts of its methods.
+enum CallMark { CALL_WITH_EACH_COUNT = -1, CALL_WITH_NAMES = -2, CALL_WITH_FEWER = -3, CALL_WITH_MANY = -4 };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -1077,6 +1086,8 @@ void prepare_calls(size_t memory_size);
 void allow_made_types(void);
 void refuse_made_types(const char *reason);
 void forget_known_types(void);
+bool has_known_types(void);
+void read_known_types(Program *program);
 void record_made_types(void);
 bool has_unnamed_need(void);
 bool has_long_names(void);
@@ -1340,6 +1351,16 @@ void start_value_samples(char **table);
 void end_value_samples(char **table);
 AddWaitingCalls add_waiting_calls;
 
+// The place behind the call in `call_list_entry` of `Machine.c`, whose frame starts with its size in words.
+extern __attribute__((visibility("hidden"))) const char list_entry_return[];
+
+// Goes over the frame of this function to the call in the code that waits for it, when `instruction` is the last byte of the call in the function. `stack` is the stack pointer there.
+static inline void leave_list_frame(const char **instruction, const char *const **stack) {
+    if (*instruction + 1 != list_entry_return) return;
+    *stack += (int64_t)**stack;
+    *instruction = *(*stack)++ - 1;
+}
+
 // What `LiveValue.h` gives about the runs of a function: the most bytes that lived after a search, and the bytes that the run took until then. Then the list of the second run: the calls that waited at
 // this moment, and the words that `write_live_groups` writes, or none.
 enum { LIVE_WORD_ROOM = 1 << 26 };
@@ -1394,6 +1415,8 @@ void give_back_free_memory(void);
 void delay_searches(int64_t reserve, int64_t percent);
 void end_search_delay(void);
 void watch_free_memory(int64_t size, int64_t reserve);
+int64_t count_memory(char **table);
+int64_t count_memory_kills(void);
 const Fault *get_fault(void);
 // The reason of the last fault for a process that has no names of the program: a broken condition names the slot of its method and the place
 // of the condition.
@@ -1466,6 +1489,7 @@ float compute_single_power(float x, int64_t n);
 int64_t compute_whole_power(int64_t x, int64_t p);
 void compare_test_runs(const char *code_path, const char *agent_folder);
 int run_client(int argument_count, char **arguments);
+void check_store_path(void);
 int answer_help(int count, char **words);
 const char *find_help_page(const char *command, int64_t *size);
 _Noreturn void run_program(int connection, const char *folder);

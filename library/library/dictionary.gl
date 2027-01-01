@@ -102,39 +102,9 @@ function make_dictionary₈₃₄₃(first, entries::T) where {T<:Tuple}
     return make_joined_dictionary(entries)
 end
 
-# A dictionary from entries of different types. A list from a rule has the nearest type above its elements, and this is the type that Julia gives the keys and the values here:
-# `Dict(1 => 2, 1.5 => 3)` is a `Dict{Real,Int}`. It changes no number, as `[1 => 2, 1.5 => 3]` does.
-function make_joined_dictionary₂₀₉₇₀(entries::I) where {I}
-    return make_dictionary([get_entry_key(entry) for entry in entries],
-                           [get_entry_value(entry) for entry in entries])
-end
-
-function make_dictionary₈₃₄₃(keys::Vector{K}, values::Vector{V})::Dict{K,V} where {K, V}
-    dictionary = Dict{K,V}()
-    for number in 1:length(keys)
-        dictionary[keys[number]] = values[number]
-    end
-    return dictionary
-end
-
-# The two parts of an entry of a list.
-function get_entry_key₂₀₉₇₁(entry::Pair{K,V})::K where {K, V}
-    return entry.first
-end
-
-function get_entry_key₂₀₉₇₁(entry)
-    if !(entry isa Union{Tuple,Vector}) || length(entry) != 2
-        throw(ArgumentError("AbstractDict(kv): kv needs to be an iterator of 2-tuples or pairs"))
-    end
-    return entry[1]
-end
-
-function get_entry_value₂₀₉₇₂(entry::Pair{K,V})::V where {K, V}
-    return entry.second
-end
-
-function get_entry_value₂₀₉₇₂(entry)
-    return entry[2]
+# A dictionary from entries of different types. It has the nearest types above all keys and above all values, which are the types that Julia gives here: `Dict(1 => 2, 1.5 => 3)` is a `Dict{Real,Int}`.
+function make_joined_dictionary₂₀₉₇₀(entries::I)::Dict where {I}
+    return Dict(take_two_items(entry) for entry in entries)
 end
 
 function Dict₇₁₄₁(entries::D) where {K, V, D<:AbstractDict{K,V}}
@@ -444,8 +414,10 @@ function empty!₆₈₇₁(dictionary::D)::D where {D<:StoredDict}
     return dictionary
 end
 
+function sizehint!₇₁₆₈ end
+
 # The program expects `count` entries. Each list of a dictionary grows by two times when it is full, so the hint changes nothing.
-function sizehint!₇₁₆₈(dictionary::D, count::Int)::D where {D<:AbstractDict}
+function sizehint!₇₁₆₈(dictionary::D, count)::D where {D<:AbstractDict}
     return dictionary
 end
 
@@ -503,6 +475,8 @@ end
 struct ValueIterator₇₁₅₂{D<:AbstractDict}
     dict₇₁₆₇::D
 end
+
+function keys₇₁₅₃ end
 
 function keys₇₁₅₃(dictionary::D)::KeySet{K,D} where {K, V, D<:AbstractDict{K,V}}
     return KeySet{K,D}(dictionary)
@@ -942,4 +916,26 @@ function check_entry_count₈₉₅₂(converted::D, entries::E)::D where {D<:Ab
         error("key collision during dictionary conversion")
     end
     return converted
+end
+
+# As in Julia, each value that gives two items to a loop is an entry, such as `"ab"` and `[1, 2]`.
+function take_two_items₂₉₀₀₅(entry)
+    if entry isa Pair || entry isa Tuple{Any,Any}
+        return entry
+    end
+    try
+        next = iterate(entry)
+        later = iterate(entry, next[2])
+        if iterate(entry, later[2]) === nothing
+            return (next[1], later[1])
+        end
+    catch
+        # A value without two items is no entry, also when it has no loop.
+    end
+    throw(ArgumentError("AbstractDict(kv): kv needs to be an iterator of 2-tuples or pairs"))
+end
+
+# The tuple without one of its names. Julia has this function in `Base` and does not export it.
+function delete₅₈₉₇₇(values::T, name::Symbol)::NamedTuple where {T<:NamedTuple}
+    return (; (other => values[other] for other in keys(values) if other !== name)...)
 end

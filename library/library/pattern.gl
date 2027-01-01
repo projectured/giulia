@@ -129,13 +129,15 @@ struct Regex₈₅₇₂
     first_byte₈₆₃₂::Int
     # A text that each match contains, or an empty one.
     needed_text₈₇₁₈::String
+    # Whether a search that found nothing at a `\r` goes on behind the `\n` after it.
+    keeps_line_ends₅₅₄₂₉::Bool
 
     function Regex₈₅₇₂(pattern::String, flags::String, steps::Vector{Int},
                        sets::Vector{CharacterSet}, names::Vector{String}, slot_count::Int,
                        is_anchored::Bool, first_bytes::Vector{UInt64}, first_byte::Int,
-                       needed_text::String)
+                       needed_text::String, keeps_line_ends::Bool)
         return new(pattern, flags, steps, sets, names, slot_count, is_anchored, first_bytes,
-                   first_byte, needed_text)
+                   first_byte, needed_text, keeps_line_ends)
     end
 end
 
@@ -176,6 +178,12 @@ mutable struct PatternReader₈₆₅₀
     reference_offset₈₆₂₀::Int
     # The offset of the first look behind a place without a limit, or -1.
     endless_offset₈₆₉₁::Int
+    # What ends a line, such as `ENDS_WITH_LF`.
+    line_end₅₅₄₃₀::Int
+    # Whether `\R` is only `\r`, `\n` or both together.
+    has_short_line_ends₅₅₄₃₁::Bool
+    # Whether the pattern names the character `\r` or `\n`.
+    names_line_end₅₅₄₃₂::Bool
 end
 
 # A set that grows, before it becomes a `CharacterSet`.
@@ -202,7 +210,8 @@ function make_pattern₈₇₃₉(pattern::String, flags::String)::Regex
     check_pattern_text(pattern)
     reader = PatternReader(pattern, 1, occursin('i', flags), occursin('m', flags),
                            occursin('s', flags), occursin('x', flags), String[], CharacterSet[], 0,
-                           0, -1)
+                           0, -1, ENDS_WITH_LF, false, false)
+    read_start_words!(reader)
     tree = read_choice!(reader, 0)
     if reader.endless_offset >= 0
         throw_pattern_error("length of lookbehind assertion is not limited", reader.endless_offset)
@@ -221,9 +230,13 @@ function make_pattern₈₇₃₉(pattern::String, flags::String)::Regex
     else
         first_byte = find_only_byte(bytes)
     end
+    # A pattern that starts with `^` goes on behind a whole `\r\n` too, because no line starts inside of it.
+    line_start = PLACE_LINE_START + LINE_PLACES * reader.line_end
+    keeps_line_ends = reader.line_end >= ENDS_WITH_CRLF && reader.line_end <= ENDS_WITH_ANY &&
+                      (!reader.names_line_end || starts_at_place(tree, line_start))
     return Regex(pattern, order_flags(flags), writer.steps, reader.sets, reader.names,
-                 writer.slot_count, starts_at_text_start(tree), bytes, first_byte,
-                 find_needed_text(tree))
+                 writer.slot_count, starts_at_place(tree, PLACE_TEXT_START), bytes, first_byte,
+                 find_needed_text(tree), keeps_line_ends)
 end
 
 function order_flags₈₇₀₄(flags::String)::String
@@ -397,8 +410,7 @@ function skip_ignored!₈₇₂₆(reader::PatternReader)::Bool
         elseif has_next(reader, "(?#")
             skip_comment!(reader)
         elseif reader.is_extended && character == 35
-            while !is_at_end(reader) && take_character!(reader) != 10
-            end
+            skip_line!(reader)
         elseif reader.is_extended && is_blank(character)
             reader.place = next
         else
@@ -428,6 +440,7 @@ function make_leaf₈₅₇₀(kind::Int, number::Int)::PatternNode
 end
 
 function make_character_node₈₅₆₀(reader::PatternReader, character::Int)::PatternNode
+    note_character!(reader, character)
     if reader.is_caseless && length(list_cases(character)) > 0
         maker = make_set_maker()
         add_range!(maker, character, character, true)
@@ -467,22 +480,18 @@ function read_item!₈₆₆₇(reader::PatternReader, parts::Vector{PatternNode
         push!(parts, read_escape!(reader))
     elseif character == 94
         if reader.is_multiline
-            push!(parts, make_leaf(NODE_PLACE, PLACE_LINE_START))
+            push!(parts, make_line_place(reader, PLACE_LINE_START))
         else
             push!(parts, make_leaf(NODE_PLACE, PLACE_TEXT_START))
         end
     elseif character == 36
         if reader.is_multiline
-            push!(parts, make_leaf(NODE_PLACE, PLACE_LINE_END))
+            push!(parts, make_line_place(reader, PLACE_LINE_END))
         else
-            push!(parts, make_leaf(NODE_PLACE, PLACE_TEXT_END))
+            push!(parts, make_line_place(reader, PLACE_TEXT_END))
         end
     elseif character == 46
-        maker = make_set_maker()
-        if !reader.has_dot_all
-            add_character!(maker, 10)
-        end
-        push!(parts, add_set!(reader, maker, true))
+        push!(parts, make_dot(reader))
     elseif character == 42 || character == 43 || character == 63
         throw_pattern_error("quantifier does not follow a repeatable item", start)
     elseif character == 123 && find_counts(reader, start)[3] > 0
@@ -839,11 +848,11 @@ function read_escape!₈₅₉₇(reader::PatternReader)::PatternNode
     elseif character == 65
         return make_leaf(NODE_PLACE, PLACE_TEXT_START)
     elseif character == 90
-        return make_leaf(NODE_PLACE, PLACE_TEXT_END)
+        return make_line_place(reader, PLACE_TEXT_END)
     elseif character == 122
         return make_leaf(NODE_PLACE, PLACE_LAST)
     elseif character == 82
-        return make_leaf(NODE_LINE_END, 0)
+        return make_line_end(reader)
     elseif character >= 49 && character <= 57
         return read_reference!(reader, character)
     end
@@ -957,6 +966,9 @@ function read_set!₈₆₆₀(reader::PatternReader)::PatternNode
         reader.place = reader.place + 1
     end
     is_first = true
+    item_count = 0
+    has_one_character = false
+    names_line_end = reader.names_line_end
     while true
         if is_at_end(reader)
             throw_pattern_error("missing terminating ] for character class", reader.place - 1)
@@ -966,7 +978,9 @@ function read_set!₈₆₆₀(reader::PatternReader)::PatternNode
             break
         end
         is_first = false
+        item_count = item_count + 1
         if character == 91 && read_named_set!(reader, maker)
+            refuse_range_of_kinds!(reader)
             continue
         elseif character == 92
             if has_next(reader, "Q") || has_next(reader, "E")
@@ -975,9 +989,7 @@ function read_set!₈₆₆₀(reader::PatternReader)::PatternNode
             character = read_set_escape!(reader)
             if character < 0
                 add_kinds!(maker, -character)
-                if starts_range(reader)
-                    throw_pattern_error("invalid range in character class", reader.place)
-                end
+                refuse_range_of_kinds!(reader)
                 continue
             end
         end
@@ -998,7 +1010,14 @@ function read_set!₈₆₆₀(reader::PatternReader)::PatternNode
                 throw_pattern_error("range out of order in character class", reader.place - 1)
             end
         end
+        note_character!(reader, character)
+        note_character!(reader, last)
+        has_one_character = character == last
         add_range!(maker, character, last, reader.is_caseless)
+    end
+    if is_negated && item_count == 1 && has_one_character
+        # PCRE2 does not count a set such as `[^\r]`.
+        reader.names_line_end = names_line_end
     end
     return add_set!(reader, maker, is_negated)
 end
@@ -1213,23 +1232,6 @@ function has_wide_kind₈₆₂₆(set::CharacterSet)::Bool
     return set.is_negated || length(set.ranges) > 0 || set.kinds != 0
 end
 
-# Whether each match starts at the start of the text.
-function starts_at_text_start₈₅₈₄(node::PatternNode)::Bool
-    if node.kind == NODE_PLACE
-        return node.number == PLACE_TEXT_START
-    elseif node.kind == NODE_CHOICE
-        for part in node.parts
-            if !starts_at_text_start(part)
-                return false
-            end
-        end
-        return true
-    elseif node.kind == NODE_SEQUENCE || node.kind == NODE_GROUP || node.kind == NODE_ATOMIC
-        return length(node.parts) > 0 && starts_at_text_start(node.parts[1])
-    end
-    return false
-end
-
 function add_first_byte!₈₇₁₇(bytes::Vector{UInt64}, byte::Int)::Nothing
     index = (byte >> 6) + 1
     bytes[index] = bytes[index] | (UInt64(1) << (byte & 63))
@@ -1246,6 +1248,10 @@ function add_first_bytes!₈₅₇₁(bytes::Vector{UInt64}, sets::Vector{Charac
         set = sets[node.number]
         bytes[1] = bytes[1] | set.low
         bytes[2] = bytes[2] | set.high
+        if set.low == invert_bits(UInt64(1) << 13) && set.high == invert_bits(UInt64(0))
+            # No match of `[^\r]` starts at a `\r`, but the search must stop there, because it goes on behind the whole `\r\n`.
+            add_first_byte!(bytes, 13)
+        end
         if has_wide_kind(set)
             bytes[3] = invert_bits(UInt64(0))
             bytes[4] = bytes[3]
@@ -1507,4 +1513,138 @@ function write_raw_text₈₅₇₇(io::IO, text::String)
         end
     end
     print(io, repeat("\\", count))
+end
+
+# The words at the start of a pattern that say what ends a line for `.`, `^`, `$`, `\Z` and a comment: `(*CRLF)` is the third one. The number before the word is the one of
+# the constants below. `NUL` is the character 0.
+const LINE_WORDS₅₅₄₁₂ = ["LF", "CR", "CRLF", "ANYCRLF", "ANY", "NUL"]
+const ENDS_WITH_LF₅₅₄₁₃ = 0
+const ENDS_WITH_CR₅₅₄₁₄ = 1
+const ENDS_WITH_CRLF₅₅₄₁₅ = 2
+const ENDS_WITH_CR_OR_LF₅₅₄₁₆ = 3
+const ENDS_WITH_ANY₅₅₄₁₇ = 4
+const ENDS_WITH_ZERO₅₅₄₁₈ = 5
+
+# The number of a place has the end of a line in these steps, so `PLACE_LINE_END + 2 * LINE_PLACES` is the `$` of `(*CRLF)`.
+const LINE_PLACES₅₅₄₁₉ = 8
+
+# The other words that a pattern can start with. They change no result here: each text has the characters of Unicode, and the others choose how PCRE2 searches.
+const PLAIN_WORDS₅₅₄₂₀ = ["UTF", "UTF8", "UCP", "NO_AUTO_POSSESS", "NO_DOTSTAR_ANCHOR", "NO_JIT",
+                          "NO_START_OPT"]
+
+# Reads the words at the start of a pattern, such as `(*CRLF)`.
+function read_start_words!₅₅₄₂₁(reader::PatternReader)::Nothing
+    while has_next(reader, "(*")
+        stop = findnext(')', reader.text, reader.place)
+        if stop === nothing
+            throw_missing_form("(*")
+        end
+        word = String(SubString(reader.text, reader.place + 2, prevind(reader.text, stop)))
+        line_end = findfirst(==(word), LINE_WORDS)
+        if line_end !== nothing
+            reader.line_end = line_end - 1
+        elseif word == "BSR_ANYCRLF" || word == "BSR_UNICODE"
+            reader.has_short_line_ends = word == "BSR_ANYCRLF"
+        elseif !(word in PLAIN_WORDS)
+            throw_missing_form("(*$word)")
+        end
+        reader.place = stop + 1
+    end
+    return nothing
+end
+
+# The node of `.`: each character that starts no end of a line.
+function make_dot₅₅₄₂₂(reader::PatternReader)::PatternNode
+    maker = make_set_maker()
+    line_end = reader.line_end
+    if reader.has_dot_all
+        return add_set!(reader, maker, true)
+    elseif line_end == ENDS_WITH_CRLF
+        both = [make_leaf(NODE_CHARACTER, 13), make_leaf(NODE_CHARACTER, 10)]
+        look = PatternNode(NODE_LOOK, 2, 0, 0, 0, [PatternNode(NODE_SEQUENCE, 0, 0, 0, 0, both)])
+        return PatternNode(NODE_SEQUENCE, 0, 0, 0, 0, [look, add_set!(reader, maker, true)])
+    elseif line_end == ENDS_WITH_ZERO
+        add_character!(maker, 0)
+    elseif line_end == ENDS_WITH_ANY
+        add_range!(maker, 10, 13, false)
+        add_character!(maker, 133)
+        add_range!(maker, 8232, 8233, false)
+    else
+        if line_end != ENDS_WITH_CR
+            add_character!(maker, 10)
+        end
+        if line_end != ENDS_WITH_LF
+            add_character!(maker, 13)
+        end
+    end
+    return add_set!(reader, maker, true)
+end
+
+# The node of a place such as `$`, which asks for the end of a line.
+function make_line_place₅₅₄₂₃(reader::PatternReader, place::Int)::PatternNode
+    return make_leaf(NODE_PLACE, place + LINE_PLACES * reader.line_end)
+end
+
+# The node of `\R`.
+function make_line_end₅₅₄₂₄(reader::PatternReader)::PatternNode
+    if !reader.has_short_line_ends
+        return make_leaf(NODE_LINE_END, 0)
+    end
+    maker = make_set_maker()
+    add_character!(maker, 10)
+    add_character!(maker, 13)
+    both = [make_leaf(NODE_CHARACTER, 13), make_leaf(NODE_CHARACTER, 10)]
+    ways = [PatternNode(NODE_SEQUENCE, 0, 0, 0, 0, both), add_set!(reader, maker, false)]
+    return PatternNode(NODE_ATOMIC, 0, 0, 0, 0, [PatternNode(NODE_CHOICE, 0, 0, 0, 0, ways)])
+end
+
+# Goes behind the end of the line, or to the end of the pattern.
+function skip_line!₅₅₄₂₅(reader::PatternReader)::Nothing
+    while !is_at_end(reader)
+        next = find_line_end(reader.text, reader.place, reader.line_end)
+        if next > 0
+            reader.place = next
+            return nothing
+        end
+        take_character!(reader)
+    end
+    return nothing
+end
+
+# Notes a character that the pattern names.
+function note_character!₅₅₄₂₆(reader::PatternReader, character::Int)::Nothing
+    if character == 10 || character == 13
+        reader.names_line_end = true
+    end
+    return nothing
+end
+
+# Throws when a range starts behind characters such as `\w`, which can not be the start of one. A wrong escape behind the `-` has its own error.
+function refuse_range_of_kinds!₅₅₄₂₇(reader::PatternReader)::Nothing
+    if starts_range(reader)
+        offset = reader.place
+        if has_next(reader, "-\\") && !has_next(reader, "-\\Q") && !has_next(reader, "-\\E")
+            reader.place = reader.place + 2
+            read_set_escape!(reader)
+        end
+        throw_pattern_error("invalid range in character class", offset)
+    end
+    return nothing
+end
+
+# Whether each match starts at a place such as `PLACE_TEXT_START`.
+function starts_at_place₅₅₄₂₈(node::PatternNode, place::Int)::Bool
+    if node.kind == NODE_PLACE
+        return node.number == place
+    elseif node.kind == NODE_CHOICE
+        for part in node.parts
+            if !starts_at_place(part, place)
+                return false
+            end
+        end
+        return true
+    elseif node.kind == NODE_SEQUENCE || node.kind == NODE_GROUP || node.kind == NODE_ATOMIC
+        return length(node.parts) > 0 && starts_at_place(node.parts[1], place)
+    end
+    return false
 end

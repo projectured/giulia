@@ -98,6 +98,15 @@ const PAIR_PROGRAM = """
         push!(parts, string(add_last(pair, 9), add_last(Pair{Any,Any}(1, text), 2), ([1 => 2, 3 => 4]..., 5)))
         return join_texts(parts, "; ")
     end
+    # A pair has two places, also when only the run knows the pair.
+    function run_places(text::String)
+        pair = text => 3
+        parts = [string(length(pair), firstindex(pair), lastindex(pair), pair[end], pair[end - 1], reverse(pair), reverse(pair) isa Pair{Int,String})]
+        for value in Any[pair, 1 => 2.5, nothing => [1]]
+            push!(parts, string(length(value), firstindex(value), lastindex(value), value[end], reverse(value)))
+        end
+        return join_texts(parts, "; ")
+    end
     struct LimitHolder
         pair::Pair{<:Integer,Int}
     end
@@ -184,7 +193,7 @@ const PAIR_PROGRAM = """
     end
     """
 
-const PAIR_CALLS = [name => text for name in ("run_values", "run_open_values", "run_union", "run_splats", "run_limits", "run_too_many", "run_variables", "run_comparisons", "run_prints", "run_questions") for text in ("", "héllo")]
+const PAIR_CALLS = [name => text for name in ("run_values", "run_open_values", "run_union", "run_splats", "run_places", "run_limits", "run_too_many", "run_variables", "run_comparisons", "run_prints", "run_questions") for text in ("", "héllo")]
 
 "The program of the pairs for stock Julia, which has the type `ScopedValue` in a module."
 const JULIA_PAIR_PROGRAM = TEXT_FUNCTIONS * PAIR_PROGRAM

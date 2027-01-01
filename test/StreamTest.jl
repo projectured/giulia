@@ -302,7 +302,19 @@ const TRUNCATE_TEXT = """
     append!(bodies, ["io = IOBuffer()\n write(io, \"abc\")\n truncate(io, 0)\n write(io, \"é\", 'b')\n print(io, 12)\n return string(position(io), String(take!(io)))",
                      "io = IOBuffer()\n truncate(io, 2)\n return string(describe_buffer(io), take!(io))",
                      "return name_exception(() -> truncate(IOBuffer(), -1))", "return name_exception(() -> truncate(IOBuffer(\"abc\"), 1))"])
-    @test compare_bodies(TRUNCATE_LIBRARY, TRUNCATE_TEXT, bodies) == []
+    # `unsafe_read` writes the bytes that the stream has before it throws an `EOFError`.
+    append!(bodies, ["""io = IOBuffer("abcd")
+        read(io, UInt8)
+        place = ccall((:malloc, LIBC), Ptr{UInt8}, (Int,), 6)
+        for index in 1:6
+            unsafe_store!(place, 0x2e, index)
+        end
+        described = name_exception(() -> unsafe_read(io, place, $count))
+        for index in 1:6
+            described = string(described, " ", unsafe_load(place, index))
+        end
+        return string(described, " ", describe_buffer(io))""" for count in ("0", "2", "0x03", "5")])
+    @test compare_bodies(TRUNCATE_LIBRARY, TRUNCATE_TEXT, bodies; julia_head = "const LIBC = \"libc.so.6\"\n") == []
 end
 
 @testset "a new file that nobody needs later" begin

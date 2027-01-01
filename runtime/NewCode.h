@@ -58,6 +58,14 @@ static char *const *get_given_values(void) {
 
 int64_t get_given_type(int64_t place) { return find_exact_type(get_called_program()->table, get_given_values()[place - 1]); }
 
+// The number of the type that is the value at a place.
+int64_t get_described_type(int64_t place) {
+    const TypeDescription *description = *(const TypeDescription *const *)get_given_values()[place - 1];
+    int64_t type = find_julia_part(description)->type;
+    mark_type(get_called_program()->table, type);
+    return type;
+}
+
 // Lets the scoped value of the innermost `with` keep its value after the `with`, in each task and until the process ends. The program fixes the address of the value before.
 void keep_scoped_value(void) {
     ScopedChange *change = &machine.scoped_values->changes[machine.scoped_values->change_count - 1];
@@ -73,6 +81,20 @@ void set_table_entries(int64_t table, const int64_t *slots, const int64_t *addre
     machine.name_count = get_called_program()->slot_count;
 }
 
+// Runs code of the process that no method of the run calls: the compiler at a first call, or a hook. It is no part of the method that waits for it, so no declaration of this method counts for it, the
+// computation of a constant does not call it, and its values are none of this method. An exception that leaves this function needs no more for the declarations: each `catch` gives the machine the two words
+// from its own `try` (`copy_machine_words!`). The values that the code made before such an exception count for the method that catches it, as the exception does.
+static void run_beside_method(const char *code, char **table, int64_t *result) {
+    Machine *run = get_machine(table);
+    int64_t declaration = run->active_declaration, writes_declaration = run->active_writes_declaration;
+    int64_t start = count_method_memory(table);
+    run->active_declaration = run->active_writes_declaration = 0;
+    ((SignatureCode *)code)(table, table[0], result, NULL);
+    run->touched_values->beside += count_method_memory(table) - start;
+    run->active_declaration = declaration;
+    run->active_writes_declaration = writes_declaration;
+}
+
 // Makes the machine code of the function whose first call waits, and gives its address. `enter_waiting_slot` calls it, and `find_kept_block` for a block of data. The table is that of the caller,
 // which can be one of an older version. The code that answers always runs with the table of now.
 __attribute__((used)) char *fill_waiting_slot(int64_t slot, char **table) {
@@ -81,7 +103,7 @@ __attribute__((used)) char *fill_waiting_slot(int64_t slot, char **table) {
         int64_t result[2] = {0};
         new_code.asked_slot = slot;
         new_code.asked_table = (int64_t)table;
-        ((SignatureCode *)new_code.answer)(own_table, own_table[0], result, NULL);
+        run_beside_method(new_code.answer, own_table, result);
         if (is_waiting_entry(table[slot])) fail("the new code of a function is missing");
     }
     return table[slot];
@@ -90,7 +112,7 @@ __attribute__((used)) char *fill_waiting_slot(int64_t slot, char **table) {
 // The same for a call, which gives the table in its first or in its second register: a function with a large struct as its result gets the address of the memory for this struct before its table.
 __attribute__((used)) static char *fill_called_slot(int64_t slot, char **first, char **second) {
     bool is_table = first == get_called_program()->table;
-    for (int64_t index = 0; !is_table && index < version_tables.count; index++) is_table = first == version_tables.items[index];
+    for (int64_t index = 0; !is_table && index < version_tables.count; index++) is_table = first == version_tables.items[index].table;
     return fill_waiting_slot(slot, is_table ? first : second);
 }
 
@@ -99,9 +121,9 @@ __attribute__((used)) static char *fill_called_slot(int64_t slot, char **first, 
 __attribute__((used)) static char *refuse_gone_call(int64_t count, char **table, int64_t called, int64_t value_count, const Tuple *keywords) {
     const char *const *values = (const char *const *)called;
     if (count == CALL_WITH_NAMES) refuse_keywords(table, values, value_count, keywords);
-    if (count != CALL_WITH_EACH_COUNT) return refuse_call(table, REFUSED_VALUE, called, count, 0);
-    if (write_call_reason(table, (int64_t)values[0], value_count - 1, true) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
-    refuse_values(table, 0, value_count - 1, values + 1);
+    // The 1 says that the list of calls has only this refusal.
+    if (count != CALL_WITH_EACH_COUNT && count != CALL_WITH_MANY) return refuse_call(table, REFUSED_VALUE, called, count, 1);
+    refuse_listed_values(table, values, value_count);
 }
 
 // Such an entry keeps the arguments of the call, which are in registers or on the stack, asks a function for the machine code, and jumps to it. The register r11 has the number of the entry. When
@@ -163,13 +185,53 @@ int64_t get_asked_slot(void) { return new_code.asked_slot; }
 
 int64_t get_asked_table(void) { return new_code.asked_table; }
 
-void set_new_name(int64_t place, const char *bytes, int64_t size) {
+static Text *make_name(const char *bytes, int64_t size) {
     Text *name = allocate(1, sizeof *name + size + 1);
     name->count = size;
     memcpy(name->bytes, bytes, size);
     name->bytes[size] = 0;
-    set_name(get_called_program(), place, name);
-    machine.field_names = get_called_program()->field_names;
+    return name;
+}
+
+static bool is_same_name(const Text *first, const Text *second) { return first->count == second->count && memcmp(first->bytes, second->bytes, first->count) == 0; }
+
+// The name of now at a place, or NULL.
+static Text **find_name_of_now(int64_t place) {
+    Program *program = get_called_program();
+    Text **names = place < 0 ? program->field_names : program->names;
+    Text **name = names ? &names[place < 0 ? -place : place] : NULL;
+    return name && *name ? name : NULL;
+}
+
+// Gives a place its name in the version of now. When code finds a field by this name, the code of each older version goes on with the name that it has (`FieldNames.h`).
+void set_new_name(int64_t place, const char *bytes, int64_t size, int64_t is_field) {
+    Text *name = make_name(bytes, size), **before = find_name_of_now(place);
+    Program *program = get_called_program();
+    bool is_known = place < 0 && before, is_kept = false;
+    for (int64_t index = 0; is_field && before && !is_same_name(*before, name) && index < version_tables.count; index++) {
+        if (find_version_name(&version_tables.items[index], place)) continue;
+        keep_version_name(&version_tables.items[index], place, *before);
+        is_kept = true;
+    }
+    if (is_kept) *before = NULL;        // `set_name` makes the memory of the old name free
+    set_name(program, place, name);
+    machine.field_names = program->field_names;
+    if (is_known) change_made_types(program, -place);
+}
+
+// Gives a place the name by which the code of an older version finds a field. Most names are those of now, and then the version keeps none. A block `forms Box` that the version of now has too can have
+// other calls there.
+void set_version_name(int64_t table, int64_t place, const char *bytes, int64_t size) {
+    Text *name = make_name(bytes, size), **now = find_name_of_now(place);
+    if (place < 0 && now) change_made_types(get_called_program(), -place);
+    VersionTable *version = find_version_table((char **)table);
+    if (!version) fail("a table of an older version is missing");
+    if (!find_version_name(version, place) && now && is_same_name(*now, name)) {
+        free(name);
+        return;
+    }
+    keep_version_name(version, place, name);
+    clear_selections();
 }
 
 // Runs the code of a request on the stack of its caller, with the given values as its arguments. The search for free memory reads the words of this frame too.
@@ -215,7 +277,7 @@ static void call_hook_at_check(char **table) {
     if (get_machine(table)->stop_delays > 0 || compute_time_to_hook() > 0) return;
     int64_t result[2] = {0};
     delay_hook();
-    ((SignatureCode *)hook.answer)(table, table[0], result, NULL);
+    run_beside_method(hook.answer, table, result);
     delay_hook();    // so the code goes on for a time also after a slow hook
 }
 
@@ -239,6 +301,9 @@ void start_code_hook(void) {
     pthread_cond_signal(&hook.has_run);
     pthread_mutex_unlock(&hook.lock);
 }
+
+// In how many `finally` blocks and calls of `disable_sigint` the task is. No check calls the hook there.
+int64_t get_stop_delays(void) { return machine.stop_delays; }
 
 void end_code_hook(void) {
     pthread_mutex_lock(&hook.lock);
@@ -327,7 +392,9 @@ static int64_t add_waiting_functions(int64_t *numbers, int64_t count, int64_t ro
     while ((const char *)stack < end) {
         int64_t slot = 0;
         const char *block;
-        int64_t distance = find_process_frame(*stack++ - 1, &slot, &block);
+        const char *instruction = *stack++ - 1;
+        if (!has_gap) leave_list_frame(&instruction, &stack);
+        int64_t distance = find_process_frame(instruction, &slot, &block);
         if (distance == -2) {
             has_gap = true;
             continue;
@@ -374,7 +441,7 @@ int64_t copy_program_table(void) {
         version_tables.room = version_tables.room ? 2 * version_tables.room : 16;
         version_tables.items = reallocate(version_tables.items, version_tables.room * sizeof *version_tables.items);
     }
-    version_tables.items[version_tables.count++] = table;
+    version_tables.items[version_tables.count++] = (VersionTable){.table = table};
     return (int64_t)table;
 }
 
@@ -396,7 +463,7 @@ int64_t add_type_calls(TypeDescription *first, const TypeDescription *other) {
     if (!other->calls_place) return 1;
     const int64_t *added = (const int64_t *)((const char *)other + other->calls_place);
     const int64_t *calls = first->calls_place ? (const int64_t *)((const char *)first + first->calls_place) : NULL;
-    int64_t count = calls ? calls[0] : 0, words[1 + 2 * (count + added[0])];
+    int64_t count = calls ? calls[0] : 0, words[2 + 2 * (count + added[0])];
     if (calls) memcpy(words, calls, (1 + 2 * count) * sizeof *words);
     words[0] = count;
     for (int64_t index = 0; index < added[0]; index++) {
@@ -405,8 +472,10 @@ int64_t add_type_calls(TypeDescription *first, const TypeDescription *other) {
         if (place < count) continue;
         memcpy(words + 1 + 2 * words[0]++, added + 1 + 2 * index, 2 * sizeof *words);
     }
-    if (words[0] == count) return 1;
-    const char *list = add_code_bytes((const char *)words, (1 + 2 * words[0]) * sizeof *words, 0);
+    // Behind the calls stands the slot of the questions about them.
+    words[1 + 2 * words[0]] = added[1 + 2 * added[0]];
+    if (words[0] == count && words[1 + 2 * count] == calls[1 + 2 * count]) return 1;
+    const char *list = add_code_bytes((const char *)words, (2 + 2 * words[0]) * sizeof *words, 0);
     int64_t distance = list - (const char *)first;
     if (!list || distance < 0 || distance > INT32_MAX) return 0;
     if (is_program_code(get_called_program(), (const char *)first)) {

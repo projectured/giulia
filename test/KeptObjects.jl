@@ -339,7 +339,7 @@ each of the two. A run at level 2 then ends when such a method made a value or m
 another number of the bytes.
 """
 function declare_made_bytes(program, text; change = identity)
-    lines, declared = split(text, '\n'), Dict("makes_nothing" => 0, "makes" => 0)
+    lines, declared = split(text, '\n'), Dict("!makes" => 0, "makes" => 0)
     parts = Meta.parseall(text).args
     for (place, expression) in zip(parts[1:2:end], parts[2:2:end])
         Meta.isexpr(expression, :function) || continue
@@ -356,10 +356,10 @@ function declare_made_bytes(program, text; change = identity)
         while occursin(r"^\s*(requires|provides)\(", lines[line + 1])
             line += 1
         end
-        lines[line] *= bytes == 0 ? "\n    declares(makes_nothing)" : "\n    declares(makes, bytes = $(change(bytes)))"
-        declared[bytes == 0 ? "makes_nothing" : "makes"] += 1
+        lines[line] *= bytes == 0 ? "\n    declares(!makes)" : "\n    declares(makes(bytes = $(change(bytes))))"
+        declared[bytes == 0 ? "!makes" : "makes"] += 1
     end
-    return join(lines, '\n'), declared["makes_nothing"], declared["makes"]
+    return join(lines, '\n'), declared["!makes"], declared["makes"]
 end
 
 # A call of a function of the machine that takes memory for a value, in a text for LLVM. A symbol is a number, so `make_symbol` is not here.

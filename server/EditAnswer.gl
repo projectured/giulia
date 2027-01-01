@@ -436,8 +436,35 @@ function make_conflict_answer(program::Int, conflicts::Vector{MergeConflict})
         close_object!(writer)
     end
     close_list!(writer)
+    note = describe_shared_slots(conflicts)
+    if note != ""
+        write_text_field!(writer, "note", note)
+    end
     close_object!(writer)
     return make_answer(false, writer)
+end
+
+# What an agent must know when more than one method with a conflict has the same slot, or "". A new name can give two methods the same types.
+function describe_shared_slots(conflicts::Vector{MergeConflict})
+    slots = make_text_table()
+    counts = Int[]
+    for conflict in conflicts
+        if conflict.part == PART_CONTENT
+            slot = get_number!(slots, conflict.slot)
+            if slot > length(counts)
+                push!(counts, 0)
+            end
+            counts[slot] = counts[slot] + 1
+        end
+    end
+    notes = String[]
+    for slot in compute_text_order(slots.texts)
+        if counts[slot] > 1
+            text = get_text(slots, slot)
+            push!(notes, combine_texts([make_number_text(counts[slot]), " conflicts have the slot ", text, "; write ", text, " in the command once for each one that must go away"]))
+        end
+    end
+    return join_texts(notes, "; ")
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- the changes
@@ -860,7 +887,7 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
     if old_result != result
         callers = Int[]
         if old_slot != 0
-            for caller in list_old_calling_definitions!(read_callers.before, old_slot)
+            for caller in list_old_calling_definitions!(read_callers.before, old_slot, read_callers.after)
                 push!(callers, move_name(old_bound, bound, caller))
             end
         end

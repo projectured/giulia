@@ -4,7 +4,8 @@
 > points are proposals of the assistant, which the owner approved with the plan. The session "Giulia live program copy" has the plan. The start of each later step and each land of code need a word of the owner.
 > **Step 1 has its results** ([section 6.1](#61-the-results-of-step-1)). Its code is a probe on the local branch `program-changes-probe`, and nothing of it is on `main`.
 > **Step 2 has its results too** ([section 6.3](#63-the-results-of-step-2)). It started on 2026-12-30 with a word of the owner, and it lands after the branch with `run_code`.
-> **The steps 3 and 4 started on 2026-12-31** with the word of the owner for this night, on a branch.
+> **The steps 3 and 4 started on 2026-12-31** with the word of the owner for that night, on a branch. Step 3 has its results, and step 4 has all but the code tool of the editor ([section 6.5](#65-the-results-of-the-steps-3-and-4)).
+> The repair of the slow edit in the complete editor (fault 481) is on the branch `errors-of-an-edit`.
 
 ## 1. The goal
 
@@ -244,10 +245,16 @@ Each step needs a word of the owner. The steps 1 to 4 have it.
   - **An old closure reads the first value of a scoped value of its own version,** as it does with a constant.
   - **A function as a value has one type after a change,** so `typeof(f) === typeof(f)` holds between two versions.
   - **Two closures of one place with other code are not equal with `===`,** also when the function that makes them has more than one code.
-- [ ] **Step 3: ProjecturEd changes a function that draws.** The window computes its picture again. *Done when* a changed color in the function that draws a circle is in the picture after the change and gone after the
+- [x] **Step 3: ProjecturEd changes a function that draws** (2026-12-31, [the results](#65-the-results-of-the-steps-3-and-4)). The window computes its picture again. *Done when* a changed color in the function that draws a circle is in the picture after the change and gone after the
   change back, and a document with edits that are not saved is the same before and after. *Needs* step 2.
+- [x] **A hook of a change,** for the window that draws its frames in the hook of `run_code` (2027-01-01, [what it costs](#68-the-first-call-of-a-hook)). A function of a change waits for its first call, and it can not
+  get its machine code while the compiler reads the store. So `run_code(code; hook)` with a hook that a change brought threw an exception, when the first call of the hook came in this phase. Now this call comes before
+  the compiler starts. *Done when* a hook draws with a function that only the last change brought, while new code compiles, for two changes one after the other (`check_new_function_in_hook` of `FirstCallTest`). Fault 687:
+  `run_code` started the hook before it prepared the code, so on a slow machine a check called the hook earlier. Now the checks start after the first call (`check_first_call_behind_long_work`).
+  New code without a hook that runs in known code with a hook makes the first call with the hook of the code around it (`check_outer_hook_of_new_code`).
 - [ ] **Step 4: the tools of the agent:** read a definition, find its callers, write an edit, and change to a version. *Done when* a test agent that follows a fixed script makes the edit of step 3 through the tools.
-  *Needs* step 3, and the tool server of the assistant.
+  *Needs* step 3, and the tool server of the assistant. The functions for the agent work, and a script used them in the complete editor. The code tool of the editor, which lets a real agent call them, is a part of the plan of
+  the assistant and is not built yet.
 - [ ] **Step 5: the first goal.** One prompt of a person adds the gradient, and a page shows it. The functions that need a new version are those that draw an element, find its bounds, find the element under the
   pointer, and find what an element covers. The library SDL can draw the gradient with thin rectangles, which the program uses already. *Done when* the owner sees the gradient after one prompt, and the plan
   has the time from the edit to the picture.
@@ -419,7 +426,194 @@ rule of [program-change.md](../../documentation/package/parser/program-change.md
 - **The picture is right.** The gradient has 720,338 pixels in the picture after the change, and after the change back the picture is equal byte for byte.
 - **The memory:** 50 edits of a function that draws need about 9 MB more than 50 keys. An edit with 580 functions keeps about 2 MB, and it needs 150 to 220 MB while it works.
 - **The constants:** 361 of 514 constants get their value again after a change of a function that they can reach. This needs 31 to 35 ms together, and the slowest one 2.5 ms.
+- **A type that only the run made has a slower call after a change of its block** `forms Wrap`: about 105 ns against 63 to 73 ns (2026-12-31, one run each on a machine with other work). The call then looks for its method in
+  the block of the caller. The list `add_type_calls` for a made type can take this away, in about 40 lines (a guess).
+- **Fault 660, repaired 2027-01-01:** after an edit took away the last method of a function, a call of its value still went on with the last version, but `applicable` and `hasmethod` said `false` or threw an
+  `ErrorException`. Each question now goes to the version that its call goes to.
+- **Fault 671, repaired 2027-01-01:** after a rename of a field, old code that did not know the struct threw a `FieldError`, because the process had one list of the names of fields for all versions. The repair of
+  fault 644 had put the new names there. Now the table of an older version keeps the names in which it differs. So a read by name, `fieldnames` and `hasproperty` agree in each version, as they do in code that knows the
+  type. `string`, `typeof` and `nameof` give the names of now in old code too, because a person reads them.
 - **The limits that stay** are in [program-change.md](../../documentation/package/parser/program-change.md#limits-of-today).
+
+### 6.4 Open work after the land of step 2
+
+- **The number of the version for the library.** `Base.get_world_counter()` and `Base.tls_world_age()` of Julia give a number that grows with each change, also with a change back. ProjecturEd compares the two to find code
+  that is older than the program. The library gives 1 for both until a program can change itself with them. The number that grows belongs into the run process, and only `write_change!` raises it. The answer of
+  `tls_world_age` depends on the table of the code that asks: it is the number of the last change after which the version of this table was the version of now.
+
+These points came up while step 2 was built. None of them is decided, and none of them stops the land:
+
+- **A new constructor of a type that the run made.** `box = Box(value)` with a value of an open type can give a type that no code names, such as `Box{Vector{Any}}`. The run copies the list of the constructors into the
+  description of this type, and the description keeps this copy. When a later version adds a constructor with another count of values, `Box{T}(first, second)`, then `typeof(box)(first, second)` throws a
+  `MethodError`. The call `Box{Vector{Any}}(first, second)` by the name is right. A type of the file gets the added calls from `add_type_calls`. The list of a made type is not in the memory for new code, so its
+  distance does not always fit into the description.
+- **A first call while the compiler works.** A function that is only in the store gets its machine code at its first call. This is not possible while the process makes the machine code of other code, so the call throws an
+  exception. It happens in a hook, but not in its first call (section 6.8). It also happens when only new code names `edit_program`, because the functions of the edit itself then wait. A program avoids it when its own code names these functions. The exception does
+  not name the function, because the process has only the short name of the store in its memory. A better rule can be that the first call of a function of the compiler makes the machine code of all that it calls.
+- **An edit with hundreds of callers** needs 2 to 10 s.
+- **An edit can not delete a definition.** `edit_program` takes only the text of definitions, as `giulia set` does.
+- **A comparison takes the name of a branch.** `ask_program(["compare", …])` can not take the number of a program, but an agent knows its versions by these numbers.
+- **A text with a definition in it needs marks.** The language has no `raw"…"`, so an agent must write `\"` and `\$` in a definition that it sends as a text. A file avoids this.
+
+### 6.5 The results of the steps 3 and 4
+
+**The complete editor,** measured on 2026-12-31 with 184,361 functions in a file of 104 MB, a window of SDL on a screen that nobody sees, and two processors. A script is the agent. It sends new code to the window, as the code tool will do.
+
+| Step of the script | Code | Result |
+|---|---|---|
+| read a definition | `ask_program(["show", "_render_circle!"])` | the text, in 15 ms |
+| find its callers | `ask_program(["uses", "_render_circle!"])` | `_dispatch_render_elem!`, in 26 ms |
+| write an edit | `edit_program(text)` | version 9 with one changed function, in 5.7 s |
+| change to it | `change_editor_program!(editor, version)` | 33,844 blue pixels are red, and no other pixel is different |
+| change back | the same with the first version | the picture is equal byte for byte, 0.17 s with the picture |
+
+- **A document with edits that are not saved** is the same before the change, after it, and after the change back.
+- **One function belongs to the editor:** `change_editor_program!` calls `change_program`, and then the editor draws all again, because a part of the window keeps what the version before made.
+- **The program must name the functions for the agent in its own code,** so that its file has them. A function that waits for its first call can not get its machine code during an edit.
+- **A new function whose argument has no written type** works for values of different types, also when only the run knows them.
+- **Each refused edit or change** gives a message, and the window goes on: a call with the wrong count of values, a text with an error, an unknown name, a function that waits, and a version that does not exist.
+- **The first call of a function with a large result crashed.** The entry of a function that waits took the address of the result as its table. The repair and its check are with step 2.
+
+**An edit was too slow (fault 481).** It needed 4.5 to 8.5 s in this program. The window stands still in this time.
+The repair is on the branch `errors-of-an-edit`, commits b9a2f6b1a to 758dfe357. It waits for its land.
+
+- **The cause:** the program has 10 errors in code that the compiler made for types that are values. Such an error counts only when the program needs the code. To find that out, the server searched the whole program, before the
+  edit and after it. An edit with an error started the same search for each function with keywords that waited for the function with the error.
+- **The repair:** three short questions answer these cases without the search. Is there a caller that still names the code, also through a call that selects its method in the run? Does each call of the code have the error itself?
+  And the list of the errors asks nothing about code that only waits for a function with an error.
+- **Another fault stood in the old short question (fault 497):** its answer depended on the order of the questions. An older version of a program could leave a wrong error, also in the answer of `giulia set`. Now each short answer is also the
+  answer of the search.
+- **Rejected: a rule of its own for an edit from inside,** which walks only from the changed answers (0f693367f, 180 lines). For `_render_circle!` it went to 98,394 slots and needed more than 5 s.
+
+The times in the window of the complete editor, on 2026-12-31. The time of an edit is that of `edit_program`, with its machine code. For a refused edit, it is the time until the answer.
+
+| Edit | Before | After |
+|---|---|---|
+| a new color in `_render_circle!` | 4.5 to 8.5 s | 0.45 s for the first one, then 0.17 s |
+| a new function | not measured | 0.30 to 0.35 s |
+| a wrong call in `_render_circle!` | 40 to 46 s, measured with the first part of the repair | 0.20 to 0.28 s |
+| a wrong call in `_dispatch_render_elem!`, which has keywords | not measured | 0.23 s |
+| a wrong call in a closure of `open_pane!` | not measured | 0.22 s |
+| a name that nothing has, or a text with an error | not measured | 0.06 to 0.10 s |
+| an unknown field in `getindex` of `ImmutableList` | not measured | 4.2 s |
+
+- **The proof:** the file `test/EditErrorsTest.gl` on that branch compares random edits with a search of the whole program for each question, and it checks that an edit behind keywords starts no search. 2,608 random
+  edits on the code of 758dfe357 had no difference, and 402 of the last 2,237 brought an error. The test agent of step 4 gets the same picture as before.
+- **What is still slow:** an edit of a function that very many functions use, because the check looks at its callers again. `getindex` of `ImmutableList` needs 4.2 s, and a new field of `GraphicsCircle` needs 27 s in the
+  store of the editor. This is fault 499, and it has no repair yet. The search for the errors itself takes 5 to 13 ms there. The time is in the check of the callers and in the store of their answers.
+  Also, code with an error that no definition needs any more starts the search at each edit after it. The complete editor has no such code now.
+
+**An instance ended without a reason (fault 498).** An answer said only `crashed`. Two causes gave this in the work on fault 481: the system ended the process because the memory of the job was full, and a probe set a limit of
+the processor time for its own process. The variables stayed as before the request.
+
+- **The repair (cd97059a6 on `errors-of-an-edit`):** the field `reason` says that the memory was full when the system counted such an end in the control group during the request. Else it names no cause. A job with 1 GB showed
+  both texts.
+- **Open, for the user:** a full memory in the complete editor. An executable has no copy of itself, so such an end loses the edits that are not saved, and no message tells why. This is from a read of the code, not from a test.
+
+### 6.6 What a question can do
+
+`ask_program` takes the five commands that only read: `show`, `uses`, `list`, `compare` and `versions`. It refuses each other word before it opens the store, with this message:
+
+    a question about the program has the words of the command show, uses, list, compare or versions, and not set
+
+| Refused | Commands |
+|---|---|
+| they change a program | `set`, `rename`, `move`, `delete`, `bind`, `merge`, `load` |
+| they run or build code | `test`, `explain`, `profile`, `run`, `build`, `explain-fault` |
+| they work with instances | `start`, `evaluate`, `update`, `forget`, `copy-instance`, `exchange-instances`, `stop`, `instances` |
+| they work with branches | `branch`, `branches`, `branch-settings`, `delete-branch` |
+| they write files, or clean the store | `save`, `write-seed`, `collect` |
+
+`branches`, `instances` and `explain-fault` also change nothing. They stay refused, because an edit already gives the name of its branch, and a program has no instances.
+
+**A question changes no definition, no branch and no file of a person. But today it can write a check into the store.** A check is what the compiler found out about a program. This came up on 2026-12-31 from a read of the code, and a
+test showed it on 2027-01-01.
+
+- **The cause:** a question opens the store with a connection that can write (`open_store` in [ProgramQuestion.gl](../../parser/ProgramQuestion.gl)). The five commands open the program with `open_program`, and this function writes in
+  two cases:
+  1. The program has no check of this compiler, for example after a `giulia set` of another version of Giulia. Then `check_again!` checks the whole program and stores the result.
+  2. A library of C, such as SDL, has another version than at the last check. Then `update_libraries!` stores a new check.
+- **What a person sees:** the window stands still during the check, because a question has no hook. In the first case, this is a check of the complete editor. Nobody measured this time.
+- **The repair,** which "Giulia coordinator" accepted on 2026-12-31: a question reads with a connection that can not write, as the compiler in the process does already (`open_database_for_reading` in
+  [OwnStore.gl](../../server/OwnStore.gl)). SQLite then refuses each write, so no later change of a command can bring one back.
+- **The answer is right, or it is a message.** In the two cases, the question makes no check and gives no old answer. It throws an exception with one of these texts:
+
+      the program 412 has no check of the compiler in this process, and a question makes none; `edit_program` makes one for the program that it changes
+      the library libSDL2-2.0.so.0 changed after the last check of the program 412, and a question makes no new check; `edit_program` makes one for the program that it changes
+
+- **The next edit makes the check,** also an edit that is refused after it, because `edit_program` opens the program with a connection that writes. It makes the check only for the program that it changes. So a comparison with a
+  branch of another compiler stays refused.
+- **A new file of a library with the same content is no such case.** The compiler compares the content, so the answer is right. Only the note about the new file stays out of the store.
+- **Rejected: the answers of the check that the store has,** in the two cases. They can be wrong for this compiler or this library, and nobody sees it.
+
+**A question sees each edit of its own program at once.** `edit_program` ends its transaction before it returns. The new version can then still be in the log of SQLite and not in the file of the store, and a connection that only reads
+finds it there too. A refused edit leaves nothing, so a question after it reads the version from before.
+
+**The tests** are in [QuestionChecks.gl](../../test/QuestionChecks.gl), and `ProgramQuestionTest` runs them. They have a file of their own, because the two complete checks of the program need too many instructions beside the other checks
+of `ProgramChangeTest`. The source of before failed in four of the six checks.
+
+- [x] One test for each of the 28 refused commands: the message names the command. The test takes the names from the text of `giulia help`, so a new command can not stay without a test.
+- [x] Each of the five commands, with each option, writes nothing. A second connection reads `PRAGMA data_version` before and after the question, and this number changes with each write of another connection. The files of the folder
+  stay the same too.
+- [x] A program without a check of this compiler: each of the five commands gives the first text and writes nothing. After an edit, the same question gives its answer. This test fails before the repair.
+- [x] The same for a library with another content, with the second text. This test fails before the repair. A library with a new date and the same content gives the answer. Before the repair, this question wrote too.
+- [x] An edit, then `show` and `uses` in the same run: both have the new text and the new callers, while the log of the store is not in its file yet. After a refused edit, both give the same as before it.
+
+**One text was also wrong.** `ask_program(["show", "get_color(Circle)", "--version", "9"])` without such a version answered with a command that nobody can type: `giulia versions the program get_color(Circle)`. Now it names the call `ask_program(["versions", "get_color(Circle)"])`.
+
+### 6.7 The complete way of the goal
+
+A person writes a prompt in the window, and the agent changes the window. This table has each step of the way, with its state on 2026-12-31. No join is on `main` yet.
+
+| | Step | With what | Which join of Giulia has it | What is missing |
+|---|---|---|---|---|
+| 1 | The person writes to the agent in the Assistant tab. | the chat of the editor | needs none | Nothing. It is on `main` of ProjecturEd. |
+| 2 | The agent sends code into the window. | the tool server and the code tool `execute_julia_code` | third for `run_code`; fourth for a given function that the code calls by its name (56c87b24c) | **Both parts, in ProjecturEd.** See below. |
+| 3 | It reads a definition and finds its callers. | `ask_program` | **the join after the fifth** | A seed. The merge with the fifth join and the tests of section 6.6 are done (2027-01-01). |
+| 4 | It writes a change. | `edit_program` | third; fourth and fifth make it fast | The time of an edit that very many functions use (fault 499, way C). The user decides. |
+| 5 | It sees the errors, and nothing changed. | `EditException`, with the answer of `giulia set` | third; the fourth repairs a wrong error (fault 497) | Nothing. |
+| 6 | The window runs the new version. | `change_program`, and a function of the editor that draws all again | third | The function of the editor. It has three lines and is only in my test script. |
+| 7 | It takes the change back. | `change_program` with the version before | third | Nothing. A document that the new code changed stays changed, and `Ctrl+Z` takes that back. |
+| 8 | The change is there after a restart. | `build_program` makes a new executable from inside | fourth | The editor does not call it yet. Without it, the old program starts again (decision 1). |
+| 9 | The change goes into files for git. | `giulia save <branch> <folder>` | on `main` already; since the fourth, it writes only into its own folder | It is a command and no function, so it needs a server for this store. It writes **the text of Giulia**. |
+
+**What is missing in ProjecturEd, in the order of the work:**
+
+1. **The tool server** (step 2 of [the plan of the assistant](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-assistant-works-in-the-executable-of-giulia.md)). The rules for HTTP and MCP are on the branch
+   `converter-connections-next`, whose last commit is of 2026-12-30. The server starts there, but it takes no connection yet. The plan of the assistant names three causes for this as row 20, and says that row 20 waits for a decision
+   of the user.
+2. **The code tool** (step 4 of that plan) is in work on `converter-run-code`. 41ddb9c10 brought its first part, code that runs in a module of the program. Open are the tool itself, the stop button, its test sets, and the recorded
+   requests. One option waits for the user: code that sees only the given names and the library. The land of the tool also waits for a word of the user.
+3. **The four functions in the program.** The converter must take `ask_program`, `edit_program`, `change_program` and `build_program` into the editor, with the function of step 6. No branch of ProjecturEd names them yet.
+4. **The store beside the executable.** The program needs the store that built it, and the folder for a person does not have it. In the trial, the folder with the store has 2.4 GB.
+
+**What no plan has yet: the way back into the Julia source.** The agent changes the text of Giulia that the converter made (decision 5). The next conversion of ProjecturEd starts from the Julia source and does not have this change.
+Until ProjecturEd is a program
+of Giulia, a person must make a change that stays in the Julia source too.
+
+**What works today without the steps 1 and 2:** a script did the steps 3 to 7 in the complete editor ([section 6.5](#65-the-results-of-the-steps-3-and-4)). In the trial folder for the user, an agent in a terminal can do the same. It
+sends its code to the window through a file, with the slow edits of 4 to 9 s.
+
+### 6.8 The first call of a hook
+
+`run_code` and `edit_program` call the hook one time before the compiler starts. What the hook calls for the first time gets its machine code there.
+
+- **The price:** one call of the hook for each edit and for each code that the process does not know. Without the call, a new text such as `xor(5, 1)` needs 20.07 million instructions, and with the call of a hook that only
+  counts 20.08 million. A known text needs 0.709 million both times, because its run does not call the hook before.
+- **Rejected: the machine code of each function that waits, before the compiler starts.** It must be each one, because the hook can get a function as a value. It makes each hook right, but in a small program with the
+  library 27 functions waited after `string(sort([3, 1, 2]), Dict("a" => 1))`. With all that they call, these were 2,500 functions, and their code took 5.8 s (one run on a machine with other work).
+- **Open: a hook that takes a new way while the compiler works,** for example after a click on something that only the last change brought. The call throws, and the code or the edit stops. The next try works
+  (`check_new_way_of_hook`).
+
+A way that closes this, not built: **the hook runs in a task of its own.** A check of the code changes to this task, and the task changes back at the end of the hook. When the hook needs machine code while
+`is_reading` holds, its task waits, and the compiler goes on. After `end_reading_program!`, the function gets its code and the hook goes on. What this needs:
+
+- a change to one task and back. `yield()` is not enough, because each other task of the program would then run in the middle of the compiler, and its first call would throw.
+- an exception of the hook must come to the code that it interrupted, also when the task waited in between. `run_code` must wait for the end of a hook that is not complete before it returns.
+- the scoped values of the code do not go to the hook, as today with `CODE_HOOK`.
+- a window stands still for the rest of the compilation in this case. In the complete editor, an edit takes 4 to 9 s.
+
+It is about 60 lines (a guess). A trial of the live editor can show whether a person meets this case.
 
 ## 7. Not in this plan
 

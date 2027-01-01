@@ -11,11 +11,14 @@ end
 "Between two messages of one check."
 const MESSAGE_END = " ⏎ "
 
+"What a call says that would make a number with more than 64 bits. No value of Giulia has the type in it (library.md, \"The types of the large numbers\")."
+const LARGE_NUMBER = r"`(\w+)` is a type for numbers with more than 64 bits, which Giulia does not have"
+
 """
 What Giulia did with the program of a check, and its message. `answer` is the value of the JSON text that the server gave.
 
 - `passes`: the test of the check runs and passes.
-- `refused`: Giulia does not take the program.
+- `refused`: Giulia does not take the program, or the test stops at a call that would make a number with more than 64 bits.
 - `differs`: the test runs and does not pass, so Giulia gives another result than Julia.
 - `fault`: the server stopped its work at a fault of its own. This is never the answer to a program, so it is not `refused`.
 """
@@ -27,7 +30,8 @@ function read_result(answer, text)
     # a function of the file such as `test_old()` is a test of Giulia too
     isempty(answer["tests"]["problems"]) && return answer["tests"]["passed"] > 0 ? ("passes", "") : ("refused", "the test does not run")
     problem = first(answer["tests"]["problems"])
-    return "differs", strip(string(problem["outcome"], ": ", get(problem, "exception", ""), " ", get(problem, "reason", "")), [':', ' '])
+    message = strip(string(problem["outcome"], ": ", get(problem, "exception", ""), " ", get(problem, "reason", "")), [':', ' '])
+    return occursin(LARGE_NUMBER, message) ? "refused" : "differs", message
 end
 
 "The different reasons of a refused check, in the order of the messages."
@@ -61,6 +65,7 @@ and each other reason is a form of the language.
 """
 function read_reason(message::AbstractString)
     found = match(r"^there is no (?:function or struct|variable or constant|type) (@?[^\s{]+)", message)
+    found === nothing && (found = match(LARGE_NUMBER, message))
     found === nothing || return describe_missing_name(String(found[1]))
     occursin(r"^the macro `[^`]*` can not run yet", message) && return TestReason("form", "a definition of a macro")
     found = match(r"^`(@[^`]+)` is a macro, and Giulia can not run a macro call", message)

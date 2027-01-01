@@ -15,6 +15,19 @@ function load_readers!(program::Program, number::Int)
     return program.questions[number].readers
 end
 
+# Mark the questions of a layer that a marked question reaches through its readers.
+function mark_readers!(program::Program, layer::Int)
+    index = 1
+    while index <= length(program.marked)
+        mark_layer!(program, program.questions[program.marked[index]].readers, layer)
+        index = index + 1
+    end
+end
+
+# Drop the marks of the questions that are only in the store.
+function drop_stored_marks!(program::Program)
+end
+
 # Bring the records that can fit into `records`. Return 0, or the question of a chain that must have an answer before this.
 function load_records!(program::Program, number::Int)
     return 0
@@ -52,6 +65,17 @@ function copy_marks(program::Program)
     return copy(program.worker.part_marks)
 end
 
+# The places of the marks in a list that `copy_marks` gave.
+function list_marked_places(marks::Vector{UInt8})
+    places = Int[]
+    for index in 1:length(marks)
+        if Int(marks[index]) != 0
+            push!(places, index)
+        end
+    end
+    return places
+end
+
 function restore_marks!(program::Program, marks::Vector{UInt8})
     for index in 1:length(marks)
         program.worker.part_marks[index] = marks[index]
@@ -62,6 +86,11 @@ function clear_marks!(program::Program)
     for index in 1:length(program.worker.part_marks)
         program.worker.part_marks[index] = UInt8(0)
     end
+end
+
+# Whether the record that each question has now is surely from this compiler. In the memory alone, the versions of its functions are inputs that can change.
+function is_from_this_compiler(program::Program)
+    return false
 end
 
 # The versions of some functions of the compiler. The name of the question has their numbers.

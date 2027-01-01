@@ -139,7 +139,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
                 throw(value)
             end
             function leave(value::Exception)
-                declares(throws, Shape)
+                declares(throws(Shape))
                 throw_value(value)
             end
             function is_known(value::Exception)
@@ -518,7 +518,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
                     empty!(server.branches)
                     for (; checked) in [get_branch_state!(server, name) for name in ("newer", branch)]
                         slot = only(slot for (slot, check) in checked.checks if !isempty(check.errors))
-                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [], slot, true)
+                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [], slot, true, nothing)
                     end
                     answer = @test_logs (:error, r"^a request gave a fault in the server: ") ask(arguments...; input)
                     @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)

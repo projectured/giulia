@@ -157,6 +157,31 @@ const SOURCES = [
             return Any[value]
         end
         """, "values = Any[1, \"b\"]\n    println(name_kind(wrap(values[1])[1]), name_kind(wrap(values[2])[1]))", "smallanother\n"),
+    ("a constructor and a function that take more than 12 values, only from a list", """
+        struct Wide
+            a1::Int
+            a2::Int
+            a3::Int
+            a4::Int
+            a5::Int
+            a6::Int
+            a7::Int
+            a8::Int
+            a9::Int
+            a10::Int
+            a11::Int
+            a12::Int
+            a13::Int
+            last::Any
+        end
+        function name_wide(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14)
+            return name_kind(a14)
+        end
+        function call_list(call, values)
+            return call(values...)
+        end
+        """, "values = Any[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, Small(14)]\n    println(name_kind(call_list(Any[Wide, 1][1], values).last))\n    println(call_list(Any[name_wide, 1][1], values))\n    " *
+             "try\n        call_list(Any[Wide, 1][1], Any[values..., 15])\n    catch exception\n        println(exception isa MethodError)\n    end", "small\nsmall\ntrue\n"),
     ("the result of a closure", "", "makers = Any[number::Int -> Small(number)]\n    println(name_kind(makers[1](1)))", "small\n"),
     ("a value that a closure keeps", "", "kept = Small(1)\n    makers = Any[() -> kept, 2]\n    println(name_kind(makers[1]()))", "small\n"),
     ("the result of a function that is a value", """
@@ -216,6 +241,61 @@ const SOURCES = [
             return "held"
         end
         """, "values = Any[Small(1), 2]\n    println(name_kind(hold(values[1])), name_kind(hold(values[2])))", "heldanother\n"),
+    ("a struct with a call for one type, whose type the run makes", """
+        struct Held{T}
+            value::T
+        end
+
+        @noinline function hold(value::Any)::Any
+            return Held(value)
+        end
+
+        @noinline function (held::Held{Small})(text::Any)
+            return string("held ", text)
+        end
+        """, "values = Any[Small(1), 2]\n    print(hold(values[1])(values[2]), applicable(hold(values[1]), 3), applicable(hold(values[2]), 3), \"\\n\")", "held 2truefalse\n"),
+    ("a struct with a call for one type and a call for each type, whose type the run makes", """
+        struct Held{T}
+            value::T
+        end
+
+        @noinline function hold(value::Any)::Any
+            return Held(value)
+        end
+
+        @noinline function (held::Held{Float64})(number::Int)
+            return string("held ", held.value, number)
+        end
+
+        @noinline function (held::Held)(text::String)
+            return text
+        end
+        """, "values = Any[2.5, 2]\n    println(hold(values[1])(values[2]))", "held 2.52\n"),
+    ("a struct with a call for each type, and another function with a method for one type, whose type the run makes", """
+        struct Held{T}
+            value::T
+        end
+
+        @noinline function hold(value::Any)::Any
+            return Held(value)
+        end
+
+        @noinline function (held::Held)(number::Int)
+            return string("number ", number)
+        end
+
+        @noinline function (held::Held)(text::String)
+            return text
+        end
+
+        @noinline function name_kind(held::Held{Float64})
+            return "real"
+        end
+
+        @noinline function name_kind(held::Held)
+            return "another"
+        end
+        """, "values = Any[2.5, 2]\n    println(name_kind(hold(values[1])), name_kind(hold(values[2])), hold(values[1])(values[2]))", "realanothernumber 2\n"),
     ("an array whose type the run makes", """
         function name_kind(value::Vector{Small})::String
             return "list"
@@ -716,6 +796,24 @@ const RULE_SOURCE = ("a rule without brackets", "values = Any[Small(3), 2, \"a\"
         "    rules = Any[(Small(x + y) for x in 1:2 for y in 1:x), Dict(string(x) => Small(x) for x in 1:2)]\n    for value in rules[1]\n        print(name_kind(value), value, \" \")\n    end\n    println(name_kind(rules[2]), rules[2][\"2\"])",
      "small another 14 [2]\nsmall<2> small<3> small<4> dictionary<2>\n")
 
+# A type from a function or from a constant of the library that the program calls. No code makes a value of the type before.
+const TYPE_LIBRARY = string(RULE_LIBRARY, "\n", read_library_group("missing.gl"), """
+
+    struct Listed
+        count::Int
+    end
+
+    const KIND_TABLE = Dict{String,Any}("small" => Small, "listed" => Listed)
+
+    function make_item(type, value)::Any
+        return type(value)
+    end
+    """)
+const LIBRARY_TYPES = [
+    ("a type in a constant dictionary", "values = Any[Small(1), 2]\n    println(make_item(KIND_TABLE[\"small\"], 5), make_item(KIND_TABLE[\"listed\"], 6), make_item(typeof(values[2]), 2.0))", "<5>Listed(6)2\n"),
+    ("the types of an empty array and of an empty dictionary", "values = Any[Union{Missing,Listed}[], Dict{Int,Small}(), 2]\n" *
+        "    println(make_item(nonmissingtype(eltype(values[1])), 5), make_item(valtype(values[2]), 6), make_item(keytype(values[2]), 2.0))", "Listed(5)<6>2\n")]
+
 # Calls of `getindex`, `length` and the other functions that the language computes itself for an array, with values of the language for which it computes nothing. A method of the program or of
 # the library takes such a call. The code of an open call copies a very small method, so these methods are not inlined.
 const LANGUAGE_VALUES = [
@@ -766,6 +864,17 @@ const CALLED_TYPES = """
         value::T
     end
 
+    abstract type Cover{T}
+    end
+
+    struct Sleeve{T} <: Cover{T}
+        value::T
+    end
+
+    function Cover{T}(value) where {T}
+        return Sleeve{T}(value)
+    end
+
     struct Outer
         small::Small
     end
@@ -806,6 +915,82 @@ const CALLED_TYPES = """
         end
     end
 
+    abstract type Shape
+    end
+
+    function Shape(count)
+        return Ring(count)
+    end
+
+    struct Ring <: Shape
+        count::Int
+    end
+
+    struct Square <: Shape
+        count::Int
+    end
+
+    struct Kind{T}
+    end
+
+    struct KindHolder
+        kind::Any
+        other::Type
+    end
+
+    const KINDS = (Twice, Small)
+    const KIND_LIST = Any[Ring, Square]
+    const KIND_HOLDER = KindHolder(Twice, Mark)
+
+    function make_default(value; kind = Twice)::Any
+        return kind(value)
+    end
+
+    function make_other(value, kind = Ring)::Any
+        return kind(value)
+    end
+
+    function make_like(items::Vector{T}, value)::Any where {T}
+        return T(value)
+    end
+
+    # The second method names types that only the run makes.
+    @noinline function name_box(value)::Int
+        return 0
+    end
+
+    @noinline function name_box(value::Union{Box{Small},Pocket{Small}})::Int
+        return 1
+    end
+
+    function make_first(kind::Kind{Tuple{A,B}}, value)::Any where {A, B}
+        return A(value)
+    end
+
+    function take_element(items::Vector{T})::Any where {T}
+        return T
+    end
+
+    function take_part(kind::Kind{T})::Any where {T}
+        return T
+    end
+
+    function read_mark(mark::Mark)::Int
+        return mark.count
+    end
+
+    function name_ring(value)::String
+        return value isa Ring ? "ring" : value isa Mark ? "mark" : value isa Square ? "square" : "another"
+    end
+
+    function catch_failure(action)::Any
+        try
+            return action()
+        catch failure
+            return failure
+        end
+    end
+
     function name_missing(action)::String
         try
             return string(action())
@@ -823,12 +1008,41 @@ const TYPE_SOURCES = [
     ("a type with its braces", "println(make_item(Box{Float64}, 1), make_item(Box, 1))", "Box{Float64}(1.0)Box{Int64}(1)\n"),
     ("a type that the run makes", "println(make_item(typeof(Box(open_value(Small(1)))), Small(2)))", "Box{Small}(<2>)\n"),
     ("types in braces for a type that only the run knows", "kinds = Any[Box, Pocket]\n    println(make_filled(kinds[1], Small(1)), make_filled(kinds[2], 2.5))", "Box{Small}(<1>)Pocket{Float64}(2.5)\n"),
+    ("a tuple type and a union with a part that only the run knows", "small = open_value(Small(1))\n    println(Tuple{Int,typeof(small)}, \" \", Tuple{Vararg{typeof(small)}}, \" \", Union{Nothing,typeof(small)}, \" \", open_value((1, small)) isa Tuple{Int,typeof(small)}, " *
+        "make_item(Tuple{Int,typeof(small)}.parameters[2], 5))", "Tuple{Int64, Small} Tuple{Vararg{Small}} Union{Nothing, Small} true<5>\n"),
     ("a type parameter", "println(convert_one(open_value(Small), open_value(3)), convert_one(open_value(Twice), 3))", "<3>Twice(6)\n"),
     ("a type with keywords", "println(make_marked(Mark; count = 2), make_marked(Mark; small = Small(3)))", "Mark(<0>, 2)Mark(<3>, 0)\n"),
     ("a type with a list", "println(make_from(Mark, Any[Small(1), 2]), make_from(Small, [4]))", "Mark(<1>, 2)<4>\n"),
     ("a type with a keyword that needs a value", "println(make_marked(Leaf; small = Small(1)), name_missing(() -> make_marked(Leaf)), \" \", name_missing(() -> make_marked(Leaf; count = 1)))\n" *
         "    println(name_missing(() -> make_item(Leaf, 1)), \" \", name_missing(() -> make_item(Leaf, \"a\")), \" \", name_missing(() -> open_value(Leaf)()), make_from(Leaf, Any[Small(2), 3]))",
      "Leaf(<1>, 0)no small no small\nno small MethodError no smallLeaf(<2>, 3)\n"),
+    # No code of these programs makes a value of the type before the call of the type.
+    ("the type of a field of a type", "println(make_item(fieldtype(open_value(Outer), :small), 5))", "<5>\n"),
+    ("the type of a field of a field", "println(make_item(fieldtype(fieldtype(typeof(open_value(Kind{Mark}())).parameters[1], :small), :number), 5.0))", "5\n"),
+    ("the element type of an empty array", "println(make_item(take_element(Small[]), 5))", "<5>\n"),
+    ("a type parameter of a value", "println(make_item(take_part(Kind{Twice}()), 5), make_item(typeof(open_value(Kind{Small}())).parameters[1], 5))", "Twice(10)<5>\n"),
+    ("a type in a union", "for type in uniontypes(open_value(Union{Small,Twice}))\n        print(make_item(type, 5), \" \")\n    end", "<5> Twice(10) "),
+    ("a type in the union of a field", "for type in uniontypes(take_element(Union{Small,Twice}[]))\n        print(make_item(type, 5), \" \")\n    end", "<5> Twice(10) "),
+    ("a type below a type", "for type in subtypes(open_value(Shape)::DataType)\n        print(make_item(type, 5), \" \")\n    end", "Ring(5) Square(5) "),
+    ("the type above a type", "println(make_item(supertype(typeof(open_value(Ring(1)))), 5))", "Ring(5)\n"),
+    ("a type beside the type of a value", "for type in subtypes(supertype(typeof(open_value(Ring(1)))))\n        print(make_item(type, 5), \" \")\n    end", "Ring(5) Square(5) "),
+    ("a type in a constant", "for type in KINDS\n        print(make_item(type, 5), \" \")\n    end\n    println(make_item(typeof(open_value(1)), 2.0))", "Twice(10) <5> 2\n"),
+    ("a type in a constant list", "println(make_item(KIND_LIST[1], 5), make_item(KIND_LIST[2], 5))", "Ring(5)Square(5)\n"),
+    ("a type in a field of a constant", "println(make_item(KIND_HOLDER.kind, 5), make_from(KIND_HOLDER.other, Any[Small(5), 1]))", "Twice(10)Mark(<5>, 1)\n"),
+    ("a type in a field of a constant beside the type of a value", "println(make_item(KIND_HOLDER.kind, 5), make_item(typeof(open_value(1)), 2.0), make_from(KIND_HOLDER.other, Any[Small(5), 1]))", "Twice(10)2Mark(<5>, 1)\n"),
+    ("a type that a default value gives", "println(make_default(5), make_other(5), make_item(typeof(open_value(1)), 2.0))", "Twice(10)Ring(5)2\n"),
+    ("the type parameter of an empty array", "println(make_like(Twice[], 5), make_like(open_value(Small[]), 5))", "Twice(10)<5>\n"),
+    ("the type of a part of a tuple", "println(make_first(Kind{Tuple{Twice,Small}}(), 5), make_item(fieldtype(take_part(Kind{Tuple{Mark,Small}}()), 2), 5))", "Twice(10)<5>\n"),
+    ("the type that two types have in common", "println(make_item(promote_type(typeof(open_value(Ring(1))), typeof(open_value(Square(1)))), 5))", "Ring(5)\n"),
+    ("the type that two types in variables have in common", "println(make_item(promote_type(open_value(Ring), open_value(Square)), 5))", "Ring(5)\n"),
+    ("a type that the run makes and that a method names", "box = open_value(Box(open_value(Small(1))))\n    println(name_box(box), make_item(typeof(box), Small(2)))", "1Box{Small}(<2>)\n"),
+    ("a type with braces from the run that a method names", "kinds = Any[Box, Pocket]\n    println(name_box(make_filled(kinds[1], Small(1))), name_box(make_filled(kinds[2], Small(4))))", "11\n"),
+    ("the type of a part of a type that the run makes", "box = open_value(Box(open_value(Box(open_value(Small(1))))))\n    println(name_box(box), make_item(typeof(box).parameters[1], Small(2)))", "0Box{Small}(<2>)\n"),
+    ("an abstract type with braces in a variable", "println(make_item(open_value(Cover{Small}), Small(5)))", "Sleeve{Small}(<5>)\n"),
+    ("the type above a type that the run makes", "println(make_item(supertype(typeof(make_filled(open_value(Sleeve), Small(1)))), Small(5)))", "Sleeve{Small}(<5>)\n"),
+    ("the type of an argument of a method", "println(make_from(list_argument_types(read_mark, 1)[1], Any[Small(5), 1]))", "Mark(<5>, 1)\n"),
+    ("the type of an exception of the run", "println(make_marked(typeof(catch_failure(() -> div(1, open_value(0)::Int)))))", "DivideError()\n"),
+    ("a type that a test compares with", "println(name_ring(open_value(1)), make_item(typeof(open_value(Small(1))), 5), name_ring(make_item(typeof(open_value(Ring(1))), 5)))", "another<5>ring\n"),
     ("a type in braces with a keyword that needs a value", "println(make_marked(Pot{Float64}; value = 1), name_missing(() -> open_value(Pot{Float64})()), \" \", name_missing(() -> make_item(Pot{Float64}, 1)))",
      "Pot{Float64}(1.0)no value MethodError\n")]
 
@@ -931,6 +1145,12 @@ const ENDS = """
                         @test run_file(path) == (0, output, "")
                     end
                 end
+                for (index, (name, body, output)) in enumerate(LIBRARY_TYPES)
+                    @testset "$name" begin
+                        _, path = build_main(send, folder, "library-type-$index", make_program(TYPE_LIBRARY, body))
+                        @test run_file(path) == (0, output, "")
+                    end
+                end
                 name, body, output = RULE_SOURCE
                 @testset "$name" begin
                     _, path = build_main(send, folder, "library-rule", make_program(RULE_LIBRARY, body))
@@ -946,6 +1166,13 @@ const ENDS = """
                 # functions more.
                 counts = [read_number_field(answer, "functions") for answer in (without, beside, first(build_main(send, folder, "with-dictionary", make_program(LIBRARY, "$body\n    println(Dict{String,Int}())"))))]
                 @test counts[2] <= counts[1] + 25 && counts[3] >= counts[2] + 40
+                # A sort without a keyword has no call of a value that only the run knows, and a sum without `init` has none too.
+                sums = join(map(read_library_group, ["range.gl", "iterator.gl", "generator.gl", "sum.gl", "fold.gl", "view.gl", "some.gl", "type.gl", "reference.gl"]), "\n")
+                usual, path = build_main(send, folder, "usual-sort", make_program(LIBRARY * sums, "println(sort([3, 1, 2]), sortperm([3, 1, 2]))\n    println(sum([3, 1, 2]), sum(abs, [3, 1, 2]), sum([0.5, 1.5]), sum(1:4), mapreduce(abs, +, [-3, 1]))"))
+                @test run_file(path) == (0, "[1, 2, 3][2, 3, 1]\n662.0104\n", "")
+                backward, path = build_main(send, folder, "backward-sort", make_program(LIBRARY, "println(sort([3, 1, 2]; rev = true), sortperm([3, 1, 2]))"))
+                @test run_file(path) == (0, "[3, 2, 1][2, 3, 1]\n", "")
+                @test read_number_field(usual, "functions") + 200 <= read_number_field(backward, "functions")
             end
         end
     end
@@ -989,6 +1216,14 @@ const ENDS = """
                         return Wide(compute_first(first) + compute_second(second) + compute_third(second))
                     end
 
+                    @noinline function name_count(value)::Int
+                        return 0
+                    end
+
+                    @noinline function name_count(value::Slow)::Int
+                        return 1
+                    end
+
                     function make_two(type, first, second)::Any
                         return type(first, second)
                     end
@@ -1011,6 +1246,16 @@ const ENDS = """
                 with_call, result = count_functions("type-with-call", "println(make_item(Slow, 1), make_item(Small, 1))")
                 @test result == (0, "Slow(63)<1>\n", "")
                 @test with_call >= other_type + 4 && with_call >= without_call + 4
+                # A code that takes the type of a value brings the constructors of the types that a value can have. The call `name_count(value)` names the type `Slow`, and it makes no value of it.
+                call = "println(make_item(typeof(open_value(Small(1))), 1))"
+                without_method, result = count_functions("type-of-a-value", call)
+                @test result == (0, "<1>\n", "")
+                with_method, result = count_functions("type-of-a-method", "$call\n    println(name_count(open_value(2)))")
+                @test result == (0, "<1>\n0\n", "")
+                @test with_method <= without_method + 4
+                with_value, result = count_functions("type-of-each-value", "println(make_item(typeof(open_value(Small(1))), 1), make_item(typeof(open_value(Slow(0))), 1))\n    println(name_count(open_value(2)))")
+                @test result == (0, "<1>Slow(63)\n0\n", "")
+                @test with_value >= with_method + 8
                 # The constructor with two values is in the file only with a call with two values.
                 one_value, result = count_functions("type-with-one-value", "println(make_item(Wide, 1))")
                 @test result == (0, "Wide(1)\n", "")
@@ -1119,6 +1364,110 @@ const ENDS = """
                 @test first(send("set", "with-methods"; input = broken)) == 0
                 code, answer = send("build", "with-methods", "main(Vector{String})", path)
                 @test code == 1 && contains(answer, "main(Vector{String}) reaches errors")
+            end
+        end
+    end
+
+    @testset "an executable calls a method whose argument has a name for a type, and it has each such method for the values that its program makes" begin
+        definitions = """
+            struct Never
+                text::String
+            end
+
+            struct Box{T}
+                item::T
+            end
+
+            const Kinds = Union{Small, Other, Never}
+            const Single = Small
+            const Same = Single
+            const Mixed = Union{Same, Int}
+            const Table = Box{Int}
+
+            @noinline function choose_kind(number::Int)::Union{Small, Other}
+                return number == 1 ? Small(number) : Other("b")
+            end
+
+            @noinline function name_group(value)::String
+                return "no group"
+            end
+
+            @noinline function name_group(value::Kinds)::String
+                return "a group"
+            end
+
+            @noinline function name_single(value)::String
+                return "another"
+            end
+
+            @noinline function name_single(value::Single)::String
+                return "single"
+            end
+
+            @noinline function name_others(value)::String
+                return "another"
+            end
+
+            @noinline function name_others(value::Same)::String
+                return "the same"
+            end
+
+            @noinline function name_others(value::Table)::String
+                return string("a table of ", value.item)
+            end
+
+            @noinline function name_mixed(value)::String
+                return "not mixed"
+            end
+
+            @noinline function name_mixed(value::Mixed)::String
+                return "mixed"
+            end
+
+            @noinline function name_mixed(value::Union{Nothing, Table})::String
+                return "a table or nothing"
+            end
+
+            @noinline function name_pair(first::Kinds, second)::String
+                return string("a pair with ", second)
+            end
+
+            @noinline function name_pair(first::Kinds, second::Single)::String
+                return string("two kinds and ", second.number)
+            end
+            """
+        body = """
+            for value in Any[Small(1), Other("a"), 2, nothing, Box{Int}(3), Box{String}("b")]
+                    println(name_group(value), ", ", name_single(value), ", ", name_others(value), ", ", name_mixed(value))
+                end
+                for value in Any[Small(1), Other("a"), 2]
+                    println(name_pair(choose_kind(1), value), ", ", name_pair(choose_kind(2), value))
+                end
+                println(Any[Kinds][1] === Union{Never, Other, Small})"""
+        output = """
+            a group, single, the same, mixed
+            a group, another, another, not mixed
+            no group, another, another, mixed
+            no group, another, another, a table or nothing
+            no group, another, a table of 3, a table or nothing
+            no group, another, another, not mixed
+            two kinds and 1, two kinds and 1
+            a pair with Other("a"), a pair with Other("a")
+            a pair with 2, a pair with 2
+            true
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                _, path = build_main(send, folder, "named-types", make_program(definitions, strip(body)))
+                @test run_file(path) == (0, output, "")
+                # The next build takes the code of the store, and the text of no method changed.
+                for (edit, change) in (("const Kinds = Union{Small, Other, Never, Table}", "no group, another, a table of 3" => "a group, another, a table of 3"),
+                                       ("const Table = Box{String}", "no group, another, a table of 3, a table or nothing\nno group, another, another, not mixed" => "no group, another, another, not mixed\na group, another, a table of b, a table or nothing"))
+                    code, answer = send("set", "named-types"; input = edit)
+                    @test code == 0 && contains(answer, "\"errors\": []")
+                    @test first(send("build", "named-types", "main(Vector{String})", path)) == 0
+                    @test run_file(path) == (0, replace(output, change, "true\n" => "false\n"), "")
+                end
             end
         end
     end

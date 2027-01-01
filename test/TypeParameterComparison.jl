@@ -1,7 +1,7 @@
 # Compares the rules of the type parameters with stock Julia, for random types and methods: which type is below which one, which method a call selects and
 # with which types, which methods accept the same calls, and which method or default constructor makes a value of a type in braces.
 
-load_helpers("CallComparison", "LanguageRun", "NumberParameterComparison")
+load_helpers("CallComparison", "LanguageRun", "LibraryCalls", "NumberParameterComparison")
 
 using Random: Xoshiro
 
@@ -624,7 +624,8 @@ function compare_equal_methods(random, count)
         for (slot, signature) in zip(slots, signatures)
             equal = [other for (other, other_signature) in zip(slots, signatures) if other != slot && other_signature == signature]
             equal_count += !isempty(equal)
-            number = Compiler.find_equal_method(program, Compiler.get_number!(program.names, slot))
+            method = Compiler.get_number!(program.names, slot)
+            number = Compiler.find_equal_method(program, method, Compiler.ask_methods(program, Compiler.find_function_name(program, method)))
             found = number == 0 ? "" : program.names.texts[number]
             (isempty(equal) ? found == "" : found in equal) || push!(differences, "$slot: Julia has the equal methods $equal, and the compiler $(repr(found))")
         end
@@ -809,9 +810,12 @@ function compare_sure_losses(random, count; make_head = make_random_method)
     return differences, sure_count, winner_count
 end
 
+const LIST_TYPES = ["Vector", "Vector{Int}", "Vector{Item}", "Array", "Array{Int,3}", "Matrix", "Matrix{Int}", "AbstractVector", "AbstractArray", "AbstractMatrix{Int}", "Tuple", "Tuple{Int,Label}",
+                    "Tuple{Int,Vararg{String}}", "NamedTuple", "@NamedTuple{a::Int}", "Function", "typeof(identity)", "Type{Vector}", "Type{<:Array}", "Type{Tuple}", "Type{<:Function}", "Box{Int}", "Box"]
+
 "The text of the head of a random method without type parameters, where most arguments have a type with one name."
 make_named_head(random, name, count) =
-    string(name, "(", join(("::" * rand(random, rand(random, 1:4) == 1 ? TYPE_ARGUMENT_TYPES : PLAIN_TYPES) for _ in 1:count), ", "), ")")
+    string(name, "(", join(("::" * rand(random, rand(random, (TYPE_ARGUMENT_TYPES, LIST_TYPES, PLAIN_TYPES, PLAIN_TYPES))) for _ in 1:count), ", "), ")")
 
 """
 The pairs of random methods that `find_apart_place` says to have no common call, and for which stock Julia or the long way of the compiler says something else: the types of the two share a value,
@@ -889,6 +893,26 @@ function make_list_head(random, name, _)
         is_named(parameter, texts) = any(text -> occursin(Regex("\\b$(first(parameter))\\b"), text), texts)
         filter!(parameter -> is_named(parameter, [types; [other[2:end] for other in parameters if is_named(other, types)]]), parameters)
         head = string(name, "(", join(("::" * type for type in types), ", "), repeats ? "...)" : ")", isempty(parameters) ? "" : string(" where {", join(parameters, ","), "}"))
+        reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), Compiler.make_program().names)
+        isempty(reading.error_messages) && return head
+    end
+end
+
+"The types and the limits of methods where a type parameter with a limit stands beside a list of values. Most limits are unions, because a type below a union decides nothing in Julia."
+const LIMITED_TYPES = ["T", "T", "T", "T", "S", "Union{Nothing,T}", "Vector{T}", "Box{T}", "Union{T,Vector{T}}", "Int", "Any"]
+const UNION_LIMITS = ["<:Union{Int,String}", "<:Union{Int,String}", "<:Union{Item,Int}", "<:Union{Label,Image}", "<:Union{Nothing,Item}", "<:Union{Holder,Nothing}", "<:Union{Box,Int}", "<:Integer", "<:Item", ""]
+const LIST_VALUES = ["Int", "Int", "Int", "String", "Label", "Item", "Image", "Nothing", "Box", "Box{Int}", "Integer", "Any", "Union{Int,String}", "Union{Label,Image}", "Vector{Int}"]
+
+"The head of a random method that takes a list of values, such as `f(::Int...)`, or that has type parameters with a limit, such as `f(::T) where {T<:Union{Int,String}}`. Some have both."
+function make_limited_head(random, name, _)
+    while true
+        takes_list, has_parameters = rand(random, [(true, false), (true, false), (false, true), (false, true), (true, true), (false, false)])
+        types = [rand(random, has_parameters ? LIMITED_TYPES : LIST_VALUES) for _ in 1:rand(random, 1:2)]
+        takes_list && rand(random, Bool) && push!(types, rand(random, LIST_VALUES))
+        names = filter(name -> occursin(Regex("\\b$name\\b"), join(types, " ")), ["T", "S"])
+        parameters = [string(name, rand(random, UNION_LIMITS)) for name in names]
+        length(names) == 2 && rand(random, 1:4) == 1 && (parameters[2] = "S<:T")
+        head = string(name, "(", join(("::" * type for type in types), ", "), takes_list ? "...)" : ")", isempty(parameters) ? "" : string(" where {", join(parameters, ","), "}"))
         reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), Compiler.make_program().names)
         isempty(reading.error_messages) && return head
     end
@@ -1361,20 +1385,126 @@ function make_called_struct(random, name)
         shown = join(["\"constructor $place\""; ["$name === Int, $name === String" for name in names]], ", \" \", ")
         string("function ", name, filled, "(", join(("a$index::$type" for (index, type) in pairs(types)), ", "), ")", isempty(names) ? "" : " where {$(join(names, ","))}", "\n    return string(", shown, ")\nend\n")
     end
-    return [string(text, "end\n"); constructors], length(fields), has_parameter
+    called = has_parameter ? [name, name, "$name{Int}", "$name{Any}", "$name{Float64}", "$name{String}"] : [name]
+    return [string(text, "end\n"); constructors], length(fields), called, has_parameter
+end
+
+const PARTIAL_FIELDS = ["Int", "Any", "P", "P", "Q", "Q", "R", "Vector{P}"]
+
+"""
+A struct with 2 or 3 type parameters and random constructors, as texts of definitions, and the names of its types: with all types in braces, with only the first ones, and without braces. A type parameter
+can have a limit. A constructor in the struct gives the first types and finds the other ones from its arguments. Each other constructor gives a text with its place and the types in its braces.
+"""
+function make_partial_struct(random, name)
+    parameters = ["P", "Q", "R"][1:rand(random, 2:3)]
+    fields = [parameters; rand(random, filter(field -> field != "R" || "R" in parameters, PARTIAL_FIELDS), rand(random, 0:3 - length(parameters)))]
+    limits = [rand(random, 1:5) == 1 ? "<:Real" : "" for _ in parameters]
+    write_limits(count) = join(parameters[1:count] .* limits[1:count], ", ")
+    text = string("struct ", name, "{", write_limits(length(parameters)), "}\n", (("    field$place::$field\n" for (place, field) in pairs(fields))...))
+    if rand(random, 1:3) == 1
+        given = rand(random, 1:length(parameters))
+        arguments = ["a$place" for place in 1:rand(random, 1:length(fields))]
+        types = [parameters[1:given]; ["typeof($(rand(random, arguments)))" for _ in given + 1:length(parameters)]]
+        made = join(rand(random, arguments, length(fields)), ", ")
+        text *= string("    function ", name, "{", join(parameters[1:given], ", "), "}(", join(arguments, ", "), ") where {", write_limits(given), "}\n        return new{", join(types, ", "), "}(", made, ")\n    end\n")
+    end
+    constructors = map(1:rand(random, 1:4)) do place
+        types = rand(random, CALLED_ARGUMENTS, rand(random, 1:3))
+        while length(types) == length(fields)
+            types = rand(random, CALLED_ARGUMENTS, rand(random, 1:3))
+        end
+        given = rand(random, 0:length(parameters))
+        braces = [rand(random, 1:3) == 1 ? "Int" : parameter for parameter in parameters[1:given]]
+        names = [filter(!=("Int"), braces); any(contains("K"), types) ? ["K"] : []]
+        shown = join(["\"constructor $place\""; ["$name === Int, $name === String" for name in names]], ", \" \", ")
+        written = [string(name, name == "K" ? "" : limits[findfirst(==(name), parameters)]) for name in names]
+        string("function ", name, given == 0 ? "" : "{$(join(braces, ", "))}", "(", join(("a$index::$type" for (index, type) in pairs(types)), ", "), ")", isempty(names) ? "" : " where {$(join(written, ", "))}",
+               "\n    return string(", shown, ")\nend\n")
+    end
+    called = map(1:6) do _
+        count = rand(random, 0:length(parameters))
+        # A type outside of a limit is an error of the text in Giulia.
+        types = [rand(random, limit == "" ? ["Int", "Any", "Float64", "String"] : ["Int", "Float64", "Real"]) for limit in limits[1:count]]
+        count == 0 ? name : string(name, "{", join(types, ", "), "}")
+    end
+    return [string(text, "end\n"); constructors], length(fields), called, false
+end
+
+"The same struct, and each called type has types in its braces that only the run knows."
+function make_run_struct(random, name)
+    definitions, field_count, types, is_filled = make_partial_struct(random, name)
+    hide_types(called) = replace(called, r"\{(.*)\}" => braces -> string("{", join(("hide($type)" for type in split(braces[2:end - 1], ", ")), ", "), "}"))
+    return definitions, field_count, hide_types.(types), is_filled
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ a type with parts that only the run knows
+
+const RUN_PART_LIBRARY = CALL_LIBRARY * read_groups("matrix.gl", "cartesian.gl", "flags.gl", "generator.gl", "fold.gl", "iterator.gl")
+
+const RUN_PART_TYPES = """
+    struct Filled{T}
+        value::T
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    """
+
+# The inner parts: most of them are types that only the run knows, beside the same type in the text.
+const RUN_PARTS = ["typeof(hide(1))" => "Int", "typeof(hide(\"a\"))" => "String", "typeof(hide(nothing))" => "Nothing", "eltype(hide([2.5]))" => "Float64", "typeof(hide(Filled('a')))" => "Filled{Char}", "Int" => "Int", "Any" => "Any"]
+
+const RUN_PART_VALUES = ["nothing", "1", "(1,)", "(1, \"a\")", "(\"a\", nothing)", "()", "[1]", "Any[1]", "Filled(1)", "Filled('a')"]
+
+"The text of a random type with parts that only the run knows, and the type with each part in the text."
+function make_type_with_run_parts(random, depth)
+    (depth == 0 || rand(random, 1:4) == 1) && return rand(random, RUN_PARTS)
+    parts = [make_type_with_run_parts(random, depth - 1) for _ in 1:rand(random, 1:3)]
+    write_type(name, take, parts) = string(name, "{", join(map(take, parts), ","), "}")
+    form = rand(random, 1:7)
+    form == 1 && return write_type("Vector", first, parts[1:1]) => write_type("Vector", last, parts[1:1])
+    form == 2 && return write_type("Filled", first, parts[1:1]) => write_type("Filled", last, parts[1:1])
+    if form <= 4
+        # Only the first member can be a tuple type, because the text of a union can not have a member below another one.
+        parts = [parts[1]; rand(random, RUN_PARTS, length(parts) - 1)]
+        return write_type("Union", first, parts) => write_type("Union", last, parts)
+    end
+    if form == 5
+        parts[end] = "Vararg{$(first(parts[end]))}" => "Vararg{$(last(parts[end]))}"
+    end
+    return write_type("Tuple", first, parts) => write_type("Tuple", last, parts)
+end
+
+"""
+The random types with parts that only the run knows that are another type than the one with each part in the text, or that take other values than in stock Julia. The text of a type is no part of the
+comparison, because Julia prints the members of a union in an order of its own. The other value has the counts of the types, and of those where the run ends with a message.
+"""
+function compare_types_with_run_parts(random, count)
+    bodies = map(1:count) do _
+        made, written = make_type_with_run_parts(random, 3)
+        """
+        made = $made
+        list = Vector{$made}()
+        room = Vector{$made}(undef, 2)
+        return string(made === $written, " ", made == $written, " ", typeof(list) === Vector{$written}, " ", length(list), " ", typeof(room) === typeof(list), " ", $(join(("hide($value) isa made" for value in RUN_PART_VALUES), ", \" \", ")))"""
+    end
+    found = compare_compiled_bodies(RUN_PART_LIBRARY, RUN_PART_TYPES, bodies, true, "", identity)
+    is_stop((_, (_, outcome, text))) = outcome == Giulia.stopped && contains(text, "is not in the language yet")
+    return map(string, filter(!is_stop, found)), Dict("a type" => count, "a stop" => Base.count(is_stop, found))
 end
 
 """
 The random calls of a type that only the run knows that give another value than in stock Julia. A variable or a type parameter holds the type, and the values stand in the text or in a list. The
-other value has the counts of the calls, of those where the run finds no winner, and of those with a value for a field that Giulia does not change for the call by the name either.
+other value has the counts of the calls, of those where the run finds no winner, of those with a value for a field that Giulia does not change for the call by the name either, and of those whose constructor makes a type outside of a limit,
+where Julia throws a `TypeError`.
+`make_struct` gives the definitions of a struct, the count of its fields, the types to call, and whether one type in braces fills the name.
 """
-function compare_called_types(random, count)
+function compare_called_types(random, count; make_struct = make_called_struct)
     program_module = Module()
     text = "function hide(value::Any)::Any\n return value\nend\n" * TYPE_CALLS
     run_texts, shown_texts = String[], String[]
     for number in 1:count
         name = "Called$number"
-        definitions, field_count, has_parameter = make_called_struct(random, name)
+        definitions, field_count, types, is_filled = make_struct(random, name)
         Core.eval(program_module, Meta.parseall(definitions[1]))
         # Two definitions of one method, also of a default constructor, are no test of the selection.
         count_methods() = length(Base._methods_by_ftype(Tuple{Type{<:Core.eval(program_module, Symbol(name))},Vararg}, -1, Base.get_world_counter()))
@@ -1385,11 +1515,11 @@ function compare_called_types(random, count)
         for _ in 1:8
             values = rand(random, CALLED_VALUES, rand(random, 1:4) == 1 ? rand(random, 1:3) : field_count)
             values = [rand(random, Bool) ? value : "hide($value)" for value in values]
-            called = has_parameter ? rand(random, [name, name, "$name{Int}", "$name{Any}", "$name{Float64}", "$name{String}"]) : name
+            called = length(types) > 1 ? rand(random, types) : name
             called = rand(random, Bool) ? called : "hide($called)"
             list = join(values, ", ")
             call = rand(random, ["call_type($called, $list)", "call_type($called, $list)", "call_with_list($called, Any[$list])", "call_with_list($called, ($list,))", "call_parameter($called, $list)"])
-            has_parameter && rand(random, 1:5) == 1 && (call = "call_filled(hide($name), $list)")
+            is_filled && rand(random, 1:5) == 1 && (call = "call_filled(hide($name), $list)")
             push!(shown_texts, string(replace(join(definitions, "; "), "\n" => " "), " with ", call))
             push!(run_texts, """
                 function run_$(length(run_texts) + 1)(text::String)
@@ -1410,7 +1540,7 @@ function compare_called_types(random, count)
     program_text = string(text, run_texts...)
     errors = find_errors(ask_about(program_text))
     isempty(errors) || error(join((string(slot, ": ", message) for (slot, _, message) in first(errors, 5)), "\n"))
-    counts = Dict("a call" => length(run_texts), "no winner in the run" => 0, "a change of a value" => 0)
+    counts = Dict("a call" => length(run_texts), "no winner in the run" => 0, "a change of a value" => 0, "a type outside of a limit" => 0)
     differences = String[]
     for ((name, _), (_, expected, _), result) in find_differences(program_text, ["run_$index" => "" for index in eachindex(run_texts)])
         # A code for one type can say already that no constructor takes the values.
@@ -1419,6 +1549,8 @@ function compare_called_types(random, count)
             counts["no winner in the run"] += 1
         elseif startswith(result.text, "Giulia does not change a value of ")
             counts["a change of a value"] += 1
+        elseif expected == "another" && endswith(result.text, ", whose type parameter is outside of its limit, is not in the language yet")
+            counts["a type outside of a limit"] += 1
         else
             push!(differences, "$(shown_texts[parse(Int, chopprefix(name, "run_"))]): Julia gives $expected, and the run $(result.text)")
         end

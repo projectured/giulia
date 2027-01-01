@@ -672,3 +672,13 @@ function isvalid₈₈₆₀(character::Char)::Bool
     code = get_code_point(character)
     return (0 <= code <= 0xd7ff || 0xe000 <= code <= 0x10ffff) && Char(code) == character
 end
+
+# One text or one character gives a text.
+function Base.:(*)(text::S)::String where {S<:Union{AbstractChar,AbstractString}}
+    return string(text)
+end
+
+# The character of a text at a place, or `default` when the text has no such place.
+function get₅₇₉₃(text::S, place::I, default) where {S<:AbstractString, I<:Integer}
+    return 1 <= place <= ncodeunits(text) ? text[Int(place)] : default
+end

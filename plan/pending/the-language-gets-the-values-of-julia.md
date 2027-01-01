@@ -1823,6 +1823,15 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   2026-12-23, and the owner approved it on this day.
 - [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
   The regular expressions have [a design](#the-design-of-the-regular-expressions-part-45) since 2026-12-27.
+- [ ] **Part 4.6: the small forms that the conversion of ProjecturEd meets.** *Done when* each form reads, prints and runs as in stock Julia, and the converter no longer writes another text for it. The numbers of the functions in ProjecturEd are from the converter.
+  - [x] A closure that stands before the first value of its variable (45 functions), [decision 365](../../documentation/design/architecture-decisions.md#365-a-closure-can-stand-before-the-first-value-of-its-variable). **Open for the next seed:** the exception is an
+    `UndefRefError`, and Julia throws an `UndefVarError`.
+  - [x] A function of the language as a value, as in `map(string, items)`, for the functions whose calls take a value of an open type (18 places), and `string(parts...)` with a list whose count only the run knows,
+    [decision 366](../../documentation/design/architecture-decisions.md#366-a-function-that-takes-no-own-method-is-a-value-such-as-string).
+  - [x] `Vector{T}(items)`, `Vector{T}()`, `Vector(items)` and `Vector{T}(nothing, count)`, also with the type as a value,
+    [decision 367](../../documentation/design/architecture-decisions.md#367-vectortitems-selects-a-method-of-the-library-and-vectortundef-count-stays-a-form-of-the-language).
+  - [x] `invokelatest(f, values...; options...)` in the library, which is the call `f(values...; options...)` (105 calls in ProjecturEd, 13 of them with keywords). **The owner** agreed to it on 2026-12-31.
+  - [ ] The functions that need a value of an exact type, such as `wait` in `foreach(wait, tasks)` (1 place). Each one first needs a call with a value of the type `Any`.
 
 **Step 5: the library**
 
@@ -3226,6 +3235,32 @@ new type too, without a rule of its own. Only these parts know the difference:
 - **`reinterpret(Place{T}, number)` is an error in a call that selects its method in the run,** as each other use of `T` there that makes a value.
 - **JuliaSyntax also writes forms that are not part of this step.** `Base.string(x::Kind)` is refused, because `string` takes
   no method of a program. `reinterpret.(Kind, range)` stands in its tokenizer. `sizeof` knows no type of a program, neither a struct nor a primitive type.
+
+### A label and a jump: `@label again` and `@goto again`
+
+**Status on 2027-01-01:** built on the branch `jump-to-a-label-next`, on top of `joined-language-6-next` 81dc196ba, and in no join yet. The function `parse_atom` of JuliaSyntax has one label and jumps back to it, and the whole parser needs this function.
+
+- [x] The kinds `NODE_LABEL` (78) and `NODE_GOTO` (79), the parser, the printer and the rules of the paths ([Jump.gl](../../compiler/Jump.gl)).
+- [x] The types behind a label, the facts of a method, and the machine code.
+- [x] [JumpTest.jl](../../test/JumpTest.jl) with random functions beside stock Julia.
+- [ ] The other near tests.
+
+**The choices of this step, each one a proposal:**
+
+- **The general form, and not only a jump to the start of a loop.** The rule is that of Julia: a jump stays in its function, and it goes into no loop, no `let` and no part of a `try`. It can go into the branch of an `if`.
+- **The rules for a `finally` are those of stock Julia.** No jump leaves a `try` or a `catch` with a `finally`, and no `@label` stands in a `finally`: stock Julia gives an error for both.
+- **No jump goes into a loop or a `let`.** Stock Julia permits it, and refuses only the jump into a `try`. Since [decision 371](../../documentation/design/architecture-decisions.md#371-a-read-of-a-variable-without-a-value-is-an-undefvarerror-of-the-run),
+  the variables of such a scope could be without a value, but the code makes their boxes at the start of the scope. No code that we convert has such a jump, so it stays refused.
+- **A label stands in no block that gives a value.** Julia takes such a label. No code that we convert has one.
+- **A jump back has no measure.** A method with one does not end for certain, its depth and its bytes have no limit, and each jump back can stop the run as a pass of a `while` does.
+- **A path without the first value of a variable is permitted,** as in Julia and as decision 371 has it for an `if`. A read behind the label then throws an `UndefVarError`. The reader sees a jump from behind a label after the reads behind
+  the label. So it checks the function again when such a jump comes without a value, with the tree from before the first check. Each new check knows one missing value more, and a function without labels is checked one time.
+- **New code can hold labels:** the text of `parse_code`, `run_code` and `edit_program`, a `quote`, and the code of a request. Their `Code` is that of a macro call, as in Julia: `Code(:macrocall, Any[Symbol("@goto"), :again])`.
+  A request with a jump gets each variable of the instance that it assigns, because the jump can go over the assignment.
+- **For the step that lets a macro run:** Julia gives a label in the code of a macro a new name in each call of the macro, but not in the parts that `esc` marks. No macro runs yet, so nothing renames a label now.
+- **The price for a program without a jump** is near zero, counted in instructions of the server against 81dc196ba. The first check of a program with 10,000 functions changes by -0.02 %, the one of the compiler by 0.00 %, and the one of the small
+  example by 0.7 %, where two runs of one version differ by 1.3 %. An edit of one function changes by -0.4 % to 0.1 % in the example and in the three programs with 10,000 functions. The largest process of the server has up to 12 MB more of 431 MB in one of
+  these three programs, and two runs of one version differ by up to 5.5 MB there.
 
 **The fourth join, `joined-language-4`.** It stands on `joined-language-3` and lands after it, with one save of the library and one seed. On 2026-12-31 at 08:00 the join takes what is green, and after that only repairs. The other parts wait for the next join.
 

@@ -5,7 +5,7 @@ function store_name!(program::Program, name::Int)
     number = find_name_number!(program, name)
     if number == 0
         link = program.store
-        number = store_text!(link.store, get_text(program.names, name))
+        number = store_text_with_hash!(link.store, get_text(program.names, name), 0 - 1 - link.name_numbers[name])
         set_name_number!(program, name, number)
     end
     return number
@@ -349,7 +349,7 @@ function store_answer!(program::Program, answer::Int)
         return answer
     end
     link = program.store
-    return store_text!(link.store, get_new_answer_text(program, answer))
+    return store_text_with_hash!(link.store, get_new_answer_text(program, answer), link.answer_hashes[find_value(link.answer_places, answer)])
 end
 
 # A row of the table `readers` or `build_readers`: a question that another one read.
@@ -360,11 +360,12 @@ end
 
 const PAIR_LIST_SIZE = 1048576               # a write of the states sorts and writes this many pairs at a time, which need 32 MB of memory
 const SMALLEST_SORTED_LIST = 50000           # the sort of fewer pairs costs more than it saves, because SQLite keeps their pages in its memory
+const PAIRS_IN_STATEMENT = 16                # one statement writes so many pairs, because SQLite then keeps its place in the table; a pair of a sorted list then needs half the work
 
 # One write of the states of a check. A new answer is in the state of its question and in the records of its readers, so the write stores its text one time and keeps the number. The numbers end with
 # the write: the store has these texts only when the write ends.
 # The rows of `readers` are most of the rows of a large check, and their table is sorted. In the order of the check, SQLite would write the same pages many times. So the write keeps the pairs, and
-# writes many pairs in the order of the table. The pairs of a write without a check go into `build_readers`.
+# writes many pairs in the order of the table. The pairs of a build go into `build_readers`.
 mutable struct StateWrite
     check::Int                               # or 0 for records without states
     line::Int                                # of the check
@@ -373,11 +374,12 @@ mutable struct StateWrite
     pairs::Vector{ReaderPair}                # the first `pair_count` are not in the store yet
     spare_pairs::Vector{ReaderPair}          # at least as many when a sort ran, else none
     pair_count::Int
+    is_build::Bool                           # the records are those of a build, which no edit looks for
 end
 
 # A write of records without states.
-function make_record_write()
-    return StateWrite(0, 0, false, make_number_map(), ReaderPair[], ReaderPair[], 0)
+function make_record_write(is_build::Bool)
+    return StateWrite(0, 0, false, make_number_map(), ReaderPair[], ReaderPair[], 0, is_build)
 end
 
 # As `store_answer!`, for an answer that this write can have stored.
@@ -401,7 +403,7 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
     end
     link.written_states = Int[]
     order = order_states!(program, has_parent)
-    write = StateWrite(check, line, has_parent, make_number_map(), ReaderPair[], ReaderPair[], 0)
+    write = StateWrite(check, line, has_parent, make_number_map(), ReaderPair[], ReaderPair[], 0, false)
     for number in order.numbers
         if get_question_state(program, number) == STATE_VALID && is_stored(program.questions[number].kind)
             write_state!(write, program, number)
@@ -421,10 +423,10 @@ end
 
 # Write the new records of the answers that the request asked, and of all that these read, without a state. So no check has these answers and no edit looks at them. Another request that asks the
 # same question finds the record and takes its answer when all reads are equal. With `lists_readers`, the table `build_readers` gets the reads of each of these answers, also of one whose record another
-# build wrote, because that build can have left them out.
-function write_records!(program::Program, lists_readers::Bool)
+# build wrote, because that build can have left them out. Each other record has its reads in `readers`, because the next edit can give it a state without a new record.
+function write_records!(program::Program, is_build::Bool, lists_readers::Bool)
     link = program.store
-    write = make_record_write()
+    write = make_record_write(is_build)
     for number in order_build_answers!(program, lists_readers)
         question = program.questions[number]
         if has_new_record(program, number)
@@ -513,7 +515,7 @@ function list_reached_slots!(program::Program, order::StateOrder, number::Int, h
     elseif question.kind == ASK_FUNCTION
         text = get_answer_text!(program, question.answer)
         if text != ""
-            answer = read_function_answer(program, text)
+            answer = read_function_calls(program, text)
             slots = answer.called_slots
             # A function as a value has no caller that names its codes: only the slot of its type leads to them.
             add_numbers!(slots, answer.value_slots)
@@ -640,7 +642,8 @@ function has_no_arguments(slot::String)
     return count > 2 && get_byte(slot, count - 1) == 40 && get_byte(slot, count) == 41
 end
 
-# The number of the record of an answer. The one from a circle has a `-`, and no other program can use it.
+# The number of the record of an answer. The one from a circle has a `-`, and no other program can use it. After the write, the store has the rows of `readers` for each record that a state names: the
+# state from before the edit has them, and each other record gets them here. A known record can come from a build, which writes no rows, because no check has its answers.
 function store_record!(write::StateWrite, program::Program, place::Int, number::Int, answer::Int)
     link = program.store
     question = program.questions[place]
@@ -651,9 +654,11 @@ function store_record!(write::StateWrite, program::Program, place::Int, number::
         end
         known = find_known_record(question)
         if known != 0
+            add_read_pairs!(write, program, place, number)
             return known
         end
     end
+    add_read_pairs!(write, program, place, number)
     reads = Int[]
     index = 1
     while index < length(question.reads)
@@ -665,10 +670,6 @@ function store_record!(write::StateWrite, program::Program, place::Int, number::
         end
         push!(reads, read_number)
         push!(reads, read_answer)
-        # The readers lead an edit to the answers that it can change. An answer without a state is in no check, so no edit needs the way to it.
-        if write.check != 0 && has_stored_readers(read.kind)
-            add_pair!(write, link.store, ReaderPair(read_number, number))
-        end
         index = index + 2
     end
     first_read = 0
@@ -708,6 +709,22 @@ function find_known_record(question::Question)
     return 0
 end
 
+# Keep a row of `readers` for each question that an answer read. These rows lead an edit to the answers that it can change. An answer that only a build needs is in no check, so no edit needs the way to it.
+function add_read_pairs!(write::StateWrite, program::Program, place::Int, number::Int)
+    if write.is_build
+        return
+    end
+    reads = program.questions[place].reads
+    index = 1
+    while index < length(reads)
+        read = program.questions[reads[index]]
+        if has_stored_readers(read.kind)
+            add_pair!(write, program.store.store, ReaderPair(store_name!(program, read.name) * KIND_ROOM + read.kind, number))
+        end
+        index = index + 2
+    end
+end
+
 # Keep a row of `readers` for the end of the write, or until the list is full.
 function add_pair!(write::StateWrite, store::Store, pair::ReaderPair)
     write.pair_count = write.pair_count + 1
@@ -730,14 +747,35 @@ function write_pairs!(write::StateWrite, store::Store)
         end
         pairs = sort_pairs!(write.pairs, write.spare_pairs, write.pair_count)
     end
-    for index in 1:write.pair_count
-        if write.check == 0
+    place = 1
+    while place + PAIRS_IN_STATEMENT - 1 <= write.pair_count
+        write_pair_group!(store, write.is_build, pairs, place)
+        place = place + PAIRS_IN_STATEMENT
+    end
+    for index in place:write.pair_count
+        if write.is_build
             write_build_reader!(store, pairs[index].question, pairs[index].reader)
         else
             write_reader!(store, pairs[index].question, pairs[index].reader)
         end
     end
     write.pair_count = 0
+end
+
+# Write `PAIRS_IN_STATEMENT` pairs of a list, from the one at `first`.
+function write_pair_group!(store::Store, is_build::Bool, pairs::Vector{ReaderPair}, first::Int)
+    statement = 0
+    if is_build
+        statement = prepare_query!(store, QUERY_ADD_BUILD_READER_GROUP, "INSERT OR IGNORE INTO build_readers VALUES (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?)")
+    else
+        statement = prepare_query!(store, QUERY_ADD_READER_GROUP, "INSERT OR IGNORE INTO readers VALUES (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?), (?, ?)")
+    end
+    for index in 0:(PAIRS_IN_STATEMENT - 1)
+        pair = pairs[first + index]
+        bind_number!(statement, 2 * index + 1, pair.question)
+        bind_number!(statement, 2 * index + 2, pair.reader)
+    end
+    run_statement!(statement)
 end
 
 # Whether a pair comes before another one in their table.
@@ -829,7 +867,7 @@ function has_fault(program::Program, question::Question)
     if question.kind == ASK_LAYOUT
         return text != "" && !is_layout_valid(read_layout(program, text))
     end
-    return text != "" && !is_function_valid(read_function_answer(program, text))
+    return text != "" && !is_valid_answer(text)
 end
 
 # Whether the answer about a function has a warning: a call that can stop the run.

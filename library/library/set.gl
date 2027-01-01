@@ -416,12 +416,12 @@ function in!₉₆₅₀(key::S, set::U)::Bool where {S, U<:AbstractSet}
 end
 
 # The program expects `count` keys. Each list of a set grows by two times when it is full, so the hint changes nothing.
-function sizehint!₇₁₆₈(set::U, count::Int)::U where {U<:AbstractSet}
+function sizehint!₇₁₆₈(set::U, count)::U where {U<:AbstractSet}
     return set
 end
 
 # In Julia, the hint of an `IdSet` has no value.
-function sizehint!₇₁₆₈(set::IdSet{T}, count::Int)::Nothing where {T}
+function sizehint!₇₁₆₈(set::IdSet{T}, count::Integer)::Nothing where {T}
     return nothing
 end
 
@@ -531,24 +531,21 @@ function union!₇₁₁₅(set::U, other::W)::U where {U<:StoredSet, W<:Indexed
     return set
 end
 
-# A set of the same keys that can change: an `IdSet` for an `IdSet`, and a `Set` for each other one.
-function copy_keys₇₁₁₆(set::U)::U where {U<:StoredSet}
-    return copy(set)
+# A new set with these items and this type of its keys: an `IdSet` when the first set is one, and a `Set` for each other one.
+function make_similar_set₅₅₄₀₁(set::U, ::Type{T}, items::I)::Set{T} where {U<:AbstractSet, T, I}
+    return Set{T}(items)
 end
 
-function copy_keys₇₁₁₆(set::U)::Set{T} where {T, U<:IndexedSet{T}}
-    return Set(collect(set))
+function make_similar_set₅₅₄₀₁(set::IdSet{S}, ::Type{T}, items::I)::IdSet{T} where {S, T, I}
+    return IdSet{T}(items)
+end
+
+# A set of the same keys that can change.
+function copy_keys₇₁₁₆(set::U) where {T, U<:AbstractSet{T}}
+    return make_similar_set(set, T, set)
 end
 
 function union₇₁₁₇ end
-
-function union₇₁₁₇(first::U, items::I) where {U<:IndexedSet, I}
-    return union!(copy_keys(first), items)
-end
-
-function union₇₁₁₇(first::U, items::I) where {U<:AbstractSet, I}
-    return union!(Set(first), items)
-end
 
 function setdiff!₇₁₁₈(set::U, items::I)::U where {U<:StoredSet, I}
     for item in items
@@ -561,20 +558,18 @@ function setdiff!₇₁₁₈(set::U, other::W)::U where {U<:StoredSet, W<:Index
     return setdiff!(set, collect(other))
 end
 
-function setdiff₇₁₁₉(first::U, items::I) where {U<:IndexedSet, I}
+function setdiff₇₁₁₉(first::U, items::I) where {U<:AbstractSet, I}
     return setdiff!(copy_keys(first), items)
 end
 
-# Keep the keys that the other set has too.
-function intersect!₇₁₂₀(set::U, other::W)::U where {U<:StoredSet, W<:IndexedSet}
-    return filter!(key -> key in other, set)
+function intersect!₇₁₂₀ end
+
+# Keep the keys that the other collection has too.
+function intersect!₇₁₂₀(set::U, others::W)::U where {U<:StoredSet, W<:AbstractSet}
+    return filter!(key -> key in others, set)
 end
 
 function intersect₇₁₂₁ end
-
-function intersect₇₁₂₁(first::U, other::W) where {U<:IndexedSet, W<:IndexedSet}
-    return intersect!(copy_keys(first), other)
-end
 
 function issubset₇₁₂₂(first::U, other::W)::Bool where {U<:IndexedSet, W<:IndexedSet}
     index = get_index(first)
@@ -861,19 +856,18 @@ function summary₈₃₃₈(io::IO, set::S)::Nothing where {S<:AbstractSet}
     return nothing
 end
 
-# The keys that stand in only one of the two.
-function symdiff₈₈₅₉(first::U, items::I) where {U<:IndexedSet, I}
-    result = copy_keys(first)
-    # An item can stand in the other collection two times.
-    others = union!(empty!(copy_keys(first)), items)
+function symdiff!₅₅₄₀₂ end
+
+# Take the keys that both sets have out of the first one, and put the others of the second one into it.
+function symdiff!₅₅₄₀₂(set::U, others::W)::U where {U<:StoredSet, W<:AbstractSet}
     for item in others
-        if item in first
-            delete!(result, item)
+        if item in set
+            delete!(set, item)
         else
-            push!(result, item)
+            push!(set, item)
         end
     end
-    return result
+    return set
 end
 
 function Base.convert(::Type{Set{T}}, items::S)::Set{T} where {T, S<:AbstractSet}

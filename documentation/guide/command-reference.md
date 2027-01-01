@@ -65,7 +65,7 @@ The commands `set`, `rename`, `move`, `delete`, `bind`, `merge`, `load` and `eva
 A merge from the branch `giulia-parser` works in every store. It brings [the parser of Giulia](../package/parser/parser.md) as a function that a program can call:
 `giulia merge giulia-parser main --only parse_code --with-used`. The functions `parse_written_code` and `convert_julia_code` come in the same way.
 A merge from the branch `giulia-compiler` brings the whole compiler, so that a program can [run new code](../package/parser/run-code.md):
-`giulia merge giulia-compiler main --only run_code parse_code showerror --with-used`.
+`giulia merge giulia-compiler main --only run_code parse_code --with-used`.
 
 The server in Julia, which only the tests and comparisons use, gives the same answers but does not support a call of a macro, the branches `giulia-parser` and `giulia-compiler`, `explain --facts`, `explain-fault`, `profile`, `write-seed`, `build`, `branches`,
 `branch-settings`, `test --again`, `test --again-outside`, `merge --only`, `merge --known`, the commands for instances, or the options `--safety` and `--message`.
@@ -250,6 +250,8 @@ If someone else changed the same part of a definition in the meantime, the edit 
 - `from` is what you sent, and `into` is what program 14 contains. Both use the names of program 14, so you can edit either of them and send it with `--from 14`. A definition that was deleted is `null`.
 - `part` is the part that both sides changed: `name`, `place`, `content`, `requires`, `provides`, `declares`, `keeps`, or `struct`. `struct` means that one field is in two different structs; the texts are
   then those of the structs.
+- A new name in one branch can give two methods of the other branch the same argument types. Then two conflicts have the same `slot`, and the answer has a `note` that says so. Write the slot in the `merge` command once for each
+  method to delete: `giulia merge agent-a main 'take(D)' 'take(D)'` deletes both, and `giulia merge agent-a main 'take(D)' -` with a text for `take(D)` keeps the text and deletes the other method.
 - If an edit would give several things the same name, the answer lists them under `same_names`. This includes two fields of one struct, such as `["Point.top₁₂", "Point.top₁₃"]`.
 
 ### A part of the program
@@ -265,7 +267,10 @@ giulia list main --reached-by advance
 {"program": 2, "definitions": [{"slot": "State", "kind": "struct"}, {"slot": "wrap(Int)", "result": "Int", "comment": "The point stays on the screen."}, {"slot": "advance(State)", "result": "State"}]}
 ```
 
-No definition that a run can need is missing. So the part can have more than one run uses:
+No definition that a run can need is missing, but for one: **the text that an exception prints when it ends the program.** No call names the own `showerror` of an exception that the code throws, so neither `--reached-by` nor
+`giulia merge … --with-used` finds it. A program without this method prints the exception as a value. To bring it, name it too: `--only read_size 'showerror(IO, SizeError)' --with-used`.
+
+The part can have more than one run uses:
 
 - A call whose method only the run selects reaches each method that it can select.
 - A function that is a value, as `measure` in `map(measure, items)`, comes with all its methods, because the code that gets the value can call each one.
@@ -518,14 +523,14 @@ index out of range or a division by zero, run at every level.
 
 At level 2, the run stops in the following cases:
 
-- a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration;
-- a method that declares `no_outside_effect` reaches a `print` or a function that changes files (a test may do this);
+- a method that declares `!outside_effect`, or a test, reaches a C function without the pure declaration;
+- a method that declares `!outside_effect` reaches a `print` or a function that changes files (a test may do this);
 - a method that declares `same_result` reaches one of these, reads a file, or uses `objectid` of a value that can change or the value of a `WeakRef`;
-- a method changes an argument that its `reads_only` or `writes` protects;
+- a method changes an argument that its `!writes` or `writes` protects;
 - the measure of an `ends` does not get smaller in a nested call, or in the next pass of a `while`;
 - more calls of a method are waiting inside each other than the depth of its `ends` allows;
-- an exception leaves a method whose `throws_nothing` or `throws` does not allow its type;
-- a method that declares `makes_nothing` returns after it made a value, or a method made more bytes than its `makes` allows.
+- an exception leaves a method whose `!throws` or `throws` does not allow its type;
+- a method that declares `!makes` returns after it made a value, or a method made more bytes than its `makes` allows.
 
 Results are stored under the code that ran, so each level has results of its own. An instance keeps the level that it was started with, and `instances` shows it. A build below level 2 first runs the tests at this level and
 reports the results under `tests`. An executable contains the texts of the conditions and declarations that its code checks, with the names that the program had when it was built:

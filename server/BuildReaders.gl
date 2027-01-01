@@ -65,7 +65,7 @@ end
 # Write which closures the codes of a file hold, and which codes its constants can reach.
 function write_code_rows!(program::Program, build::KeptBuild)
     store = program.store.store
-    write = make_record_write()
+    write = make_record_write(true)
     known = make_closure_names()
     reached = make_reached_codes()
     for index in 1:length(build.slots)
@@ -327,13 +327,15 @@ struct CodeWalk
     codes::Vector{Int}                       # the slots with another code
     closures::Vector{Int}                    # the types of the closures about which the check gives another answer
     scoped::Vector{Int}                      # the slots `first DEPTH()` of the scoped values with another type
+    structs::Vector{Int}                     # the structs with another text, also those of one program only, and the types with other fields
+    things::Vector{Int}                      # the things with another name
 end
 
 # The codes with another answer in the second program, among the codes that `build_readers` or the process knows and those with a state. `questions` has the number in the store of each question whose
 # state can be another one. The walk goes from a question with another answer to its readers without a state, and it stops at each answer that is the same. So its work grows with the change, and not
 # with the program.
 function walk_changed_answers!(old_bound::BoundProgram, bound::BoundProgram, questions::Vector{Int}, own::OwnReaders)
-    walk = CodeWalk(old_bound.program, bound.program, own, make_number_map(), Int[], Int[], Int[], Int[])
+    walk = CodeWalk(old_bound.program, bound.program, own, make_number_map(), Int[], Int[], Int[], Int[], Int[], Int[])
     for question in questions
         compare_answers!(walk, make_memory_question(rem(question, KIND_ROOM), load_name!(walk.new, div(question, KIND_ROOM))))
     end
@@ -360,8 +362,18 @@ function compare_answers!(walk::CodeWalk, question::Int)
             push!(walk.closures, name)
         elseif kind == ASK_RESULT_TYPE && has_slot_start(walk.new.names, name, FIRST_SLOT_START)
             push!(walk.scoped, name)
+        elseif kind == ASK_LAYOUT || kind == ASK_SOURCE && (has_struct_name(walk.new, name) || has_struct_name(walk.old, get_number!(walk.old.names, get_text(walk.new.names, name))))
+            push!(walk.structs, name)
+        elseif kind == ASK_NAME
+            push!(walk.things, name)
         end
     end
+end
+
+# Whether a name is that of a struct in a program.
+function has_struct_name(program::Program, name::Int)
+    kind = ask_tree_kind(program, name)
+    return kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT
 end
 
 # An answer without a state comes from its record, or the compiler makes it.

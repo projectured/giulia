@@ -178,7 +178,7 @@ The comparison counts these differences apart:
 | `refused_groups` | 158 | fault 195 below |
 | `examples` | 97 | a message names the first type that the search finds, also by this plan |
 | `old_fields` | 55 | the first exception above |
-| `old_callers` | 1 | fault 196 below |
+| `old_callers` | 1 | fault 196 below. The count is gone with its repair |
 | `unknown` | 584 of the outcomes | a limit of the language that Julia does not have, such as no known winner between two methods |
 
 **The small example of the round 1002:**
@@ -216,9 +216,35 @@ end
   ```
 
   The second step gives `struct S3 end` and the same method, and the answer is "the function has another method f₁(S3) already". The method of the first step gets its type in this step, and it is then equal to the new one. `check_methods!` of [Binder.gl](../../compiler/Binder.gl) finds the two after `bind_open_names!`.
-  One step with the struct alone works. The comparison counts it as `refused_groups`.
+  One step with the struct alone works. The comparison counted it as `refused_groups`.
+  **Repaired** on 2026-12-31, on the branch `edits-in-any-order`. The adversarial tests found it again, as fault 486. `set_definitions!` gives the waiting names their things before the text looks for its methods. A merge did this in that order
+  already. The comparison `orders` sends each group in one step now, without this exception.
 - **Fault 196: the callers of `show` can name a method that no longer calls the function.** With only `u1(::Vector)`, a call with a `Vector{Int}` makes a code of `u1(Vector)` for this type, and this code calls `take_field`. Then the method `u1(::Vector{<:Real})` comes and takes the call. No call needs the first code any more, but its answer
   stays, and `show take_field` still names `u1(Vector)`. `find_method_callers!` and `list_callers!` of [Query.gl](../../compiler/Query.gl) read each answer about a code that holds, and do not ask if a call needs it. The comparison counts it as `old_callers`.
+  **Repaired** on 2027-01-01, on the branch `callers-of-an-old-code`. New random texts of the comparisons `servers` and `store` found it again, as fault 653. A code of a method counts as a caller only when a definition needs it. The comparison `orders` has no
+  exception for it now.
+- **Fault 653, second part: a code that no definition needs can hold the only call of a method.** On 2027-01-01, on the branch `callers-of-a-default`. After an error, a function names none of the codes behind it, but the check of the program still checks these
+  codes. Two repairs on this branch had a rule for each form, such as keywords, default values and calls with an error, and the attack of "Giulia adversarial" found the next form each time. A search back over the stored reads also failed: it stopped the server at a
+  closure, and it found no function that is only a value. The repair now goes forward from the definitions, with the steps of the check (`find_checked_slots!`, decision 320). The attack lost no caller in more than 1,000 programs.
+- **Fault 672: two methods in a circle without a written result type lost a caller.** The search back over the stored reads did not find the way through the circle:
+
+  ```julia
+  function e1(x::P, n::Int) where {P}
+      return e2(x, n - 1)
+  end
+  function e2(x::P, n::Int) where {P}
+      step = y -> (e2(y, n - 1); e1(y, n - 1))
+      return 1
+  end
+  ```
+
+  `show "e2(Any, Int)"` must name `e1(Any, Int)` and `e2(Any, Int)`. **Repaired** by the search forward: one edit, `e1` before `e2`, and `e2` before `e1` all give these two callers.
+- **Fault 680: the answer of an edit can lack a caller from before the edit.** This occurs when the same edit takes away the last way to the code of this caller, and the way is a function or a closure as a value. For the program before the edit the
+  search goes back from the code (`had_calling_definition!`), and no stored list leads from the code to the value. `show` after the edit is right. The attack with random edits found no case. Not repaired.
+- **Fault 685: a function that an error stops before a constant is no caller of the constant.** `const LIMIT = 1 + 1` and `use() = apply(y -> leaf(y), LIMIT)`, where `leaf` has an error: `show LIMIT` named no caller. `main` ea2179d93 has the fault too.
+  **Repaired** on 2027-01-01 on the branch `callers-of-a-default`: the readers of the definition of the constant count too (`list_name_questions!`).
+- **Fault 663: a call of a method with an open argument can have no caller.** `map(value -> pass(value), values)` names no caller of `pass`. Two forms near it, not checked: a closure as the value of a type parameter with the call `pass(value(1))`, and a closure
+  with a keyword, `add = (item; width = pass(item)) -> width`, in a method with keywords. `show` also names no caller for a call in a closure, such as `step = y -> target(y)` in `user(x::Int)`, and none for a call that selects its method in the run.
 
 **The circles of the editor** (the key press program, Giulia 80c05cd08): 33 circles with 64 methods. The largest ones have six methods: `firstindex` and `isempty`, each with a method for a `Vararg`.
 

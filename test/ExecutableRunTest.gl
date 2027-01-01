@@ -639,7 +639,7 @@ const SOURCE_PROGRAM = """
     end
 
     function sum_sources(sources::Vector{Source})
-        declares(no_outside_effect)
+        declares(!outside_effect)
         sum = 0
         for source in sources
             sum = sum + read_source(source)
@@ -665,7 +665,7 @@ const SOURCE_PROGRAM = """
     end
 
     function refuse(count::Int)
-        declares(throws, DivideError)
+        declares(throws(DivideError))
         if count == 2
             throw(Refused(count))
         end
@@ -693,12 +693,12 @@ const SOURCE_PROGRAM = """
     end
 
     function read_only(source::Source)
-        declares(makes_nothing)
+        declares(!makes)
         return read_numbers(source)
     end
 
     function count_numbers(source::Source)
-        declares(makes, bytes = 8)
+        declares(makes(bytes = 8))
         return read_numbers(source)
     end
 
@@ -734,9 +734,9 @@ const SOURCE_PROGRAM = """
     end
     """
 
-const SUM_BROKEN = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
+const SUM_BROKEN = "`sum_sources(Vector{Source})` declares `!outside_effect`, and its run called the function `getppid`"
 
-# Only the level 2 has the check of `no_outside_effect`. The other levels run the C function. The file has the names of the program of its build.
+# Only the level 2 has the check of `!outside_effect`. The other levels run the C function. The file has the names of the program of its build.
 function test_no_outside_effect_in_executable()
     declares(outside_effect)
     server = make_build_server(SOURCE_PROGRAM)
@@ -752,7 +752,7 @@ function test_no_outside_effect_in_executable()
     return true
 end
 
-# `same_result` is broken by a C function and by the number of a value that can change, `makes_nothing` by a value, and `makes` by too many bytes.
+# `same_result` is broken by a C function and by the number of a value that can change, `!makes` by a value, and `makes` by too many bytes.
 function test_same_result_and_makes_in_executable()
     declares(outside_effect)
     server = make_build_server(SOURCE_PROGRAM)
@@ -762,7 +762,7 @@ function test_same_result_and_makes_in_executable()
     check_fault(server, "count-2", ["x", "x"], "`count_source(Source)` declares `same_result`, and its run called the function `getppid`")
     build_file(server, "show_made(Vector{String})", "made-2", String[])
     check_built_run(server, "made-2", String[], 3, "", "")
-    check_fault(server, "made-2", ["x"], "`read_only(Source)` declares `makes_nothing`, and its run made a value")
+    check_fault(server, "made-2", ["x"], "`read_only(Source)` declares `!makes`, and its run made a value")
     build_file(server, "show_bytes(Vector{String})", "bytes-2", String[])
     check_built_run(server, "bytes-2", String[], 3, "", "")
     check_fault(server, "bytes-2", ["x"], "`count_numbers(Source)` declares `makes`, and its run made more bytes than `8`")
@@ -777,7 +777,7 @@ function test_declared_throws_in_executable()
     build_file(server, "show_division(Vector{String})", "division-2", String[])
     check_built_run(server, "division-2", String[], 9, "", "")
     check_built_run(server, "division-2", ["x"], 6, "", "")
-    check_fault(server, "division-2", ["x", "x"], "`refuse(Int)` declares `throws, DivideError`, and its run threw `Refused`")
+    check_fault(server, "division-2", ["x", "x"], "`refuse(Int)` declares `throws(DivideError)`, and its run threw `Refused`")
     end_test_server(server)
     return true
 end
@@ -813,7 +813,7 @@ const CHANGED_SOURCE_PROGRAM = """
     end
 
     function sum_sources(sources::Vector{Source})
-        declares(reads_only)
+        declares(!writes)
         sum = 0
         for source in sources
             sum = sum + read_source(source)
@@ -833,10 +833,10 @@ const CHANGED_SOURCE_PROGRAM = """
     end
     """
 
-const READS_CHANGED = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`"
-const READS_SEARCHED = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`"
+const READS_CHANGED = "`sum_sources(Vector{Source})` declares `!writes`, and its run changed the argument `sources`"
+const READS_SEARCHED = "`sum_sources(Vector{Source})` declares `!writes`, and its run changed the memory of the run with `GC.gc`"
 
-# Only the level 2 has the check of `reads_only`. The other levels let the method change its argument and the memory of the run.
+# Only the level 2 has the check of `!writes`. The other levels let the method change its argument and the memory of the run.
 function test_reads_only_in_executable()
     declares(outside_effect)
     server = make_build_server(CHANGED_SOURCE_PROGRAM)
@@ -860,7 +860,7 @@ end
 # whose code has a slot of its own. The depth of `count_passes` is enough for 3 calls and not for 4.
 const MEASURES_PROGRAM = """
     function count_down(number::Int, step::Int)::Int
-        declares(ends, measure = number * step)
+        declares(ends(measure = number * step))
         if number == 0
             return 0
         end
@@ -870,12 +870,12 @@ const MEASURES_PROGRAM = """
     function count_loops(first::Int, second::Int; step::Int = 1)
         count = 0
         while first > 0
-            declares(ends, measure = first)
+            declares(ends(measure = first))
             first = first - 1
             count = count + 1
         end
         while count < 6
-            declares(ends, measure = second * step)
+            declares(ends(measure = second * step))
             second = second - 1
             count = count + 1
         end
@@ -886,7 +886,7 @@ const MEASURES_PROGRAM = """
         passes = 0
         down = (limit::Int) -> begin
             while passes < limit
-                declares(ends, measure = count)
+                declares(ends(measure = count))
                 count = count - step
                 passes = passes + 1
             end
@@ -898,7 +898,7 @@ const MEASURES_PROGRAM = """
     const MOST_PASSES = 3
 
     function count_passes(number::Int)::Int
-        declares(ends, depth = MOST_PASSES)
+        declares(ends(depth = MOST_PASSES))
         if number == 1
             return 3
         end

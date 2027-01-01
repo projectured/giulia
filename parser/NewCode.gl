@@ -26,9 +26,11 @@ const PROCESS_KEY_OPEN_TUPLE = 5
 # The compiler forgets the program when its names and its answers have more bytes than this. They are about three fifths of the memory that it holds, so the limit stands for 50 MB.
 const KEPT_TEXT_LIMIT = 30000000
 
-# The code of a slot in a table, or in the list of a version. Each larger number is a place in the lists of `ProcessCode`.
-const CODE_OF_FILE = 0                       # what the file has: its code, or nothing
-const NO_CODE = 1
+# The code of a slot in a table, or in the list of a version. Each larger number is a place in the lists of `ProcessCode`. Read it with `find_table_code` and `find_version_code`: a list has a 0 also for a slot that
+# nobody asked about, and only these two functions tell it from the code of the file.
+const UNKNOWN_CODE = 0 - 1                   # the file does not have the slot, and nobody asked whether the version has it. The program of the version says it
+const CODE_OF_FILE = 0                       # the file has the slot, and this is its code
+const NO_CODE = 1                            # the version does not have the slot
 const WAITING_CODE = 2                       # the machine code comes at the first call
 
 # A table of the process: the one of now, or the one that an older version left behind.
@@ -50,12 +52,16 @@ struct ProcessCode
     slot_texts::TextTable
     added::Vector{Int}                       # the slots that the table of now has from new code and from first calls, and not from the version
     type_versions::NumberMap                 # the version that gave the process the description of a type, or 0 for that of the file
+    type_starts::NumberMap                   # how many changes the program had when it got a type or a block `forms Box`, or 0 for one of the file
     constant_values::NumberMap               # the values that constants had in the table of now, by `make_constant_key`
     own_types::Vector{Int}                   # the structs that the process got while it runs
     type_texts::NumberMap                    # the hash of the description of each of them
+    own_forms::Vector{Int}                   # the blocks `forms Box` that the process got while it runs, which say how each type with this name looks that only the run makes
     closure_types::Vector{Int}               # the types of closures that some versions do not share
     closure_places::Vector{Int}              # and the version where each one came
     known_closures::NumberMap                # which types are in this list
+    scoped_names::Vector{String}             # the slots `first DEPTH()` of the scoped values whose type some version changed, and the type of each one in the process
+    scoped_types::Vector{String}
 end
 
 # A code that `run_code` compiled. It can wait on the stack while the program changes.
@@ -88,13 +94,16 @@ mutable struct NewCode
     known_addresses::Vector{Int}
     known_sizes::Vector{Int}                 # the size of the result of each one
     requests::Vector{RequestCode}
+    type_places::NumberMap                   # the place in `type_codes` of each given type, by its number
+    type_codes::Vector{Any}                  # the code that names it, or `nothing`
     is_reading::Bool                         # whether a read of the store is open
-    is_editing::Bool                         # whether an edit of the program is not at its end
+    is_editing::Bool                         # whether an edit of the program is not at its end, or a hook runs before the compiler starts
     versions::Vector{ProgramVersion}         # the first one is that of the file
     now::Int                                 # the place of the version that runs
     states::VersionStates
     readers::OwnReaders                      # on what the codes depend that the process made
     last_change::ChangeFacts
+    change_count::Int                        # how many times the program changed
     branch::String                           # the branch with the edits of this process, or "" before the first one
     edited::Int                              # the last program that an edit of this process made, or 0
 end
@@ -125,13 +134,13 @@ function open_new_code()
     open_llvm()
     ccall((:add_missing_entries, RUNTIME), Cvoid, ())
     return NewCode(own, make_store(), make_no_version(), make_no_version(), make_code_machine(find_processor()), make_text_table(), make_process_code(),
-                   make_text_table(), Int[], Int[], RequestCode[], false, false, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
-                   ChangeFacts(0, 0, 0, 0), "", 0)
+                   make_text_table(), Int[], Int[], RequestCode[], make_number_map(), Any[], false, false, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
+                   ChangeFacts(0, 0, 0, 0), 0, "", 0)
 end
 
 function make_process_code()
     process = ProcessCode(make_text_table(), Int[], Int[], CodeTable[], make_number_map(), make_number_map(), make_number_map(), make_text_table(), Int[], make_number_map(),
-                          make_number_map(), Int[], make_number_map(), Int[], Int[], make_number_map())
+                          make_number_map(), make_number_map(), Int[], make_number_map(), Int[], Int[], Int[], make_number_map(), String[], String[])
     missing_entry = ccall((:get_missing_entry, RUNTIME), Int, ())
     add_named_code!(process, "no code", missing_entry, 0)
     add_named_code!(process, "waiting", missing_entry, 0)
@@ -237,7 +246,7 @@ function make_own_connection(own::OwnStore, database::Int)
     return store
 end
 
-# A program of the store in the memory of the compiler, with nothing loaded yet.
+# A program of the store in the memory of the compiler, with nothing loaded yet. When only another compiler checked it, such as that of a newer server, each question compares its answer when it loads.
 function open_stored_program(store::Store, number::Int)
     program = make_program()
     link = program.store
@@ -246,7 +255,9 @@ function open_stored_program(store::Store, number::Int)
     set_program_number!(link, number)
     link.collect_count = read_collect_count(store)
     link.last_text = read_last_text_number(store)
-    set_check_number!(link, find_check(store, number))
+    check = find_check(store, number)
+    set_check_number!(link, check)
+    link.is_checked = read_compiler(store, check) == store.compiler
     return program
 end
 
@@ -297,9 +308,17 @@ function has_file_slot(process::ProcessCode, number::Int)
     return entry > 1
 end
 
-function has_table_slot(process::ProcessCode, table::CodeTable, number::Int)
+function find_table_code(process::ProcessCode, table::CodeTable, number::Int)::Int
     code = find_value(table.codes, number)
-    return code >= WAITING_CODE || code == CODE_OF_FILE && has_file_slot(process, number)
+    return code == CODE_OF_FILE && !has_file_slot(process, number) ? UNKNOWN_CODE : code
+end
+
+function is_known_code(code::Int)
+    return code == CODE_OF_FILE || code >= WAITING_CODE
+end
+
+function has_table_slot(process::ProcessCode, table::CodeTable, number::Int)
+    return is_known_code(find_table_code(process, table, number))
 end
 
 # Whether the process has the description of a type. It never loses one.
@@ -588,7 +607,7 @@ end
 function get_code_entry!(process::ProcessCode, number::Int, code::Int)
     if code == CODE_OF_FILE && has_file_slot(process, number)
         return find_value(process.file_entries, number) - 1
-    elseif code == CODE_OF_FILE || code == WAITING_CODE
+    elseif code == CODE_OF_FILE || code == WAITING_CODE || code == UNKNOWN_CODE
         return get_waiting_entry!(process, number)
     end
     return process.addresses[code]
@@ -609,13 +628,6 @@ function write_table!(process::ProcessCode, table::CodeTable, numbers::Vector{In
         set_value!(table.codes, numbers[index], codes[index])
     end
     ccall((:set_table_entries, RUNTIME), Cvoid, (Int, Ptr{UInt8}, Ptr{UInt8}, Int), table.address, numbers, entries, length(numbers))
-    return
-end
-
-function write_shown_names(shown::SlotNames)
-    for index in 1:length(shown.numbers)
-        ccall((:set_new_name, RUNTIME), Cvoid, (Int, Ptr{UInt8}, Int), shown.numbers[index], shown.texts[index], ncodeunits(shown.texts[index]))
-    end
     return
 end
 
@@ -648,7 +660,7 @@ function list_codes(set::CodeSet)
 end
 
 # Find the codes that some slots need. `has_slot` says about a number whether the table will have it anyway: then it also has all that its code calls. `is_wanted` says about a slot whether it gets
-# its machine code now. Each other function waits for its first call.
+# its machine code now. Each other function waits for its first call, and so does one that an error stops: the first call then throws an exception.
 function gather_codes!(new_code::NewCode, set::CodeSet, slots::Vector{Int}, has_slot::Any, is_wanted::Any)
     program = new_code.open.bound.program
     left = copy(slots)
@@ -660,7 +672,10 @@ function gather_codes!(new_code::NewCode, set::CodeSet, slots::Vector{Int}, has_
             push!(set.types, slot)
         end
         wants_code = !is_called_slot(program.names, slot) || is_wanted(slot)::Bool
-        if code > WAITING_CODE || code == WAITING_CODE && !wants_code || code == 0 && has_slot(number)::Bool && !is_wanted(slot)::Bool
+        if number > MADE_TYPE_START
+            # The run keeps the description that it made for this type, and the calls of the type come from a block such as `forms Box`.
+            continue
+        elseif code > WAITING_CODE || code == WAITING_CODE && !wants_code || code == 0 && has_slot(number)::Bool && !is_wanted(slot)::Bool
             continue
         elseif !wants_code
             add_code!(set, slot, number, WAITING_CODE)
@@ -674,7 +689,11 @@ function gather_codes!(new_code::NewCode, set::CodeSet, slots::Vector{Int}, has_
                 end
             end
         else
-            text = find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
+            text = find_direct_text!(program, slot)
+            if !has_slot_code(program, text)
+                add_code!(set, slot, number, WAITING_CODE)
+                continue
+            end
             add_code!(set, slot, number, load_slot_code!(new_code, slot, text))
             note_own_closures!(new_code.readers, program, slot, text)
             if has_slot_start(program.names, slot, CONSTANT_SLOT_START)
@@ -688,14 +707,16 @@ function gather_codes!(new_code::NewCode, set::CodeSet, slots::Vector{Int}, has_
     note_own_reads!(new_code.readers, program)
 end
 
+# Whether the answer about the code of a slot has a code. That about a function that an error stops has none.
+function has_slot_code(program::Program, text::String)::Bool
+    return text != "" && read_code(program, text).text != ""
+end
+
 # Put the machine code or the description of a slot into the process, and return its place in the lists. The code of the store holds the numbers of the store, so it does not fit when a slot that it
 # uses has another number here.
 function load_slot_code!(new_code::NewCode, slot::Int, text::String)::Int
     program = new_code.open.bound.program
     code = read_code(program, text)
-    if code.text == ""
-        error(combine_texts(["there is no code for ", show_names(new_code.open.bound, get_text(program.names, slot))]))
-    end
     numbers = Int[]
     has_other_number = false
     for used in code.slots
@@ -722,26 +743,42 @@ function load_slot_code!(new_code::NewCode, slot::Int, text::String)::Int
     return disable_sigint(() -> add_named_code!(new_code.process, name, add_process_block(block, number), 0))
 end
 
+# The call as the text has it: the code `select area(Shape)`, which selects the method in the run, belongs to the call `area(Shape)`.
+function get_selected_call(names::TextTable, slot::Int)
+    if has_slot_start(names, slot, SELECT_SLOT_START)
+        return get_inner_slot(names, slot)
+    end
+    return slot
+end
+
 # Give a table the code and the descriptions that some slots need. What it has already needs no look, because it has all that this calls too. A function waits for its first call. `called` is the slot
-# of the function whose first call waits now, or 0.
+# of the function whose first call waits now, or 0. When an error stops this function, the call throws an exception.
 function add_process_slots!(new_code::NewCode, table::CodeTable, slots::Vector{Int}, called::Int)
     process = new_code.process
+    if called != 0 && !has_slot_code(new_code.open.bound.program, find_slot_code!(new_code.open.bound.program, called))
+        stop = find_stop_of_function(new_code.open.bound, called)
+        if stop.reason == ""
+            names = new_code.open.bound.program.names
+            error(combine_texts(["there is no code for ", show_names(new_code.open.bound, get_text(names, get_selected_call(names, called)))]))
+        end
+        error(describe_stop(stop))
+    end
     set = make_code_set()
     gather_codes!(new_code, set, slots, number -> has_table_slot(process, table, number), slot -> slot == called)
     for slot in set.types
         reason = find_type_change!(new_code, table.version, get_process_number!(new_code, slot), slot)
         if reason != ""
-            error(combine_texts([reason, " than in the version of now"]))
+            error(reason)
         end
     end
     if length(set.numbers) > 0
-        shown = make_added_names(new_code.open.bound, set.slots, set.numbers)
+        process_names = make_process_names!(new_code, table, new_code.now, set.slots, set.numbers)
         note_slot_names!(new_code, set)
         states = list_new_constants!(new_code, table, set)
         added = list_added_numbers(new_code, table, set)
         codes = list_codes(set)
         shared = list_shared_codes!(new_code, table, set.slots, set.numbers, codes)
-        disable_sigint(() -> add_table_codes!(new_code, table, set, codes, shared, shown, added))
+        disable_sigint(() -> add_table_codes!(new_code, table, set, codes, shared, process_names, added))
         for index in 1:length(states.numbers)
             set_constant_entry(table, states.numbers[index], states.entries[index])
         end
@@ -779,7 +816,7 @@ function list_added_numbers(new_code::NewCode, table::CodeTable, set::CodeSet)
     end
     for number in set.numbers
         if !has_table_slot(new_code.process, table, number) ||
-           find_value(table.codes, number) == WAITING_CODE && find_version_code(new_code.versions, new_code.now, number) == WAITING_CODE && !has_number(new_code.process.added, number)
+           find_value(table.codes, number) == WAITING_CODE && find_version_code(new_code, new_code.now, number) == WAITING_CODE && !has_number(new_code.process.added, number)
             push!(found, number)
         end
     end
@@ -787,7 +824,7 @@ function list_added_numbers(new_code::NewCode, table::CodeTable, set::CodeSet)
 end
 
 # Give a table the codes of a set, all of them or none. `added` has the slots that a change takes away again.
-function add_table_codes!(new_code::NewCode, table::CodeTable, set::CodeSet, codes::Vector{Int}, shared::Vector{SharedCodes}, shown::SlotNames, added::Vector{Int})
+function add_table_codes!(new_code::NewCode, table::CodeTable, set::CodeSet, codes::Vector{Int}, shared::Vector{SharedCodes}, process_names::ProcessNames, added::Vector{Int})
     process = new_code.process
     for number in added
         push!(process.added, number)
@@ -795,7 +832,7 @@ function add_table_codes!(new_code::NewCode, table::CodeTable, set::CodeSet, cod
     note_types!(new_code, table.version, set.slots, set.numbers, codes)
     write_table!(process, table, set.numbers, codes)
     write_shared_codes!(process, shared)
-    write_shown_names(shown)
+    write_process_names(process_names)
     ccall((:forget_known_types, RUNTIME), Cvoid, ())
     return
 end
@@ -807,6 +844,15 @@ function note_types!(new_code::NewCode, place::Int, slots::Vector{Int}, numbers:
     names = program.names
     for index in 1:length(slots)
         number = numbers[index]
+        if has_slot_start(names, slots[index], FIRST_SLOT_START)
+            # New code can read a scoped value that nothing in its version reads.
+            text = get_text(names, slots[index])
+            keep_scoped_type!(process, text, find_scoped_type!(new_code.open.bound, text))
+        elseif has_slot_start(names, slots[index], FORMS_SLOT_START) && !has_file_slot(process, number) && find_value(process.type_versions, number) == 0
+            push!(process.own_forms, number)
+            set_value!(process.type_versions, number, place)
+            set_value!(process.type_starts, number, new_code.change_count)
+        end
         if !is_type_slot(names, slots[index]) || codes[index] <= WAITING_CODE
             continue
         end
@@ -819,6 +865,7 @@ function note_types!(new_code::NewCode, place::Int, slots::Vector{Int}, numbers:
         elseif !is_function_type(names, type)
             if find_value(process.type_texts, number) == 0 && !has_file_slot(process, number)
                 push!(process.own_types, number)
+                set_value!(process.type_starts, number, new_code.change_count)
             end
             if !has_file_slot(process, number)
                 set_value!(process.type_texts, number, compute_part_hash(find_slot_code!(program, slots[index])))
@@ -897,32 +944,41 @@ function write_shared_codes!(process::ProcessCode, shared::Vector{SharedCodes})
 end
 
 # What a table gets for the call of a value that it has no entry for. The compiler works on another version, which has the slot. A version that does not have the function or the closure calls it in the
-# table `target`. A version that has the function without a method for this count of values refuses the call.
+# table `target`.
 function find_missing_call!(new_code::NewCode, table::CodeTable, slot::Int, number::Int, target::Int)::Int
-    process = new_code.process
-    type = get_process_number!(new_code, get_called_type_slot(new_code.open.bound.program, slot))
-    if !has_version_slot(new_code, table.version, type)
-        return get_table_jump!(process, number, target)
-    end
     place = new_code.open.place
-    text = get_text(new_code.open.bound.program.names, slot)
+    names = new_code.open.bound.program.names
+    text = get_text(names, slot)
     use_version!(new_code, table.version)
-    program = new_code.open.bound.program
-    slot = get_number!(program.names, text)
-    code = WAITING_CODE
-    if find_slot_code!(program, slot) == ""
-        code = get_refused_code!(process, program.names, slot)
-    end
+    code = find_call_code!(new_code, get_number!(new_code.open.bound.program.names, text), number)
     use_version!(new_code, place)
-    return code
+    return code == NO_CODE ? get_table_jump!(new_code.process, names, slot, number, target) : code
+end
+
+# What the version that the compiler works on has for an entry such as `called f(Any)`, or for the block with the questions about the calls of `f`. A version that has the function without a method for this
+# count of values refuses the call. `NO_CODE` says that it does not have the function, the closure or the struct: then an old value goes on in the version that had it. A closure with another code has
+# another number.
+function find_call_code!(new_code::NewCode, slot::Int, number::Int)::Int
+    program = new_code.open.bound.program
+    if get_process_number!(new_code, slot) != number
+        return NO_CODE
+    elseif find_slot_code!(program, slot) != ""
+        return WAITING_CODE
+    elseif find_slot_code!(program, get_called_type_slot(program, slot)) != ""
+        return get_refused_code!(new_code.process, program, slot)
+    end
+    return NO_CODE
 end
 
 # Whether a slot is the entry for the call of a function as a value, of a closure or of an object, such as `called f(Any)`, and not of a type, such as `called Label(Any)`. The block `calls Label` names each
-# entry of the type, so the store or this process has its name, also when the version does not have `Label`.
+# entry of the type, so the store or this process has its name, also when the version does not have `Label`. The block `asks typeof(f)` with the answers about these calls is such an entry too, so
+# `applicable` says what the call does.
 function is_value_entry(new_code::NewCode, slot::Int)
     program = new_code.open.bound.program
     names = program.names
-    if !has_slot_start(names, slot, CALLED_SLOT_START)
+    if is_question_block(names, slot)
+        return true
+    elseif !has_slot_start(names, slot, CALLED_SLOT_START)
         return false
     end
     call = get_inner_slot(names, slot)
@@ -933,10 +989,13 @@ function is_value_entry(new_code::NewCode, slot::Int)
     return find_stored_slot_number!(new_code, block) == 0 && find_number(new_code.own_slots, get_text(names, block)) == 0
 end
 
-# The type of the value that a slot such as `called f(Any)` calls.
+# The type of the value that a slot such as `called f(Any)` or `asks typeof(f)` is about.
 function get_called_type_slot(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
+    if is_question_block(names, slot)
+        return is_type_slot(names, call) ? call : get_type_slot(names, call)
+    end
     closure = find_slot_closure(get_text(names, call))
     if closure != ""
         return get_type_slot(names, get_number!(names, closure))
@@ -946,9 +1005,13 @@ function get_called_type_slot(program::Program, slot::Int)
     return get_type_slot(names, make_named_function_type(names, find_function_name(program, call)))
 end
 
-# The place of the code that refuses the call of a value with the count of values of a slot such as `called f(Any)`.
-function get_refused_code!(process::ProcessCode, names::TextTable, slot::Int)
-    count = count_entry_values(names, get_inner_slot(names, slot))
+# The place of the code that refuses the call of a value with the count of values of a slot such as `called f(Any)`. For `asks typeof(f)`, it is a block without an entry.
+function get_refused_code!(process::ProcessCode, program::Program, slot::Int)
+    names = program.names
+    if is_question_block(names, slot)
+        return get_word_block!(process, "refused questions", 0, 0)
+    end
+    count = count_entry_values(program, get_inner_slot(names, slot))
     name = combine_texts(["refused ", make_number_text(count)])
     place = find_number(process.names, name)
     if place != 0
@@ -957,8 +1020,24 @@ function get_refused_code!(process::ProcessCode, names::TextTable, slot::Int)
     return add_named_code!(process, name, ccall((:add_refusing_entry, RUNTIME), Int, (Int,), count), 0)
 end
 
-# The place of the jump that calls a slot with another table.
-function get_table_jump!(process::ProcessCode, number::Int, table::Int)
+# The place of a block of two words.
+function get_word_block!(process::ProcessCode, name::String, first::Int, second::Int)
+    place = find_number(process.names, name)
+    if place != 0
+        return place
+    end
+    block = UInt8[]
+    append_word!(block, 16)                  # the count of its bytes
+    append_word!(block, first)
+    append_word!(block, second)
+    return add_named_code!(process, name, add_process_block(block, 0), first == 0 ? 0 : second)
+end
+
+# The place of the jump that calls a slot with another table. For `asks typeof(f)`, it is a block that names the table (`runtime/MethodQuestion.h`).
+function get_table_jump!(process::ProcessCode, names::TextTable, slot::Int, number::Int, table::Int)
+    if is_question_block(names, slot)
+        return get_word_block!(process, combine_texts(["asks in ", make_number_text(table)]), 0 - 1, table)
+    end
     name = combine_texts(["jump ", make_number_text(number), " ", make_number_text(table)])
     place = find_number(process.names, name)
     if place != 0

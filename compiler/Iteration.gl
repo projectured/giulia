@@ -289,9 +289,12 @@ function find_walked_type(program::Program, type::Int, method::Int)
 end
 
 # The type of the items of the checked values of a loop in a list from a rule without brackets. The check knows the results of the closures in these values, such as `f(x)` in
-# `(g(y) for y in (f(x) for x in items))`.
+# `(g(y) for y in (f(x) for x in items))`. An item of values without a known type can be of each type: `Any`, or the hidden type in the second check.
 function find_rule_item_type(checker::FunctionChecker, items::Node)::Int
     if items.kind != NODE_CALL || !is_rule_name(items.name) || length(items.children) == 0
+        if items.type == 0 && checker.hides_types
+            return get_hidden_type(checker.program.names)
+        end
         return find_walked_type(checker.program, items.type, checker.closure_method)
     elseif items.name == NAME_FLATTEN
         lists = items.children[1]

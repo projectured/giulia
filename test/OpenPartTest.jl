@@ -341,7 +341,7 @@ const WAY_ROWS = [
      "item.own_flag ? item.own_rate : 2.0" => "(item.own_flag ? item.own_rate : 2.0)::Float64", WAY_CALLS, "4589168020290535424"),
     (make_way_function("sleep(item.own_rate)\nreturn 1"), "sleep needs a number of seconds, the value gives Any; write its type behind it with `::`", "item.own_rate" => "item.own_rate::Float64", WAY_CALLS, "1"),
     (make_way_function("rate = item.own_rate\nsleep(rate)\nreturn 1"), "sleep needs a number of seconds, rate gives Any; test it with `isa` first", "sleep(rate)" => "rate isa Float64 && sleep(rate)", WAY_CALLS, "1"),
-    (make_way_function("wait(item.own_task)\nreturn 1"), "wait needs a value of an exact type, the value gives Any; write its type behind it with `::`", "item.own_task" => "item.own_task::Task", WAY_CALLS, "1"),
+    (make_way_function("errormonitor(item.own_task)\nreturn 1"), "errormonitor needs a value of an exact type, the value gives Any; write its type, as in `item.own_task::Task`", "item.own_task" => "item.own_task::Task", WAY_CALLS, "1"),
     (make_way_function("return Int(ccall((:abs, OWN_LIBC), Cint, (Cint,), item.own_size))"), "C needs Int32, the value gives Any; change it into this type, as in `Int32(item.own_size)`",
      "item.own_size" => "Int32(item.own_size)", WAY_CALLS, "3"),
     (make_way_function("return Int(ccall((:abs, OWN_LIBC), Cint, (Cint,), item.own_size + 1))"), "C needs Int32, +(Any, Int) gives Any; change it into this type, as in `Int32(…)`",
@@ -354,10 +354,10 @@ const WAY_ROWS = [
     ("function test_flag()\n return hide(true)\nend", "a test gives a Bool, test_flag() gives Any; write `::Bool` behind its arguments", "test_flag()" => "test_flag()::Bool", ["test_flag()"], "true"),
     ("function Base.isequal(a::Own, b::Own)\n return a.part.own_flag\nend", "a method of `Base.isequal` gives a Bool, the value gives Any; write `::Bool` behind its arguments", "b::Own)" => "b::Own)::Bool",
      ["isequal(Own($WAY_ITEM), Own(1))", "isequal(Own($WAY_TUPLE), Own(1))"], "true"),
-    (make_way_function("requires(item.own_size > 0)\nreturn 1"), "a `requires` keeps `reads_only` of `condition`, and the compiler can not say what this call changes: $OPEN_CALL_ERROR", "item.own_size" => "item.own_size::Int", WAY_CALLS, "1"),
-    (make_way_function("count = 0\nwhile count < 3\n declares(ends, measure = item.own_size - count)\n count += 1\nend\nreturn count"),
+    (make_way_function("requires(item.own_size > 0)\nreturn 1"), "a `requires` keeps `!writes` of `condition`, and the compiler can not say what this call changes: $OPEN_CALL_ERROR", "item.own_size" => "item.own_size::Int", WAY_CALLS, "1"),
+    (make_way_function("count = 0\nwhile count < 3\n declares(ends(measure = item.own_size - count))\n count += 1\nend\nreturn count"),
      "the measure needs a value of an exact type, -(Any, Int) gives Any; write the type of `item.own_size` behind it with `::`", "item.own_size" => "item.own_size::Int", WAY_CALLS, "3"),
-    (make_way_function("declares(ends, depth = item.own_size)\nreturn 1"), "the depth is a number from 1 to $(Compiler.LARGEST_DEPTH), or a constant with such a number", "item.own_size" => "5", WAY_CALLS, "1"),
+    (make_way_function("declares(ends(depth = item.own_size))\nreturn 1"), "the depth is a number from 1 to $(Compiler.LARGEST_DEPTH), or a constant with such a number", "item.own_size" => "5", WAY_CALLS, "1"),
     (make_way_function("keeps(keeps_nothing)\nreturn item.own_size + 1"), "`use(Any)` keeps `keeps_nothing`, and the compiler can not say who holds an object of an argument after this call: $OPEN_CALL_ERROR",
      "item.own_size" => "item.own_size::Int", WAY_CALLS, "4"),
     (make_way_function("keeps(keeps_nothing)\nreturn item.own_size"), "`use(Any)` keeps `keeps_nothing`, and the result can be or hold an object of an argument; when it is a number, write its type, as in `item.own_size::Int`",
@@ -365,12 +365,12 @@ const WAY_ROWS = [
     (make_way_function("keeps(keeps_nothing)\nreturn getfield(item, :own_size)"), "`use(Any)` keeps `keeps_nothing`, and the result can be or hold an object of an argument; when it is a number, write its type, as in `(…)::Int`",
      "getfield(item, :own_size)" => "(getfield(item, :own_size))::Int", WAY_CALLS, "3"),
     # The read makes a value before a type behind it can help, so the object needs a type.
-    (make_way_function("keeps(makes_nothing)\nreturn item.own_size"), "`use(Any)` keeps `makes_nothing`, and the read of the field `own_size` can take memory, because the exact type of `item` is not known; write the type of `item`",
+    (make_way_function("keeps(!makes)\nreturn item.own_size"), "`use(Any)` keeps `!makes`, and the read of the field `own_size` can take memory, because the exact type of `item` is not known; write the type of `item`",
      "(item)" => "(item::Item)", ["use($WAY_ITEM)"], "3"),
-    (make_way_function("declares(makes_nothing)\nreturn getfield(item, :own_size)"),
-     "the read of a field can take memory, because the exact type of `item` is not known, and the method declares `makes_nothing`; write the type of `item`", "(item)" => "(item::Item)", ["use($WAY_ITEM)"], "3"),
-    (make_way_function("declares(makes_nothing)\nreturn hide(item).own_size"),
-     "the read of the field `own_size` can take memory, because the exact type of its object is not known, and the method declares `makes_nothing`; write the type of the object", "hide(item)" => "(hide(item)::Item)", ["use($WAY_ITEM)"], "3")]
+    (make_way_function("declares(!makes)\nreturn getfield(item, :own_size)"),
+     "the read of a field can take memory, because the exact type of `item` is not known, and the method declares `!makes`; write the type of `item`", "(item)" => "(item::Item)", ["use($WAY_ITEM)"], "3"),
+    (make_way_function("declares(!makes)\nreturn hide(item).own_size"),
+     "the read of the field `own_size` can take memory, because the exact type of its object is not known, and the method declares `!makes`; write the type of the object", "hide(item)" => "(hide(item)::Item)", ["use($WAY_ITEM)"], "3")]
 
 @testset "the error of a value of an open type names a way out that works" begin
     # Each function gets a name of its own.

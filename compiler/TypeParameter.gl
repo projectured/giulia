@@ -331,6 +331,23 @@ function describe_unchecked_argument(names::TextTable, name::Int, type::Int)
     if !has_selecting_member(names, type) || !has_program_methods(name)
         return describe_unchecked_type(names, type)
     end
+    return describe_unchecked_member(names, type)
+end
+
+# The same for a type that is `Type{Label}` or `Val{:dark}`, or a union with such a member.
+function describe_unchecked_member(names::TextTable, type::Int)
+    for part in list_checked_parts(names, type)
+        message = describe_unchecked_type(names, part)
+        if message != ""
+            return message
+        end
+    end
+    return ""
+end
+
+# The types that must exist for a type that selects a method: `Label` for `Type{Label}`, `Item` for `Type{<:Item}`, `Val` for `Val{:dark}`, and those of each member of a union.
+function list_checked_parts(names::TextTable, type::Int)
+    parts = Int[]
     for member in get_member_types(names, type)
         part = member
         if is_type_of_type(names, member)
@@ -338,12 +355,9 @@ function describe_unchecked_argument(names::TextTable, name::Int, type::Int)
         elseif is_val_in_braces(names, member)
             part = NAME_VAL
         end
-        message = describe_unchecked_type(names, part)
-        if message != ""
-            return message
-        end
+        push!(parts, part)
     end
-    return ""
+    return parts
 end
 
 # The type in braces, or the type of a limit or of a part that repeats in braces.

@@ -16,10 +16,14 @@ function list_prepared_tests()
     return names[1:findfirst(endswith("Test.gl"), names)]
 end
 
-"What makes the prepared store: its files with their names, the run process, LLVM, the processor, and the settings of the compiler."
-function compute_store_key()
+"""
+What makes the prepared store: its files with their names, the run process, LLVM, the processor, the settings of the compiler, and the server in the folder `server_folder`. Two builds of
+the same files can give their functions other numbers, and then each server is another compiler for a store.
+"""
+function compute_store_key(server_folder = dirname(get_server_program()))
     names = [list_files("server/groups"); list_prepared_tests()]
-    return compute_key(join([compute_runtime_version(); get(ENV, "GIULIA_SETTINGS", ""); names; read_project_file.(names)], '\n'))
+    server_source = read(joinpath(server_folder, "seed", "source"), String)
+    return compute_key(join([compute_runtime_version(); get(ENV, "GIULIA_SETTINGS", ""); server_source; names; read_project_file.(names)], '\n'))
 end
 
 # The socket and the lock belong to the server that made the store.

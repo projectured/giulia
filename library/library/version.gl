@@ -66,24 +66,22 @@ function convert_version_parts₂₀₉₈₄(parts::Tuple)::Tuple{Vararg{Union{
     return (converted...,)
 end
 
-# Whether a character can make a part of a version a name. The pattern of Julia takes small and large letters as equal, so it also takes `ſ` as an `s` and the sign of Kelvin as a `k`.
+# Whether a character can make a part of a version a name: a letter of ASCII or a `-`.
 function is_version_letter₂₀₉₈₅(character::Char)::Bool
-    return 'a' <= character <= 'z' || 'A' <= character <= 'Z' || character == '-' ||
-           character == '\u17f' || character == '\u212a'
+    return 'a' <= character <= 'z' || 'A' <= character <= 'Z' || character == '-'
 end
 
-# Whether a text can be a part of a version as a name: it is empty, or it has letters and digits, and at least one letter. A new line can end it, as in the pattern of Julia.
+# Whether a text can be a part of a version as a name: it is empty, or it has letters and digits, and at least one letter.
 function is_version_name₂₀₉₈₆(text::String)::Bool
     has_letter = false
-    line = remove_line_end(text)
-    for character in line
+    for character in text
         if is_version_letter(character)
             has_letter = true
         elseif !isdigit(character)
             return false
         end
     end
-    return has_letter || line == ""
+    return has_letter || text == ""
 end
 
 # A text without one new line at its end.
@@ -100,43 +98,31 @@ function read_version₂₀₉₈₈(text::String)::Union{Nothing,VersionNumber}
         return typemax(VersionNumber)
     end
     line = remove_line_end(text)
-    place = startswith(line, "v") || startswith(line, "V") ? 2 : 1
-    numbers = ["0", "0", "0"]
-    for index in 1:3
-        start = index == 1 ? place : place + 1
-        stop = find_last_digit(line, start)
-        if stop < start || index > 1 && codeunit(line, place) != 0x2e
-            if index == 1
-                return nothing
-            end
-            break
-        end
-        numbers[index] = line[start:stop]
-        place = stop + 1
+    if startswith(line, "v") || startswith(line, "V")
+        line = line[2:end]
     end
-    rest = line[place:end]
-    plus = findfirst('+', rest)
-    before = plus === nothing ? rest : rest[1:prevind(rest, plus)]
-    behind = plus === nothing ? "" : rest[(plus + 1):end]
-    names = startswith(before, "-") ? before[2:end] : before
-    if before != "" && rest != "-" && !has_version_parts(names) ||
-       behind != "" && !has_version_parts(behind)
+    plus = findfirst('+', line)
+    behind = plus === nothing ? "" : line[(plus + 1):end]
+    if behind != "" && !has_version_parts(behind)
         return nothing
     end
-    major, minor, patch = (parse(UInt32, numbers[1]), parse(UInt32, numbers[2]),
-                           parse(UInt32, numbers[3]))
-    prerelease = before == "" ? () : read_version_parts(names)
     build = plus === nothing ? () : read_version_parts(behind)
-    return VersionNumber(major, minor, patch, prerelease, build)
-end
-
-# The last place of the digits that start at a place, or the place before it when no digit stands there.
-function find_last_digit₂₀₉₈₉(text::String, start::Int)::Int
-    stop = start - 1
-    while stop < ncodeunits(text) && isdigit(Char(codeunit(text, stop + 1)))
-        stop += 1
+    before = plus === nothing ? line : line[1:prevind(line, plus)]
+    numbers_end = findfirst(character -> !isdigit(character) && character != '.', before)
+    numbers = split(numbers_end === nothing ? before : before[1:(numbers_end - 1)], '.')
+    if length(numbers) > 3 || any(isempty, numbers)
+        return nothing
     end
-    return stop
+    major = parse(UInt32, numbers[1])
+    minor = length(numbers) >= 2 ? parse(UInt32, numbers[2]) : UInt32(0)
+    patch = length(numbers) >= 3 ? parse(UInt32, numbers[3]) : UInt32(0)
+    rest = numbers_end === nothing ? "" : before[numbers_end:end]
+    names = startswith(rest, "-") ? rest[2:end] : rest
+    if rest != "" && (rest != "-" || plus !== nothing) && !has_version_parts(names)
+        return nothing
+    end
+    prerelease = rest == "" ? () : read_version_parts(names)
+    return VersionNumber(major, minor, patch, prerelease, build)
 end
 
 # Whether a text has at least one letter or digit before each `.` and behind the last one, and no other sign.

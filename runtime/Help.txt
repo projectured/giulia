@@ -515,7 +515,8 @@ merged, and the answer shows both versions under conflicts. Repeat the merge
 with your decisions:
 
   -        read the definitions that should win from standard input
-  <thing>  delete this definition
+  <thing>  delete this definition; if two methods with a conflict have the same
+           name, write it once for each one to delete
 
 By default, all changes are merged. To merge only some of them:
 

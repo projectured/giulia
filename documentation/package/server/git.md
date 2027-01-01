@@ -50,6 +50,8 @@ end
 - **A save writes only files with another text,** and deletes the files of groups that went away. After an edit of one definition these are the file of its group and `hash`.
 - **A save does not destroy the work of a person.** It is refused when the folder has files that no save wrote, or that changed after the save. When `hash` has the marks of a conflict, git
   has both versions, so the save writes over the files.
+- **A save reads and writes only in its own folder.** The folder that you name can be a link. Below it, a file of a program must be a plain file. When it is a link, a pipe or a device, or when a folder that the save
+  must write into is a link, the save is refused with the name, and no file changes.
 - **A save writes only files that a load can read.** When a definition would get no line in `numbers`, the save is refused with the name of the definition, and no file changes. Only a program that an older version of Giulia
   merged can have such a definition ([decision 274](../../design/architecture-decisions.md#274-an-abstract-type-has-methods-and-a-constant-has-none)). A git branch that follows gets the commit, and a load skips it.
 - **The compiler keeps the text of each thing** with the names that are in it. So a save after one edit prints one definition. In a program of 10,000 functions, it needs 27 ms.
@@ -72,6 +74,8 @@ git add -A && git commit
   means another thing now, the load reads this file too. So each load ends with equal files, or it is refused.
 - **A long number can go to another thing.** Two stores can give the same long number to different things, such as a method and a field, and a merge of git then has a file `numbers` with it. The load
   reads all files of such a commit, and nothing of the old program stays but the places.
+- **A long number belongs to one definition.** When the file `numbers` gives one to two definitions, the load is refused and names the number and both. It happens when two servers with the same
+  `GIULIA_SEED` gave the numbers.
 - **A thing that did not move keeps its place.** The files have only the order. The load keeps the keys of the longest list of things in the right order, and the others get new
   ones. A thing that comes back after it was deleted gets the key that it had before.
 - **A branch loses no edit.** It gets the program of the commit only when this has all edits of the branch. Otherwise the load is refused, and the agent loads the commit into another

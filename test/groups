@@ -58,6 +58,8 @@ compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/PlacedValue.gl
 compiler/BlockValue.gl
+compiler/Jump.gl
+compiler/DottedCall.gl
 compiler/Command.gl
 compiler/PatternLiteral.gl
 compiler/Description.gl
@@ -90,6 +92,7 @@ compiler/Edit.gl
 compiler/ShownText.gl
 compiler/SavedText.gl
 compiler/Query.gl
+compiler/NeededSlots.gl
 compiler/ExactMessage.gl
 compiler/Load.gl
 compiler/WholeText.gl

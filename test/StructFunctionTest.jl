@@ -1,7 +1,7 @@
 # A struct that is a function: the methods of the call of a value, such as `function (limit::AtLeast)(value::Int)`, compared with stock Julia, also where a
 # run ends with an error.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("CallComparison", "LanguageRun", "LanguageText")
 
 const STRUCT_FUNCTION_TEXT = TEXT_FUNCTIONS * """
     struct AtLeast
@@ -286,6 +286,58 @@ find_call_errors(body) = [message for (_, _, message) in find_errors(ask_about("
     end
 end
 
+# The type `Wrap` stands for each type that the run makes with this name, and a method can take only some of these types.
+const MADE_CALLS = """
+    struct Wrap{T}
+        value::T
+    end
+    (wrap::Wrap{Float64})(number::Int) = string("real ", wrap.value, " ", number)
+    (wrap::Wrap{Float64})(number::Int, other::Int) = string("two ", wrap.value, " ", number + other)
+    struct Both{T}
+        value::T
+    end
+    (both::Both{Float64})(number::Int) = string("real ", number)
+    (both::Both)(text::String) = string("each ", text)
+    struct Rest{T}
+        value::T
+    end
+    (rest::Rest{Float64})(number::Int; size = 1) = string("real ", number, " ", size)
+    (rest::Rest{Int})(all...) = string("list ", length(all))
+    abstract type Shape{T} end
+    struct Round{T} <: Shape{T}
+        size::T
+    end
+    (shape::Shape{Float64})(number::Int) = string("shape ", shape.size, " ", number)
+    mutable struct Cell{T}
+        value::T
+    end
+    (cell::Cell{<:Real})(number::Int) = string("number ", cell.value, " ", number)
+    struct Pair2{A,B}
+        first::A
+        second::B
+    end
+    (pair::Pair2{A,A})(number::A) where {A} = string("same ", pair.first, pair.second, number)
+    (pair::Pair2{String})(number::Int) = string("text ", pair.first, number)
+    hide(value)::Any = value
+    make_wrap(value::Any)::Any = Wrap(value)
+    make_both(value::Any)::Any = Both(value)
+    make_rest(value::Any)::Any = Rest(value)
+    make_round(value::Any)::Any = Round(value)
+    make_cell(value::Any)::Any = Cell(value)
+    make_pair(first::Any, second::Any)::Any = Pair2(first, second)
+    call(value, number) = value(number)
+    """
+
+@testset "a method for one type of a struct takes a value whose type only the run made" begin
+    makes = ("make_wrap", "make_both", "make_rest", "make_round", "make_cell")
+    calls = [["$make(hide($value))(hide($number))" for make in makes for value in ("2.5", "1", "\"a\"") for number in ("3", "\"b\"")];
+             ["applicable($make(hide($value)), hide($number))" for make in makes for value in ("2.5", "1", "\"a\"") for number in ("3", "\"b\"")];
+             ["make_wrap(hide(2.5))(hide(1), 2)", "make_wrap(hide(1))(hide(1), 2)", "make_wrap(hide(2.5))()", "make_rest(hide(2.5))(hide(3); size = 2)", "make_rest(hide(1))(hide(3); size = 2)", "make_rest(hide(1))()",
+              "make_rest(hide(1))(1, 2, hide(3))", "make_rest(hide(2.5))(1, 2)", "call(make_wrap(hide(2.5)), 3)", "call(Wrap(2.5), 3)", "call(Wrap(1), 3)"];
+             ["make_pair(hide($first), hide($second))(hide($number))" for (first, second) in ("1" => "2", "1" => "\"b\"", "\"a\"" => "\"b\"", "\"a\"" => "2", "2.5" => "3.5") for number in ("3", "\"c\"", "4.5")]]
+    @test find_call_differences(MADE_CALLS, ["string($call)" for call in calls]) == []
+end
+
 @testset "the errors of a call of a struct" begin
     for (body, message) in ("return plain(1)" => "a call needs a function, plain gives Plain",
                             "return circle(\"a\")" => "there is no ::(Circle, String); the methods for this value are ::(Shape, Int)",
@@ -316,12 +368,12 @@ end
             return 1
         end
         function f(reader::Reader, box::Box)
-            declares(makes_nothing)
+            declares(!makes)
             return reader(box)
         end
         """))]
     @test reads("Int") == []
-    @test reads("Tuple{Any,Int}") == ["::(Reader, Shape) can make a value, and the method declares `makes_nothing`"]
+    @test reads("Tuple{Any,Int}") == ["::(Reader, Shape) can make a value, and the method declares `!makes`"]
     @test Compiler.show_function_types("there is no ::(Circle, String); the methods are ::(Shape), Vector{::(Box{Int}, Int)} and x::(a)") ==
           "there is no (::Circle)(String); the methods are (::Shape)(), Vector{(::Box{Int})(Int)} and x::(a)"
 end

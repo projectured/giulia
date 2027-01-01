@@ -70,14 +70,131 @@ const INDEX_BODY = """
     end
     return result"""
 
+# Whether an output has a key. An output that is no `IOContext` has none.
+const OUTPUT_TEXT = """
+    struct OwnOutput <: IO
+        bytes::Vector{UInt8}
+    end
+    function Base.write(output::OwnOutput, byte::UInt8)::Int
+        push!(output.bytes, byte)
+        return 1
+    end
+    function open_value(value)::Any
+        return value
+    end
+    # Each pair of an output, the newest first. The same key can be there more than once.
+    function list_pairs(io::IOContext)::String
+        text = ""
+        for (key, value) in io.dict
+            text = string(text, key, "=", value, ";")
+        end
+        return text
+    end
+    function list_open_pairs(io::IO)::String
+        if io isa IOContext
+            count = 0
+            for pair in io.dict
+                count += 1
+                pair[1] === :limit && break
+            end
+            return string(list_pairs(io), count)
+        end
+        return "no keys"
+    end
+    # As `show_circular` of Julia: the outputs around a value hold the lists that show it.
+    function finds_circle(io::IOContext, value)::Bool
+        depth = 1
+        for (key, shown) in io.dict
+            if key === :SHOWN_SET
+                if shown === value
+                    print(io, "#= circular reference @-\$depth =#")
+                    return true
+                end
+                depth += 1
+            end
+        end
+        return false
+    end
+    function show_nested(io::IO, list::Vector{Any})::Nothing
+        output = IOContext(io)
+        if finds_circle(output, list)
+            return nothing
+        end
+        inner = IOContext(output, :SHOWN_SET => list)
+        print(inner, "[")
+        for item in list
+            if item isa Vector{Any}
+                show_nested(inner, item)
+            else
+                print(inner, item)
+            end
+            print(inner, ",")
+        end
+        print(inner, "]")
+        return nothing
+    end
+    function make_circle(depth::Int)::Vector{Any}
+        list = Any[0]
+        inner = list
+        for number in 1:depth
+            inner = Any[number, inner]
+        end
+        push!(list, inner)
+        return list
+    end
+    function make_twins()::Vector{Any}
+        twin = Any[1, 2]
+        return Any[twin, twin, Any[twin]]
+    end
+    # The value of the key is the output that the new one writes to.
+    function hold_output(io::IO)::IO
+        return IOContext(io, :limit => io)
+    end
+    function list_keys(io::IO)::String
+        return string(haskey(io, :compact), haskey(io, :limit), haskey(io, :color), haskey(io, open_value(:compact)), haskey(open_value(io), :limit))
+    end
+    """
+const KEY_CALLS = [["list_keys($io)" for io in ("IOBuffer()", "OwnOutput(UInt8[])", "IOContext(IOBuffer())", "IOContext(OwnOutput(UInt8[]), :limit => 1)", "IOContext(IOBuffer(), :compact => false)", "IOContext(IOBuffer(), :compact => nothing, :limit => true)",
+                                                "IOContext(IOContext(IOBuffer(), :color => true), :compact => true)", "IOContext(IOBuffer(), IOContext(IOBuffer(), :limit => false))",
+                                                "hold_output(IOBuffer())", "hold_output(OwnOutput(UInt8[]))", "hold_output(IOContext(IOBuffer(), :color => nothing))")]; "list_pairs(IOContext(IOContext(IOBuffer(), :SHOWN_SET => 1), :SHOWN_SET => 2))"; "list_pairs(IOContext(IOBuffer()))"; "list_pairs(IOContext(IOContext(IOBuffer(), :a => nothing, :b => [1]), :a => 'x', :typeinfo => Int))";
+             "list_pairs(IOContext(IOBuffer(), IOContext(IOContext(IOBuffer(), :limit => 1), :limit => 2)))"; "list_open_pairs(IOContext(IOBuffer(), :a => 1, :limit => 2, :b => 3))"; "list_open_pairs(IOBuffer())"; "list_open_pairs(OwnOutput(UInt8[]))";
+             ["sprint(show_nested, $list)" for list in ("make_circle(0)", "make_circle(1)", "make_circle(2)", "make_circle(5)", "make_twins()", "Any[]")]]
+
+# `printstyled` with each color, each style and the other values that Julia permits, and with an output that has no colors.
+const STYLE_TEXT = """
+    struct Torn
+        size::Int
+    end
+    function Base.show(io::IO, torn::Torn)
+        print(io, "a\\n")
+        error("torn")
+    end
+    function style_values(write_values::Function, context)::String
+        buffer = IOBuffer()
+        try
+            write_values(IOContext(buffer, :color => context))
+        catch exception
+            print(buffer, "; ", typeof(exception))
+        end
+        return String(take!(buffer))
+    end
+    """
+const STYLE_COLORS = [":black", ":red", ":green", ":yellow", ":blue", ":magenta", ":cyan", ":white", ":light_black", ":light_red", ":light_green", ":light_yellow", ":light_blue", ":light_magenta", ":light_cyan", ":light_white",
+                      ":normal", ":default", ":nothing", ":bold", ":italic", ":underline", ":blink", ":reverse", ":hidden", ":other", "0", "7", "255", "256", "-1", "open_value(:red)", "open_value(12)"]
+const STYLE_OPTIONS = ["bold = true", "italic = true, bold = true", "underline = true, blink = true", "reverse = true, hidden = true", "bold = true, italic = true, underline = true, blink = true, reverse = true, hidden = true"]
+const STYLE_CALLS = [["style_values(io -> printstyled(io, \"ab\", 1; color = $color), true)" for color in STYLE_COLORS];
+                     ["style_values(io -> printstyled(io, \"ab\"; $options), true)" for options in STYLE_OPTIONS];
+                     ["style_values(io -> printstyled(io, \"ab\"; color = $color, $options), true)" for color in (":bold", ":italic", ":hidden", ":red", ":nothing") for options in STYLE_OPTIONS];
+                     ["style_values(io -> printstyled(io, $values; color = :red, bold = true), $context)" for context in ("true", "false", "1", "nothing")
+                      for values in ("\"\"", "\"\\n\"", "\"a\\n\\nb\\n\"", "'\\n', 1.5, :a", "[1, 2], nothing", "String(UInt8[0x61, 0xff, 0x0a, 0xc3])", "Torn(1)", "open_value(\"é\")")];
+                     ["style_values(io -> printstyled(io), true)", "sprint(io -> printstyled(io, 1.23456789; color = :red); context = :compact => true)", "string(printstyled(IOBuffer(), 1))"]]
+
 @testset "the bytes, the lines and the parts of a text" begin
     bodies = [[write_text_body(call, texts) for call in TEXT_CALLS for texts in TEXT_LISTS]; write_body.([BYTE_CALLS; CHARACTER_CALLS]); COUNT_BODIES; PLACE_BODIES]
     @test compare_bodies(CALL_LIBRARY * read_groups("codeunits.gl", "eachsplit.gl"), "function open_count(count::Integer)::Integer\n    return count\nend\n", bodies; julia_head = "using Base: ismalformed, isoverlong\n", forget = forget_differences) == []
 end
 
-@testset "the search with a function that waits for its text, and the places of a text" begin
-    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; INDEX_BODY]
-    @test compare_bodies(CALL_LIBRARY, "", bodies) == []
-    different = compare_bodies(CALL_LIBRARY, "", [PRINT_BODY])
-    @test length(different) == 0
+@testset "the search with a function that waits for its text, the places of a text, and the keys and the styles of an output" begin
+    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; INDEX_BODY; PRINT_BODY; write_body.([KEY_CALLS; STYLE_CALLS])]
+    @test compare_bodies(CALL_LIBRARY, OUTPUT_TEXT * STYLE_TEXT, bodies) == []
 end

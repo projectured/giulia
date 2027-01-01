@@ -95,15 +95,19 @@ function find_closure_place!(checker::FunctionChecker, node::Node)
     return place
 end
 
-# Find the closures of the tree and the variables that they use and share, when the checker does not know them yet.
+# Find the closures of the tree with the variables that they use and share, and the variables that a path reads before they have a value, when the checker does not know them yet.
 function find_closures!(checker::FunctionChecker)
-    if length(checker.closure_uses) == 0
+    if length(checker.closure_uses) == 0 && length(checker.shared_names) == 0
         scan = scan_closures(checker.program.names, checker.tree)
         checker.closure_uses = scan.uses
         for index in 1:length(scan.variables)
-            if scan.shared[index]
+            if scan.shared[index] || scan.late[index]
                 push!(checker.shared_names, scan.variables[index])
                 push!(checker.shared_scopes, scan.scopes[index])
+                push!(checker.shared_boxed, scan.shared[index])
+                push!(checker.shared_early, scan.early[index])
+                push!(checker.shared_late, scan.late[index])
+                push!(checker.shared_types, scan.types[index])
             end
         end
     end
@@ -115,6 +119,10 @@ function use_closures!(checker::FunctionChecker, other::FunctionChecker)
     checker.closure_uses = other.closure_uses
     checker.shared_names = other.shared_names
     checker.shared_scopes = other.shared_scopes
+    checker.shared_boxed = other.shared_boxed
+    checker.shared_early = other.shared_early
+    checker.shared_late = other.shared_late
+    checker.shared_types = other.shared_types
 end
 
 # The type of a closure. The node gets a fourth child: a list with a name for each variable that the closure uses, whose values the code copies into the
@@ -133,16 +141,20 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
     for name in checker.closure_uses[place].names
         value = make_node(NODE_NAME, name, Node[])
         value.number = node.number
-        if find_checked_variable(checker, name) == 0
-            # A variable of the function never means a thing of the program, also before its first value.
-            add_check_error!(checker, value, combine_texts(["the closure uses ", get_text(names, name), ", and the function gives it its first value only behind the closure; ",
-                "write a value before the closure, or another name in the closure"]))
+        variable = find_checked_variable(checker, name)
+        if variable == 0
+            # The pass that finds the closures does not have the variable yet. A variable of the function never means a thing of the program, also before its first value.
+            add_check_error!(checker, value, combine_texts(["a path reads ", get_text(names, name), " before it has a value"]))
+        elseif is_shared(checker, variable) && has_number(checker.waiting_variables, variable)
+            # The closure gets the box, and a read in the closure has a test of its own.
+            value.target = variable
+            value.type = get_variable_type!(checker, variable)
         else
             find_value_type!(checker, value)
         end
         value_type = value.type
         if value_type != 0 && value.target != 0 && is_shared(checker, value.target)
-            value_type = make_shared_type(names, value_type)
+            value_type = make_shared_type(names, value_type, checker.late_boxes[value.target])
             value.type = value_type
         elseif value.target != 0 && is_shared(checker, value.target) && checker.variable_types[value.target] == 0
             checker.whole_reads[value.target] = WITHOUT_TYPE
@@ -182,9 +194,11 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
         closure.layout = layout
         closure.result_type = node.children[2].name
         closure.is_open = true
-        if checker.closure_uses[place].uses_itself
-            own_type = type
-        end
+    end
+    if checker.closure_uses[place].uses_itself && has_error
+        own_type = WITHOUT_TYPE
+    elseif checker.closure_uses[place].uses_itself
+        own_type = type
     end
     inner = check_closure!(checker, node, values, slot, own_type)
     node.children = [node.children[1], node.children[2], node.children[3], make_node(NODE_LIST, 0, values)]
@@ -203,7 +217,8 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
 end
 
 # Check the block of a closure until its variables have the types of all their values, as `check_function` does for a method. Return the checker of the
-# block. The shared variables get the types of the values that the closure gives them. `own_type` is the type of a local function that uses its own name, or 0.
+# block. The shared variables get the types of the values that the closure gives them. `own_type` is the type of a local function that uses its own name,
+# or `WITHOUT_TYPE` while a variable that it uses has no type, or 0 for each other closure.
 function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int, own_type::Int)
     error_count = length(checker.error_nodes)
     warning_count = length(checker.warning_nodes)
@@ -231,7 +246,7 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
     for index in 1:length(values)
         if inner.box_scopes[argument_count + index] == GIVEN_BOX
             variable = values[index].target
-            whole = join_value_types(checker, checker.variable_types[variable], inner.variable_types[argument_count + index])
+            whole = join_variable_type(checker, variable, inner.variable_types[argument_count + index])
             if whole != 0
                 checker.variable_types[variable] = whole
             end
@@ -260,6 +275,7 @@ end
 function check_closure_once!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int, own_type::Int, known_types::Vector{Int})
     inner = make_checker(checker.program, slot, node, false, checker.has_unknown_types, known_types)
     inner.hides_types = checker.hides_types
+    inner.read_arguments = checker.read_arguments
     inner.layout_names = checker.layout_names
     inner.layouts = checker.layouts
     inner.error_nodes = checker.error_nodes
@@ -278,6 +294,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     inner.never_calls = checker.never_calls
     inner.uses_condition = checker.uses_condition
     inner.can_have_steps = checker.can_have_steps
+    inner.open_labels = checker.open_labels
     use_closures!(inner, checker)
     error_count = length(checker.error_nodes)
     arguments = node.children[1].children
@@ -297,23 +314,26 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
             type = get_shared_content(names, type)
         end
         variable = add_variable!(inner, value.name, type)
+        if has_number(checker.waiting_variables, value.target)
+            push!(inner.waiting_variables, variable)
+        end
         if value.target != 0 && is_shared(checker, value.target)
             inner.box_scopes[variable] = GIVEN_BOX
+            inner.late_boxes[variable] = checker.late_boxes[value.target]
             inner.written_types[variable] = checker.written_types[value.target]
         end
     end
-    if own_type != 0
+    if own_type == WITHOUT_TYPE
+        # Two closures that use each other get their types in a later pass, which only a check without an error has. So the own name is a variable here too.
+        add_variable!(inner, node.name, hide_missing_type(inner, 0))
+    elseif own_type != 0
         add_variable!(inner, node.name, own_type)
     end
     # A default value names no argument after it, so each one has its variables here.
     for index in 1:length(arguments)
         typed = get_argument(arguments[index])
         if has_default_value(typed)
-            user = "the argument "
-            if arguments[index].kind == NODE_KEYWORD
-                user = "the keyword "
-            end
-            check_fits!(inner, typed.children[2], inner.variable_types[index], combine_texts([user, get_text(names, typed.name)]))
+            check_fits!(inner, typed.children[2], inner.variable_types[index], describe_argument(names, arguments[index], index))
         end
     end
     for index in 1:length(arguments)
@@ -325,6 +345,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
             end
         end
     end
+    add_early_variables!(inner, inner.base_scope)
     mark_short_result!(node)
     if node.children[2].kind != NODE_NONE
         inner.result_type = find_type!(inner, node.children[2].name, node)
@@ -332,6 +353,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
         inner.result_type = NAME_NOTHING
     end
     check_statements!(inner, node.children[3])
+    note_missed_labels!(inner)
     if checker.hides_types
         inner.result_type = hide_missing_type(checker, inner.result_type)
     elseif inner.result_type == 0 && node.children[2].kind == NODE_NONE && length(inner.error_nodes) == error_count && inner.obstacle == 0
@@ -362,7 +384,11 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
     if node.name != 0
-        node.children = join_nodes([node.children[1]], node.children[2].children)
+        call = node.children[2]
+        if call.kind == NODE_LIST_CALL
+            call = call.children[1]
+        end
+        node.children = join_nodes([node.children[1]], call.children)
         node.name = 0
     end
     open_rest_values!(node)
@@ -374,7 +400,7 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
     function_name = 0
     if type != 0 && is_function_type(names, type) && !is_closure_type(names, type)
         function_name = get_named_function(names, type)
-    elseif is_named_type(node.children[1]) && !names_unknown_type(names, node.children[1].name)
+    elseif is_named_type(node.children[1]) && (!names_unknown_type(names, node.children[1].name) || is_run_type(checker, node.children[1].name) && is_vector_type(names, node.children[1].name))
         function_name = node.children[1].name
     end
     if function_name != 0
@@ -386,10 +412,26 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
             find_argument_types!(checker, call)
             add_check_error!(checker, node, combine_texts(["the call of `", get_text(names, call.name), "` as a value takes no keyword in the language yet"]))
             return 0
+        elseif takes_keyword_methods(call.name) && length(call.children) == 2 && count_keywords(call) == 1
+            return keep_call_type!(call, find_repr_type!(checker, call))
+        elseif is_fixed_function(call.name) && !is_fixed_count(call.name, length(call.children))
+            add_check_error!(checker, node, combine_texts(["`", get_text(names, call.name), "` as a value takes no ", make_number_text(length(call.children)), " values"]))
+            return 0
+        elseif joins_values(call.name) && length(call.children) > 2
+            # The operator between the values of a list, from left to right.
+            call.kind = NODE_LIST_CALL
+            call.children = [make_node(NODE_SPLAT_TUPLE, 0, call.children)]
+            return keep_call_type!(call, find_list_call_type!(checker, call))
+        elseif call.name == NAME_REPR || call.name == NAME_PRINTLN
+            return keep_call_type!(call, find_fixed_function_type!(checker, call))
         elseif is_shown_name(call.name)
             return keep_call_type!(call, find_shown_value_type!(checker, call))
         elseif is_vector_type(names, call.name)
-            return find_array_type_call!(checker, call)
+            # `Vector{T}(items)`, or `T(items)` in an exact code. The call `Vector{T}(undef, count)` is a `NODE_CALL` of its own.
+            if names_unknown_type(names, call.name)
+                return keep_call_type!(call, find_run_struct_type!(checker, call, call.name))
+            end
+            return keep_call_type!(call, find_method_call_type!(checker, call))
         elseif !is_operator_function(call.name)
             return keep_call_type!(call, find_call_type!(checker, call))
         elseif is_fixed_operator(call.name) && is_operator_count(call.name, length(call.children))
@@ -451,7 +493,21 @@ function join_run_keywords!(checker::FunctionChecker, node::Node)
     node.children = join_nodes(copy_nodes(node.children, 1, first), [make_node(NODE_KEYWORD, NAME_DOTS, [tuple])])
 end
 
-# The type of the call of a value that is `show`, `print` or `showerror`. As a value, each one writes one value to an `IO`.
+# The type of the call of a value that is `repr` or `println`, such as `text(x)` with `text = repr`. The check of the call by the name changes its values, and the next pass of the check needs
+# those of the program. So the code calls the method of the language that the run finds for a value that can be each function, `language repr(Any)`.
+function find_fixed_function_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    if has_number(find_argument_types!(checker, node), 0)
+        return 0
+    end
+    types = Int[]
+    for value in node.children
+        push!(types, NAME_ANY)
+    end
+    return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, node.name, types)))
+end
+
+# The type of the call of a value that is `show`, `print` or `showerror`. As a value, `show` writes one value to an `IO`, and `print` takes what it takes by its name.
 function find_shown_value_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     types = find_argument_types!(checker, node)
@@ -459,6 +515,8 @@ function find_shown_value_type!(checker::FunctionChecker, node::Node)
     form = combine_texts(["`", name, "` as a value takes an `IO` and one value, as in `", name, "(io, value)`"])
     if has_number(types, 0)
         return 0
+    elseif node.name == NAME_PRINT && length(types) > 0
+        return find_print_method_type!(checker, node, types)
     elseif length(types) != 2 && (length(types) != 3 || node.name != NAME_SHOWERROR)
         add_check_error!(checker, node, combine_texts([form, ", and the call gives ", make_number_text(length(types)), " values"]))
         return 0
@@ -466,15 +524,6 @@ function find_shown_value_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     return find_print_method_type!(checker, node, types)
-end
-
-# The call of an array type as a value, such as `T(1)` in an exact code. The call by the name is another one: `Vector{Int}(undef, count)`.
-function find_array_type_call!(checker::FunctionChecker, node::Node)
-    if !has_number(find_argument_types!(checker, node), 0)
-        add_check_error!(checker, node, combine_texts(["a call of ", get_text(checker.program.names, node.name),
-            " as a value is not in the language yet; write `T[]` for an empty array, and `copy(x)` for a copy"]))
-    end
-    return 0
 end
 
 # Whether a value of a type can be a closure or a function with a name. A struct below `Function` is none of the two.
@@ -801,7 +850,10 @@ function find_typed_value_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     test = open_code_type(checker, test)
-    if node.name != 0
+    if node.name == PLACED_VALUE && !can_take(program, test, type)
+        node.name = TESTED_VALUE             # the check of the method does not know the type of this value
+    end
+    if node.name == CHANGED_VALUE || node.name == PLACED_VALUE || node.name == TESTED_VALUE && can_meet(program, type, test)
         return test
     elseif !can_meet(program, type, test)
         add_sure_error!(checker, node, combine_texts([describe_value(checker, node.children[1]), " gives ", get_text(names, type), ", which is never a ",

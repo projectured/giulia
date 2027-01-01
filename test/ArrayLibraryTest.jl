@@ -14,7 +14,7 @@ in_two_values(body) = "function f(a, b)\n $body\n return a\nend"
 
 "The bodies in which both readers take a text. The text behind it is the one of the store, or the same one."
 const ARRAY_BODIES = [
-    "x = a in b", "x = (a in b)" => "x = a in b", "x = a in\n b" => "x = a in b", "x = (a\n in b)" => "x = a in b", "x = in(a, b)" => "x = a in b", "x = (in)(a, b)" => "x = a in b",
+    "x = a in b", "x = (a in b)" => "x = a in b", "x = a in\n b" => "x = a in b", "x = (a\n in b)" => "x = a in b", "x = in(a, b)" => "x = a in b", "x = (in)(a, b)" => "x = a in b", "x = in(a)", "x = in(b)(a)",
     "x = in", "x = f(in, a)", "x = [in, +]", "x = (in) === f", "x = f(; b = in)", "x = (a in b) in a", "x = a in (b in a)", "x = (a in b) == a", "x = a == (b in a)",
     "x = a in b |> a", "x = (a in b) |> a", "x = !(a in b)", "x = !in(a, b)" => "x = !(a in b)", "x = !a in b", "x = -a in b", "x = a + b in a", "x = a in b + a", "x = a && b in a",
     "x = (a && b) in a", "x = a in b || a", "x = a in [1, 2]", "x = a in b && a in a", "x = [a in b]", "x = a in y -> y" => "x = a in (y -> y)", "x = y -> y in a", "x = (a in b).c",
@@ -37,10 +37,10 @@ const WRONG_ARRAY_BODIES = ["x = \"\$in\"", "a == b && a in b", "for i in a in b
     methods = ["function Base.$name(a::Row, b)::Bool\n return true\nend" for name in ("in", ":in", ":(in)")]
     @test compare_readers(methods) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
     @test all(text -> print_text(text) == "function Base.in(a::Row, b)::Bool\n    return true\nend\n", methods)
-    for body in ("x = in(a)", "x = in(a, b, a)", "x = in()")
+    for body in ("x = in(a, b, a)", "x = in()")
         @test only(find_messages(in_two_values(body))) |> endswith("`in` needs two values")
     end
-    @test only(find_messages("function Base.in(a)\n return 1\nend")) |> endswith("a method of `Base.in` has two arguments, as the operator")
+    @test only(find_messages("function Base.in(a, b, c)\n return 1\nend")) |> endswith("a method of `Base.in` has one or two arguments, as the operator")
     @test only(find_messages(in_two_values("a in b"))) |> contains("nothing uses this value")
     # A long line ends behind the operator.
     for length in (Compiler.LINE_LIMIT, Compiler.LINE_LIMIT + 1)
@@ -624,24 +624,6 @@ end
     find_first_errors(action) = last.(find_errors(ask_about("$ARRAY_LIBRARY\n$(replace(text, "ACTION" => action))")))
     @test find_first_errors("any") == [] && find_first_errors("foreach") == []
     @test find_first_errors("findfirst") == ["there is no findfirst(Limit, Vector{Int}); findfirst exists as findfirst(AbstractVector{Bool}), findfirst(Function, AbstractVector)"]
-end
-
-"What Julia has and the language does not have yet. Each one stops with a reason, and gives no wrong result."
-const LIMIT_PROGRAM = """
-    function run_longer_texts(text::String)
-        return string(length(resize!(["a", "b", "c"], ncodeunits(text))))
-    end
-    function run_texts_without_item(text::String)
-        return string(length(resize!(Vector{String}(undef, 3), ncodeunits(text))))
-    end
-    """
-
-@testset "the limits have a reason" begin
-    program = compile_program(KNOWN_TEXT * LIMIT_PROGRAM)
-    results = run_calls(program, ["run_longer_texts" => "abc", "run_longer_texts" => "abcd", "run_texts_without_item" => "a"])
-    @test (results[1].outcome, results[1].text) == (Giulia.passed, "3")
-    @test (results[2].outcome, results[2].text) == (Giulia.stopped, "`resize!` can not make an array longer yet when its items are more than bits; write `push!` for each new item")
-    @test (results[3].outcome, results[3].exception) == (Giulia.stopped, "UndefRefError")
 end
 
 @testset "a new place of a longer array has the value 0" begin

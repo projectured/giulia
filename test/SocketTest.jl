@@ -486,7 +486,7 @@ const CONNECTION_TESTS = """
             first(answer) == 0 || return
             @test contains(answer[2], "\"passed\": 2, \"problems\": []")
             answer = send("set", "main"; input = "function test_without_statement()\n    close(listen(0))\n    return true\nend\n")
-            @test contains(answer[2], "a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program")
+            @test contains(answer[2], "a test keeps `!outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program")
             run_code(name, code) = (answer = ask_json(send, "evaluate", name, code); (answer["outcome"], get(answer, "value", get(answer, "reason", ""))))
             # A server stays open between the requests of an instance.
             send("start", "main", "first")

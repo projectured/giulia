@@ -396,6 +396,66 @@ has_check(program, slot) = occursin("i64 $(Compiler.FAULT_UNDEFINED)", get_answe
     @test find_checks("function Part()\n return new()\nend\nfunction Part(first::String)\n return new(first, \"\", 0)\nend") == [true, true, false]
 end
 
+# A `global` in a struct names a function whose methods can call `new`, so a field is also empty after such a `new`. The method of another struct with the same function fills its own fields.
+const GLOBAL_EMPTY_PROGRAM = TEXT_FUNCTIONS * """
+    mutable struct Raw
+        size::Int
+        items::Vector{Int}
+        global make_raw
+        make_raw(size) = new(size)
+        make_raw(size, items) = new(size, items)
+        Raw(size) = new(size, [size])
+    end
+    mutable struct Chain{T}
+        value::T
+        next::T
+        global make_chain(value::T) where {T} = new{T}(value)
+        global make_same(::Type{Chain{T}}, value::T) where {T} = new{T}(value)
+    end
+    mutable struct Whole
+        value::String
+        next::String
+        global make_same(::Type{Whole}, value::String) = new(value, value)
+    end
+    function read_raw(text::String)
+        raw = text == "empty" ? make_raw(3) : text == "given" ? make_raw(3, [1, 2]) : Raw(3)
+        shown = string(raw.size, isdefined(raw, :items))
+        return string(shown, length(raw.items))
+    end
+    function read_chain(text::String)
+        chain = make_chain(text)
+        shown = string(chain.value, isdefined(chain, :next), isdefined(make_chain(1), :next))
+        if text != "empty"
+            chain.next = "after"
+        end
+        return string(shown, chain.next)
+    end
+    function read_same(text::String)
+        whole = make_same(Whole, text)
+        return string(whole.next, isdefined(whole, :next), isdefined(make_same(Chain{String}, text), :next), text == "empty" ? make_same(Chain{String}, text).next : "")
+    end
+    """
+
+@testset "a `new` in a method of a function that a `global` names leaves a field empty" begin
+    program = compile_program(GLOBAL_EMPTY_PROGRAM)
+    calls = [call => text for call in ("read_raw", "read_chain", "read_same") for text in ("empty", "given", "")]
+    @test find_differences(program, GLOBAL_EMPTY_PROGRAM, calls) == []
+    withenv(() -> (@test find_differences(program, GLOBAL_EMPTY_PROGRAM, calls) == []), SEARCH_AT_EACH_VALUE...)
+    @test only(run_calls(program, ["read_raw" => "empty"])).text == "the program reads the field `items` of Raw before its first write"
+    find_checks(methods) = (program = ask_about("""
+        mutable struct Part
+            first::String
+            second::String
+            global make_part
+        end
+        $methods
+        function get_second(part::Part)
+            return part.second
+        end
+        """); has_check(program, "get_second(Part)"))
+    @test [find_checks("Part.make_part(first::String) = new($values)") for values in ("first, first", "first")] == [false, true]
+end
+
 # The code after a `new` with an empty field fills the object, so the run checks the condition of the struct at the end of the method, or before the method gives the
 # object to another one. A condition can ask whether a field has a value, and a write of this field checks it then.
 const EMPTY_CONDITION_PROGRAM = TEXT_FUNCTIONS * """

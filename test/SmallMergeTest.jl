@@ -28,7 +28,7 @@ function share(x::Int)
 end
 
 function guard(x::Int)
-    keeps(reads_only)
+    keeps(!writes)
     return x
 end
 
@@ -87,7 +87,7 @@ const EDITS = [
     ("State", value -> "struct State\n    position::Int\n    speed$value::Int\nend", "State"),
     ("LIMIT", value -> "const LIMIT = $value", "LIMIT"),
     ("share", value -> make_function("share", "x"; first_line = "    requires(x > $value)\n"), "share(Int)"),
-    ("guard", value -> make_function("guard", "x"; first_line = "    keeps($(value == 2 ? "ends" : "throws_nothing"))\n"), "guard(Int)"),
+    ("guard", value -> make_function("guard", "x"; first_line = "    keeps($(value == 2 ? "ends" : "!throws"))\n"), "guard(Int)"),
     ("==(Color, Color)", value -> "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red + $value\nend", "==(Color, Color)"),
     ("length", value -> "function Base.length(a::Color)\n    return a.red + $value\nend", "length(Color)"),
     ("Row{#1}(Int)", value -> "function Row{T}(size::Int) where {T}\n    return Row{T}(T[], size + $value)\nend", "Row{#1}(Int)"),
@@ -268,17 +268,17 @@ end
         with_commands() do ask, show, _
             method, other_method = make_function("area", "x"), "function area(x::Bool)\n    return 1\nend"
             ask("set", "main"; input = "keeps(area, ends)\n\n$method"), foreach(branch -> ask("branch", branch, "main"), ("alice", "bob", "carol", "dan"))
-            ask("set", "alice"; input = "keeps(area, ends, reads_only)\n\n$other_method")
+            ask("set", "alice"; input = "keeps(area, ends, !writes)\n\n$other_method")
             # A method alone brings no set.
             @test is_good(ask("merge", "alice", "bob", "--only", "area(Bool)")) && contains(show("bob"), "keeps(area, ends)\n") && contains(show("bob"), "x::Bool")
             answer = ask("merge", "alice", "bob", "--only", "area")
-            @test is_good(answer) && contains(answer, "{\"definition\": \"area\", \"result\": \"from alice\"}") && contains(show("bob"), "keeps(area, ends, reads_only)\n")
+            @test is_good(answer) && contains(answer, "{\"definition\": \"area\", \"result\": \"from alice\"}") && contains(show("bob"), "keeps(area, ends, !writes)\n")
             ask("set", "carol"; input = "function area end")
             answer = ask("merge", "carol", "dan", "--only", "area")
             @test is_good(answer) && contains(answer, "{\"definition\": \"area\", \"result\": \"from carol\"}") && !contains(show("dan"), "keeps")
             # Both sides changed the set, and the text decides.
             @test find_conflicts(ask("merge", "alice", "carol", "--only", "area")) == ["area"]
-            @test is_good(ask("merge", "alice", "carol", "--only", "area", "-"; input = "keeps(area, reads_only)")) && contains(show("carol"), "keeps(area, reads_only)\n")
+            @test is_good(ask("merge", "alice", "carol", "--only", "area", "-"; input = "keeps(area, !writes)")) && contains(show("carol"), "keeps(area, !writes)\n")
         end
     end
 
@@ -325,6 +325,16 @@ end
             @test find_conflicts(ask("merge", "fred", "hal", "--only", "f")) == ["f(Box)"]
             @test is_good(ask("merge", "fred", "hal", "f(Box)", "--only", "f", "-"; input = write_tray))
             @test is_good(ask("merge", "fred", "hal")) && contains(show("hal"), write_tray)
+            # Two conflicts have one slot: the source changed both methods, the target deleted both, and a new name there gives both the same types.
+            ask("branch", "nora", "main")
+            ask("set", "nora"; input = "struct Lid\nend\nfunction close(x::Lid)\n    return 1\nend\nfunction close(h::Cap)\n    return 2\nend"), ask("branch", "gina", "nora")
+            ask("set", "nora"; input = "function close(x::Lid)\n    return 5\nend\nfunction close(h::Cap)\n    return 6\nend")
+            ask("delete", "gina", "close(Lid)"), ask("delete", "gina", "close(Cap)"), ask("rename", "gina", "Lid", "Cap")
+            answer = ask("merge", "nora", "gina")
+            @test find_conflicts(answer) == ["close(Cap)", "close(Cap)"]
+            @test contains(answer, "\"note\": \"2 conflicts have the slot close(Cap); write close(Cap) in the command once for each one that must go away\"")
+            @test find_conflicts(ask("merge", "nora", "gina", "close(Cap)")) == ["close(Cap)"]
+            @test is_good(ask("merge", "nora", "gina", "close(Cap)", "close(Cap)")) && !contains(show("gina"), "function close(")
             # The source also deleted the struct, so its new method has an open name. It gets the struct of the target, and only then the two methods have the same types. The
             # merge compares both: it asks only when both sides changed the method, and a later full merge keeps the method and does not ask again.
             write_case(value) = "function g(x::Case)\n    return $value\nend"
@@ -413,7 +423,7 @@ end
     @testset "an error in a condition of the merged definition" begin
         with_commands() do ask, show, _
             ask("branch", "alice", "main"), ask("set", "main"; input = "struct A\nend")
-            ask("set", "alice"; input = "function i(x::Int)\n    declares(throws, A{Vector{Int}})\n    return isless(x, 1)\nend")
+            ask("set", "alice"; input = "function i(x::Int)\n    declares(throws(A{Vector{Int}}))\n    return isless(x, 1)\nend")
             # The open name gets its struct in the merge, so the definition is not the one of the source.
             @test read_report(ask("merge", "alice", "main", "--only", "i")) == make_report(; only = ["i(Int)" => "from both"])
         end
@@ -635,14 +645,14 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
         with_commands() do ask, show, _
             set_kept(branch, words) = ask("set", branch; input = make_function("size", "x"; first_line = "    keeps($words)\n"))
             ask("set", "main"; input = make_function("size", "x") * "\n" * make_function("wrap", "size(x)")), foreach(name -> ask("branch", name, "main"), ("alice", "bob", "carol"))
-            ask("set", "alice"; input = "const Strict = restrictions(ends, reads_only)"), ask("set", "alice"; input = make_function("wrap", "size(x) + 1")), set_kept("alice", "Strict")
+            ask("set", "alice"; input = "const Strict = restrictions(ends, !writes)"), ask("set", "alice"; input = make_function("wrap", "size(x) + 1")), set_kept("alice", "Strict")
             # A used method differs by its set alone, and this is an open edit beside the new constant.
             @test read_report(ask("merge", "alice", "bob", "--only", "wrap")) ==
                   make_report(; only = ["wrap(Int)" => "from alice"], differ = ["size(Int)" => ["wrap(Int)"]], still_open = 2)
             # The set that the method names is missing, and `--with-used` brings it.
             @test read_report(ask("merge", "alice", "carol", "--only", "size")) ==
                   make_report(; only = ["size(Int)" => "from alice"], missing_things = ["Strict" => ["size(Int)"]], still_open = 2)
-            @test is_good(ask("merge", "alice", "carol", "--only", "size", "--with-used")) && contains(show("carol"), "const Strict = restrictions(ends, reads_only)")
+            @test is_good(ask("merge", "alice", "carol", "--only", "size", "--with-used")) && contains(show("carol"), "const Strict = restrictions(ends, !writes)")
             # The target has a newer set, and `--replace` takes the one of the source.
             set_kept("carol", "ends")
             @test contains(ask("merge", "alice", "carol", "--only", "size"), "\"result\": \"carol has a newer version\"") && contains(show("carol"), "keeps(ends)")

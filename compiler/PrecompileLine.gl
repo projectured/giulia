@@ -333,11 +333,27 @@ function count_line_calls(program::Program, method::Int)
     return count
 end
 
+# Whether a line can give an exact code to the method of a code from `find_call_code`.
+function can_have_lines(names::TextTable, code::Int)
+    return code != 0 && is_general_code(names, code) && !has_keyword_part(names, code)
+end
+
+# The methods whose lines `list_line_codes` reads for some codes of a call.
+function list_line_methods(program::Program, codes::Vector{Int})
+    methods = Int[]
+    for code in codes
+        if can_have_lines(program.names, code)
+            add_number!(methods, get_general_slot(program.names, code))
+        end
+    end
+    return methods
+end
+
 # The exact codes from lines that a call can run for one of its methods. `general` is the code that the call runs for this method without a line, from `find_call_code`.
 function list_line_codes(program::Program, general::Int, call::Int)
     names = program.names
     codes = Int[]
-    if general == 0 || !is_general_code(names, general) || has_keyword_part(names, general)
+    if !can_have_lines(names, general)
         return codes
     end
     method = get_general_slot(names, general)

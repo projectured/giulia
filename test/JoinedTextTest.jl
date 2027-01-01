@@ -34,8 +34,7 @@ const JOINED_VALUES = ["", "1", "\"a\"", ":a", "nothing", "'c'", "1.5", "[1, 2]"
                        "hide(:a), \"_\", hide(3)", "Row(1), \" is \", Row", "[1, 2], (1, \"a\")", "(\"a\", 1)...", "\"b\", (\"a\", 1)..."]
 
 const JOINED_BODIES = [
-    # The language does not know that a call with `...` never comes back.
-    [endswith(values, "...") ? "error($values)\nreturn \"1\"" : "error($values)" for values in JOINED_VALUES];
+    ["error($values)" for values in JOINED_VALUES];
     # `Symbol(value)` with one value of another type is not in the language.
     ["return repr(Symbol($values))" for values in [["\"a\"", "[1, 2], (1, \"a\")"]; JOINED_VALUES[findfirst(==("\"a \", 1"), JOINED_VALUES):end]]];
     ["return string(choose(3))", "return string(choose(-3))", "length(text) == 0 || error(\"no \", text)\nreturn \"1\"",

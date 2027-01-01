@@ -1,4 +1,4 @@
-# The function `range` for numbers of the types `Int` and `Float64`, and `Fix1`, which holds the first value of a call. Stock Julia runs the same calls.
+# The function `range` for whole numbers and for numbers of the type `Float64`, and `Fix1`, which holds the first value of a call. Stock Julia runs the same calls.
 
 load_helpers("RangeForms")
 

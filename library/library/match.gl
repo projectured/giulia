@@ -268,6 +268,10 @@ function find_places!₈₇₅₈(search::PatternSearch{S}, start::Int)::Bool wh
                 return false
             end
         end
+        if pattern.keeps_line_ends && character == 13 && next <= size &&
+           codeunit(text, next) == UInt8(10)
+            next = next + 1
+        end
         place = next
     end
     return false
@@ -698,6 +702,9 @@ function is_at_place₈₇₁₃(text::S, place::Int, which::Int)::Bool where {S
     elseif which == PLACE_LINE_END
         return place == size + 1 || codeunit(text, place) == UInt8(10)
     end
+    if which >= LINE_PLACES
+        return is_at_line_place(text, place, which % LINE_PLACES, which ÷ LINE_PLACES)
+    end
     before = -1
     start = find_character_before(text, place)
     if start > 0
@@ -807,4 +814,45 @@ function Base.show(io::IO, found::RegexMatch{S}) where {S}
         end
     end
     print(io, ")")
+end
+
+# The place after the end of a line that stands here, or 0. `line_end` says what ends a line, such as `ENDS_WITH_CRLF`.
+function find_line_end₈₇₀₈(text::S, place::Int, line_end::Int)::Int where {S<:AbstractString}
+    character, next = read_code(text, place)
+    if line_end == ENDS_WITH_LF && character == 10 || line_end == ENDS_WITH_CR && character == 13 ||
+       line_end == ENDS_WITH_ZERO && character == 0
+        return next
+    elseif line_end == ENDS_WITH_ANY ||
+           line_end == ENDS_WITH_CR_OR_LF && (character == 10 || character == 13)
+        return find_line_end(text, place)
+    elseif line_end == ENDS_WITH_CRLF && character == 13 && find_line_end(text, place) > next
+        return next + 1
+    end
+    return 0
+end
+
+# Whether the end of a line stands before a place. When `\r` alone ends a line too, one stands also between `\r` and `\n`, as in PCRE2.
+function is_behind_line_end₅₅₄₃₃(text::S, place::Int, line_end::Int)::Bool where {S<:AbstractString}
+    before = find_character_before(text, place)
+    if before == 0
+        return false
+    elseif line_end == ENDS_WITH_CRLF
+        return before > 1 && find_line_end(text, before - 1, line_end) == place
+    end
+    return find_line_end(text, before, line_end) > 0
+end
+
+# The same as `is_at_place` for `^` and `$` in a pattern with another end of a line than `\n`.
+function is_at_line_place₅₅₄₃₄(text::S, place::Int, which::Int,
+                               line_end::Int)::Bool where {S<:AbstractString}
+    size = ncodeunits(text)
+    if which == PLACE_LINE_START
+        return place == 1 ||
+               place <= size && is_behind_line_end(text, place, line_end) &&
+               read_code(text, place)[1] != -1
+    elseif place == size + 1
+        return true
+    end
+    next = find_line_end(text, place, line_end)
+    return next > 0 && (which == PLACE_LINE_END || next == size + 1)
 end

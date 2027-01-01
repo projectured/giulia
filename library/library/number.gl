@@ -4,6 +4,8 @@
 const LIBM₂₁ = "libm.so.6"
 const LIBM_fmod_is_pure₂₂ = true
 
+function max₂₃ end
+
 function max₂₃(a::Int, b::Int)
     if a < b
         return b
@@ -30,6 +32,8 @@ end
 function max₂₃(a::Float64, b::Float64, c::Float64)
     return max(max(a, b), c)
 end
+
+function min₂₄ end
 
 function min₂₄(a::Int, b::Int)
     if b < a
@@ -87,6 +91,22 @@ function abs₂₆(number::Float64)
     return reinterpret(Float64, reinterpret(UInt64, number) & UInt64(9223372036854775807))
 end
 
+# The smallest number of a type with a sign has no positive number, so it stays as it is. A number without a sign and a `Bool` stay too.
+function abs₂₆(number::N)::N where {N<:Union{Int16,Int32,Int8}}
+    if number < 0
+        return -number
+    end
+    return number
+end
+
+function abs₂₆(number::N)::N where {N<:Union{Bool,Unsigned}}
+    return number
+end
+
+function abs₂₆(number::Float32)::Float32
+    return reinterpret(Float32, reinterpret(UInt32, number) & 0x7fffffff)
+end
+
 function sign₂₇(number::Int)
     if number > 0
         return 1
@@ -102,6 +122,31 @@ function sign₂₇(number::Float64)
         return 1.0
     elseif number < 0.0
         return -1.0
+    end
+    return number
+end
+
+function sign₂₇(number::N)::N where {N<:Union{Int16,Int32,Int8}}
+    if number > 0
+        return N(1)
+    elseif number < 0
+        return -N(1)
+    end
+    return N(0)
+end
+
+function sign₂₇(number::N)::N where {N<:Union{Bool,Unsigned}}
+    if number == 0 || number isa Bool
+        return number
+    end
+    return N(1)
+end
+
+function sign₂₇(number::Float32)::Float32
+    if number > 0.0f0
+        return 1.0f0
+    elseif number < 0.0f0
+        return -1.0f0
     end
     return number
 end
@@ -500,12 +545,39 @@ function signbit₈₈₄₉(number::Int)::Bool
     return number < 0
 end
 
+function signbit₈₈₄₉(number::N)::Bool where {N<:Union{Bool,Int16,Int32,Int8,Unsigned}}
+    return number < 0
+end
+
+function signbit₈₈₄₉(number::Float32)::Bool
+    return reinterpret(Int32, number) < 0
+end
+
 # The size of a float with the sign of another one.
 function copysign₈₈₅₀(number::Float64, other::Float64)::Float64
     if signbit(number) == signbit(other)
         return number
     end
     return -number
+end
+
+# The same for two numbers of other types. A `Bool` becomes an `Int`, as in Julia.
+function copysign₈₈₅₀(number::M, other::N)::Real where {M<:Real, N<:Real}
+    return change_sign(number, signbit(number) != signbit(other))
+end
+
+# A number with its other sign when another number has a minus sign.
+function flipsign₅₈₉₄₁(number::M, other::N)::Real where {M<:Real, N<:Real}
+    return change_sign(number, signbit(other))
+end
+
+function change_sign₅₈₉₄₃(number::N, is_other::Bool)::Real where {N<:Real}
+    if is_other
+        return -number
+    elseif number isa Bool
+        return Int(number)
+    end
+    return number
 end
 
 function mod₃₂(number::Float64, divisor::Int)::Float64
@@ -542,9 +614,12 @@ function max₂₃(a::V, b::V)::V where {V}
     return b
 end
 
-# The result of two numbers has the type that an array of both has, as in Julia. The larger one of two whole numbers is always a number of this type.
+# The larger one of two values of two types. The result of two numbers has the type that an array of both has, as in Julia. The larger one of two whole numbers is always a number of this type.
+# `missing` is no larger value: with it, `a < b` ends the run, because the result in Julia is `missing`.
 function max₂₃(a::V, b::W)::Any where {V, W}
-    if a isa Integer && b isa Integer
+    if a isa Missing || b isa Missing
+        return a < b
+    elseif a isa Integer && b isa Integer
         if a < b
             return b - xor(a, a)
         end
@@ -570,9 +645,12 @@ function min₂₄(a::V, b::V)::V where {V}
     return a
 end
 
-# The result of two numbers has the type that an array of both has, but the smaller one of a number with a sign and one without a sign has the type with the sign, as in Julia.
+# The smaller one of two values of two types. The result of two numbers has the type that an array of both has, but the smaller one of a number with a sign and one without a sign has the type with
+# the sign, as in Julia. `missing` is no smaller value: with it, `a < b` ends the run, because the result in Julia is `missing`.
 function min₂₄(a::V, b::W)::Any where {V, W}
-    if a isa Unsigned && b isa Signed
+    if a isa Missing || b isa Missing
+        return a < b
+    elseif a isa Unsigned && b isa Signed
         return min(b, a)
     elseif a isa Signed && b isa Unsigned
         if a < b
@@ -591,4 +669,39 @@ end
 # Whether a number is 1.
 function isone₉₄₄₅(number::N)::Bool where {N<:Number}
     return number == 1
+end
+
+# `+x`, `*(x)`, `|(x)`, `(&)(x)` and `xor(x)` give the value itself. `+true` is the `Int` 1, as in Julia.
+function Base.:(+)(x::T)::T where {T<:Union{Missing,Number}}
+    return x
+end
+
+function Base.:(+)(x::Bool)::Int
+    return Int(x)
+end
+
+function Base.:(*)(x::T)::T where {T<:Union{Missing,Number}}
+    return x
+end
+
+function Base.:(|)(x::T)::T where {T<:Union{Missing,Integer}}
+    return x
+end
+
+function Base.:(&)(x::T)::T where {T<:Union{Missing,Integer}}
+    return x
+end
+
+function Base.xor(x::T)::T where {T<:Union{Missing,Integer}}
+    return x
+end
+
+# `~x` changes each bit of a whole number. `~true` is `false`, and `~missing` is `missing`, as in Julia.
+function Base.:(~)(x::T)::T where {T<:Union{Missing,Integer}}
+    if x isa Bool
+        return !x
+    elseif x isa Missing
+        return x
+    end
+    return -x - convert(T, 1)
 end

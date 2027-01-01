@@ -966,19 +966,19 @@ const DECLARED_TEXT = TEXT_FUNCTIONS * """
         return action()
     end
     function keep_reads(action::Function)
-        declares(reads_only)
+        declares(!writes)
         return action()
     end
     function keep_writes(numbers::Vector{Int}, action::Function)
-        declares(writes, numbers)
+        declares(writes(numbers))
         return action()
     end
     function keep_inside(action::Function)
-        declares(no_outside_effect)
+        declares(!outside_effect)
         return action()
     end
     function keep_throws(action::Function)
-        declares(throws_nothing)
+        declares(!throws)
         return action()
     end
 
@@ -1055,7 +1055,7 @@ const DECLARED_TEXT = TEXT_FUNCTIONS * """
     end
 
     function count_steps(number::Int)::Int
-        declares(ends, measure = number)
+        declares(ends(measure = number))
         yield()
         if number == 0
             return 0
@@ -1068,7 +1068,7 @@ const DECLARED_TEXT = TEXT_FUNCTIONS * """
         return combine_texts([show_number(count_steps(3)), " ", show_number(fetch(task))])
     end
     function start_larger(number::Int)::Task
-        declares(ends, measure = number)
+        declares(ends(measure = number))
         if number > 3
             return @async number
         end
@@ -1078,7 +1078,7 @@ const DECLARED_TEXT = TEXT_FUNCTIONS * """
         return show_number(fetch(start_larger(1)))
     end
     function call_larger(number::Int)::Int
-        declares(ends, measure = number)
+        declares(ends(measure = number))
         if number > 3
             return number
         end
@@ -1407,7 +1407,7 @@ const STOP_TEXT = TASK_TEXT * """
         return join_steps(steps)
     end
     function count_quietly(limit::Int)
-        declares(throws_nothing)
+        declares(!throws)
         number = 0
         while number < limit
             number = number + 1
@@ -1470,7 +1470,7 @@ const STOP_RESULTS = ["run_loop" => "stop", "run_late" => "end", "run_after" => 
 # `Base._wait2`, `Base.isempty` and `errormonitor`, which the library needs.
 const WAITER_TEXT = STOP_TEXT * """
     function keep_inside(action::Function)
-        declares(no_outside_effect)
+        declares(!outside_effect)
         return action()
     end
     function catch_text(action::Function)
@@ -1780,6 +1780,36 @@ const FORM_TEXT = """
         value::Float64
         kind::UInt8
     end
+    function wait_and_join(first, second)
+        yield()
+        return string(first, " ", second)
+    end
+    # A `\$value` runs before the task starts, and once. The `\$` of a task in the task belongs to the inner one.
+    function run_value(text::String)
+        count = ncodeunits(text)
+        items = [count, 2]
+        tasks = [@async wait_and_join(\$count, count)]
+        push!(tasks, @async begin
+            later = [item + \$(add_item!(items, 7) * 10) for item in items]
+            yield()
+            return string(later, \$text, "x", fetch(@async wait_and_join(\$count, \$items[1])))
+        end)
+        for number in 1:3
+            push!(tasks, Threads.@spawn :default wait_and_join(\$number, \$wait_and_join(number, \$text)))
+        end
+        @async push!(items, \$count)
+        count += 5
+        text = "changed"
+        all = ""
+        for task in tasks
+            all = "\$all\$(fetch(task)::String); "
+        end
+        return string(all, items)
+    end
+    function add_item!(items::Vector{Int}, item::Int)
+        push!(items, item)
+        return length(items)
+    end
     function make_tasks(count::Int)
         tasks = Vector{Task}(undef, count)
         for number in count:-1:1
@@ -1988,7 +2018,7 @@ end
 
     @testset "the other forms of the language in a task" begin
         calls = [String(m.captures[1]) => argument for m in eachmatch(r"^function (run_\w+)\(text::String\)"m, FORM_TEXT) for argument in ("", "a", "abc")]
-        @test length(calls) == 36
+        @test length(calls) == 39
         for safety_level in (1, 2)
             @test find_differences(FORM_TEXT, calls; safety_level) == []
         end
@@ -2043,8 +2073,8 @@ end
         @test find_differences(DECLARED_TEXT, calls; safety_level = 2) == []
         results = Dict(name => result.text for ((name, _), result) in zip(calls, run_calls(compile_program(DECLARED_TEXT; safety_level = 2), calls)))
         @test results["run_same_body"] == "`keep_same(Function)` declares `same_result`, and its run called the function `yield`"
-        @test results["run_reads_start"] == "`keep_reads(Function)` declares `reads_only`, and its run changed the memory of the run with `schedule`"
-        @test results["run_inside_body"] == "`keep_inside(Function)` declares `no_outside_effect`, and its run called the function `getppid`"
+        @test results["run_reads_start"] == "`keep_reads(Function)` declares `!writes`, and its run changed the memory of the run with `schedule`"
+        @test results["run_inside_body"] == "`keep_inside(Function)` declares `!outside_effect`, and its run called the function `getppid`"
         @test startswith(results["run_measure_broken"], "`call_larger(Int)` declares `ends`, and its measure is not smaller")
         @test [results[name] for name in ("run_same_make", "run_inside_other", "run_throws_body", "run_measure_tasks", "run_measure_start")] == ["1", "2", "caught", "3 5", "4"]
     end
@@ -2087,7 +2117,7 @@ end
         end
         @test (monitored.text, julia_text) == ("1 runnable failed 1 1", "1 runnable failed 1 1")
         @test read(path, String) == "UNHANDLED TASK ERROR: ErrorException(\"late\")\n"^2
-        @test inside.text == "`keep_inside(Function)` declares `no_outside_effect`, and its run called the function `errormonitor`"
+        @test inside.text == "`keep_inside(Function)` declares `!outside_effect`, and its run called the function `errormonitor`"
     end
     @testset "the clock" begin
         calls = [String(m.captures[1]) => "" for m in eachmatch(r"^function (sleep_\w+)\(text::String\)"m, TIME_TEXT)]
@@ -2104,8 +2134,8 @@ end
         names = ["same_time", "same_sleep", "inside_time", "inside_sleep", "reads_sleep", "reads_time"]
         @test [result.text for result in run_calls(program, names .=> "good")] ==
               ["`keep_same(Function)` declares `same_result`, and its run called the function `time`", "`keep_same(Function)` declares `same_result`, and its run called the function `sleep`",
-               "good", "good", "`keep_reads(Function)` declares `reads_only`, and its run changed the memory of the run with `sleep`",
-               "`keep_reads(Function)` declares `reads_only`, and its run changed the memory of the run with `time`"]
+               "good", "good", "`keep_reads(Function)` declares `!writes`, and its run changed the memory of the run with `sleep`",
+               "`keep_reads(Function)` declares `!writes`, and its run changed the memory of the run with `time`"]
     end
 end
 
@@ -2127,7 +2157,7 @@ end
         "y = ccall(:jl_set_task_tid, Cint, (Any, Cint), Task(g))" => "`ccall(:jl_set_task_tid, Cint, (Any, Cint…`: $thread_form",
         "y = ccall(:jl_set_task_tid, Cint, (Any, Cint), g, 0)" => "jl_set_task_tid needs Task, g gives Typeof {g}",
         "y = ccall(:jl_set_task_tid, Cint, (Any, Cint), Task(g), 1.5)" => "jl_set_task_tid needs the number of a thread, the value gives Float64",
-        "y = @async h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)",
+        "y = h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)", "y = @async @inbounds h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)", "y = @async x.\$x" => "`x.\$x`: $(Compiler.DOLLAR_FORM)",
         "y = @lock x g()" => "`@lock x g()`: `@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block",
         "y = Task()" => "`Task()`: $task_form", "y = Task(g, 1)" => "`Task(g, 1)`: $task_form", "y = Task(h)" => "$task_form; h gives Typeof {h}",
         "y = Task(5)" => "$task_form; the value gives Int", "y = Task(z -> z)" => "$task_form; the value gives Closure {1, f(Int)}", "y = Task(Own(1))" => "$task_form; Own gives Own",
@@ -2144,11 +2174,11 @@ end
         "Base._wait2(Task(g))" => "`Base._wait2(Task(g))`: write `Base._wait2(task, waiter)`", "Base._wait2(Task(g), g)" => "Base._wait2 needs Task, g gives Typeof {g}", "Base._wait2(1, 2)" => "Base._wait2 needs Task, the value gives Int", "Base._wait2(\"1\", Task(g))" => "Base._wait2 needs Task, the value gives String",
         "y = notify()" => "`notify()`: `notify` needs a value", "y = notify(Base.Condition(), 1, 2)" => notify_form, "y = notify(Base.Condition(); any = true)" => notify_form,
         "wait(x)" => "wait needs a Task or a Base.Condition, x gives Int", "wait(Own(1))" => "wait needs a Task or a Base.Condition, Own gives Own",
-        "y = fetch(x)" => "fetch needs Task, x gives Int", "y = fetch(Base.Condition())" => "fetch needs Task, Base.Condition gives Base.Condition",
-        "wait()" => "`wait()`: `wait` needs a value", "wait(@async(g()), 1)" => "`wait` needs 1 value", "y = wait" => "wait is a function of the language, which is no value; write a closure that calls it, such as `value -> wait(value)`")
+        "y = fetch(x, x)" => "`fetch` needs 1 value", "y = notify(x)" => "notify needs Base.Condition, x gives Int",
+        "wait()" => "`wait()`: `wait` needs a value", "wait(@async(g()), 1)" => "`wait` needs 1 value", "y = sleep" => "sleep is a function of the language, which is no value; write a closure that calls it, such as `value -> sleep(value)`")
         @test (body, find_messages(body)) == (body, [message])
     end
-    for body in ("y = @async g()", "@async begin\n g()\n end", "@async @inbounds for z in 1:x\n h(z)\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int",
+    for body in ("y = @async h(\$x)", "y = @async g()", "@async begin\n g()\n end", "@async @inbounds for z in 1:x\n h(z)\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int", "y = fetch(x)::Int", "y = fetch(Base.Condition())", "y = wait",
                  "y = wait(Base.Condition())", "y = notify(Base.Condition(), x; all = false, error = true)", "y = disable_sigint(() -> x)::Int", "y = errormonitor(@async g())\n wait(y)", "errormonitor(Task(g))", "y = Base.isempty(Base.Condition())\n y || return 1", "Base._wait2(Task(g), Task(g))", "Base._wait2(x, Task(g))", "Base._wait2(0.5, Task(g))", "isempty = 5\n y = isempty", "y = time() - 1.5\n y > 2.5 || return 1", "y = time_ns() + UInt64(1)", "sleep(x)", "sleep(UInt8(1))", "time = 5\n y = time + Int(time_ns()) - time", "disable_sigint() do\n g()\n end", "y = current_task().state", "y = @async 1\n y.result isa Int || return 2")
         @test (body, find_messages(body)) == (body, String[])
     end
@@ -2161,27 +2191,27 @@ end
     no_task = "it is the call of a value, whose code the run finds"
     for (word, body, reason) in (
         ("ends", "@async g()", nothing), ("ends", "x > 0 && return 2\n @async f(x)", nothing), ("ends", "y = notify(Base.Condition())", nothing), ("ends", "yield()", "`yield` waits for other tasks"),
-        ("ends", "wait(@async g())", "`wait` waits for other tasks"), ("no_outside_effect", "wait(@async g())", nothing), ("no_outside_effect", "y = Task(() -> h(x))", nothing),
-        ("no_outside_effect", "@async get_parent()", "this call can have an effect outside of the program: Closure {1, f(Int)}() calls get_parent(), where `ccall((:getppid, LIBC))` " *
+        ("ends", "wait(@async g())", "`wait` waits for other tasks"), ("!outside_effect", "wait(@async g())", nothing), ("!outside_effect", "y = Task(() -> h(x))", nothing),
+        ("!outside_effect", "@async get_parent()", "this call can have an effect outside of the program: Closure {1, f(Int)}() calls get_parent(), where `ccall((:getppid, LIBC))` " *
                                                      "has an effect outside of the program"),
-        ("no_outside_effect", "y = Task(get_parent)", "the compiler can not say whether this call has an effect outside of the program: $no_task"),
-        ("ends", "Base._wait2(Task(() -> g()), Task(() -> g()))", nothing), ("no_outside_effect", "Base._wait2(Task(() -> g()), Task(() -> g()))", nothing),
-        ("ends", "Base._wait2(1, Task(() -> g()))", nothing), ("no_outside_effect", "Base._wait2(1, Task(() -> g()))", nothing),
-        ("throws_nothing", "Base._wait2(Task(() -> g()), Task(() -> g()))", "this can throw `ErrorException`"), ("reads_only", "y = Base.isempty(Base.Condition())", nothing), ("same_result", "y = Base.isempty(Base.Condition())", can_differ("Base.isempty")),
-        ("no_outside_effect", "y = errormonitor(@async g())", outside("errormonitor")), ("throws_nothing", "y = errormonitor(@async g())", nothing), ("ends", "sleep(1)", "`sleep` waits for other tasks"), ("ends", "y = time()", nothing), ("no_outside_effect", "y = time()", nothing), ("no_outside_effect", "sleep(1)", nothing),
-        ("same_result", "y = time_ns()", can_differ("time_ns")), ("reads_only", "y = time()", changes("time")), ("reads_only", "sleep(1)", "other tasks can change each value while `sleep` waits"),
-        ("throws_nothing", "y = time()", nothing), ("throws_nothing", "sleep(1)", "this can throw `Any`"), ("reads_only", "y = Base.Condition()", nothing), ("reads_only", "@async g()", changes("@async")), ("reads_only", "yield()", "other tasks can change each value while `yield` waits"),
-        ("reads_only", "y = notify(Base.Condition())", changes("notify")), ("same_result", "@async g()", can_differ("@async")), ("same_result", "yield()", can_differ("yield")),
-        ("same_result", "y = current_task()", can_differ("current_task")), ("throws_nothing", "@async error(\"bad\")", nothing), ("throws_nothing", "yield()", "this can throw `Any`"),
-        ("makes_nothing", "yield()", "other tasks can make values while `yield` waits"), ("makes_nothing", "y = Base.Condition()", "this makes a value of the type `Base.Condition`"),
-        ("makes_nothing", "@async g()", "this makes a value of the type `Task`"), ("makes_nothing", "y = current_task()", "`current_task` takes memory"), ("makes_nothing", "y = time()", nothing))
+        ("!outside_effect", "y = Task(get_parent)", "the compiler can not say whether this call has an effect outside of the program: $no_task"),
+        ("ends", "Base._wait2(Task(() -> g()), Task(() -> g()))", nothing), ("!outside_effect", "Base._wait2(Task(() -> g()), Task(() -> g()))", nothing),
+        ("ends", "Base._wait2(1, Task(() -> g()))", nothing), ("!outside_effect", "Base._wait2(1, Task(() -> g()))", nothing),
+        ("!throws", "Base._wait2(Task(() -> g()), Task(() -> g()))", "this can throw `ErrorException`"), ("!writes", "y = Base.isempty(Base.Condition())", nothing), ("same_result", "y = Base.isempty(Base.Condition())", can_differ("Base.isempty")),
+        ("!outside_effect", "y = errormonitor(@async g())", outside("errormonitor")), ("!throws", "y = errormonitor(@async g())", nothing), ("ends", "sleep(1)", "`sleep` waits for other tasks"), ("ends", "y = time()", nothing), ("!outside_effect", "y = time()", nothing), ("!outside_effect", "sleep(1)", nothing),
+        ("same_result", "y = time_ns()", can_differ("time_ns")), ("!writes", "y = time()", changes("time")), ("!writes", "sleep(1)", "other tasks can change each value while `sleep` waits"),
+        ("!throws", "y = time()", nothing), ("!throws", "sleep(1)", "this can throw `Any`"), ("!writes", "y = Base.Condition()", nothing), ("!writes", "@async g()", changes("@async")), ("!writes", "yield()", "other tasks can change each value while `yield` waits"),
+        ("!writes", "y = notify(Base.Condition())", changes("notify")), ("same_result", "@async g()", can_differ("@async")), ("same_result", "yield()", can_differ("yield")),
+        ("same_result", "y = current_task()", can_differ("current_task")), ("!throws", "@async error(\"bad\")", nothing), ("!throws", "yield()", "this can throw `Any`"),
+        ("!makes", "yield()", "other tasks can make values while `yield` waits"), ("!makes", "y = Base.Condition()", "this makes a value of the type `Base.Condition`"),
+        ("!makes", "@async g()", "this makes a value of the type `Task`"), ("!makes", "y = current_task()", "`current_task` takes memory"), ("!makes", "y = time()", nothing))
         @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int)` keeps `$word`, and $reason"])
     end
-    @test find_messages("declares(reads_only)\n yield()") == ["`yield` changes the memory of the run, and the method declares `reads_only`"]
-    @test find_messages("declares(reads_only)\n sleep(1)") == ["`sleep` changes the memory of the run, and the method declares `reads_only`"]
-    @test find_messages("declares(reads_only)\n errormonitor(current_task())") == ["`errormonitor` changes the memory of the run, and the method declares `reads_only`"]
-    @test find_messages("declares(reads_only)\n y = time()\n print(y)") == ["`time` changes the memory of the run, and the method declares `reads_only`"]
-    @test find_messages("requires(time() > 1.0)\n g()") == ["a `requires` keeps `reads_only` of `condition`, and `time` changes the memory of the run"]
+    @test find_messages("declares(!writes)\n yield()") == ["`yield` changes the memory of the run, and the method declares `!writes`"]
+    @test find_messages("declares(!writes)\n sleep(1)") == ["`sleep` changes the memory of the run, and the method declares `!writes`"]
+    @test find_messages("declares(!writes)\n errormonitor(current_task())") == ["`errormonitor` changes the memory of the run, and the method declares `!writes`"]
+    @test find_messages("declares(!writes)\n y = time()\n print(y)") == ["`time` changes the memory of the run, and the method declares `!writes`"]
+    @test find_messages("requires(time() > 1.0)\n g()") == ["a `requires` keeps `!writes` of `condition`, and `time` changes the memory of the run"]
     @test find_messages("declares(same_result)\n @async g()") == ["`@async` can give another result each time, and the method declares `same_result`"]
 end
 

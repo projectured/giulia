@@ -8,6 +8,9 @@ tryreadlink(path) = try readlink(path) catch; nothing end
 "The numbers of the holders of a server: the processes under it with the name `holder`."
 list_holders(server) = [process.id for process in list_process_tree(getpid(server)) if process.name == "holder"]
 
+"Whether one of some holders ended, and another process took its place. The system can leave a process out of the list while another one ends, so the list alone does not show it."
+has_other_holder(server, holders) = any(holder -> !ispath("/proc/$holder"), holders) && length(list_holders(server)) == length(holders)
+
 """
 Whether a server has one holder and no next one. The next holder is a copy of the process of the request that made it, and it has the name `request` until
 it runs. So a server with a process of this name can still get another holder. A holder has its name before it reads its program, and it waits for a request
@@ -163,6 +166,75 @@ end
             @test wait_until(() -> has_one_holder(server))
             @test length(list_open_files(only(list_holders(server)))) == length(files)
             @test !any(file -> contains(file, "store.sqlite"), files)
+        end
+    end
+
+    # The program of the deleted branch has a larger number than the one that the new branch with its name starts from.
+    @testset "a branch that was deleted after an edit and made again has no holder of the old program" begin
+        edit = "const A = 1\n\nfunction wrap(position::Int)\n    return position\nend\n"
+        late_text = replace(EXAMPLE, "< 100" => "< 60") * "\nfunction test_late()\n    return wrap(70) == 0\nend\n"
+        # The numbers of the programs and of the versions count what the store made before.
+        hide_numbers((code, answer)) = (code, replace(answer, r"(# program |\"(?:program|from|source|target|old|new)\": )\d+" => s"\1"))
+        ask(send) = [hide_numbers(send(arguments...; input)) for (input, arguments...) in (
+            ("", "show", "agent-a"), ("", "uses", "agent-a", "wrap(Int)"), ("", "test", "agent-a"), (late_text, "set", "agent-a"), ("", "show", "agent-a"), ("", "test", "agent-a"), ("", "compare", "main", "agent-a"))]
+        make_branches(send) = (send("set", "main"; input = EXAMPLE), send("branch", "agent-a", "main"))
+        expected = with_holders((send, server, folder) -> (make_branches(send); ask(send)))
+        for is_deleted_during_tests in (false, true)
+            with_holders() do send, server, folder
+                has_holders(count) = wait_until(() -> filter(in(("holder", "request")), [process.name for process in list_process_tree(getpid(server))]) == fill("holder", count))
+                make_branches(send)
+                @test has_holders(2)
+                if is_deleted_during_tests
+                    wait_text = """
+                        \nconst LIBC = "libc.so.6"
+
+                        function make_folder(path::String)
+                            return ccall((:mkdir, LIBC), Int32, (Ptr{UInt8}, UInt32), path, UInt32(448)) == Int32(0)
+                        end
+
+                        function has_file(path::String)
+                            return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
+                        end
+
+                        function test_wait()
+                            declares(outside_effect)
+                            make_folder("$folder/started")
+                            while !has_file("$folder/go")
+                                ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(1000))
+                            end
+                            return true
+                        end
+                        """
+                    running = @async send("set", "agent-a"; input = edit * wait_text)
+                    @test wait_until(() -> ispath("$folder/started")) && first(send("delete-branch", "agent-a")) == 0
+                    touch("$folder/go")
+                    fetch(running)
+                else
+                    @test first(send("set", "agent-a"; input = edit)) == 0 && has_holders(2)
+                    @test first(send("delete-branch", "agent-a")) == 0
+                end
+                @test has_holders(1) && first(send("show", "agent-a")) == 1
+                @test first(send("branch", "agent-a", "main")) == 0 && has_holders(2)
+                holders = list_holders(server)
+                # A request that finds another program in its holder ends it.
+                @test first(send("test", "agent-a")) == 0 && has_holders(2) && list_holders(server) == holders
+                @test ask(send) == expected
+            end
+        end
+    end
+
+    @testset "the first holder of a new branch takes the place of a holder with the same name" begin
+        with_holders() do send, server, folder
+            send("set", "main"; input = EXAMPLE), send("branch", "agent-a", "main"), send("set", "agent-a"; input = "const A = 1")
+            @test wait_until(() -> length(list_holders(server)) == 2)
+            # An edit that runs while a request deletes the branch leaves such a holder. Its program has a larger number than the one of the new branch.
+            run_store_query(folder, "DELETE FROM branches WHERE name = 'agent-a'")
+            before = list_holders(server)
+            @test first(send("branch", "agent-a", "main")) == 0
+            @test wait_until(() -> has_other_holder(server, before))
+            holders = list_holders(server)
+            @test first(send("show", "agent-a")) == 0 && send("show", "agent-a", "A") == (1, "{\"error\": \"the program has no A\"}\n")
+            @test list_holders(server) == holders
         end
     end
 
@@ -336,8 +408,8 @@ end
             # The layout of a struct reads the answers for `getproperty(Any)` and for `setproperty!(Any)`.
             @test count_answers() == 2
             @test contains(last(send("set", "main"; input = "const LIMIT = 3")), "\"passed\": 1, \"problems\": []")
-            # The answers for `getproperty(Box)` and for `setproperty!(Box)` came to them.
-            @test count_answers() == 4
+            # The answers for `getproperty(Box)` and for `setproperty!(Box)` came to them, and those for the two functions themselves, which name the methods for a name of a type.
+            @test count_answers() == 6
         end
     end
 
@@ -525,7 +597,7 @@ end
                     rm(file)
                     waiting = start_request(folder, "test", "main", "test_wait", "--again")
                     @test !isempty(stop_test_run(server))
-                    @test wait_until(() -> length(list_holders(server)) == 1 && list_holders(server) != [first_holder])
+                    @test wait_until(() -> has_other_holder(server, [first_holder]))
                     next_holder = only(list_holders(server))
                     @test contains(last(send("show", "main", "work_2")), "x + 2")
                     @test first(send("test", "main", "test_work", "--again")) == 0
@@ -549,7 +621,7 @@ end
                         connection, process = stop_test_request(send, server, folder, "test_other", "--again")
                         holder = only(list_holders(server))
                         @test first(other()) == 0
-                        @test wait_until(() -> length(list_holders(server)) == 1 && list_holders(server) != [holder])
+                        @test wait_until(() -> has_other_holder(server, [holder]))
                         next_holder = only(list_holders(server))
                         continue_process(process)
                         @test startswith(String(read(connection)), "0{\"passed\": 1")
@@ -884,7 +956,7 @@ end
             holders = list_holders(server)
             # The holder of agent-a had no request, so it ends before that of main.
             send("branch", "agent-b", "main")
-            @test wait_until(() -> length(list_holders(server)) == 2 && list_holders(server) != holders)
+            @test wait_until(() -> has_other_holder(server, holders))
             @test holder_of_main in list_holders(server)
             # Now both holders had a request, so another new branch gets no holder.
             send("show", "agent-b")

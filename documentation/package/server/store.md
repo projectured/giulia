@@ -121,7 +121,7 @@ or removes one.
 | `places` | the key that a thing had in a group in any program |
 | `checks` | what a compiler knows about a program; `parent` is the check that it was made from |
 | `states` | the record and the answer of a question from a check on |
-| `records` | all known answers: what a question read, with the answers, and what it gives. An answer that only a build needs has a record and no state ([decision 292](../../design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)). |
+| `records` | all known answers: what a question read, with the answers, and what it gives. An answer that only a build needs has a record and no state ([decision 292](../../design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)). An answer that the plan of the tests needs has the same until the next edit in the same server gives it a state (`keep_results!`). |
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
 | `build_readers` | the same for the answers without a state that the file of a program with the compiler needs. An edit inside of such a program finds the code that it changes with it, and no edit in the server reads it ([decision 347](../../design/architecture-decisions.md#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)). |
 | `lists` | what a request must find without a name, in any program: the groups, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
@@ -150,7 +150,8 @@ So the first run of the tests after this is slow. A store without the table `kep
 the WAL mode of SQLite, and only the keeper brings the log into the database. An edit writes its program, its check and the move of its branch in
 one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)). A new answer is in the state of its question and in the records of its readers. So the write stores the text of the answer one time
 and keeps its number until the write ends (`StateWrite`). It keeps the rows of `readers` too, up to a million at a time, and writes them in the order of
-the table, because in the order of the check SQLite would write the same pages many times. A write that breaks or that the branch refuses leaves no number behind. A request writes machine code and results beside its state, and keeps it
+the table, because in the order of the check SQLite would write the same pages many times. Each record that a state names has a row for each of its reads, also a record that an earlier build made without them
+([decision 292](../../design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)). A write that breaks or that the branch refuses leaves no number behind. A request writes machine code and results beside its state, and keeps it
 ([server.md](server.md#a-request)).
 
 **The order of the states.** The numbers of the new names, texts and records come from the order in which a check writes its states. This order depends only on the program and on which questions the request asked itself, and not on the order in

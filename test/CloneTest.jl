@@ -1,4 +1,4 @@
-# The start of a clone of this commit with the seed in git, and the script of the example. The clone compiles itself until the code stays the same,
+# The start of a clone of this commit with the seed in git, and a build of an example with its store. The clone compiles itself until the code stays the same,
 # `write-seed` writes the code of its store, and a new start of a store with its own server compiles nothing.
 
 load_helpers("CloneUse")
@@ -28,26 +28,23 @@ load_helpers("CloneUse")
         # The store has its own server now, so a new start compiles nothing.
         @test with_clone_server(clone) do store, round
             @test round == 1
-            # The store has the files of the compiler, and its program reads them for a merge. Each name of these files gets a prefix there. `ParseCodeTest` merges the whole parser, and `RunCodeTest` the whole compiler.
+            # The store has the files of the compiler, and its program reads them for a merge. Each name of these files gets a prefix there. `ParseCodeTest` merges the whole parser, and `RunCodeProgramTest` the whole compiler.
             names = ["parser/groups"; "parser/compiler-groups"; readlines(joinpath(clone, "parser", "compiler-groups"))]
             @test all(name -> read(joinpath(store, name)) == read(joinpath(clone, name)), names)
             code, answer = send_command(store, "merge", "giulia-parser", "x", "--only", "COMPILER_PARSER_LIMIT")
             @test code == 0 && contains(answer, "COMPILER_PARSER_LIMIT")
         end == ""
-        # The script of the example makes an executable in the store of the clone, whose branch `main` is still empty.
-        output = read(`sh $(joinpath(clone, "example", "hanoi.sh")) $clone 3`, String)
-        @test endswith(output, """
-            Move disk 1 from A to C
-            Move disk 2 from A to B
-            Move disk 1 from C to B
-            Move disk 3 from A to C
-            Move disk 1 from B to A
-            Move disk 2 from B to C
-            Move disk 1 from A to C
-            """)
-        # A second run would add the same functions to the program again, so it names the executable.
-        errors = joinpath(folder, "errors")
-        @test run(pipeline(ignorestatus(`sh $(joinpath(clone, "example", "hanoi.sh")) $clone 5`); stderr = errors)).exitcode == 2
-        @test contains(read(errors, String), "run it with $clone/hanoi 5")
+        # The scripts of the examples: one starts the store of the clone, and the other one builds an example with this store. `ExampleTest` has the other examples.
+        run_script(name, arguments...) = read(`sh $(joinpath(clone, "example", name)) $arguments`, String)
+        store = joinpath(clone, "store")
+        server = parse(Int, only(match(r"is ready\. To stop it: kill (\d+)\n$", run_script("start-store.sh", store))))
+        try
+            @test endswith(run_script("start-store.sh", store), "\n\$ $store/giulia branches\nThe server of $store works already.\n")
+            run_script("build.sh", store, joinpath(clone, "example", "hello.gl"), joinpath(folder, "hello"))
+        finally
+            run(`kill $server`)
+        end
+        # The executable needs no server.
+        @test read(`$(joinpath(folder, "hello"))`, String) == "Hello, world!\n"
     end
 end

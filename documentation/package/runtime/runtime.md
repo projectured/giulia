@@ -76,6 +76,8 @@ The client finds the socket of the server beside its own file. It sends the argu
 - The first byte of an answer is `0` for a good request and `1` for another one. The exit code of the client is then 0 or 1.
 - The first byte `r` says that this process must run a program. The client then is the program that runs.
 - Without an answer, the client prints `the server gave no answer` and ends with the exit code 100.
+- The path of a socket has at most 107 bytes. `giulia start` checks this with the same function (`check_store_path`), before it makes a file in the store, so no server runs that the client
+  can not reach.
 
 [command-reference.md](../../guide/command-reference.md) lists the commands with their answers.
 
@@ -152,13 +154,17 @@ last: a row without it is empty.
 
 ### The near rows
 
-Before the table of selections, a search looks at one place of a small table, the near rows ([decision 296](../../design/architecture-decisions.md#296-a-call-that-a-run-repeats-finds-its-row-with-numbers)). The key of a near row is two
+Before the table of selections, a search looks at two places of a small table, the near rows ([decision 296](../../design/architecture-decisions.md#296-a-call-that-a-run-repeats-finds-its-row-with-numbers)). The key of a near row is two
 words of numbers. The first word has the use (a call, a field, a called field or a property), the slot and the number of the first type. The second word has the numbers of the other types, or the address of the
 name. So a call that finds its row there reads no description, no name and no block of methods.
 
 - **The second search of a call writes its near row,** from the row of the table of selections. A call that runs one time writes nothing here. A call without a method, a property that is written and can reach an own
   method, and a call with more numbers than the key can hold always ask the table of selections.
-- **Each key has one place,** and a new row takes the place of the old one. There are 64 places of 32 bytes first, and at most 1,024: their count doubles when the table of selections doubles. They lie
+- **Each key has two places,** which its hash gives. A new row takes its first place, and the old row there moves to its other one. A new row moves at most four others (`NEAR_MOVES`), and the last one is lost. With one
+  place for each key, two calls of a loop could take it from each other in each round. The code of a call looks only at the first place. The rare functions that ask the table of selections look at the other one before.
+- **No search sees a row in the middle of a move.** Only the thread of the run reads and writes its near rows, and a search copies its answer before other code runs. The time limit can end a move, but the next run
+  empties all near rows first. A program with more threads gives each thread its own near rows.
+- **The room grows.** There are 64 places of 32 bytes first, and at most 1,024: their count doubles when the table of selections doubles. They lie
   behind this table in the same memory, so a program with few calls writes into no more pages.
 - **A type keeps its number when its description changes.** So each event that can change an answer empties all near rows: the start of a run, a new code file, a new name of a field, and the end of the types that a run
   made (`clear_near_rows` in [Machine.c](../../../runtime/Machine.c)).
@@ -211,11 +217,13 @@ The process keeps a table of the types that its code names and of those that it 
 [Description.gl](../../../compiler/Description.gl) writes, so the search, the print, `===` and the selection work with such a type as with each other one. For a struct, the block `forms Box` says how each type
 with the name `Box` looks: the calls of its values, the limits of the type parameters, the types above it, and the types of the fields.
 
-- **`kind{V}` takes the same way** when only the run knows the type in `kind`. The question `%braces` of [TypeQuestion.h](../../../runtime/TypeQuestion.h) gets the type and an array with the values of the braces (`fill_braces`). The search in the table of the known
+- **`kind{V}` takes the same way** when only the run knows the type in `kind`. The question `%braces` of [TypeQuestion.h](../../../runtime/TypeQuestion.h) gets the type and an array with the values of the braces (`fill_braces`, and `fill_joined_braces` for a tuple type and a union). The search in the table of the known
   types comes first, and then the block `forms Box`, which the block `calls Box` names.
 - **`make_type` keeps the last types that it gave,** by the address of the form and the address of the list, because equal lists have one address. A loop that makes the same types again reads no form, which takes about half of the
   instructions away. The list has 256 places with two types each, and the older one of the two goes away first. The place follows from an address, which is another one in each run. So two types of one loop can
   get the same place, and with one type in each place they push each other out at each turn. An update of an instance empties this list and the table of the known types, so the next use finds the types of the new program.
+- **The first new type of a run reads all types of the program** into a table, because the program can have the same type already. Each test runs in a copy of the run process. When a copy read the types, the run process reads them too, and
+  each copy after that has them from its start (`read_known_types`). A request whose tests make no type reads no types.
 - **An element of a new array and a field that a `new` leaves out** are 0, or `nothing` when the type is a union with `Nothing` and no type of the union is or holds an address in Julia. Only the run knows the type, so
   `has_no_address` asks the descriptions, as the function with this name in [Checker.gl](../../../compiler/Checker.gl) asks the types.
 - **`TypeMatch.h`, `MadeType.h`, `JoinedType.h` and `PromotedType.h` are compiled for a small size,** because each executable has them, also one that never needs them. A selection and a made type are kept, so this code
@@ -226,6 +234,8 @@ with the name `Box` looks: the calls of its values, the limits of the type param
 - **A type parameter outside of its limit** stops the run with "not in the language yet", where Julia throws a `TypeError`.
 - **A made type stays** until the process ends. Only a run whose program never changes can make one: that of a test, of a call, of a profile and of an executable. The run of a program with `giulia run`
   and a request of an instance end there with "not in the language yet", and the request changes no variable.
+- **A version of a program with [new code](../parser/run-code.md#how-it-works) can name a type that the run made before,** for example in a new method `(wrap::Wrap{Float64})(size)`. The type keeps its number and its first description, and
+  a call of its values always takes the list of calls from the block `forms Box` of the version of the caller (`find_made_calls`).
 - **The run for an explanation** makes no such type, because it holds two programs, and a type can have another layout in each one. The report of `explain` then has a `note` that says this.
 - **The record of a test has a row for each made type,** which says what the type is, because the next process gives the number to another type. So the server can name the type in the rows of the selections.
 - **A test has no record when the names of its made types have more than 256 KB together** (`KEPT_NAME_LIMIT`). The server describes each type of the record again when it asks whether a result still holds, and
@@ -288,7 +298,8 @@ and asks the entry again with the result ([machine-code.md](../compiler/machine-
 The code of `item.size` for a value of an open type calls `find_field`, `read_field` or `write_field` in [Machine.c](../../../runtime/Machine.c). The process keeps two kinds of names
 beside its table: for the slot `field size` the name of the field, and for the slot of each type the names of the fields of this type, in the order of its description. A request
 gives the second kind with the negative number of the slot. Only a request whose code has a slot `field X` has these names. They are the names of now, so a new name of a field
-changes no code ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)).
+changes no code ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). In a program that changed while it runs, the code of an older version finds a field by the
+name of its own version ([FieldNames.h](../../../runtime/FieldNames.h), [program-change.md](../parser/program-change.md#how-it-works)).
 
 The first use of a name with a type compares the names, and puts the place and the type of the field into the table of selections. The key of this row is the address of the names of the
 fields of the type, the slot of the use, and the description of the type. New names empty the table.
@@ -613,6 +624,7 @@ instance had 220 kB alone with the marks, and 240 kB without them. `TestRunTest`
 | [OpenOperation.h](../../../runtime/OpenOperation.h) | the operations of the language for values of open types, and `convert` for a place with a type |
 | [ConstantValue.h](../../../runtime/ConstantValue.h) | the values of the computed constants: the copy into read-only memory, and the report of a write into it ([memory.md](memory.md#the-values-of-the-constants)) |
 | [MadeType.h](../../../runtime/MadeType.h) | the types that only the run makes, with their descriptions and names, and the arrays and the structs of these types |
+| [FieldNames.h](../../../runtime/FieldNames.h) | a part of `Machine.c`: the names by which code finds a field, with those of the older versions of a program that changed while it runs |
 | [Random.c](../../../runtime/Random.c) | the random numbers: the generator, the ranges, the seeds and the state of a new task, with the rules of Julia ([tasks.md](tasks.md#the-line)) |
 | [File.c](../../../runtime/File.c) | `call_system`: the functions of Linux for files and folders, with one place for each path and each answer ([language.md](../compiler/language.md#a-call-of-the-system)) |
 | [Command.c](../../../runtime/Command.c) | what a run of the server adds for the programs that a program starts: where their output goes, and the end of those that a test leaves behind ([below](#the-programs-that-a-program-starts)) |

@@ -2,7 +2,8 @@
 # constant. A fact is yes, no or unknown. A no and an unknown have their cause: the steps from the method to the method whose own step is
 # the cause, each with its line. A value that comes from a declaration of the method says so, and its cause says why the compiler can not
 # find the value. A yes that rests on a promise, which is a declaration of a method that the method reaches, says so too, and its cause is
-# the way to this method.
+# the way to this method. The methods have the order of the text, and each other list that of its names, because the numbers of the things differ in two stores
+# with the same text, and the methods of a function have the order of the edits.
 
 const FACTS_OPTION = "--facts"
 
@@ -11,7 +12,7 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
     bound = open_held_program(holder, store, number)
     slots = Int[]
     structs = Int[]                          # the structs with a condition
-    for index in find_things(bound, reference)
+    for index in sort_things(bound, find_things(bound, reference))
         thing = load_thing!(bound, index)
         if is_struct_thing(thing) && thing.slot != 0 && length(list_struct_conditions(bound, thing.slot)) > 0
             push!(structs, index)
@@ -23,7 +24,7 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
         elseif thing.kind == NODE_CONSTANT && find_code_slot(bound.program, thing.slot) != thing.slot
             push!(slots, find_code_slot(bound.program, thing.slot))
         elseif can_have_methods(thing)
-            for method in list_thing_methods(bound, index)
+            for method in sort_things(bound, list_thing_methods(bound, index))
                 push!(slots, load_thing!(bound, method).slot)
             end
         end
@@ -68,7 +69,20 @@ function list_fact_slots(bound::BoundProgram, slot::Int)
     if length(slots) == 0
         return [slot]
     end
-    return slots
+    return sort_shown_slots(bound, slots)
+end
+
+# The same slots in the order of their names.
+function sort_shown_slots(bound::BoundProgram, slots::Vector{Int})
+    texts = String[]
+    for slot in slots
+        push!(texts, show_name(bound, slot))
+    end
+    sorted = Int[]
+    for place in compute_text_order(texts)
+        push!(sorted, slots[place])
+    end
+    return sorted
 end
 
 # The summary of the method in a slot.
@@ -104,11 +118,11 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, depths::Ca
             end
             write_texts_field!(writer, "changes", changes)
             if length(summary.fields) > 0
-                write_texts_field!(writer, "fields", summary.fields)
+                write_texts_field!(writer, "fields", show_sorted_texts(bound, summary.fields))
             end
         end
         if fact == FACT_THROWS_NOTHING && length(summary.thrown) > 0
-            write_texts_field!(writer, "types", summary.thrown)
+            write_texts_field!(writer, "types", show_sorted_texts(bound, summary.thrown))
         end
         if fact == FACT_KEEPS_NOTHING && value == FACT_NO
             write_texts_field!(writer, "keeps", list_keepers(program, slot, summary))
@@ -147,7 +161,7 @@ function list_struct_conditions(bound::BoundProgram, name::Int)
             push!(found, method)
         end
     end
-    return found
+    return sort_shown_slots(bound, found)
 end
 
 # Write a condition of a struct, and each step of a method that can break it. A method with type parameters has these steps in each exact code.
@@ -427,9 +441,9 @@ function describe_own_cause(bound::BoundProgram, slot::Int)
         return "selects its method when the program runs"
     elseif text == ""
         return "has no definition"
-    elseif ask(program, ASK_SIGNATURE, slot) != "" && is_function_valid(read_function_answer(program, text))
+    elseif ask(program, ASK_SIGNATURE, slot) != "" && is_valid_answer(text)
         return "has type parameters, and no call gives them types"
-    elseif is_function_valid(read_function_answer(program, text))
+    elseif is_valid_answer(text)
         return "the questions about it wait for each other"
     end
     error_slot = find_error_slot(bound, slot)

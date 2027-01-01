@@ -9,7 +9,7 @@
 #
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute, with
 # `CALLED_MARK` for a call whose first value is the called struct, with `MADE_MARK` for the call of a type in braces, whose type stands behind the types of the
-# values, and with `MAP_MARK` for a call of `map` that can get a tuple with names; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type numbers of `DataType`, `UnionAll`, `Union`, `Core.TypeofBottom` and `Val` follow. Then for each method: the slot of its entry, or in
+# values, with `FEWER_MARK` for a call of a type of `FEWER_NAMES`, and with `MAP_MARK` for a call of `map` that can get a tuple with names; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type numbers of `DataType`, `UnionAll`, `Union`, `Core.TypeofBottom` and `Val` follow. Then for each method: the slot of its entry, or in
 # the block `has f(T)` the place of the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it
 # accepts each value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each method
 # has other numbers after its entry: how many type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at
@@ -52,6 +52,9 @@ const EXACT_CODES_MARK = 549755813888
 
 # The bit there for an `invoke` whose method can have type parameters (`binds_by_values`). The types of the values then stand behind the written types of the call.
 const WRITTEN_MARK = 1099511627776
+
+# The bit there for a call of a type for which Julia has more constructors than the library (`has_fewer_constructors`). A run that finds no method for the types of the values ends then.
+const FEWER_MARK = 2199023255552
 
 # The kinds of a form, which is the type of a place of a method as a list of numbers: the kind, and then what `runtime/TypeMatch.h` says for each one.
 const TYPE_FORM_KNOWN = 0
@@ -146,6 +149,16 @@ function can_have_call(checker::FunctionChecker, types::Vector{Int}, result::Int
     return true
 end
 
+# Whether one of the types is `Union{}`, as for an element of a `Union{}[]`. No value has this type, so a call with it never starts.
+function has_empty_union(names::TextTable, types::Vector{Int})
+    for type in types
+        if is_empty_union(names, type)
+            return true
+        end
+    end
+    return false
+end
+
 # Whether the entries of the methods that can fit a call give their results in boxes: when the result has an open type, or when the methods give
 # different results, because all entries of a block have one form.
 function has_boxed_results(program::Program, call::Int, result::Int)
@@ -219,6 +232,12 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
     writer = make_slot_writer(checker, is_traced)
     llvm_result = get_result_type(checker, result)
     pointers = make_pointer_types(length(types))
+    if has_empty_union(names, types)
+        # LLVM leaves out a function that only has `unreachable`, so this one stops as the read of an element without a value.
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_UNDEFINED), ", i64 0, i64 0)"])
+        add_line!(writer, ["unreachable"])
+        return write_slot_module(program, slot, checker, writer, llvm_result, pointers, [""], is_traced)
+    end
     if is_traced
         write_call_record!(writer, pointers, llvm_result)
         add_line!(writer, ["store volatile i64 ", make_number_text(SELECTION_NODE), ", ptr %node"])
@@ -529,7 +548,7 @@ function find_direct_calls(program::Program, call::Int)
     methods = Int[]
     covered = Int[]                          # the methods that take no value beside those of the slots
     for method in possible
-        method_types = get_selecting_types(names, method)
+        method_types = get_taken_types(program, method)
         lists = list_tested_types(program, types, method_types)
         is_covered = length(lists) > 0
         for index in 1:length(types)
@@ -627,7 +646,7 @@ function find_sure_method(program::Program, slot::Int, covered::Vector{Int})
     methods = find_possible_methods(program, slot)
     signatures = list_compared_signatures(program, methods)
     for index in 1:length(methods)
-        wins = !has_number(covered, methods[index]) && fits_types(program, types, get_selecting_types(program.names, methods[index]))
+        wins = !has_number(covered, methods[index]) && fits_types(program, types, get_taken_types(program, methods[index]))
         for other in 1:length(methods)
             wins = wins && (other == index || has_number(covered, methods[other]) || wins_against(program, signatures[index], signatures[other]))
         end
@@ -824,8 +843,12 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
         # `hash(x)` and `a === b` have no method of the program, and each is the same method of the language for each value.
         return compute_tested_code(program, slot, make_selection_slot(names, LANGUAGE_SLOT_START, call), is_traced)
     end
-    if has_keyword_part(names, call) || find_repeated_place(names, get_slot_types(names, call)) != 0
+    if has_keyword_part(names, call) && calls_made_type(program, call)
+        return compute_made_keyword_call(program, slot, call, is_traced)
+    elseif has_keyword_part(names, call) || find_repeated_place(names, get_slot_types(names, call)) != 0
         return compute_called_list_code(program, slot, call, is_traced)
+    elseif is_fixed_function(find_function_name(program, call))
+        return compute_tested_code(program, slot, make_selection_slot(names, LANGUAGE_SLOT_START, call), is_traced)
     elseif calls_type(program, call)
         made = make_selection_slot(names, LANGUAGE_SLOT_START, call)
         if is_call_error(ask(program, ASK_RESULT_TYPE, made))
@@ -891,7 +914,8 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + skipped), String[], is_traced)
 end
 
-# The code of `called f(Vararg{Any})`, the entry of a function with `...` for each count of values that has no entry of its own. The run process gives it the
+# The code of `called f(Vararg{Any})`, the entry of a function with `...` for each count of values that has no entry of its own, and of a function with a method for more values than a call with a
+# list has branches. The run process gives it the
 # address of the values, with the called one first, and their count. It makes a tuple of them and calls `spread f(Tuple)`. `called f(Vararg{Any}; ...::NamedTuple)`,
 # the entry of a function for each call with keywords, gets the tuple with the keywords after them, and calls `spread f(Tuple; ...::NamedTuple)`.
 function compute_called_list_code(program::Program, slot::Int, call::Int, is_traced::Bool)
@@ -903,9 +927,9 @@ function compute_called_list_code(program::Program, slot::Int, call::Int, is_tra
     spread = make_selection_slot(names, SPREAD_SLOT_START, copy_keywords(names, call, listed))
     lacks_keyword = false                    # whether each method needs a keyword, and the call gives none
     reason = ""
-    if is_language_name(name) && has_keyword && name != NAME_DECLARE
+    if is_language_name(name) && has_keyword && name != NAME_DECLARE && !takes_keyword_methods(name)
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with a keyword is not in the language yet"])
-    elseif is_language_name(name) && name != NAME_ITERATE && name != NAME_DECLARE
+    elseif is_language_name(name) && !has_keyword && name != NAME_ITERATE && name != NAME_DECLARE && !writes_values(name) && !joins_values(name)
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with this count of values is not in the language yet"])
     else
         answer = ask(program, ASK_RESULT_TYPE, spread)
@@ -961,17 +985,19 @@ function compute_called_list_code(program::Program, slot::Int, call::Int, is_tra
 end
 
 # The code of `called Closure {1, f(Int)}(Any, Vararg{Any})`, the entry of a closure with an argument such as `rest...` for each count of values that has no entry of its own, and of
-# `called Closure {1, f(Int)}(Vararg{Any}; ...::NamedTuple)`, the entry of a closure for each call with keywords. The run process gives it the address of the values, the closure first,
+# `called Closure {1, f(Int)}(Vararg{Any}; ...::NamedTuple)`, the entry of a closure for each call with keywords. A closure without `...` that takes more values than a call with a list has branches
+# has the entry `called Closure {1, f(Int)}(Vararg{Any})` for such a list. The run process gives it the address of the values, the closure first,
 # their count, and for the second one the tuple with the keywords. The count of the values selects the code of the closure. The values for `rest...` go into one tuple, and the code of the
 # closure finds the keywords in theirs.
 function compute_closure_list_code(program::Program, slot::Int, call::Int, is_traced::Bool)
     names = program.names
     has_keyword = has_keyword_part(names, call)
-    methods = [call]
-    if has_keyword
-        methods = Int[]
-        for method in ask_closure_slots(program, find_function_name(program, call))
+    methods = Int[]
+    for method in ask_closure_slots(program, find_function_name(program, call))
+        if has_keyword
             push!(methods, make_keyword_slot(names, method, [NAME_DOTS], [NAME_NAMED_TUPLE]))
+        elseif method == call || count_fixed_arguments(names, get_slot_types(names, method)) > OPEN_LIST_LIMIT
+            push!(methods, method)
         end
     end
     results = Int[]
@@ -1165,18 +1191,23 @@ function list_pointer_names(first::Int, last::Int)
 end
 
 # The code of `called …` for the code of a closure or for one method. The called value is the first pointer. A closure and a method of a struct get it. The type of a
-# closure is not in its slot, and the type of a struct is the first one in the slot of its method.
+# closure is not in its slot, and the type of a struct is the first one in the slot of its method. This code stands in the description of each type that the run makes with the name of the struct, so
+# it tests the called value too when the method takes only some of these types, as `(wrap::Wrap{Float64})(size)` does.
 function compute_tested_code(program::Program, slot::Int, method::Int, is_traced::Bool)
     names = program.names
     result = find_known_result_type(program, method)
+    written = get_method_types(program, method)
+    called_count = count_called_values(names, method)
+    count = length(written) - called_count
+    tested_count = count
+    if called_count > 0 && !is_subtype(program, get_slot_types(names, get_inner_slot(names, slot))[1], written[1])
+        tested_count = count + 1
+    end
     if program.worker.needed != 0
         return ""
     end
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
-    written = get_method_types(program, method)
-    called_count = count_called_values(names, method)
-    count = length(written) - called_count
     pointers = make_pointer_types(count + 1)
     write_slot_mark!(writer)
     if result == 0
@@ -1192,10 +1223,10 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
     end
     number = make_label_number!(writer)
     tested_types = Int[]
-    for index in 1:count
-        push!(tested_types, written[index + called_count])
+    for index in (length(written) - tested_count + 1):length(written)
+        push!(tested_types, written[index])
     end
-    is_good = write_type_tests!(writer, list_pointer_names(2, count + 1), tested_types)
+    is_good = write_type_tests!(writer, list_pointer_names(count + 2 - tested_count, count + 1), tested_types)
     if is_good != "true"
         add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %wrong", number])
         add_label!(writer, "wrong", number)
@@ -1372,6 +1403,17 @@ function compute_methods_block(program::Program, slot::Int)
             start = BOXED_SLOT_START
         end
     end
+    codes = Int[]
+    if !is_question
+        for method in methods
+            push!(codes, find_call_code(program, method, call))
+        end
+        # Each missing answer starts the work on the block again. So the block asks for those about its methods together, and before it compares the methods, which costs most.
+        ask_each(program, ASK_LINE_CALLS, list_line_methods(program, codes))
+        if program.worker.needed != 0
+            return ""
+        end
+    end
     types = get_selecting_types(names, call)
     has_key = !is_refused_block(names, slot) && has_type_key(program, call)
     if has_key
@@ -1401,6 +1443,9 @@ function compute_methods_block(program::Program, slot::Int)
     if !is_question && binds_by_values(program, call)
         count = count + WRITTEN_MARK
     end
+    if !is_question && calls_type(program, call) && has_fewer_constructors(program, find_function_name(program, call))
+        count = count + FEWER_MARK
+    end
     words = [make_number_text(count), make_number_text(place_count), ""]
     if takes_types
         count = count + TYPES_MARK
@@ -1417,13 +1462,11 @@ function compute_methods_block(program::Program, slot::Int)
         end
         append_bit_rows!(words, [leaving])
     end
-    codes = Int[]
     for index in 1:length(methods)
         method = methods[index]
         if is_question
             push!(words, make_number_text(index))
         else
-            push!(codes, find_call_code(program, method, call))
             push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, codes[index])))]))
         end
         if has_forms

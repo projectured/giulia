@@ -211,13 +211,10 @@ function find_wait_type!(checker::FunctionChecker, node::Node, types::Vector{Int
             get_text(checker.program.names, types[1])]))
         return 0
     end
-    if node.name == NAME_WAIT && types[1] != 0 && is_open_type(checker.program, types[1])
-        add_open_value_error!(checker, first, types[1], 0, name)
-    else
-        check_found_type!(checker, first, types[1], NAME_TASK, name)
-    end
-    if types[1] != NAME_TASK
+    if types[1] == 0
         return 0
+    elseif node.name == NAME_FETCH && types[1] != NAME_TASK
+        return find_method_result_type!(checker, node, get_number!(checker.program.names, "language fetch(Any)"))
     elseif node.name == NAME_FETCH
         return NAME_ANY
     end

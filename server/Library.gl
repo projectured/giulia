@@ -93,7 +93,7 @@ function list_library_questions!(program::Program)
 end
 
 # A library of C can have another version than at the check of a program, such as after an agent built it again. Then the compiler gets the new version as an
-# input, and a new check of the same program gets the answers that changed. Return false when a `collect` ended meanwhile, and the caller must open the program again.
+# input, and a new check of the same program gets the answers that changed. A connection that only reads gets a refusal instead. Return false when a `collect` ended meanwhile, and the caller must open the program again.
 function update_libraries!(bound::BoundProgram)
     program = bound.program
     link = program.store
@@ -103,11 +103,15 @@ function update_libraries!(bound::BoundProgram)
         question = program.questions[number]
         library = find_library_version!(store, get_text(program.names, question.name))
         if library.version != get_answer_text!(program, question.answer)
+            if is_read_only(store.database)
+                refuse_request(store, combine_texts(["the library ", get_text(program.names, question.name), " changed after the last check of the program ", make_number_text(link.program),
+                                                     ", and a question makes no new check; ", CHECK_OF_EDIT]))
+            end
             set_input!(program, ASK_LIBRARY, question.name, library.version)
             is_changed = true
         end
     end
-    if length(store.new_libraries) == 0 && !is_changed
+    if !is_changed && (length(store.new_libraries) == 0 || is_read_only(store.database))
         return true
     end
     if is_changed

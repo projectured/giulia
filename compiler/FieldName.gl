@@ -920,6 +920,9 @@ function write_field_question!(writer::LlvmWriter, node::Node)
     elseif node.name == NAME_HASPROPERTY && type == 0
         question = FIELD_QUESTION_PROPERTY
     end
+    if node.name == NAME_FIELDTYPE
+        note_each_type!(checker)
+    end
     note_node!(writer, node)
     answer = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ASK_FIELDS), "(ptr %table, i64 ", name.slot, ", i64 ", make_number_text(question), ", ptr ", asked,
         ", i64 ", name.symbol, ")"])

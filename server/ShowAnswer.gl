@@ -11,7 +11,7 @@ function write_stored_names(bound::BoundProgram, shown::String)
     if find_byte(shown, THING_MARK) == 0
         return shown
     end
-    bytes = UInt8[]
+    writer = make_name_writer()
     index = 1
     while index <= ncodeunits(shown)
         name = 0
@@ -27,14 +27,14 @@ function write_stored_names(bound::BoundProgram, shown::String)
             end
         end
         if name == 0
-            push!(bytes, codeunit(shown, index))
+            add_shown_byte!(writer, codeunit(shown, index))
             index = index + 1
         else
-            append_text!(bytes, get_text(program.names, name))
+            add_shown_name!(writer, get_text(program.names, name))
             index = index + THING_NUMBER_SIZE
         end
     end
-    return make_text(bytes)
+    return make_text(writer.bytes)
 end
 
 # The name of the call of a macro that the store has, with its number, such as `@wrap_at₁₀`.
@@ -66,6 +66,15 @@ function show_sorted_names(bound::BoundProgram, names::Vector{Int})
         push!(texts, show_name(bound, name))
     end
     return sort_shown_texts(texts)
+end
+
+# Texts with the long numbers of things, as a person reads them, in the order of these names.
+function show_sorted_texts(bound::BoundProgram, texts::Vector{String})
+    shown = String[]
+    for text in texts
+        push!(shown, show_names(bound, text))
+    end
+    return sort_shown_texts(shown)
 end
 
 # How an answer names a thing, before it gets its names: a method as `wrap(Int)`, and a field as `State.speed`. The line of a function has the name of the
@@ -223,7 +232,11 @@ function note_old_caller!(callers::MethodCallers, program::Program, caller::Int)
     if definition == 0 && has_made_tree(names, caller)
         add_number!(callers.slots, caller)
     elseif definition != 0 && (definition != callers.method || get_general_slot(names, call) == definition && has_body_code(names, caller, read_old_tree(program, call)))
-        add_number!(callers.definitions, definition)
+        if caller == definition
+            add_number!(callers.definitions, definition)
+        else
+            push!(callers.codes, caller)
+        end
     end
 end
 
@@ -239,8 +252,16 @@ function list_stored_readers(program::Program, read::Int)
     return take_numbers!(statement)
 end
 
-# The definitions that called the method in a slot before the edit, as `find_method_callers!` gives those of now.
-function list_old_calling_definitions!(old::OldReachedLists, slot::Int)
+# Whether the answer of a question with the number `reader` in the store read the question `read` before the edit.
+function had_read(program::Program, reader::Int, read::Int)
+    link = program.store
+    record = read_state(link, reader).record
+    return record != 0 && has_read(read_record(link.store, record), link.questions[read].number)
+end
+
+# The definitions that called the method in a slot before the edit, as `find_method_callers!` gives those after it from `reached`. No list says which codes the program before the edit needed. So a
+# code counts when a definition called it, directly or through other codes, or when the check of a definition leads to it now.
+function list_old_calling_definitions!(old::OldReachedLists, slot::Int, reached::ReachedLists)
     callers = make_method_callers!(old.reached, slot)
     add_old_code_slots!(callers.slots, old, slot)
     place = 1
@@ -250,7 +271,44 @@ function list_old_calling_definitions!(old::OldReachedLists, slot::Int)
         end
         place = place + 1
     end
+    for code in callers.codes
+        definition = find_old_made_method(old.reached.program, code)
+        if !has_number(callers.definitions, definition) &&
+           (had_calling_definition!(old, code) || is_checked_code(reached, get_number!(reached.program.names, get_text(old.reached.program.names, code))))
+            push!(callers.definitions, definition)
+        end
+    end
     return callers.definitions
+end
+
+# The walk goes back from a code to the definitions that called it. A body that no call reached counts too: the code without the keywords leads to it.
+function had_calling_definition!(old::OldReachedLists, code::Int)
+    program = old.reached.program
+    slots = [code]
+    place = 1
+    while place <= length(slots)
+        callers = list_old_callers!(old, slots[place])
+        owner = get_positional_slot(program.names, slots[place])
+        if owner != slots[place] && has_body_code(program.names, slots[place], read_old_tree(program, owner))
+            push!(callers, owner)
+        end
+        if is_call_error(read_old_answer(program, ASK_RESULT_TYPE, slots[place]))
+            read = get_question!(program, ASK_RESULT_TYPE, slots[place])
+            for reader in list_stored_readers(program, read)
+                if find_old_body_answer!(program, reader) != 0 && had_read(program, reader, read)
+                    push!(callers, load_name!(program, div(reader, KIND_ROOM)))
+                end
+            end
+        end
+        for caller in callers
+            if !is_made_slot(program.names, caller)
+                return true
+            end
+            add_number!(slots, caller)
+        end
+        place = place + 1
+    end
+    return false
 end
 
 # The number of the answer about a body before the edit, for a reader with a number of the store, or 0 for each other question and for the body of a closure.
@@ -305,15 +363,18 @@ end
 mutable struct MadeCallers
     is_known::Bool
     callers::SlotLists
+    gives_once::Bool                         # whether `list_made_callers` gives each caller only for the first slot that asks
+    given::NumberMap                         # the callers that it gave, when each one comes once
 end
 
 function make_made_callers()
-    return MadeCallers(false, make_slot_lists())
+    return MadeCallers(false, make_slot_lists(), false, make_number_map())
 end
 
 function find_made_callers!(made::MadeCallers, bound::BoundProgram)
     program = bound.program
     names = program.names
+    table = program.store.reached_slots
     change_slot = get_change_slot(names)
     made.is_known = true
     seen = make_number_map()
@@ -327,18 +388,21 @@ function find_made_callers!(made::MadeCallers, bound::BoundProgram)
     blocks = make_type_blocks()
     while length(waiting) > 0
         slot = pop!(waiting)
-        is_between = is_between_functions(names, slot)
-        if has_made_code(names, slot)
-            called_slots = read_code_slots(program, find_question_text!(program, ASK_CODE, slot))
+        traits = find_slot_traits!(program, slot)
+        is_between = (traits & BETWEEN_FUNCTIONS) != 0
+        if (traits & HAS_MADE_CODE) != 0
+            place = find_reached_slots!(program, find_answer_number!(program, ASK_CODE, slot), CODE_SLOTS)
         else
-            called_slots = read_reached_slots(program, find_question_text!(program, ASK_FUNCTION, slot))
+            place = find_reached_slots!(program, find_answer_number!(program, ASK_FUNCTION, slot), FUNCTION_SLOTS)
         end
-        for called in called_slots
-            if called != slot && !is_c_slot(names, called)
-                if is_between || is_between_functions(names, called) || called == change_slot
+        for index in place + 1:place + table.numbers[place]
+            called = table.numbers[index]
+            called_traits = find_slot_traits!(program, called)
+            if called != slot && (called_traits & IS_C_SLOT) == 0
+                if is_between || (called_traits & BETWEEN_FUNCTIONS) != 0 || called == change_slot
                     add_to_slot_list!(made.callers, called, slot)
                 end
-                if find_value(seen, called) == 0 && !keep_type_block!(blocks, names, slot, called)
+                if find_value(seen, called) == 0 && ((called_traits & CAN_BE_TYPE_BLOCK) == 0 || !keep_type_block!(blocks, names, slot, called))
                     set_value!(seen, called, 1)
                     push!(waiting, called)
                 end
@@ -355,112 +419,14 @@ function is_between_functions(names::TextTable, slot::Int)
     return has_made_code(names, slot) || is_closure_slot(names, slot)
 end
 
-# The slots without a definition that the definitions of a program need now, directly or through each other. An edit can leave the answer about another one in the store, with
-# its errors. The memory of the program keeps the slots until an answer of the compiler changes.
-mutable struct NeededSlots
-    change_count::Int
-    slots::NumberMap
-end
-
-function make_needed_slots()
-    return NeededSlots(-1, make_number_map())
-end
-
-# Whether a definition of now needs a slot. The server in Julia keeps the checks of the same slots (`get_made_slots`). A function that has `f` only as a value which no call can
-# reach needs no code of `f`.
-function is_needed_slot(bound::BoundProgram, slot::Int)
-    program = bound.program
-    if !is_made_slot(program.names, slot)
-        return true
-    end
-    needed = program.store.needed_slots
-    if needed.change_count != program.change_count
-        # Most codes with an error have a caller that names them. The search looks at each function of the program, so it starts only for another code.
-        if is_selected_in_run(bound, slot)
-            return true
-        end
-        needed.slots = find_needed_slots!(program)
-        # The search can answer questions too, but it changes no answer that it read.
-        needed.change_count = program.change_count
-    end
-    return find_value(needed.slots, slot) != 0
-end
-
-function find_needed_slots!(program::Program)
-    names = program.names
-    needed = make_number_map()
-    waiting = Int[]
-    for group in read_lines(program, ask(program, ASK_METHOD_GROUPS, NAME_MODULE))
-        # The methods that give the values of the constants stand here too. The compiler makes them, and the program needs each one, also when no function reads the constant.
-        for method in read_lines(program, ask(program, ASK_GROUP_METHODS, group))
-            set_value!(needed, method, 1)
-            push!(waiting, method)
-        end
-    end
-    # A program without a call of a type that only the run knows needs no constructor of a type that it only has as a value.
-    blocks = make_type_blocks()
-    while length(waiting) > 0
-        slot = pop!(waiting)
-        for called in list_needed_made_slots(program, slot)
-            if find_value(needed, called) == 0 && !keep_type_block!(blocks, names, slot, called)
-                set_value!(needed, called, 1)
-                if !is_c_slot(names, called)
-                    push!(waiting, called)
-                end
-            end
-        end
-        if length(waiting) == 0
-            release_type_blocks!(blocks, names, needed, waiting)
-        end
-    end
-    return needed
-end
-
-# The slots without a definition that a slot needs: those that its function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. No
-# called slot names this code when it is behind another exact code whose method has an error.
-function list_needed_made_slots(program::Program, slot::Int)
-    names = program.names
-    needed = Int[]
-    if has_made_code(names, slot)
-        text = find_question_text!(program, ASK_CODE, slot)
-        called_slots = read_code_slots(program, text)
-        if text == "" && has_slot_start(names, slot, SELECT_SLOT_START)
-            # A method with an error leaves the call without a code. The call still needs the codes of its other methods, and these can have errors of their own.
-            called_slots = find_possible_codes(program, get_inner_slot(names, slot))
-        end
-        for called in called_slots
-            if is_made_slot(names, called)
-                push!(needed, called)
-            end
-        end
-        return needed
-    end
-    text = find_question_text!(program, ASK_FUNCTION, slot)
-    if text == ""
-        return needed
-    end
-    answer = read_function_answer(program, text)
-    for called in answer.called_slots
-        if is_made_slot(names, called)
-            push!(needed, called)
-        end
-    end
-    for value in answer.value_slots
-        if has_made_tree(names, value)
-            push!(needed, value)
-        end
-    end
-    if answer.obstacle != 0 && is_exact_slot(names, answer.obstacle)
-        push!(needed, answer.obstacle)
-    end
-    return needed
-end
-
 # The functions that reach a slot through slots whose code the compiler makes and through their closures.
 function list_made_callers(made::MadeCallers, names::TextTable, slot::Int)
     callers = Int[]
     waiting = [slot]
-    seen = make_number_map()
+    seen = made.given
+    if !made.gives_once
+        seen = make_number_map()
+    end
     while length(waiting) > 0
         for caller in get_slot_list(made.callers, pop!(waiting))
             if find_value(seen, caller) == 0
@@ -478,7 +444,7 @@ end
 
 # What a search for the callers of many slots keeps while no definition changes. It reads the answer about the body of each function only once, although many of the slots can have
 # this function as a caller.
-struct CallerSearch
+mutable struct CallerSearch
     bound::BoundProgram
     made::MadeCallers
     callers::SlotLists                       # the questions about a body whose answer names a slot
@@ -486,33 +452,41 @@ struct CallerSearch
     read_answers::NumberMap                  # the questions whose answer is in `callers`
     read_calls::NumberMap                    # the slots `select f(T)` that are in `calls`
     reader_places::NumberMap                 # the place of the name of a function in `readers`
-    readers::Vector{NumberMap}               # for each of these names, the questions about a body that `find_name_readers!` gives
+    readers::Vector{NumberSet}               # for each of these names, the questions about a body that `find_name_readers!` gives
+    slot_readers::NumberMap                  # for a question about a body, the turn of the newest slot whose result type it reads
+    seen::NumberMap                          # for a function, the turn of the newest slot that got it as a caller
+    given_counts::NumberMap                  # for a slot that several functions have behind a call, how many questions of `callers` the search gave, when it gave all of them (`has_new_callers`)
+    turn::Int                                # grows with each slot whose readers the search finds, so that no slot needs a map of its own
     has_type_call::Bool                      # whether the store had a program that calls a type which only the run knows; only such a call reaches a constructor through the block of its type
 end
 
 function make_caller_search(bound::BoundProgram)
     has_type_call = length(read_list(bound.program.store.store, LIST_TYPE_MARKS)) > 0
-    return CallerSearch(bound, make_made_callers(), make_slot_lists(), make_slot_lists(), make_number_map(), make_number_map(), make_number_map(), NumberMap[], has_type_call)
+    return CallerSearch(bound, make_made_callers(), make_slot_lists(), make_slot_lists(), make_number_map(), make_number_map(), make_number_map(), NumberSet[], make_number_map(), make_number_map(), make_number_map(),
+                        0, has_type_call)
 end
 
-# Add the questions about a body that read a question to `readers`, and write down what their answers name.
-function add_body_readers!(search::CallerSearch, readers::NumberMap, read::Int)
+# Whether a question is one about the body of a function of the program. When it is, write down what its answer names.
+function read_caller!(search::CallerSearch, reader::Int)
+    if find_value(search.read_answers, reader) != 0
+        return true
+    end
     program = search.bound.program
-    for reader in load_readers!(program, read)
-        question = program.questions[reader]
-        if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && is_program_function(program.names, question.name)
-            set_value!(readers, reader, 1)
-            if find_value(search.read_answers, reader) == 0
-                set_value!(search.read_answers, reader, 1)
-                for called in read_reached_slots(program, get_answer_text!(program, question.answer))
-                    add_to_slot_list!(search.callers, called, reader)
-                    if has_slot_start(program.names, called, SELECT_SLOT_START)
-                        read_possible_slots!(search, called)
-                    end
-                end
-            end
+    question = program.questions[reader]
+    if !is_body_kind(question.kind) || get_question_state(program, reader) != STATE_VALID || !is_program_function(program.names, question.name)
+        return false
+    end
+    set_value!(search.read_answers, reader, 1)
+    table = program.store.reached_slots
+    place = find_reached_slots!(program, question.answer, FUNCTION_SLOTS)
+    for index in place + 1:place + table.numbers[place]
+        called = table.numbers[index]
+        add_to_slot_list!(search.callers, called, reader)
+        if (find_slot_traits!(program, called) & HAS_MADE_CODE) != 0 && has_slot_start(program.names, called, SELECT_SLOT_START)
+            read_possible_slots!(search, called)
         end
     end
+    return true
 end
 
 # Write down which slots the call of a slot `select f(T)` can call.
@@ -520,8 +494,17 @@ function read_possible_slots!(search::CallerSearch, selection::Int)
     program = search.bound.program
     if find_value(search.read_calls, selection) == 0
         set_value!(search.read_calls, selection, 1)
-        for slot in read_lines(program, find_question_text!(program, ASK_POSSIBLE_SLOTS, get_inner_slot(program.names, selection)))
-            add_to_slot_list!(search.calls, slot, selection)
+        needed = program.store.needed_slots
+        is_current = needed.change_count == program.change_count
+        place = find_reached_slots!(program, find_answer_number!(program, ASK_POSSIBLE_SLOTS, get_inner_slot(program.names, selection)), LINE_SLOTS)
+        if is_current
+            # The question can answer other questions, but it changes no answer that the search for the needed slots read. Without this line each call here starts that search again, and it
+            # looks at each function of the program.
+            needed.change_count = program.change_count
+        end
+        table = program.store.reached_slots
+        for index in place + 1:place + table.numbers[place]
+            add_to_slot_list!(search.calls, table.numbers[index], selection)
         end
     end
 end
@@ -530,9 +513,13 @@ end
 function find_name_readers!(search::CallerSearch, name::Int)
     place = find_value(search.reader_places, name)
     if place == 0
-        readers = make_number_map()
+        readers = make_number_set()
         for read in list_name_questions!(search.bound.program, name)
-            add_body_readers!(search, readers, read)
+            for reader in load_readers!(search.bound.program, read)
+                if read_caller!(search, reader)
+                    add_to_set!(readers, reader)
+                end
+            end
         end
         push!(search.readers, readers)
         place = length(search.readers)
@@ -541,17 +528,23 @@ function find_name_readers!(search::CallerSearch, name::Int)
     return search.readers[place]
 end
 
-# The questions about a body that read a question which each caller of a function in a slot reads: one of the name of the function, or the result type of the slot.
+# The questions about a body that read a question which each caller of a function in a slot reads: one of the name of the function, or the result type of the slot. These last ones have the turn in
+# `slot_readers` of the search, until the search finds the readers of another slot.
 struct SlotReaders
-    name_readers::NumberMap
-    slot_readers::NumberMap
+    name_readers::NumberSet
+    turn::Int
 end
 
 function find_slot_readers!(search::CallerSearch, slot::Int)
     program = search.bound.program
-    slot_readers = make_number_map()
-    add_body_readers!(search, slot_readers, get_question!(program, ASK_RESULT_TYPE, slot))
-    return SlotReaders(find_name_readers!(search, find_called_name(program, slot)), slot_readers)
+    search.turn = search.turn + 1
+    turn = search.turn
+    for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slot))
+        if read_caller!(search, reader)
+            set_value!(search.slot_readers, reader, turn)
+        end
+    end
+    return SlotReaders(find_name_readers!(search, find_called_name(program, slot)), turn)
 end
 
 # The slots of the functions that can reach the method in a slot when they run: each caller, each function that calls `select f(T)` for a call
@@ -562,6 +555,9 @@ end
 function list_reaching_callers!(search::CallerSearch, slot::Int)
     names = search.bound.program.names
     readers = find_slot_readers!(search, slot)
+    turn = readers.turn
+    callers = Int[]
+    add_naming_callers!(callers, turn, search, readers, slot)
     selecting_readers = readers
     is_change_slot = false
     if has_slot_start(names, slot, LANGUAGE_SLOT_START)
@@ -569,28 +565,27 @@ function list_reaching_callers!(search::CallerSearch, slot::Int)
         selecting_readers = find_slot_readers!(search, get_inner_slot(names, slot))
         is_change_slot = slot == get_change_slot(names)
     end
-    callers = Int[]
-    seen = make_number_map()
-    add_naming_callers!(callers, seen, search, readers, slot)
     if is_change_slot || count_called_values(names, slot) > 0 || search.has_type_call && constructs_called_type(search.bound, slot)
         if !search.made.is_known
             find_made_callers!(search.made, search.bound)
         end
         for caller in list_made_callers(search.made, names, slot)
-            if find_value(seen, caller) == 0
-                set_value!(seen, caller, 1)
+            if find_value(search.seen, caller) != turn
+                set_value!(search.seen, caller, turn)
                 push!(callers, caller)
             end
         end
     end
     for value_slot in list_value_slots!(search, slot)
         # The function as a value names no code of its own, so the code can be one that an edit left in the store.
-        if length(get_slot_list(search.callers, value_slot)) > 0 && is_needed_slot(search.bound, slot)
-            add_naming_callers!(callers, seen, search, selecting_readers, value_slot)
+        if has_new_callers(search, value_slot) && is_needed_slot(search.bound, slot)
+            add_repeated_callers!(callers, turn, search, selecting_readers, value_slot)
         end
     end
     for selection in get_slot_list(search.calls, slot)
-        add_naming_callers!(callers, seen, search, selecting_readers, selection)
+        if has_new_callers(search, selection)
+            add_repeated_callers!(callers, turn, search, selecting_readers, selection)
+        end
     end
     return callers
 end
@@ -609,18 +604,36 @@ function constructs_called_type(bound::BoundProgram, slot::Int)
     end
     type = get_type_name(names, name)
     index = find_known_thing!(bound, type)
-    return makes_language_value(type) || index != 0 && is_type_thing(load_thing!(bound, index))
+    return makes_language_value(type) || is_array_name(type) || index != 0 && is_type_thing(load_thing!(bound, index))
 end
 
-# Add the functions whose answer names a slot, when the answer is one of `readers`. `seen` holds the functions of the list. The search can know more functions that name the slot,
-# because it also looks for the callers of other functions.
-function add_naming_callers!(callers::Vector{Int}, seen::NumberMap, search::CallerSearch, readers::SlotReaders, slot::Int)
+# Add the functions whose answer names a slot, when the answer is one of `readers`. The functions of the list have `turn` in `seen` of the search. The search can know more functions that name the slot,
+# because it also looks for the callers of other functions. Return whether each function that names the slot is one of them.
+function add_naming_callers!(callers::Vector{Int}, turn::Int, search::CallerSearch, readers::SlotReaders, slot::Int)
+    has_all = true
     for reader in get_slot_list(search.callers, slot)
         caller = search.bound.program.questions[reader].name
-        if find_value(seen, caller) == 0 && (find_value(readers.name_readers, reader) != 0 || find_value(readers.slot_readers, reader) != 0)
-            set_value!(seen, caller, 1)
+        if !is_in_set(readers.name_readers, reader) && find_value(search.slot_readers, reader) != readers.turn
+            has_all = false
+        elseif find_value(search.seen, caller) != turn
+            set_value!(search.seen, caller, turn)
             push!(callers, caller)
         end
+    end
+    return has_all
+end
+
+# Whether a slot that stands for the calls of many others, `select f(T)` or the type of a function as a value, has functions that name it and that the search did not give yet. A search that gives each
+# caller only one time (`gives_once`) does not read its list again for the next slot behind it. The list grows while the search reads other functions, so it counts only with its length.
+function has_new_callers(search::CallerSearch, slot::Int)
+    place = find_value(search.callers.places, slot)
+    return place != 0 && (!search.made.gives_once || find_value(search.given_counts, slot) != length(search.callers.lists[place]))
+end
+
+function add_repeated_callers!(callers::Vector{Int}, turn::Int, search::CallerSearch, readers::SlotReaders, slot::Int)
+    count = length(get_slot_list(search.callers, slot))
+    if add_naming_callers!(callers, turn, search, readers, slot)
+        set_value!(search.given_counts, slot, count)
     end
 end
 
@@ -628,6 +641,40 @@ end
 # exact types, such as the one for two weak references, which calls `isequal`, and of the codes of a method only those that the selection can call.
 function list_value_slots!(search::CallerSearch, slot::Int)
     program = search.bound.program
+    known = program.store.value_slots
+    if find_value(known.functions, slot) == 0
+        add_value_slots!(known, program, slot)
+    end
+    value_slots = Int[]
+    selection = find_value(known.selections, slot)
+    if selection != 0
+        read_possible_slots!(search, selection)
+        if !has_number(get_slot_list(search.calls, slot), selection)
+            return value_slots
+        end
+    end
+    name = find_value(known.functions, slot) - 1
+    push!(value_slots, get_function_value_slot!(known, program.names, name))
+    if name == NAME_EQUAL
+        # The value `isequal` calls `==`.
+        push!(value_slots, get_function_value_slot!(known, program.names, NAME_ISEQUAL))
+    end
+    return value_slots
+end
+
+# What the name of a slot says about the calls of its function as a value. It depends on no answer, so the program keeps it from one search to the next: the texts of these names would be much of the work
+# of each edit.
+struct ValueSlots
+    functions::NumberMap                     # for a slot, the name of the function that a value has to be, plus 1
+    selections::NumberMap                    # for a code that such a call selects, the call with values of open types, `select f(Any)`
+    types::NumberMap                         # for the name of a function, the slot of its type
+end
+
+function make_value_slots()
+    return ValueSlots(make_number_map(), make_number_map(), make_number_map())
+end
+
+function add_value_slots!(known::ValueSlots, program::Program, slot::Int)
     names = program.names
     called_slot = slot
     is_language = has_slot_start(names, slot, LANGUAGE_SLOT_START)
@@ -635,24 +682,23 @@ function list_value_slots!(search::CallerSearch, slot::Int)
         called_slot = get_inner_slot(names, slot)
     end
     name = find_function_name(program, called_slot)
-    value_slots = Int[]
+    set_value!(known.functions, slot, name + 1)
     if is_method_code(names, slot) || is_language && name == NAME_EQUAL
         types = Int[]
         for type in get_slot_types(names, get_positional_slot(names, called_slot))
             push!(types, NAME_ANY)
         end
-        selection = make_selection_slot(names, SELECT_SLOT_START, get_slot!(names, name, types))
-        read_possible_slots!(search, selection)
-        if !has_number(get_slot_list(search.calls, slot), selection)
-            return value_slots
-        end
+        set_value!(known.selections, slot, make_selection_slot(names, SELECT_SLOT_START, get_slot!(names, name, types)))
     end
-    push!(value_slots, get_type_slot(names, make_named_function_type(names, name)))
-    if name == NAME_EQUAL
-        # The value `isequal` calls `==`.
-        push!(value_slots, get_type_slot(names, make_named_function_type(names, NAME_ISEQUAL)))
+end
+
+function get_function_value_slot!(known::ValueSlots, names::TextTable, name::Int)
+    slot = find_value(known.types, name)
+    if slot == 0
+        slot = get_type_slot(names, make_named_function_type(names, name))
+        set_value!(known.types, name, slot)
     end
-    return value_slots
+    return slot
 end
 
 # A definition with an error, or one that needs such a definition.
@@ -663,6 +709,26 @@ struct Fault
 end
 
 function list_faults(bound::BoundProgram)
+    return select_counted_faults(bound, false)
+end
+
+# Only the definitions with an error. This list does not ask whether the program needs the other code, which can start a search over the whole program.
+function list_error_faults(bound::BoundProgram)
+    return select_counted_faults(bound, true)
+end
+
+function select_counted_faults(bound::BoundProgram, only_errors::Bool)
+    faults = Fault[]
+    for fault in list_known_faults(bound)
+        if (fault.has_errors || !only_errors) && (!fault.is_function || is_needed_slot(bound, fault.slot))
+            push!(faults, fault)
+        end
+    end
+    return faults
+end
+
+# The same definitions, and also the code that the compiler made and that no definition of now needs.
+function list_known_faults(bound::BoundProgram)
     program = bound.program
     link = program.store
     faults = Fault[]
@@ -679,9 +745,7 @@ function list_faults(bound::BoundProgram)
                 # definition that it makes the slot from, when they are not its own.
                 if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
                     has_own = has_errors && (find_made_definition(program, slot) == 0 || has_own_errors(program, slot) || has_slot_start(program.names, slot, CONSTANT_SLOT_START))
-                    if !is_function || is_needed_slot(bound, slot)
-                        push!(faults, Fault(slot, is_function, has_own))
-                    end
+                    push!(faults, Fault(slot, is_function, has_own))
                 end
             end
         end
@@ -872,7 +936,11 @@ function compute_obstacles(bound::BoundProgram, faults::Vector{Fault})
         end
     end
     obstacles = Obstacles(Int[], make_number_map())
+    start_slot_walk!(program.store.reached_slots)
     search = make_caller_search(bound)
+    # A caller that comes again changes nothing: a definition stops it already, or it has an own error, and then the walk from its own definition starts with it. Many functions reach the same
+    # callers through one made slot, so without this line the walk is as long as the product of both numbers.
+    search.made.gives_once = true
     order = compute_text_order(names)
     # A walk that ended at a definition without an error counts only for a function that no definition with an error reaches.
     for has_error in [true, false]
@@ -918,8 +986,8 @@ end
 function add_made_errors!(errors::Vector{ShownError}, bound::BoundProgram, method::Int)
     found = ShownError[]
     keys = String[]
-    for fault in list_faults(bound)
-        if fault.has_errors && fault.is_function && has_own_errors(bound.program, fault.slot) && find_message_definition(bound.program, fault.slot) == method
+    for fault in list_error_faults(bound)
+        if fault.is_function && has_own_errors(bound.program, fault.slot) && find_message_definition(bound.program, fault.slot) == method
             for error in list_errors(bound, fault.slot, true)
                 push!(found, error)
                 push!(keys, make_error_key(error))
@@ -962,7 +1030,7 @@ function list_program_faults(bound::BoundProgram)
             blocked_count = blocked_count + 1
         end
     end
-    return FaultLists(make_error_list("errors", errors, keys), blocked_count - own_count, list_warnings(bound))
+    return FaultLists(make_error_list("errors", errors, keys), blocked_count - own_count, list_warnings(bound, faults))
 end
 
 # Write the faults of a program, each one of them.
@@ -974,12 +1042,12 @@ function write_faults!(writer::JsonWriter, bound::BoundProgram)
     write_shown_list_if_any!(writer, shown[2])
 end
 
-# The warnings of the function in a slot, as its errors.
-function list_slot_warnings(bound::BoundProgram, slot::Int)
+# The warnings of the function in a slot, as its errors. The warnings of one answer share `callers`.
+function list_slot_warnings(bound::BoundProgram, callers::ExactCallers, slot::Int)
     warnings = ShownError[]
     thing = find_slot_thing(bound, slot)
     if is_exact_slot(bound.program.names, slot)
-        return show_exact_messages(bound, list_exact_warnings(bound, slot))
+        return show_exact_messages(bound, list_exact_warnings(bound, callers, slot))
     elseif thing == 0
         return warnings                      # a made slot, such as a call with keywords, has the warnings of its method, which the method names
     end
@@ -991,17 +1059,24 @@ function list_slot_warnings(bound::BoundProgram, slot::Int)
     return warnings
 end
 
-# The warnings of the functions: each call that can stop the run.
-function list_warnings(bound::BoundProgram)
+# The warnings of the functions: each call that can stop the run. `faults` has the functions that an error stops, as `list_faults` gives them.
+function list_warnings(bound::BoundProgram, faults::Vector{Fault})
     program = bound.program
     warnings = ShownError[]
     keys = String[]
+    stopped = Int[]
+    for fault in faults
+        if fault.is_function
+            push!(stopped, fault.slot)
+        end
+    end
+    callers = make_exact_callers(program, true, stopped)
     for item in read_list(program.store.store, LIST_WARNINGS)
         slot = load_name!(program, div(item, KIND_ROOM))
         number = load_stored_question!(program, item)
         question = program.questions[number]
         if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_warning(program, question)
-            for warning in list_slot_warnings(bound, slot)
+            for warning in list_slot_warnings(bound, callers, slot)
                 push!(warnings, warning)
                 push!(keys, make_error_key(warning))
             end

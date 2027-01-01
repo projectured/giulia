@@ -1,0 +1,96 @@
+# A build of an executable from inside of a program: `plan/pending/a-program-writes-its-own-executable.md`. It does the work of `giulia build` without a server, with the store that built the program.
+# A program that edited itself writes its next version so, also into the file that it runs from. The process goes on with its old file, because the new one gets the name in one step.
+
+# A build that wrote no file. The message is the answer of `giulia build`: the branch or the function does not exist, the function reaches errors, the file can not be written, or the store is not there.
+struct BuildException <: Exception
+    message::String
+end
+
+function Base.showerror(io::IO, exception::BuildException)
+    print(io, "BuildException: ", exception.message)
+    return
+end
+
+# Build an executable from a function of the program that a branch has now, and write it. The version that this process runs has no part in it. The file at the path stays as it was until the new one is
+# complete. The new file has the safety level of the server that built this program, and code for the processor of this machine.
+function build_program(branch::String, function_text::String, path::String)
+    process = get_process_number()
+    new_code = get_code_for_build(process)
+    own = new_code.own
+    whole_path = path
+    if !starts_with(path, "/")
+        # The store keeps the path, and its server has another working folder.
+        whole_path = combine_texts([get_working_folder(), "/", path])
+    end
+    store = make_own_connection(own, open_store(combine_texts([own.folder, "/"])))
+    new_code.is_editing = true
+    try
+        start_reading!(store)
+        write_program_file!(store, branch, function_text, whole_path)
+    catch exception
+        refuse_build(exception, process)
+        rethrow()
+    finally
+        new_code.is_editing = false
+        disconnect_store!(store)
+        close_other_code_files!(store, 0)
+    end
+    return
+end
+
+# The compiler of this process, when a build can start now: its store is there and has the build of this program, and the call is not in a hook of an edit.
+function get_code_for_build(process::Int)::NewCode
+    try
+        new_code = get_new_code()
+        refuse_in_hook(new_code, "build a program")
+        reason = start_own_reading!(new_code.own)
+        if reason != ""
+            error(reason)
+        end
+        end_own_reading!(new_code.own)
+        return new_code
+    catch exception
+        refuse_build(exception, process)
+        rethrow()
+    end
+end
+
+# Throw a `BuildException` with the reason of another exception. An exception without a reason for the caller, such as a stop, gives none, and the caller throws it again.
+function refuse_build(exception::Any, process::Int)
+    if get_process_number() != process
+        # A copy that makes machine code. It must not go on as the program when a `catch` around the call takes the exception.
+        end_build_copy(exception)
+    elseif exception isa RequestRefusal
+        throw(BuildException(exception.answer.text))
+    elseif exception isa ErrorException
+        throw(BuildException(make_error_answer(exception.msg).text))
+    end
+    return
+end
+
+# End a copy of the process with an exception. The process reads the text from the file 2 of the copy.
+function end_build_copy(exception::Any)
+    text = repr(exception)
+    if exception isa ErrorException
+        text = exception.msg
+    end
+    write_text(2, text)
+    end_process(1)
+end
+
+function write_program_file!(store::Store, branch::String, function_text::String, path::String)
+    number = get_branch_program(store, branch)
+    bound = open_program(store, number)
+    executable = make_executable(bound, branch, number, function_text, BuildOptions(PROCESS_LEVEL, false, false, 0))
+    if executable.fault != ""
+        refuse_request(store, executable.fault)
+    end
+    has_readers = keep_build_answers!(bound, executable.parts, executable.build != 0)
+    # A stop can not come between the file and its row in the store. Without the row, the new program could not edit itself.
+    # While another build writes the same path, a stop can come between two tries.
+    while !disable_sigint(() -> try_write_build!(bound, executable, path, number, has_readers))
+        wait_some_time(REPLACE_PAUSE)
+    end
+    # The store keeps the parts of a build only for the server that made them, so this build leaves none.
+    return
+end

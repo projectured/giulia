@@ -18,6 +18,8 @@ function Base.length(items::A)::Int where {A<:AbstractVector}
     return size(items)[1]
 end
 
+function firstindex₇₁₇₃ end
+
 function firstindex₇₁₇₃(items::A)::Int where {A<:AbstractVector}
     return 1
 end
@@ -140,4 +142,9 @@ function Base.getindex(items::A)::T where {T, A<:AbstractVector{T}}
         throw(BoundsError(items, ()))
     end
     return items[1]
+end
+
+# `+items` is the array itself.
+function Base.:(+)(items::A)::A where {A<:AbstractVector{<:Number}}
+    return items
 end

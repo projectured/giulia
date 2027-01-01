@@ -186,6 +186,14 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------- an older version
 
+# The command that lists the versions of a definition, for a message.
+function describe_versions_command(branch::String, reference::String)
+    if branch == OWN_VERSION_NAME
+        return combine_texts(["`ask_program([\"versions\", \"", reference, "\"])` lists its versions"])
+    end
+    return combine_texts(["`giulia versions ", branch, " ", reference, "` lists the versions of the branch"])
+end
+
 # Show a version of a definition with the names that the newest program of the branch has. The version can come from each program of the store.
 function answer_show_version(store::Store, holder::Holder, branch::String, reference::String, version::Int)
     number = get_read_program(store, holder, branch)
@@ -198,8 +206,7 @@ function answer_show_version(store::Store, holder::Holder, branch::String, refer
             program = find_version_program(store, thing, version)
         end
         if program == 0
-            refuse_request(store, combine_texts(["the store has no version ", make_number_text(version), " of ", reference, "; `giulia versions ", branch, " ", reference,
-                                                 "` lists the versions of the branch"]))
+            refuse_request(store, combine_texts(["the store has no version ", make_number_text(version), " of ", reference, "; ", describe_versions_command(branch, reference)]))
         end
         take_version!(bound, open_program(store, program), thing)
     end
@@ -226,7 +233,7 @@ function take_version!(bound::BoundProgram, source_bound::BoundProgram, thing::I
     end
     add_struct_fields!(things, bound, source_bound)
     # The program of the memory is also the one from which the merge starts, so only the other one changed something.
-    merge = SmallMerge("", "", source_bound.program.store.program, source_bound, make_merge_bases(store, [[known]]), false, Int[], things, 0, make_number_map(), make_used_things())
+    merge = SmallMerge("", "", source_bound.program.store.program, source_bound, make_merge_bases(store, [[known]]), false, Int[], things, 0, make_number_map(), make_used_things(), make_known_uses(source_bound))
     add_double_methods!(merge, bound, Int[], false)
     add_owners!(merge, bound)
     merged = compare_things(bound, source_bound, merge.bases, things.numbers, merge.taken)

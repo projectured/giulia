@@ -1,4 +1,4 @@
-# `map(f, size)` of a tuple with names, `size[name]` with a symbol, and `haskey(size, name)`. Each call is compared with stock Julia.
+# `map(f, size)` of a tuple with names, `size[name]` with a symbol, `haskey(size, name)`, and `get` of a tuple. Each call is compared with stock Julia.
 
 load_helpers("CallComparison", "KeptObjects", "LanguageRun", "LanguageText")
 
@@ -26,6 +26,15 @@ const MAPPED = TEXT_FUNCTIONS * """
     # The same value, for a caller that does not know its type.
     function hide(value)::Any
         return value
+    end
+    struct Measure
+        size::Int
+    end
+    function Measure()
+        return Measure(7)
+    end
+    function make_five()
+        return 5
     end
     function get_size(box::Box)
         return box.size
@@ -147,6 +156,12 @@ const KEY_CALLS = [
     "haskey((a = 1, b = 2.5), :b)", "haskey((a = 1, b = 2.5), :c)", "haskey((a = 1,), 1)", "haskey((a = 1,), 2)", "haskey((a = 1,), 0)", "haskey((;), :a)", "has_part((a = 1, bc = 2), :bc)", "has_part((a = 1, bc = 2), :b)", "has_part((a = 1, bc = 2), :c)",
     "has_part((;), :a)", "has_part((a = 1,), 1)", "has_part((a = 1,), 2)", "haskey(hide((a = 1,)), :a)", "haskey(hide((a = 1,)), hide(:b))", "haskey(hide((a = 1,)), hide(1))", "haskey(Dict(:a => 1), :a)", "haskey(hide(Dict(:a => 1)), :b)",
     "isdefined(hide((a = 1,)), :a)", "isdefined(hide((a = 1,)), :b)"]
+# `get` with a default value, and with a function, a type or a closure that makes it. A type stands in the place of the function, as in the editor: `get(FontFileMeasure, options, :measure)`.
+const GET_CALLS = [
+    ["get($make, $options, $key)" for make in ["make_five", "Measure", "Vector{Int}", "() -> \"six\"", "hide(Measure)", "hide(make_five)"] for options in ["(measure = 3, other = 2.5)", "hide((measure = 3,))", "hide((;))"] for key in [":measure", ":other"]];
+    ["get($options, $key, $default)" for options in ["(a = 1, b = \"b\")", "hide((a = 1, b = \"b\"))", "(;)"] for key in [":b", ":c", "1", "3", "0", "hide(:a)", "hide(2)"] for default in ["9", "nothing"]];
+    ["get($make$items, $place$default)" for (make, default) in ["" => ", 9", "make_five, " => "", "hide(Measure), " => ""] for items in ["(4, \"b\")", "hide((4, \"b\"))", "()"] for place in ["1", "2", "3", "0", "hide(0x02)"]];
+    "get((a = 1,), :b, x -> x + 1)(8)"; "get(hide((a = 1,)), hide(\"a\"), 2)"]
 const EDITOR_CALLS = ["read_path_cells(5, true)", "read_path_cells(5, false)", "put_path_cells(Leaf(1, 2, 3), (selection = \"s\", mouse_target = nothing))", "put_path_cells(Leaf(1, 2, 3), (;))", "put_path_cells(Leaf(1, 2, 3), (text = 'a', other = 5))"]
 
 "The calls whose result is not that of stock Julia."
@@ -159,6 +174,10 @@ end
 @testset "map, an index with a symbol and haskey of a tuple with names" begin
     @test find_map_differences([["show_type($call)" for call in [MAP_CALLS; OPEN_MAP_CALLS; PART_CALLS; KEY_CALLS]]; EDITOR_CALLS .|> call -> "string($call)"]) == []
     @test find_map_differences(["count_until(5)", "count_until(1)", "draw(\"a\"; map(x -> x + 1, (height = 1, width = 2))...)"]) == []
+end
+
+@testset "get of a tuple" begin
+    @test find_map_differences(["show_type($call)" for call in GET_CALLS]) == []
 end
 
 "The errors of a method with a body, without the slot and the line."

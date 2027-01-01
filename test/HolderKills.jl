@@ -115,6 +115,13 @@ end
 
 count_server_files(server) = length(readdir("/proc/$(server.process)/fd"))
 
+"The kinds and the names of the open files of the server, without the numbers of the sockets and of the pipes."
+function describe_server_files(server)
+    folder = "/proc/$(server.process)/fd"
+    names = [replace(basename(try readlink(joinpath(folder, file)) catch; "closed" end), r":?\[\d+\]$" => "") for file in readdir(folder)]
+    return join(("$(count(==(name), names)) $name" for name in sort!(unique(names))), ", ")
+end
+
 """
 Wait until the server has one holder that waits, no request, and `file_count` open files. A holder that got the signal after its answer leaves no holder and
 two files less, and then the next read makes a holder.
@@ -195,7 +202,7 @@ function check_kills(case; first_call = 1, step = 1, partner = NO_PARTNER)
                 end
                 # The next request gets an answer at once. A copy that nobody watches can still do the edit, so the program counts when the server is quiet.
                 read_marked_program(server)
-                wait_until_quiet(server, file_count) || report("$(count_server_files(server)) files, $(list_server_processes(server))")
+                wait_until_quiet(server, file_count) || report("$(count_server_files(server)) files, $file_count at the start: $(describe_server_files(server)); $(list_server_processes(server))")
                 new_program = read_marked_program(server)
                 is_new = new_program.number != program.number
                 new_program == (is_new ? (; number = program.number + 1, marks = [mark, mark]) : program) || report("$program, and then $new_program")
@@ -217,13 +224,14 @@ Wait for the first holder of the server, and until the store and the server did 
 then. On a machine with much work the server can stand still for some time, so the number must stay the same for 200 ms.
 """
 function wait_for_holder(server)
-    file_count, equal_looks = 0, 0
+    file_count, equal_looks, start = 0, 0, time()
     while equal_looks < 10
-        names = [process.name for process in list_server_processes(server) if process.state != 'Z']
-        # The process of a request that no holder answers has the name `giulia`, as the keeper of the store has it.
-        is_ready = sort(names) == ["giulia", "holder"]
+        processes = list_server_processes(server)
+        # The server still has the files of a process that ended (`Z`) until it takes the process away. The keeper of the store has the name `giulia`.
+        is_ready = sort([process.name for process in processes]) == ["giulia", "holder"]
         before, file_count = file_count, count_server_files(server)
         equal_looks = is_ready && file_count == before ? equal_looks + 1 : 0
+        time() - start < KILL_ANSWER_LIMIT || error("the server did not end its work after an edit: $file_count files, $processes")
         sleep(0.02)
     end
     return file_count

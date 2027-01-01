@@ -633,10 +633,15 @@ end
 
 # The results for the items of two or three collections at one place. The shortest collection ends the array.
 function map₇₂₀₃(change::F, items::A, others::B)::Vector where {F, A, B}
+    check_flat_result(count_dimensions(items), count_dimensions(others))
     return [change(item, other) for (item, other) in Zip{Tuple{A,B}}((items, others))]
 end
 
 function map₇₂₀₃(change::F, items::A, others::B, more::C)::Vector where {F, A, B, C}
+    dimensions = count_dimensions(items)
+    if dimensions == count_dimensions(others)
+        check_flat_result(dimensions, count_dimensions(more))
+    end
     return [change(item, other, next)
             for (item, other, next) in Zip{Tuple{A,B,C}}((items, others, more))]
 end
@@ -1005,10 +1010,6 @@ function push_common!₉₀₆₃(kept::Vector{T}, items::A, others::B)::Vector{
     return kept
 end
 
-function intersect₇₁₂₁(first::U, items::B) where {U<:IndexedSet, B<:Union{AbstractVector,Tuple}}
-    return intersect(first, union!(Set(make_empty_list(items)), items))
-end
-
 # The common places of two ranges are a range. A range and a list give the items in the order of the list, as in Julia.
 function intersect₇₁₂₁(places::UnitRange{Int}, others::UnitRange{Int})::UnitRange{Int}
     return max(places.start, others.start):min(places.stop, others.stop)
@@ -1135,5 +1136,55 @@ function Base.show(io::IO, entries::Pairs{K,V,I,A})::Nothing where {K, V, I, A}
         end
     end
     print(io, ")")
+    return nothing
+end
+
+# As in Julia, `map` over numbers is one call.
+function map₇₂₀₃(change::F, number::A, other::B)::Any where {F, A<:Number, B<:Number}
+    return change(number, other)
+end
+
+function map₇₂₀₃(change::F, number::A, other::B, more::C)::Any where {F, A<:Number, B<:Number,
+        C<:Number}
+    return change(number, other, more)
+end
+
+# Tuples with the same names give a tuple with these names.
+function map₇₂₀₃(change::F, items::A, others::B)::NamedTuple where {F, A<:NamedTuple, B<:NamedTuple}
+    names = fieldnames(typeof(items))::Tuple
+    check_same_names(names, fieldnames(typeof(others)))
+    return NamedTuple{names}(map(change, (items...,), (others...,)))
+end
+
+function map₇₂₀₃(change::F, items::A, others::B, more::C)::NamedTuple where {F, A<:NamedTuple,
+        B<:NamedTuple, C<:NamedTuple}
+    names = fieldnames(typeof(items))::Tuple
+    check_same_names(names, fieldnames(typeof(others)))
+    check_same_names(names, fieldnames(typeof(more)))
+    return NamedTuple{names}(map(change, (items...,), (others...,), (more...,)))
+end
+
+function check_same_names₂₉₀₀₁(names, others)
+    if names !== others
+        throw(ArgumentError("Named tuple names do not match."))
+    end
+    return nothing
+end
+
+# How many dimensions the shape of a collection has. A number and a character have a shape without a dimension, and a collection that is no array has no shape, so it counts -1.
+function count_dimensions₂₉₀₀₂(items::I)::Int where {I}
+    if items isa AbstractArray
+        return length(size(items))
+    elseif items isa Number || items isa AbstractChar
+        return 0
+    end
+    return -1
+end
+
+# In Julia, collections with one shape give an array with this shape, such as a matrix. The library gives only the flat array of the other collections.
+function check_flat_result₂₉₀₀₃(dimensions::Int, others::Int)
+    if dimensions == others && (dimensions == 0 || dimensions > 1)
+        stop_at_missing_form("`map` over two collections with one shape, such as two characters, is not in the library yet; write a loop that fills a new array")
+    end
     return nothing
 end

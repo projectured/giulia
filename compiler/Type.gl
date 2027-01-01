@@ -168,27 +168,41 @@ function get_named_function(names::TextTable, type::Int)
 end
 
 # A variable that a closure shares with the code around it lies in a box: a value of a type such as `Shared {Int}`, which is a struct that can change, with
-# one field. No program can name this type.
-const SHARED_TYPE_START = "Shared {"
+# one field. No program can name this type. When a closure can read the variable before its first value, the type is one such as `Shared late {Int}`, and a second field says whether the variable
+# has a value.
+const SHARED_TYPE_START = "Shared "
+const LATE_TYPE_START = "Shared late "
 
 function is_shared_type(names::TextTable, type::Int)
     return starts_with(get_text(names, type), SHARED_TYPE_START)
 end
 
-# The type of the box of a variable with a type.
-function make_shared_type(names::TextTable, content::Int)
-    return get_number!(names, combine_texts([SHARED_TYPE_START, get_text(names, content), "}"]))
+# Whether a type is that of a box that says whether its variable has a value.
+function is_late_type(names::TextTable, type::Int)
+    return starts_with(get_text(names, type), LATE_TYPE_START)
+end
+
+# The type of the box of a variable with a type. `is_late` says whether a closure can read the variable before its first value.
+function make_shared_type(names::TextTable, content::Int, is_late::Bool)
+    start = SHARED_TYPE_START
+    if is_late
+        start = LATE_TYPE_START
+    end
+    return get_number!(names, combine_texts([start, "{", get_text(names, content), "}"]))
 end
 
 # The type of the variable that lies in a box.
 function get_shared_content(names::TextTable, type::Int)
     text = get_text(names, type)
-    return get_number!(names, get_text_part(text, ncodeunits(SHARED_TYPE_START) + 1, ncodeunits(text) - 1))
+    return get_number!(names, get_text_part(text, find_byte(text, 123) + 1, ncodeunits(text) - 1))
 end
 
 function make_shared_tree(names::TextTable, type::Int)
     children = Node[]
     add_field!(children, names, "value", get_shared_content(names, type))
+    if is_late_type(names, type)
+        add_field!(children, names, "has_value", NAME_BOOL)
+    end
     return make_node(NODE_MUTABLE_STRUCT, type, children)
 end
 
@@ -329,6 +343,7 @@ end
 # `struct Val key::Symbol end` is the type of each `Val{:dark}` as a value. Its 8 bytes are the key of `make_val_key` in `runtime/Machine.c`, which says what stands in the braces. They are 0
 # only in a place without a value, as for a `Symbol`.
 # A `MissingFormError` stands for a form of Julia that Giulia does not have yet, and `msg` says which one. Only the run process of an executable makes it, also for `stop_at_missing_form(text)`.
+# An `UndefVarError` has no `world`, because Giulia has no number of a world for a program. `scope` is `:local` for a variable of a method.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
 # `struct Missing end` has no field. The run process knows its description, because `missing` has a rule of its own in many operations of Julia.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
@@ -430,6 +445,9 @@ function make_defined_type_tree(names::TextTable, name::Int)
         add_field!(children, names, "text", NAME_STRING)
     elseif name == NAME_UNDEF_KEYWORD_ERROR
         add_field!(children, names, "var", NAME_SYMBOL)
+    elseif name == NAME_UNDEF_VAR_ERROR
+        add_field!(children, names, "var", NAME_SYMBOL)
+        add_field!(children, names, "scope", NAME_ANY)
     elseif name == NAME_CODE_POINT_ERROR
         add_field!(children, names, "code", NAME_UINT32)
     elseif name == NAME_INVALID_CHAR_ERROR
@@ -483,6 +501,9 @@ function count_shown_fields(type::Int, count::Int)
     return count
 end
 
+# The field of an `IOContext` with its keys in Julia. Here, each key is an output of its own.
+const KEYS_FIELD = "dict"
+
 # Why a program can not use a field of a type of the language or the bits of a `primitive type`, or "". The field `f` of a `MethodError` is the called function in Julia, and here the text of the
 # reason. A `TypeError` of an `invoke` has the types of all its values and all the values in Julia, and here the type and the value of the first place that does not fit.
 function describe_missing_field(type::Int, field::String)
@@ -504,6 +525,8 @@ function describe_missing_field(type::Int, field::String)
         return "is not for a program: it holds the tasks that wait"
     elseif type == NAME_IO_BUFFER
         return "needs a value that the compiler knows as an `IOBuffer`"
+    elseif type == NAME_IO_CONTEXT && field == KEYS_FIELD
+        return "stands only behind the `in` of a loop, as in `for (key, value) in io.dict`; `get(io, :key, default)` and `haskey(io, :key)` read one key"
     elseif type == NAME_IO_CONTEXT
         return "is not for a program: it holds what a print knows about the place of its value"
     elseif type == NAME_VAL
@@ -794,7 +817,7 @@ end
 # `Ptr{UInt8}`, is one name, and so is a type that only the compiler makes, such as `Shared {Int}`. Its text has a space before the brace, so no type of
 # a program has the same text. `AbstractVector` has the braces of `AbstractArray{<:Any,1}`.
 function has_braces(names::TextTable, type::Int)
-    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX || type == NAME_MATRIX
+    if is_bare_array_name(type)
         return true
     end
     text = get_text(names, type)
@@ -883,9 +906,14 @@ end
 
 # What stands in the braces of a type: types, limits such as `<:Item`, and values, such as the `:dark` of a `Val` and the number of the dimensions of an `AbstractArray`.
 function get_type_arguments(names::TextTable, type::Int)
-    parts = get_written_arguments(names, type)
-    family = get_written_family(names, type)
-    if family == NAME_ABSTRACT_VECTOR || family == NAME_ABSTRACT_MATRIX || family == NAME_MATRIX
+    family = type
+    parts = Int[]
+    if !is_bare_array_name(type)
+        place = find_type_parts!(names, type)
+        family = names.type_parts[place + 1]
+        append_type_parts!(parts, names, place)
+    end
+    if is_bare_array_name(family)
         if length(parts) == 0
             push!(parts, make_limit(names, NAME_ANY))
         end
@@ -894,9 +922,9 @@ function get_type_arguments(names::TextTable, type::Int)
     return parts
 end
 
-# The number of the dimensions that a name such as `AbstractVector`, `AbstractMatrix` or `Matrix` says.
+# The number of the dimensions that a name such as `AbstractVector`, `AbstractMatrix`, `Vector` or `Matrix` says.
 function get_dimension_count(name::Int)
-    if name == NAME_ABSTRACT_VECTOR
+    if name == NAME_ABSTRACT_VECTOR || name == NAME_VECTOR
         return 1
     end
     return 2
@@ -905,19 +933,82 @@ end
 # The name and the parts of a type as its text has them. `AbstractVector{Int}` is the text of `AbstractArray{Int,1}`, `AbstractMatrix{Int}` that of `AbstractArray{Int,2}`, and
 # `Matrix{Int}` that of `Array{Int,2}`, as Julia prints them. Only the print of a type reads the text. Each other function takes these types by `get_type_family` and `get_type_arguments`.
 function get_written_family(names::TextTable, type::Int)
-    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX || type == NAME_MATRIX
+    if is_bare_array_name(type)
         return type
     end
-    text = get_text(names, type)
-    return get_number!(names, get_text_part(text, 1, find_byte(text, 123) - 1))
+    return names.type_parts[find_type_parts!(names, type) + 1]
 end
 
 function get_written_arguments(names::TextTable, type::Int)
-    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX || type == NAME_MATRIX
-        return Int[]
+    parts = Int[]
+    if !is_bare_array_name(type)
+        append_type_parts!(parts, names, find_type_parts!(names, type))
     end
+    return parts
+end
+
+# Whether a name says the number of the dimensions of an array, so that it stands for a type with braces also without them.
+function is_bare_array_name(name::Int)
+    return name == NAME_ABSTRACT_VECTOR || name == NAME_ABSTRACT_MATRIX || name == NAME_MATRIX
+end
+
+# Add the parts of the type whose entry in `type_parts` starts at a place.
+function append_type_parts!(parts::Vector{Int}, names::TextTable, place::Int)
+    for index in 1:names.type_parts[place + 2]
+        push!(parts, names.type_parts[place + 2 + index])
+    end
+end
+
+# The place in `type_parts` where the entry of a type starts. The compiler asks for the parts of the same type many times, and the text of a number never changes, so the
+# table reads each text one time. The record of an answer must not depend on what the table has already. So a type that has its entry calls the same functions with a text
+# that has no part.
+function find_type_parts!(names::TextTable, type::Int)
+    free = find_type_place(names, type)
+    place = names.type_places[free]
     text = get_text(names, type)
-    return split_type_list(names, text, find_byte(text, 123) + 1)
+    if place != 0
+        text = "-"
+    end
+    brace = find_byte(text, 123)
+    family = get_number!(names, get_text_part(text, 1, brace - 1))
+    parts = split_type_list(names, text, brace + 1)
+    if place == 0
+        place = length(names.type_parts) + 1
+        push!(names.type_parts, type)
+        push!(names.type_parts, family)
+        push!(names.type_parts, length(parts))
+        for part in parts
+            push!(names.type_parts, part)
+        end
+        names.type_places[free] = place
+        names.type_count = names.type_count + 1
+        if 2 * names.type_count > length(names.type_places)
+            # The table grows at any time, so it calls no function that would be in the record of only some answers.
+            size = 4 * length(names.type_places)
+            names.type_places = place_beside(names, Int[])
+            for index in 1:size
+                push!(names.type_places, 0)
+            end
+            entry = 1
+            while entry <= length(names.type_parts)
+                names.type_places[find_type_place(names, names.type_parts[entry])] = entry
+                entry = entry + 3 + names.type_parts[entry + 2]
+            end
+        end
+    end
+    return place
+end
+
+# The place of a type in `type_places`: the one of its entry, or the free one where it belongs.
+function find_type_place(names::TextTable, type::Int)
+    place = type & (length(names.type_places) - 1) + 1
+    while names.type_places[place] != 0 && names.type_parts[names.type_places[place]] != type
+        place = place + 1
+        if place > length(names.type_places)
+            place = 1
+        end
+    end
+    return place
 end
 
 # The parts of a list in braces, from the place `first` to the brace that ends it. A comma in other braces belongs to a part.

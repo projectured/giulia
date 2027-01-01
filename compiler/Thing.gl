@@ -84,6 +84,9 @@ mutable struct BoundProgram
     kept_fields::Vector{KeptField}           # the uses in these things that keep the number of a field, until the check says that the text can show them without it
     double_methods::Vector{Int}              # the methods that the last merge dropped, each with the one that has the same types behind it
     emptied_structs::Vector{Int}             # the structs that go away at the end of a merge, while it reads the text of the decision
+    conflict_methods::Vector{Int}            # the methods with a conflict, while a merge reads the decision
+    conflict_slots::Vector{Int}              # the slot that each of these methods has in the source, or 0 when the source has no such method
+    is_merge::Bool                           # whether the last edit is the merge of two branches
     chance::UInt64                           # the state of the random numbers
     number_source::String                    # "" when the long numbers of new things come by chance; else a name that gives them, with that of the thing, such as `giulia-parser`
     fault::String                            # why the last edit is refused, or ""
@@ -98,7 +101,7 @@ mutable struct BoundProgram
 end
 
 function make_bound_program(program::Program)
-    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], KeptField[], Int[], Int[], UInt64(0), "", "", Int[], String[], SavedText[],
+    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], KeptField[], Int[], Int[], Int[], Int[], false, UInt64(0), "", "", Int[], String[], SavedText[],
                         SavedText[], make_saved_text(), 0, 0, BoundProgram[])
 end
 
@@ -281,6 +284,9 @@ function start_edit!(bound::BoundProgram, chance::UInt64, last_short_number::Int
     bound.kept_fields = KeptField[]
     bound.double_methods = Int[]
     bound.emptied_structs = Int[]
+    bound.conflict_methods = Int[]
+    bound.conflict_slots = Int[]
+    bound.is_merge = false
     bound.chance = chance
     bound.number_source = ""
     bound.last_short_number = last_short_number
@@ -611,19 +617,6 @@ end
 
 function add_to_key(key::UInt64, number::Int)
     return xor(key, reinterpret(UInt64, number)) * UInt64(1099511628211)
-end
-
-# Whether two trees have the same kinds and names of nodes. The places in the text, and what a check writes into a node, can differ.
-function is_same_tree(tree::Node, other::Node)::Bool
-    if tree.kind != other.kind || tree.name != other.name || length(tree.children) != length(other.children)
-        return false
-    end
-    for index in 1:length(tree.children)
-        if !is_same_tree(tree.children[index], other.children[index])
-            return false
-        end
-    end
-    return true
 end
 
 # The innermost node that holds the first difference of a tree from another one.

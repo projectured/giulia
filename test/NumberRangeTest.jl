@@ -1,4 +1,4 @@
-# The ranges of each type of whole numbers, such as `UInt32(2):UInt32(5)`, as a value, in a loop and as the places of a list or a text. Stock Julia runs the same calls.
+# The ranges of each type of whole numbers, such as `UInt32(2):UInt32(5)` and `5:-1:UInt32(3)`, as a value, in a loop and as the places of a list or a text. Stock Julia runs the same calls.
 
 load_helpers("LibraryCalls")
 
@@ -32,6 +32,28 @@ const RANGE_FUNCTIONS = """
     function convert_range(range)::UnitRange{UInt32}
         return convert(UnitRange{UInt32}, range)
     end
+    function describe_steps(make)::String
+        try
+            range = make()
+            return string(range, " ", typeof(range), " ", length(range), show_loop(range))
+        catch exception
+            return sprint(showerror, exception)
+        end
+    end
+    function count_back(size::UInt32)::String
+        total = 0
+        for i in 5:-1:size
+            total = 10 * total + i
+        end
+        return string(total, typeof(total))
+    end
+    function count_up(start::UInt8)::String
+        parts = DataType[]
+        for i in start:3:9
+            push!(parts, typeof(i))
+        end
+        return string(parts)
+    end
     function has_text_before(text::AbstractString, place::UInt32)
         return thisind(text, place) > 1
     end
@@ -63,6 +85,14 @@ const RANGE_VALUES = [
     "return string(name_places(3), name_places(0x03), name_places(true), name_starts(0x01), name_starts(-1))";
     "return string('a' in u(2):u(5), \"a\" in u(2):u(5), hide(3) in u(2):u(5), hide(u(3)) in hide(1:4))"]
 
+# A range with a step from or to an `Int`, with another number at the other end. Each item is an `Int`, also when the number is unsigned and the start is below 0.
+const STEP_RANGES = [(start, step, stop) for start in ("5", "-1", "3", "u(5)", "0x05", "Int8(-1)", "true") for step in ("-1", "1", "2", "-3", "0") for stop in ("3", "-4", "u(3)", "u(0)", "0x09", "Int16(-4)", "true")
+                     if contains(start * " " * stop, r"(^| )-?\d( |$)")]
+const STEP_VALUES = [
+    ["return string([$(join(("describe_steps(() -> $start:$step:$stop)" for (start, step, stop) in part), ", "))])" for part in Iterators.partition(STEP_RANGES, 20)];
+    ["return string([$(join(("describe_steps(() -> hide($start):hide($step):hide($stop))" for (start, step, stop) in part), ", "))])" for part in Iterators.partition(STEP_RANGES, 20)];
+    "return string(count_back(u(3)), count_back(u(0)), count_back(u(9)), count_up(0x02), count_up(0x0a))"]
+
 const PLACE_CALLS = [
     ["return string($call)" for call in ("[10, 20, 30, 40, 50][u(2):u(4)]", "[10, 20][u(3):u(2)]", "(1:6)[u(2):u(4)]", "UInt8[1, 2, 3][u(1):2]", "[1, 2, 3][u(2):u(5)]", "[1, 2, 3][u(0):u(2)]", "\"abc\"[0x01:0x02]", "\"aéb\"[u(2):u(4)]",
                                          "\"aéb\"[u(3):u(2)]", "\"aéb\"[u(2):u(3)]", "\"aéb\"[u(2):u(9)]", "\"aéb\"[u(3):u(4)]", "SubString(\"xaéb\", 2)[0x02:0x04]", "thisind(\"aé\", u(9))", "nextind(\"aé\", u(9))",
@@ -71,5 +101,5 @@ const PLACE_CALLS = [
     "return string(nextind(UInt8[1, 2, 3], 2), nextind([1, 2], 9), nextind([1, 2], u(1)), prevind([1, 2], 2), prevind([1, 2], u(0)), nextind(1:3, 2), nextind(view([1, 2], 1:1), 1), nextind(hide([1]), hide(1)))"]
 
 @testset "a range of each type of whole numbers" begin
-    @test compare_bodies(RANGE_LIBRARY, RANGE_FUNCTIONS, [RANGE_VALUES; PLACE_CALLS]) == []
+    @test compare_bodies(RANGE_LIBRARY, RANGE_FUNCTIONS, [RANGE_VALUES; STEP_VALUES; PLACE_CALLS]) == []
 end

@@ -237,8 +237,8 @@ function eltype₇₁₉₃(::Type{Ref{T}}) where {T}
     return T
 end
 
-function eltype₇₁₉₃(::Type{Pair{A,B}}) where {A, B}
-    throw(ArgumentError("`eltype` of a pair is not in the library yet"))
+function eltype₇₁₉₃(::Type{Pair{A,B}})::Type where {A, B}
+    return Union{A,B}
 end
 
 function eltype₇₁₉₃(items::A) where {T, A<:AbstractVector{T}}
@@ -277,8 +277,8 @@ function eltype₇₁₉₃(reference::Ref{T}) where {T}
     return T
 end
 
-function eltype₇₁₉₃(pair::Pair{A,B}) where {A, B}
-    throw(ArgumentError("`eltype` of a pair is not in the library yet"))
+function eltype₇₁₉₃(pair::Pair{A,B})::Type where {A, B}
+    return Union{A,B}
 end
 
 function eltype₇₁₉₃(value::T)::Type where {T}
@@ -380,6 +380,20 @@ function sizeof₈₈₆₁(::Type{N})::Int where {N<:Union{Bool,Char,Float32,Fl
         return 4
     end
     return 8
+end
+
+# The bytes of a value of a number type or of `Char`.
+function sizeof₈₈₆₁(value::N)::Int where {N<:Union{Char,Float32,Float64,Integer}}
+    if value isa Union{Bool,Int8,UInt8}
+        return 1
+    elseif value isa Union{Int16,UInt16}
+        return 2
+    elseif value isa Union{Char,Float32,Int32,UInt32}
+        return 4
+    elseif value isa Union{Float64,Int,UInt64}
+        return 8
+    end
+    throw(ArgumentError("`sizeof` of a value of this type is not in the library yet"))
 end
 
 # The bytes of a `Vector` with values of such a type.

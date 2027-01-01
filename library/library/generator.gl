@@ -124,12 +124,9 @@ function isempty₆(rule::R)::Bool where {R<:ComputedItems}
     return iterate(rule) === nothing
 end
 
-# An array with the items. When the collection behind the loop does not say the type of its items, the type of the array is the nearest one above them.
-function collect₇₁₂₅(rule::R)::Vector where {R<:ComputedItems}
-    if IteratorEltype(R) isa HasEltype
-        return make_list_of(eltype(R), rule)
-    end
-    return [item for item in rule]
+# An array with the items. As in Julia, the items of a rule, of an `enumerate` and of a `zip` over matrices have rows and columns.
+function collect₇₁₂₅(rule::R)::Array where {R<:ComputedItems}
+    return give_shape(list_items(rule), rule, IteratorSize(R))
 end
 
 const NO_FIRST_ITEM₉₄₅₇ = "collection must be non-empty"
@@ -186,7 +183,7 @@ function fold_rule₉₄₅₈(join::F, measure::G, rule::R, init)::Any where {F
         if next === nothing
             throw(ArgumentError(NO_ITEMS))
         end
-        return fold_later_items(join, measure, rule, next[2], measure(next[1]))
+        return fold_later_items(join, measure, rule, next[2], reduce_first(join, measure(next[1])))
     end
     total = init
     for item in rule
@@ -262,61 +259,78 @@ function add_results₉₄₆₁(change::F, rule::R, init)::Any where {F, R}
     if next !== nothing
         return fold_later_items(+, change, rule, next[2], widen_number(change(next[1])))
     elseif change === identity
-        return add_nothing(rule)
+        return find_empty_result(find_zero, rule)
     end
     throw(ArgumentError(NO_ITEMS))
 end
 
-# The sum of a rule without items. It is known only when no function changes the items, and when they are numbers.
-function add_nothing₉₄₆₂(rule::Generator{I,F})::Any where {I, F}
+# The sum or the product of a rule without items, which `find` gives for the type of the items. It is known only when no function changes the items.
+function find_empty_result₅₇₃₆₈(find::E, rule::Generator{I,F})::Any where {E, I, F}
     if rule.f === identity
-        return add_nothing(rule.iter)
+        return find_empty_result(find, rule.iter)
     end
     throw(ArgumentError(NO_ITEMS))
 end
 
-function add_nothing₉₄₆₂(rule::Filter{F,I})::Any where {F, I}
-    return add_nothing(rule.itr)
+function find_empty_result₅₇₃₆₈(find::E, rule::Filter{F,I})::Any where {E, F, I}
+    return find_empty_result(find, rule.itr)
 end
 
-function add_nothing₉₄₆₂(rule::R)::Any where {R<:ComputedItems}
+function find_empty_result₅₇₃₆₈(find::E, rule::R)::Any where {E, R<:ComputedItems}
     if IteratorEltype(R) isa HasEltype
-        return find_zero(eltype(R))
+        return find(eltype(R))
     end
     throw(ArgumentError(NO_ITEMS))
 end
 
-function add_nothing₉₄₆₂(items::A)::Any where {A}
-    return find_zero(eltype(items))
+function find_empty_result₅₇₃₆₈(find::E, items::A)::Any where {E, A}
+    return find(eltype(items))
 end
 
 # Julia has the type of the items of a tuple from its type. Here the parts give it, and an empty tuple gives no type.
-function add_nothing₉₄₆₂(items::T)::Any where {T<:Tuple}
-    return find_zero(eltype([item for item in items]))
+function find_empty_result₅₇₃₆₈(find::E, items::T)::Any where {E, T<:Tuple}
+    return find(eltype([item for item in items]))
+end
+
+function prod₉₄₄₆(rule::R; init = use_first_item)::Any where {R<:ComputedItems}
+    return multiply_results(identity, rule, init)
+end
+
+function prod₉₄₄₆(change::F, rule::R; init = use_first_item)::Any where {F, R<:ComputedItems}
+    return multiply_results(change, rule, init)
+end
+
+function multiply_results₅₇₃₆₆(change::F, rule::R, init)::Any where {F, R}
+    if init !== use_first_item
+        return fold_rule(multiply_factors, change, rule, init)
+    end
+    next = iterate(rule)
+    if next !== nothing
+        return fold_later_items(multiply_factors, change, rule, next[2],
+                                widen_factor(change(next[1])))
+    elseif change === identity
+        return find_empty_result(find_one, rule)
+    end
+    throw(ArgumentError(NO_ITEMS))
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ a set and a dictionary
 #
 # The items without the ones that are equal to an item before them. All items give the type of the array, as in Julia.
 function unique₈₃₀₀(rule::R)::Vector where {R<:ComputedItems}
-    return unique([item for item in rule])
+    return unique(list_items(rule))
 end
 
 function Set₇₁₀₇(rule::R)::Set where {R<:ComputedItems}
-    return Set([item for item in rule])
+    return Set(list_items(rule))
 end
 
-# The entries of the rule are pairs or tuples with two parts. The first entry gives the types of the dictionary. For an entry with other types, the dictionary gets the nearest types above
-# all keys and above all values.
+# The entries of the rule are pairs or tuples with two parts. When the rule says the type of its items, as a `zip` does, this type gives the types of the dictionary.
 function Dict₇₁₄₁(rule::R)::Dict where {R<:ComputedItems}
-    next = iterate(rule)
-    if next === nothing
-        return make_empty_dictionary(list_no_items(rule))
+    if IteratorEltype(R) isa HasEltype
+        return make_dictionary_of(eltype(R), rule)
     end
-    entry = next[1]
-    check_entry(entry)
-    key, value = entry
-    return fill_dictionary(rule, next[2], start_dictionary(key, value))
+    return collect_dictionary(rule)
 end
 
 # An empty array whose type is the one that the compiler knows for an item.
@@ -406,4 +420,60 @@ end
 function collect₇₁₂₅(rule::Generator{I,F})::Vector where {I<:ProductIterator, F}
     check_dimensions(rule.iter)
     return [item for item in rule]
+end
+
+function make_dictionary_of₂₂₀₀₁(::Type{Tuple{K,V}}, rule::R)::Dict{K,V} where {K, V,
+        R<:ComputedItems}
+    return Dict{K,V}(rule)
+end
+
+function make_dictionary_of₂₂₀₀₁(::Type{Pair{K,V}}, rule::R)::Dict{K,V} where {K, V,
+        R<:ComputedItems}
+    return Dict{K,V}(rule)
+end
+
+function make_dictionary_of₂₂₀₀₁(::Type, rule::R)::Dict where {R<:ComputedItems}
+    return collect_dictionary(rule)
+end
+
+# The first entry gives the types of the dictionary. For an entry with other types, the dictionary gets the nearest types above all keys and above all values.
+function collect_dictionary₂₂₀₀₂(rule::R)::Dict where {R<:ComputedItems}
+    next = iterate(rule)
+    if next === nothing
+        return make_empty_dictionary(list_no_items(rule))
+    end
+    entry = next[1]
+    check_entry(entry)
+    key, value = entry
+    return fill_dictionary(rule, next[2], start_dictionary(key, value))
+end
+
+# The items in a list. When the collection behind the loop does not say the type of its items, the type of the list is the nearest one above them.
+function list_items₂₂₀₀₃(rule::R)::Vector where {R<:ComputedItems}
+    if IteratorEltype(R) isa HasEltype
+        return make_list_of(eltype(R), rule)
+    end
+    return [item for item in rule]
+end
+
+function give_shape₂₂₀₀₄(items::Vector{T}, rule::R, size::IteratorSize)::Vector{T} where {T, R}
+    return items
+end
+
+# The function of `in(x + 1 for x in items)`. A rule holds a closure of the method that writes it, so this method has a written result type.
+function (waiting::Fix2{typeof(in),R})(value::S)::Bool where {R<:ComputedItems, S}
+    return value in waiting.x
+end
+
+# The results of a function for the items of a loop, without `init`. So the value without an `init` has an exact type here, and an executable needs no constructor of a type that only `init` could bring.
+function sum₈₂₆₅(rule::Generator{I,F})::Any where {I, F}
+    return add_results(identity, rule, use_first_item)
+end
+
+function maximum₈₃₀₆(rule::Generator{I,F})::Any where {I, F}
+    return fold_rule(max, identity, rule, use_first_item)
+end
+
+function minimum₇₂₀₁(rule::Generator{I,F})::Any where {I, F}
+    return fold_rule(min, identity, rule, use_first_item)
 end

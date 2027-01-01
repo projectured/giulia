@@ -46,6 +46,7 @@ Executables cannot be profiled yet ([profile.md](../package/runtime/profile.md#l
 | an answer that names a signal, such as `a fault in the server: the process of the request ended with the signal 9` | The process that handled the request ended. The server keeps running, and the store is either as it was before the request or as it should be after it. | Use `show` to see whether the store has the edit. If not, send the request again. For signal 9, check whether the machine ran out of memory. |
 | `database or disk is full`, or `No space left on device` | The disk is full. | Free some space and restart the server ([operation-guide.md](operation-guide.md#when-the-disk-is-full)). |
 | `an offset is outside the code file` | The code file of the store is missing, or does not belong to the database. This happens with an incomplete copy. | Restore the store from a complete copy or from git ([operation-guide.md](operation-guide.md#restoring)). |
+| `the path of the store is too long: …`, exit status 100 | The path of the file `socket` in the store has more than 107 bytes, which is the limit of the system. | Start the store in a folder with a shorter path. |
 | `another server has this store open` | You started a second server for the same store. | Use the one that is running. |
 | `the store has the form …` | The store belongs to another version of Giulia. | See [setup-guide.md](setup-guide.md#a-store-of-another-version). |
 | `the system has no library of LLVM …` | LLVM 20 to 23 is not installed. | Install it, or set `GIULIA_LLVM`. |

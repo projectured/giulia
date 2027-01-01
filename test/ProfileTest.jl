@@ -71,6 +71,22 @@ const STEP_PROGRAM = TEXT_FUNCTIONS * """
     function run_deep_steps(text::String)
         return make_number_text(count_down(1100))
     end
+    function add_listed(numbers...)::Int
+        sum = count_down(3)
+        for index in 1:length(numbers)
+            sum = sum + numbers[index]::Int
+        end
+        return sum
+    end
+    function open_value(value)::Any
+        return value
+    end
+    function call_listed(call)::Int
+        return 1 + call(1)::Int + call(1, 2, 3)::Int + call(1, 2, 3, 4, 5, 6)::Int
+    end
+    function run_steps_with_list(text::String)
+        return make_number_text(call_listed(open_value(add_listed)))
+    end
     function add_in_turns(numbers::Vector{Int}, step::Int)::Int
         for round in 1:3
             push!(numbers, step * count_down(round))
@@ -281,12 +297,13 @@ const MEMORY_PROGRAM = """
         mktempdir() do folder
             path, report = build_step_process(folder), joinpath(folder, "report")
             program = compile_program(STEP_PROGRAM)
-            for (name, result, unknown) in (("run_steps", "239", 0), ("run_steps_with_throw", "103", 1), ("run_deep_steps", "1100", 0), ("run_steps_with_tasks", "778", 1))
+            for (name, result, unknown) in (("run_steps", "239", 0), ("run_steps_with_throw", "103", 1), ("run_deep_steps", "1100", 0), ("run_steps_with_list", "38", 9), ("run_steps_with_tasks", "778", 1))
                 rm(report; force = true)
                 @test withenv(() -> only(run_calls(program, [(name, "")]; runtime_path = path)).text, "STEP_REPORT" => report) == result
                 counts = read_step_report(report)
                 @test counts.wrong == 0
                 # A throw has one stop without a list, between the change of the stack pointer and the jump to the handler.
+                # Each call of a value with `...` has three stops without a list, behind the call in `call_list_entry`.
                 @test counts.unknown == unknown
                 @test counts.right > 0.7 * counts.stop_count
                 @test counts.right + counts.unknown + counts.outside == counts.stop_count

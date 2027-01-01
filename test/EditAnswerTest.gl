@@ -191,6 +191,51 @@ function test_field_type_with_error_blocks_tests()
         """), "{\"program\": 2, \"changes\": [{\"slot\": \"Holder\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"Wrong\", \"change\": \"added\", \"version\": 1}, {\"slot\": \"copy_holder(Holder)\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"main.gl\", \"change\": \"added\"}, {\"slot\": \"make_holder()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": null}}, {\"slot\": \"test_holder()\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": null}}], \"errors\": [{\"slot\": \"Wrong\", \"line\": 1, \"message\": \"Wrong holds itself\"}], \"blocked_count\": 3, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [{\"test\": \"test_holder()\", \"error_in\": \"Wrong\"}], \"compiled_count\": 0, \"ran_count\": 0}}\n")
 end
 
+# Seven types without an order in the program: their long numbers are random, so without the order of the names a text has the right one in 1 of 5,040 stores.
+const PLANTS = """
+    struct Yew end
+    struct Oak end
+    struct Fir end
+    struct Elm end
+    struct Cedar end
+    struct Birch end
+    struct Ash end
+    struct PlantUnion{A,B} end
+    """
+
+# The types of a union have the order of their names in each text: in a slot, in a message, in the braces of another type, and also when the edit deleted the types. A type of the program whose
+# name ends with `Union` keeps the order of its parts, and so does a text of the program.
+function test_types_of_union_in_order_of_names()
+    declares(outside_effect)
+    server = make_test_server()
+    plants = "Union{Nothing,Ash,Birch,Cedar,Elm,Fir,Oak,Yew}"
+    boxes = "Union{Nothing,Float64,Vector{Union{Ash,Yew}},Vector{Union{Birch,Oak}}}"
+    answer = set_main(server, combine_texts([PLANTS, """
+        function count_plants(plant::Union{Yew,Oak,Nothing,Fir,Elm,Cedar,Birch,Ash})::Int
+            return plant
+        end
+        function count_boxes(boxes::Vector{Union{Vector{Union{Yew,Ash}},Vector{Union{Oak,Birch}},Float64,Nothing}})::Int
+            return boxes
+        end
+        function count_pairs(pair::PlantUnion{Yew,Ash})::Int
+            return pair
+        end
+        """]))
+    parts = String[]
+    for slot in [combine_texts(["count_plants(", plants, ")"]), combine_texts(["count_boxes(Vector{", boxes, "})"]), "count_pairs(PlantUnion{Yew,Ash})"]
+        push!(parts, combine_texts(["{\"slot\": \"", slot, "\", \"change\": \"added\""]))
+    end
+    check_text(show_errors(answer), combine_texts(["count_boxes(Vector{", boxes, "}): the result of count_boxes(Vector{", boxes, "}) is Int, boxes gives Vector{", boxes, "}\n",
+                                                   "count_pairs(PlantUnion{Yew,Ash}): the result of count_pairs(PlantUnion{Yew,Ash}) is Int, pair gives PlantUnion{Yew,Ash}\n",
+                                                   "count_plants(", plants, "): the result of count_plants(", plants, ") is Int, plant gives ", plants]))
+    check_parts(answer, parts)
+    answer = change_main(server, "set", ["--whole"], "# group main.gl\n\nconst A = 1\n")
+    check_parts(answer, [combine_texts(["{\"slot\": \"count_plants(", plants, ")\", \"change\": \"removed\""]), combine_texts(["{\"slot\": \"count_boxes(Vector{", boxes, "})\", \"change\": \"removed\""])])
+    check_parts(set_main(server, "function test_text()\n    if A == 1\n        error(\"no Union{Yew,Ash}\")\n    end\n    return true\nend\n"), ["no Union{Yew,Ash}"])
+    end_test_server(server)
+    return true
+end
+
 const HOLDER_TEST = "function is_holder(x)\n    return x isa Holder\nend\nfunction test_holder()\n    return !is_holder(1)\nend\n"
 
 # A field that is an address needs only the names of its types. No value of `Holder` can exist, and `x isa Holder` needs its description all the same.
@@ -232,10 +277,24 @@ function test_answers_of_struct_that_whole_text_leaves_out()
     return true
 end
 
+# The store keeps the exact code of `wrap` for a `Gone` with a closure, and the edit takes the struct `Gone` away. The layout of `Box{Gone{…}}` has no error, because only the check of a method
+# knows the layout of a closure.
+function test_edit_takes_a_struct_with_a_closure_away_from_the_braces_of_an_exact_code()
+    declares(outside_effect)
+    box = "struct Box{T}\n    value::T\nend\n\nfunction wrap(value::T)::Box{T} where {T}\n    return Box{T}(value)\nend\n\n"
+    use = "struct Gone{T}\n    change::T\nend\n\nfunction test_wrap()\n    number = 2\n    change = wrap(Gone(value -> value + number)).value.change\n    return change(1) == 3\nend\n"
+    server = make_test_server()
+    for (text, passed) in [(combine_texts([box, use]), 1), (combine_texts([box, replace_text(use, "Gone", "Other")]), 1), (box, 0)]
+        check_parts(change_main(server, "set", ["main.gl", "--whole", "--all"], text), ["\"errors\": []", combine_texts(["\"passed\": ", make_number_text(passed)])])
+    end
+    end_test_server(server)
+    return true
+end
+
 # A server whose branch `main` has the program 2, from which two branches start.
 function make_point_server()::TestServer
     server = make_test_server()
-    change_good(server, "main", "set", String[], "struct Side\n    s::Int\nend\nstruct Point\n    x::Int\n    y::Side\nend\nconst quiet = restrictions(reads_only)\nkeeps(f, quiet)\nfunction f(x::Int)\n    return x\nend\n")
+    change_good(server, "main", "set", String[], "struct Side\n    s::Int\nend\nstruct Point\n    x::Int\n    y::Side\nend\nconst quiet = restrictions(!writes)\nkeeps(f, quiet)\nfunction f(x::Int)\n    return x\nend\n")
     ask_good(server, ["branch", "agent", "main"], "")
     return server
 end
@@ -247,7 +306,7 @@ function test_method_brings_deleted_struct_back()
     edit_example(server, "agent", "delete", ["Point"], "")
     check_text(ask_good(server, ["set", "agent", "--from", "2"], "function Point(x::Bool)\n    return Point(1, Side(2))\nend\n"), "{\"program\": 4, \"merged\": {\"program\": 5, \"with\": 3}, \"changes\": [{\"slot\": \"Point\", \"change\": \"added\", \"version\": 2}, {\"slot\": \"Point(Bool)\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Point\"}, \"callers\": []}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
     check_text(ask_server(server, ["show", "agent", "Point"]), "{\"program\": 5, \"slot\": \"Point\", \"group\": \"main.gl\", \"text\": \"struct Point\\n    x::Int\\n    y::Side\\nend\", \"errors\": [], \"blocked_by\": null}\n")
-    check_text(ask_server(server, ["show", "agent", "--numbers"]), "# program 5, groups: main.gl\n\n# group main.gl\n\nstruct Side₁\n    s₆::Int\nend\n\nstruct Point₃\n    x₇::Int\n    y₈::Side\nend\n\nconst quiet₄ = restrictions(reads_only)\n\nkeeps(f₅, quiet)\n\nfunction f₅(x::Int)\n    return x\nend\n\nfunction Point₃(x::Bool)\n    return Point(1, Side(2))\nend\n")
+    check_text(ask_server(server, ["show", "agent", "--numbers"]), "# program 5, groups: main.gl\n\n# group main.gl\n\nstruct Side₁\n    s₆::Int\nend\n\nstruct Point₃\n    x₇::Int\n    y₈::Side\nend\n\nconst quiet₄ = restrictions(!writes)\n\nkeeps(f₅, quiet)\n\nfunction f₅(x::Int)\n    return x\nend\n\nfunction Point₃(x::Bool)\n    return Point(1, Side(2))\nend\n")
     end_test_server(server)
     return true
 end
@@ -525,6 +584,176 @@ function test_warning_has_line_of_newest_text()
     change_main(server, "rename", ["combine", "join_shapes"], "")
     check_text(list_warnings(set_main(server, replace_text(OTHER_FUNCTION, "1", "2"))), "combine_all(Shape, Shape) 3 join_shapes")
     check_text(list_warnings(set_main(server, "# Join two shapes.\nfunction combine_all(a::Shape, b::Shape)\n    return join_shapes(a, b)\nend\n")), "combine_all(Shape, Shape) 3 join_shapes")
+    end_test_server(server)
+    return true
+end
+
+# A function with a warning in its exact code for `Shape`, and no warning in its general code.
+const EXACT_CODE_WITH_WARNING = """
+    struct Holder{T}
+        value::T
+    end
+    function combine_parts(holder::Holder{T}) where {T}
+        return combine(holder.value, holder.value)
+    end
+    function find_broken()
+        return missing()
+    end
+    """
+
+# The functions with a warning of this exact code in an answer, each with the line of its call, in the order of their names.
+function list_exact_callers(answer::String)::String
+    callers = String[]
+    for name in ["behind", "direct", "through"]
+        for line in 1:4
+            if has_text_part(answer, combine_texts(["{\"slot\": \"", name, "()\", \"line\": ", make_number_text(line), ", \"message\": \"combine_parts(Holder{T}) with T = Shape, line 2: the call combine(Shape, Shape) fits "]))
+                push!(callers, combine_texts([name, " ", make_number_text(line)]))
+            end
+        end
+    end
+    return join_texts(callers, ", ")
+end
+
+# A function asks for no result type behind its first call of a function with an error, and the warning stands at this later call too. A caller that comes or goes changes the list.
+function test_warning_of_exact_code_stands_at_each_caller()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, combine_texts([CALL_WITHOUT_WINNER, EXACT_CODE_WITH_WARNING]))
+    check_text(list_exact_callers(set_main(server, "function direct()\n    return combine_parts(Holder{Shape}(Box(1)))\nend\n")), "direct 2")
+    check_text(list_exact_callers(set_main(server, "function behind()\n    find_broken()\n    return combine_parts(Holder{Shape}(Box(1)))\nend\n")), "behind 3, direct 2")
+    check_text(list_exact_callers(set_main(server, "function through()\n    call = () -> combine_parts(Holder{Shape}(Box(1)))\n    return call()\nend\n")), "behind 3, direct 2, through 2")
+    check_text(list_exact_callers(set_main(server, "function direct()\n    return 1\nend\n")), "behind 3, through 2")
+    check_text(list_exact_callers(set_main(server, "function behind()\n    find_broken()\n    return 2\nend\n")), "through 2")
+    check_text(list_exact_callers(set_main(server, "function through()\n    return 3\nend\n")), "")
+    end_test_server(server)
+    return true
+end
+
+# An edit takes the only call of a method with a type parameter away, and the exact code of this method stays in the store. Then the method is a caller as in a new store with the same program, where
+# nobody asks for this code. An edit that takes the call away in the same step still names it as a caller from before.
+function test_code_that_nothing_calls_gives_no_caller()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, """
+        struct Pebble
+            size::Int
+        end
+        function measure(pebble::Pebble)
+            return pebble.size
+        end
+        function weigh(pebble::P) where {P<:Pebble}
+            return measure(pebble)
+        end
+        function use()
+            return weigh(Pebble(1))
+        end
+        """)
+    ask_good(server, ["branch", "other", "main"], "")
+    check_parts(ask_server(server, ["show", "main", "measure(Pebble)"]), ["\"callers\": [\"weigh(Pebble)\"]"])
+    change_main(server, "delete", ["use()"], "")
+    check_parts(ask_server(server, ["show", "main", "measure(Pebble)"]), ["\"callers\": []"])
+    new_measure = "function measure(pebble::Pebble)\n    return \"a\"\nend\n"
+    check_parts(change_main(server, "set", String[], new_measure), ["\"new\": \"String\"}, \"callers\": []"])
+    both = change_branch(server, "other", "set", String[], combine_texts([new_measure, "function use()\n    return 1\nend\n"])).text
+    end_test_server(server)
+    return check_parts(both, ["\"new\": \"String\"}, \"callers\": [\"weigh(Pebble)\"]"])
+end
+
+# ------------------------------------------------------------------------------------------------ the field of a use in a function that can not run
+
+const ENTRY_PROGRAM = """
+    struct Entry
+        path::Int
+    end
+
+    function find_entry(entry::Entry, step)::Any
+        return entry
+    end
+
+    function use_entry(entry::Entry, value::Int)
+        return entry.path
+    end
+
+    function test_use_entry()
+        return use_entry(Entry(1), 1) == 1
+    end
+    """
+
+const STEPS = "function get_steps(value::Int)\n    return [value]\nend\n"
+const STEPS_WITH_ERROR = "function get_steps(value::Int)\n    return [value, missing_name(value)]\nend\n"
+
+# A function that gives its object another value before it reads the field. Without the type of each call, the object seems to be an `Entry` at each place.
+function make_entry_use(change::String)::String
+    return combine_texts(["function use_entry(entry::Entry, value::Int)\n    ", change, "\n    return entry.path\nend\n"])
+end
+
+# Stop the test when `use_entry` has an error at the end of an edit, or when its text shows the number of a field: the object can be each value, so the use means no field of one struct.
+function check_open_field(server::TestServer, answer::String)
+    check_parts(answer, ["\"errors\": []"])
+    check_parts(ask_server(server, ["show", "main", "use_entry(Entry, Int)"]), ["entry.path\\n", "\"errors\": []"])
+    check_parts(ask_server(server, ["test", "main", "--again", "--all"]), ["\"passed\": 1, \"changed\": [], \"problems\": []"])
+end
+
+# A use gets no field while an error hides the type of a value of its object, when the error comes before the use and when it comes after it.
+function test_use_behind_error_gets_no_field()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, ENTRY_PROGRAM)
+    for change in ["for step in get_steps(value)\n        entry = find_entry(entry, step)\n    end",
+                   "entry = find_entry(entry, get_steps(value))",
+                   "if length(get_steps(value)) > 0\n        entry = find_entry(entry, value)\n    end",
+                   "other = entry\n    change_it = () -> begin\n        for step in get_steps(value)\n            other = find_entry(entry, step)\n        end\n    end\n    change_it()\n    entry = other"]
+        set_main(server, STEPS_WITH_ERROR)
+        set_main(server, make_entry_use(change))
+        check_open_field(server, set_main(server, STEPS))
+        set_main(server, STEPS_WITH_ERROR)
+        check_open_field(server, set_main(server, STEPS))
+    end
+    end_test_server(server)
+    return true
+end
+
+# The same when the called function has the error itself, and when the function or the type comes after the use.
+function test_use_before_called_function_gets_no_field()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, ENTRY_PROGRAM)
+    set_main(server, "function read_entry(entry::Entry)\n    return missing_name(entry)\nend\n")
+    set_main(server, make_entry_use("entry = read_entry(entry)"))
+    check_open_field(server, set_main(server, "function read_entry(entry::Entry)\n    return find_entry(entry, 1)\nend\n"))
+    set_main(server, make_entry_use("entry = read_later(entry)"))
+    check_open_field(server, set_main(server, "function read_later(entry::Entry)::Any\n    return entry\nend\n"))
+    set_main(server, make_entry_use("entry = Holder(entry).entry"))
+    check_open_field(server, set_main(server, "struct Holder\n    entry::Any\nend\n"))
+    end_test_server(server)
+    return true
+end
+
+# A generator gives its closure the items of a list. While `list_entries` has an error, nobody knows their type, so the use that has its field already is no error.
+function test_use_in_generator_behind_error_is_no_error()
+    declares(outside_effect)
+    server = make_test_server()
+    entries = "function list_entries(value::Int)\n    return [Entry(value)]\nend\n"
+    set_main(server, combine_texts([ENTRY_PROGRAM, "\nfunction Base.Generator(change, items)\n    return [change(item) for item in items]\nend\n\n", entries]))
+    for text in ["(item.path for item in list_entries(value))[1]", "(item.path for item in (Entry(other.path) for other in list_entries(value)))[1]"]
+        check_open_field(server, set_main(server, make_entry_use(combine_texts(["entry = Entry(", text, ")"]))))
+        answer = set_main(server, replace_text(entries, "Entry(value)", "missing_name(value)"))
+        check_parts(answer, ["\"errors\": [{\"slot\": \"list_entries(Int)\", \"line\": 2, \"message\": \"there is no function or struct missing_name\"}], \"blocked_count\": 2"])
+        check_open_field(server, set_main(server, entries))
+    end
+    end_test_server(server)
+    return true
+end
+
+# The same when one branch has the use behind the error, and a merge brings the repair of another branch.
+function test_merge_brings_repair_to_use_behind_error()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, combine_texts([ENTRY_PROGRAM, "\n", STEPS_WITH_ERROR]))
+    ask_good(server, ["branch", "agent", "main"], "")
+    change_branch(server, "agent", "set", String[], STEPS)
+    set_main(server, make_entry_use("entry = find_entry(entry, get_steps(value))"))
+    check_open_field(server, ask_good(server, ["merge", "agent", "main"], ""))
     end_test_server(server)
     return true
 end

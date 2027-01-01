@@ -185,6 +185,9 @@ function list_number_cases()
         add_pairs!(expression, REAL_NUMBERS, REAL_NUMBERS)
     end
     foreach(expression -> add_pairs!(expression, INTEGERS, INTEGERS), ("a & b", "a | b", "xor(a, b)", "a << b", "a >> b", "a >>> b"))
+    for (expressions, types) in ((("+a", "*(a)"), REAL_NUMBERS), (("|(a)", "(&)(a)", "xor(a)"), INTEGERS)), expression in expressions, type in types
+        push!(cases, NumberCase([type], "return $expression"))
+    end
     add_pairs!("a ^ b", INTEGERS, INTEGERS)
     # Outside of these exponents, Julia computes the power of a float with `log` and `exp`.
     add_pairs!("a ^ b", FLOATS, INTEGERS; needs = "b >= -4096 && b <= 24576")

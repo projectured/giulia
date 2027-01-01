@@ -2147,8 +2147,9 @@ get_color(::Val{:dark}) = 0
 - **A type as a function,** as in `map(Label, texts)`, calls the constructor. Section 18 left this to this step.
 - **`get_type_without_braces(Box{Int})` gives `Box`.** It takes the place of `Base.typename(T).wrapper`, and stock Julia gets a function with this name for the comparisons. The type of `Box` as a value
   is `UnionAll`, as in Julia.
-- **`typename`, `unwrap_unionall` and `.parameters` stay out.** This answers proposal P8 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided). The converter lists each
-  place that has one, and the port gives it another form.
+- **`typename` and `unwrap_unionall` stay out.** This answers proposal P8 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided). The converter lists each
+  place that has one, and the port gives it another form. `T.parameters` was a part of this answer until the types had parameters. The branch `parameters-of-a-type` adds it: a tuple with the types and the
+  values, where Julia has a `Core.SimpleVector`. The coordinator gave the work to the session "Giulia operation functions" on 2026-12-31, because 5 functions of the editor read the field.
 
 ### The cost of an edit with type parameters
 
@@ -3000,6 +3001,9 @@ What the language has for open values then does the work: a field by its name, a
   - *`iterate` of the language takes an array whose type of the elements only the run knows,* as `for` does. An own `iterate(items::Wrap{T}) where {T}` often gives the loop to the array in the struct with
     `iterate(items.values)`, and its general code stopped there. The tree of the language is the same one as for an exact array.
   - *The text of a stop names "a later part of step 4",* because part 3 does not bring `T(value)`, `string(T)`, `invoke` and a type parameter whose value is a tuple.
+  - *A type parameter as a value in a general code,* such as `(T, 1)`, `Any[T]`, `string(T)`, `typeof(T)` and `T(size)`, came later, with the branch `type-parameter-as-a-value` (2026-12-31). The code of these forms
+    could ask the run for the type before that. Only the list of the places in `names_run_type` of `compiler/Stop.gl` did not have them. `TypeValueTest` compares them with stock Julia. The functions that read the
+    type itself, such as `parse(T, text)` and `round(T, number)`, still stop, and so does a closure with `T` as the type of an argument.
   - *The names of the types that a run makes had no limit* (fault 62, found by the session "Giulia adversarial"). A method that gives `Two{T,T}(value, value)` in a loop makes a name that is two times as long in each step:
     2.8 GB after 25 steps, outside of the memory limit of a run, so an executable could take the memory of the machine. Now all these names have at most 16 MB together, which is 256 bytes for each of the 65,536 types.
     The number of 16 MB is a proposal of the assistant. The run counts the bytes before it writes a name. Stock Julia has no such limit. An instance makes no type, so it stops at the first one and answers the next request.
@@ -3640,7 +3644,7 @@ limit of 3,500 MB, so it is two files now.
 | `kind{V}` with `Tuple`, `Union` or `NamedTuple` in `kind` | "types in the braces of Tuple, when only the run knows this name, are not in the language yet" | gap |
 | `kind{V}` with a struct that takes no types | "the type Label takes no types in braces, as in Julia" | rule: the run ends, and Julia throws a `TypeError`. This is a choice of the assistant |
 | `kind{1}`, `kind{true}` | "the value 1 in braces at the place of a type is not in the language yet" | gap: `Box{1}` by its name has it too |
-| `type(values...)` and `action(values...)` with more than 12 values | "the call of a value with a list of more than 12 values is not in the language yet" | gap |
+| `type(values...)` and `action(values...)` with more than 12 values | the same as Julia, by the entry for each count of values ([decision 335](../../documentation/design/architecture-decisions.md#335-a-type-that-only-the-run-knows-is-a-function)) | repaired, fault 611 |
 | `kind{V}` with fewer types than `kind` takes, such as `Two{Int}` | "Two with fewer types in its braces than it takes, when only the run knows them, is not in the language yet" | gap: `Two{Int}` by its name is a value |
 | `result = action(values...)` with a function that gives no value | "the called function gives no value, and the place of its call needs one" | rule: [decision 131](../../documentation/design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none) |
 

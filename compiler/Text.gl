@@ -55,13 +55,16 @@ function append_number!(bytes::Vector{UInt8}, number::Int)
     if number > 0
         rest = 0 - number
     end
-    digits = UInt8[]
-    while rest < 0 || length(digits) == 0
-        push!(digits, UInt8(48 - rem(rest, 10)))
-        rest = div(rest, 10)
+    start = length(bytes)
+    push!(bytes, UInt8(48))
+    first_part = div(rest, 10)
+    while first_part < 0
+        push!(bytes, UInt8(48))
+        first_part = div(first_part, 10)
     end
-    while length(digits) > 0
-        push!(bytes, pop!(digits))
+    for place in 0:(length(bytes) - start - 1)
+        bytes[length(bytes) - place] = UInt8(48 - rem(rest, 10))
+        rest = div(rest, 10)
     end
 end
 
@@ -70,21 +73,73 @@ function make_text(bytes::Vector{UInt8})
     return String(copy(bytes))
 end
 
+# A text with a line for each number of a list. No number is below 0. The list of bytes has its full size from the start, because such a text can have some hundred lines.
+function make_number_lines(numbers::Vector{Int})
+    size = length(numbers)
+    for number in numbers
+        size = size + count_digits(number)
+    end
+    bytes = Vector{UInt8}(undef, size)
+    # The digits of a number come from its end, so the lines do too.
+    place = size
+    for index in 1:length(numbers)
+        rest = numbers[length(numbers) + 1 - index]
+        bytes[place] = UInt8(10)
+        place = place - 1
+        while rest > 9
+            next = div(rest, 10)
+            bytes[place] = UInt8(48 + rest - 10 * next)
+            place = place - 1
+            rest = next
+        end
+        bytes[place] = UInt8(48 + rest)
+        place = place - 1
+    end
+    return String(bytes)
+end
+
+function count_digits(number::Int)
+    count = 1
+    rest = number
+    while rest > 9
+        count = count + 1
+        rest = div(rest, 10)
+    end
+    return count
+end
+
 function make_number_text(number::Int)
     bytes = UInt8[]
     append_number!(bytes, number)
     return make_text(bytes)
 end
 
+# The list of bytes has its full size from the start, because the compiler joins and cuts texts all the time.
 function join_texts(texts::Vector{String}, separator::String)
-    bytes = UInt8[]
+    if length(texts) == 0
+        return ""
+    end
+    count = (length(texts) - 1) * ncodeunits(separator)
+    for text in texts
+        count = count + ncodeunits(text)
+    end
+    bytes = Vector{UInt8}(undef, count)
+    place = 0
     for index in 1:length(texts)
         if index > 1
-            append_text!(bytes, separator)
+            place = put_text!(bytes, place, separator)
         end
-        append_text!(bytes, texts[index])
+        place = put_text!(bytes, place, texts[index])
     end
-    return make_text(bytes)
+    return String(bytes)
+end
+
+# Write a text behind the first `place` bytes of a list, and return the count of the bytes before the next one.
+function put_text!(bytes::Vector{UInt8}, place::Int, text::String)
+    for index in 1:ncodeunits(text)
+        bytes[place + index] = codeunit(text, index)
+    end
+    return place + ncodeunits(text)
 end
 
 function combine_texts(texts::Vector{String})
@@ -104,11 +159,14 @@ function count_letters(text::String)
 end
 
 function get_text_part(text::String, first::Int, last::Int)
-    bytes = UInt8[]
-    for index in first:last
-        push!(bytes, codeunit(text, index))
+    if last < first
+        return ""
     end
-    return make_text(bytes)
+    bytes = Vector{UInt8}(undef, last - first + 1)
+    for index in 1:length(bytes)
+        bytes[index] = codeunit(text, first - 1 + index)
+    end
+    return String(bytes)
 end
 
 # The same as `has_text_at` for the first byte. Most questions about a slot or a type call it, so it has a loop of its own.
