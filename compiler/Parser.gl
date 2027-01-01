@@ -28,7 +28,7 @@ const MAINTAINS_FORM = "write what each value of a struct keeps as `maintains(Li
 const PRECOMPILE_FORM = "write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: the function, and the types in parentheses with a `,` after a single one"
 const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(!outside_effect, exact_types)`, with words of the language and names of other sets"
 const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`"
-const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
+const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `\\\$` and ``\\` ``, or with its number, as `\\x41` or `\\u00e9`"
 const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(=)`, or `Symbol(text)` for each other text"
 const DESCRIPTION_FORM = "a text stands only above a function, a struct, a type, a constant or a field, and it holds no value: write `\\\$` for the sign"
 const MARK_FORM = "write `@inline` or `@inbounds` right before a method, a statement, a call or another operation, in the same line, and only one of them"
@@ -48,7 +48,7 @@ const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(wi
 const NAME_FROM_VALUE_FORM = "`=>` in a tuple with names is not in the language yet; write each part, as in `(width = 3, height = 4)`"
 const LIST_OF_NAMES_FORM = "write a list of names behind a `;`, as in `(; width = 3, options...)`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
-const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
+const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `\\\$`, ``\\` ``, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
 const TEXT_VALUE_FORM = "write `\\\$` for the sign, or `\$name` or `\$(value)` for a value"
 const TEXT_NAME_FORM = "write `\$(name)` when another letter, a digit or a `!` follows the name directly"
 const TEXT_CODE_FORM = "`\$(…)` holds one value"
@@ -4591,7 +4591,7 @@ function find_escaped_byte(letter::Int)
         return 11
     elseif letter == 102
         return 12
-    elseif letter == 92 || letter == 34 || letter == 36 || letter == 39
+    elseif letter == 92 || letter == 34 || letter == 36 || letter == 39 || letter == 96
         return letter
     end
     return 0

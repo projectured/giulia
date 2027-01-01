@@ -545,7 +545,7 @@ function has_special_letter(text::String, first::Int, last::Int)
         if get_byte(text, place) == 92
             place = place + 1
             byte = get_byte(text, place)
-            if is_byte_in(byte, "xuUeabfv") || byte == 39 && get_byte(text, first) != 39
+            if is_byte_in(byte, "xuUeabfv") || byte == 96 || byte == 39 && get_byte(text, first) != 39
                 return true
             end
         end

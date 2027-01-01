@@ -339,6 +339,12 @@ using Random: MersenneTwister
     @test compare_statements(statements) == (; accepted = length(statements), rejected = 0, stricter = 0, different = 0)
     @test compare_printed("function f(a)\n $statement\n return x\nend" for statement in statements) == (; accepted = length(statements), different = 0)
     @test compare_statements(["x = :true(1)", "x = : true", "x = quote\n f(:true)\nend"]).accepted == 0
+    # A `\`` is a letter in a text and in a character. The text of the program keeps the `\`.
+    places = ["x = \"a\\`b\\`\"", "x = \"\"\"\n    \\`a\\`\n    \"\"\"", "x = \"\\`\$(a)\\`\"", "x = '\\`'", "x = ['\\`', \"\\`\"]", "@m \"\\`\""]
+    @test compare_statements(places) == (; accepted = length(places), rejected = 0, stricter = 0, different = 0)
+    described = ["\"\"\"Gives the \\`value\\`\"\"\"\nstruct A\n value::Int\nend", "\"Gives the \\`value\\`\"\nf(x) = x", "struct A\n \"the \\`value\\`\"\n value::Int\nend"]
+    @test compare_readers(described) == (; accepted = length(described), rejected = 0, stricter = 0, different = 0)
+    @test compare_printed([described; ["function f(a)\n $place\n return x\nend" for place in places]]) == (; accepted = length(described) + length(places), different = 0)
     # Behind a name in a text, a sign such as `→` ends the name. Julia refuses other signs there, such as `—`, and each letter that a name can have.
     texts = [replace(place, "#" => letter) for letter in ("→", "…", "·", "«", "±", "≤", "∈", "\u300c") for place in ("x = \"\$a#\"", "x = \"#\$a# \$(a)#\$b\"", "x = \"\"\"\n    \$a#\n    \"\"\"", "x = `ls \$a#`")]
     @test compare_statements(texts).different == 0
