@@ -63,13 +63,19 @@ function ends_with_select_slot(names::TextTable, slots::Vector{Int})
     return length(slots) > 0 && has_slot_start(names, slots[length(slots)], SELECT_SLOT_START)
 end
 
+# Whether a method can have a type such as `Type{Label}`. The slot of one that has it has the text `Type` or `Val` too, or a name for such a type, so the method of any other slot needs no
+# look at its signature.
+function can_name_selecting_type(program::Program, method::Int)
+    names = program.names
+    text = get_text(names, method)
+    return find_part(text, "Type", 1) != 0 || find_part(text, "Val", 1) != 0 || !has_same_numbers(get_slot_types(names, method), get_method_types(program, method))
+end
+
 # Whether one of some methods has a type such as `Type{Label}`, so the types that are the values of a call select its method.
 function selects_by_types(program::Program, methods::Vector{Int})
     names = program.names
     for method in methods
-        # The slot of a method with a `Type{T}` or a `Val{T}` has the text `Type` or `Val` too, so the method of any other slot needs no look at its signature.
-        text = get_text(names, method)
-        if (find_part(text, "Type", 1) != 0 || find_part(text, "Val", 1) != 0) && has_selecting_type(names, ask_signature(program, get_positional_slot(names, method)).types)
+        if can_name_selecting_type(program, method) && has_selecting_type(names, ask_signature(program, get_positional_slot(names, method)).types)
             return true
         end
     end
@@ -256,7 +262,7 @@ function list_methods(program::Program, name::Int)
     return methods
 end
 
-# Whether a method of a struct calls `new`. The struct of an `Array` counts as one with such a method, also in a program without it: in Julia, no method takes the values of its fields.
+# Whether a method of a struct calls `new`, or whether the struct has a `global`. The struct of an `Array` counts as one with such a method, also in a program without it: in Julia, no method takes the values of its fields.
 function has_inner_method(program::Program, name::Int)
     if get_type_name(program.names, name) == NAME_ARRAY
         return true
@@ -264,6 +270,24 @@ function has_inner_method(program::Program, name::Int)
     for method in ask_methods(program, name)
         if has_call_of_new(ask(program, ASK_TREE, method))
             return true
+        end
+    end
+    return has_global_in_text(ask(program, ASK_TREE, get_type_name(program.names, name)))
+end
+
+# Whether the text of a tree has a `NODE_GLOBAL`. As `has_call_of_new`, it makes no tree.
+function has_global_in_text(text::String)
+    place = 1
+    while place <= ncodeunits(text)
+        kind = get_byte(text, place)
+        place = place + 1
+        if kind == NODE_GLOBAL
+            return true
+        elseif kind != NODE_END
+            while get_byte(text, place) != 0
+                place = place + 1
+            end
+            place = place + 1
         end
     end
     return false
@@ -953,7 +977,7 @@ end
 # `Type{<:Item}`.
 function can_meet(program::Program, type::Int, other::Int)::Bool
     names = program.names
-    if is_subtype(program, type, other) || is_subtype(program, other, type)
+    if type == NAME_ANY || other == NAME_ANY || is_subtype(program, type, other) || is_subtype(program, other, type)
         return true
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
@@ -1038,6 +1062,45 @@ function can_fit_written_tuple(program::Program, type::Int, method::Int, index::
     return false
 end
 
+# The types of a call, where the limit of an open type stands for this type: each value of the open type has the limit too.
+function list_type_limits(names::TextTable, types::Vector{Int})
+    limits = Int[]
+    for type in types
+        if is_unknown_type(names, type)
+            push!(limits, get_unknown_limit(names, type))
+        else
+            push!(limits, type)
+        end
+    end
+    return limits
+end
+
+# Whether some values with the types of a call can fit a method. It compares all types, so `list_possible_methods` asks it only for a method that is not apart from the call (`has_apart_type`).
+function can_fit_method(program::Program, call::Int, method::Int)
+    names = program.names
+    types = get_slot_types(names, call)
+    written = list_written_places(names, call)
+    method_types = find_widest_types(program, method)
+    written_types = get_method_types(program, method)
+    if length(method_types) != length(types) || !fits_called_type(program, find_function_name(program, call), method)
+        return false
+    end
+    for index in 1:length(types)
+        can_fit = true
+        if has_number(written, index)
+            can_fit = is_subtype(program, types[index], method_types[index]) ||
+                      written_types[index] != method_types[index] && can_fit_written_tuple(program, types[index], method, index, method_types[index]) &&
+                      is_subtype(program, open_written_tuples(program, types[index]), open_written_tuples(program, method_types[index]))
+        elseif !can_meet(program, types[index], method_types[index])
+            can_fit = written_types[index] != method_types[index] && can_fit_written_tuple(program, types[index], method, index, method_types[index])
+        end
+        if !can_fit
+            return false
+        end
+    end
+    return true
+end
+
 function list_possible_methods(program::Program, call::Int)::Vector{Int}
     names = program.names
     if has_keyword_part(names, call)
@@ -1048,23 +1111,11 @@ function list_possible_methods(program::Program, call::Int)::Vector{Int}
         return slots
     end
     types = get_slot_types(names, call)
-    written = list_written_places(names, call)
+    chains = list_name_chains(program, list_type_limits(names, types), Int[])
     possible = Int[]
     name = find_function_name(program, call)
     for method in list_reachable_methods(program, name, types)
-        method_types = find_widest_types(program, method)
-        written_types = get_method_types(program, method)
-        can_fit = length(method_types) == length(types) && fits_called_type(program, name, method)
-        for index in 1:length(types)
-            if can_fit && has_number(written, index)
-                can_fit = is_subtype(program, types[index], method_types[index]) ||
-                          written_types[index] != method_types[index] && can_fit_written_tuple(program, types[index], method, index, method_types[index]) &&
-                          is_subtype(program, open_written_tuples(program, types[index]), open_written_tuples(program, method_types[index]))
-            elseif can_fit && !can_meet(program, types[index], method_types[index])
-                can_fit = written_types[index] != method_types[index] && can_fit_written_tuple(program, types[index], method, index, method_types[index])
-            end
-        end
-        if can_fit || has_unchecked_type(program, method)
+        if !has_apart_type(program, chains, get_slot_types(names, method)) && can_fit_method(program, call, method) || has_unchecked_type(program, method)
             push!(possible, method)
         end
     end

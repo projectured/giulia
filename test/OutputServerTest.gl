@@ -41,7 +41,7 @@ const PRINT_PROGRAM = """
     end
 
     function read_quietly(source::Source)
-        declares(no_outside_effect)
+        declares(!outside_effect)
         return read_source(source)
     end
 
@@ -164,7 +164,7 @@ function test_kept_result_of_print()
     facts = ask_server(server, ["explain", "main", "show_lines", "--facts"])
     end_test_server(server)
     check_text(answer, "{\"passed\": 1, \"problems\": [], \"blocked\": [], \"compiled\": [], \"ran\": []}\n")
-    for fact in ["no_outside_effect", "same_result"]
+    for fact in ["!outside_effect", "same_result"]
         place = find_text_place(facts, combine_texts(["\"", fact, "\": {\"value\": \"no\", \"cause\": [{"]), 1)
         cause = get_text_part(facts, place, find_text_place(facts, "}", place))
         check_parts(cause, ["\"line\": 4, ", "`println` has an effect outside of the program"])
@@ -208,7 +208,7 @@ function test_output_of_requests()
     # A name of the program stands in the text as the program printed it.
     check_text(show_evaluation(server, "println(:show_lines)\nreturn 1"), "1 | show_lines\\n")
     # The run of a request says which method broke its promise.
-    check_text(show_evaluation(server, "read_quietly(make_source(2))"), "stopped `read_quietly(Source)` declares `no_outside_effect`, and its run called the function `println`")
+    check_text(show_evaluation(server, "read_quietly(make_source(2))"), "stopped `read_quietly(Source)` declares `!outside_effect`, and its run called the function `println`")
     end_test_server(server)
     return true
 end
@@ -356,7 +356,7 @@ const TASK_PRINT_PROGRAM = """
     end
     # The task has the declaration of the method that makes it, also when this method ended.
     function start_quietly(source::Source)
-        declares(no_outside_effect)
+        declares(!outside_effect)
         return @async read_source(source)
     end
     function test_tasks()
@@ -381,7 +381,7 @@ function test_output_of_tasks()
     answer = change_good(server, "main", "set", String[], join_program(PRINT_PROGRAM, TASK_PRINT_PROGRAM))
     check_text(list_field_values(answer, "reason"),
                combine_texts(["the test `test_parent_task()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`\n",
-                              "`start_quietly(Source)` declares `no_outside_effect`, and its run called the function `println`"]))
+                              "`start_quietly(Source)` declares `!outside_effect`, and its run called the function `println`"]))
     text = "main 1\\nmain 2\\na 1\\nb1 and 2\\nc\\na 2\\nend\\n"
     ask_good(server, ["start", "main", "first"], "")
     check_text(show_evaluation(server, "show_tasks()"), combine_texts(["3 | ", text]))

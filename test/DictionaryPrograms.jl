@@ -2,7 +2,7 @@
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
-const DICTIONARY_GROUPS = ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]
+const DICTIONARY_GROUPS = ["pair.gl", "set.gl", "joinedset.gl", "type.gl", "reference.gl", "range.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]
 const DICTIONARY_LIBRARY = string(join(map(read_library_group, DICTIONARY_GROUPS), "\n"), "\n", TEXT_FUNCTIONS)
 
 const USE_TYPES = """

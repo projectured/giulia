@@ -426,7 +426,7 @@ const COUNT_METHODS = """
     end
 
     function count_all(value::Any)
-        declares(makes_nothing)
+        declares(!makes)
         return count_parts(value)
     end
     """

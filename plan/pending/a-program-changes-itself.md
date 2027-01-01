@@ -246,6 +246,10 @@ Each step needs a word of the owner. The steps 1 to 4 have it.
   - **Two closures of one place with other code are not equal with `===`,** also when the function that makes them has more than one code.
 - [ ] **Step 3: ProjecturEd changes a function that draws.** The window computes its picture again. *Done when* a changed color in the function that draws a circle is in the picture after the change and gone after the
   change back, and a document with edits that are not saved is the same before and after. *Needs* step 2.
+- [ ] **A hook of a change,** for the window that draws its frames in the hook of `run_code`. A function of a change waits for its first call, and it can not get its machine code while the compiler reads the
+  store. So `run_code(code; hook)` with a hook that a change brought throws "a function needs its machine code while the compiler works", when the first call of the hook comes in this phase. A way out:
+  `run_code` gives the hook its machine code before it starts the compiler, and the same for each function that the hook calls. *Done when* `check_first_call_in_new_hook` of `FirstCallTest` expects no exception
+  any more. *Needs* step 2.
 - [ ] **Step 4: the tools of the agent:** read a definition, find its callers, write an edit, and change to a version. *Done when* a test agent that follows a fixed script makes the edit of step 3 through the tools.
   *Needs* step 3, and the tool server of the assistant.
 - [ ] **Step 5: the first goal.** One prompt of a person adds the gradient, and a page shows it. The functions that need a new version are those that draw an element, find its bounds, find the element under the

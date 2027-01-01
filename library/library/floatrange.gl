@@ -662,3 +662,21 @@ function throw_range_error₈₉₉₈(start, step, stop, length)
                                "\nstep = ", step, "\nstop = ", stop, "\nlength = ", length, "\n",
                                hint, "\n")))
 end
+
+# The ends are whole numbers of another type than `Int`. Without a length, the range is `start:stop`.
+function range₈₉₅₉(start::T, stop::T; length::Union{Nothing,Int} = nothing) where {T<:SmallInteger}
+    if length === nothing
+        return start:stop
+    end
+    return range(Int(start), Int(stop); length)
+end
+
+function range₈₉₅₉(start::Int, stop::B;
+                   length::Union{Nothing,Int} = nothing) where {B<:SmallInteger}
+    return range(start, Int(stop); length)
+end
+
+function range₈₉₅₉(start::A, stop::Int;
+                   length::Union{Nothing,Int} = nothing) where {A<:SmallInteger}
+    return range(Int(start), stop; length)
+end

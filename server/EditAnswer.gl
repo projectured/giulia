@@ -860,7 +860,7 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
     if old_result != result
         callers = Int[]
         if old_slot != 0
-            for caller in list_old_calling_definitions!(read_callers.before, old_slot)
+            for caller in list_old_calling_definitions!(read_callers.before, old_slot, read_callers.after)
                 push!(callers, move_name(old_bound, bound, caller))
             end
         end

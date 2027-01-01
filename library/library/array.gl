@@ -647,3 +647,8 @@ end
 function Base.Vector()
     return Any[]
 end
+
+# `kind[]` is an empty list, as `Int[]`, also when only the run knows that the value before the brackets is a type.
+function Base.getindex(kind::Type)
+    return kind[]
+end

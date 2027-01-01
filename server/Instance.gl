@@ -1316,7 +1316,7 @@ function find_request_obstacle(bound::BoundProgram, reached::Vector{Int})
     for slot in slots
         if has_made_tree(program.names, slot)
             text = find_question_text!(program, ASK_FUNCTION, slot)
-            if text != "" && !is_function_valid(read_function_answer(program, text))
+            if text != "" && !is_valid_answer(text)
                 add_numbers!(error_slots, list_error_slots(bound, steps, slot))
             end
         end

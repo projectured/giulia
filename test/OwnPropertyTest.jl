@@ -1271,6 +1271,36 @@ end
     end
 end
 
+# A converted editor has thousands of names for types. The record of a layout must not have a read for each one, and a name can still have a method or a type below it.
+@testset "the names for types are one question for all layouts" begin
+    types = "abstract type Item end\nabstract type Shape <: Item end\nstruct Ring <: Shape\n    size::Int\nend\nstruct Page{T}\n    size::T\nend\n"
+    own_method = "function Base.getproperty(page::Page, name::Symbol)\n    return getfield(page, name)\nend\n"
+    get_program(count) = ask_about(types * own_method * join("const Page$index = Page{Int}\n" for index in 1:count))
+    function count_reads(program)
+        get_answer(program, Compiler.ASK_LAYOUT, "Ring")
+        return length(program.questions[Compiler.find_question(program, Compiler.ASK_LAYOUT, Compiler.get_number!(program.names, "Ring"))].reads)
+    end
+    @test count_reads(get_program(40)) == count_reads(get_program(2))
+    program = get_program(40)
+    names = program.names
+    list_methods(type) = names.texts[Compiler.list_property_methods(program, Compiler.NAME_GETPROPERTY, Compiler.get_number!(names, type))]
+    function set_text!(slot, text)
+        Compiler.set_definition!(program, Compiler.get_number!(names, slot), text)
+        Compiler.update_program!(program)
+    end
+    general, named = "getproperty(Page, Symbol)", "getproperty(Page7, Symbol)"
+    @test (list_methods("Ring"), list_methods("Page{Int}")) == ([], [general])
+    set_text!(named, "function Base.getproperty(page::Page7, name::Symbol)\n    return getfield(page, name)\nend\n")
+    @test (list_methods("Ring"), list_methods("Page{Int}")) == ([named], [general, named])
+    # A type below a name: the lists do not say what stands below which type, so each layout looks at all methods.
+    set_text!("Page8", "const Page8 = Shape\n")
+    set_text!("Extra", "struct Extra <: Page8\n    size::Int\nend\n")
+    @test (list_methods("Ring"), list_methods("Extra")) == ([general, named], [general, named])
+    set_text!("Extra", "")
+    set_text!(named, "")
+    @test (list_methods("Ring"), list_methods("Page{Int}")) == ([], [general])
+end
+
 # Own methods of `hasproperty` and `propertynames`: a list with the names of the value inside, a list for each type below an abstract type, one for a struct with a type parameter, and a test of a name alone.
 const PROPERTY_LIST_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end

@@ -291,7 +291,7 @@ const LATE_METHODS = """
         kept = value
         return first
     end
-    # The first value of a `let` belongs to the scope around it, and each other one to the `let`.
+    # Each value of a `let` belongs to the scope around its variable.
     function name_first_value(k::Int)
         let first = (kept = k;), other = (own = 2;)
             first += other

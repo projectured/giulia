@@ -53,7 +53,7 @@ function find_wrong_middle_key(source::NumberSource)::String
         if get_next_number!(source, 10) < 8 || high != ""
             key = make_middle_key(low, high)
         else
-            key = make_counted_key(make_key_start(low, get_next_number!(source, 1296)), get_next_number!(source, 35) + 1)
+            key = make_counted_key(make_key_start(low, get_next_number!(source, CHANCE_COUNT)), get_next_number!(source, 35) + 1)
         end
         if !(is_text_before(low, key) && (high == "" || is_text_before(key, high)) && is_key_form(key))
             return combine_texts([key, " is not between ", low, " and ", high])
@@ -114,6 +114,44 @@ end
 
 function test_binder_start_of_keys_is_behind_the_last_key()
     return is_text_before("zzzz", make_key_start("zzzz", 0)) && is_text_before("zzzzz7", make_key_start("zzzzz7", 0))
+end
+
+# Two agents add things to one program at the same time. With one start for both, the things of their texts would mix, so 20,000 numbers of the draw have 20,000 starts.
+function test_binder_edits_of_one_program_have_different_starts()
+    before = make_key_start("0001007", 0)
+    for index in 1:19999
+        start = make_key_start("0001007", div(index * CHANCE_COUNT, 20000))
+        if !is_text_before(before, start) || !is_text_before(make_counted_key(before, START_COUNT), make_counted_key(start, 1))
+            return false
+        end
+        before = start
+    end
+    return ncodeunits(before) == START_SIZE + CHANCE_SIZE && append_key_digits!(UInt8[], CHANCE_COUNT - 1, CHANCE_SIZE) && !append_key_digits!(UInt8[], CHANCE_COUNT, CHANCE_SIZE)
+end
+
+# A store can have keys whose start has two digits by chance. After a merge, the things of such an edit do not mix with those of another edit of the same program, also when the starts have
+# the same first digits, and the next edit comes behind both.
+function test_binder_short_and_long_starts_stay_apart_in_a_merge()
+    short = "000207"
+    chance = 0
+    while chance < CHANCE_COUNT
+        start = make_key_start("0001ab003", chance)
+        first = make_counted_key(start, 1)
+        last = make_counted_key(start, 35)
+        is_behind = is_text_before(make_counted_key(short, 35), first)
+        if !is_behind && !is_text_before(last, make_counted_key(short, 1))
+            return false
+        end
+        end_key = last
+        if !is_behind
+            end_key = make_counted_key(short, 35)
+        end
+        if !is_text_before(end_key, make_counted_key(make_key_start(end_key, 0), 1))
+            return false
+        end
+        chance = chance + 35
+    end
+    return true
 end
 
 # The text of a definition
@@ -228,6 +266,94 @@ function test_binder_new_text_of_a_thing_has_no_key_of_the_old_tree()
     place = find_part(thing.content, " + 1", 1)
     set_content!(bound, index, combine_texts([get_text_part(thing.content, 1, place - 1), " + 2", get_text_part(thing.content, place + 4, ncodeunits(thing.content))]))
     return key != UInt64(0) && thing.tree_key == UInt64(0)
+end
+
+# A method inside a struct with the name of another function
+
+# The text of `Raw` in the program of these tests: a constructor, a method of the function that a line names, and one behind the word.
+const RAW_TEXT = """
+struct Raw
+    size::Int
+
+    Raw(size::Int) = new(size)
+
+    # A new size.
+    global reset                             # why
+
+    # What it does.
+    @inline function reset(raw::Raw, size)
+        return new(size)
+    end
+
+    global make(size) = new(size)
+end"""
+
+function make_raw_program()
+    bound = make_bound_program(make_program())
+    fault = edit_text!(bound, RAW_TEXT, false)
+    if fault != ""
+        error(fault)
+    end
+    return bound
+end
+
+# The text of the thing with a name, as `show` prints it, with a line for an edit that was refused.
+function show_named(bound::BoundProgram, name::String)
+    things = find_things(bound, name)
+    if length(things) != 1
+        return combine_texts([make_number_text(length(things)), " things ", name])
+    end
+    return show_definition(bound, things[1])
+end
+
+function test_binder_shows_a_struct_with_the_methods_of_other_functions()
+    bound = make_raw_program()
+    return show_named(bound, "Raw") == RAW_TEXT && show_named(bound, "reset(Raw, Any)") == "# What it does.\n@inline function Raw.reset(raw::Raw, size)\n    return new(size)\nend" &&
+           show_named(bound, "make(Any)") == "Raw.make(size) = new(size)" && edit_text!(bound, RAW_TEXT, false) == "" && show_named(bound, "Raw") == RAW_TEXT
+end
+
+# The shown text of a method alone gives the same method again, and a change of it changes the text of its struct.
+function test_binder_takes_the_text_of_a_method_inside_a_struct()
+    bound = make_raw_program()
+    content = load_thing!(bound, find_things(bound, "make(Any)")[1]).content
+    is_same = edit_text!(bound, show_named(bound, "make(Any)"), false) == "" && load_thing!(bound, find_things(bound, "make(Any)")[1]).content == content
+    return is_same && edit_text!(bound, "Raw.make(size) = new(size + 1)\n\nRaw.make(size::Int, more::Int) = new(more)", false) == "" &&
+           show_named(bound, "Raw") == replace_part(RAW_TEXT, "new(size)\nend", "new(size + 1)\n\n    global make(size::Int, more::Int) = new(more)\nend")
+end
+
+# In another group a method stands alone, and the struct has the line of its function.
+function test_binder_shows_a_struct_without_a_method_in_another_group()
+    bound = make_raw_program()
+    start_edit!(bound, compute_text_hash("move"), bound.last_short_number)
+    move_thing!(bound, "make(Any)", "more.gl", "")
+    move_thing!(bound, "reset(Raw, Any)", "more.gl", "")
+    if end_edit!(bound) != ""
+        return false
+    end
+    text = "struct Raw\n    size::Int\n\n    Raw(size::Int) = new(size)\n\n    # A new size.\n    global reset                             # why\n    global function make end\nend"
+    return show_named(bound, "Raw") == text && show_named(bound, "make(Any)") == "Raw.make(size) = new(size)"
+end
+
+function test_binder_renames_a_struct_and_the_function_of_a_method_inside_it()
+    bound = make_raw_program()
+    start_edit!(bound, compute_text_hash("rename"), bound.last_short_number)
+    rename_thing!(bound, "make", "build")
+    rename_thing!(bound, "reset", "clear")
+    rename_thing!(bound, "Raw", "Node")
+    if end_edit!(bound) != ""
+        return false
+    end
+    text = replace_part(replace_part(replace_part(RAW_TEXT, "global make", "global build"), "global reset   ", "global clear   "), "function reset(raw::Raw", "function clear(raw::Node")
+    return show_named(bound, "Node") == replace_part(replace_part(text, "struct Raw", "struct Node"), "    Raw(", "    Node(") && show_named(bound, "build(Any)") == "Node.build(size) = new(size)"
+end
+
+# A text with one other part. The part stands in it.
+function replace_part(text::String, part::String, other::String)
+    place = find_part(text, part, 1)
+    if place == 0
+        error(part)
+    end
+    return combine_texts([get_text_part(text, 1, place - 1), other, get_text_part(text, place + ncodeunits(part), ncodeunits(text))])
 end
 
 # A method that waits for a type

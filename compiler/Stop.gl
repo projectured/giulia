@@ -766,6 +766,8 @@ function find_method_stop(checker::FunctionChecker, node::Node)::Int
                 return STOP_CONVERSION + 1
             end
             return 0
+        elseif asks_for_no_value(program, node, types)
+            return STOP_CONVERSION + 1
         elseif makes_plain_struct(checker, node.name) && length(get_layout!(checker, node.name).field_types) == length(types)
             fields = get_layout!(checker, node.name).field_types
             for index in 1:length(types)
@@ -824,6 +826,8 @@ function find_refused_type(checker::FunctionChecker, node::Node, target::Int)
         type = get_element_type(names, node.children[1].type)
     elseif node.kind == NODE_CALL && node.name == NAME_SETPROPERTY
         type = node.children[2].type
+    elseif node.kind == NODE_CALL && node.name == NAME_CONVERT
+        type = get_type_of_value(names, list_selecting_types(checker.program, NAME_CONVERT, node.children, list_value_types(node.children))[1])
     elseif node.kind == NODE_CALL
         type = get_layout!(checker, node.name).field_types[target - STOP_CONVERSION + 1]
     end
@@ -937,6 +941,15 @@ function lacks_conversion(program::Program, node::Node, types::Vector{Int})
     return !has_own_convert(program, get_slot!(names, NAME_CONVERT, selecting)) && (is_own_type(names, type) && lacks_methods(program, type) || is_basic_type(type) && lacks_methods(program, types[2]))
 end
 
+# Whether a call is `convert(Union{}, value)`, as `convert(T, value)` is for the elements of a `Union{}[]`.
+function asks_for_no_value(program::Program, node::Node, types::Vector{Int})
+    if node.name != NAME_CONVERT || length(types) != 2 || has_number(types, 0)
+        return false
+    end
+    type = list_selecting_types(program, NAME_CONVERT, node.children, types)[1]
+    return is_type_of_type(program.names, type) && is_empty_union(program.names, get_type_of_value(program.names, type))
+end
+
 # The types of the values of the call `setindex!(object, value, index)` for an assignment to an element: the object, the new element, and the parts of the index.
 function list_changed_types(node::Node)
     types = list_value_types(node.children[1].children)
@@ -1006,6 +1019,8 @@ function lacks_operation(checker::FunctionChecker, name::Int, types::Vector{Int}
         return false
     elseif needs_program_method(name, length(types))
         return false                         # `f ∘ g`, `x |> f`, `x in items`, `a => b` and `<(x)` take all values in Julia
+    elseif gives_missing(name, types)
+        return false                         # `"a" < missing` and `(1, 2) < missing` are `missing` in Julia
     elseif lacks_tuple_operation(program, name, types)
         return true
     elseif has_open_type(program, types) || has_own_type(names, types) && length(find_possible_methods(program, get_slot!(names, name, types))) > 0
@@ -1356,8 +1371,18 @@ function find_indexed_name(stop::Node)
     return 0
 end
 
+# Whether a stop is that of a value for a place of the type `Union{}`, such as an element of a `Union{}[]`. Julia has a method of `convert` for this type, which throws an `ArgumentError`.
+function is_change_to_no_value(names::TextTable, stop::Node)
+    return stop.target >= STOP_CONVERSION && is_empty_union(names, stop.type)
+end
+
 # Throw the `MethodError` of a stop, whose children have the values `values`.
 function write_method_stop!(writer::LlvmWriter, node::Node, values::Vector{String})
+    if is_change_to_no_value(writer.checker.program.names, node)
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_ARGUMENT), ", i64 ", make_number_text(ARGUMENT_NO_VALUE), ", i64 0)"])
+        add_line!(writer, ["unreachable"])
+        return
+    end
     kind = REFUSED_TEXT
     places = Int[]
     if node.target == STOP_SWAPPED_METHOD

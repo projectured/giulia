@@ -52,6 +52,7 @@ const PLACE_BODIES = [
     "return string(make_grid(2, 3)[CartesianIndex(3, 1)])", "return string(CartesianIndices((2, 3))[7])", "return string(CartesianIndices((2, 3))[3, 1])", "checkbounds(make_grid(2, 3), CartesianIndex(0, 1))\nreturn \"no error\"",
     "checkbounds(make_grid(2, 3), 3, 1)\nreturn \"no error\"", "return string(sort([CartesianIndex(2, 1), CartesianIndex(1, 2), CartesianIndex(1, 1)]), Dict(CartesianIndex(1, 2) => 3)[CartesianIndex(1, 2)], CartesianIndex(1, 2) in Set([CartesianIndex(1, 2)]))",
     "place = hide(CartesianIndex(1, 2))\nreturn string(hide(make_grid(2, 3))[place], place + place, [hide(place)[1] for place in hide(CartesianIndices((2, 2)))  if true], typeof([place for place in hide(CartesianIndices((2, 2))) if place[1] == 1]))",
+    "grid = hide(make_grid(2, 3))\npart = grid[hide([CartesianIndex(1, 2), CartesianIndex(2, 1)])]\nempty = grid[hide(CartesianIndex{2}[])]\nreturn string(part, typeof(part), empty, typeof(empty))",
     "return string(map(x -> x + 1, make_grid(2, 2)), map(x -> string(x), make_grid(1, 2)), map(x -> x > 11 ? 0.5 : x, make_grid(1, 2)), first(make_grid(2, 2)), last(make_grid(2, 2)))"]
 
 @testset "the places of a matrix" begin

@@ -417,16 +417,16 @@ function fits_dotted_count₂₁₀₄₅(shape::GridShape, other::GridShape)::B
 end
 
 function Base.dotview(matrix::A, rows::I, columns::J) where {A<:AbstractMatrix, I, J}
-    return view(matrix, rows, columns)
+    index = (rows, columns)
+    return view(matrix, find_dotted_places(matrix, rows, index, 1),
+                find_dotted_places(matrix, columns, index, 2))
 end
 
 # `items .= value` for a value that is no call with a dot. The result is the list.
 function Base._assign_dotted!(items::A, value::X)::A where {A, X}
     source = Base._take_dotted_value(items, Base.broadcastable(value))
     shape = Base._find_stored_shape(Base._get_dotted_shape(items), source)
-    for place in 1:length(shape)
-        items[place] = Base._get_dotted_item(source, shape, place)
-    end
+    store_dotted_items!(items, source, shape, Base._get_dotted_shape(source))
     return items
 end
 
@@ -451,4 +451,39 @@ end
 
 function Base.dotview(matrix::A, row::I, column::J) where {A<:AbstractMatrix, I<:Number, J<:Number}
     return matrix[row, column]
+end
+
+# The rows or the columns of a matrix that `matrix[rows, columns] .= value` changes. Flags stand for the places that they name.
+function find_dotted_places₅₅₄₁₀(matrix::A, places::P, index::X, dimension::Int)::P where {A, P, X}
+    return places
+end
+
+function find_dotted_places₅₅₄₁₀(matrix::A, flags::F, index::X,
+                                 dimension::Int)::Vector{Int} where {A, F<:AbstractVector{Bool}, X}
+    if length(flags) != size(matrix, dimension)
+        throw(BoundsError(matrix,
+                          map(part -> part isa AbstractVector{Bool} ? LogicalIndex(part) : part,
+                              index)))
+    end
+    return Int[place for place in 1:length(flags) if flags[place]]
+end
+
+# Write the elements of a source into the places of a shape. `source_shape` says whether the source is one value.
+function store_dotted_items!₅₅₄₁₁(items::A, source::X, shape::S, source_shape::R)::Nothing where {A,
+        X, S<:DottedShape, R<:DottedShape}
+    for place in 1:length(shape)
+        items[place] = Base._get_dotted_item(source, shape, place)
+    end
+    return nothing
+end
+
+# As `fill!`, one value is converted one time before the first write. So each place has the same value, and a wrong value throws also when no place gets it.
+function store_dotted_items!₅₅₄₁₁(items::A, source::X, shape::S,
+                                  source_shape::OneShape)::Nothing where {T, A<:AbstractArray{T}, X,
+        S<:DottedShape}
+    converted = T[Base._get_dotted_item(source, shape, 1)]
+    for place in 1:length(shape)
+        items[place] = converted[1]
+    end
+    return nothing
 end

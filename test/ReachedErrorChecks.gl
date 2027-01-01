@@ -1,0 +1,213 @@
+# Checks of a program that edits itself in a branch where another agent left an error. The program is `ChangingProgram.gl`, and the helpers are those of `ChangeChecks.gl`. `ReachedErrorTest.jl` builds the
+# program, and `run_reached_error_checks` runs each check in a copy of the process.
+
+# Edits of the branch of this process as another agent makes them with `giulia set` or `giulia delete`: an error in a definition does not refuse them. Return the program that the branch has then.
+@noinline function edit_as_other_agent(command::EditCommand)::Int
+    new_code = get_new_code()
+    store = make_own_connection(new_code.own, open_store(combine_texts([new_code.own.folder, "/"])))
+    try
+        start_reading!(store)
+        number = get_branch_program(store, new_code.branch)
+        chance = draw_edit_seed(store)
+        last_number = find_last_short_number(store)
+        bound = open_program(store, number)
+        start_edit!(bound, chance, last_number)
+        make_edit!(bound, command)
+        finish_edit!(bound)
+        check_edit(bound)
+        start_writing!(store)
+        state = find_branch_state(store, new_code.branch)
+        move_short_numbers!(bound, last_number)
+        version = store_program!(bound, [number], list_changes(bound), BoundProgram[])
+        move_branch!(store, state, version)
+        end_writing!(store)
+        return version
+    catch exception
+        if exception isa RequestRefusal
+            error(combine_texts(["the other agent: ", exception.answer.text]))
+        end
+        rethrow()
+    finally
+        disconnect_store!(store)
+        close_other_code_files!(store, 0)
+    end
+end
+
+@noinline function set_as_other_agent(text::String)::Int
+    return edit_as_other_agent(EditCommand("set", String[], text))
+end
+
+# The message of an edit that starts from a program of the branch, or "no exception".
+@noinline function get_edit_problem(text::String, from::Int)::String
+    return get_problem(() -> edit_program(text; from))
+end
+
+# The text of a problem has each part, or the check fails with the whole text.
+@noinline function check_problem(problem::String, parts::Vector{String})
+    for part in parts
+        if !has_text_in(problem, part)
+            error(combine_texts(["no ", part, " in: ", problem]))
+        end
+    end
+    return
+end
+
+# An edit from a broken version and a change to it give the error and its definition, and change nothing: neither the branch, nor the version of the process, nor what it draws.
+@noinline function check_broken_version(broken::Int, parts::Vector{String}, picture::String)
+    edited = get_new_code().edited
+    now = get_new_code().now
+    branch = get_new_code().branch
+    check_problem(get_edit_problem("function get_step()\n    return 2\nend", broken), parts)
+    # This edit changes nothing, and would only bring the edits of the other agent into the version.
+    check_problem(get_edit_problem(OTHER_SQUARE, broken), parts)
+    check_problem(get_refusal(broken), parts)
+    if find_program_of_branch(branch) != broken || get_new_code().edited != edited || get_new_code().now != now || get_new_code().branch != branch
+        error("a refused edit changed something")
+    end
+    check_text(find_wrong_code(), "")
+    check_text(draw_picture(), picture)
+    return
+end
+
+# The same function with a written result type, which keeps its callers valid, and without one.
+function check_error_in_own_function()
+    change_to_text(OTHER_SQUARE)
+    picture = "circle 6, SQUARE of 16, red, green, work 11"
+    for text in ["function get_scale()::Int\n    return missing_name\nend", "function get_scale()\n    return missing_name\nend"]
+        broken = set_as_other_agent(text)
+        check_broken_version(broken, ["get_scale()", "missing_name"], picture)
+        # An edit without this part of the branch is good, and the branch gets a program with both.
+        edit = edit_program(combine_texts(["function get_more()\n    return ", string(broken), "\nend"]))
+        if edit.merged == 0
+            return check_text("the branch has no merged program", "")
+        end
+        check_text(draw_picture(), picture)
+    end
+    # The repair from inside takes the edits of the other agent.
+    edit = edit_program(OTHER_SCALE; from = find_program_of_branch(get_new_code().branch))
+    change_and_check(edit.version)
+    return check_text(draw_picture(), "circle 7.5, SQUARE of 16, red, green, work 11")
+end
+
+# Own methods of functions that the compiler in this process calls, or can call: the text before the name of the function that they call, and the text after it. An error in one of them stops each call that can select it, also for the values of other types.
+const PEBBLE = "struct Pebble\n    size::Int\nend\n\n"
+const BROKEN_METHODS = [("Base.length(pebble::Pebble) = ", "(pebble)"),
+                        ("Base.:(==)(first::Pebble, second::Pebble) = ", "(first)"),
+                        ("Base.isequal(first::Pebble, second::Pebble) = ", "(first)"),
+                        ("Base.ncodeunits(pebble::Pebble) = ", "(pebble)"),
+                        ("Base.push!(pebble::Pebble, value::Int) = ", "(pebble)"),
+                        ("Base.:+(pebble::Pebble, value::Int) = ", "(pebble)"),
+                        ("function Base.show(io::IO, pebble::Pebble)\n    ", "(pebble)\nend"),
+                        ("Base.print(io::IO, pebble::Pebble) = ", "(pebble)"),
+                        ("Base.iterate(pebble::Pebble) = ", "(pebble)"),
+                        ("Base.getindex(pebble::Pebble, index::Int) = ", "(pebble)"),
+                        ("Base.hash(pebble::Pebble, seed::UInt64) = ", "(pebble)"),
+                        ("Base.isless(first::Pebble, second::Pebble) = ", "(first)"),
+                        ("Base.getproperty(pebble::Pebble, name::Symbol) = ", "(pebble)")]
+
+# The start of the program reaches these calls with an open value. The compiler does not know the value, so each own method can be the one that runs.
+@noinline function use_open_value(value::Any)::Int
+    count = 0
+    for part in value
+        count = count + 1
+    end
+    return count + length(value) + Int(value == value) + ncodeunits(string(value[1])) + Int(hash(value) == hash(value))
+end
+
+# For each method, the edit from the broken version is refused with the error, or it is good and the program works with the version. After each one, the program repairs the method with its own edit.
+function check_errors_in_methods_of_the_language()
+    change_to_text(OTHER_SQUARE)
+    picture = "circle 6, SQUARE of 16, red, green, work 11"
+    accepted = String[]
+    for (head, tail) in BROKEN_METHODS
+        broken = set_as_other_agent(combine_texts([PEBBLE, head, "missing_name", tail]))
+        problem = get_edit_problem(combine_texts(["function get_more()\n    return ", string(broken), "\nend"]), broken)
+        if problem == "no exception"
+            change_and_check(get_new_code().edited)
+            push!(accepted, get_text_part(head, 6, find_byte(head, 40) - 1))
+        else
+            check_broken_version(broken, ["missing_name", "Pebble"], picture)
+        end
+        check_text(string(draw_picture(), " ", use_open_value(Any["ab"][1])), combine_texts([picture, " 7"]))
+        edit = edit_program(combine_texts(["function fail_with_pebble(pebble)\n    error(\"no value\")\nend\n\n", head, "fail_with_pebble", tail]); from = find_program_of_branch(get_new_code().branch))
+        change_and_check(edit.version)
+        check_text(string(draw_picture(), " ", use_open_value(Any["ab"][1])), combine_texts([picture, " 7"]))
+    end
+    # The program has no call with an open value of these ones.
+    return check_text(join_texts(accepted, ", "), "isequal, ncodeunits, push!, :+, isless")
+end
+
+# The start of the program reaches no function with this error, so an edit takes it. An edit that calls the function is refused, also without another agent.
+function check_error_that_nothing_reaches()
+    change_to_text(OTHER_SQUARE)
+    broken = set_as_other_agent("function get_more()::Int\n    return missing_name\nend")
+    edit = edit_program("function get_step()\n    return 1\nend"; from = broken)
+    change_and_check(edit.version)
+    check_text(draw_picture(), "circle 6, SQUARE of 16, red, green, work 11")
+    check_problem(run_text("get_more()", Cell[], 0), ["get_more()", "missing_name"])
+    call = "function get_scale()\n    return get_more()\nend"
+    check_problem(get_edit_problem(call, 0), ["get_more()", "missing_name"])
+    check_text(draw_picture(), "circle 6, SQUARE of 16, red, green, work 11")
+    edit = edit_program(combine_texts([call, "\n\nfunction get_more()::Int\n    return 3\nend"]))
+    change_and_check(edit.version)
+    return check_text(draw_picture(), "circle 9, SQUARE of 16, red, green, work 11")
+end
+
+# A value that an old version made calls a function that the new version has with an error and does not reach. The call throws an exception with the error, and the process lives.
+function check_old_value_with_an_error()
+    change_to_text("function get_more()::Int\n    return 3\nend\n\nfunction get_scale()\n    return get_more()\nend")
+    cells = Cell[]
+    run_text("push!(cells, Cell(get_more))", cells, 0)
+    check_text(call_cell(cells[1]), "3")
+    broken = set_as_other_agent("function get_more()::Int\n    return missing_name\nend")
+    edit = edit_program(OTHER_SCALE; from = broken)
+    change_and_check(edit.version)
+    check_text(draw_picture(), "circle 7.5, square 4, red, green, work 11")
+    check_problem(call_cell(cells[1]), ["get_more()", "missing_name"])
+    change_to_text("function get_more()::Int\n    return 4\nend")
+    return check_text(call_cell(cells[1]), "4")
+end
+
+# The other agent deletes its method, and then the same edit is good.
+function check_deleted_error()
+    change_to_text(OTHER_SQUARE)
+    broken = set_as_other_agent(combine_texts([PEBBLE, BROKEN_METHODS[1][1], "missing_name", BROKEN_METHODS[1][2]]))
+    check_broken_version(broken, ["length(Pebble)", "missing_name"], "circle 6, SQUARE of 16, red, green, work 11")
+    good = edit_as_other_agent(EditCommand("delete", ["length(Pebble)"], ""))
+    edit = edit_program(OTHER_SCALE; from = good)
+    change_and_check(edit.version)
+    return check_text(draw_picture(), "circle 7.5, SQUARE of 16, red, green, work 11")
+end
+
+# A build takes the program of the branch, also the part of the other agent. It gives the same error and writes no file, and the process goes on. A function that does not reach the error gets its file.
+function check_build_with_an_error()
+    change_to_text(OTHER_SQUARE)
+    set_as_other_agent(combine_texts([PEBBLE, BROKEN_METHODS[1][1], "missing_name", BROKEN_METHODS[1][2], "\n\nfunction run_nothing()\n    return\nend"]))
+    path = combine_texts([get_new_code().own.folder, "/built"])
+    check_problem(get_build_problem("run_reached_error_checks()", path), ["run_reached_error_checks() reaches errors", "length(Pebble), line 1: ", "missing_name"])
+    if has_file(path)
+        return check_text("the refused build wrote a file", "")
+    end
+    check_text(get_build_problem("run_nothing()", path), "no exception")
+    check_text(string(has_file(path), " ", draw_picture()), "true circle 6, SQUARE of 16, red, green, work 11")
+    return check_text(find_wrong_code(), "")
+end
+
+@noinline function get_build_problem(function_text::String, path::String)::String
+    try
+        build_program(get_new_code().branch, function_text, path)
+    catch exception
+        if exception isa BuildException
+            return exception.message
+        end
+        return describe_exception(exception)
+    end
+    return "no exception"
+end
+
+const REACHED_ERROR_CHECKS = Any[check_error_in_own_function, check_errors_in_methods_of_the_language, check_error_that_nothing_reaches, check_old_value_with_an_error, check_deleted_error,
+                                 check_build_with_an_error]
+
+function run_reached_error_checks()
+    run_checks(REACHED_ERROR_CHECKS)
+end

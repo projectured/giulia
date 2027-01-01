@@ -27,7 +27,7 @@ description, no name and no block of methods.
 
 - **Two words are the key.** The first one has the use, the slot and the first type. The second one has the other types, or the address of the name. A call with more than three types, or with a type as a
   value before its last place, uses only the table of selections.
-- **Each row has one place.** A new row takes the place of the old one.
+- **Each row has one place.** A new row takes the place of the old one. *This changed with [fault 489](#fault-489-two-calls-of-a-loop-with-one-place): a row has two places.*
 - **The near rows know nothing about a change.** The numbers stay when a type gets another description. So each new run, each new entry and each new name of a program empties them. They hold only for the program
   table of the run. A traced run has two tables with other code for the same slots, so it uses only the table of selections.
 - **The room grows with the table of selections,** from 64 to 1,024 places of 32 bytes, and lies behind it in the same memory. A program with few rows writes into no more pages.
@@ -92,3 +92,37 @@ Now a room is written after its memory, the key is counted before the row, and t
 
 **The proof:** [SelectionEnds.c](../../test/SelectionEnds.c) has the code of `Machine.c` in it and stops the work after each count of instructions, 5,905 ends. Then it asks for each row. The code before the repair fails at the first new row.
 The test fails too when only one of the places, or the order of the mark of the near rows, is taken back. It does not end the work in the middle of a function of the C library.
+
+## Fault 489: two calls of a loop with one place
+
+The program `DictionaryCopies` needed 14 % more instructions after a join of branches that did not touch its code. Two calls of its loop had the same place in the near rows, so none of them found its row in any round. The numbers
+of the types decide which calls meet, and they come from the order in which the program got its types.
+
+**The repair of 2026-12-31:** a row has two places, which its hash gives. A new row takes its first place, the old row there moves to its other one, and so on for at most four moves.
+
+The numbers are from a simulation with 2,000 loops for each cell. It gives the share of the loops in which some call finds no row in each round.
+
+| Calls in the loop, places | One place | The place beside it as the second one | Two places from the hash, 1 move | 4 moves | 16 moves |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8 calls, 64 places | 34.6 % | 5.2 % | 3.9 % | 0.1 % | 0.1 % |
+| 12 calls, 64 places | 66.7 % | 17.1 % | 14.9 % | 0.1 % | 0.1 % |
+| 24 calls, 64 places | 99.0 % | 76.8 % | 70.8 % | 9.9 % | 1.1 % |
+| 32 calls, 128 places | 98.5 % | 62.5 % | 54.9 % | 2.4 % | 0.1 % |
+| 48 calls, 128 places | 100.0 % | 95.4 % | 93.7 % | 20.5 % | 1.7 % |
+
+Sixteen moves are better only for a loop with many calls, and a program with more calls than places would pay for them at each new row.
+
+**Where the second place is asked:** the code of a call looks only at the first place, as before. The five rare functions that ask the table of selections look at the other place before. When the code of each call looked at both places,
+each call needed six instructions more.
+
+**The proof:** `DictionaryCopies` in 26 orders of builds, each one after other small programs. The numbers are the instructions of one round of its loop.
+
+| | 19 orders | 7 orders |
+| --- | ---: | ---: |
+| before | 343,247 | 381,132 to 389,532 |
+| with the repair | 343,247 | 348,833 to 348,847 |
+
+The run process `giulia` gets 384 bytes of code, which pass the end of a page, so its file gets 4,096 bytes larger. The run process of an executable keeps its size on the disk.
+
+**The tests:** [SelectionEnds.c](../../test/SelectionEnds.c) has 200 loops with 12 random calls, and a model for 200,000 random searches: calls with one hash, new versions of the program and each room of the table. Six
+deliberate faults make it fail: a move to another place, a key without its second word, a moved row with the answer of the new one, a row that stands two times, a row that a new version keeps, and only one move.

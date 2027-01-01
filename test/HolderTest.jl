@@ -336,8 +336,8 @@ end
             # The layout of a struct reads the answers for `getproperty(Any)` and for `setproperty!(Any)`.
             @test count_answers() == 2
             @test contains(last(send("set", "main"; input = "const LIMIT = 3")), "\"passed\": 1, \"problems\": []")
-            # The answers for `getproperty(Box)` and for `setproperty!(Box)` came to them.
-            @test count_answers() == 4
+            # The answers for `getproperty(Box)` and for `setproperty!(Box)` came to them, and those for the two functions themselves, which name the methods for a name of a type.
+            @test count_answers() == 6
         end
     end
 

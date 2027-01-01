@@ -80,9 +80,8 @@ function answer_build(store::Store, branch::String, function_text::String, path:
         refuse_request(store, executable.fault)
     end
     has_readers = keep_build_answers!(bound, executable.parts, executable.build != 0)
-    write_executable(path, executable.bytes)
-    if executable.build != 0
-        keep_build!(bound, executable.build, path, number, has_readers)
+    while !try_write_build!(bound, executable, path, number, has_readers)
+        wait_some_time(REPLACE_PAUSE)
     end
     keep_build_parts!(bound, branch, executable.start, executable.parts)
     writer = make_json_writer()
@@ -101,6 +100,17 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     end
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+# Write the file of a build, and the row of the store that lets a program with the compiler use this store. Return false when another build writes the same path now.
+function try_write_build!(bound::BoundProgram, executable::Executable, path::String, number::Int, has_readers::Bool)
+    if !try_replace_file(path, executable.bytes, true)
+        return false
+    end
+    if executable.build != 0
+        keep_build!(bound, executable.build, path, number, has_readers)
+    end
+    return true
 end
 
 # Write the answers that a build made into the store as records, so that the next build makes only those that changed. No check asks for them, so an edit has no work with them. An edit inside of a
@@ -244,7 +254,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_bytes!(bytes, image.code)
     build = 0
     if compiles_code
-        build = append_own_store!(bytes, get_working_folder())
+        build = append_own_store!(bytes, get_store_folder(program.store.store))
     end
     append_word!(bytes, list_place)
     append_text!(bytes, EXECUTABLE_MARK)
@@ -480,6 +490,45 @@ function list_reached_faults(bound::BoundProgram, start::Int)
     return reached
 end
 
+# The errors that stop a run of a function: those of each definition that it reaches. An answer with no reason says that the function can run. `find_obstacles` looks at all wrong functions in one walk, so
+# this costs much less than `list_reached_faults` when one definition stops most functions of a program.
+function find_stop_of_function(bound::BoundProgram, start::Int)::StopOfFunction
+    definition = find_value(find_obstacles(bound, list_faults(bound)).error_slots, start)
+    stop = StopOfFunction("", ShownError[])
+    if definition == 0
+        return stop
+    end
+    search = make_caller_search(bound)
+    circles = make_shown_circles()
+    for fault in list_error_faults(bound)
+        if find_error_definition(bound.program, fault.slot) == definition || fault.is_function && can_reach!(search, start, fault.slot)
+            for shown in list_errors(bound, circles, fault.slot, fault.is_function)
+                push!(stop.errors, shown)
+            end
+        end
+    end
+    name = show_name(bound, start)
+    if definition == start
+        return StopOfFunction(combine_texts([name, " has an error"]), stop.errors)
+    end
+    return StopOfFunction(combine_texts([name, " reaches ", show_name(bound, definition), ", which has an error"]), stop.errors)
+end
+
+# Why a function can not run.
+struct StopOfFunction
+    reason::String                           # "" when it can run
+    errors::Vector{ShownError}               # of each definition that the function reaches
+end
+
+# The reason and the errors, each one in a line of its own.
+function describe_stop(stop::StopOfFunction)::String
+    texts = [stop.reason]
+    for shown in stop.errors
+        push!(texts, combine_texts(["\n", shown.slot, ", line ", make_number_text(shown.line), ": ", shown.message]))
+    end
+    return combine_texts(texts)
+end
+
 # Whether a run of a function can reach another one, directly or through other functions, or is this function. The search goes from the slots of the called
 # function to its callers, and to the functions that can select it when they run.
 function can_reach!(search::CallerSearch, slot::Int, called::Int)
@@ -573,17 +622,4 @@ function append_part!(bytes::Vector{UInt8}, others::Vector{UInt8}, offset::Int, 
     for index in 1:size
         push!(bytes, others[offset + index])
     end
-end
-
-# Write an executable in one step, so a process that runs the old file keeps the old file.
-function write_executable(path::String, bytes::Vector{UInt8})
-    new_path = combine_texts([path, ".new"])
-    file = open_file(new_path, OPEN_WRITE | OPEN_CREATE | OPEN_EMPTY)
-    if file < 0
-        error(combine_texts(["can not write ", path, ": ", describe_error()]))
-    end
-    write_bytes(file, bytes)
-    close_file(file)
-    allow_running(new_path)
-    rename_file(new_path, path)
 end

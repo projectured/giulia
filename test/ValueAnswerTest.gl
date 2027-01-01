@@ -231,11 +231,11 @@ const TUPLE_ANSWER_PROGRAM = """
         return counter.total + number
     end
     function read_pair(pair::Tuple{Source,Int})
-        declares(reads_only)
+        declares(!writes)
         return read_total(pair[1]) + pair[2]
     end
     function read_items(items::Vector{Any}, pair::Tuple{Source,Int})
-        declares(writes, pair)
+        declares(writes(pair))
         item = items[1]
         if item isa Tuple{Source,Int}
             return read_total(item[1]) + read_total(pair[1])
@@ -273,7 +273,7 @@ const TUPLE_ANSWER_PROGRAM = """
         return true
     end
     function read_counters(counters::Tuple{Vararg{Source}}, others::Tuple)
-        declares(writes, others)
+        declares(writes(others))
         return length(others) + read_total(counters[1])
     end
     function test_counters()
@@ -319,11 +319,11 @@ const NAMED_TUPLE_ANSWER_PROGRAM = """
         return (source = counter, step = step)
     end
     function read_pair(pair::@NamedTuple{source::Source,step::Int})
-        declares(reads_only)
+        declares(!writes)
         return read_total(pair.source) + pair.step
     end
     function read_items(items::Vector{Any}, pair::@NamedTuple{source::Source,step::Int})
-        declares(writes, pair)
+        declares(writes(pair))
         item = items[1]
         if item isa @NamedTuple{source::Source,step::Int}
             return read_total(item.source) + read_total(pair.source)
@@ -390,9 +390,9 @@ function test_ends_with_tuples()
     server = make_test_server()
     set_main(server, TUPLE_ANSWER_PROGRAM)
     check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 2, "])
-    check_text(list_ends(server, ["test_limit()", "test_pair()", "test_items()", "test_throw()", "test_counters()", "test_thrown()"]), "test_limit(): ConditionError | the caller broke `pair[2] < limit` of `add_total(Tuple{Counter,Int}, Int)` | add_total((Counter(1), 7), 5)\ntest_pair(): null | `read_pair(Tuple{Source,Int})` declares `reads_only`, and its run changed the argument `pair` | read_pair((Counter(2), 2))\ntest_items(): null | `read_items(Vector{Any}, Tuple{Source,Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name | read_items([(Counter(2), 2)], (Counter(4), 1))\ntest_throw(): Problem | Problem((1, (Counter(1), 2), ())) | test_throw()\ntest_counters(): null | `read_counters(Tuple{Vararg{Source}}, Tuple)` declares `writes`, and its run changed the argument `counters` at a place that the declaration does not name | read_counters((Counter(2), Counter(2)), (Counter(3), 1))\ntest_thrown(): Tuple{Counter, Int64} | (Counter(1), 2) | test_thrown()")
+    check_text(list_ends(server, ["test_limit()", "test_pair()", "test_items()", "test_throw()", "test_counters()", "test_thrown()"]), "test_limit(): ConditionError | the caller broke `pair[2] < limit` of `add_total(Tuple{Counter,Int}, Int)` | add_total((Counter(1), 7), 5)\ntest_pair(): null | `read_pair(Tuple{Source,Int})` declares `!writes`, and its run changed the argument `pair` | read_pair((Counter(2), 2))\ntest_items(): null | `read_items(Vector{Any}, Tuple{Source,Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name | read_items([(Counter(2), 2)], (Counter(4), 1))\ntest_throw(): Problem | Problem((1, (Counter(1), 2), ())) | test_throw()\ntest_counters(): null | `read_counters(Tuple{Vararg{Source}}, Tuple)` declares `writes`, and its run changed the argument `counters` at a place that the declaration does not name | read_counters((Counter(2), Counter(2)), (Counter(3), 1))\ntest_thrown(): Tuple{Counter, Int64} | (Counter(1), 2) | test_thrown()")
     change_main(server, "rename", ["Counter", "Tally"], "")
-    check_text(list_problem_reasons(ask_server(server, ["test", "main"])), "test_counters(): `read_counters(Tuple{Vararg{Source}}, Tuple)` declares `writes`, and its run changed the argument `counters` at a place that the declaration does not name\ntest_items(): `read_items(Vector{Any}, Tuple{Source,Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name\ntest_limit(): the caller broke `pair[2] < limit` of `add_total(Tuple{Tally,Int}, Int)`\ntest_pair(): `read_pair(Tuple{Source,Int})` declares `reads_only`, and its run changed the argument `pair`\ntest_throw(): Problem((1, (Tally(1), 2), ()))\ntest_thrown(): (Tally(1), 2)")
+    check_text(list_problem_reasons(ask_server(server, ["test", "main"])), "test_counters(): `read_counters(Tuple{Vararg{Source}}, Tuple)` declares `writes`, and its run changed the argument `counters` at a place that the declaration does not name\ntest_items(): `read_items(Vector{Any}, Tuple{Source,Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name\ntest_limit(): the caller broke `pair[2] < limit` of `add_total(Tuple{Tally,Int}, Int)`\ntest_pair(): `read_pair(Tuple{Source,Int})` declares `!writes`, and its run changed the argument `pair`\ntest_throw(): Problem((1, (Tally(1), 2), ()))\ntest_thrown(): (Tally(1), 2)")
     end_test_server(server)
     return true
 end
@@ -402,9 +402,9 @@ function test_ends_with_named_tuples()
     server = make_test_server()
     set_main(server, NAMED_TUPLE_ANSWER_PROGRAM)
     check_parts(ask_server(server, ["test", "main"]), ["{\"passed\": 2, "])
-    check_text(list_ends(server, ["test_limit()", "test_pair()", "test_items()", "test_throw()"]), "test_limit(): ConditionError | the caller broke `pair.step < limit` of `add_total(@NamedTuple{counter::Counter,step::Int}, Int)` | add_total((counter = Counter(1), step = 7), 5)\ntest_pair(): null | `read_pair(@NamedTuple{source::Source,step::Int})` declares `reads_only`, and its run changed the argument `pair` | read_pair((source = Counter(2), step = 2))\ntest_items(): null | `read_items(Vector{Any}, @NamedTuple{source::Source,step::Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name | read_items([(source = Counter(2), step = 2)], (source = Counter(4), step = 1))\ntest_throw(): Problem | Problem((first = 1, item = (counter = Counter(1), step = 2), rest = NamedTuple())) | test_throw()")
+    check_text(list_ends(server, ["test_limit()", "test_pair()", "test_items()", "test_throw()"]), "test_limit(): ConditionError | the caller broke `pair.step < limit` of `add_total(@NamedTuple{counter::Counter,step::Int}, Int)` | add_total((counter = Counter(1), step = 7), 5)\ntest_pair(): null | `read_pair(@NamedTuple{source::Source,step::Int})` declares `!writes`, and its run changed the argument `pair` | read_pair((source = Counter(2), step = 2))\ntest_items(): null | `read_items(Vector{Any}, @NamedTuple{source::Source,step::Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name | read_items([(source = Counter(2), step = 2)], (source = Counter(4), step = 1))\ntest_throw(): Problem | Problem((first = 1, item = (counter = Counter(1), step = 2), rest = NamedTuple())) | test_throw()")
     change_main(server, "rename", ["Counter", "Tally"], "")
-    check_text(list_problem_reasons(ask_server(server, ["test", "main"])), "test_items(): `read_items(Vector{Any}, @NamedTuple{source::Source,step::Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name\ntest_limit(): the caller broke `pair.step < limit` of `add_total(@NamedTuple{counter::Tally,step::Int}, Int)`\ntest_pair(): `read_pair(@NamedTuple{source::Source,step::Int})` declares `reads_only`, and its run changed the argument `pair`\ntest_throw(): Problem((first = 1, item = (counter = Tally(1), step = 2), rest = NamedTuple()))")
+    check_text(list_problem_reasons(ask_server(server, ["test", "main"])), "test_items(): `read_items(Vector{Any}, @NamedTuple{source::Source,step::Int})` declares `writes`, and its run changed the argument `items` at a place that the declaration does not name\ntest_limit(): the caller broke `pair.step < limit` of `add_total(@NamedTuple{counter::Tally,step::Int}, Int)`\ntest_pair(): `read_pair(@NamedTuple{source::Source,step::Int})` declares `!writes`, and its run changed the argument `pair`\ntest_throw(): Problem((first = 1, item = (counter = Tally(1), step = 2), rest = NamedTuple()))")
     end_test_server(server)
     return true
 end

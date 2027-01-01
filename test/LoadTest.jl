@@ -265,7 +265,7 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         with_stores(2) do folder, ask, (one, other)
             share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
             method = "function area(size::Int)\n    return size * size\nend"
-            ask(one, "set", "main", "sets.gl"; input = "const Algorithm = restrictions(no_outside_effect)"), ask(one, "set", "main", "a.gl"; input = "keeps(area, Algorithm)\n\n$method")
+            ask(one, "set", "main", "sets.gl"; input = "const Algorithm = restrictions(!outside_effect)"), ask(one, "set", "main", "a.gl"; input = "keeps(area, Algorithm)\n\n$method")
             @test share() && contains(ask(other, "show", "main", "a.gl"), "keeps(area, Algorithm)\n\n$method")
             ask(one, "rename", "main", "Algorithm", "Computation")
             @test share() && contains(ask(other, "show", "main", "a.gl"), "keeps(area, Computation)")

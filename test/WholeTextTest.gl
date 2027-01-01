@@ -345,6 +345,24 @@ function test_method_inside_struct_in_whole_group()
     return check_text(shown, state)
 end
 
+# The line `global` is a part of the struct, and each method behind it is a definition of its own.
+function test_method_of_other_function_inside_struct_in_whole_group()
+    declares(outside_effect)
+    server = make_server_with_two_groups()
+    state = combine_texts([STATE_TEXT, WRAP_STATE_TEXT])
+    inner = replace_text(state, "    speed::Int\nend", "    speed::Int\n\n    global stop(state::State) = new(state.position, 0)\nend")
+    # A function and its method are two new things, so the one thing behind them gets the new place, as the shorter list.
+    check_text(set_whole_group(server, "state.gl", inner), "added stop(State), changed State, moved wrap(State)")
+    check_text(show_main(server, ["state.gl"]), inner)
+    check_text(set_whole_group(server, "state.gl", inner), "")
+    check_text(set_whole_program(server, show_main(server, String[])), "")
+    check_text(set_whole_group(server, "state.gl", replace_text(inner, "position, 0)", "position, 1)")), "changed stop(State)")
+    check_text(set_whole_group(server, "state.gl", state), "changed State, removed stop(State)")
+    shown = show_main(server, ["state.gl"])
+    end_test_server(server)
+    return check_text(shown, state)
+end
+
 function test_text_is_whole_group()
     declares(outside_effect)
     server = make_server_with_two_groups()
@@ -413,7 +431,7 @@ function test_line_of_function_with_set()
     check_parts(set_whole_program(server, with_set), ["moved solve"])
     check_text(show_main(server, String[]), with_set)
     check_text(set_whole_program(server, with_set), "")
-    check_text(set_whole_program(server, replace_text(with_set, "ends", "reads_only")), "changed solve")
+    check_text(set_whole_program(server, replace_text(with_set, "ends", "!writes")), "changed solve")
     without_set = combine_texts(["# group one.gl\n\n", SOLVE_METHOD])
     check_text(set_whole_program(server, without_set), "changed solve")
     check_text(show_main(server, String[]), without_set)
@@ -432,7 +450,7 @@ function test_number_in_line_of_function()
     set_whole_program(server, "# group one.gl\n\nfunction solve end\n")
     solve = find_name_after(server, "function ", "solve")
     run = replace_text(solve, "solve", "run")
-    for line in [combine_texts(["function ", run, " end"]), combine_texts(["keeps(", run, ", reads_only)"])]
+    for line in [combine_texts(["function ", run, " end"]), combine_texts(["keeps(", run, ", !writes)"])]
         set_whole_program(server, combine_texts(["# group one.gl\n\n", line, "\n\nfunction solve end\n"]))
         numbered = show_main(server, ["--numbers"])
         check_text(find_numbered_name(numbered, "run"), run)

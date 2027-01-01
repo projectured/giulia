@@ -148,13 +148,21 @@ const DOTTED_USES = """
         grid = make_grid(2, 3)
         grid[grid .> 3] .= 0
         append!(parts, [describe(grid), describe(collect(view(items, items .> 5))), describe(items[hide([true, false, true, false])])])
+        # Flags for the rows or for the columns of a matrix.
+        table = make_grid(2, 3)
+        table[[true, false], 1] .= 7
+        table[:, [false, true, true]] .= [1, 2]
+        table[table[:, 1] .> 5, [3, 1]] .= 4
+        table[[false, true], hide([true, false, true])] .= 8
+        push!(parts, describe(table))
         return join_texts(parts, "; ")
     end
     function run_element_errors(text::String)
         items = [1, 2, 3]
         parts = String[]
         for call in (() -> items[1] .= 2, () -> ["a"][1] .= "b", () -> Any[nothing][1] .= 1, () -> items[4] .= 9, () -> [[1], [2]][3] .= 9, () -> [[1, 2]][1] .= [1, 2, 3], () -> items[[true, false]] .= 9,
-                     () -> items[items .> 1] .= [7, 8, 9], () -> make_grid(1, 2)[1, 2] .= 5)
+                     () -> items[items .> 1] .= [7, 8, 9], () -> make_grid(1, 2)[1, 2] .= 5,
+                     () -> make_grid(2, 2)[[true], 1] .= 0, () -> make_grid(2, 2)[2, [true, false, true]] .= 0)
             try
                 push!(parts, describe(call()))
             catch exception
@@ -162,6 +170,32 @@ const DOTTED_USES = """
             end
         end
         push!(parts, describe(items))
+        return join_texts(parts, "; ")
+    end
+    function read_number(text::String)::Any
+        length(text) == 3 && return 2.5
+        return text
+    end
+    # One value is converted before the loop, also when no place gets it. The elements of a list are not.
+    function run_empty_writes(text::String)
+        items = [1, 2, 3]
+        empty = Int[]
+        texts = String[]
+        mixed = Any[]
+        grid = make_grid(2, 2)
+        value = read_number(text)
+        parts = String[]
+        for call in (() -> items[2:1] .= 2.5, () -> items[Int[]] .= 2.5, () -> items[[false, false, false]] .= 2.5, () -> items[items .> 9] .= 2.5, () -> grid[1:2, 2:1] .= 2.5, () -> grid[[false, false], 1] .= 2.5,
+                     () -> grid[grid .> 99] .= 2.5, () -> empty .= 2.5, () -> empty .= "a", () -> empty .= nothing, () -> items[2:1] .= "a", () -> items[2:1] .= value, () -> empty .= value, () -> empty .= Ref(2.5),
+                     () -> fill!(empty, value), () -> falses(0) .= 2, () -> texts .= 1,
+                     () -> items[2:1] .= [2.5], () -> items[2:1] .= [2.5][1:0], () -> items[2:1] .= (2.5,), () -> empty .= half.(5), () -> empty .= 2 .+ 0.5, () -> items[2:1] .= 2.0, () -> mixed .= 2.5,
+                     () -> items[2:3] .= 2.5, () -> items[2:3] .= [4.0, 2.5])
+            push!(parts, describe_try(() -> collect(call())))
+        end
+        lists = [Float64[], Float64[]]
+        lists .= Ref([1, 2])
+        push!(lists[1], 3.0)
+        append!(parts, [describe(items), describe(grid), describe(lists[2]), string(lists[1] === lists[2])])
         return join_texts(parts, "; ")
     end
     function run_unfinished_write(text::String)
@@ -178,6 +212,25 @@ const DOTTED_USES = """
         push!(parts, describe(items))
         return join_texts(parts, "; ")
     end
+    function make_step(size::Int)
+        return value -> value + size
+    end
+    function pick(value; by = nothing)
+        return by === nothing ? value : by(value)
+    end
+    function run_single_values(text::String)
+        items = [0, 0]
+        parts = [describe((x -> x + 1).(3)), describe(make_step(2).(3)), describe(make_step(1).(make_step(2).(3))), describe(make_step(2).([3, 4])), describe(pick.(3; by = make_step(2))), describe(hide(make_step(2)).(3))]
+        others = [describe(items .= make_step(2).(3)), describe(make_step(2).(3) .+ [1, 2]), describe_try(() -> hide(text).(==)), describe_try(() -> hide(items).(1, 2)), describe_try(() -> hide(text).())]
+        return string(join_texts(parts, "; "), "; ", join_texts(others, "; "))
+    end
+    function run_signs(text::String)
+        items = [7, 8, -9]
+        count = length(text)
+        parts = [describe(items .÷ 2), describe(items .% [2, 3, 4]), describe(20 .÷ (3, 4)), describe(make_grid(2, 2) .÷ 3), describe([2.5, -7.5] .% 2), describe_try(() -> items.÷count), describe_try(() -> items.%count)]
+        others = [describe(items .|> twice), describe([[1, 2], [3]] .|> length), describe(5 .|> [twice, half]), describe(([twice] .∘ [half])[1](9)), describe(items .÷= 2), describe(items .%= 3)]
+        return string(join_texts(parts, "; "), "; ", join_texts(others, "; "))
+    end
     function run_errors(text::String)
         parts = String[]
         for call in (() -> [1, 2] .+ [1, 2, 3], () -> [1, 2] .+ (1, 2, 3), () -> make_grid(2, 2) .+ [1, 2, 3], () -> string.(Dict(1 => 2)), () -> string.((a = 1,)))
@@ -192,12 +245,20 @@ const DOTTED_USES = """
     """
 
 @testset "a call with a dot stands in each place of a value, and an own type has its method of broadcastable" begin
-    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_errors", "run_writes", "run_shared", "run_elements", "run_flags", "run_element_errors", "run_unfinished_write") for text in ("abc", "xbyz")]
+    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_single_values", "run_signs", "run_errors", "run_writes", "run_shared", "run_elements", "run_flags", "run_element_errors", "run_empty_writes", "run_unfinished_write") for text in ("abc", "xbyz")]
     for is_direct in (false, true)
         program = compile_program(DOTTED_LIBRARY * DOTTED_PROGRAM * DOTTED_USES; is_direct, starts = RUN_FUNCTIONS)
         @test find_differences(program, DOTTED_PROGRAM * DOTTED_USES, calls) == []
         free_program!(program.questions)
     end
+end
+
+@testset "a call with a dot and no list needs no library, and a wrong called value is an error" begin
+    head = "struct State\n    position::Int\nend\nfunction make_state()\n    return State(1)\nend\n"
+    for (call, type) in ("make_state().( == )" => "State", "make_state().(+, 1)" => "State", "make_state().()" => "State", "\"a\".(==)" => "String", "[1, 2].(1)" => "Vector{Int}")
+        @test [message for (_, _, message) in find_errors(ask_about("$(head)function f()\n    return $call\nend\n"))] == ["a call needs a function, this value gives $type"]
+    end
+    @test find_errors(ask_about("$(head)function f()\n    return (x -> x + 1).(3)\nend\n")) == []
 end
 
 @testset "the compiler knows the type of the result" begin

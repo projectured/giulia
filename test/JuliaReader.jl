@@ -32,6 +32,7 @@ function describe_definitions(text::String; has_values = false, has_run_braces =
     HAS_RUN_BRACES[] = has_run_braces
     try
         definitions = map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(mark_local_functions(text))))
+        check(!any(has_end_without_index, definitions))
         return map(definition -> number_kept_values(replace(describe_definition(definition; has_values), LOCAL_MARK => "")), mapreduce(split_struct, vcat, definitions; init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
@@ -75,6 +76,8 @@ function remove_method_marks(definition)
         parts = map(remove_method_marks, block.args)
         check(!any(is_marked_value, parts))
         return Expr(:struct, is_mutable, head, Expr(:block, parts...))
+    elseif Meta.isexpr(definition, :global, 1)
+        return Expr(:global, remove_method_marks(definition.args[1]))
     end
     is_marked = Meta.isexpr(definition, :macrocall, 3) && definition.args[1] in (Symbol("@inline"), PROPAGATE_MARK) && is_unmarked_method(definition.args[3])
     method = is_marked ? definition.args[3] : definition
@@ -339,6 +342,17 @@ end
 make_kept_value(value) = Expr(:kept, "kept $(KEPT_COUNT[] += 1)", value)
 has_end_inside(value) = value === :end || value isa Expr && value.head !== :quote && any(has_end_inside, value.args)
 
+"""
+Whether an `end` belongs to no index. The parser of Julia takes `items[end 1]` and `items[end; 1]`, because their values can stand in an index, as in `table[items[end 1]]`. There the `end` is that of
+`table`. Without an outer index, the run of Julia finds no variable `end`, so the text is not in the language.
+"""
+function has_end_without_index(value, is_in_index = false)
+    value === :end && return !is_in_index
+    value isa Expr || return false
+    value.head === :ref && return has_end_without_index(value.args[1], is_in_index) || any(part -> has_end_without_index(part, true), value.args[2:end])
+    return any(part -> has_end_without_index(part, is_in_index), value.args)
+end
+
 "The second use of a value, after the first one of `keep_value`."
 get_kept_value(value) = Meta.isexpr(value, :kept) ? Expr(:kept, value.args[1]) : Meta.isexpr(value, :...) ? Expr(:..., get_kept_value(only(value.args))) : value
 
@@ -354,20 +368,50 @@ is_short_method(expression) = Meta.isexpr(expression, :(=), 2) && is_call_defini
 
 is_method(expression) = Meta.isexpr(expression, :function) || is_short_method(expression) || find_noinline_method(expression) !== nothing
 
-"A struct and the methods inside it, which have its name, as definitions of their own. Another definition stays alone."
+"The call in the signature of a method, such as `reset_size(raw::Raw, size)`, or `nothing` for each other expression."
+function find_signature_call(part)
+    method = something(find_noinline_method(part), part)
+    signature = Meta.isexpr(method, (:function, :(=)), 2) ? first(split_where(method.args[1])) : nothing
+    signature = Meta.isexpr(signature, :(::), 2) ? signature.args[1] : signature
+    return Meta.isexpr(signature, :call) ? signature : nothing
+end
+
+calls_new(value) = value isa Expr && (value.head === :call && first(split_braces(value.args[1])) === :new || any(calls_new, value.args))
+
+"Whether a `global` in a struct has a method behind the word, as `global reset_size(raw::Raw, size) = new(size)`."
+is_global_method(part) = Meta.isexpr(part, :global, 1) && is_method(part.args[1]) && !Meta.isexpr(part.args[1], :function, 1)
+
+"The names of functions in a `global`: `global reset_size, other`, or `global function reset_size end`."
+get_global_names(part) = [Meta.isexpr(name, :function, 1) ? name.args[1] : name for name in part.args]
+
+"""
+A struct and the methods inside it as definitions of their own. Another definition stays alone. A method has the name of the struct, or that of a function in a `global`. One of the second kind
+that calls `new` is the method `Raw.reset_size` here, and the struct has a `global` for its function.
+"""
 function split_struct(definition)
     Meta.isexpr(definition, :struct) || return [definition]
     is_mutable, head, block = definition.args
     parts = remove_field_descriptions(get_parts(block))
-    methods, fields = filter(is_method, parts), filter(!is_method, parts)
     name = first(split_braces(Meta.isexpr(head, :(<:)) ? head.args[1] : head))
-    check(all(methods) do part
-        method = something(find_noinline_method(part), part)
-        signature = Meta.isexpr(method, (:function, :(=)), 2) ? first(split_where(method.args[1])) : nothing
-        signature = Meta.isexpr(signature, :(::), 2) ? signature.args[1] : signature
-        Meta.isexpr(signature, :call) && first(split_braces(signature.args[1])) === name
-    end)
-    return [Expr(:struct, is_mutable, head, Expr(:block, fields...)); methods]
+    lines = filter(part -> Meta.isexpr(part, :global) && !is_global_method(part), parts)
+    foreach(line -> check(all(called -> called isa Symbol && called !== name, get_global_names(line))), lines)
+    named = mapreduce(get_global_names, vcat, lines; init = [])
+    for part in filter(is_global_method, parts)
+        called = something(find_signature_call(part.args[1]), Expr(:call, nothing)).args[1]
+        check(called isa Symbol && called !== name)
+        called in named || push!(lines, Expr(:global, Expr(:function, called)))
+        push!(named, called)
+    end
+    methods = map(part -> is_global_method(part) ? part.args[1] : part, filter(part -> is_method(part) || is_global_method(part), parts))
+    for method in methods
+        call = find_signature_call(method)
+        check(call !== nothing && first(split_braces(call.args[1])) in (name, named...))
+        if first(split_braces(call.args[1])) !== name && calls_new(method)
+            call.args[1] = Expr(:., name, QuoteNode(call.args[1]))
+        end
+    end
+    fields = filter(part -> !is_method(part) && !Meta.isexpr(part, :global), parts)
+    return [Expr(:struct, is_mutable, head, Expr(:block, fields..., lines...)); methods]
 end
 
 "The name of a definition or of a type."
@@ -463,9 +507,15 @@ const LANGUAGE_VALUES = (:nothing, :Inf, :NaN, :Inf32, :NaN32, :C_NULL)
 "Whether a value is `ScopedValue(value)` or `ScopedValue{T}(value)`, and whether its first value is a literal or `nothing`."
 is_scoped_value(value) = Meta.isexpr(value, :call, 2) && !Meta.isexpr(value.args[2], (:kw, :parameters, :...)) &&
                          (value.args[1] === :ScopedValue && !Meta.isexpr(value.args[2], :(::)) || Meta.isexpr(value.args[1], :curly, 2) && value.args[1].args[1] === :ScopedValue)
-has_literal_first_value(value) = is_scoped_value(value) && (is_literal(value.args[2]) || value.args[2] === :nothing)
+has_literal_first_value(value) = is_scoped_value(value) && (is_literal(get_quoted_literal(value.args[2])) || value.args[2] === :nothing)
+# `:(1)` is the number itself.
+function get_quoted_literal(value)
+    literal = value isa QuoteNode ? value.value : Meta.isexpr(value, :quote, 1) ? only(value.args) : value
+    literal = literal isa QuoteNode ? literal.value : literal
+    return literal isa Union{Symbol,Expr} ? value : literal
+end
 
-function describe_definition(expression; has_values = false)
+function describe_definition(expression; has_values = false, is_macro = false)
     check(expression isa Expr)
     method = find_noinline_method(expression)
     method === nothing || return join_parts("noinline", describe_definition(method; has_values))
@@ -505,8 +555,8 @@ function describe_definition(expression; has_values = false)
             end
             # These two calls have forms of their own, and a constant can not have another call of them as its value.
             check(!(Meta.isexpr(value, :call) && (value.args[1] in (:ScopedValue, :restrictions) || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue)))
-            declared = [join_parts("declares", word) for word in ("no_outside_effect", "same_result")]
-            return join_parts("const", describe_name(name), list, type === nothing ? "-" : describe_type(type), join_parts("block", declared..., join_parts("return", describe_value(value))))
+            declared = join_parts("declares", join_parts("!", "outside_effect"), "same_result")
+            return join_parts("const", describe_name(name), list, type === nothing ? "-" : describe_type(type), join_parts("block", declared, join_parts("return", describe_value(value))))
         end
         return join_parts("const", describe_name(name), is_type ? describe_type(value) : describe_value(value))
     elseif head === :function || is_short_method(expression)
@@ -530,14 +580,21 @@ function describe_definition(expression; has_values = false)
         called = is_value_method ? [describe_called_value(signature.args[1])] : []
         # A method of a type in braces, such as `function Box{T}(value) where {T}`. The type `Box{}` is `Box`.
         name, parts = is_value_method ? (nothing, nothing) : split_braces(signature.args[1])
+        # `Raw.reset_size` is a method inside of the struct `Raw` that has the name of another function.
+        inside = String[]
+        if Meta.isexpr(name, :., 2) && name.args[1] isa Symbol && name.args[1] !== :Base
+            check(calls_new(args[2]) && is_symbol(name.args[2]) && name.args[1] !== name.args[2].value)
+            inside = [join_parts("inside", describe_name(name.args[1]))]
+            name = name.args[2].value
+        end
         check(parts === nothing || name isa Symbol && !any(part -> Meta.isexpr(part, :(<:)), parts))
         braces = parts === nothing || isempty(parts) ? String[] : [join_parts("braces", map(describe_type_part, parts)...)]
         # A line with `precompile` names a method, and no method of the program has this name.
-        check(name !== :precompile)
+        check(name !== :precompile || is_macro)
         function_name = is_value_method ? "::" : describe_function_name(name)
         arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
         block = head === :function && !has_values ? describe_block(args[2]) : describe_value_block(args[2])
-        return join_parts("function", function_name, arguments, result_type === nothing ? "-" : describe_type(result_type), block, braces..., describe_type_parameters(parameters)...)
+        return join_parts("function", function_name, arguments, result_type === nothing ? "-" : describe_type(result_type), block, braces..., inside..., describe_type_parameters(parameters)...)
     elseif head === :macro
         return describe_macro(args)
     elseif head === :call && args[1] === :maintains
@@ -1067,7 +1124,7 @@ get_sign_function(name) = get(SIGN_FUNCTIONS, name, name)
 
 # Julia reads these words after the `$` of a text as variables, and the language refuses them.
 const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :else, :elseif, :end, :export, :finally, :for, :function, :global, :if, :import, :let,
-               :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa, :where)
+               :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa)
 
 is_command(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] == GlobalRef(Core, Symbol("@cmd")) && value.args[3] isa String
 
@@ -1138,7 +1195,7 @@ function describe_macro(args)
     name = args[1] isa Symbol ? args[1] : Meta.isexpr(args[1], :call) ? args[1].args[1] : reject()
     check(name isa Symbol && !(Symbol("@", name) in MACROS_OF_JULIA))
     length(args) == 1 && return join_parts("function", "@$(describe_name(name))")
-    method = replace(describe_definition(Expr(:function, args...)), "(function $name" => "(function @$name"; count = 1)
+    method = replace(describe_definition(Expr(:function, args...); is_macro = true), "(function $name" => "(function @$name"; count = 1)
     check(!any(argument -> Meta.isexpr(argument, :parameters), args[1].args))
     return string(chop(method), " @)")
 end
@@ -1228,6 +1285,7 @@ end
 
 "A part of a struct: a field, which can have a default value in code for a macro, a text about the next field, or a method."
 function describe_struct_part(part)
+    Meta.isexpr(part, :global) && return join_parts("global", (called isa Symbol ? describe_name(called) : describe_definition(called; has_values = IS_IN_CODE[]) for called in part.args)...)
     IS_IN_CODE[] || return describe_field(part)
     # A method with a `=` and one with `function` have one description here.
     is_method(part) && return describe_definition(part; has_values = true)
@@ -1350,7 +1408,7 @@ function describe_value(value)
         return join_parts(".", describe_value(object), (head === :atomic ? [order] : head === :swapped ? [order, "@atomic"] : ["@atomic"])..., name.value)
     elseif head === :ref
         # Only the program says whether the name in `name[]` is a type or a variable.
-        length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_type(args[1]))
+        length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_value_type(args[1]))
         return join_parts("index", describe_value(args[1]), map(describe_call_value, args[2:end])...)
     elseif head === :vect
         isempty(args) && return join_parts("empty", "Any")
@@ -1761,7 +1819,9 @@ function describe_node(names, node; has_value = false)
     if kind == Compiler.NODE_QUOTE
         # The names of the values are `$11`, `$12` and so on, and `$210` for the tenth one.
         code = JuliaReader.number_quoted_values(replace(parts[1], r"(?<!\\)\$\d(\d+)" => s"$\1"))
-        return join_parts("quote", JuliaReader.fill_values(code, [join_parts("\$", part) for part in parts[2:end]]))
+        # A `$` uses its value, so a guard at the end of a block there is a value.
+        values = [join_parts("\$", describe_last_statement(names, child)) for child in node.children[2:end]]
+        return join_parts("quote", JuliaReader.fill_values(code, values))
     end
     kind == Compiler.NODE_FUNCTION_NAME && return join_parts("function", name)
     kind == Compiler.NODE_LIST && return name == "" ? join_parts(parts...) : join_parts(name, parts...)
@@ -1808,7 +1868,7 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_ADD && return join_parts("add", parts...)
     kind == Compiler.NODE_EMPTY_ARRAY && return join_parts("empty", parts...)
     kind == Compiler.NODE_LAST_INDEX && return "(end)"
-    kind == Compiler.NODE_INDEX && return join_parts(length(parts) == 1 && only(children).kind == Compiler.NODE_NAME ? "empty" : "index", parts...)
+    kind == Compiler.NODE_INDEX && return join_parts(length(parts) == 1 && only(children).kind in (Compiler.NODE_NAME, Compiler.NODE_PARAMETERS) ? "empty" : "index", parts...)
     kind == Compiler.NODE_WHILE && return join_parts("while", parts...)
     kind == Compiler.NODE_FOR && return join_parts("for", name, parts...)
     kind == Compiler.NODE_BREAK && return join_parts("break", parts...)
@@ -1817,6 +1877,8 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_TRY && return join_parts("try", name == "" ? "-" : name, parts...)
     kind == Compiler.NODE_LET && return join_parts("let", parts...)
     kind == Compiler.NODE_LOCAL && return join_parts("local", parts...)
+    kind == Compiler.NODE_GLOBAL && return join_parts("global", parts...)
+    kind == Compiler.NODE_INSIDE && return join_parts("inside", name)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
     # `kind{Int}` with a variable `kind`, or a type with a variable or a call in its braces.
     is_run_type(node) && return string(parts[1], "{", join(map(describe_run_part, children[2:end], parts[2:end]), ","), "}")
@@ -1845,7 +1907,13 @@ function describe_node(names, node; has_value = false)
     kind in (Compiler.NODE_TUPLE, Compiler.NODE_SPLAT_TUPLE) && return join_parts(name == "" ? "tuple" : name, parts...)
     kind == Compiler.NODE_SPLAT && return join_parts("...", parts...)
     kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)
-    kind == Compiler.NODE_DECLARES && return join_parts("declares", name)
+    kind == Compiler.NODE_DECLARES && return join_parts("declares", parts...)
+    # The word `!writes` of a fact is a call of `!` in the tree of Julia.
+    if kind == Compiler.NODE_FACT
+        word = chopprefix(name, "!")
+        fact = isempty(parts) ? word : join_parts(word, parts...)
+        return word == name ? fact : join_parts("!", fact)
+    end
     kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)
     error("a tree holds a node of kind $kind")
 end

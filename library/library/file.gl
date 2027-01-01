@@ -6,12 +6,20 @@ struct SystemError₆₇₇₁ <: Exception
     prefix₆₈₅₁::String
     errnum₆₈₅₂::Int32
     extrainfo₆₈₅₃
+
+    function SystemError₆₇₇₁(prefix::AbstractString, errnum::Integer, extrainfo)
+        return new(prefix, errnum, extrainfo)
+    end
 end
 
 # What Julia throws when another call for a file fails. `code` is the number of the error below 0. Julia has it as `Base.IOError`.
 struct IOError₆₇₇₂ <: Exception
     msg₆₈₅₄::String
     code₆₈₅₅::Int32
+
+    function IOError₆₇₇₂(msg::AbstractString, code::Integer)
+        return new(msg, code)
+    end
 end
 
 # The numbers of errors of Linux that a function here looks for, and the result of `call_system` for a name with a byte 0.

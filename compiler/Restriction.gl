@@ -1,5 +1,5 @@
 # The restrictions that a method keeps. A restriction is a fact of a method that must be a yes, and its word is the one that `declares` uses for this
-# yes. A set is a constant, as `const Algorithm = restrictions(no_outside_effect, exact_types)`, and it can hold other sets. A method names words and
+# yes. A set is a constant, as `const Algorithm = restrictions(!outside_effect, exact_types)`, and it can hold other sets. A method names words and
 # sets in its `keeps`. The line of a function can name them too, as `keeps(area, Algorithm)`, and then each method of the function keeps them.
 # The language has two sets of its own: `condition` for what a condition or a measure can call, and `test` for what a test can call.
 
@@ -396,9 +396,9 @@ function describe_restriction_break(checker::FunctionChecker, fact::Int)
     declaration = find_declaration(names, tree.children[3], fact)
     if value == FACT_DECLARED_YES && length(parts) > 0 && parts[1].step.kind == STEP_WHILE
         return RestrictionBreak(find_code_node(tree, parts[1].step.node), "this `while` ends only by its measure, which is a promise")
-    elseif value == FACT_DECLARED_NO && declaration.kind == NODE_DECLARES
+    elseif value == FACT_DECLARED_NO && declaration.kind == NODE_FACT
         return RestrictionBreak(declaration, "this `declares` says the opposite")
-    elseif value == FACT_DECLARED_YES && declaration.kind == NODE_DECLARES
+    elseif value == FACT_DECLARED_YES && declaration.kind == NODE_FACT
         return RestrictionBreak(declaration, "this `declares` is only a promise")
     end
     changed = ""
@@ -470,20 +470,16 @@ function describe_word(program::Program, statement::Node, fact::Int)
     return word
 end
 
-# The `declares` at the start of a body that says something about a fact, or a node of the kind `NODE_NONE`. The word `same_result` also says a yes
+# The declaration at the start of a body that says something about a fact, or a node of the kind `NODE_NONE`. The word `same_result` also says a yes
 # about the effects outside of the program, and `outside_effect` a no about the result.
 function find_declaration(names::TextTable, body::Node, fact::Int)::Node
     found = make_node(NODE_NONE, 0, Node[])
-    for statement in body.children
-        if statement.kind == NODE_DECLARES
-            declared = find_declared_fact(get_text(names, statement.name))
-            if declared == fact
-                return statement
-            elseif declared == FACT_SAME_RESULT && fact == FACT_NO_OUTSIDE_EFFECT || declared == FACT_NO_OUTSIDE_EFFECT && fact == FACT_SAME_RESULT
-                found = statement
-            end
-        elseif !is_side_statement(statement)
-            return found
+    for declaration in list_declared_facts(body)
+        declared = find_declared_fact(get_text(names, declaration.name))
+        if declared == fact
+            return declaration
+        elseif declared == FACT_SAME_RESULT && fact == FACT_NO_OUTSIDE_EFFECT || declared == FACT_NO_OUTSIDE_EFFECT && fact == FACT_SAME_RESULT
+            found = declaration
         end
     end
     return found
@@ -671,7 +667,7 @@ function is_found_by_run(names::TextTable, facts::LocalFacts, step::Int)
     return has_slot_start(names, facts.slots[step], SELECT_SLOT_START) || get_text(names, facts.slots[step]) == OPEN_CALL_SLOT
 end
 
-# Check that a test keeps `no_outside_effect`, the word of the set `test`, unless a `declares` or a `keeps` of its own says something about it. Only a
+# Check that a test keeps `!outside_effect`, the word of the set `test`, unless a `declares` or a `keeps` of its own says something about it. Only a
 # sure effect breaks the set. The run process takes the text of a print, and the run of level 2 stops at an effect that the compiler can not see.
 function check_test_effect!(checker::FunctionChecker)
     program = checker.program

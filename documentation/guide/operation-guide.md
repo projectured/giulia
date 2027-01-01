@@ -55,6 +55,9 @@ Without a running server, every command prints `no server has this store open` a
 
 Only one server can open a store at a time. A second one prints `another server has this store open` and exits.
 
+The path of a store can have at most 100 bytes, because the system limits the path of a socket. With a longer path, the server prints `the path of the store is too long` with the path and
+exits with status 100.
+
 ## Stopping the server
 
 There is no stop command. Send the server a signal:

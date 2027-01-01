@@ -65,6 +65,17 @@ function copy_marks(program::Program)
     return copy(program.worker.part_marks)
 end
 
+# The places of the marks in a list that `copy_marks` gave.
+function list_marked_places(marks::Vector{UInt8})
+    places = Int[]
+    for index in 1:length(marks)
+        if Int(marks[index]) != 0
+            push!(places, index)
+        end
+    end
+    return places
+end
+
 function restore_marks!(program::Program, marks::Vector{UInt8})
     for index in 1:length(marks)
         program.worker.part_marks[index] = marks[index]

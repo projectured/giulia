@@ -206,8 +206,8 @@ function make_wrong_text(random, text)
     startswith(text, r"(mutable )?struct") && return contains(text, "function") ? nothing : replace(text, r"\nend\s*$" => "\n    extra::Int\nend")
     startswith(text, "function") || return nothing
     head = match(r"^function [^\n]*\n", text)
-    # The head can go on in the next line, and an inner method belongs to its struct.
-    head === nothing || count('(', head.match) != count(')', head.match) || occursin(r"\bnew[({]", text) && return nothing
+    # The head can go on in the next line, also inside of a text, and an inner method belongs to its struct.
+    (head === nothing || Meta.isexpr(Meta.parse("$(head.match)end"; raise = false), (:incomplete, :error)) || occursin(r"\bnew[({]", text)) && return nothing
     return head.match * (rand(random) < 0.5 ? "    return missing_name(1)\nend" : "    return $(rand(random, 0:9))\nend")
 end
 
@@ -364,8 +364,8 @@ const METHOD_BLOCK = r"@f\$0 = constant \{ [^{}]* \} \{ \[\d+ x i64\] \[([^\]]*)
 """
 An answer with the methods in the block of a call in the order of their names. The block has a row for each method, and two methods that are equally exact stand there in the order of the long
 numbers. Its last numbers say for each method which other ones it wins against, one bit for each method, and with a mark also against which ones it surely does not win. They become lines
-with names. The numbers before them are the codes and the types of the methods, and they stay as a sorted list. Each slot that the block names gets a line too. The size of the text goes
-away, because it changes with the digits of the places behind the dollar signs.
+with names. The exact codes of the methods can stand behind them, and each one becomes a line with the name of its method. The numbers before them are the codes and the types of the methods,
+and they stay as a sorted list. Each slot that the block names gets a line too. The size of the text goes away, because it changes with the digits of the places behind the dollar signs.
 """
 function sort_method_blocks(text)
     contains(text, METHOD_BLOCK) || return text
@@ -373,15 +373,30 @@ function sort_method_blocks(text)
         block = match(METHOD_BLOCK, found)
         words = chopprefix.(split(block[1], ", "), "i64 ")
         methods = split(sort_order_names(unescape_block_text(block[2])), '\n')[2:end]
+        words, codes = split_exact_codes(words, methods)
         width = cld(length(methods), 64)
         relations = parse(Int, first(words)) & Compiler.HIDDEN_WINNER_MARK == 0 ? ["wins against"] : ["wins against", "surely does not win against"]
         rows = reshape(parse.(Int, last(words, width * length(methods) * length(relations))), width, length(methods), length(relations))
         lines = ["$method $relation $(join(sort([other for (index, other) in enumerate(methods) if rows[cld(index, 64), place, side] >> mod(index - 1, 64) & 1 == 1]), " and "))"
                  for (side, relation) in enumerate(relations) for (place, method) in enumerate(methods)]
-        return join([lines; join(sort(replace.(words[begin:(end - length(rows))], r"\$\d+" => "\$")), ' ')], '\n')
+        return join([lines; codes; join(sort(replace.(words[begin:(end - length(rows))], r"\$\d+" => "\$")), ' ')], '\n')
     end)
     text = replace(text, r"\d+:(?=; the methods that can fit )" => "\n", r"(?<=\))(?=\d+:\w)" => "\n")
     return join(split(text, '\n'; keepempty = false), '\n')
+end
+
+"""
+The words of the block of a call without the exact codes of its methods, and a line for each exact code. Its words are the place of the method, counted from 0, its entry, and the type of each
+type parameter. The last word of the block is the count of these words.
+"""
+function split_exact_codes(words, methods)
+    parse(Int, first(words)) & Compiler.EXACT_CODES_MARK == 0 && return words, String[]
+    count = parse(Int, last(words))
+    codes = words[(end - count):(end - 1)]
+    is_start(index) = !startswith(codes[index], '\$') && startswith(codes[index + 1], '\$') && parse(Int, codes[index]) < length(methods)
+    starts = filter(is_start, 1:(count - 1))
+    lines = ["$(methods[parse(Int, codes[start]) + 1]) has an exact code $(join(replace.(codes[(start + 1):(stop - 1)], r"\$\d+" => "\$"), ' '))" for (start, stop) in zip(starts, [starts[2:end]; count + 1])]
+    return words[begin:(end - count - 1)], sort!(lines)
 end
 
 "The text in a constant for LLVM, where a sign that is no letter or digit is a number behind a backslash."
@@ -454,16 +469,6 @@ function compare_order_states(send, counts, context, state, expected)
         text, other = (foldl((text, (_, hide)) -> hide(text), ORDER_CAUSES; init = text) for text in (text, other))
         println("$context: $place\n$(cut_same_part(text, other))\nthe first branch:\n$(cut_same_part(other, text))\n")
     end
-    # A program keeps the answer about the code of a method for exact types also when an edit takes the call away that needed it, and `callers` then names this method.
-    function has_old_callers(slot, text, other)
-        lists = [(found = match(r"\"callers\": \[(.*?)\]", shown); found === nothing ? [] : split(strip(found[1], '"'), "\", \"")) for shown in (text, other)]
-        hide(shown) = replace(shown, r"\"callers\": \[.*?\]" => "")
-        has_exact_code(state, caller) = any(((name, _),) -> startswith(name, "$caller where {"), keys(state.answers))
-        is_old = hide(text) == hide(other) && all(caller -> has_exact_code(state, caller) && !has_exact_code(expected, caller), setdiff(lists...)) &&
-                 all(caller -> has_exact_code(expected, caller) && !has_exact_code(state, caller), setdiff(reverse(lists)...))
-        counts[:old_callers] += is_old
-        return is_old
-    end
     for slot in union(keys(state.texts), keys(expected.texts))
         text, other = get(state.texts, slot, ""), get(expected.texts, slot, "")
         text == other || report("the text of $slot", text, other)
@@ -476,7 +481,7 @@ function compare_order_states(send, counts, context, state, expected)
         text, other = getfield(state, name)[slot], getfield(expected, name)[slot]
         # The state has the text of each definition already, and that of a struct has its inner methods in the order in which they came.
         hide(text) = replace(text, r"\"program\": \d+" => "", r"# program \d+" => "", r"\"text\": \"(?:[^\"\\]|\\.)*\"" => "")
-        compare_order_texts(counts, slot, hide(text), hide(other)) || name == :shown && has_old_callers(slot, hide(text), hide(other)) || has_same_errors(slot) ||
+        compare_order_texts(counts, slot, hide(text), hide(other)) || has_same_errors(slot) ||
             report("the $name of $slot", text, other)
     end
     for (key, answer) in expected.answers
@@ -594,18 +599,19 @@ function compare_order_tests(counts, context, program::OrderedProgram, state)
     end
 end
 
-const ORDER_COUNTS = (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :old_callers, :edits, :refused, :compiled, :same_code, :ran, :unsure, :different)
+const ORDER_COUNTS = (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :edits, :refused, :compiled, :same_code, :ran, :unsure, :different)
 
 make_order_counts() = Dict(name => 0 for name in ORDER_COUNTS)
 
 """
 Fill four branches with `count` random programs in four orders, compare them, and make one more edit in each one. Then a new branch gets the text after the edit in one step. `error_in`,
-`union_order`, `list_order` and `member_order` count known differences, which come from the order of the long numbers.
+`union_order`, `list_order` and `member_order` count known differences, which come from the order of the long numbers. These
+numbers come from `random` too, so a round has the same differences each time.
 """
 function compare_orders(random, count)
     counts = make_order_counts()
     mktempdir() do folder
-        with_new_server(folder) do send
+        with_new_server(folder; seed = rand(copy(random), 1:1_000_000)) do send
             send_edit(send, "branch", "texts", "main")
             send_edit(send, "set", "texts"; input = ORDER_GROUP * TEXT_FUNCTIONS)
             for index in 1:count

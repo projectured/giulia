@@ -141,9 +141,14 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
     for name in checker.closure_uses[place].names
         value = make_node(NODE_NAME, name, Node[])
         value.number = node.number
-        if find_checked_variable(checker, name) == 0
+        variable = find_checked_variable(checker, name)
+        if variable == 0
             # The pass that finds the closures does not have the variable yet. A variable of the function never means a thing of the program, also before its first value.
             add_check_error!(checker, value, combine_texts(["a path reads ", get_text(names, name), " before it has a value"]))
+        elseif is_shared(checker, variable) && has_number(checker.waiting_variables, variable)
+            # The closure gets the box, and a read in the closure has a test of its own.
+            value.target = variable
+            value.type = get_variable_type!(checker, variable)
         else
             find_value_type!(checker, value)
         end
@@ -189,9 +194,11 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
         closure.layout = layout
         closure.result_type = node.children[2].name
         closure.is_open = true
-        if checker.closure_uses[place].uses_itself
-            own_type = type
-        end
+    end
+    if checker.closure_uses[place].uses_itself && has_error
+        own_type = WITHOUT_TYPE
+    elseif checker.closure_uses[place].uses_itself
+        own_type = type
     end
     inner = check_closure!(checker, node, values, slot, own_type)
     node.children = [node.children[1], node.children[2], node.children[3], make_node(NODE_LIST, 0, values)]
@@ -210,7 +217,8 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
 end
 
 # Check the block of a closure until its variables have the types of all their values, as `check_function` does for a method. Return the checker of the
-# block. The shared variables get the types of the values that the closure gives them. `own_type` is the type of a local function that uses its own name, or 0.
+# block. The shared variables get the types of the values that the closure gives them. `own_type` is the type of a local function that uses its own name,
+# or `WITHOUT_TYPE` while a variable that it uses has no type, or 0 for each other closure.
 function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int, own_type::Int)
     error_count = length(checker.error_nodes)
     warning_count = length(checker.warning_nodes)
@@ -304,13 +312,19 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
             type = get_shared_content(names, type)
         end
         variable = add_variable!(inner, value.name, type)
+        if has_number(checker.waiting_variables, value.target)
+            push!(inner.waiting_variables, variable)
+        end
         if value.target != 0 && is_shared(checker, value.target)
             inner.box_scopes[variable] = GIVEN_BOX
             inner.late_boxes[variable] = checker.late_boxes[value.target]
             inner.written_types[variable] = checker.written_types[value.target]
         end
     end
-    if own_type != 0
+    if own_type == WITHOUT_TYPE
+        # Two closures that use each other get their types in a later pass, which only a check without an error has. So the own name is a variable here too.
+        add_variable!(inner, node.name, hide_missing_type(inner, 0))
+    elseif own_type != 0
         add_variable!(inner, node.name, own_type)
     end
     # A default value names no argument after it, so each one has its variables here.

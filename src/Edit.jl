@@ -99,9 +99,26 @@ function show_names(checked::CheckedProgram, value, before::Program = checked.pr
     replace_texts(text -> (push!(texts, text); text), value)
     isempty(texts) && return value
     shown = @lock COMPILER_LOCK Compiler.write_names(use_questions!(checked).bound, join(texts, '\0'))
-    shown = replace(shown, r"~[a-z][a-z0-9]{9}" => number -> get(before.names, number, number))
     names = Iterators.Stateful(eachsplit(shown, '\0'))
-    return replace_texts(_ -> String(popfirst!(names)), value)
+    return replace_texts(_ -> add_old_names(String(popfirst!(names)), before), value)
+end
+
+"""
+Put the names of a program into the places of the long numbers that are left in a text. The types of a union that gets a name have the order of a print, as `write_stored_names` of the server in the
+language gives it: `Missing` and `Nothing` first, and then the others in the order of their names.
+"""
+function add_old_names(text::AbstractString, before::Program)
+    contains(text, '~') || return String(text)
+    with_unions = replace(text, r"(?<![\w])Union\{((?:[^{}]|(\{(?:[^{}]|(?2))*\}))*)\}" => union -> add_old_members(union, before))
+    return replace(with_unions, r"~[a-z][a-z0-9]{9}" => number -> get(before.names, number, number))
+end
+
+function add_old_members(union::AbstractString, before::Program)
+    contains(union, '~') || return String(union)
+    # A comma inside of other braces or of the arguments of a closure divides no types of this union.
+    members = [add_old_names(found.match, before) for found in eachmatch(r"(?:[^{}(),]|(\{(?:[^{}]|(?1))*\})|(\((?:[^()]|(?2))*\)))+", chop(union; head = ncodeunits("Union{"), tail = 1))]
+    any(contains('~'), members) || sort!(members; by = member -> (!(member in ("Missing", "Nothing")), Compiler.show_function_types(member)))
+    return "Union{$(join(members, ','))}"
 end
 
 "Sort slots by the names that a person sees, because the long numbers of things have no order that means something."

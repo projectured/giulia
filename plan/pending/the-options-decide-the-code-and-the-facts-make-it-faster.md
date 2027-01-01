@@ -414,3 +414,8 @@ If a limit does not hold, the report names the cause, and the owner decides.
 - The early release of memory (section 4.3).
 - A call that the compiler computes itself when its arguments are constants.
 - Another default for a command of an agent.
+
+## 12. Open points
+
+- **The order of the exception types of `!throws`.** The comparison of the answers of `explain --facts` before and after [decision 370](../done/a-declares-holds-a-list-of-facts.md) has 6 of 1,118 answers with the same types in another order, such as `Other` and
+  `NotFound`. The types are the same, so no fact is wrong. The cause is not known.

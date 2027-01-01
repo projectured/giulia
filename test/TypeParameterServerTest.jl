@@ -131,7 +131,7 @@ const NO_ORDER = "there is no method isless(Label, Label) for the order of two v
                 return 2
             end
             function read_items(items::Vector{T})::Int where {T}
-                declares(reads_only)
+                declares(!writes)
                 return change(items)
             end
             function test_texts()
@@ -608,7 +608,7 @@ end
             @test (method, contains(ask("show", method), "\"errors\": [], \"blocked_by\": [\"measure\"]")) == (method, true)
         end
         @test ask("explain", "test_measure()") == "{\"error\": \"test_measure() can not run, because measure has an error\"}\n"
-        ask("set"; input = "keeps(measure, reads_only)")
+        ask("set"; input = "keeps(measure, !writes)")
         @test contains(ask("test"), "\"passed\": 1, \"problems\": []")
     end
 end
@@ -1018,7 +1018,7 @@ end
         for thing in ("", "test_item", "Item")
             thing == "" || @test contains(ask("delete", thing), "\"errors\": [], ")
             @test contains(ask("set"; input = "const limit = 0"), "\"message\": \"limit is no type\"}], \"blocked_count\": 0, ")
-            @test count("the type Val{:dark} is not in the language yet", ask("set"; input = "const limit = Val{:dark}")) == 2
+            @test count("the type Val{:dark} is not in the language yet", ask("set"; input = "const limit = Val{:dark}")) == 1
             @test contains(ask("set"; input = "const limit = Integer"), "\"errors\": [], \"blocked_count\": 0, ")
         end
     end
@@ -1379,7 +1379,7 @@ end
                     function get_item(row::Row{T}, place::Int = 1)::Int where {T}
                         return row.items[place]
                     end
-                    keeps(get_item, no_outside_effect)
+                    keeps(get_item, !outside_effect)
                     function open_it(value)::Any
                         return value
                     end
@@ -1442,7 +1442,7 @@ end
             """),
         # A general code, which only a call that selects its method reaches.
         ("get_item(Row, Int)", """
-            keeps(get_item, no_outside_effect)
+            keeps(get_item, !outside_effect)
             function get_item(row::Row{T}, place::Int)::Int where {T}
                 return row.items[place]
             end
@@ -1514,7 +1514,7 @@ end
         """
     plain = "function get_item(row::Row{T}, place::Int = 1)::Int where {T}\n    return row.items[place]\nend\n"
     number = "function get_item(number::Int, place::Int)\n    return number\nend\n"
-    line = "keeps(get_item, no_outside_effect)\n"
+    line = "keeps(get_item, !outside_effect)\n"
     found = "for a call that selects in the run: "
     is_blocked(answer) = contains(answer, "\"blocked\": [{\"test\": \"test_open()\", ") && !contains(answer, "fault in the server")
     for call in ("chosen(Row([1, 2]), 2) == 2", "chosen(Row([1, 2])) == 1")
@@ -1594,7 +1594,7 @@ end
             return value
         end
         """
-    general = "function (taker::Taker)(row::Row{T})::Int where {T}\n    keeps(no_outside_effect)\n    return row.items[taker.place]\nend\n"
+    general = "function (taker::Taker)(row::Row{T})::Int where {T}\n    keeps(!outside_effect)\n    return row.items[taker.place]\nend\n"
     number = "function (taker::Taker)(number::Int)\n    return number\nend\n"
     exact = "function test_open()\n    return Taker(2)(Row([1, 2])) == 2\nend\n"
     found = "for a call that selects in the run: "

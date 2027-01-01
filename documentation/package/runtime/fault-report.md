@@ -54,7 +54,7 @@ table and memory of its own.
 - **When two runs do not do the same**, each one goes on to the end of the innermost common call. If this call gives the same, the
   difference has no effect.
 - **The second pass** uses all traced code, stops at the call that the first pass found, and writes down the calls that wait there.
-- **The output** is that of the last run of the program of now. A comparison can stop a run at the difference that it found. When the test can print, which its fact `no_outside_effect`
+- **The output** is that of the last run of the program of now. A comparison can stop a run at the difference that it found. When the test can print, which its fact `!outside_effect`
   says, this run goes on to its end after the report is complete, so the text is that of the whole test.
 - **A run without an end** stops when it uses much more time or memory than the old run until the same call.
 

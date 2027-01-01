@@ -427,9 +427,9 @@ function describe_own_cause(bound::BoundProgram, slot::Int)
         return "selects its method when the program runs"
     elseif text == ""
         return "has no definition"
-    elseif ask(program, ASK_SIGNATURE, slot) != "" && is_function_valid(read_function_answer(program, text))
+    elseif ask(program, ASK_SIGNATURE, slot) != "" && is_valid_answer(text)
         return "has type parameters, and no call gives them types"
-    elseif is_function_valid(read_function_answer(program, text))
+    elseif is_valid_answer(text)
         return "the questions about it wait for each other"
     end
     error_slots = list_error_slots(bound, make_error_steps(), slot)

@@ -1,0 +1,61 @@
+# A program that writes its own next version into its own file with `build_program`. `ProgramBuildTest.jl` runs it with one of the words of `run_step`.
+
+function get_number()
+    return 0
+end
+
+# The next version differs only in its number, and `run_step` can not have a copy of the function that the change of the program would miss.
+@noinline function count_again()
+    return get_number()
+end
+
+function make_number_edit(number::Int)
+    return "function get_number()\n    return $number\nend"
+end
+
+function run_step(arguments::Vector{String})
+    step, path = arguments[1], arguments[2]
+    if step == "next"
+        println(count_again())
+        edit = edit_program(make_number_edit(count_again() + 1))
+        build_program(edit.branch, "run_step(Vector{String})", path)
+    elseif step == "build"
+        for index in 4:length(arguments)
+            println(describe_build(arguments[3], arguments[index], path))
+        end
+    elseif step == "wrong"
+        try
+            edit_program("function get_number()\n    return missing_number\nend")
+            println("the edit is good")
+        catch exception
+            exception isa EditException || rethrow()
+            println("refused")
+        end
+    elseif step == "hook"
+        # The new code waits until the hook made a build. A hook can not make one while the compiler works on the new code, so it waits until this code runs.
+        starts, results = Bool[], String[]
+        hook = () -> begin
+            if length(starts) > 0 && length(results) == 0
+                push!(results, describe_build(arguments[3], arguments[4], path))
+            end
+        end
+        println(run_code(parse_code("begin\n    push!(starts, true)\n    while length(results) == 0\n    end\n    results[1]\nend"), (; starts, results); hook))
+    elseif step == "use"
+        println(run_code(parse_code("20 + 22")))
+        edit = edit_program(make_number_edit(70))
+        change_program(edit.version)
+        println(count_again())
+    end
+    return
+end
+
+# What a build gives: "built", or the reason of its exception.
+function describe_build(branch::String, function_text::String, path::String)
+    try
+        build_program(branch, function_text, path)
+        return "built"
+    catch exception
+        exception isa BuildException || rethrow()
+        return exception.message
+    end
+end

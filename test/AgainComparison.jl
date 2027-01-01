@@ -213,6 +213,8 @@ function compare_again(random, edit_count)
             tests = sort!([slot for slot in keys(program.definitions) if Giulia.is_test(program, slot)])
             check_new_run!(counts, random, folder, send, branch, tests, check)
         end
+        missed = list_missing_readers(folder)
+        check(isempty(missed), "$(length(missed)) reads of states have no row in `readers`")
     finally
         kill(process, Base.SIGKILL)
         wait(process)

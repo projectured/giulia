@@ -167,16 +167,6 @@ function find_defined_types(edits::Vector{TextEdit}, has_number::Bool)
     return types
 end
 
-# The name `wrap` of `wrap₄₁₂` and of `wrap`.
-function remove_short_number!(names::TextTable, name::Int)
-    text = get_text(names, name)
-    place = find_short_number(text)
-    if place == 0
-        return name
-    end
-    return get_number!(names, get_text_part(text, 1, place - 1))
-end
-
 # The kinds of the types of the text that a definition can be a method of. The text can have the type of a method with a number without its number.
 function find_owner_kinds(names::TextTable, types::DefinedTypes, tree::Node)
     kinds = Int[]
@@ -491,9 +481,8 @@ end
 # Put a new thing at the end of a group. The new things of one text have the order of the text.
 function add_to_group!(edit::TextEdit, index::Int, group::Int)
     bound = edit.bound
-    chance_count = KEY_BASE * KEY_BASE
     if group != edit.group
-        set_place!(bound, index, group, make_counted_key(make_key_start(find_last_key(bound, group), draw_chance!(bound, chance_count)), 1))
+        set_place!(bound, index, group, make_counted_key(make_key_start(find_last_key(bound, group), draw_chance!(bound, CHANCE_COUNT)), 1))
         return
     end
     last = ""
@@ -501,7 +490,7 @@ function add_to_group!(edit::TextEdit, index::Int, group::Int)
         last = find_last_key(bound, group)
     end
     while length(edit.key_starts) * START_COUNT < edit.last_place
-        last = make_key_start(last, draw_chance!(bound, chance_count))
+        last = make_key_start(last, draw_chance!(bound, CHANCE_COUNT))
         push!(edit.key_starts, last)
     end
     start = edit.key_starts[div(edit.place - 1, START_COUNT) + 1]
@@ -623,11 +612,30 @@ function keep_fields!(bound::BoundProgram, index::Int, definition::Definition, u
     return true
 end
 
+# The thing beside which a new method goes: the struct around it, or its function.
+function find_place_owner!(bound::BoundProgram, owner::Int, tree::Node)
+    struct_name = find_inside(tree).name
+    if struct_name == 0
+        return owner
+    end
+    around = find_known_thing!(bound, struct_name)
+    if around == 0
+        return owner
+    end
+    return around
+end
+
 # The method of a function with the slot of a tree. A new one goes into the group that the request names, or beside its function, and a method of the call of
-# a struct beside this struct. A function of the language has no place, so each other method of it goes to the other new things.
+# a struct, or one inside a struct, beside this struct. A function of the language has no place, so each other method of it goes to the other new things.
 function find_method!(edit::TextEdit, owner::Int, tree::Node)
     bound = edit.bound
     slot = find_slot(bound.program.names, tree)
+    for index in bound.conflict_methods
+        method = load_thing!(bound, index)
+        if method.owner == owner && method.slot == slot && is_live(method)
+            return index
+        end
+    end
     for index in load_members!(bound, owner)
         method = load_thing!(bound, index)
         if method.slot == slot
@@ -645,7 +653,7 @@ function find_method!(edit::TextEdit, owner::Int, tree::Node)
     elseif is_language_thing(load_thing!(bound, owner))
         group = get_new_group!(edit)
     elseif !edit.is_group_named
-        group = load_thing!(bound, get_defining_thing(bound, owner)).group
+        group = load_thing!(bound, get_defining_thing(bound, find_place_owner!(bound, owner, tree))).group
     end
     add_to_group!(edit, index, group)
     return index
@@ -954,7 +962,7 @@ function list_changed_field_users(bound::BoundProgram, first::Int, is_first::Boo
         if question.kind == ASK_FUNCTION && program.worker.question_marks[number] != mark && question.answer > 0
             program.worker.question_marks[number] = mark
             text = get_answer_text!(program, question.answer)
-            if text != "" && length(read_function_answer(program, text).field_nodes) > 0
+            if has_field_uses(text)
                 index = find_slot_method(bound, question.name)
                 if index != 0 && length(load_thing!(bound, index).open_fields) > 0
                     push!(others, index)
@@ -1099,7 +1107,11 @@ function check_methods!(bound::BoundProgram)
         end
     end
     if length(doubles) > 0
-        refuse!(bound, combine_texts(["the function has another method ", list_exact_names(bound, doubles)[1], " already"]))
+        advice = ""
+        if bound.is_merge
+            advice = "; a new name in one branch gives two methods of the other branch the same types, so change one of the branches first"
+        end
+        refuse!(bound, combine_texts(["the function has another method ", list_exact_names(bound, doubles)[1], " already", advice]))
     end
 end
 

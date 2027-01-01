@@ -380,16 +380,27 @@ function make_shown_definition(bound::BoundProgram, index::Int, is_for_file::Boo
         answer = read_method_answer(bound, index)
         unfit = answer.field_nodes
     end
-    definition = show_names!(bound, read_content(bound, index), unfit, is_for_file)
+    content = read_content(bound, index)
+    inner = list_inner_methods(bound, index)
+    places = Int[]
+    for method in inner
+        owner = load_thing!(bound, load_thing!(bound, method).owner)
+        push!(places, find_global_place(content.tree, owner.number))
+    end
+    definition = show_names!(bound, content, unfit, is_for_file)
     show_call_number!(bound, index, definition.tree, is_for_file)
-    for method in list_inner_methods(bound, index)
-        add_inner_method!(definition, make_shown_definition(bound, method, is_for_file))
+    if length(inner) > 0
+        methods = Definition[]
+        for method in inner
+            push!(methods, make_shown_definition(bound, method, is_for_file))
+        end
+        add_inner_methods!(definition, methods, places)
     end
     return definition
 end
 
 # The methods that the text of a struct has inside it, in the order of the group: those that make the value with `new` and lie in the group of
-# the struct, as Julia reads them only there.
+# the struct, as Julia reads them only there. They are methods of the struct, and of the functions that the struct names in a `global`.
 function list_inner_methods(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     methods = Int[]
@@ -402,36 +413,132 @@ function list_inner_methods(bound::BoundProgram, index::Int)
             push!(methods, member)
         end
     end
+    if find_part(thing.content, "global ", 1) != 0
+        for name in list_global_functions(ask_tree(bound.program, thing.slot))
+            for member in list_function_methods(bound, name)
+                if load_thing!(bound, member).group == thing.group && find_struct_around(bound, member) == index
+                    push!(methods, member)
+                end
+            end
+        end
+    end
     return sort_things(bound, methods)
+end
+
+# The functions of the program that the `global` lines of a struct name.
+function list_global_functions(tree::Node)
+    names = Int[]
+    for child in tree.children
+        if child.kind == NODE_GLOBAL
+            for part in child.children
+                add_name!(names, part.name)
+            end
+        end
+    end
+    return names
+end
+
+# The methods of a function with a long number, or none for another name.
+function list_function_methods(bound::BoundProgram, name::Int)
+    index = find_known_thing!(bound, name)
+    if index == 0 || load_thing!(bound, index).kind != NODE_FUNCTION_NAME
+        return Int[]
+    end
+    return list_thing_methods(bound, index)
+end
+
+# The struct whose value a method of another function makes with `new`, or 0.
+function find_struct_around(bound::BoundProgram, index::Int)
+    method = load_thing!(bound, index)
+    if method.kind != NODE_FUNCTION || find_part(method.content, "new", 1) == 0
+        return 0
+    end
+    name = find_inside(ask_tree(bound.program, method.slot)).name
+    if name == 0
+        return 0
+    end
+    return find_known_thing!(bound, name)
 end
 
 # Whether a method stands inside the text of its struct.
 function is_inner_method(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
-    return thing.kind == NODE_FUNCTION && has_number(list_inner_methods(bound, thing.owner), index)
+    if thing.kind != NODE_FUNCTION
+        return false
+    end
+    around = find_struct_around(bound, index)
+    if around != 0
+        return has_number(list_inner_methods(bound, around), index)
+    end
+    return has_number(list_inner_methods(bound, thing.owner), index)
 end
 
-# Put a method into the tree of its struct, after the fields and before the type parameters, which are always the last child. Its nodes get the numbers after those
-# of the struct and of the methods before it.
-function add_inner_method!(definition::Definition, method::Definition)
-    children = definition.tree.children
-    offset = definition.tree.number
-    for child in children
-        last = get_last_number(child)
-        if last > offset
-            offset = last
+# The place in the children of a struct of the `global` that names a function, or 0.
+function find_global_place(tree::Node, name::Int)
+    for place in 1:length(tree.children)
+        child = tree.children[place]
+        if child.kind == NODE_GLOBAL && has_global_function(make_node(NODE_BLOCK, 0, [child]), name)
+            return place
         end
     end
-    if has_type_parameters(definition.tree)
-        parameters = pop!(children)
-        push!(children, method.tree)
-        push!(children, parameters)
-    else
-        push!(children, method.tree)
+    return 0
+end
+
+# Put methods into the tree of their struct, after the fields and before the type parameters, which are always the last child. `places` has the place of the `global` for each method,
+# or 0 for a method of the struct. Such a line stands before the first method that needs it or a line after it. When it has the line of a function, the word stands before each method of
+# this function in its place, and only a line with a comment stays.
+function add_inner_methods!(definition::Definition, methods::Vector{Definition}, places::Vector{Int})
+    lines = definition.tree.children
+    children = Node[]
+    parameters = Node[]
+    for child in lines
+        if child.kind == NODE_TYPE_PARAMETERS
+            push!(parameters, child)
+        elseif child.kind != NODE_GLOBAL
+            push!(children, child)
+        end
     end
-    number_nodes!(method.tree, offset + 1)
-    for note in method.notes
-        push!(definition.notes, Note(note.node + offset, note.kind, note.text))
+    next = length(children) + 1
+    offset = get_last_number(definition.tree)
+    for index in 1:length(methods)
+        method = methods[index]
+        number_nodes!(method.tree, offset + 1)
+        for note in method.notes
+            push!(definition.notes, Note(note.node + offset, note.kind, note.text))
+        end
+        offset = get_last_number(method.tree)
+        find_inside(method.tree).name = 0
+        while next <= places[index]
+            add_global_line!(children, definition, lines[next], has_number(places, next))
+            next = next + 1
+        end
+        if places[index] != 0 && has_function_line(lines[places[index]])
+            push!(children, make_node(NODE_GLOBAL, 0, [method.tree]))
+        else
+            push!(children, method.tree)
+        end
+    end
+    while next <= length(lines) && lines[next].kind == NODE_GLOBAL
+        add_global_line!(children, definition, lines[next], has_number(places, next))
+        next = next + 1
+    end
+    definition.tree.children = join_nodes(children, parameters)
+    number_moved_nodes!(definition)
+end
+
+# Whether a `global` has the line of a function, as `global function reset_size end`.
+function has_function_line(line::Node)
+    return line.children[1].kind == NODE_FUNCTION_NAME
+end
+
+# Add a `global` of a struct. `has_method` says that the text of the struct has a method of its function.
+function add_global_line!(children::Vector{Node}, definition::Definition, line::Node, has_method::Bool)
+    has_comment = false
+    for note in definition.notes
+        has_comment = has_comment || note.node >= line.number && note.node <= get_last_number(line)
+    end
+    if !has_method || !has_function_line(line) || has_comment
+        push!(children, line)
     end
 end
 

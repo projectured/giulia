@@ -19,6 +19,9 @@ const TYPE_CALL_SLOT = "calls of types"
 const EACH_TYPE_SLOT = "calls of each type"
 const BRACES_CALL_SLOT = "calls of types in braces"
 
+# The mark in the place of the count in the block of a type for which Julia has more constructors than the library (`CallMark` in `runtime/Runtime.h`). No entry stands behind it.
+const FEWER_CALLS = "-3"
+
 # The marks for which a block waits, in the order of `LIST_TYPE_MARKS` in the store.
 function list_type_marks(names::TextTable)
     return [get_number!(names, TYPE_CALL_SLOT), get_number!(names, EACH_TYPE_SLOT), get_number!(names, BRACES_CALL_SLOT), get_number!(names, QUESTION_SLOT)]
@@ -188,6 +191,11 @@ function compute_type_call_block(program::Program, slot::Int)
     add_calls!(names, list_block_calls(program, type), slots, words)
     if names_unknown_type(names, type)
         add_missing_calls!(program, type, words)
+    end
+    if has_fewer_constructors(program, type)
+        push!(words, FEWER_CALLS)
+        push!(words, "0")
+        words[1] = make_number_text(length(words) ÷ 2)
     end
     push!(slots, get_type_question_block(names, type))
     push!(words, combine_texts(["\$", make_number_text(length(slots) - 1)]))

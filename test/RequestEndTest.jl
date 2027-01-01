@@ -108,18 +108,28 @@ end
         end
     end
 
-    # The limit of the system is one for the numbers, not for the count of the files: a new file gets the lowest free number, and that must be below the limit. So files with
-    # larger numbers, such as those of a request that ends just now, change nothing in what the server can open.
-    @testset "a command without an answer shows what the threads of the server do" begin
+    @testset "a command without an answer shows what the processes of its store do, $state" for state in ("the server stands", "the request works")
         mktempdir() do folder
             server = start_new_server(folder)
-            run(`kill -STOP $(getpid(server))`)
+            process = getpid(server)
             try
+                command = ["show", "main"]
+                if state == "the server stands"
+                    run(`kill -STOP $process`)
+                else
+                    loop = "function compute_forever()\n    count = 1\n    while true\n        count = xor(3 * count, 1)\n    end\nend\n"
+                    @test first(send_command(folder, "set", "main"; input = loop)) == 0
+                    @test first(send_command(folder, "start", "main", "first")) == 0
+                    command = ["evaluate", "first", "compute_forever()"]
+                end
                 path, output = mktemp()
-                message = redirect_stdout(() -> try run_client(folder, ["show", "main"], devnull, 1) catch exception; exception.msg end, output)
+                message = redirect_stdout(() -> try run_client(folder, command, devnull, 1) catch exception; exception.msg end, output)
                 close(output)
-                @test message == "the command show main got no answer in time"
-                @test contains(read(path, String), Regex("look 2, server $(getpid(server)), thread $(getpid(server)) giulia: state T, "))
+                text = read(path, String)
+                @test message == "the command $(join(command, ' ')) got no answer in time"
+                @test contains(text, Regex("look 2, process $process of $(getpid()), thread $process giulia: state $(state == "the server stands" ? 'T' : 'S'), "))
+                @test contains(text, Regex("look 2, process \\d+ of $(getpid()), thread \\d+ giulia: state S, "))        # the client
+                @test contains(text, r"look 2, process \d+ of \d+, thread \d+ \S+: state R, ") == (state == "the request works")
             finally
                 kill(server, Base.SIGKILL)
                 wait(server)
@@ -127,6 +137,8 @@ end
         end
     end
 
+    # The limit of the system is one for the numbers, not for the count of the files: a new file gets the lowest free number, and that must be below the limit. So files with
+    # larger numbers, such as those of a request that ends just now, change nothing in what the server can open.
     @testset "an agent gets the reason when the server can open no more files" begin
         mktempdir() do folder
             check_server_files(folder, devnull) do send, server

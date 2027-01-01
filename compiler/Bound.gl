@@ -470,7 +470,7 @@ struct CallBytes
     declared::Vector{Int}                    # the number that the method declares, `EXPRESSION_BYTES`, or 0 without a declaration
     computed::Vector{Int}                    # the bytes that its steps and its calls make, without its own declaration
     bytes::Vector{Int}                       # the bytes that a call of it makes
-    is_kept::Vector{Bool}                    # the set of the method has the word `makes_nothing`, so its callers read 0 bytes, also when it breaks the set
+    is_kept::Vector{Bool}                    # the set of the method has the word `!makes`, so its callers read 0 bytes, also when it breaks the set
     is_declared::Vector{Bool}                # these bytes are the number that it declares
     is_promised::Vector{Bool}                # these bytes rest on a declaration of the method or of one that it reaches
     steps::Vector{Int}                       # the step that is the reason of `computed` when it is unknown, and else the first call that rests on a declaration; or 0

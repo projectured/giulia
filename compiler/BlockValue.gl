@@ -6,6 +6,7 @@
 #     size = count > 9 ? "many" : "few"          # size = STEPS[if count > 9; V = "many" else V = "few" end, V]
 #     price = begin base = cost(item); base - 1 end    # price = STEPS[base = cost(item), base - 1]
 #     while (line = read_line!(source)) !== nothing    # while STEPS[line = KEPT(read_line!(source)), KEPT] !== nothing
+#     last = item.count = next!(source)                # V = next!(source); item.count = V; last = V
 #
 # A list from a rule with a `,` between two loops also gets such steps (`make_shape_steps`).
 #
@@ -34,7 +35,11 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
                 child = make_plain_statement(names, child)
                 node.children[index] = child
             end
-            if (child.kind == NODE_ASSIGNMENT || has_paths(child)) && takes_value(node, index)
+            if child.kind == NODE_ASSIGNMENT && has_object_places(child)
+                count = count + 1
+                child = make_chain(names, child, count, takes_value(node, index))
+                node.children[index] = child
+            elseif (child.kind == NODE_ASSIGNMENT || has_paths(child)) && takes_value(node, index)
                 count = count + 1
                 child = make_steps(names, child, count)
                 node.children[index] = child
@@ -70,20 +75,24 @@ function make_plain_statement(names::TextTable, node::Node)
     return node
 end
 
-# The block for a `let`. It is a scope with variables of its own: `let count = count + 1` is
+# The block for a `let`. It is a scope with variables of its own: `let count = 3` is
 #
-#     W = count + 1; LOCAL count; count = W
+#     LOCAL count; count = 3
 #
-# where `W` is a hidden variable, because the value sees the older `count`. The block of the text stands at the end, so it gives the value.
+# The block of the text stands at the end, so it gives the value.
 #
-# Julia computes the first value in the scope around the `let`. When this can make a difference, a block that is no scope has the first `W` before the block of the `let`:
-# the `n` of `let count = (n = 3)` is a variable of the scope around it.
-function make_let_block(names::TextTable, node::Node)
+# Julia computes the value in the scope around the `let`. When this can make a difference, a block that is no scope has the value before the block of the `let`: `let count = count + 1` is
+#
+#     W = count + 1; { LOCAL count; count = W }
+#
+# where `W` is a hidden variable. The `n` of `let count = (n = 3)` is a variable of the scope around the `let` too. A second variable stands in a `let` of its own (`make_nested_let`).
+function make_let_block(names::TextTable, text_node::Node)
+    node = make_nested_let(text_node)
     steps = Node[]
     outer_steps = Node[]
     has_outer = has_outer_value(names, node)
     for variable in get_new_variables(node)
-        if has_outer && length(outer_steps) == 0
+        if has_outer
             variable = keep_new_value!(outer_steps, names, variable)
         end
         add_variable_steps!(steps, names, variable)
@@ -97,22 +106,20 @@ function make_let_block(names::TextTable, node::Node)
     return make_place_node(node, NODE_BLOCK, 0, outer_steps)
 end
 
-# Whether the first value of a `let` assigns a variable of the scope around it, or has a name that the `let` assigns later, which is another variable.
+# Whether the value of a `let` with one new variable assigns a variable of the scope around it, or has a name that the `let` makes or its block assigns, which is another variable.
 function has_outer_value(names::TextTable, node::Node)
     if !has_first_value(node)
         return false
     end
-    variables = get_new_variables(node)
-    value = variables[1].children[2]
+    variable = get_new_variables(node)[1]
+    value = variable.children[2]
     assigned = Int[]
     collect_names!(assigned, names, value, SCOPE_NAMES)
     if length(assigned) > 0
         return true
     end
-    for place in 2:length(variables)
-        if variables[place].kind == NODE_ASSIGNMENT
-            collect_names!(assigned, names, variables[place].children[2], SCOPE_NAMES)
-        end
+    for name in list_new_names(names, variable)
+        push!(assigned, name)
     end
     collect_names!(assigned, names, node.children[2], SCOPE_NAMES)
     return has_one_name(value, assigned)
@@ -247,11 +254,6 @@ function is_hidden_name(names::TextTable, name::Int)
     return starts_with(get_text(names, name), HIDDEN_NAME_START)
 end
 
-# A node for the check at the place of another one in the text.
-function make_place_node(node::Node, kind::Int, name::Int, children::Vector{Node})
-    return Node(kind, name, children, node.first, node.last, node.line, node.number, 0, 0)
-end
-
 function make_nothing(node::Node)
     return make_place_node(node, NODE_NAME, NAME_NOTHING, Node[])
 end
@@ -317,6 +319,10 @@ function give_last_value!(names::TextTable, block::Node, name::Int)
     elseif !ends_path(last) && name == 0
         steps[count] = make_place_node(last, NODE_RETURN, 0, [last])
     elseif !ends_path(last)
+        if last.kind == NODE_ASSIGNMENT
+            # The hidden variable is no place of the text, so it makes no chain with this assignment.
+            last = make_place_node(last, NODE_BLOCK, 0, [last])
+        end
         steps[count] = make_place_node(last, NODE_ASSIGNMENT, 0, [make_place_node(last, NODE_NAME, name, Node[]), last])
     end
     block.children = steps
@@ -332,6 +338,82 @@ function make_assignment_steps(names::TextTable, node::Node, number::Int)
         again = make_place_node(value, NODE_KEPT, name, Node[])
     end
     return make_place_node(node, NODE_STEPS, 0, [node, again])
+end
+
+# Whether an assignment is a chain such as `a = item.count = value` with a field or an element among its places. Julia computes the value of a chain before the object of each place. In a single
+# assignment, the object of a field comes first. When each place is a variable, nothing can show the order.
+function has_object_places(assignment::Node)
+    if !is_assignment_chain(assignment)
+        return false
+    end
+    node = assignment
+    while is_assignment_chain(node)
+        if has_object_place(node.children[1])
+            return true
+        end
+        node = get_chained_value(node)
+    end
+    return has_object_place(node.children[1])
+end
+
+# Whether the value of an assignment is an assignment too, also in parentheses. An `@atomic` and an update such as `count += 1` are no part of a chain. The parser gives such an update a name (`mark_inner_update!`).
+function is_assignment_chain(node::Node)
+    return is_chain_link(node) && is_chain_link(get_chained_value(node))
+end
+
+function is_chain_link(node::Node)
+    return node.kind == NODE_ASSIGNMENT && node.name == 0 && !is_atomic(node)
+end
+
+function get_chained_value(assignment::Node)::Node
+    value = assignment.children[2]
+    if is_enclosed_assignment(value)
+        return value.children[1]
+    end
+    return value
+end
+
+function has_object_place(place::Node)::Bool
+    if place.kind != NODE_TUPLE
+        return place.kind != NODE_NAME
+    end
+    for part in place.children
+        if has_object_place(part)
+            return true
+        end
+    end
+    return false
+end
+
+# The statements for such a chain, and then its value when the place of the chain takes one. As in Julia, the value comes first, and then the places from the last one to the first:
+# `last = item.count = next!(source)` is
+#
+#     V = next!(source); item.count = V; last = V
+#
+# `V` is a hidden variable. A literal stands in each place.
+function make_chain(names::TextTable, assignment::Node, number::Int, gives_value::Bool)
+    links = [assignment]
+    while is_assignment_chain(links[length(links)])
+        push!(links, get_chained_value(links[length(links)]))
+    end
+    value = links[length(links)].children[2]
+    steps = Node[]
+    if !is_literal(value)
+        name = get_hidden_name(names, number)
+        push!(steps, make_hidden_assignment(value, name, value))
+        value = make_place_node(value, NODE_NAME, name, Node[])
+    end
+    for index in length(links):-1:1
+        link = links[index]
+        children = copy(link.children)
+        children[2] = make_place_node(value, value.kind, value.name, Node[])
+        push!(steps, make_place_node(link, NODE_ASSIGNMENT, 0, children))
+    end
+    if !gives_value
+        return make_place_node(assignment, NODE_BLOCK, 0, steps)
+    end
+    push!(steps, value)
+    return make_place_node(assignment, NODE_STEPS, 0, steps)
 end
 
 # --------------------------------------------------------------------------------------------------------- a list from a rule with two loops
@@ -627,5 +709,16 @@ function write_steps!(writer::LlvmWriter, node::Node)::String
         end
     end
     writer.node = node.number
-    return write_value!(writer, node.children[length(node.children)])
+    value = node.children[length(node.children)]
+    if node.name == NAME_NOTHING && can_miss_value(writer.checker.program, value)
+        return write_value_or_nothing!(writer, value)
+    end
+    return write_value!(writer, value)
+end
+
+# The value of a call at the end of a path, or `nothing` when the function that the run found gives no value.
+function write_value_or_nothing!(writer::LlvmWriter, call::Node)::String
+    value = write_passed_value!(writer, call)
+    is_missing = add_value!(writer, ["icmp eq ptr ", value, ", null"])
+    return add_value!(writer, ["select i1 ", is_missing, ", ptr ", write_converted!(writer, "", NAME_NOTHING_TYPE, NAME_ANY), ", ptr ", value])
 end

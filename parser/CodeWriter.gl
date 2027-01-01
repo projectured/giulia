@@ -328,6 +328,9 @@ function write_code_call!(writer::CodeWriter, code::Code)
     if called == Symbol("provides") && length(code.args) > 1 && has_code_head(code.args[2], "->")
         write_code_provides!(writer, code)
         return
+    elseif called == Symbol("declares") || called == Symbol("keeps") || called == Symbol("restrictions")
+        write_code_facts!(writer, code)
+        return
     elseif called == Symbol(":") && length(code.args) > 2 && !has_special_argument(code)
         write_code_range!(writer, code)
         return
@@ -350,6 +353,37 @@ function write_code_call!(writer::CodeWriter, code::Code)
     add_code_text!(writer, "(")
     write_code_arguments!(writer, code.args, 2)
     add_code_text!(writer, ")")
+    return
+end
+
+# `declares(!writes, throws(NotFound))`, `keeps(Query, !writes)` and `restrictions(!writes)`. No parentheses stand around a fact or behind its `!`.
+function write_code_facts!(writer::CodeWriter, code::Code)
+    write_code_name!(writer, code.args[1])
+    add_code_text!(writer, "(")
+    for index in 2:length(code.args)
+        if index > 2
+            add_code_text!(writer, ", ")
+        end
+        write_code_fact!(writer, code.args[index])
+    end
+    add_code_text!(writer, ")")
+    return
+end
+
+function write_code_fact!(writer::CodeWriter, value::Any)
+    fact = value
+    if has_code_head(fact, "call") && length((fact::Code).args) == 2 && (fact::Code).args[1] == Symbol("!")
+        add_code_text!(writer, "!")
+        fact = (fact::Code).args[2]
+    end
+    if has_code_head(fact, "call") && length((fact::Code).args) > 1 && !is_operator_code((fact::Code).args[1])
+        write_code_name!(writer, (fact::Code).args[1])
+        add_code_text!(writer, "(")
+        write_code_arguments!(writer, (fact::Code).args, 2)
+        add_code_text!(writer, ")")
+        return
+    end
+    write_code_argument!(writer, fact)
     return
 end
 
@@ -1427,6 +1461,16 @@ function write_code_statement!(writer::CodeWriter, code::Code)
     elseif head == "local" && count > 0
         add_code_text!(writer, head)
         write_code_variables!(writer, code.args)
+    elseif head == "global" && count > 0
+        # In a struct: names, or one method or the line of one function.
+        for index in 1:count
+            if index == 1
+                add_code_text!(writer, "global ")
+            else
+                add_code_text!(writer, ", ")
+            end
+            write_code_form!(writer, code.args[index])
+        end
     elseif head == "generator" || head == "flatten"
         add_code_text!(writer, "(")
         write_code_rule!(writer, code)

@@ -204,6 +204,9 @@ The probe of step 1 found them ([same-answers.jl](../../probe/same-answers.jl)).
 - the methods in the text of a stop, `the language does not know which method Julia takes: … fits … and …` (`make_winner_stop`, `ListCall.gl`), which the probe did not find
 - the members of a union in each shown text, also in the name of a method: `show_area(Union{Ring,Box})`. Two such names are one method. The lists of `show`, `uses` and `callers` stand in another
   order with them.
+  **Done** for each message, slot and explanation (fault 552, `NameWriter` in [ShownText.gl](../../compiler/ShownText.gl)).
+- the type in the fact "puts a value of the type `T` into a box, because its place has an open type" (`add_read_box!`, `Summary.gl`): it is the type of the first field with the name. The fact must
+  name the types of all fields with this name.
 
 **Places without a difference.** The probe also has a program for each of these: two circles with one method in both, circles of structs, abstract types, constants and names of types, `subtypes`,
 `list_argument_types`, two methods of `show`, `hash` and `iterate` with an error, two methods with the same default values, and `error_in` of a test that reaches two errors.
@@ -427,6 +430,8 @@ the owner.
     - **An edit that makes a circle gave the error to a part of it only (fault 601).** A question that compared its old record named one missing answer, and a circle did not know the functions that it
       had skipped. The comparison `circles` found 143 of 800 random programs with this fault, and it finds none of 4,000 now. On the join without this plan, 287 of 800 programs change their errors when the types get other
       names. The complete ProjecturEd has this case too: an error in `map_reference_forward(MtmContactsToWidgets, …)` hides the circle of `map_reference_forward(NavigatorToWidget, …)` in some stores.
+    - **The cause of a fact names each method with an error (fault 658).** `giulia explain main weigh_all --facts` said "because weigh(Bee) has an error" in 7 of 12 new stores, and `weigh(Ant)` in the other
+      5. It says "because weigh(Ant) and weigh(Bee) have an error" in all 12 now.
     - **The fault 546 never made a valid program a refused one.** Of 800 random programs, each with six other orders of its types, 370 have other errors on the join without this plan, and 260 another number of
       functions with an error, such as 1 and 3. None is refused in one order only, and in each order the same functions can run. So a person sees other errors, and never another program.
     - **The comparison `orders` changed in two directions.**

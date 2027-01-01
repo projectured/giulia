@@ -252,19 +252,44 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
     elseif kind == NODE_REQUIRES || kind == NODE_PROVIDES
         return make_condition_code(maker, node)
     elseif kind == NODE_DECLARES
-        values = make_keyword_codes(maker, node.children, true)
-        return make_code("call", join_values(Any[Symbol("declares"), make_name_code(maker, node.name)], values))
+        return make_code("call", add_fact_codes!(Any[Symbol("declares")], maker, node.children))
+    elseif kind == NODE_FACT
+        return make_fact_code(maker, node)
     elseif kind == NODE_KEEPS
-        return make_code("call", add_codes!(Any[Symbol("keeps")], maker, node.children))
+        return make_code("call", add_fact_codes!(Any[Symbol("keeps")], maker, node.children))
     elseif kind == NODE_ASSIGNMENT && length(node.children) == 3
         target = make_code("::", Any[make_code(maker, node.children[1]), make_code(maker, node.children[3])])
         return make_code("=", Any[target, make_code(maker, node.children[2])])
     elseif kind == NODE_RESTRICTIONS
-        return make_code("call", add_codes!(Any[Symbol("restrictions")], maker, node.children))
+        return make_code("call", add_fact_codes!(Any[Symbol("restrictions")], maker, node.children))
     elseif is_enclosed_assignment(node)
         return make_code(maker, node.children[1])
     end
     return make_code(get_simple_head(kind), make_codes(maker, node.children))
+end
+
+# A fact of a `declares`, or a restriction, which has no values. In the code of `!writes`, the `!` is a call as each other one.
+function make_fact_code(maker::M, fact::Node)::Any where {M<:CodeMaker}
+    word = get_text(maker.names, fact.name)
+    is_not = is_not_word(word)
+    code::Any = Symbol(word)
+    if is_not
+        code = Symbol(get_text_part(word, 2, ncodeunits(word)))
+    end
+    if length(fact.children) > 0
+        code = make_code("call", join_values(Any[code], make_keyword_codes(maker, fact.children, true)))
+    end
+    if is_not
+        code = make_code("call", Any[Symbol("!"), code])
+    end
+    return code
+end
+
+function add_fact_codes!(codes::Vector{Any}, maker::M, facts::Vector{Node}) where {M<:CodeMaker}
+    for fact in facts
+        push!(codes, make_fact_code(maker, fact))
+    end
+    return codes
 end
 
 function make_field_code(maker::M, object::Node, name::Int) where {M<:CodeMaker}
@@ -344,6 +369,8 @@ function get_simple_head(kind::Int)
         return "while"
     elseif kind == NODE_LOCAL
         return "local"
+    elseif kind == NODE_GLOBAL
+        return "global"
     elseif kind == NODE_BREAK
         return "break"
     elseif kind == NODE_CONTINUE
@@ -617,7 +644,7 @@ function add_argument_codes!(values::Vector{Any}, maker::M, arguments::Vector{No
     return join_values(values, others)
 end
 
-# The keywords of a call, of a tuple with names or of a definition, and the values of a `declares`, which can have no name. In a definition, `size` alone is a keyword without a default value.
+# The keywords of a call, of a tuple with names or of a definition, and the values of a fact in a `declares`, which can have no name. In a definition, `size` alone is a keyword without a default value.
 function make_keyword_codes(maker::M, keywords::Vector{Node}, is_call::Bool) where {M<:CodeMaker}
     values = Any[]
     for keyword in keywords
@@ -927,7 +954,8 @@ function make_field_codes(maker::MeaningMaker, tree::Node, parts::Vector{Node})
     return make_codes(maker, parts)
 end
 
-# A method or a macro. The children behind the block are the types in the braces of the name, the type parameters, and the `@noinline` or the mark of a macro.
+# A method or a macro. The children behind the block are the types in the braces of the name, the struct around the method, the type parameters, and the `@noinline` or the mark of a
+# macro. In the text of its struct, a method has the name of its function alone.
 function make_function_code(maker::M, node::Node) where {M<:CodeMaker}
     arguments = node.children[1].children
     name = make_function_name(maker, node)
@@ -942,12 +970,14 @@ function make_function_code(maker::M, node::Node) where {M<:CodeMaker}
     for child in get_last_nodes(node.children, 4)
         if child.kind == NODE_BRACES
             name = make_code("curly", add_codes!(Any[name], maker, child.children))
+        elseif child.kind == NODE_INSIDE && child.name != 0
+            name = make_code(".", Any[make_name_code(maker, child.name), make_symbol_code(maker, node.name)])
         elseif child.kind == NODE_TYPE_PARAMETERS
             parameters = child.children
         elseif child.kind == NODE_MACRO
             head = "macro"
             name = make_macro_name(maker, node.name)
-        else
+        elseif child.kind == NODE_NOINLINE
             has_mark = true
         end
     end

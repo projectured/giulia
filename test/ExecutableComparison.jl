@@ -303,6 +303,64 @@ function compare_kept_builds(random, edit_count)
 end
 
 """
+Make random edits, builds and starts of the server in any order, for a random program with a test for each call. Each answer of the compiler then comes from the memory, from the check of an edit,
+from a build or from the plan of the tests. At the end, the file gives for each call what the file of a new store with the same text gives, and before each start, the store has a row in
+`readers` for each read of a state: a missing row lets an old answer stay after an edit. An edit that gives an error goes back. Return the counts of `compare_kept_builds`.
+"""
+function compare_after_starts(random, step_count)
+    built = compiled = refused = different = 0
+    programs = [make_started_program(random) for _ in 1:4]
+    definitions = [read_definition_texts(program.text) for program in programs]
+    tests = join(make_call_test("run_$run", place) for run in 1:3 for place in eachindex(CALL_ARGUMENTS))
+    # A test that fails is no error of the edit.
+    is_good(answer) = contains(last(answer), "\"errors\": []")
+    function report(message, folder)
+        different += 1
+        println("$message\n$(with_new_server(send -> last(send("show", "main")), folder))\n")
+    end
+    function build(send, folder)
+        code, answer = send("build", "main", START_FUNCTION, joinpath(folder, "file"))
+        built += code == 0
+        compiled += code == 0 && !contains(answer, "\"compiled\": 0, ")
+        return code == 0
+    end
+    mktempdir() do folder
+        text = first(programs).text * tests
+        with_new_server(send -> is_good(send("set", "main"; input = text)) || error("the first program has an error:\n$text"), folder)
+        # Each start has up to three steps, so an edit can find in the store what the build of an earlier start left there.
+        while step_count > 0
+            with_new_server(folder) do send
+                for _ in 1:rand(random, 1:3)
+                    step_count -= 1
+                    if rand(random) < 0.3
+                        build(send, folder)
+                        continue
+                    end
+                    other = rand(random, definitions)
+                    input = rand(random) < 0.6 ? join(make_new_texts(first(programs).generator, 1), "\n") : other[rand(random, sort!(collect(keys(other))))]
+                    if is_good(send("set", "main"; input))
+                        text = last(send("show", "main"))
+                    else
+                        refused += 1
+                        is_good(send("set", "main", "--whole"; input = text)) || error("the program from before an edit has an error:\n$text")
+                    end
+                end
+            end
+            missed = list_missing_readers(folder)
+            isempty(missed) || report("$(length(missed)) reads of states have no row in `readers`.", folder)
+        end
+        mktempdir() do new_folder
+            is_built = with_new_server(send -> build(send, folder), folder)
+            is_new_built = with_new_server(send -> is_good(send("set", "main", "--whole"; input = text)) && build(send, new_folder), new_folder)
+            calls = [(string(run), argument) for run in 1:3 for argument in CALL_ARGUMENTS]
+            run_calls_of(path) = [run_executable(joinpath(path, "file"), call...)[1:2] for call in calls]
+            is_built == is_new_built && (!is_built || run_calls_of(folder) == run_calls_of(new_folder)) || report("The file differs from that of a new store.", folder)
+        end
+    end
+    return (; built, compiled, refused, different)
+end
+
+"""
 The pieces of a program whose names and conditions are in its file. Each piece has the slots that a random edit can delete, the use of the piece in the start function,
 and the forms of its text, in which `N` is a number from 1 to 3.
 """
@@ -389,8 +447,8 @@ const TEXT_PIECES = [
     (; slots = ["count_down(Int)"], use = "count_down(size)", forms = [
         """
         function count_down(size::Int)
-            declares(no_outside_effect)
-            declares(throws, DivideError)
+            declares(!outside_effect)
+            declares(throws(DivideError))
             while size > 0
                 size = size - N
             end
@@ -399,7 +457,7 @@ const TEXT_PIECES = [
         """,
         """
         function count_down(size::Int)
-            declares(ends, measure = size + N)
+            declares(ends(measure = size + N))
             if size <= 0
                 return 0
             end

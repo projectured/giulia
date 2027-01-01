@@ -85,7 +85,7 @@ const KEYWORD_PROGRAM = replace(SELECTED_PROGRAM, "pass(value::P)" => "pass(valu
     with_new_server(mktempdir()) do send
         ask(command, arguments...; options...) = last(send(command, "main", arguments...; options...))
         "The codes of a method, each one with the fact that no exception leaves it."
-        list_codes(method) = [String(found[1]) => String(found[2]) for found in eachmatch(r"\"method\": \"([^\"]*)\", \"facts\": .*?\"throws_nothing\": \{\"value\": \"(\w+)\"", ask("explain", method, "--facts"))]
+        list_codes(method) = [String(found[1]) => String(found[2]) for found in eachmatch(r"\"method\": \"([^\"]*)\", \"facts\": .*?\"!throws\": \{\"value\": \"(\w+)\"", ask("explain", method, "--facts"))]
         "The codes that can break the condition of a struct."
         list_breakers(type) = unique(String(found[1]) for found in eachmatch(r"\"method\": \"([^\"]*)\"", ask("explain", type, "--facts")))
         answer = ask("set"; input = TWO_WRAPS * program)

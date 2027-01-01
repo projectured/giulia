@@ -6,7 +6,7 @@ load_helpers("PreparedRunCode")
 "Texts that throw an exception, and what the program says about it."
 const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defined", "foo(count)" => "! UndefVarError UndefVarError: `foo` not defined",
     "count + \"a\"" => "! CodeException CodeException(1, \"`+` needs two numbers, it gets Int and String\")", "count(4)" => "! CodeException CodeException(1, \"a call needs a function, count gives Int\")", "length(4)" => "! CodeException CodeException(1, \"a call needs a function, length gives Int\")",
-    "((x; count = count) -> x + count)(1)" => "! CodeException CodeException(1, \"`count`: the default value of the argument count names count, which is no argument before it",
+    "((x; count = count) -> x + count)(1)" => "! CodeException CodeException(1, \"`count`: the default value of the keyword count names count, which is no argument before it",
     "((; length = 2) -> length)()" => "! CodeException CodeException(1, \"`length` is a given value, a name of the language and the keyword of a closure; give the keyword or the value another name\")",
     "1 + println(count)" => "! CodeException CodeException(1, \"`println(count)`: this call gives no value\")", "error(\"no\")" => "! ErrorException no", "!flag || error(\"no\")" => "! ErrorException no", "x::Int = 3" => "! CodeException CodeException(1, \"a variable of the instance has the type of its last value, so write no type here\")", "mixed[9]" => "! BoundsError ", "throw_text()" => "! ErrorException own",
     "call_deep(1000000)" => "! StackOverflowError StackOverflowError:",
@@ -18,7 +18,7 @@ const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defi
     "make(1)" => "! MethodError MethodError: no method matching Point{Int64}(::Int64)",
     "Row((size = 2,))" => "! MissingFormError Giulia has no call of this type that only the run knows yet",
     # A name in the text of the type has another value in the code, so `make` is a variable.
-    "begin\n    Point = 3\n    make[Point]\nend" => "! CodeException CodeException(1, \"an index needs an array or a text, make gives DataType\")",
+    "begin\n    Point = 3\n    make[Point]\nend" => "! CodeException CodeException(1, \"`kind[a, b]` with a type that is a value is not in the language yet",
     # Only the run finds the function here.
     "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",
     "greet(count)" => "! CodeException CodeException(1, \"there is no greet(Int); greet exists as greet(String)\")",

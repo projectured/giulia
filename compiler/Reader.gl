@@ -153,7 +153,7 @@ function read_definitions(text::String, names::TextTable, is_stored::Bool)
 end
 
 # Make a definition of each method inside a struct, after the definition of the struct. The nodes of a method have one range of numbers, so its
-# notes go with it, and the notes of the struct after the method move down by the size of the method.
+# notes go with it. The notes of the struct get the new numbers of their nodes.
 function split_struct_methods!(reading::Reading)
     definitions = Definition[]
     for definition in reading.definitions
@@ -162,15 +162,7 @@ function split_struct_methods!(reading::Reading)
         tree = definition.tree
         methods = Node[]
         if is_struct(tree)
-            children = Node[]
-            for child in tree.children
-                if child.kind == NODE_FUNCTION
-                    push!(methods, child)
-                else
-                    push!(children, child)
-                end
-            end
-            tree.children = children
+            methods = take_struct_methods!(tree)
         end
         # From the last method to the first, so that the numbers of the methods before it stay.
         reversed = Definition[]
@@ -192,11 +184,91 @@ function split_struct_methods!(reading::Reading)
             end
             place = place - 1
         end
-        if length(methods) > 0 && tree.number != 0
-            number_nodes!(tree, 1)
+        if is_struct(tree) && tree.number != 0 && (length(methods) > 0 || has_global(tree))
+            number_moved_nodes!(definition)
         end
     end
     reading.definitions = definitions
+end
+
+# Take the methods out of the tree of a struct, in the order of the text. Each `global` stands behind the fields then. That of a method becomes the `global` with the line of its
+# function, when the struct has no other one for this function.
+function take_struct_methods!(tree::Node)
+    methods = Node[]
+    parts = Node[]
+    globals = Node[]
+    parameters = Node[]
+    for child in tree.children
+        method = get_struct_method(child)
+        if method.kind == NODE_FUNCTION
+            push!(methods, method)
+            inside = find_inside(method)
+            if inside.kind == NODE_INSIDE
+                inside.name = tree.name
+            end
+        elseif child.kind == NODE_GLOBAL
+            push!(globals, child)
+        elseif child.kind == NODE_TYPE_PARAMETERS
+            push!(parameters, child)
+        else
+            push!(parts, child)
+        end
+    end
+    body = make_node(NODE_BLOCK, 0, globals)
+    for child in tree.children
+        method = get_struct_method(child)
+        if child.kind == NODE_GLOBAL && method.kind == NODE_FUNCTION && !has_global_function(body, method.name)
+            child.children = [Node(NODE_FUNCTION_NAME, method.name, Node[], method.first, method.last, method.line, 0, 0, 0)]
+            push!(globals, child)
+        end
+    end
+    tree.children = join_nodes(join_nodes(parts, globals), parameters)
+    return methods
+end
+
+# The method that a part of a struct is, also behind the word `global`, or a `NODE_NONE` for each other part.
+function get_struct_method(part::Node)
+    if part.kind == NODE_FUNCTION
+        return part
+    elseif part.kind == NODE_GLOBAL && part.children[1].kind == NODE_FUNCTION
+        return part.children[1]
+    end
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+# Number the nodes of a definition again after some of them went to another place, and give its notes the new numbers. A new node has the number 0. The note of a node that is not there
+# any more goes away.
+function number_moved_nodes!(definition::Definition)
+    numbers = Int[]
+    add_node_numbers!(numbers, definition.tree)
+    last = 0
+    for number in numbers
+        if number > last
+            last = number
+        end
+    end
+    places = make_zeros(last)
+    for index in 1:length(numbers)
+        if numbers[index] != 0
+            places[numbers[index]] = index
+        end
+    end
+    notes = Note[]
+    for note in definition.notes
+        if note.node <= last && places[note.node] != 0
+            push!(notes, Note(places[note.node], note.kind, note.text))
+        end
+    end
+    definition.notes = notes
+    number_nodes!(definition.tree, 1)
+end
+
+function add_node_numbers!(numbers::Vector{Int}, node::Node)::Nothing
+    push!(numbers, node.number)
+    for child in node.children
+        add_node_numbers!(numbers, child)
+    end
+    return nothing
 end
 
 # The text of a definition. A struct with methods inside it, and each of these methods, have their print, because one part of the text holds
@@ -209,7 +281,7 @@ function get_read_definition_text(reading::Reading, index::Int)
     return get_text_part(reading.text, definition.first, definition.last)
 end
 
-# Take the notes of a method out of those of its struct, and give them the numbers of the method alone. The notes after the method move down.
+# Take the notes of a method out of those of its struct, and give them the numbers of the method alone.
 function take_method_notes!(definition::Definition, method::Node)
     first = method.number
     last = get_last_number(method)
@@ -218,8 +290,6 @@ function take_method_notes!(definition::Definition, method::Node)
     for note in definition.notes
         if note.node >= first && note.node <= last
             push!(taken, Note(note.node - first + 1, note.kind, note.text))
-        elseif note.node > last
-            push!(kept, Note(note.node - (last - first + 1), note.kind, note.text))
         else
             push!(kept, note)
         end
@@ -554,6 +624,11 @@ function check_definition_parts!(reading::Reading, node::Node)
     elseif is_type_definition(node)
         check_supertype!(reading, node)
     end
+    if is_restriction_set(node)
+        for restriction in node.children[1].children
+            check_not_word!(reading, restriction)
+        end
+    end
     if has_field_lines(node)
         check_struct_fields!(reading, node)
     elseif node.kind == NODE_FUNCTION || is_computed_constant(node)
@@ -825,6 +900,8 @@ function is_type_argument(argument::Node)
            length(argument.children[1].children) == 1
 end
 
+const NOT_OWN_CALLED_TYPE = "a method of the call of a value needs a struct or an abstract type of the program as the type of the value"
+
 # A method of the call of a value belongs to one struct or to one abstract type of the program. So no edit changes what a call of another value means, and
 # a closure and a function with a name keep the meaning of their call. Julia takes no union and no type parameter there.
 function check_value_method!(reading::Reading, node::Node)
@@ -835,7 +912,7 @@ function check_value_method!(reading::Reading, node::Node)
     end
     if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || !is_written_own_type(reading.names, type, Node[], Int[]) ||
        has_named_node(get_type_parameters(node), type.name)
-        add_error!(reading, node.line, "a method of the call of a value needs a struct or an abstract type of the program as the type of the value")
+        add_error!(reading, node.line, NOT_OWN_CALLED_TYPE)
     end
 end
 
@@ -1224,9 +1301,12 @@ end
 # The methods keep their places among the fields until the reader makes definitions of them.
 function check_struct_fields!(reading::Reading, node::Node)
     fields = Node[]
-    for child in get_fields(node)
+    parts = get_field_block(node).children
+    for child in parts
         if child.kind == NODE_FUNCTION
             check_struct_method!(reading, node, child)
+        elseif child.kind == NODE_GLOBAL
+            check_global!(reading, node, child)
         elseif is_text_of_field(reading, child)
             check_code_alone!(reading, child)
         elseif reading.is_in_code
@@ -1244,8 +1324,8 @@ function check_struct_fields!(reading::Reading, node::Node)
         push!(children, node.children[1])
     end
     field_place = 1
-    for child in get_fields(node)
-        if child.kind == NODE_FUNCTION || is_text_of_field(reading, child)
+    for child in parts
+        if child.kind == NODE_FUNCTION || child.kind == NODE_GLOBAL || is_text_of_field(reading, child)
             push!(children, child)
         else
             push!(children, fields[field_place])
@@ -1258,13 +1338,79 @@ function check_struct_fields!(reading::Reading, node::Node)
     node.children = children
 end
 
-# A function inside a struct is a method of the struct.
+# The name `wrap` of `wrap₄₁₂` and of `wrap`.
+function remove_short_number!(names::TextTable, name::Int)
+    text = get_text(names, name)
+    place = find_short_number(text)
+    if place == 0
+        return name
+    end
+    return get_number!(names, get_text_part(text, 1, place - 1))
+end
+
+# Whether a struct has a `global` for the function of a method. In a file of the store, each definition has its number, as `function reset₄(…)`, and the name behind the `global` has none.
+function has_global_of_method(names::TextTable, node::Node, method::Node)
+    return has_global_function(node, method.name) || has_global_function(node, remove_short_number!(names, method.name))
+end
+
+# A function inside a struct is a method of the struct, or one of a function that a `global` of the struct names. When a method of such a function makes a value of the struct with `new`,
+# it keeps the struct. Each other one means the same outside of the struct. The code for a macro has only what its text has.
 function check_struct_method!(reading::Reading, node::Node, method::Node)
-    if method.name != node.name
-        name = get_text(reading.names, node.name)
-        add_code_error!(reading, method, combine_texts(["a function inside the struct ", name, " is a method of it, so it has the name ", name]))
+    name = get_text(reading.names, node.name)
+    inside = find_inside(method)
+    if inside.kind != NODE_NONE
+        called = get_text(reading.names, method.name)
+        add_code_error!(reading, method, combine_texts(["`", get_text(reading.names, inside.name), ".", called, "` inside the struct ", name, ": write `", called,
+            "` alone, because a name with a struct before it stands only outside of a struct"]))
+    elseif method.name != node.name && has_name_braces(method)
+        called = get_text(reading.names, method.name)
+        add_code_error!(reading, method, combine_texts(["`", called, "{…}` inside the struct ", name, ": only the struct has types in braces behind its name; write a `where` behind the arguments of ",
+            called]))
+    elseif method.name != node.name
+        if !has_global_of_method(reading.names, node, method)
+            called = get_text(reading.names, method.name)
+            add_code_error!(reading, method, combine_texts(["a function inside the struct ", name, " is a method of it, so it has the name ", name,
+                "; write `global ", called, "` before it for a method of the function ", called, " of the program"]))
+        elseif !reading.is_in_code && calls_new(reading.names, method)
+            insert_inside!(method)
+        end
     end
     check_definition!(reading, method)
+end
+
+# Put the struct of a method behind its block and the types in the braces of its name. In the text of the struct, it has no name.
+function insert_inside!(method::Node)
+    children = Node[]
+    is_missing = true
+    for index in 1:length(method.children)
+        child = method.children[index]
+        if index > 3 && child.kind != NODE_BRACES && is_missing
+            push!(children, make_node(NODE_INSIDE, 0, Node[]))
+            is_missing = false
+        end
+        push!(children, child)
+    end
+    if is_missing
+        push!(children, make_node(NODE_INSIDE, 0, Node[]))
+    end
+    method.children = children
+end
+
+# Check a `global` of a struct: each name is one of a function of the program, and a method behind the word has the rules of one inside the struct.
+function check_global!(reading::Reading, node::Node, part::Node)
+    for child in part.children
+        if child.name == node.name
+            add_code_error!(reading, part, combine_texts([get_text(reading.names, node.name), " is a name of the program without a `global`"]))
+        elseif child.kind != NODE_FUNCTION && is_language_name(child.name)
+            add_code_error!(reading, part, describe_language_name(reading.names, child.name))
+        elseif child.kind != NODE_FUNCTION
+            check_name!(reading, child.name, child.line)
+            check_condition_name!(reading, child.name, child.line)
+        end
+        if child.kind == NODE_FUNCTION
+            check_struct_method!(reading, node, child)
+        end
+    end
 end
 
 # Whether a name has only the letter `_`. As the variable of a loop, as an argument or in a tuple of names, it stands for a value that nobody uses, and no program can read it.
@@ -1536,7 +1682,7 @@ function read_function_type!(reading::Reading, node::Node)
         add_code_error!(reading, node, combine_texts([name, " is a type parameter, and `typeof(", name, ")` as a type names a function"]))
         return 0
     end
-    return make_named_function_type(reading.names, get_sign_function(node.name))
+    return make_named_function_type(reading.names, get_c_meaning(get_sign_function(node.name)))
 end
 
 # Whether a name without braces can be a type.
@@ -1548,7 +1694,7 @@ end
 function get_form_message(reading::Reading, node::Node, message::String)
     if node.kind == NODE_OTHER
         text = get_text(reading.names, node.name)
-        if text == WHERE_OF_TYPE || text == BRACES_OF_METHOD || text == DESCRIPTION_FORM || text == MARK_FORM || text == NOSPECIALIZE_FORM || text == ATOMIC_FIELD_FORM
+        if text == WHERE_OF_TYPE || text == BRACES_OF_METHOD || text == DESCRIPTION_FORM || text == MARK_FORM || text == NOSPECIALIZE_FORM || text == ATOMIC_FIELD_FORM || text == GLOBAL_FORM
             return text
         end
     end
@@ -1758,8 +1904,28 @@ end
 function check_function_set!(reading::Reading, node::Node)
     if has_function_set(node)
         for restriction in node.children[1].children
-            check_name!(reading, restriction.name, restriction.line)
+            check_restriction_name!(reading, restriction)
         end
+    end
+end
+
+# Check a name in a `keeps` or in a set.
+function check_restriction_name!(reading::Reading, restriction::Node)
+    check_name!(reading, restriction.name, restriction.line)
+    check_not_word!(reading, restriction)
+end
+
+# Whether a word of a fact has a `!` before it. The names of the operators `!`, `!=` and `!==` are no such words.
+function is_not_word(word::String)
+    return ncodeunits(word) > 1 && codeunit(word, 1) == 33 && codeunit(word, 2) != 61
+end
+
+# Check the word of a fact: a `!` stands only before a word that names what a call can do.
+function check_not_word!(reading::Reading, node::Node)
+    word = get_text(reading.names, node.name)
+    if is_not_word(word) && !is_effect_word(get_text_part(word, 2, ncodeunits(word)))
+        add_error!(reading, node.line, combine_texts(["`", word, "`: a `!` says that something can not happen, so it stands only before `", OUTSIDE_EFFECT_WORD, "`, `", WRITES_WORD, "`, `", THROWS_WORD,
+                                                      "` and `", MAKES_WORD, "`"]))
     end
 end
 
@@ -1770,6 +1936,13 @@ function check_function_definition!(reading::Reading, node::Node)
     end
     if has_name_braces(node)
         check_method_braces!(reading, node, node.children[4])
+    end
+    inside = find_inside(node)
+    if inside.name != 0 && inside.name == node.name
+        name = get_text(reading.names, node.name)
+        add_code_error!(reading, node, combine_texts(["a method of the struct ", name, " has only the name ", name]))
+    elseif inside.name != 0
+        check_name!(reading, inside.name, inside.line)
     end
     check_typed_names!(reading, arguments, "argument")
     reader = make_path_reader(reading, has_result(node.children[3]) && !drops_results(node))
@@ -1915,7 +2088,7 @@ function check_conditions!(reader::PathReader, block::Node, assigned::Vector{Boo
         if has_restrictions
             add_code_error!(reader.reading, statement, describe_condition_place(NAME_KEEPS))
         elseif statement.kind == NODE_DECLARES
-            check_declared_values!(reader, statement, assigned)
+            check_declared_facts!(reader, statement, assigned)
         elseif statement.kind == NODE_KEEPS
             check_kept_names!(reader, statement)
         else
@@ -1930,7 +2103,7 @@ end
 # A word of the language is a restriction here, also when a variable has its name.
 function check_kept_names!(reader::PathReader, statement::Node)
     for restriction in statement.children
-        check_name!(reader.reading, restriction.name, restriction.line)
+        check_restriction_name!(reader.reading, restriction)
         if !is_restriction_word(get_text(reader.reading.names, restriction.name))
             check_not_variable!(reader, restriction.name, restriction)
             if has_number(reader.reading.type_parameters, restriction.name)
@@ -1940,12 +2113,16 @@ function check_kept_names!(reader::PathReader, statement::Node)
     end
 end
 
-function check_declared_values!(reader::PathReader, statement::Node, assigned::Vector{Bool})
-    for value in statement.children
-        if value.kind != NODE_KEYWORD && get_text(reader.reading.names, statement.name) == THROWS_WORD
-            check_inner_type!(reader, value)
-        else
-            check_expression!(reader, get_argument(value), assigned)
+# Check the words of the facts in a `declares`, and their values, which read the arguments.
+function check_declared_facts!(reader::PathReader, statement::Node, assigned::Vector{Bool})
+    for fact in statement.children
+        check_not_word!(reader.reading, fact)
+        for value in fact.children
+            if value.kind != NODE_KEYWORD && get_text(reader.reading.names, fact.name) == THROWS_WORD
+                check_inner_type!(reader, value)
+            else
+                check_expression!(reader, get_argument(value), assigned)
+            end
         end
     end
     check_no_closure!(reader, statement)
@@ -2433,7 +2610,7 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
     first = 1
     if has_loop_measure(node)
         # The measure reads the variables that have a value at the start of each pass.
-        check_declared_values!(reader, node.children[2].children[1], body_assigned)
+        check_declared_facts!(reader, node.children[2].children[1], body_assigned)
         first = 2
     end
     reader.loops = reader.loops + 1
@@ -2453,31 +2630,25 @@ end
 
 # Check a `let`. Its new variables hide the older ones with their names, and each of their values sees the new variables before it. A variable that only the `let` assigns belongs to it too, and
 # one of the scopes around it gets its value there, because the block runs one time.
-function check_let!(reader::PathReader, node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
+function check_let!(reader::PathReader, text_node::Node, assigned::Vector{Bool}, gives_value::Bool)::Bool
+    node = make_nested_let(text_node)
+    block = node.children[2]
     count = length(reader.variables)
     inner = copy(assigned)
-    variables = get_new_variables(node)
-    own_count = count
-    for (place, variable) in enumerate(variables)
+    for variable in get_new_variables(node)
         if variable.kind == NODE_ASSIGNMENT
             check_whole_value!(reader, variable.children[2], inner)
-        end
-        if place == 1
-            # The first value is computed around the `let`. What the other ones assign belongs to it.
-            for other in 2:length(variables)
-                if variables[other].kind == NODE_ASSIGNMENT
-                    add_scope_variables!(reader, inner, variables[other].children[2], count)
-                end
-            end
-            own_count = length(reader.variables)
         end
         for name in list_new_names(reader.reading.names, variable)
             add_path_variable!(reader, inner, name, false)
         end
+        if variable.kind == NODE_CLOSURE
+            # A local function is a part of the block, so it sees the variables that the block assigns.
+            add_scope_variables!(reader, inner, block, count)
+        end
         check_new_variable!(reader, variable, inner)
     end
-    block = node.children[2]
-    add_scope_variables!(reader, inner, block, own_count)
+    add_scope_variables!(reader, inner, block, count)
     continues = check_block!(reader, block, inner, gives_value)
     remove_path_variables!(reader, count)
     for index in 1:count
@@ -2935,9 +3106,10 @@ function read_sign!(reader::PathReader, node::Node)
     node.name = name
 end
 
-# The parser reads `x[]` as an empty array with elements of the type `x`. For a variable `x`, it is an index without a part.
+# The parser reads `x[]` as an empty array with elements of the type `x`. For a variable `x`, and for a type that only the run knows such as `Box{T}` with a variable `T`, it is an index
+# without a part.
 function read_index!(reader::PathReader, node::Node)
-    if node.children[1].kind == NODE_NAME && find_variable(reader, node.children[1].name) != 0
+    if node.children[1].kind == NODE_NAME && find_variable(reader, node.children[1].name) != 0 || has_run_parts(reader, node.children[1])
         node.kind = NODE_INDEX
     end
 end

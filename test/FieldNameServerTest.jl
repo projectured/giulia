@@ -1466,7 +1466,7 @@ const CODE_ERROR_PROGRAM = """
         return 2
     end
     function hold(items::T)::Int where {T}
-        declares(reads_only)
+        declares(!writes)
         return change(items)
     end
     function Base.getproperty(label::Label, name::Symbol)::Any
@@ -1478,15 +1478,15 @@ const CODE_ERROR_PROGRAM = """
     """
 
 const HOLDING_METHOD = "function Base.getproperty(sheet::Sheet, name::Symbol)::Any\n    return hold(getfield(sheet, name))\nend\n"
-const DECLARING_METHOD = "function Base.getproperty(sheet::Sheet, name::Symbol)::Any\n    declares(reads_only)\n    return change(getfield(sheet, name))\nend\n"
+const DECLARING_METHOD = "function Base.getproperty(sheet::Sheet, name::Symbol)::Any\n    declares(!writes)\n    return change(getfield(sheet, name))\nend\n"
 const KNOWN_USE = "function read_known(sheet::Sheet)\n    return sheet.parts\nend\nfunction test_known()\n    return read_known(Sheet(1, [1])) == 1\nend\n"
 const OPEN_USE = "function read_open(item::Item)\n    return item.parts\nend\nfunction test_open()\n    return read_open(Sheet(1, [1])) == 1\nend\n"
 
 @testset "an error that only the code of an own property for one name has is an error of the edit" begin
     find_errors(answer) = [(String(slot), String(message)) for (slot, message) in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"line\": 3, \"message\": \"([^\"]*)\"\}", answer)]
     find_blocked(answer) = [String(test[1]) for test in eachmatch(r"\{\"test\": \"(test_\w+)\(\)\", \"error_in\"", answer)]
-    held = [("hold(Any)", "with T = Vector{Int}: change(Vector{Int}) can change items, and the method declares `reads_only`")]
-    declared = [("getproperty(Sheet, Symbol)", "with .parts of Sheet: change(Vector{Int}) can change sheet, and the method declares `reads_only`")]
+    held = [("hold(Any)", "with T = Vector{Int}: change(Vector{Int}) can change items, and the method declares `!writes`")]
+    declared = [("getproperty(Sheet, Symbol)", "with .parts of Sheet: change(Vector{Int}) can change sheet, and the method declares `!writes`")]
     with_both_servers() do ask
         # Each answer has the errors, the tests that can not run, and no fault of the server.
         function edit_and_check(errors, blocked, arguments...; input = nothing)

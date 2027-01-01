@@ -27,6 +27,7 @@ struct TypeComparison
     old::BoundProgram
     new::BoundProgram
     kinds::NumberMap
+    takes_names::Bool                        # whether a field that an edit took away and wrote again with the same name is the same field
 end
 
 # The values of a type that can not stay: the type as the program of the instance names it, how many values it has, and the places of the first ones.
@@ -80,7 +81,7 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
         close_file(connection)
         return answer_update(store, holder, name, new_branch)
     end
-    comparison = TypeComparison(bound, newest, make_number_map())
+    comparison = TypeComparison(bound, newest, make_number_map(), false)
     use_safety_level!(newest, state.safety_level)
     found = ask_instance_types(bound, state, connection)
     changes = UInt8[]
@@ -327,7 +328,7 @@ function compute_old_kind!(comparison::TypeComparison, type::Int)::Int
         parts = get_part_types(names, type)
     elseif !is_open_type(old, type)     # a place of an open type has an address in both programs
         layout = find_layout!(old, type)
-        if !has_layout(new, new_type) || !has_same_fields(old, layout, new, ask_layout(new, new_type))
+        if !has_layout(new, new_type) || !has_same_fields(old, layout, new, ask_layout(new, new_type), comparison.takes_names)
             return OLD_TYPE
         end
         parts = layout.field_types
@@ -353,7 +354,7 @@ function is_old_function(old::Program, type::Int, new::Program)
     elseif !is_closure_type(old.names, type)
         return false
     end
-    return !has_same_fields(old, find_layout!(old, type), new, find_layout!(new, new_type)) || is_other_closure(old, type, new, new_type)
+    return !has_same_fields(old, find_layout!(old, type), new, find_layout!(new, new_type), false) || is_other_closure(old, type, new, new_type)
 end
 
 # Why the newer program of an update can not say whether it has a closure, or "". Its method, or a function that the method calls, has an error.
@@ -400,13 +401,15 @@ function list_closure_texts(program::Program, method::Int)
 end
 
 # Whether a struct has the same fields in two programs: the same flag `mutable`, and the same names and types in the same order. The order in memory is also the same: `Cell{Int}` has the
-# same fields for `value::T` and for `value::Int`, and in memory only the second one stands before `size::Int`.
-function has_same_fields(old::Program, layout::Layout, new::Program, newer::Layout)
+# same fields for `value::T` and for `value::Int`, and in memory only the second one stands before `size::Int`. With `takes_names`, a field with the same name in the text is the same one too.
+function has_same_fields(old::Program, layout::Layout, new::Program, newer::Layout, takes_names::Bool)
     if !is_layout_valid(newer) || layout.is_mutable != newer.is_mutable || length(layout.field_types) != length(newer.field_types)
         return false
     end
     for index in 1:length(layout.field_types)
-        if get_text(old.names, layout.field_names[index]) != get_text(new.names, newer.field_names[index])
+        name = layout.field_names[index]
+        newer_name = newer.field_names[index]
+        if get_text(old.names, name) != get_text(new.names, newer_name) && !(takes_names && ask_shown_name(old, name) == ask_shown_name(new, newer_name))
             return false
         end
         if get_text(old.names, layout.field_types[index]) != get_text(new.names, newer.field_types[index]) || get_memory_place(layout, index) != get_memory_place(newer, index)

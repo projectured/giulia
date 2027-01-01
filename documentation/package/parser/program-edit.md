@@ -11,7 +11,7 @@ edit.branch         # "gradient"
 ```
 
 The compiler of the process checks the definitions and all their callers before it writes. Then `giulia show`, `compare` and `build` work with the new version as with each other one.
-**The process goes on with its old code** until it calls [`change_program(edit.version)`](program-change.md). An executable of the new version comes from `giulia build gradient`.
+**The process goes on with its old code** until it calls [`change_program(edit.version)`](program-change.md). An executable of the new version comes from `giulia build gradient`, or from [`build_program`](program-build.md) in the program itself.
 
 This document says where the version goes, what happens when others edit the same branch, and when an edit is refused.
 
@@ -25,9 +25,18 @@ The program needs the store that built it at the same place, as for [`run_code`]
 
 ## The branch
 
-- **The first edit makes a branch** from the program of the build. The branches of others do not change.
-- **The caller can give the name** with `branch`. Without it, the name is that of the file of the program and a number: `editor-1`, and `editor-2` for the next process of this file.
-- **A name that a branch already has is refused.** So a process never writes into a branch by accident.
+**The first edit goes on in the branch that the file of the program came from.** So a program that edits itself and [builds itself again](program-build.md) leaves one branch with all its versions. The caller can give another name with `branch`.
+
+| The first edit | Its branch |
+| --- | --- |
+| without a name | the branch of the file |
+| without a name, and the branch of the file is gone, or has another program than the file, or is `main`, or has the setting `tests` or `git` | a new branch, whose name is that of the file and a number: `editor-1`, or `editor-2` when there is an `editor-1` |
+| with a name that no branch has | a new branch with this name |
+| with the name of the branch of the file | this branch, also `main`. It is refused when the branch has another program than the file. |
+| with the name of another branch | none, because the edit is refused |
+
+- **A new branch starts from the program of the file.** The edits of others stay in their branches.
+- **Two processes of one file** do not meet: after the first edit of one of them, the branch has another program than the file, so the other process makes a new branch.
 - **The name counts for the first edit.** Each later edit goes into the same branch, and one with another name is refused with the name of the branch.
 - **A refused first edit makes no branch.**
 
@@ -59,7 +68,7 @@ an old text over a new one, and an edit goes away without a word.
 `edit_program(text; hook)` calls `hook()` about each 10 ms until the end, as [`run_code`](run-code.md) does. So a program can draw while the compiler works. The hook only draws and looks for a stop: `run_code`,
 `edit_program` and `change_program` throw an exception in it. An exception of the hook stops the edit.
 
-**A stopped edit leaves the store and the program as they were.** When the store has the edit already, the process takes it back: a branch of the first edit goes away, and another branch gets its program from before. When another
+**A stopped edit leaves the store and the program as they were.** When the store has the edit already, the process takes it back: a branch that the edit made goes away, and another branch gets its program from before. When another
 agent built on the edit in this moment, the branch keeps it, because the work of the other agent needs it. It then counts as an edit of others.
 
 ## When an edit is refused
@@ -69,12 +78,26 @@ An `EditException` has the reason as its `message`, which is the answer of `giul
 | Reason | What the caller can do |
 | --- | --- |
 | the text has an error, or gives an error in a definition that had none before | change the text; an edit of the definition and its callers together can be good |
+| the function that the file of the program starts with reaches a definition that had an error before: another agent left it, or only this edit calls the definition | repair the definition in the same edit |
 | a conflict with an edit of another agent | make the edit again with `from` |
 | the name of the branch, as above | give another name, or none |
 | the branch has the setting `tests` or `git` | delete the setting, because a program can not run the tests of a branch and can not make its commits |
 | the store has the program of another build, or has the program no more | build the program again |
 
 `giulia set` takes an edit that gives an error in another definition, because an agent repairs a program in steps. `edit_program` refuses it, because the process must be able to change to each of its versions.
+
+**An error of another agent** refuses an edit only when it comes into the version of this process, which needs `from`, and when the program reaches it. The message names the definition with its errors:
+
+```julia
+edit_program("function get_step()\n    return 7\nend"; from = 415)
+# EditException: {"error": "main() reaches length(Pebble), which has an error; an edit that also repairs it is good",
+#                 "errors": [{"slot": "length(Pebble)", "line": 1, "message": "there is no function or struct missing_name"}]}
+```
+
+- **An edit without `from` is good,** because the version of this process then has only its own edits.
+- **An edit with `from` that also has a good text of the definition is good.** `edit_program` can not delete a definition, so only the other agent can take it away.
+- **An error that the program does not reach refuses nothing,** as in `giulia build`. When an old value or a new code calls such a function, the call throws an exception with the error.
+- **A method of a function of the language is almost always reached.** A call with an open value can select each method, so an error in a `length(::Pebble)` stops each function that asks for the length of an open value.
 
 ## How it works
 
@@ -93,5 +116,6 @@ An `EditException` has the reason as its `message`, which is the answer of `giul
 | Test | What it checks |
 | --- | --- |
 | [ProgramEditTest.jl](../../../test/ProgramEditTest.jl) | the names, the conflicts, the refused edits, the modified functions, and small rounds of the comparison below |
+| [ReachedErrorChecks.gl](../../../test/ReachedErrorChecks.gl) | an error of another agent in the branch: the refused edit and the refused change, the repair from inside, and an error that the program does not reach. [ReachedErrorTest.jl](../../../test/ReachedErrorTest.jl) runs them |
 | [ChangeChecks.gl](../../../test/ChangeChecks.gl) | the hook, a stop at each moment of an edit, and a stop after another agent built on the edit |
 | `own-edits` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 200 random edits give the definitions and the answers of the check that `giulia set` gives, and no edit goes away while other agents edit the same branch |

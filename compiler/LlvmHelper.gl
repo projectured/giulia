@@ -37,11 +37,11 @@
 #   26     arrive_at_check(table)                        after a check that took the number below 0
 # `objectid` of a value of an open type uses the next one:
 #   27     compute_open_object_id(table, value)          gives the number that the code for the type of the value gives
-# The code of a method whose declaration `no_outside_effect` or `same_result` the run checks, and that of a C function, use the next one:
+# The code of a method whose declaration `!outside_effect` or `same_result` the run checks, and that of a C function, use the next one:
 #   28     active_declaration                            the slot of the method whose declaration is active, with the number of the fact, or 0; for a
 #                                                        test without the statement, this number below 0, because a test can print. The machine reads it
 #                                                        in `objectid` of a value that can change and in `print`
-# The code of a method whose declaration `reads_only` or `writes` the run checks uses the next two:
+# The code of a method whose declaration `!writes` or `writes` the run checks uses the next two:
 #   29     active_writes_declaration                     the same for this declaration; the machine reads it in `GC.gc`, `fix_address!`,
 #                                                        `free_address!` and `objectid` of a value that can change
 #   30     compute_content(table, type, value, skipped, count, declared, declared_count)
@@ -274,6 +274,7 @@ const OPEN_HASH_PLACE = 173
 # The first number of `FAULT_ARGUMENT`. `runtime/Runtime.h` has the same numbers.
 const ARGUMENT_STEP = 1                      # the step 0 of a loop
 const ARGUMENT_COUNT = 2                     # a count of elements that is negative or too large
+const ARGUMENT_NO_VALUE = 5                  # a value for a place of the type `Union{}`
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number, or for the condition
 # of a struct the slot of this condition times this number. The first

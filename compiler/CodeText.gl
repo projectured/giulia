@@ -120,15 +120,21 @@ function count_unchecked_nodes(program::Program, tree::Node)
     for loop in loops
         if level < 2
             count = count + count_nodes(loop.children[2].children[1])
+        else
+            count = count + 1
         end
     end
     place = 1
     while place <= length(body.children) && is_side_statement(body.children[place])
         statement = body.children[place]
         if statement.kind == NODE_DECLARES
-            word = get_text(program.names, statement.name)
-            if level < 2 || word == OUTSIDE_EFFECT_WORD || find_declared_fact(word) == 0
-                count = count + count_nodes(statement)
+            # The line has no code of its own, so facts in one line count as facts in more lines.
+            count = count + 1
+            for fact in statement.children
+                word = get_text(program.names, fact.name)
+                if level < 2 || word == OUTSIDE_EFFECT_WORD || find_declared_fact(word) == 0
+                    count = count + count_nodes(fact)
+                end
             end
         elseif statement.kind == NODE_KEEPS || get_condition_level(statement) > level
             count = count + count_nodes(statement)

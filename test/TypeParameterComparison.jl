@@ -624,7 +624,8 @@ function compare_equal_methods(random, count)
         for (slot, signature) in zip(slots, signatures)
             equal = [other for (other, other_signature) in zip(slots, signatures) if other != slot && other_signature == signature]
             equal_count += !isempty(equal)
-            number = Compiler.find_equal_method(program, Compiler.get_number!(program.names, slot))
+            method = Compiler.get_number!(program.names, slot)
+            number = Compiler.find_equal_method(program, method, Compiler.ask_methods(program, Compiler.find_function_name(program, method)))
             found = number == 0 ? "" : program.names.texts[number]
             (isempty(equal) ? found == "" : found in equal) || push!(differences, "$slot: Julia has the equal methods $equal, and the compiler $(repr(found))")
         end
@@ -809,9 +810,12 @@ function compare_sure_losses(random, count; make_head = make_random_method)
     return differences, sure_count, winner_count
 end
 
+const LIST_TYPES = ["Vector", "Vector{Int}", "Vector{Item}", "Array", "Array{Int,3}", "Matrix", "Matrix{Int}", "AbstractVector", "AbstractArray", "AbstractMatrix{Int}", "Tuple", "Tuple{Int,Label}",
+                    "Tuple{Int,Vararg{String}}", "NamedTuple", "@NamedTuple{a::Int}", "Function", "typeof(identity)", "Type{Vector}", "Type{<:Array}", "Type{Tuple}", "Type{<:Function}", "Box{Int}", "Box"]
+
 "The text of the head of a random method without type parameters, where most arguments have a type with one name."
 make_named_head(random, name, count) =
-    string(name, "(", join(("::" * rand(random, rand(random, 1:4) == 1 ? TYPE_ARGUMENT_TYPES : PLAIN_TYPES) for _ in 1:count), ", "), ")")
+    string(name, "(", join(("::" * rand(random, rand(random, (TYPE_ARGUMENT_TYPES, LIST_TYPES, PLAIN_TYPES, PLAIN_TYPES))) for _ in 1:count), ", "), ")")
 
 """
 The pairs of random methods that `find_apart_place` says to have no common call, and for which stock Julia or the long way of the compiler says something else: the types of the two share a value,
@@ -889,6 +893,26 @@ function make_list_head(random, name, _)
         is_named(parameter, texts) = any(text -> occursin(Regex("\\b$(first(parameter))\\b"), text), texts)
         filter!(parameter -> is_named(parameter, [types; [other[2:end] for other in parameters if is_named(other, types)]]), parameters)
         head = string(name, "(", join(("::" * type for type in types), ", "), repeats ? "...)" : ")", isempty(parameters) ? "" : string(" where {", join(parameters, ","), "}"))
+        reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), Compiler.make_program().names)
+        isempty(reading.error_messages) && return head
+    end
+end
+
+"The types and the limits of methods where a type parameter with a limit stands beside a list of values. Most limits are unions, because a type below a union decides nothing in Julia."
+const LIMITED_TYPES = ["T", "T", "T", "T", "S", "Union{Nothing,T}", "Vector{T}", "Box{T}", "Union{T,Vector{T}}", "Int", "Any"]
+const UNION_LIMITS = ["<:Union{Int,String}", "<:Union{Int,String}", "<:Union{Item,Int}", "<:Union{Label,Image}", "<:Union{Nothing,Item}", "<:Union{Holder,Nothing}", "<:Union{Box,Int}", "<:Integer", "<:Item", ""]
+const LIST_VALUES = ["Int", "Int", "Int", "String", "Label", "Item", "Image", "Nothing", "Box", "Box{Int}", "Integer", "Any", "Union{Int,String}", "Union{Label,Image}", "Vector{Int}"]
+
+"The head of a random method that takes a list of values, such as `f(::Int...)`, or that has type parameters with a limit, such as `f(::T) where {T<:Union{Int,String}}`. Some have both."
+function make_limited_head(random, name, _)
+    while true
+        takes_list, has_parameters = rand(random, [(true, false), (true, false), (false, true), (false, true), (true, true), (false, false)])
+        types = [rand(random, has_parameters ? LIMITED_TYPES : LIST_VALUES) for _ in 1:rand(random, 1:2)]
+        takes_list && rand(random, Bool) && push!(types, rand(random, LIST_VALUES))
+        names = filter(name -> occursin(Regex("\\b$name\\b"), join(types, " ")), ["T", "S"])
+        parameters = [string(name, rand(random, UNION_LIMITS)) for name in names]
+        length(names) == 2 && rand(random, 1:4) == 1 && (parameters[2] = "S<:T")
+        head = string(name, "(", join(("::" * type for type in types), ", "), takes_list ? "...)" : ")", isempty(parameters) ? "" : string(" where {", join(parameters, ","), "}"))
         reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), Compiler.make_program().names)
         isempty(reading.error_messages) && return head
     end
