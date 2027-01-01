@@ -160,6 +160,8 @@ A request takes effect completely, or not at all. So the merge of a request refu
 
 **A decision about a method means the method with the conflict.** One branch can bring a struct back whose name is open in a method of the other branch. In the merge, this method can then have the types of another method of the function. A delete in the decision takes the method with the conflict away. A text for it is refused, because a function can not have two methods with the same types.
 
+**The text of a decision can have the types of each side.** Both branches can add a struct for the same open name, so a method `take(x::D)` has other types in each of them. The conflict shows `take(x::D₁)` and `take(x::D₂)`, and each of the two texts decides it. When the decision deletes the method with the conflict, a text with the types of the source is a new method. A text with the name `D` and no number is refused, because the merged program has two structs with this name.
+
 **A merge refuses a decision that it does not use** ([decision 248](../../design/architecture-decisions.md#248-a-merge-without-a-conflict-refuses-a-decision)). Another agent can decide a conflict of `alice` and `main`
 in the branch `alice`, before the first agent sends its text. Then `alice` has all edits of `main`, and there is no conflict left. A text, or a thing that goes away, gives this answer, and nothing changes:
 
