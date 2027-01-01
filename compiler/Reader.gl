@@ -3705,7 +3705,8 @@ end
 # parser makes a node of this kind for `Ptr{T}(address)`, `Vector{T}(undef, count)` and `Box{Int}(3)` too, because a type in braces is no name there.
 function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     type = node.children[1]
-    if type.kind != NODE_PARAMETERS || has_run_parts(reader, type)
+    # A call of a tuple type comes here only in the code for a macro, which keeps the call as the text writes it. See `check_tuple_call!`.
+    if type.kind != NODE_PARAMETERS || has_run_parts(reader, type) || calls_tuple_type(node)
         if type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && makes_undefined_array(reader.reading.names, copy_nodes(node.children, 2, length(node.children)))
             # Only the code makes an array without values, and it needs the type of the elements.
             add_code_error!(reader.reading, node, RUN_ARRAY_FORM)
