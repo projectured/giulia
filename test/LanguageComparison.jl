@@ -84,8 +84,13 @@ function ends_with_quoted_operator(text, messages)
     return !isempty(calls) && all(call -> call !== nothing && any(line -> occursin(r"\b(if|elseif|while)\b", first(split(line, call[1]))) && occursin(call[1], line), split(text, '\n')), calls)
 end
 
+# In `a ~ items...`, the tree of Julia is that of `~(a, items...)`, which the language has. The language refuses a `~` between two values.
+const TILDE_BEHIND_VALUE = r"^`.*~.*`: this is not in the language$|^(`,` or )?`\)` is missing$"s
+const LIST_BESIDE_TILDE = r"\.\.\.\s*~|[\w\])}\"'] *~[^\n]*\.\.\."
+
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
                               any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
+                              occursin(LIST_BESIDE_TILDE, text) && any(message -> occursin(TILDE_BEHIND_VALUE, message), messages) ||
                               any(message -> occursin(ENCLOSED_DEFINITION, message), messages) || occursin(ENCLOSED_DEFINITION_TEXT, text) ||
                               (occursin(CONDITION_IN_VALUE, text) || occursin(OPERATOR_BEHIND_END, text)) && any(contains("is missing between two statements"), messages) ||
                               occursin(OPERATOR_BEHIND_END, text) && any(==("`,` or `)` is missing"), messages) ||

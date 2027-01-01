@@ -1503,7 +1503,7 @@ end
 # A `~` stands before one value. Julia reads `a ~ b` as a call with two values, for which it has no method.
 function test_reader_refuses_a_tilde_with_two_values()
     return are_refused([make_refused_return("~(a, b)", "`~` needs one value"), make_refused_return("(~)(a, b)", "`~` needs one value"), make_refused_return("~()", "`~` needs one value"),
-        make_refused_return("a ~ b", NOT_IN_LANGUAGE), make_refused_return("[a ~b]", NOT_IN_LANGUAGE)])
+        make_refused_return("a ~ b", NOT_IN_LANGUAGE), make_refused_return("[a ~ b]", NOT_IN_LANGUAGE), make_refused_return("[(a ~b)]", NOT_IN_LANGUAGE)])
 end
 
 # Julia reads a text right after a name as the call of a macro.

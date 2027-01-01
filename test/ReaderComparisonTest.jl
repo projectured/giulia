@@ -281,9 +281,14 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     statements = [replace(place, "@" => operator) for place in places for operator in JuliaReader.VALUE_OPERATORS]
     @test compare_statements(statements).different == 0
     @test compare_statements(filter(!contains("(a, b)"), statements)).accepted > 150
-    statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
+    statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "~", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
                   "x = @ -> a", "x = (@) -> a", "x = (@).a", "x = (@)[1]", "x = @ + @", "x = (@) + (@)", "x = a ? @ : b", "x = \"\$(@)\"", "x = \"\$@\"", "for @ in a\n end", "x = [@ a]", "f(() -> (@ = a), b)", "f(() -> ((@, x) = a), b)")]
     @test compare_statements(statements).different == 0
+    # A `~` stands before one value.
+    places = ["x = ~a", "x = a == ~b", "x = a * ~b + c", "x = -~a", "x = ~~a", "x = !~a", "x = ~a^2", "x = ~f(a)[1]", "x = [a, ~b]", "x = [a ~b]", "x = f(a, ~b)", "x = a ~ b", "x = a ~b", "x = a~b", "x = ~(a)", "x = ~(a, b)", "x = (~)(a)",
+              "x = ~a ? b : c", "x = ~a:b", "x = ~[a]", "~a", "x = .~a", "x = a .~ b", "x = ~a.b", "x = a && ~b", "x ~= a", "x = ~", "x = ~ a", "x = [~a ~b]", "x = [\"a\",~\"b\"]", "x = ~a::Int", "x = ~-1", "x = ~1", "return ~a", "x = ~(a...)", "x = (~)(a...)", "x = f(~a...)", "x = f(a, b... ~ c)", "x = ~(a, b...)", "x = ~(a;)", "x = ~()", "x = .~(a)", "x = (~).(a)", "x = (~).(a, b)", "x = [a ~ b]", "x = [a~b]", "x = [a .~b]", "x = [a ~b c]", "x = [(a ~b)]", "x = [f(a ~b)]", "x = [a ~b; c -~a]", "x = [a + b ~b]", "x = [a == b ~c]", "x = [a\n~b]", "x = Int[a ~b]", "x = a[b ~c]", "x = a ~ b...", "x = ~(a..., b)", "@m a ~b", "@m a ~ b", "x = @async a ~b"]
+    @test compare_statements(places).different == 0
+    @test compare_statements(places).accepted > 15
     # A `do` block stands after an operator that is called as a function, and not after one that can also stand before one value, such as `-`.
     calls = ["x = @(a) do\n g(a)\nend", "x = @(a) do y\n g(y)\nend", "x = a + @(a) do y\n g(y)\nend + b", "x = @(a) do y, z\n g(y)\nend(b)", "x = @(a) do y\n g(y)\nend.first", "x = f(@(a) do y\n g(y)\nend, b)"]
     compare_calls(operators) = compare_statements(replace(call, "@" => operator) for call in calls for operator in operators)

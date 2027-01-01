@@ -1142,7 +1142,7 @@ is_spawn(name) = name === Symbol("@spawn") || name == Expr(:., :Threads, QuoteNo
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
 
-const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>, :>>>, :∘, :|>, :in, :(=>), :(:)]
+const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>, :>>>, :∘, :|>, :in, :(=>), :(:), :~]
 
 "The operators that are a value of the language, as in `reduce(+, items)`."
 const VALUE_OPERATORS = [filter(!=(:(:)), OPERATORS); :(<:)]
@@ -1546,6 +1546,8 @@ function describe_value(value)
     args[1] === :disable_sigint && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     args[1] === :invoke && return describe_invoke(args)
     args[1] === :rand && return describe_random(args)
+    # Julia reads `a ~ b` as a call with two values, for which it has no method. The elements of a list can be one value, as in `~(items...)`.
+    check(args[1] !== :~ || length(args) == 2 || any(is_list, args))
     any(argument -> Meta.isexpr(argument, :...), args) && return describe_list_call(args)
     args[1] === :which && length(args) != 2 && return describe_signature_question(args)
     args[1] === :run_in_arena && check(is_arena_call(args[2:end]))

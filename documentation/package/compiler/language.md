@@ -1661,7 +1661,7 @@ end
 ```
 
 - **`~` takes only the value behind it,** as `!` does, so `a & ~b` needs no parentheses. Before a power it takes the whole power: `~a ^ 2` is `~(a ^ 2)`. Julia reads `a ~ b` as a call with two values, for which it has no method. The
-  language refuses this text.
+  language refuses this text. In `[a ~b]`, the `~` starts the next value, as the `-` in `[a -b]`.
 
 ### A key: `isequal` and `hash`
 
