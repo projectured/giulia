@@ -1691,9 +1691,9 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
-    elseif node.name == NAME_NOT
+    elseif stands_before_value(node)
         print_dot!(printer, node)
-        print!(printer, "!")
+        print_name!(printer, node.name)
         value = node.children[1]
         print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
     elseif starts_task(node.name)
@@ -2489,11 +2489,16 @@ function find_escape_letter(byte::Int)
     return 0
 end
 
+# Whether a node is a `!` or a `~` before a value, which takes only this value.
+function stands_before_value(node::Node)
+    return node.kind == NODE_CALL && (node.name == NAME_NOT || node.name == NAME_TILDE && length(node.children) == 1)
+end
+
 # Whether a node has an operator between two values, or a `-` before one. A chain has the rank of its first operator. A call of `div` or `rem` has its sign only between two values.
 function is_operation(node::Node)
     if node.kind == NODE_CHAIN
         return true
-    elseif node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || is_test_call(node) || is_dotted(node) && (is_word_operator(node.name) || node.name == NAME_COLON || length(node.children) > 2)
+    elseif node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || node.name == NAME_TILDE || is_test_call(node) || is_dotted(node) && (is_word_operator(node.name) || node.name == NAME_COLON || length(node.children) > 2)
         return false
     end
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD
@@ -2552,7 +2557,7 @@ end
 function can_have_suffix(node::Node)
     return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
            node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_LIST_CALL || node.kind == NODE_LIST_RULE || node.kind == NODE_PARAMETERS ||
-           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_MACRO_CALL || node.kind == NODE_CALL && !takes_rest(node) && node.name != NAME_NOT ||
+           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_MACRO_CALL || node.kind == NODE_CALL && !takes_rest(node) && !stands_before_value(node) ||
            node.kind == NODE_BLOCK && node.name != 0
 end
 
@@ -2576,13 +2581,13 @@ function needs_parentheses(node::Node, value::Node, is_left::Bool)
 end
 
 # Whether the value before an operator is in parentheses. Julia reads `-2 ^ 2` as `-(2 ^ 2)` and `!a ^ 2` as `!(a ^ 2)`, so a number with a sign and a
-# value with a `!` are in them before `^`.
+# value with a `!` or a `~` are in them before `^`.
 function needs_left_parentheses(printer::Printer, node::Node, value::Node)
     if needs_parentheses(node, value, true)
         return true
     elseif node.name != NAME_POWER
         return false
-    elseif value.kind == NODE_CALL && value.name == NAME_NOT
+    elseif stands_before_value(value)
         return true
     elseif value.kind == NODE_INTEGER
         digits = find_note(printer, value, NOTE_DIGITS)

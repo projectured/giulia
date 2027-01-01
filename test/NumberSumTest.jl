@@ -1,4 +1,4 @@
-# The sum and the sign of numbers of each two types beside stock Julia. A sum of small whole numbers is an `Int` or a `UInt64`, and the first two numbers decide which one.
+# The sum and the sign of numbers of each two types, and the operator `~`, beside stock Julia. A sum of small whole numbers is an `Int` or a `UInt64`, and the first two numbers decide which one.
 
 using Random: Xoshiro
 load_helpers("LibraryCalls")
@@ -54,4 +54,47 @@ const LIMIT_CALLS = ["abs(typemin(Int8))", "abs(-0.0f0)", "sign(-0.0f0)", "signb
     known = [join((write_number(rng, type) for type in rand(rng, NUMBER_TYPES, 2)), ", ") for _ in 1:6]
     bodies = [["return describe_all_numbers($list)" for list in lists]; ["return describe_known_numbers($numbers)" for numbers in known]; ["return describe_number($call)" for call in LIMIT_CALLS]]
     @test compare_bodies(CALL_LIBRARY * read_groups("generator.gl", "iterator.gl"), NUMBER_FUNCTIONS, bodies) == []
+end
+
+"The programs of the operator `~`: an own method, a method for the operator itself as `getindex` of a package has it, and the number behind a type that only the run knows."
+const BIT_FUNCTIONS = """
+    mutable struct Mask
+        bits::Int
+    end
+    struct Items
+        values::Vector{Int}
+    end
+    function Base.:(~)(mask::Mask)::Mask
+        return Mask(~mask.bits)
+    end
+    Base.getindex(items::Items, ::typeof(~), name) = string("deep ", name, " ", length(items.values))
+    Base.getindex(items::Items, ::typeof(~), name, value) = select_deep(items, ~, name, value)
+    Base.getindex(items::Items, ::Colon, name) = string("flat ", name)
+    select_deep(items, ::typeof(~), name::Symbol, value) = string("deep ", name, " ", value)
+    select(kind::Union{typeof(~),Colon}, value) = string(kind === (~), " ", value)
+    call_with(change, value) = change(value)
+    hold(value::Any) = Any[value][1]
+    describe_value(value)::String = string(typeof(value), " ", value)
+    function catch_error(value::Any)::String
+        try
+            return describe_value(~value)
+        catch exception
+            return string(startswith(sprint(showerror, exception), "MethodError: no method matching ~(::"), " ", exception.args)
+        end
+    end
+    """
+
+const BIT_CALLS = ["~missing", "~hold(missing)", "(~Mask(3)).bits", "(~hold(Mask(3))).bits", "12 & ~4", "~4 & 12 | 1", "~~7", "-~7", "~-7", "~2 + 1", "~2^2", "!~true", "typeof(~)", "string(~)", "(~) === (~)", "(~)(3)",
+                   "map(~, [1, 2])", "map(~, hold([1, 2]))", "call_with(~, 0x01)", "call_with(hold(~), 0x01)", "hold(~) isa Function", "(~) isa typeof(~)", "[~x for x in 1:3]", "Any[~, 1][1](4)",
+                   "Items([1])[~, :name]", "hold(Items([1]))[~, :name]", "Items([1, 2])[~, :name, 3]", "Items([1])[:, :name]", "Items([1])[hold(~), :name]", "hold(Items([1]))[hold(:), hold(2)]",
+                   "select(~, 2)", "select(:, 2)", "catch_error(hold(\"a\"))", "catch_error(hold(1.5))"]
+
+@testset "the operator `~` changes the bits of a whole number, and is a function with a type" begin
+    rng = Xoshiro(14)
+    numbers = [write_number(rng, type) for type in NUMBER_TYPES if type <: Integer for _ in 1:4]
+    bodies = ["return describe_value($call)" for call in [["~" * number for number in numbers]; ["~hold($number)" for number in numbers]; BIT_CALLS]]
+    @test compare_bodies(CALL_LIBRARY * read_groups("missing.gl"), BIT_FUNCTIONS, bodies) == []
+    message = only(find_errors(ask_about("f(x::Int) = ~x")))[3]
+    @test message == "there is no method ~(Int); `~x` needs a method of the program, such as `function Base.:(~)(x::Int)`, which the library has for whole numbers and `missing`"
+    @test_throws "a method of `Base.:(~)` has one argument, as the operator" ask_about("struct Mask\n    bits::Int\nend\nBase.:(~)(a::Mask, b::Mask) = a")
 end

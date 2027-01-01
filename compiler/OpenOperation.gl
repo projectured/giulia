@@ -56,6 +56,7 @@ const OPERATION_PLACES = 47
 const OPERATION_GENERATOR = 48                # the calls of `(f(x) for x in items if test(x))` need the methods of the library
 const OPERATION_ENUMERATE = 49                # so do `enumerate(items)` and `zip(items, others)` as values
 const OPERATION_ZIP = 50
+const OPERATION_OTHER_BITS = 51               # `~x` needs the methods of the library
 # The code adds the first number to the number of an operation when no method of the program takes the values, and the second one to that of a comparison which has no tree either.
 const OPERATION_WITHOUT_METHOD = 256
 const OPERATION_WITHOUT_TREE = 512
@@ -1187,6 +1188,8 @@ function find_usual_operation(name::Int)
         return OPERATION_ENUMERATE
     elseif name == NAME_ZIP
         return OPERATION_ZIP
+    elseif name == NAME_TILDE
+        return OPERATION_OTHER_BITS
     end
     return find_open_operation(name, 2)
 end

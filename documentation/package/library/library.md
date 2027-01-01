@@ -66,6 +66,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `fld1`, `prevpow`, `divrem`, `ndigits` | `Int` |
 | | `+x`, `*(x)`, `\|(x)`, `(&)(x)`, `xor(x)` | a number or `missing`, which each one gives back; the last three take only a whole number. `+` of a `Bool` gives an `Int`. |
+| | `~x` | a whole number, whose bits all change, a `Bool` or `missing` |
 | | `isodd`, `iseven` | each type of a whole number, also `Bool`. Julia also takes a float. |
 | | `bswap` | each whole number and a `Bool` |
 | | `isnan`, `isinf`, `isfinite`, `isinteger`, `iszero`, `isone` | each number |
@@ -1339,7 +1340,7 @@ A program has one thread. Its answers are those of Julia with `--threads=1,0`: `
 
 - **The names have no `Threads.` before them,** because a definition has no module: `threadid()` is `Threads.threadid()`, and `Atomic{Int}(0)` is `Threads.Atomic{Int}(0)`. Only `Threads.@spawn` of [the language](../compiler/language.md#tasks) keeps it.
 - **Each `atomic_…!` gives the value from before,** as in Julia. `atomic_cas!(atomic, expected, value)` writes only when the value is `expected`, and `===` compares them.
-- **What is missing:** `atomic_nand!`, because the language has no `~`.
+- **What is missing:** `atomic_nand!`.
 - **`Atomic{T}` takes each type `T`,** as in Julia. A struct of the program can also have [a field with `@atomic`](../compiler/language.md#atomic-fields).
 
 ## Files
