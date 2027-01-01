@@ -47,6 +47,7 @@ build_package()
 # A build of the server takes most of the memory that a file can use, so no file makes it.
 const SERVER = any(name -> loads_helper(get_test_path(name), "NewServerUse"), CHOSEN_FILES) ? build_test_server() : nothing
 const IS_STORE_WITHIN_LIMIT = !any(uses_prepared_store, CHOSEN_FILES) || prepare_test_store(SERVER; time_limit = max(180, OPTIONS.limit))
+any(uses_merge_store, CHOSEN_FILES) && prepare_merge_store(SERVER; time_limit = max(180, OPTIONS.limit))
 const TIME = @elapsed const RESULTS = run_jobs(show_result, [make_test_job(name, get_report_path(name); server = SERVER) for name in CHOSEN_FILES]; process_count = OPTIONS.processes, time_limit = OPTIONS.limit,
                                                memory_limit = OPTIONS.memory * 2^20, instruction_limit = INSTRUCTION_LIMIT)
 const FAULT_COUNT = count(result -> !isempty(result.fault), RESULTS)

@@ -445,7 +445,8 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [CollectBesideRunTest.jl](../../../test/CollectBesideRunTest.jl) | `build`, `test`, `profile` and `explain` give the right answer when a `collect` ends in the middle of them, and the store keeps no wrong result |
 | [RunCodeTest.jl](../../../test/RunCodeTest.jl) | a program runs new code: the values are those of stock Julia |
-| [RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) | a program takes the compiler from the branch `giulia-compiler`: the names of both do not meet |
+| [RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) | a program takes the compiler from the branch `giulia-compiler` with a merge |
+| [RunCodeBuildTest.jl](../../../test/RunCodeBuildTest.jl) | the build of this program: the names of the compiler do not meet those of the program |
 | [RunCodeStoreTest.jl](../../../test/RunCodeStoreTest.jl) | an error in new code leaves the program in work, its hook stops new code, an edit and a `collect` of the store do not hurt it, and `build` refuses the compiler of another version |
 | [NewValueTest.jl](../../../test/NewValueTest.jl) | finished code shows, compares and hashes a value whose type only new code makes, as stock Julia does, and no such value ends the program |
 | [OwnStoreTest.jl](../../../test/OwnStoreTest.jl) | a program finds the store that built it, also after an edit, a new build and a `collect`, and it gives the reason when there is no store or another one |

@@ -1,9 +1,7 @@
 # A store that has the server with its machine code. A new store checks and compiles the whole server, which costs more than the tests of one file. So a file whose programs hold the
 # server or the compiler starts with a copy of this store.
 
-using Giulia: compute_key, compute_runtime_version, with_folder_lock
-
-load_helpers("TestPrograms")
+load_helpers("KeptStore", "TestPrograms")
 
 const STORE_FOLDER = joinpath(dirname(@__DIR__), "build", "store")
 
@@ -26,33 +24,15 @@ function compute_store_key(server_folder = dirname(get_server_program()))
     return compute_key(join([compute_runtime_version(); get(ENV, "GIULIA_SETTINGS", ""); server_source; names; read_project_file.(names)], '\n'))
 end
 
-# The socket and the lock belong to the server that made the store.
-copy_store(from, to) = foreach(name -> cp(joinpath(from, name), joinpath(mkpath(to), name)), filter(name -> !(name in ("socket", "lock")), readdir(from)))
-
-"Make the prepared store in place of an older one. The key comes last, so a store without a key is not complete. `problems` says what is wrong with the program of the server."
-function make_prepared_store(key)
-    foreach(name -> rm(joinpath(STORE_FOLDER, name); recursive = true), filter(!=("lock"), readdir(STORE_FOLDER)))
-    mktempdir() do folder
-        problems = with_new_server(folder; search_each = string(first(SERVER_TEST_PROGRAMS).search_each)) do send
-            [give_files(send, SERVER_BRANCH, list_files("server/groups")); give_files(send, "prepared-tests", list_prepared_tests(); base = SERVER_BRANCH)]
-        end
-        copy_store(folder, joinpath(STORE_FOLDER, "files"))
-        write(joinpath(STORE_FOLDER, "problems"), join(problems, '\n'))
-    end
-    write(joinpath(STORE_FOLDER, "key"), key)
+"Fill an empty store with the server and the first file with tests. Return what is wrong with the program of the server."
+fill_server_store(folder) = with_new_server(folder; search_each = string(first(SERVER_TEST_PROGRAMS).search_each)) do send
+    [give_files(send, SERVER_BRANCH, list_files("server/groups")); give_files(send, "prepared-tests", list_prepared_tests(); base = SERVER_BRANCH)]
 end
 
-read_prepared(name) = (path = joinpath(STORE_FOLDER, name); isfile(path) ? read(path, String) : "")
+read_prepared(name) = read_kept(STORE_FOLDER, name)
 
-"""
-Call a function while the prepared store is there, and no other process makes or copies it. A store of another key is made again. With `is_checked`, a store with problems is too, because
-a busy machine can also give a problem.
-"""
-with_prepared_store(action; is_checked = false) = with_folder_lock(STORE_FOLDER) do
-    key = compute_store_key()
-    read_prepared("key") == key && !(is_checked && read_prepared("problems") != "") || make_prepared_store(key)
-    action()
-end
+"Call a function while the prepared store is there, as `with_kept_store`."
+with_prepared_store(action; is_checked = false) = with_kept_store(action, fill_server_store, STORE_FOLDER, compute_store_key; is_checked)
 
 "What is wrong with the program of the server, as texts."
 read_server_problems() = with_prepared_store(() -> filter(!isempty, split(read_prepared("problems"), '\n')))

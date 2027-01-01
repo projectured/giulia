@@ -1,5 +1,5 @@
-# The program of `RUN_CODE_PROGRAM` from a copy of the prepared store, whose compiler is checked and has its machine code. `RunCodeProgramTest` makes the program as a person does, with a merge of the
-# branch `giulia-compiler`, and that start needs four times the instructions.
+# The program of `RUN_CODE_PROGRAM` from a copy of the prepared store, whose compiler is checked and has its machine code. `RunCodeProgramTest` and `RunCodeBuildTest` make the program as a person does, with
+# a merge of the branch `giulia-compiler`, and that start needs four times the instructions.
 
 load_helpers("RunCodePrograms", "ProgramEditUse")
 

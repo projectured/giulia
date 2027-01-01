@@ -42,9 +42,9 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 14 get the setting `copy limit=0`. 12 of them say which
-functions an edit compiles, so they hold only when no function is copied into another. `RunCodeProgramTest` and `NewValueTest` compile most of the compiler as a program under
-test, and without copies this costs fewer instructions. The command gives the files the setting in the variable
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 15 get the setting `copy limit=0`. 12 of them say which
+functions an edit compiles, so they hold only when no function is copied into another. `RunCodeBuildTest` and `NewValueTest` compile most of the compiler as a program under
+test, `RunCodeProgramTest` checks it with the same setting, and without copies this costs fewer instructions. The command gives the files the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer with fewer cores or with less than 2 GB of free memory for each one. In a job with a memory limit, the free memory is that of the job. A file has limits:
 [429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` can use 490 G instructions, because it compiles the whole server and grows with it. `KeptAnswerTest` and `KeptBoundTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. A program of the compiler lies in a region
@@ -83,6 +83,10 @@ store before the files, in a process of its own ([prepare-store.jl](../../test/p
 
 A new test file that needs the whole server or compiler as a program loads `PreparedStore` and calls `test_programs_after_server`.
 
+**A second store has a program after the merge of the compiler** ([PreparedMerge.jl](../../test/PreparedMerge.jl)), for `RunCodeBuildTest`. It stays in `build/merge-store`, and the run shows it as `the store with the merge: 15.4 s, made with 126 G instructions`.
+It has no limit of its own, because `RunCodeProgramTest` makes the same merge as a person does, and the limit of this file holds for it. Its key has all that the merge reads: the seed of the server, the files beside the program `giulia`
+that `parser/groups` and `parser/compiler-groups` name, the settings and the text of the program. Both stores use [KeptStore.jl](../../test/KeptStore.jl).
+
 ## The limit of a test file
 
 An agent runs the files that its change reaches, and waits for the longest one. So each file has a limit of 429 G instructions in user mode, and `CloneTest` has 490 G. A file near its limit needs about 40 s when it runs alone. The limit
@@ -109,8 +113,9 @@ instructions. So when a file is still over its limit, run it again without an ed
 On a branch that changes the compiler, `CloneTest` can be over its limit until the branch has [a new seed](build-guide.md#a-new-seed): the server of the old seed makes a server with another compiler, and this one makes the code of all functions
 again. On 2026-12-31 one such branch needed 555 G instructions with the old seed and 475 G with a new one.
 
-**`RunCodeProgramTest` passes its limit when `run_code` reaches about 12 % more functions.** The file merges the compiler into a program and builds it, as a person does. On 2026-12-31 this start needed 378 G instructions, 88 % of the
-limit: 138 G for the check of the compiler with its new names, and 229 G for the machine code of its 6,600 functions. Both grow with the compiler. A build with `--safety 0` is not cheaper: it needed 397 G.
+**The merge of the compiler into a program and the build of this program are in two files.** `RunCodeProgramTest` has the merge and `RunCodeBuildTest` the build, which starts with a copy of [the second store](#the-prepared-store). On 2027-01-01
+they needed 30 % and 64 % of the limit, and one file with both needed 90 %. Both parts grow with the compiler: on 2026-12-31 the merge needed 138 G for the check of the compiler with its new names, and the build 229 G for the machine code of its 6,600 functions.
+A build with `--safety 0` is not cheaper.
 
 When a file comes near its limit, make its tests cheaper, move random rounds to the [random comparison](#the-random-comparisons) of the part, or divide the file. Only the owner
 changes a limit, in a commit of its own.
@@ -287,7 +292,7 @@ When a run is red, read its summary on the page that `gh run view <number> --web
 Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
 [night.yml](../../.github/workflows/night.yml). It has a job for each [random comparison](#the-random-comparisons), with the count of a
 night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, a job with three processes for 40 minutes for each kind of
-[the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands), one for [the faults](#the-faults), with a report for each part of the compiler, one for `CloneTest` and `RunCodeProgramTest` with a frequent search for free memory in the server, and one for [the tests of Julia](#the-tests-of-julia-in-each-night). The first seed of a night is its date
+[the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands), one for [the faults](#the-faults), with a report for each part of the compiler, one for `CloneTest`, `RunCodeProgramTest` and `RunCodeBuildTest` with a frequent search for free memory in the server, and one for [the tests of Julia](#the-tests-of-julia-in-each-night). The first seed of a night is its date
 and four digits, such as `202612230000`, so each night does new work.
 
 - **A timer on the machine of the owner starts the run at 02:17,** so that it ends before the lands of the morning. The timer calls
@@ -393,6 +398,9 @@ A test file starts with the names of the helper files that it uses, for example
 | `OpenStep.jl` | the check that the machine code of a function has a step for an open type exactly when its fact "exact types" says so |
 | `CallDepths.jl` | the check in stock Julia that no more calls wait inside a call than the depth that the compiler finds, and random programs with cycles of calls and declared depths |
 | `KeptObjects.jl` | the check in stock Julia that the result and the arguments of a call hold only what the summary of the method says, random programs of objects for it, and the check that the machine code of a method takes memory only where the fact "makes nothing" says so, and no more bytes than the facts of the method say |
+| `KeptStore.jl` | a store that a run makes one time before the test files: its key, its lock and the copy for a file |
+| `CompilerMerge.jl` | a program that takes the compiler from the branch `giulia-compiler`, for `RunCodeProgramTest` and for the store with the merge |
+| `PreparedMerge.jl` | the store with this program after the merge, for `RunCodeBuildTest` |
 | `OpenPartPrograms.jl` | the library and the comparison with stock Julia for the two files about the use of a name of an open value, `OpenPartTest` and `OpenPartTypeTest` |
 | `StepProcess.jl`, `StepSamples.c` | the run process that stops after each instruction, and compares the list of a sample with the calls and the returns that ran |
 | `MemorySearch.c` | a process without a program that leaves the addresses of dead values on the stack and searches. `MemorySearchTest.jl` compiles it with `build_test_process` of `StepProcess.jl` |
@@ -975,7 +983,7 @@ solved runs, Fisher's exact test says whether one way is less safe.
 | `GIULIA_SETTINGS` | the settings of the compiler for a test file, such as `copy limit=0` |
 | `GIULIA_TEST_SERVER` | the path of the server that a run of all files built before the test files |
 | `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH`, `GIULIA_MOVE_ALL` | the settings of the search for free memory, which `Setup.jl` sets |
-| `GIULIA_SEARCH_IN_SERVER` | with `1`, the servers of `CloneTest`, `RunCodeProgramTest` and `NewValueTest` also get `GIULIA_SEARCH_EACH`, as in [the run of each night](#the-run-of-each-night). Without it, `CloneTest` needs 54 G instructions less, and `RunCodeProgramTest` 69 G |
+| `GIULIA_SEARCH_IN_SERVER` | with `1`, the servers of `CloneTest`, `RunCodeProgramTest`, `RunCodeBuildTest` and `NewValueTest` also get `GIULIA_SEARCH_EACH`, as in [the run of each night](#the-run-of-each-night). Without it, `CloneTest` needs 54 G instructions less, and the merge and the build of a program with the compiler 69 G |
 | `GIULIA_SEARCH_EACH_CHECKS` | a search at the checks of the code, for the test of the checks and the random comparison `memory` |
 | `GIULIA_TEST_ARENAS` | a file. Each program that a test compiles and runs gets an [arena](../package/runtime/memory.md#the-open-arenas) around nearly each of its methods, and the file gets a line with the number of these methods. The results must stay the same. A test of the names or the count of the called methods fails with it. |
 | `GIULIA_SEED` | gives the server in the language the random numbers of the server in Julia, for the comparisons |
