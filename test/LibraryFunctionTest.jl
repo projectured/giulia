@@ -2,6 +2,8 @@
 
 load_helpers("GitUse", "LibraryComparison", "NewServerUse")
 
+const LIST_WARNINGS = 6                      # the list of the store with the questions whose answer had a warning (`server/Store.gl`)
+
 # A program that has a function with a name of the library.
 const OWN_PROGRAM = """
 function max(a::Int, b::Int)
@@ -552,6 +554,8 @@ const KEEPER_SOURCE = """
                 with_new_server(store; seed = 1) do send
                     ask(arguments...; input = "") = last(send(arguments...; input))
                     @test ask("load", joinpath(folder, "library"), "library") == make_load_answer(2, 1; branch = "library")
+                    # Each edit reads the callers of each code with a warning, also of one that nothing calls. So a warning in the library makes each small edit beside it dearer.
+                    @test run_store_query(store, "SELECT texts.text FROM lists JOIN texts ON texts.number = lists.item / $KIND_ROOM WHERE lists.list = $LIST_WARNINGS") == []
                     # The folder has what `giulia save` writes.
                     ask("save", "library", joinpath(folder, "library"))
                     @test git(folder, "status", "--porcelain") == ""

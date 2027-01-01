@@ -441,7 +441,8 @@ end
 
 """
 Load the library of this checkout into an empty store, and bring `startswith` with all that it uses into an empty branch, both many times. Most definitions of the library use many others through open
-calls, so these are the edits and the merges with the most uses. A library that grows makes both dearer.
+calls, so these are the edits and the merges with the most uses. A library that grows makes both dearer. Then change one small function in the branch with the library: the price of this edit must not
+follow the size of the library.
 """
 function measure_library()
     files = mktempdir()
@@ -449,20 +450,28 @@ function measure_library()
     run_git(files, "init", "-q")
     run_git(files, "add", "-A")
     run_git(files, "commit", "-q", "-m", "library")
-    loads, merges = RequestSamples(), RequestSamples()
+    loads, merges, edits = RequestSamples(), RequestSamples(), RequestSamples()
     warm_count, counted_count = LOAD_RUNS
+    small_function(number) = "function add_number(x::Int)\n    return x + $number\nend"
     for index in 1:warm_count+counted_count
         with_counted_server() do server
             answer = measure_run!(() -> run_command(server.folder, "load", joinpath(files, "library"), "library"), loads, server, index, warm_count)
             occursin("\"commits\": ", answer) || push!(CHECK_FAILURES, "the library does not load: $(first(answer, 500))")
+            number = read_program(answer)
             run_command(server.folder, "branch", "other", "main")
             answer = measure_run!(() -> run_command(server.folder, "merge", "library", "other", "--only", "startswith", "--with-used"), merges, server, index, warm_count)
             occursin("\"with_used\": 0, ", answer) && occursin("\"errors\": []", answer) || push!(CHECK_FAILURES, "`startswith` does not come with all that it uses: $(first(answer, 500))")
+            for value in 1:2
+                number = read_program(run_command(server.folder, "set", "library", "--from", number; input = small_function(value)))
+            end
+            answer = measure_run!(() -> run_command(server.folder, "set", "library", "--from", number; input = small_function(3)), edits, server, index, warm_count)
+            occursin("\"slot\": \"add_number(Int)\", \"change\": \"changed\"", answer) || push!(CHECK_FAILURES, "the edit of the library does not change one function: $(first(answer, 500))")
         end
     end
     rm(files; recursive = true)
     return [make_request_results("`load` of the library into an empty store", loads);
-            make_request_results("`merge` of `startswith` of the library with all that it uses into an empty branch", merges)]
+            make_request_results("`merge` of `startswith` of the library with all that it uses into an empty branch", merges);
+            make_request_results("`set` of one small function in the branch with the library", edits)]
 end
 
 "Edit 100 functions of the branch `other` from its program with the number, with another text for each index, and return the number of the new program."
