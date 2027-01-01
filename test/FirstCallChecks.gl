@@ -100,14 +100,30 @@ end
 # The declarations still count for what a method does itself. The compiler sees an effect in the computation of a constant. Behind a value that it does not know, the run sees it. New code with a hook is no way around this: the constant calls `run_code` itself.
 function check_effects_in_constant()
     check_problem(get_edit_problem("const LATE = [time_ns()]", 0), ["LATE", "time_ns"])
-    texts = ["@noinline function count_with_hook()::Int\n    calls = HookCalls(0, 0, false, 0, String[])\n    run_code(parse_code(\"1 + 1\"), (;); hook = () -> note_file_state(calls))\n    return calls.count\nend",
-             "const OUTSIDE = Any[hide_value(get_process_number)()]", "const HOOKED = Any[hide_value(count_with_hook)()]",
+    texts = ["const OUTSIDE = Any[hide_value(get_process_number)()]", "const HOOKED = Any[hide_value(count_with_hook)()]",
              "@noinline function count_inside(count::Any)::Int\n    declares(!outside_effect)\n    return hide_value(count)()\nend", "function test_hook()\n    return hide_value(count_with_hook)() == 0\nend",
              "@noinline function count_made(count::Int)::Int\n    declares(makes(bytes = 8))\n    return ncodeunits(describe_hidden(count))\nend"]
     change_to_text(combine_texts([HIDE_VALUE, join_texts(texts, "\n\n")]))
-    check_text(run_text("count_with_hook() >= 0", Cell[], 0), "true")
+    check_text(string(count_with_hook() > 0), "true")
     return check_text(string(ends_run("OUTSIDE[1]"), " ", ends_run("HOOKED[1]"), " ", ends_run("count_inside(count_with_hook)"), " ", ends_run("test_hook()"), " ", ends_run("count_made(9)"), " ",
                              ends_run("count_with_hook()")), "true true true true true false")
+end
+
+# A code whose compilation takes longer than the time between two calls of a hook.
+function make_long_code()
+    text = "value = xor(1, 2) + 3"
+    for index in 1:10
+        text = combine_texts([text, "\n", text])
+    end
+    return parse_code(text)
+end
+
+# Run new code with a hook, and return how often the hook ran. The hook runs while the compiler works, so it can not wait for its machine code. This function and its hook are a part of the program, and
+# not of a change, so they have their machine code from the build.
+@noinline function count_with_hook()::Int
+    calls = HookCalls(0, 0, false, 0, String[])
+    run_code(make_long_code(), (;); hook = () -> note_file_state(calls))
+    return calls.count
 end
 
 @noinline function note_file_state(calls::HookCalls)

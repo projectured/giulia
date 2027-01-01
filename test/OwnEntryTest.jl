@@ -57,5 +57,5 @@ const READ_CALLS = [
 close_brackets(call) = call * ")"^(count(==('('), call) - count(==(')'), call))
 
 @testset "the keys, the values and the entries of a dictionary and of a set of the program are those of stock Julia" begin
-    @test compare_bodies(CALL_LIBRARY, OWN_TYPES * PLAIN_TABLE, write_body.(close_brackets.(READ_CALLS)); julia_head = "import Base: get\n") == []
+    @test compare_bodies(CALL_LIBRARY * read_groups("iterator.gl", "joinedset.gl"), OWN_TYPES * PLAIN_TABLE, write_body.(close_brackets.(READ_CALLS)); julia_head = "import Base: get\n") == []
 end
