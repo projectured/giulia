@@ -1665,16 +1665,14 @@ function compare_type_parameters(random, count)
     open_tuple_differences, open_tuple_counts = compare_open_tuple_selections(random, count ÷ 3)
     lost_tuple_differences, _ = compare_sure_losses(random, count ÷ 3; make_head = make_tuple_head)
     called_differences, called_counts = compare_called_types(random, count ÷ 3)
-    # Only this part compiles the library, which takes longer than most of the other parts. So one of four rounds has it.
-    part_differences, part_counts = rand(random, 1:4) == 1 ? compare_types_with_run_parts(random, count ÷ 3) : (String[], Dict("a type" => 0, "a stop" => 0))
     differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; value_differences; run_value_differences;
                           run_type_differences; empty_differences; sure_differences; apart_differences; val_differences; function_differences;
-                          number_differences; tuple_differences; open_tuple_differences; lost_tuple_differences; called_differences; part_differences])
+                          number_differences; tuple_differences; open_tuple_differences; lost_tuple_differences; called_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"], without_julia = made["no answer of Julia"], selected_in_run = run_selections["a call"],
             types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count, apart = apart_count, calls_with_val = val_counts["a call"],
             calls_with_function = function_counts["a call"], calls_with_number = number_counts["calls"], calls_with_tuple = tuple_counts["a call"] - tuple_counts["refused"],
-            calls_with_open_tuple = open_tuple_counts["a call"], calls_of_types = called_counts["a call"], types_with_run_parts = part_counts["a type"] - part_counts["a stop"])
+            calls_with_open_tuple = open_tuple_counts["a call"], calls_of_types = called_counts["a call"])
 end

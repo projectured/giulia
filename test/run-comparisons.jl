@@ -107,7 +107,7 @@
 #   harmless   a change without an effect in a quarter of the functions of the compiler whose text starts with `function`: the report of a broken test names none of them.
 #              The seed says which quarter, so four rounds in a row are all the rounds that this kind has
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
-#   executable-types 60 programs as executables that take a type from a value and call it: each file writes what stock Julia gives
+#   executable-types 60 programs as executables that take a type from a value and call it: each file writes what stock Julia gives, and 60 types with parts that only the run knows
 #   executable-tasks 8 programs with tasks and 30 lists of calls for files as executables: each file writes what stock Julia gives
 #   builds     15 edits: a build with the kept code gives the answer and the bytes of a build after all code went away, and after an edit that breaks the
 #              start function the program from before the edit gives its file again; and most edits lead to a file. Then 15 edits and builds with
@@ -190,7 +190,7 @@ const COMPARISONS = Dict(
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
     "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, takes_seed = true, compare = seed -> check_harmless_change(seed)),
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
-    "executable-types" => (; helper = "ExecutableTypeComparison", short = 4, night = 100, least = "values" => 20, compare = random -> compare_called_types_in_files(random, 60)),
+    "executable-types" => (; helper = "ExecutableTypeComparison", short = 4, night = 100, least = "values" => 20, compare = random -> compare_run_types(random, 60)),
     "executable-tasks" => (; helper = "ExecutableTaskComparison", short = 8, night = 300, compare = random -> compare_executable_parts(random, 8, 15)),
     "builds" => (; helper = "ExecutableComparison", short = 20, night = 1000, least = "built" => 10,
                  compare = random -> map(+, compare_kept_builds(random, 15), compare_after_starts(random, 15))),
