@@ -491,7 +491,7 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | `tilde-in-the-comparison`: the comparison of the readers knows `~` with one value, and `[a ~b]` and `[a -1 [b]]` are as in Julia, faults 694 and 695 | 9c284f4c6 | merged, 9537510ea |
 | `ProcessServerTest` has the programs that a server, an instance and an executable start | 0f558cdc3 | `ProcessTest` needed 97 % of its limit, and it needs 59 % now |
 | the key of the prepared store has the server of the build | f3692d87e | A build keeps the numbers of its functions from the build before it. So the same files can give another compiler hash, and the tests took a store of the other one |
-| `types-with-parts-of-the-run`: fault 670 | | not ready |
+| `types-with-parts-of-the-run`: a tuple type, a union, a new list and a type behind a variable take a type that only the run knows, fault 670 | 9af67c941 | merged, 65e928138. `TupleTypeTest` is near its limit, and its author splits the file |
 | `editor-forms`: the guide and a test for `Vector{Pair{Symbol}}` | edabdd766 | merged, f20ccc817 |
 | the comparison `program-changes` gives structs, fields and a function new names | 83ea143f8 | merged, a01fb4002 |
 | `tests-after-a-collect`, fault 665 | | not ready |
@@ -502,7 +502,7 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | Job | Cause | Repair | The test here |
 | --- | --- | --- | --- |
 | test files 5 of 17 | `CollectionSizeTest`: its table has each type of the library with a method of `Base.iterate`, and `SimpleVector` had no entry | 3ab473c13 | `CollectionSizeTest`, for each new type of the library with such a method |
-| test files 3 of 17 | `FirstCallTest`: one of its 15 checks gave no "passed" (fault 687). On a slow machine, a check called the hook of `run_code` before its first call | e569e2be2 and 1d86eca38, merged as 54f7d9f08 and e91fb1d88. A third commit is open: three cases of an attack are red | `FirstCallTest` |
+| test files 3 of 17 | `FirstCallTest`: one of its 15 checks gave no "passed" (fault 687). On a slow machine, a check called the hook of `run_code` before its first call | e569e2be2, 1d86eca38 and 010dcd2a9, merged as 54f7d9f08, e91fb1d88 and 0a5e0ee90. The third commit is for three cases of an attack: the hook gets no first call in a `finally`, in `disable_sigint`, or after the end of its code | `FirstCallTest` |
 | `reader`, seed 1011 | 897 of 1,000 random programs with macros were valid, and the comparison needs 900. The random programs had `@goto again` without a label, so both languages refused more of them | 0bf3eeab5: each random jump has its label. The 42 seeds have at least 922 valid programs now, and 935.6 in the mean | the 42 rounds of `reader`, for each change of `test/RandomMacro.jl` |
 | `types` | a request of `RequestTest` ends with an `UndefVarError` in Julia, and the comparison takes only requests with a value | d082f3fd7: the request stands in the list that the comparison does not run, and one with the same jump has a value | `types`, for each change of `test/RequestTest.jl` |
 
