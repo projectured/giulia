@@ -147,12 +147,12 @@ function change_to_version!(new_code::NewCode, place::Int, start::Int)::String
         end
     end
     renamed = list_renamed_things!(new_code, now, place)
-    shown = list_change_names(new_code, change, list_named_numbers(new_code, renamed), place)
+    process_names = list_change_names(new_code, change, list_named_numbers(new_code, renamed), place)
     constants = list_changed_constants(new_code, place)
     versions = list_closure_versions(new_code)
     shared = list_shared_codes!(new_code, new_code.process.tables[1], change.slots, change.numbers, change.codes)
     compared = Int(time_ns())
-    disable_sigint(() -> write_change!(new_code, place, change, constants, versions, shared, shown, length(renamed) > 0))
+    disable_sigint(() -> write_change!(new_code, place, change, constants, versions, shared, process_names, length(renamed) > 0))
     new_code.last_change = ChangeFacts(length(change.numbers), prepared - start, compared - prepared, Int(time_ns()) - compared)
     return ""
 end
@@ -275,7 +275,7 @@ function list_change_names(new_code::NewCode, change::TableChange, renamed::Vect
         push!(slots, find_process_slot!(new_code, number))
         push!(numbers, number)
     end
-    return make_added_names(new_code.open.bound, slots, numbers)
+    return make_process_names!(new_code, new_code.process.tables[1], place, slots, numbers)
 end
 
 # The types in the process whose fields can have other names, and the blocks `forms Box`. An edit can give a field another name, and the description of the type stays as it is.
@@ -393,7 +393,7 @@ function keep_version_table!(new_code::NewCode)
     write_table!(process, table, numbers, codes)
 end
 
-function write_change!(new_code::NewCode, place::Int, change::TableChange, constants::ConstantStates, versions::Vector{Int}, shared::Vector{SharedCodes}, shown::SlotNames, has_other_names::Bool)
+function write_change!(new_code::NewCode, place::Int, change::TableChange, constants::ConstantStates, versions::Vector{Int}, shared::Vector{SharedCodes}, process_names::ProcessNames, has_other_names::Bool)
     process = new_code.process
     table = process.tables[1]
     new_code.change_count += 1
@@ -407,7 +407,7 @@ function write_change!(new_code::NewCode, place::Int, change::TableChange, const
     for index in 1:length(versions)
         set_closure_version(process.closure_types[index], versions[index])
     end
-    write_shown_names(shown)
+    write_process_names(process_names)
     if has_other_names
         ccall((:rename_made_types, RUNTIME), Cvoid, ())
     end

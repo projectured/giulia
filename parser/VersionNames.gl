@@ -1,0 +1,180 @@
+# The names that the process of a program that changes itself gets for its slots. The process has the names of the version of now. Code of an older version, such as a closure, finds a field by the name
+# that it has in its own version. So the process also keeps the names of fields in which an older version differs, beside the table of this version (`runtime/FieldNames.h`).
+
+# The names of fields for the code of an older version.
+struct OlderNames
+    table::CodeTable
+    names::SlotNames
+end
+
+struct ProcessNames
+    shown::SlotNames                         # the names of the version of now
+    are_fields::Vector{Bool}                 # whether code finds a field by each of them
+    older::Vector{OlderNames}
+end
+
+# Whether a slot has names by which code finds a field: the slot `field X`, a type and a block `forms Box`.
+function has_field_names(names::TextTable, slot::Int)
+    return is_type_slot(names, slot) || has_slot_start(names, slot, FORMS_SLOT_START) || has_slot_start(names, slot, FIELD_SLOT_START)
+end
+
+# For each name of some slots, whether code finds a field by it. The name of a type is none, and the names of its fields are. They have a negative number.
+function find_field_marks(names::TextTable, shown::SlotNames, slots::Vector{Int}, numbers::Vector{Int})
+    signs = make_number_map()
+    for index in 1:length(slots)
+        if has_field_names(names, slots[index])
+            set_value!(signs, numbers[index], has_slot_start(names, slots[index], FIELD_SLOT_START) ? 1 : 2)
+        end
+    end
+    marks = Bool[]
+    for number in shown.numbers
+        push!(marks, find_value(signs, number < 0 ? 0 - number : number) == (number < 0 ? 2 : 1))
+    end
+    return marks
+end
+
+# The names that a table brings into the process with some slots of the version that the compiler works on. `now` is the place of the version of now, or of that which the program changes to.
+function make_process_names!(new_code::NewCode, table::CodeTable, now::Int, slots::Vector{Int}, numbers::Vector{Int})
+    names = new_code.open.bound.program.names
+    shown = make_names_of_now!(new_code, table, now, slots, numbers)
+    return ProcessNames(shown, find_field_marks(names, shown, slots, numbers), list_older_names!(new_code, table, now, slots, numbers))
+end
+
+# The names of the version of now. A slot that its table has keeps its names when an older version uses it too.
+function make_names_of_now!(new_code::NewCode, table::CodeTable, now::Int, slots::Vector{Int}, numbers::Vector{Int})
+    process = new_code.process
+    if new_code.open.place == now
+        return make_added_names(new_code.open.bound, slots, numbers)
+    end
+    new_slots = Int[]
+    new_numbers = Int[]
+    for index in 1:length(slots)
+        if !has_table_slot(process, process.tables[1], numbers[index])
+            push!(new_slots, slots[index])
+            push!(new_numbers, numbers[index])
+        end
+    end
+    if length(list_things_with_other_names!(new_code, new_code.open.place, [now])) == 0
+        return make_added_names(new_code.open.bound, new_slots, new_numbers)
+    end
+    return make_version_names!(new_code, now, new_slots, new_numbers)
+end
+
+# The names of fields in which an older version differs from that of now. The table `table` gets the slots, and each other table gets the types among them (`list_shared_codes!`). A block `forms Box` is
+# always there for the table that gets it, because its calls can differ too (`set_version_name`).
+function list_older_names!(new_code::NewCode, table::CodeTable, now::Int, slots::Vector{Int}, numbers::Vector{Int})
+    process = new_code.process
+    found = OlderNames[]
+    for index in 2:length(process.tables)
+        other = process.tables[index]
+        things = list_things_with_other_names!(new_code, other.version, [new_code.open.place, now])
+        is_own = other.address == table.address
+        if length(things) == 0 && !is_own
+            continue
+        end
+        names = new_code.open.bound.program.names
+        new_slots = Int[]
+        new_numbers = Int[]
+        for place in 1:length(slots)
+            slot = slots[place]
+            takes_slot = is_own ? has_field_names(names, slot) : is_type_slot(names, slot) && !has_table_slot(process, other, numbers[place])
+            if is_own && has_slot_start(names, slot, FORMS_SLOT_START) || takes_slot && has_one_part(get_text(names, slot), things)
+                push!(new_slots, slots[place])
+                push!(new_numbers, numbers[place])
+            end
+        end
+        if length(new_slots) > 0
+            shown = make_version_names!(new_code, other.version, new_slots, new_numbers)
+            push!(found, OlderNames(other, select_field_names(names, shown, new_slots, new_numbers)))
+        end
+    end
+    return found
+end
+
+function select_field_names(names::TextTable, shown::SlotNames, slots::Vector{Int}, numbers::Vector{Int})
+    found = SlotNames(Int[], String[])
+    marks = find_field_marks(names, shown, slots, numbers)
+    for index in 1:length(marks)
+        if marks[index]
+            add_name!(found, shown.numbers[index], shown.texts[index])
+        end
+    end
+    return found
+end
+
+function has_one_part(text::String, parts::Vector{String})
+    for part in parts
+        if find_part(text, part, 1) != 0
+            return true
+        end
+    end
+    return false
+end
+
+# The long numbers of the structs whose fields can have other names in one version than in some other ones, and of these fields.
+function list_things_with_other_names!(new_code::NewCode, version::Int, others::Vector{Int})
+    found = String[]
+    for other in others
+        for between in list_versions_between(new_code.versions, version, other)
+            for text in new_code.versions[between].structs
+                push!(found, text)
+            end
+        end
+        for thing in list_renamed_things!(new_code, version, other)
+            push!(found, get_text(new_code.open.bound.program.names, thing))
+        end
+    end
+    return found
+end
+
+# The names of some slots in a version. A slot that the version does not have gets those of the version that the compiler works on.
+function make_version_names!(new_code::NewCode, version::Int, slots::Vector{Int}, numbers::Vector{Int})
+    place = new_code.open.place
+    texts = String[]
+    for slot in slots
+        push!(texts, get_text(new_code.open.bound.program.names, slot))
+    end
+    other_slots = Int[]
+    other_numbers = Int[]
+    missing_slots = Int[]
+    missing_numbers = Int[]
+    use_version!(new_code, version)
+    for index in 1:length(slots)
+        slot = get_number!(new_code.open.bound.program.names, texts[index])
+        if get_process_number!(new_code, slot) == numbers[index] && has_version_names(new_code.open.bound.program, slot)
+            push!(other_slots, slot)
+            push!(other_numbers, numbers[index])
+        else
+            push!(missing_slots, slots[index])
+            push!(missing_numbers, numbers[index])
+        end
+    end
+    found = make_added_names(new_code.open.bound, other_slots, other_numbers)
+    use_version!(new_code, place)
+    left = make_added_names(new_code.open.bound, missing_slots, missing_numbers)
+    for index in 1:length(left.numbers)
+        add_name!(found, left.numbers[index], left.texts[index])
+    end
+    return found
+end
+
+function has_version_names(program::Program, slot::Int)
+    if has_slot_start(program.names, slot, FIELD_SLOT_START)
+        return find_slot_field_name(program, slot) != ""
+    end
+    return find_slot_code!(program, slot) != ""
+end
+
+function write_process_names(names::ProcessNames)
+    shown = names.shown
+    for index in 1:length(shown.numbers)
+        ccall((:set_new_name, RUNTIME), Cvoid, (Int, Ptr{UInt8}, Int, Int), shown.numbers[index], shown.texts[index], ncodeunits(shown.texts[index]), names.are_fields[index] ? 1 : 0)
+    end
+    for older in names.older
+        for index in 1:length(older.names.numbers)
+            text = older.names.texts[index]
+            ccall((:set_version_name, RUNTIME), Cvoid, (Int, Int, Ptr{UInt8}, Int), older.table.address, older.names.numbers[index], text, ncodeunits(text))
+        end
+    end
+    return
+end

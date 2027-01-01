@@ -170,6 +170,7 @@ parser/NewCode.gl
 parser/RunCode.gl
 parser/VersionState.gl
 parser/ProgramVersion.gl
+parser/VersionNames.gl
 parser/ProgramChange.gl
 parser/ProgramEdit.gl
 parser/ProgramQuestion.gl

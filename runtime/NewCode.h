@@ -112,7 +112,7 @@ __attribute__((used)) char *fill_waiting_slot(int64_t slot, char **table) {
 // The same for a call, which gives the table in its first or in its second register: a function with a large struct as its result gets the address of the memory for this struct before its table.
 __attribute__((used)) static char *fill_called_slot(int64_t slot, char **first, char **second) {
     bool is_table = first == get_called_program()->table;
-    for (int64_t index = 0; !is_table && index < version_tables.count; index++) is_table = first == version_tables.items[index];
+    for (int64_t index = 0; !is_table && index < version_tables.count; index++) is_table = first == version_tables.items[index].table;
     return fill_waiting_slot(slot, is_table ? first : second);
 }
 
@@ -185,16 +185,53 @@ int64_t get_asked_slot(void) { return new_code.asked_slot; }
 
 int64_t get_asked_table(void) { return new_code.asked_table; }
 
-void set_new_name(int64_t place, const char *bytes, int64_t size) {
+static Text *make_name(const char *bytes, int64_t size) {
     Text *name = allocate(1, sizeof *name + size + 1);
     name->count = size;
     memcpy(name->bytes, bytes, size);
     name->bytes[size] = 0;
+    return name;
+}
+
+static bool is_same_name(const Text *first, const Text *second) { return first->count == second->count && memcmp(first->bytes, second->bytes, first->count) == 0; }
+
+// The name of now at a place, or NULL.
+static Text **find_name_of_now(int64_t place) {
     Program *program = get_called_program();
-    bool is_known = place < 0 && program->field_names && program->field_names[-place];
+    Text **names = place < 0 ? program->field_names : program->names;
+    Text **name = names ? &names[place < 0 ? -place : place] : NULL;
+    return name && *name ? name : NULL;
+}
+
+// Gives a place its name in the version of now. When code finds a field by this name, the code of each older version goes on with the name that it has (`FieldNames.h`).
+void set_new_name(int64_t place, const char *bytes, int64_t size, int64_t is_field) {
+    Text *name = make_name(bytes, size), **before = find_name_of_now(place);
+    Program *program = get_called_program();
+    bool is_known = place < 0 && before, is_kept = false;
+    for (int64_t index = 0; is_field && before && !is_same_name(*before, name) && index < version_tables.count; index++) {
+        if (find_version_name(&version_tables.items[index], place)) continue;
+        keep_version_name(&version_tables.items[index], place, *before);
+        is_kept = true;
+    }
+    if (is_kept) *before = NULL;        // `set_name` makes the memory of the old name free
     set_name(program, place, name);
     machine.field_names = program->field_names;
     if (is_known) change_made_types(program, -place);
+}
+
+// Gives a place the name by which the code of an older version finds a field. Most names are those of now, and then the version keeps none. A block `forms Box` that the version of now has too can have
+// other calls there.
+void set_version_name(int64_t table, int64_t place, const char *bytes, int64_t size) {
+    Text *name = make_name(bytes, size), **now = find_name_of_now(place);
+    if (place < 0 && now) change_made_types(get_called_program(), -place);
+    VersionTable *version = find_version_table((char **)table);
+    if (!version) fail("a table of an older version is missing");
+    if (!find_version_name(version, place) && now && is_same_name(*now, name)) {
+        free(name);
+        return;
+    }
+    keep_version_name(version, place, name);
+    clear_selections();
 }
 
 // Runs the code of a request on the stack of its caller, with the given values as its arguments. The search for free memory reads the words of this frame too.
@@ -401,7 +438,7 @@ int64_t copy_program_table(void) {
         version_tables.room = version_tables.room ? 2 * version_tables.room : 16;
         version_tables.items = reallocate(version_tables.items, version_tables.room * sizeof *version_tables.items);
     }
-    version_tables.items[version_tables.count++] = table;
+    version_tables.items[version_tables.count++] = (VersionTable){.table = table};
     return (int64_t)table;
 }
 

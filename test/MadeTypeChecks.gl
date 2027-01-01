@@ -235,7 +235,35 @@ function check_constructor_of_made_type()
     return check_text(run_text(make, cells, 0), "Wrap{Float64}(-1.5)")
 end
 
-const MADE_TYPE_CHECKS = Any[check_added_field_of_made_type, check_struct_alone_of_made_type, check_removed_field_of_made_type, check_field_type_of_made_type, check_good_edits_of_made_type,
+# No value of the struct is there before the change. Two closures of different versions then make the same type and call its values. Their versions have calls with other counts of values.
+@noinline function check_calls_of_late_type(is_old_first::Bool)
+    make_text(name) = combine_texts(["@noinline function make_mark_cell()\n    return Cell(() -> string(\"", name, " \", call_value(wrap(hide_any(2.5)), 3)))\nend\n\n",
+                                     "@noinline function make_note_cell()\n    return Cell(() -> string(\"", name, " \", call_with_two(wrap(hide_any(2.5)), 3, 4)))\nend"])
+    change_to_text(combine_texts([CALLED_WRAP, "\n\n@noinline function call_with_two(value::Any, first::Any, second::Any)::Any\n    return value(first, second)\nend\n\n",
+                                  "function (wrap::Wrap)(first::Int, second::Int)\n    return string(first, second, \" \", wrap.value)\nend\n\n", make_text("first")]))
+    cells = [make_mark_cell(), make_note_cell()]
+    make_version(combine_texts(["function (wrap::Wrap)(number::Int)\n    return string(number, \" \", wrap.value)\nend\n\n", make_text("second")]))
+    change_and_check(delete_definition("(::Wrap)(Int, Int)"))
+    push!(cells, make_mark_cell())
+    push!(cells, make_note_cell())
+    expected = ["no method", "first 34 2.5", "second 3 2.5", "no method"]
+    order = is_old_first ? [1, 2, 3, 4, 1, 2] : [3, 4, 1, 2, 3, 4]
+    for index in order
+        check_text(call_cell(cells[index]), expected[index])
+    end
+    return true
+end
+
+function check_calls_of_late_type_in_old_code()
+    return check_calls_of_late_type(true)
+end
+
+function check_calls_of_late_type_in_new_code()
+    return check_calls_of_late_type(false)
+end
+
+const MADE_TYPE_CHECKS = Any[check_calls_of_late_type_in_old_code, check_calls_of_late_type_in_new_code,
+                             check_added_field_of_made_type, check_struct_alone_of_made_type, check_removed_field_of_made_type, check_field_type_of_made_type, check_good_edits_of_made_type,
                              check_renamed_made_type, check_form_after_way_back, check_fields_of_made_type, check_type_of_old_closure, check_types_around_made_type,
                              check_made_type_of_new_code, check_calls_of_made_type, check_calls_of_one_made_type, check_calls_of_new_code, check_question_about_new_call, check_constructor_of_made_type]
 

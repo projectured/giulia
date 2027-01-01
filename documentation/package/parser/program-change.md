@@ -18,7 +18,9 @@ The number is that of a program of the store: a version that this process made, 
 - **A constant gets its value again** at its first use, when its computation can reach a definition that changed. When the program changes back, the constant has the object from before.
 - **The values stay.** An object that the old version made is an object of the new version too.
 - **A new struct comes with its first use.** A struct that somebody deleted and wrote again is another struct, also with the same text.
-- **A name follows `giulia rename`.** `string`, `typeof`, `fieldnames` and `nameof` give the names of the version of now, also for an object that an older version made.
+- **A name follows `giulia rename`.** `string`, `typeof` and `nameof` give the names of the version of now, also for an object that an older version made.
+- **Code finds a field by the name of its own version,** in `span.to_place`, `getproperty`, `setproperty!`, `getfield`, `setfield!`, `hasproperty` and `isdefined`, and `fieldnames` gives these names. After a rename of
+  `to_place` to `last_place`, an old closure still reads `span.to_place`, and new code reads `span.last_place`, each one for old and for new objects.
 - **An object of a deleted struct stays.** A call of such an object, and `applicable` or `hasmethod` about it, give what the last version with the struct gives.
 
 ## Closures
@@ -69,8 +71,11 @@ A function in the main loop of a program always waits. So a program that changes
 - **A version does not know each slot.** New code or a first call of another version can bring a slot that nobody compared. The code of such a slot is `UNKNOWN_CODE`, and the program of the version says whether it has the slot. One function, `find_call_code!`, decides what a version has for the call of a value: the code, a refusal, or nothing. Then the call goes on in the version that had it.
 - **A first call finds the version of its caller,** because the table of the caller goes to the compiler.
 - **A type that the run made,** such as `Wrap{Int}`, stays in each version, and an old closure can still make one more after a change. The block `forms Wrap` of a version has the calls of its values and the
-  names of its fields ([MadeType.h](../../../runtime/MadeType.h)). When a change gives this block another content, each type of it gets the new names. From then on, a call of such a value looks for its method
-  in the block of its caller, which needs more instructions than the list in the description of the type.
+  names of its fields ([MadeType.h](../../../runtime/MadeType.h)). After a change that gives this block another content, a call of such a value looks for its method in the block of its caller, which needs more
+  instructions than the list in the description of the type.
+- **The process has the names of now,** in one list for the fields and one for all other names. The table of an older version keeps the names of fields in which its version differs
+  ([FieldNames.h](../../../runtime/FieldNames.h)), and each search for a field asks for the names of the table of its caller. Most versions keep no name, because only a rename or a new text of a struct gives a
+  field another one. When a type comes into the process after such a change, each older version gets its own names of the fields at once ([VersionNames.gl](../../../parser/VersionNames.gl)).
 - **A type as a value** has the constructors of the version of the caller, because the list of them has an entry in the table.
 
 **The cost.** In a small program, an edit needs 7 to 80 ms and a change less than 1 ms. The numbers of the complete ProjecturEd are in [the plan](../../../plan/pending/a-program-changes-itself.md#62-the-design-of-step-2).
@@ -93,4 +98,5 @@ A function in the main loop of a program always waits. So a program that changes
 | [ChangeChecks.gl](../../../test/ChangeChecks.gl) | each rule of this document, in a program that edits itself and changes itself. [ProgramChangeTest.jl](../../../test/ProgramChangeTest.jl) builds it and runs each check in a process of its own. |
 | [MadeTypeChecks.gl](../../../test/MadeTypeChecks.gl) | the same for the types that only the run makes: an edit of their struct, of its calls and of its constructors. [MadeTypeChangeTest.jl](../../../test/MadeTypeChangeTest.jl) runs the checks. |
 | [StructChangeChecks.gl](../../../test/StructChangeChecks.gl) | the same for an edit of the fields, of the calls and of the name of a struct, which the file has or which new code brought. [StructChangeTest.jl](../../../test/StructChangeTest.jl) runs the checks. |
+| [FieldNameChecks.gl](../../../test/FieldNameChecks.gl) | after a rename of fields, old and new code finds each field by the name of its own version: reads, writes, questions and the lists of names, for old and new values. [FieldNameChangeTest.jl](../../../test/FieldNameChangeTest.jl) runs the checks. |
 | `program-changes` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 300 random changes: the picture is that of stock Julia for the text of the version, each old closure gives the value of its version, and the table has the code of the compiler |
