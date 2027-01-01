@@ -7,7 +7,7 @@ enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QU
                     TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS, TYPE_QUESTION_DATA_TYPE, TYPE_QUESTION_HOLDS,
                     TYPE_QUESTION_WITHOUT_BRACES, TYPE_QUESTION_NUMBER, TYPE_QUESTION_NEEDED, TYPE_QUESTION_OF_VALUE, TYPE_QUESTION_SELECTED, TYPE_QUESTION_SAME,
                     TYPE_QUESTION_SAME_OF_VALUES, TYPE_QUESTION_VECTOR, TYPE_QUESTION_BRACES, TYPE_QUESTION_PROMOTED,
-                    TYPE_QUESTION_APPLICABLE, TYPE_QUESTION_HAS_METHOD, TYPE_QUESTION_SIGNATURE };
+                    TYPE_QUESTION_APPLICABLE, TYPE_QUESTION_HAS_METHOD, TYPE_QUESTION_SIGNATURE, TYPE_QUESTION_OPEN_TUPLE };
 
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
 static const int64_t *get_type_list(const TypeDescription *description) { return description->places + description->place_count; }
@@ -200,12 +200,38 @@ static int64_t read_braces_value(char **table, const char *value) {
     return make_val_word(VAL_NUMBER, number);
 }
 
+enum JoinedKind { JOINED_TUPLE, JOINED_OPEN_TUPLE, JOINED_UNION };
+
+// The address of the description of `Tuple{A,B}`, of `Tuple{A,Vararg{B}}` or of `Union{A,B}` for the values in the braces. `Tuple{Vararg{Any}}` is `Tuple`, and a union with `Any` is `Any`.
+static int64_t fill_joined_braces(char **table, int64_t family, const Array *values, enum JoinedKind kind) {
+    FormTypes parts = {0};
+    int64_t any_type = 0;
+    for (int64_t index = 0; index < values->count; index++) {
+        int64_t type = read_braces_value(table, ((const char *const *)values->elements)[index]);
+        if (is_part_value(type)) stop_value_as_type(table, type);
+        if (kind != JOINED_UNION && is_empty_union((const TypeDescription *)table[type])) stop_match(table, EMPTY_UNION_IN_TUPLE);
+        if (kind != JOINED_UNION) add_form_type(&parts, false, type);
+        else if (!add_union_member(table, &parts, type)) any_type = type;
+    }
+    if (kind == JOINED_OPEN_TUPLE && parts.count == 1 && is_any_type(table, parts.items[0].type)) any_type = family;
+    int64_t type = any_type;
+    bool is_new;
+    if (any_type) free(parts.items);
+    else if (kind == JOINED_UNION) type = find_union(table, &parts);
+    else if (kind == JOINED_TUPLE) type = find_or_add_type(table, &(MadeType){.kind = VALUE_TUPLE, .seed = family, .fields = parts}, &is_new);
+    else type = find_or_add_type(table, &(MadeType){.kind = VALUE_OPEN, .is_open_tuple = true, .above = parts}, &is_new);
+    if (ready_count < made_count) complete_new_types(table);
+    return (int64_t)table[type];
+}
+
 // The address of the description of `Box{V}` for the type `Box` and the values in the braces. The block with the calls of the type `Box` itself ends with the slot of the block `forms Box`.
 static int64_t fill_braces(char **table, int64_t family, const Array *values) {
     const TypeDescription *description = (const TypeDescription *)table[family];
     const JuliaPart *part = find_julia_part(description);
     const BracesPart *braces = find_braces_part(description);
     bool is_array = braces && braces->family == FAMILY_VECTOR && part->kind != VALUE_ARRAY;
+    if (values->count && description->kind == DESCRIPTION_TUPLE && part->count != 1) return fill_joined_braces(table, family, values, JOINED_TUPLE);
+    if (values->count && part->kind == VALUE_DATA_TYPE && !strcmp(name_type(table, family), "Union")) return fill_joined_braces(table, family, values, JOINED_UNION);
     int64_t forms_slot = 0, count = 1;
     const int64_t *partial_calls = NULL;
     const int64_t *calls = find_kept_block(table, description->constructors);
@@ -237,6 +263,8 @@ static int64_t fill_braces(char **table, int64_t family, const Array *values) {
     if (is_array && is_part_value(parts.items[0].type)) stop_value_as_type(table, parts.items[0].type);
     int64_t type = find_braces_type(table, is_array ? FAMILY_VECTOR : family, forms_slot, &parts, false).type;
     if (ready_count < made_count) complete_new_types(table);
+    // The block of `Vector` ends with the slot of the calls of each array type. A code that makes only values of an array type leaves it out.
+    if (is_array && calls && is_made_type(type)) ((TypeDescription *)table[type])->constructors = (int32_t)calls[2 + 2 * calls[0]];
     return (int64_t)table[type];
 }
 
@@ -257,7 +285,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     const TypeDescription *description = (const TypeDescription *)asked;
     const JuliaPart *part = find_julia_part(description);
     // The questions whose `other` is no description read it in their own case.
-    bool has_other_type = other && question != TYPE_QUESTION_HOLDS && question != TYPE_QUESTION_BRACES && question != TYPE_QUESTION_PROMOTED;
+    bool has_other_type = other && question != TYPE_QUESTION_HOLDS && question != TYPE_QUESTION_BRACES && question != TYPE_QUESTION_OPEN_TUPLE && question != TYPE_QUESTION_PROMOTED;
     int64_t other_type = has_other_type ? find_julia_part((const TypeDescription *)other)->type : 0;
     mark_type(table, part->type);
     switch ((enum TypeQuestion)question) {
@@ -284,6 +312,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_NUMBER: return part->type;
     case TYPE_QUESTION_VECTOR: return find_vector_type(table, part->type);
     case TYPE_QUESTION_BRACES: return fill_braces(table, part->type, (const Array *)other);
+    case TYPE_QUESTION_OPEN_TUPLE: return fill_joined_braces(table, part->type, (const Array *)other, JOINED_OPEN_TUPLE);
     case TYPE_QUESTION_SAME: return is_same_type(table, part->type, other_type);
     case TYPE_QUESTION_PROMOTED: {
         // The address of the other type, and the types of `PromotedType.h`.

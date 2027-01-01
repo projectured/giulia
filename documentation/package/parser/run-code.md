@@ -63,6 +63,7 @@ run_code(code, (; rate); hook)
 - **An exception of the hook stops the code,** also a loop without an end, and `run_code` throws it. Each `finally` of the code runs before. During a `finally` and inside `disable_sigint`, the program does not call the hook.
 - **This also holds inside a finished function** that the code calls, inside a task that the code starts, and while the compiler works.
 - **A call of a C function** comes to its end first, and so does LLVM in the compiler. While the task of the code waits, as in `sleep(1.0)`, the program does not call the hook, and its other tasks run.
+- **After the end of the code, the hook gets no call,** also when a task that the code started goes on.
 - **A hook is no part of a computation that it interrupts.** So it can draw while a constant computes its value, or while a method with `declares(!outside_effect)` runs. When such a method calls `run_code` itself, its run still ends,
   because `run_code` has effects outside of the program. The work of the compiler at a first call is no part of a computation either, and the
   values that it makes do not count for a method with `declares(!makes)` or `makes(...)`. The values of a hook do not count either, but for one case: when the hook throws and the
@@ -70,6 +71,7 @@ run_code(code, (; rate); hook)
 - **The first call comes before the compiler starts,** when the process does not know the code yet. No check calls the hook earlier, also when `run_code` needs more than 10 ms to prepare the code. In this call, each function that the hook uses can still get its machine code. So a program that
   [changed itself](program-change.md) draws its next picture with the new functions. Later, a hook that takes a new way while the compiler works can need a function that only the last change or new code brought. This
   call throws an exception, which stops the code. The next try of the same code works, when the hook calls the function first. For a code that the process knows, the compiler does not work, and there is no such call.
+  When the code itself runs new code or an edit without a hook, the hook of the code around it gets the first call there, but not in a `finally` or inside `disable_sigint`.
 - **A hook must be short.** It must not wait, change what the code reads, or use the compiler while it works. For the last case, `run_code`, `edit_program` and `change_program` throw an exception.
 
 **The exceptions** leave the program in work:
@@ -194,5 +196,6 @@ Only the names that a program uses have none: `Code`, `CodeException`, `parse_co
 
 [RunCodeTest.jl](../../../test/RunCodeTest.jl) compares the values with those of stock Julia.
 [RunCodeStoreTest.jl](../../../test/RunCodeStoreTest.jl) checks the exceptions, the hook, an edit and a `collect` of the store beside the program, and the refusal of another compiler.
-[RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) checks how a program gets the compiler from the branch `giulia-compiler`, with the names that both have.
+[RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) checks how a program gets the compiler from the branch `giulia-compiler`.
+[RunCodeBuildTest.jl](../../../test/RunCodeBuildTest.jl) builds this program, and checks the names that both have.
 [NewValueTest.jl](../../../test/NewValueTest.jl) gives values whose types only new code makes to finished code, which shows, compares and hashes them.

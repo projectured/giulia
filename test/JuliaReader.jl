@@ -1431,6 +1431,11 @@ function describe_value(value)
             check(place isa Symbol || Meta.isexpr(place, :ref) && length(place.args) > 1 || Meta.isexpr(place, :.) || is_call)
             return join_parts("dotted", join_parts("=", describe_value(place), describe_call_value(new_value)))
         end
+        sign, values = args[1].args[1], args[1].args[2:end]
+        # `.+(a, b, c)` gives the three elements to one call, and `a .+ b .+ c` makes two calls.
+        if sign in (:+, :*) && length(values) > 2 && !any(value -> Meta.isexpr(value, (:kw, :parameters)), values)
+            return join_parts("dotted", join_parts(sign, map(describe_value, values)...))
+        end
         return join_parts("dotted", describe_value(args[1]))
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && is_name(args[2].value))

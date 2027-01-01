@@ -5922,7 +5922,7 @@ The constructor of a document of the editor checks each field against its declar
 - **Rejected: a file in memory for this output.** Nothing bounds its size while the program runs. The run process keeps only the first and the last part of an output.
 - **Rejected: a signal for the end of a program (`SIGCHLD`).** It says only that some program ended, and a library of C in the same process can take it.
 - **Cost:** a task for each program, with its stack of 4 MB in the addresses. Only the pages that it uses need memory.
-- **Shown by:** [ProcessTest.jl](../../test/ProcessTest.jl), against stock Julia.
+- **Shown by:** [ProcessTest.jl](../../test/ProcessTest.jl), against stock Julia, and [ProcessServerTest.jl](../../test/ProcessServerTest.jl), for a program in a server, in an instance and as an executable.
 
 ## 248. A merge without a conflict refuses a decision
 
@@ -5994,7 +5994,7 @@ find_entry((spans = [], by_key = entries), key)
 - **The facts say that such a read can make a value:** a part gets a box. A field of a type that needs no box gets none.
 - **`uses` and `rename` do not change.** A part has no number, so a new name of a field reaches no tuple, and the use stays in `open_uses`.
 - **A name that no struct has** gets a warning ([decision 340](#340-a-field-that-no-struct-has-gets-a-warning-when-a-tuple-can-have-it)).
-- **Shown by:** [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) in the store, in an instance and in an executable, and
+- **Shown by:** [OpenPartTest.jl](../../test/OpenPartTest.jl) and [OpenPartTypeTest.jl](../../test/OpenPartTypeTest.jl) beside stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) in the store, in an instance and in an executable, and
   [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
 
 ## 253. Each type asks one time whether an own method for properties can take it
@@ -6954,7 +6954,7 @@ value is such a tuple. The points below are proposals of the assistant. A tuple 
 - **Rejected: a second code for each method, which only a call with a tuple enters.** Each general code gets one more function, and the test needs only a few instructions beside the selection.
 - **Rejected: the number of the exact type in front of each tuple.** Each tuple that goes to an open place would pay for the search, also when nobody asks for its type.
 - **Not in the language yet:** the type of a tuple with a `Val` whose value only the run knows. The run ends there, and no `catch` takes this end.
-- **Shown by:** [TupleTypeTest.jl](../../test/TupleTypeTest.jl), which compares each form with stock Julia, and "an executable gives the exact type of a tuple that only the run knows" in
+- **Shown by:** [TupleTypeTest.jl](../../test/TupleTypeTest.jl) and [TupleTypeUseTest.jl](../../test/TupleTypeUseTest.jl), which compare each form with stock Julia, and "an executable gives the exact type of a tuple that only the run knows" in
   [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
 
 ## 284. The methods that can fit a call are an answer of the store
@@ -7596,11 +7596,18 @@ each method. Now it goes over them once for each name, and writes down two lists
   `g(x::P) where {P<:C} = flip(x)`, the call `g(C(1))` makes the code `g(C)`, and this code calls `flip`. The code stays in the store after a delete of the call. A new store with the same program does not have it, so
   `show flip(C)` must not name `g(C)`: an answer depends on the program, and not on the edits before it. For the program before the edit no list of the needed codes exists. There a code counts when a definition
   called it, directly or through other codes.
-- **The calls in a body that no call reaches count too** (`is_checked_code`). `use(value::Int; size::Int = pass(3))` has the small code `use(Int)`, which computes the default value, and the body `use(Int; size::Int)`. When `pass` has an
-  error, the small code ends before its call of the body, and no call reaches the body of `use(value::Int; size::Int)` without the keyword. But the check of the slot without keywords checks the body in each store. So the search goes from a
-  body to this slot, and `show pass(Int)` names `use(Int)`. The same holds for the code of exact types, such as `use(C) where {C}`, and for all that the body calls. A call that does not give a keyword which it must give has the error
-  itself, so its answer names no code. Here the read of the result type is the step back to the caller. The text alone is no rule: `g(x::P) where {P<:C} = flip(x)` has the call of `flip` too, and without a call of `g` the compiler does not
-  know the method of `flip`. The rule for errors stays that of `is_needed_slot`.
+- **A code counts as a caller when a new store with the same program has it** (`is_checked_code`). An edit can leave codes in the store that the program of now does not have. The check of a program asks for more codes than
+  the program needs. It asks about each slot that an answer calls or has as a value, about the type of each result, and about each slot whose result type an answer read (`answer_made_slots!`). The search for the cycles
+  follows each call of a body, also in a function with an error (`compute_calls`). So `find_checked_slots!` takes these same steps from each definition, and it keeps its result until the program changes. It has no rule for
+  keywords, default values or errors. For example, in `use(value::P, other = 1; size::Int = missing_size) where {P} = pass(value)`, the code for `use(1)` ends at the error of the default value, and no answer names the
+  body. But the check of `use(1)` read the check of this body. The search looks at the whole program, so it starts only when no definition names the code on a short way (`is_named_by_definition`).
+- **The text alone is no rule:** `g(x::P) where {P<:C} = flip(x)` has the call of `flip` too, and without a call of `g` the compiler does not know the method of `flip`. The rule for errors stays that of `is_needed_slot`.
+- **A constant has a second way to its callers too.** A caller normally asks for the type of the value, and the readers of this question are the callers. In `use() = apply(y -> leaf(y), LIMIT)`, an error in `leaf` blocks `use()`
+  before it asks. Then the callers come from the readers of the definition of the constant (`list_name_questions!`), as those of a function come from the readers of its methods.
+- **For the program before an edit there is no such search,** because its answers are only in the store. There the search goes back from the code over the calls, over the code without the keywords, and over the functions that read
+  an error of a call (`had_calling_definition!`). The answer of an edit can lack a caller when the same edit takes away the last way to its code, and this way is none of these three.
+- **Rejected: a search from a code back over each answer that read it.** The question about the cycles reads the calls of each code, and nearly each other question reads the one about the cycles, so this search says yes for codes
+  that no definition leads to. It also misses the codes of a function that the program only has as a value, because no answer about such a code leads back to the value.
 - **The order of the callers stays,** because the lists have the order of the readers.
 - **The warnings of an exact code need no readers of a name** (`ExactCallers` in [ExactMessage.gl](../../compiler/ExactMessage.gl)). Each edit lists these warnings again with their callers, also when it changed something else. With one such warning for a method of `getindex`, the search over all uses of
   `getindex` in the library cost each edit 7 million instructions. A function that calls an exact code reads its result type, so it is a reader of this one question. Only a function that an error stops can have a call that it did not ask for, and the answer of the edit has the list of these
@@ -7914,6 +7921,9 @@ make_item(Label, "a")
   the run at its call.
 - **The run makes such a type too,** as `Grid{typeof(value)}`. It is the type `Grid{T,<:Limit}` with the limit of each type that the braces leave out, so it is one type with the `Grid{Int}` of the text. The block `forms Grid` names the block with the calls of `Grid{T}`, and of each
   other count of types. **Not built:** `Row{typeof(value)}` for a `Row{S,T<:Vector{S}}`, because its value in Julia is `Row{Int, T} where T<:Vector{Int}`, and Giulia has no value of this form. A constructor with a keyword or with an argument such as `rest...` has a mark in the block of the calls, and the run stops with a text that names it.
+- **`Tuple{Int,typeof(x)}`, `Union{Nothing,typeof(x)}` and `Vector{typeof(x)}` are the same question** (fault 670), also with a last part `Vararg{typeof(x)}`. The run process makes tuple types and unions for the type parameters of a general code, so the answer is the type of the same
+  table, and `===` finds it equal to the type of the text. A list type that the run makes has the block of the calls that each list type of the program has, `calls Vector{#T {Any}}`, so `Vector{Tuple{Int,typeof(x)}}()` and `Vector{kind}(undef, 2)` call the methods of the library. The block
+  `calls Vector` names it, so a program that makes no such type stays as it is. **Left out:** `Matrix{…}`, `Array{…,1}` and `Type{…}` with such a part, and a number in the braces of a `Tuple` that only the run knows.
 - **`type[]` is an empty list of such a type,** as in `typeof(node)[]` and `Node{T}[]`. The reader makes an index without a part from it, because it does not know what the value is. The checker makes the list when the value before the brackets has the type of a type, and the
   run process gives the type of the list. For the compiler, the list is a `Vector`. A `value::Any` before the brackets stays an index, and the method `Base.getindex(kind::Type, values...)` of the library takes a type there.
 - **`type[a, b]` calls the same method of the library,** which adds each value to the empty list with `push!`. So a list with elements has the conversions and the exceptions of Julia, and the compiler has no form for it. `Item[a, b]` with a type in the text
@@ -7922,7 +7932,7 @@ make_item(Label, "a")
 - **`T[f(x) for x in items]` in a general code is a `T[]` and a `push!` for each pass.** The checker writes these steps, as for a rule with two loops, so the compiler has no other code for it. **Left out:** a variable or a call before the `[` of a rule,
   `kind[f(x) for x in items]` and `typeof(a)[f(x) for x in items]`, and a list with the elements of another one, `kind[values...]`. Each of them is an error of the edit.
 - **Rejected: a function with one branch for each type, which the converter writes.** It is the text of the program that changes, and a new type changes this function too.
-- **Shown by:** `test/PartialTypeCallTest.jl` for the types with only their first types in braces, `test/NamedTypeTest.gl` for the empty lists of a known type of types, `LIST_CALLS` of `test/PartialTypeCallTest.jl` for those of an open value, `test/TypeListTest.jl` for the lists with elements and from a rule, `test/LongListCallTest.jl` for the lists with more than 12 values, `test/CalledTypeTest.jl`, whose calls have the results and the exceptions of stock Julia, `test/CalledTypeServerTest.jl` for the edit of a constructor, the programs with a called type in `test/ExecutableSlotsTest.jl`, and the random calls of `compare_called_types`.
+- **Shown by:** `test/RunPartTest.jl` for the tuple types, the unions and the lists with a part of the run, `test/PartialTypeCallTest.jl` for the types with only their first types in braces, `test/NamedTypeTest.gl` for the empty lists of a known type of types, `LIST_CALLS` of `test/PartialTypeCallTest.jl` for those of an open value, `test/TypeListTest.jl` for the lists with elements and from a rule, `test/LongListCallTest.jl` for the lists with more than 12 values, `test/CalledTypeTest.jl`, whose calls have the results and the exceptions of stock Julia, `test/CalledTypeServerTest.jl` for the edit of a constructor, the programs with a called type in `test/ExecutableSlotsTest.jl`, and the random calls of `compare_called_types`.
 
 ## 336. A read of a field gives `Any` when a tuple can be the value
 
@@ -7955,7 +7965,7 @@ get_size((size = "text",))     # "text". With the type `Int` for the use, the ru
   `size` of another type. Each error names what to write, and a test takes this way out for each of these texts.
 - **Rejected: the type of the fields, as [decision 164](#164-a-tuple-with-names-has-the-type-of-julia) had it,** "because a tuple is rare there and a field of a struct is not". The run then ends for a tuple with a part of another type, where Julia gives a value.
 - **Shown by:** "a use takes a part of each type, also when all fields with the name have one type" and "a read gives `Any` when a tuple with names can be the value, and else the type of the fields" and
-  "a write into a value of the type `Any` has the type of the fields" and "the error of a value of an open type names a way out that works" in [OpenPartTest.jl](../../test/OpenPartTest.jl).
+  "a write into a value of the type `Any` has the type of the fields" and "the error of a value of an open type names a way out that works" in [OpenPartTypeTest.jl](../../test/OpenPartTypeTest.jl).
 
 ## 340. A field that no struct has gets a warning when a tuple can have it
 
@@ -7978,7 +7988,7 @@ get_width(label) = label.widht                # a wrong name: a warning at the e
 - **Price:** a wrong name is no error of the edit any more. An agent sees the warning in the answer of its edit.
 - **Rejected: an error, but not when a tuple in the text of the program has the name.** The function is then refused until this text comes, and each edit has to keep a list of the names in all tuples.
 - **Rejected for now: the nearest name of a field in the warning.** The store has no list of all names of fields, and the server loads a thing of a program only when it needs it. No other message about a missing name has it.
-- **Shown by:** "a field that no struct has gets a warning, and a tuple can have it" in [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, and `test_checker_warns_about_a_field_that_no_struct_has` in [CheckerTest.gl](../../test/CheckerTest.gl).
+- **Shown by:** "a field that no struct has gets a warning, and a tuple can have it" in [OpenPartTypeTest.jl](../../test/OpenPartTypeTest.jl) beside stock Julia, and `test_checker_warns_about_a_field_that_no_struct_has` in [CheckerTest.gl](../../test/CheckerTest.gl).
 
 ## 341. A name of a field in a loop is a symbol or a number
 
