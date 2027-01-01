@@ -333,12 +333,22 @@ end
 
 # Add the blocks of the calls of each type that a code can take when only the run knows the type. It is the type of a value, a type that the program has as a value, a type from a list of types, or
 # a type that the description of one of these names, such as the type of a field. A file has many more descriptions: a call such as `print(value)` names the type that each of its methods takes, and
-# the program makes no value of most of them.
+# the program makes no value of most of them. The run can also make a type with braces, such as `Box{Small}` in `Box(value)`, and it takes the description with this type when the file has one. So each
+# description with the name of such a type counts too.
 function add_each_type!(program::Program, lists::ExecutableLists)
     names = program.names
     asks_methods = find_value(lists.kept_reasons, get_number!(names, QUESTION_SLOT)) != 0
     reached = Int[]
     places = make_number_map()
+    for slot in lists.kept
+        if !lists_methods(names, slot)
+            for named in list_direct_names!(program, lists, slot)
+                if is_type_slot(names, named) || is_type_list_slot(names, named)
+                    add_new_slots!([named], places, reached)
+                end
+            end
+        end
+    end
     for named in lists.named
         if asks_methods || can_be_type_value(program, lists, named)
             add_new_slots!([named], places, reached)
@@ -355,7 +365,30 @@ function add_each_type!(program::Program, lists::ExecutableLists)
         end
         index = index + 1
     end
+    made_names = make_number_map()
+    for type in lists.outer
+        set_value!(made_names, find_type_without_braces(names, type), 1)
+    end
+    for slot in reached
+        if is_type_slot(names, slot)
+            set_value!(made_names, find_type_without_braces(names, get_slot_type(names, slot)), 1)
+        end
+    end
+    for named in lists.named
+        if is_type_slot(names, named) && find_value(made_names, find_type_without_braces(names, get_slot_type(names, named))) != 0
+            for slot in list_direct_names!(program, lists, named)
+                if is_type_call_block(names, slot)
+                    add_kept!(lists, slot)
+                end
+            end
+        end
+    end
     return
+end
+
+# Whether the code of a slot selects a method, or has a list of methods for such a code. It names the type that each method takes.
+function lists_methods(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, SELECT_SLOT_START) || has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START)
 end
 
 # Whether the program can have the type of a description as a value, or the list has such types. A code with a type as a value also names the block of its calls. A type without this block, such as
