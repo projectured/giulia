@@ -339,6 +339,12 @@ using Random: MersenneTwister
     @test compare_statements(statements) == (; accepted = length(statements), rejected = 0, stricter = 0, different = 0)
     @test compare_printed("function f(a)\n $statement\n return x\nend" for statement in statements) == (; accepted = length(statements), different = 0)
     @test compare_statements(["x = :true(1)", "x = : true", "x = quote\n f(:true)\nend"]).accepted == 0
+    # Behind a name in a text, a sign such as `→` ends the name. Julia refuses other signs there, such as `—`, and each letter that a name can have.
+    texts = [replace(place, "#" => letter) for letter in ("→", "…", "·", "«", "±", "≤", "∈", "\u300c") for place in ("x = \"\$a#\"", "x = \"#\$a# \$(a)#\$b\"", "x = \"\"\"\n    \$a#\n    \"\"\"", "x = `ls \$a#`")]
+    @test compare_statements(texts).different == 0
+    @test compare_statements(filter(!contains('`'), texts)) == (; accepted = 24, rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $text\n return x\nend" for text in texts).different == 0
+    @test compare_statements("x = \"\$a$letter\"" for letter in ("é", "π", "′", "°", "😀", "—", "\u3002")).accepted == 0
     # A `~` stands before one value.
     places = ["x = ~a", "x = a == ~b", "x = a * ~b + c", "x = -~a", "x = ~~a", "x = !~a", "x = ~a^2", "x = ~f(a)[1]", "x = [a, ~b]", "x = [a ~b]", "x = f(a, ~b)", "x = a ~ b", "x = a ~b", "x = a~b", "x = ~(a)", "x = ~(a, b)", "x = (~)(a)",
               "x = ~a ? b : c", "x = ~a:b", "x = ~[a]", "~a", "x = .~a", "x = a .~ b", "x = ~a.b", "x = a && ~b", "x ~= a", "x = ~", "x = ~ a", "x = [~a ~b]", "x = [\"a\",~\"b\"]", "x = ~a::Int", "x = ~-1", "x = ~1", "return ~a", "x = ~(a...)", "x = (~)(a...)", "x = f(~a...)", "x = f(a, b... ~ c)", "x = ~(a, b...)", "x = ~(a;)", "x = ~()", "x = .~(a)", "x = (~).(a)", "x = (~).(a, b)", "x = [a ~ b]", "x = [a~b]", "x = [a .~b]", "x = [a ~b c]", "x = [(a ~b)]", "x = [f(a ~b)]", "x = [a ~b; c -~a]", "x = [a + b ~b]", "x = [a == b ~c]", "x = [a\n~b]", "x = Int[a ~b]", "x = a[b ~c]", "x = a ~ b...", "x = ~(a..., b)", "@m a ~b", "@m a ~ b", "x = @async a ~b"]
@@ -534,4 +540,12 @@ using Random: MersenneTwister
              "(@atomic x.a), y = 1, 2", "@inbounds @atomic x.a", "@atomic @inbounds x.a", "f(@atomic x.a = 1)", "@atomic x.a::Int", "z = @atomic :release x.a", "@atomic :acquire x.a = 1", "@atomic :unordered x.a += 1", "z = @atomic :not_atomic x.a", "z = @atomic :other x.a",
              "@atomicswap x.a", "@atomicswap x.a += 1", "@atomicswap x = 1", "@atomicswap", "z = @atomicswap :unordered x.a = 1", "z = @atomic :acquire", "z = @atomic(:acquire, x.a, 1)"]
     @test compare_readers("function f(x, y)\n $use\n return x\nend" for use in wrong) == (; accepted = 0, rejected = length(wrong), stricter = 0, different = 0)
+end
+
+@testset "the letters that can stand behind a name in a text are those of Julia" begin
+    ends_name(letter) = Base.JuliaSyntax.Tokenize.is_operator_start_char(letter) || Base.JuliaSyntax.Tokenize.is_never_id_char(letter)
+    letters = [Char(code) for code in [0x80:0xff; 0x2000:0x2bff; 0x3000:0x303f]]
+    @test filter(letter -> Compiler.is_sign_letter(string(letter), 1) != ends_name(letter), letters) == []
+    @test filter(letter -> Compiler.is_sign_letter(string(letter), 1) && !ends_name(letter), [Char(code) for code in [0x100:0xd7ff; 0xe000:0x10ffff]]) == []
+    @test !any(text -> Compiler.is_sign_letter(text, 1), ["\xe2\x86", "\xe2", "\xc2", "\x86", "a", ""])
 end

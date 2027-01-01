@@ -1238,7 +1238,7 @@ function test_reader_refuses_a_bad_sign_for_a_value_in_a_text()
     one_value = "`\$(…)` holds one value"
     return are_refused_parts([
         RefusedPart("\$", "\$", sign), RefusedPart("\$1", "\$", sign), RefusedPart("\$end", "\$end", sign), RefusedPart("\$in", "\$in", sign),
-        RefusedPart("\$aé", "\$a", name), RefusedPart("\$a→", "\$a", name),
+        RefusedPart("\$aé", "\$a", name), RefusedPart("\$aπ", "\$a", name),
         RefusedPart("\$()", "()", one_value), RefusedPart("\$(a, b)", "(a, b)", one_value), RefusedPart("\$(a; b)", "(a; b)", one_value),
         RefusedPart("\$(a...)", "(a...)", one_value), RefusedPart("\$(x for x in a)", "(x for x in a)", one_value),
         RefusedPart("\$(a #= b =#)", "(a #= b =#)", "write the comment outside of the text"),

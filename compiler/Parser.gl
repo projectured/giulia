@@ -50,7 +50,7 @@ const LIST_OF_NAMES_FORM = "write a list of names behind a `;`, as in `(; width 
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
 const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
 const TEXT_VALUE_FORM = "write `\\\$` for the sign, or `\$name` or `\$(value)` for a value"
-const TEXT_NAME_FORM = "write `\$(name)` when another letter, a digit, a `!` or a sign such as `→` follows the name directly"
+const TEXT_NAME_FORM = "write `\$(name)` when another letter, a digit or a `!` follows the name directly"
 const TEXT_CODE_FORM = "`\$(…)` holds one value"
 const TEXT_COMMENT_FORM = "write the comment outside of the text"
 const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with an optional `::Type` after it"
@@ -4243,15 +4243,55 @@ function parse_text_value!(parser::Parser, lexer::Lexer)::Node
     name = get_number!(parser.names, get_text_part(parser.text, first + 1, last))
     if name <= LAST_KEYWORD || name == NAME_IN || name == NAME_ISA
         return Node(NODE_OTHER, get_number!(parser.names, TEXT_VALUE_FORM), Node[], first, last, line, 0, 0, 0)
-    elseif continues_name(peek(lexer, 0)) && !(peek(lexer, 0) == 33 && peek(lexer, 1) == 61)
+    elseif continues_name(lexer.text, last + 1) && !(peek(lexer, 0) == 33 && peek(lexer, 1) == 61)
         return Node(NODE_OTHER, get_number!(parser.names, TEXT_NAME_FORM), Node[], first, last, line, 0, 0, 0)
     end
     return Node(NODE_NAME, name, Node[], first + 1, last, line, 0, 0, 0)
 end
 
-# Whether Julia can read a byte after a name as a part of the name. A byte from 128 on belongs to a letter that no name of the language has.
-function continues_name(byte::Int)
-    return byte >= 128 || byte == 33 || is_name_start(byte) || is_digit(byte)
+# Whether the letter at a place behind a name in a text ends the text with an error, as in Julia, which takes it as a part of the name or refuses it.
+function continues_name(text::String, place::Int)
+    byte = peek_byte(text, place)
+    return byte >= 128 && !is_sign_letter(text, place) || byte == 33 || is_name_start(byte) || is_digit(byte)
+end
+
+# Whether Julia takes the letter of two or three bytes at a place behind a name in a text: a letter that starts an operator, such as `→` and `·`, or one that no name can
+# have, such as `…` and `«`. It refuses each other sign, such as `—`. Each range has the first and the last code point. The signs are those of the Latin letters, those from
+# U+2000 to U+2BFF, and those of Chinese and Japanese texts. Another sign of Julia, such as U+FF08, is an error here.
+function is_sign_letter(text::String, place::Int)
+    byte = peek_byte(text, place)
+    size = 2
+    point = byte & 31
+    if byte >= 224
+        size = 3
+        point = byte & 15
+    end
+    if byte < 192 || byte >= 240
+        return false
+    end
+    for distance in 1:(size - 1)
+        next = peek_byte(text, place + distance)
+        if next < 128 || next >= 192
+            return false                     # the bytes are no letter
+        end
+        point = point << 6 | next & 63
+    end
+    ranges = [128, 161, 166, 167, 171, 173, 177, 177, 182, 183, 187, 187, 191, 191, 215, 215, 247, 247, 8192, 8207, 8230, 8230, 8232, 8239,
+              8285, 8285, 8287, 8292, 8294, 8303, 8523, 8523, 8592, 8596, 8602, 8606, 8608, 8608, 8610, 8612, 8614, 8614, 8617, 8620, 8622,
+              8622, 8630, 8631, 8634, 8637, 8640, 8641, 8644, 8644, 8646, 8647, 8649, 8649, 8651, 8656, 8658, 8658, 8660, 8660, 8666, 8669,
+              8672, 8672, 8674, 8674, 8692, 8703, 8712, 8717, 8722, 8724, 8727, 8733, 8740, 8746, 8759, 8760, 8762, 8763, 8765, 8766, 8768,
+              8843, 8845, 8860, 8862, 8867, 8873, 8873, 8876, 8876, 8878, 8878, 8880, 8887, 8891, 8893, 8900, 8903, 8905, 8915, 8917, 8959,
+              9023, 9023, 9655, 9655, 10178, 10178, 10183, 10185, 10193, 10194, 10197, 10199, 10214, 10225, 10229, 10231, 10233, 10239, 10496,
+              10520, 10525, 10528, 10564, 10608, 10615, 10615, 10618, 10618, 10679, 10680, 10684, 10684, 10686, 10689, 10721, 10721, 10723,
+              10725, 10740, 10740, 10742, 10743, 10746, 10747, 10759, 10760, 10781, 10781, 10783, 10783, 10786, 10798, 10800, 10813, 10816,
+              10821, 10826, 10840, 10842, 10851, 10854, 10855, 10858, 10969, 10971, 10971, 10986, 10987, 10999, 11002, 11056, 11076, 11079,
+              11084, 12288, 12288, 12296, 12305, 12308, 12315]
+    for index in 1:2:length(ranges)
+        if point >= ranges[index] && point <= ranges[index + 1]
+            return true
+        end
+    end
+    return false
 end
 
 # The value of the code in the parentheses of a text. The code has a parser of its own, and a fault in it is a fault of the whole text.

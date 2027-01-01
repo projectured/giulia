@@ -2392,13 +2392,13 @@ end
 
 # Print the value at a place of a text with values in it, which stands before a part of the text.
 function print_joined_value!(printer::Printer, node::Node, index::Int)
-    print_text_value!(printer, node.children[index], peek_byte(get_text(printer.names, node.children[index + 1].name), 1))
+    print_text_value!(printer, node.children[index], get_text(printer.names, node.children[index + 1].name), 1)
 end
 
-# Print a value in a text or in a command: a name as `$name`, and each other value in parentheses. `next` is the byte behind it.
-function print_text_value!(printer::Printer, value::Node, next::Int)
+# Print a value in a text or in a command: a name as `$name`, and each other value in parentheses. The place in `text` is the one behind it.
+function print_text_value!(printer::Printer, value::Node, text::String, place::Int)
     append_byte!(printer.bytes, 36)
-    if value.kind == NODE_NAME && is_name_text(get_text(printer.names, value.name), 1, ncodeunits(get_text(printer.names, value.name))) && !continues_name(next)
+    if value.kind == NODE_NAME && is_name_text(get_text(printer.names, value.name), 1, ncodeunits(get_text(printer.names, value.name))) && !continues_name(text, place)
         print_name!(printer, value.name)
     else
         was_flat = printer.is_flat
