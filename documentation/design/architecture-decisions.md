@@ -7069,6 +7069,8 @@ the code of each selection for a file (`ASK_DIRECT_CODE`), and the code and the 
 writes each new answer into the table `records`, with what it read. The next build finds the record and takes its answer when all reads are equal.
 
 - **A record of a build has no state.** So no check has these answers, and `readers` has no row for them. An edit that changes what a selection read does nothing for it, and the next build makes the new code.
+- **A record that a state names has a row of `readers` for each of its reads.** A test or an edit after the build can find the record of the build and give it a state, because the code of a build and the code of a test have
+  the same question. The write of this state makes the rows (`add_read_pairs!`). Without them, a later edit does not find the answer: the tests and the next file keep the old code, and no message says it.
 - **What it gives,** for the text of the editor with 132,206 functions in the file: a build after a small change needs 8.0 s and 64 G instructions in place of 22.0 s and 228 G. The times of the edits are the same as before.
 - **Cost:** 36 MB more in the database of this program, 2.8 %. The first build writes the records in one change of the store.
 - **A build with another safety level than the process writes no record.** Its answers read the level as a setting of the request.
@@ -7076,7 +7078,8 @@ writes each new answer into the table `records`, with what it read. The next bui
   ([decision 347](#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)).
 - **Rejected: a new check of the same program with the states of these answers,** as for a new version of a library. A build needs 6.7 s then. But the holder of the branch reads the program again after each build, so an edit of a body needs 0.36 s in place of 0.10 s, an edit
   with a new method makes the codes of selections that only a build needs, and the database gets 61 MB more.
-- **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`.
+- **Shown by:** "a build keeps its answers as records without a state, so the next build makes only those that an edit changed" and "an edit changes the code that an earlier build made, also after two starts of the
+  server" in [BuildTest.jl](../../test/BuildTest.jl), and the random comparison `builds`. `list_missing_readers` counts the missing rows at the end of the comparisons `store`, `again` and `builds`.
 
 ## 293. A long search uses many threads
 
