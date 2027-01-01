@@ -298,7 +298,7 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
 - [x] **Step 2: addresses and the names of C.** Section 5.1, the forms of step 2 in section 4, and their messages.
   *Done when* each form gives the result of stock Julia in `LanguageProgram.gl`, each message has a test, both servers give the same answers, and an instance, the
   state of `giulia run` and an executable hold an address.
-  **Done on 2026-12-22** ([decision 128](../../documentation/design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
+  **Done on 2026-12-22** ([decision 128](../../documentation/design/architecture-decisions.md#128-ptrt-is-a-type-as-vectort-is-and-a-program-makes-no-address-from-a-number)).
   What the work found and decided, as proposals of the assistant:
   - `Ptr{Cvoid}` is `Ptr{Nothing}`, as in Julia, so `show` prints `Ptr{Nothing}`.
   - A plain struct is a target of an address in this step already, and an array of plain structs goes to C. So the program of the window has its structs with

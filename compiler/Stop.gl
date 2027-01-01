@@ -369,6 +369,8 @@ function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int):
         used = find_unknown_use(names, node.children[2])
     elseif names_type_in_tree(node) && !(length(path) > 1 && names_run_type(names, path[length(path) - 1], node))
         used = find_unknown_part(names, node.name)
+    elseif node.kind == NODE_RETURN && result != 0 && holds_address_type(names, result)
+        used = find_unknown_part(names, result)
     end
     if used != 0
         kept = copy(path)
@@ -419,7 +421,9 @@ end
 
 # Whether the code asks the run process for the type that a node names. `parent` is the node around it.
 function names_run_type(names::TextTable, parent::Node, node::Node)
-    if node.kind == NODE_NAME && (parent.kind == NODE_EMPTY_ARRAY || parent.kind == NODE_LIST_RULE)
+    if node.kind == NODE_NAME && holds_address_type(names, node.name)
+        return false                         # the run process makes no type of an address
+    elseif node.kind == NODE_NAME && (parent.kind == NODE_EMPTY_ARRAY || parent.kind == NODE_LIST_RULE)
         return parent.children[1] === node
     elseif node.kind == NODE_NAME && parent.kind == NODE_ASSIGNMENT
         return parent.children[1] !== node   # the value, or the type of `name::Type = value`
@@ -462,6 +466,22 @@ function is_struct_name(names::TextTable, type::Int)
     end
     family = get_type_family(names, type)
     return (family == NAME_ARRAY || !is_family_name(family)) && describe_unchecked_type(names, type) == ""
+end
+
+# Whether a type is that of an address, or has such a type in its braces.
+function holds_address_type(names::TextTable, type::Int)::Bool
+    if is_limit(names, type)
+        return holds_address_type(names, get_limit_type(names, type))
+    elseif is_address_type(names, type)
+        return true
+    elseif has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            if holds_address_type(names, part)
+                return true
+            end
+        end
+    end
+    return false
 end
 
 function make_parameter_stop(names::TextTable, node::Node, parameter::Int, place::String)

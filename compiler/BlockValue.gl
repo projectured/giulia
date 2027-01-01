@@ -38,7 +38,11 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
                 child = make_plain_statement(names, child)
                 node.children[index] = child
             end
-            if child.kind == NODE_ASSIGNMENT && has_object_places(child)
+            if is_preserve_block(child)
+                count = count + 1
+                child = make_preserve_steps(names, child, count, takes_value(node, index))
+                node.children[index] = child
+            elseif child.kind == NODE_ASSIGNMENT && has_object_places(child)
                 count = count + 1
                 child = make_chain(names, child, count, takes_value(node, index))
                 node.children[index] = child
@@ -55,7 +59,7 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
                 node.children[index] = child
             elseif child.kind == NODE_FOR && child.name == 0 && has_inner_tuple(child.children[3])
                 open_loop_names!(names, child)
-            elseif child.kind == NODE_RETURN && node.kind == NODE_BLOCK && child.name == 0 && length(child.children) == 1 && has_paths(child.children[1]) && child.children[1].kind != NODE_TRY
+            elseif child.kind == NODE_RETURN && node.kind == NODE_BLOCK && child.name == 0 && length(child.children) == 1 && has_paths(child.children[1]) && !keeps_return(child.children[1])
                 child = make_plain_statement(names, child.children[1])
                 give_path_values!(names, child, 0)
                 node.children[index] = child
@@ -426,12 +430,17 @@ function give_path_values!(names::TextTable, node::Node, name::Int)
     end
 end
 
+# Whether the run has work behind a value with paths, so that a `return` of the value stands behind this work and not in each path: the end of a `try`, and that of a `GC.@preserve`.
+function keeps_return(node::Node)
+    return node.kind == NODE_TRY || is_preserve_block(node)
+end
+
 function give_last_value!(names::TextTable, block::Node, name::Int)
     requires(block.kind == NODE_BLOCK)
     steps = list_value_steps(names, block)
     count = length(steps)
     last = steps[count]
-    if has_paths(last) && (name != 0 || last.kind != NODE_TRY)
+    if has_paths(last) && (name != 0 || !keeps_return(last))
         give_path_values!(names, last, name)
     elseif !ends_path(last) && name == 0
         steps[count] = make_place_node(last, NODE_RETURN, 0, [last])
@@ -443,6 +452,33 @@ function give_last_value!(names::TextTable, block::Node, name::Int)
         steps[count] = make_place_node(last, NODE_ASSIGNMENT, 0, [make_place_node(last, NODE_NAME, name, Node[]), last])
     end
     block.children = steps
+end
+
+# The statements for a `GC.@preserve`, and then its value when its place takes one:
+#
+#     size = GC.@preserve items f(pointer(items))      # size = STEPS[PRESERVE(items), V = f(pointer(items)), PRESERVE(), V]
+#
+# The first call writes the value of each variable into the stack, where a search for free memory finds it, and the call without a variable takes it out again. Both have the number of one node.
+# When the value is a jump out of the block, the place on the stack ends with the call of the function.
+function make_preserve_steps(names::TextTable, node::Node, number::Int, gives_value::Bool)
+    is_left = ends_path(node.children[length(node.children)])
+    name = 0
+    if gives_value && !is_left
+        name = get_hidden_name(names, number)
+        give_last_value!(names, node, name)
+    end
+    steps = copy(node.children)
+    if !is_left
+        push!(steps, make_place_node(node.children[1], NODE_CALL, NAME_PRESERVE, Node[]))
+    end
+    if !gives_value
+        return make_place_node(node, NODE_BLOCK, 0, steps)
+    elseif is_left
+        push!(steps, make_nothing(node))
+    else
+        push!(steps, make_place_node(node, NODE_NAME, name, Node[]))
+    end
+    return make_place_node(node, NODE_STEPS, name, steps)
 end
 
 # An assignment as a value: the place gets the value, and then the value stands there again. A literal stands there two times.

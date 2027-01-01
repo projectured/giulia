@@ -304,7 +304,7 @@ function put_open_types!(program::Program, tree::Node, parameters::Vector{Node})
         end
     end
     if tree.children[2].kind != NODE_NONE
-        tree.children[2].name = open_parameter_type(names, tree.children[2].name, parameters)
+        tree.children[2].name = open_result_type(names, tree.children[2].name, parameters)
     end
     replace_tree_parameters!(names, tree, parameters, list_unknown_types(names, parameters))
 end
@@ -317,6 +317,14 @@ function open_parameter_type(names::TextTable, type::Int, parameters::Vector{Nod
         push!(types, make_unknown_type(names, make_number_text(length(types) + 1), limit))
     end
     return open_filled_type(names, replace_parameters(names, type, parameters, types))
+end
+
+# The same for the written type of a result. No type is the address of each type, so `Ptr{T}` is `Any` here, and each `return` of the code has a stop (`plan_parameter_stops!`).
+function open_result_type(names::TextTable, type::Int, parameters::Vector{Node})
+    if holds_address_type(names, type) && names_unknown_type(names, replace_parameters(names, type, parameters, list_unknown_types(names, parameters)))
+        return NAME_ANY
+    end
+    return open_parameter_type(names, type, parameters)
 end
 
 # The type of each type parameter, or the type parameter itself where the call leaves it without a type.

@@ -338,7 +338,7 @@ end
 | `Symbol` | a name as a value, such as `:size`. Two symbols are equal when their texts are equal. A symbol prints as `repr` of Julia, such as `:size`, `:(==)` and `Symbol("a b")`. |
 | `Bool` | `true` or `false` |
 | `String` | a text. Its bytes do not change. |
-| `Ptr{T}` | an address of C, where `T` is a type of numbers, `Cvoid`, another `Ptr`, or a plain struct. A *plain struct* can not change, and each of its fields has one of these types or is a plain struct. It has the layout of C. An address prints as in Julia, such as `Ptr{Int32}(0x00007f12a4c81010)` ([decision 128](../../design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)). |
+| `Ptr{T}` | an address of C, where `T` is a type of numbers, `Cvoid`, another `Ptr`, or a plain struct. A *plain struct* can not change, and each of its fields has one of these types or is a plain struct. It has the layout of C. An address prints as in Julia, such as `Ptr{Int32}(0x00007f12a4c81010)` ([decision 128](../../design/architecture-decisions.md#128-ptrt-is-a-type-as-vectort-is-and-a-program-makes-no-address-from-a-number)). |
 | the name of a struct | a struct of the program |
 | `Nothing` | the type of the value `nothing` |
 | `Missing` | the type of the value `missing` of the library ([below](#missing-a-value-that-is-not-known)) |
@@ -761,7 +761,7 @@ In plain Julia, the line of a function, such as `keeps(area, Algorithm)`, must s
 | an index of a struct | `grid[]`, `grid[row]`, `grid[row, column]`, and the same with `= value` after it, for a struct with methods of `getindex` and `setindex!`. `request[]` can be [a statement](#the-own-methods-of-an-operation) too. |
 | an address of C | `C_NULL`, a `Ptr{Cvoid}`; `address + n` and `address - n`, which is `n` bytes away for each type; `Ptr{T}(address)`, the same address with another type; `==` and `!=`, also of addresses of two types; `Int(address)` and `UInt64(address)` |
 | the memory of C | `unsafe_load(address)`, which gives the value there, and `unsafe_load(address, place)`; `unsafe_store!(address, value)` and `unsafe_store!(address, value, place)`, which write it; `unsafe_string(address)`, a text with the bytes up to the first byte 0, and `unsafe_string(address, count)` |
-| the memory | `GC.gc()`, `objectid(value)`, `fix_address!(value)`, `free_address!(value)` ([memory.md](../runtime/memory.md)) |
+| the memory | `GC.gc()`, `GC.@preserve items value` ([below](#the-address-of-an-array)), `objectid(value)`, `fix_address!(value)`, `free_address!(value)` ([memory.md](../runtime/memory.md)) |
 | a memory of its own for a block | `run_in_arena() do … end`, `make_beside(owner) do … end`, `place_beside(owner, value)`, `search_arena()`, `set_search_limit!(size)` ([below](#open-arenas)) |
 
 A call of C takes and gives only numbers, `Bool` and addresses. An argument with the type `Ptr{T}` takes an address of each type and an array of
@@ -779,9 +779,9 @@ ccall((:SDL_RenderFillRect, SDL), Cint, (Ptr{Cvoid}, Ptr{Rectangle}), renderer, 
   change is an error there, as in Julia ([decision 179](../../design/architecture-decisions.md#179-the-compiler-knows-a-ref-by-its-name-and-its-form)).
 - **C can write into a `Ref` and into an array.** So the call changes them, unless the C function has the pure declaration. `declares(writes(Ref{Int32}.x))` names the change of a `Ref`.
 
-An address comes only from C. It is `C_NULL`, a result of a C function, a value in the memory of C, or another address with a number added. So a test
-that depends on an address reached a C function, and its result can be old
-([decision 128](../../design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
+An address is `C_NULL`, a result of a C function, a value in the memory of C, [the address of an array](#the-address-of-an-array), or another address with a number added. No number becomes
+an address. A test that depends on an address reached a C function, so its result can be old
+([decision 128](../../design/architecture-decisions.md#128-ptrt-is-a-type-as-vectort-is-and-a-program-makes-no-address-from-a-number)).
 
 The place of `unsafe_load` and `unsafe_store!` counts the values from 1, as an index does. So `unsafe_load(rows, 2)` reads the struct behind the first one:
 
@@ -803,6 +803,33 @@ unsafe_store!(rows, Row(row.count + Cint(1), row.next), 2)
 - **The facts.** A read changes nothing and is no effect outside. `unsafe_store!` changes the memory of C, where a value of the program can be too. So a method
   with it has an effect outside, and it changes the memory of the run. A test with it needs `declares(outside_effect)`. `unsafe_string` makes a new text, so
   a method with it does not keep `!makes`. The other two make no value.
+
+### The address of an array
+
+`pointer(items)` of [the library](../library/library.md) gives the address of the first element of an array, and `pointer(items, index)` the address of the element at an index. The elements are numbers, addresses or plain
+structs. `GC.@preserve items value` keeps the array alive while the value runs:
+
+```julia
+function keep_events!(events::Vector{Event}, is_kept)
+    GC.@preserve events begin
+        event = Ptr{UInt8}(pointer(events, 1))
+        unsafe_store!(event + 4, 0x01)                    # one byte of the first struct
+        return is_kept(unsafe_load(Ptr{UInt32}(event)))
+    end
+end
+
+total = GC.@preserve items unsafe_load(pointer(items))    # one value in place of a block
+```
+
+- **An address keeps no array alive.** Without the `GC.@preserve`, the array can become free after the last line that names it, also when a later line uses its address. An array that a field of a living value holds needs no
+  `GC.@preserve`.
+- **An address holds until the array gets another length.** A `push!`, an `append!` or a `resize!` can give the elements another place, and a `popfirst!` moves the first element. Then the old address shows memory that belongs to nobody
+  or to another value. An array whose address the program took does not move in another way.
+- **No check.** An index outside of the array gives an address outside of it, as in Julia. A write through an address checks no condition of a struct that holds the array.
+- **`GC.@preserve` takes the names of variables,** and then one value or one block. Each other value needs a variable first, as in Julia: `items = list.items; GC.@preserve items f(pointer(items))`. Without parentheses, the value goes on to the end of its
+  line, so a call takes the form `f(GC.@preserve(items, g(pointer(items))), 2)`. The block is no scope of its own, and its last value is the value of the whole.
+- **A test with `pointer` needs `declares(outside_effect)`,** because it calls a C function, and the store keeps no result of it.
+- **The reasons** are in [decision 382](../../design/architecture-decisions.md#382-a-program-can-take-the-address-of-its-own-array-with-pointer-and-gcpreserve).
 
 `fix_address!` and `free_address!` are not functions of stock Julia. The file that gives a program to stock Julia defines them there, and
 they only keep the value alive ([decision 93](../../design/architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
@@ -3813,6 +3840,7 @@ end
 | ``write a task as `@async value` or as `@async begin … end`, …`` | an `@async` without a value or with two values, such as `@async x -1` |
 | ``a `$` before a value is only in the language in the value of an `@async` or …`` | `show($x)` outside of a task, or in a mark such as `@inbounds` inside a task |
 | ``write a task as `Threads.@spawn value` or as `Threads.@spawn begin … end`, …`` | a `Threads.@spawn` without a value, with two values, or with a pool that is no symbol of the text |
+| ``write `GC.@preserve` with the names of variables and then one value or one block, …`` | a `GC.@preserve` without a value, with two values, or with another value than a variable before the last one, such as `GC.@preserve list.items f(x)` |
 | ``write `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`; …`` | the call with other types or with another number of values |
 | `` `@lock` is not in the language yet; …`` | `@lock owned value`; the message has the form `lock(name) do` |
 | ``write `@atomic object.field`, …`` | an `@atomic` before another value, or with an update whose value is a call |
@@ -4228,8 +4256,8 @@ end
 - A call with values of open types calls the run process each time, also when its table has the row. Part 6 of
   [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) measures whether the code of the caller must
   read the table itself.
-- An address has no `<`, a program can not write `n + address` or `address - address`, and `Ptr{T}(n)` of a number and `pointer(values)` do not exist.
-  Julia has all of them.
+- An address has no `<`, a program can not write `n + address` or `address - address`, and `Ptr{T}(n)` of a number does not exist.
+  Julia has all of them. `pointer` takes an array of numbers, of addresses or of plain structs, and no text, no part of an array (`view`) and no array of other values.
 - `Ref{T}()` throws the `UndefRefError` for a type such as `String`, where Julia throws it at the first read. `Ref` is a struct and no abstract type, so `string(Ref(3))` gives `Ref{Int64}(3)`,
   and an index of an array gives no `Ref`: `Ref(values, 2)` does not exist. An address is no `Ref` either: `C_NULL isa Ref` is false, and `f(value::Ref{T}) where {T}` takes no `Ptr{T}`. In Julia, `Ptr{T}` is below `Ref{T}`.
 - `WeakRef(value)` needs a value. Julia also has `WeakRef()`, which is empty from the start: `WeakRef(nothing)` is the same.

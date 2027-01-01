@@ -580,6 +580,8 @@ function make_unmarked_code(maker::WrittenMaker, node::Node)::Any
         return make_update_code(maker, node)
     elseif kind == NODE_BREAK
         return make_code("break", Any[])
+    elseif is_preserve_block(node)
+        return make_preserve_code(maker, node)
     elseif kind == NODE_BLOCK && !is_enclosed_assignment(node)
         if node.name == NAME_SEMICOLON
             # A comment in `(first; second)` belongs to the statement around it.

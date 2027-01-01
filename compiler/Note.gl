@@ -603,6 +603,8 @@ end
 function is_statement_behind_arrow(value::Node)::Bool
     if value.kind == NODE_MARK
         return is_statement_behind_arrow(value.children[1])
+    elseif is_preserve_block(value)
+        return is_guard(value.children[2]) || is_statement_behind_arrow(value.children[2])
     end
     return has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value) || gives_no_value(value) || is_guard_without_value(value)
 end

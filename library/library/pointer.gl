@@ -1,0 +1,18 @@
+# The address of an array, for a program that reads and writes the memory of the array as C does.
+
+# The address of the first element. The array goes to a C function that gives back its first argument, so a search for free memory does not move the array any more. Only a variable or a
+# `GC.@preserve` keeps the array alive.
+function pointer(items::Vector{T})::Ptr{T} where {T}
+    address = ccall((:memmove, LIBC), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}, Int), items, items, 0)
+    return Ptr{T}(address)
+end
+
+# The elements of a matrix lie one column after the other, as in Julia.
+function pointer(matrix::Matrix{T})::Ptr{T} where {T}
+    return pointer(matrix.items)
+end
+
+# The address of the element at a place. As in Julia, nothing checks the place.
+function pointer(items::Array{T,N}, place::I)::Ptr{T} where {T, N, I<:Integer}
+    return pointer(items) + (Int(place) - 1) * sizeof(T)
+end

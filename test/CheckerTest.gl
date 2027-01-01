@@ -5461,7 +5461,7 @@ function find_first_wrong_address_statement(statements::Vector{StatementCase})::
     return find_first_wrong_case(cases)
 end
 
-# An address comes only from C, and `===` of two types of addresses is always false.
+# No address comes from a number, and `===` of two types of addresses is always false.
 function test_checker_finds_the_errors_of_the_operators_of_addresses()
     return find_first_wrong_address_statement([
         StatementCase("y = p === C_NULL", "`===` finds a Ptr{Int32} and a Ptr{Nothing} always different; write `==` to compare the two addresses"),
@@ -5478,8 +5478,8 @@ end
 function test_checker_finds_the_errors_of_the_types_of_addresses()
     rule = make_address_rule()
     return find_first_wrong_address_statement([
-        StatementCase("y = Ptr{UInt8}(x)", "Ptr{UInt8} needs another address, x gives Int; an address comes only from C, and a call of C takes an array or a text itself"),
-        StatementCase("y = Ptr{Int}(v)", "Ptr{Int} needs another address, v gives Vector{Int}; an address comes only from C, and a call of C takes an array or a text itself"),
+        StatementCase("y = Ptr{UInt8}(x)", "Ptr{UInt8} needs another address, x gives Int; the address of an array is `pointer(items)`, and a call of C takes an array or a text itself"),
+        StatementCase("y = Ptr{Int}(v)", "Ptr{Int} needs another address, v gives Vector{Int}; the address of an array is `pointer(items)`, and a call of C takes an array or a text itself"),
         StatementCase("y = Ptr{UInt8}(a)", "Ptr{UInt8} needs a value of an exact type, a gives Any; test it with `isa` first"),
         StatementCase("y = Ptr{Nobody}[]", "there is no type Nobody"),
         StatementCase("y = Ptr{Table}(p)", combine_texts(["Table is no type of a value of C; ", rule])),

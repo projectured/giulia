@@ -5743,6 +5743,11 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
             check_type_of!(checker, node.children[1], NAME_BOOL, user)
         end
         return NAME_NOTHING
+    elseif node.name == NAME_PRESERVE
+        for variable in node.children
+            find_value_type!(checker, variable)
+        end
+        return NAME_NOTHING
     end
     if node.name == NAME_APPLICABLE || node.name == NAME_HASMETHOD && is_function_question(checker.program, node)
         make_question_call!(checker.program.names, node)
@@ -6454,7 +6459,7 @@ function find_conversion_type!(checker::FunctionChecker, node::Node, type::Int)
     return node.name
 end
 
-# `Ptr{T}(address)` is the same address with another type. No other value becomes an address, so each address of a program comes from C.
+# `Ptr{T}(address)` is the same address with another type. No other value becomes an address.
 function find_address_conversion_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     if length(node.children) == 0
@@ -6467,7 +6472,7 @@ function find_address_conversion_type!(checker::FunctionChecker, node::Node)
         add_open_value_error!(checker, value, type, 0, get_text(names, node.name))
     elseif type != 0 && !is_address_type(names, type)
         add_check_error!(checker, node, combine_texts([get_text(names, node.name), " needs another address, ", describe_value(checker, value), " gives ",
-            get_text(names, type), "; an address comes only from C, and a call of C takes an array or a text itself"]))
+            get_text(names, type), "; the address of an array is `pointer(items)`, and a call of C takes an array or a text itself"]))
     end
     return find_type!(checker, node.name, node)
 end
