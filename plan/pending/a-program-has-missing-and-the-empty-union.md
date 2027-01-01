@@ -487,9 +487,9 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | `gaps-of-the-last-stops`: fault 682, small functions of the library | | not ready |
 | `types-with-parts-of-the-run`: fault 670 | | not ready |
 | `editor-forms`: the guide and a test for `Vector{Pair{Symbol}}` | edabdd766 | merged, f20ccc817 |
-| the comparison `program-changes` with a rename | | not ready, only files of the tests |
+| the comparison `program-changes` gives structs, fields and a function new names | 83ea143f8 | merged, a01fb4002 |
 | `tests-after-a-collect`, fault 665 | | not ready |
-| the last repair of fault 653 | 08e94eb7c or later | not ready. The final seed needs it |
+| the last repair of the faults 653 and 685, with the fifth join | 3f30cb279 | prepared as 23043f591 on the local branch `joined-language-6-fifth`. `compiler/NeededSlots.gl` needs both sides: the rules of 653, and the walk of fault 631 that reads each answer one time. Its tests and its price come before it goes into the join |
 
 **The second trial run at GitHub,** 53148104588, tests 2f425df40 with a new trial seed (e48064f6e). 34 of 39 jobs are green. `green` is red because four other jobs are red:
 
@@ -497,7 +497,7 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | --- | --- | --- | --- |
 | test files 5 of 17 | `CollectionSizeTest`: its table has each type of the library with a method of `Base.iterate`, and `SimpleVector` had no entry | 3ab473c13 | `CollectionSizeTest`, for each new type of the library with such a method |
 | test files 3 of 17 | `FirstCallTest`: one of its 15 checks gave no "passed" (fault 687). The file passes on this computer | open, in another session | `FirstCallTest` |
-| `reader`, seed 1011 | 897 of 1,000 random programs with macros were valid, and the comparison needs 900. The random programs had `@goto again` without a label, so both languages refused more of them | 0bf3eeab5: each random jump has its label | the 42 rounds of `reader`, for each change of `test/RandomMacro.jl` |
+| `reader`, seed 1011 | 897 of 1,000 random programs with macros were valid, and the comparison needs 900. The random programs had `@goto again` without a label, so both languages refused more of them | 0bf3eeab5: each random jump has its label. The 42 seeds have at least 922 valid programs now, and 935.6 in the mean | the 42 rounds of `reader`, for each change of `test/RandomMacro.jl` |
 | `types` | a request of `RequestTest` ends with an `UndefVarError` in Julia, and the comparison takes only requests with a value | d082f3fd7: the request stands in the list that the comparison does not run, and one with the same jump has a value | `types`, for each change of `test/RequestTest.jl` |
 
 **Two repairs of the merges after this seed:** `library/numbers` needs its lines in the order of the numbers, and a union of two versions does not keep it (35b8af15e). The reader calls `list_keywords` and `find_missing_keyword` since be337918e, so both functions are in `compiler/Node.gl`,
