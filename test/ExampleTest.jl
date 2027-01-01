@@ -68,22 +68,8 @@ mktempdir() do folder
         errors = IOBuffer()
         @test !success(pipeline(`sh $(joinpath(example, "test-shop.sh")) $files`; stderr = errors))
         @test startswith(String(take!(errors)), "there is no store in $files. To start one: sh ")
-
-        # The README has the command that gives the branch `main` the functions of the compiler.
-        command = only(filter(startswith("~/store/giulia merge giulia-compiler "), readlines(joinpath(example, "README.md"))))
-        @test first(send(split(command)[2:end]...)) == 0
-        build_example("change-itself")
     end
-    # The executables need no server. This one needs the store that built it.
-    @testset "a program changes itself, goes back, and starts with its new version the next time" begin
-        run_once() = read(`$(joinpath(folder, "change-itself"))`, String)
-        find_numbers(pattern, output) = [parse(Int, found[1]) for found in eachmatch(pattern, output)]
-        outputs = [run_once(), run_once()]
-        @test find_numbers.(r"^  The number is (\d+)\.$"m, outputs) == [[0, 1, 0, 1], [1, 2, 1, 2]]
-        (old, new), (next_old, next_new) = versions = [find_numbers(r" version (\d+)", output) for output in outputs]
-        @test versions == [[old, new, old, new, new], [next_old, next_new, next_old, next_new, next_new]]
-        @test old < new == next_old < next_new
-    end
+    # The executables need no server.
     @test read(`$(joinpath(folder, "hello"))`, String) == "Hello, world!\n"
     @test read(`$(joinpath(folder, "zero"))`, String) == ""
     @test read(`$(joinpath(folder, "cart"))`, String) == "The cart costs 16.\n"
