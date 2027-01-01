@@ -1219,6 +1219,18 @@ static void change_made_types(Program *program, int64_t forms_slot) {
     }
 }
 
+// Gives each type that the run made its name again, after a change of the program gave another name to a type of the program.
+void rename_made_types(void) {
+    Program *program = get_called_program();
+    for (int64_t place = 0; place < made_count; place++) {
+        made_name_bytes -= program->names[SLOT_LIMIT + 1 + place]->count;
+        free(program->names[SLOT_LIMIT + 1 + place]);
+        program->names[SLOT_LIMIT + 1 + place] = NULL;
+    }
+    for (int64_t place = 0; place < made_count; place++)
+        if (!program->names[SLOT_LIMIT + 1 + place]) program->names[SLOT_LIMIT + 1 + place] = write_made_name(program->table, &made_types[place]);
+}
+
 // Gives each new type its name, its description and the names of its fields.
 static void complete_new_types(char **table) {
     Machine *run = get_machine(table);

@@ -18,6 +18,7 @@ The number is that of a program of the store: a version that this process made, 
 - **A constant gets its value again** at its first use, when its computation can reach a definition that changed. When the program changes back, the constant has the object from before.
 - **The values stay.** An object that the old version made is an object of the new version too.
 - **A new struct comes with its first use.** A struct that somebody deleted and wrote again is another struct, also with the same text.
+- **A name follows `giulia rename`.** `string`, `typeof`, `fieldnames` and `nameof` give the names of the version of now, also for an object that an older version made.
 - **An object of a deleted struct stays.** A call of such an object, and `applicable` or `hasmethod` about it, give what the last version with the struct gives.
 
 ## Closures
@@ -46,7 +47,7 @@ A `ChangeException` has the reason as its `message`. Nothing changed then.
 | a function that waits on a stack has other code in the new version. The message names the function and the task. | try again when the function returned, for example in the next frame |
 | the program of the number does not have a function that waits. It belongs to another branch. | give the number of a version of this program |
 | the function that the file of the program starts with reaches an error in the new version, which another agent left there. The message names the definition and its errors. | repair the definition with an edit, and change to its version |
-| a struct has other fields, or other types above it. Fields in another order are other fields, and so is a field with another name, unless `giulia rename` gave it this name. A field that an edit took away and another edit wrote again is the same field. This is also so for a struct with type parameters such as `Wrap{T}`, when only the run made its types | give the new struct another name, because the process has objects of the old one |
+| a struct has other fields, or other types above it. Fields in another order are other fields, and so is a field with another name, unless `giulia rename` gave it this name. A field that an edit took away and another edit wrote again is the same field. This holds for each name that the field had in a version that ran. This is also so for a struct with type parameters such as `Wrap{T}`, when only the run made its types | give the new struct another name, because the process has objects of the old one |
 | a scoped value has another type than in a version that ran, also when a version between them did not have it | give the new constant another name, because `with` can hold a value of the old type. A definition that was deleted and written again is a new scoped value |
 | the build has no list of what its code read | build the program again |
 | a hook of new code or of an edit runs | wait for the end of this work |
@@ -78,8 +79,6 @@ A function in the main loop of a program always waits. So a program that changes
 - A constant or a closure that only new code brought is another one in each version that the process prepared before this new code.
 - In rare cases, two old closures of one place and one version are not the same with `===`.
 - The process never loses a struct. So a struct that new code brought refuses a later version where it has other fields, also when no object of it is left.
-- After `giulia rename` of a field of a struct with a type parameter, such as `Span{T}`, each function that reads the new name throws a `FieldError` in the program that runs, also for a new object. Change back
-  to the version before, or start the program again.
 - A function that waits for its first call can not get its machine code while the process makes the machine code of other code. This happens in a hook, and in the work on an edit itself. The call throws an exception.
   So a program that lets new code call `edit_program` or `change_program` names these functions in its own code, and then its file has them.
 

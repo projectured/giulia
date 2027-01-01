@@ -824,8 +824,101 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the run of the checks
 
+# A plain struct and one whose types only the run makes. Each of the two cells keeps a value of one of them.
+const NAMED_TEXT = """
+struct Item
+    name::String
+    count::Int
+end
+
+struct Wrap{T}
+    value::T
+end
+
+@noinline function hide_any(value)::Any
+    return value
+end
+
+@noinline function wrap(value::T) where {T}
+    return Wrap{T}(value)
+end
+
+@noinline function read_wrap(wrap::Wrap{T})::Any where {T}
+    return wrap.value
+end
+
+@noinline function read_any(value::Any)::Any
+    return value isa Wrap ? read_wrap(value) : value
+end
+
+@noinline function make_level_cell()
+    item = hide_any(Item("a", 3))
+    return Cell(() -> item)
+end
+
+@noinline function make_note_cell()
+    value = wrap(hide_any(Item("b", 4)))
+    return Cell(() -> value)
+end"""
+
+@noinline function make_renamed_version(old_name::String, new_name::String)::Int
+    return make_program_edit!(get_new_code(), "", 0, EditCommand("rename", [old_name, new_name], "")).version
+end
+
+# The names of the types and of the fields of some values.
+@noinline function check_names(cells::Vector{Cell}, item::String, wrapped::String)
+    for cell in cells
+        text = run_text("string(cells[1].compute(), \" \", typeof(cells[1].compute()), fieldnames(typeof(cells[1].compute())))", [cell], 0)
+        if text != item
+            check_text(text, wrapped)
+        end
+    end
+    return
+end
+
+# After a rename, each name is that of the new version, as in a new build, also for a value of an older version. The way back gives the older names again.
+function check_names_after_rename()
+    first = change_to_text(NAMED_TEXT)
+    old_names = ["Item(\"a\", 3) Item(:name, :count)", "Wrap{Item}(Item(\"b\", 4)) Wrap{Item}(:value,)"]
+    cells = [make_level_cell(), make_note_cell()]
+    check_names(cells, old_names[1], old_names[2])
+    change_and_check(make_renamed_version("Item.count", "pieces"))
+    push!(cells, make_level_cell())
+    check_names(cells, "Item(\"a\", 3) Item(:name, :pieces)", old_names[2])
+    check_text(run_text("string(cells[1].compute().pieces, cells[3].compute().pieces)", cells, 0), "33")
+    check_text(run_text("cells[1].compute().count", cells, 0), "another exception")
+    change_and_check(make_renamed_version("Wrap", "Cover"))
+    push!(cells, make_note_cell())
+    check_names(cells, "Item(\"a\", 3) Item(:name, :pieces)", "Cover{Item}(Item(\"b\", 4)) Cover{Item}(:value,)")
+    change_and_check(first)
+    check_names(cells, old_names[1], old_names[2])
+    check_text(run_text("string(cells[1].compute().count, cells[3].compute().count)", cells, 0), "33")
+    # The next edits build on the newest version, where the struct is `Cover`. One change goes over three of them.
+    make_renamed_version("Item", "Parcel")
+    make_renamed_version("Parcel.pieces", "parts")
+    change_and_check(make_renamed_version("Cover.value", "content"))
+    push!(cells, make_note_cell())
+    check_names(cells, "Parcel(\"a\", 3) Parcel(:name, :parts)", "Cover{Parcel}(Parcel(\"b\", 4)) Cover{Parcel}(:content,)")
+    return check_text(run_text("string(cells[1].compute().parts, cells[2].compute().content.name, cells[5].compute().content isa Parcel, \" \", read_any(cells[2].compute()), \" \", read_any(cells[5].compute()))", cells, 0), "3btrue Parcel(\"b\", 4) Parcel(\"b\", 4)")
+end
+
+# The same for a function as a value, and for a struct whose name only the new version writes.
+function check_name_of_renamed_function()
+    first = change_to_text("@noinline function add_step(number::Int)\n    return number + 1\nend\n\n@noinline function hide_any(value)::Any\n    return value\nend\n\n@noinline function make_level_cell()\n    step = hide_any(add_step)\n    return Cell(() -> step)\nend")
+    cells = [make_level_cell()]
+    name = "string(cells[1].compute(), \" \", nameof(cells[1].compute()), \" \", typeof(cells[1].compute()), \" \", cells[1].compute()(2))"
+    check_text(run_text(name, cells, 0), "add_step add_step typeof(add_step) 3")
+    change_and_check(make_renamed_version("add_step", "take_step"))
+    check_text(run_text(name, cells, 0), "take_step take_step typeof(take_step) 3")
+    change_to_text("struct Early\n    count::Int\nend\n\n@noinline function show_early(count::Int)\n    return string(hide_any(Early(count)), Early(count))\nend")
+    change_and_check(make_renamed_version("Early", "Late"))
+    check_text(run_text("show_early(1)", cells, 0), "Late(1)Late(1)")
+    change_and_check(first)
+    return check_text(run_text(name, cells, 0), "add_step add_step typeof(add_step) 3")
+end
+
 const CHANGE_CHECKS = Any[check_change_of_function, check_comparison_of_codes,
-                          check_change_of_copied_function, check_change_of_constant, check_change_of_struct, check_change_to_same_version, check_closure_of_version,
+                          check_change_of_copied_function, check_names_after_rename, check_name_of_renamed_function, check_change_of_constant, check_change_of_struct, check_change_to_same_version, check_closure_of_version,
                           check_constant_of_old_closure, check_same_closure, check_scoped_value, check_new_scoped_value, check_scoped_value_made_again, check_scoped_value_without_reader, check_scoped_value_of_new_code, check_scoped_value_of_with, check_deleted_function, check_counts_of_function, check_call_of_type, check_task_that_starts_later,
                           check_first_call_after_change, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,
                           check_large_result_of_new_code, check_struct_of_new_code, check_function_that_waits, check_tasks_that_wait, check_struct_that_changed, check_version_of_other_branch,

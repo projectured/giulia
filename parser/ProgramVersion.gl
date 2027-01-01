@@ -18,11 +18,15 @@ mutable struct ProgramVersion
     states::NumberMap                        # the state of each closure and of each constant that the process knows in the version, by its number in `VersionStates`
     scoped::Vector{String}                   # the slots `first DEPTH()` of the scoped values with another type than in `base`
     structs::Vector{String}                  # the types whose fields can be other ones than in `base`: the name of a struct with another text, and each type with other fields, such as `Box{Int}`
+    renamed::Vector{String}                  # the long numbers of the things with another name than in `base`, such as a struct or a field
     table::Int                               # the place of the table that the version left behind, or 0
+    last_use::Int                            # the number of changes of the program when the last change to the version was complete, or `NEVER_USED`. The version of the file starts with 0
 end
 
+const NEVER_USED = 0 - 1
+
 function make_program_version(program::Int, base::Int)
-    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), String[], String[], 0)
+    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), String[], String[], String[], 0, base == 0 ? 0 : NEVER_USED)
 end
 
 function copy_number_map(map::NumberMap)
@@ -87,6 +91,13 @@ function compare_version!(new_code::NewCode, place::Int)
     end
     for type in walk.structs
         push!(version.structs, get_text(bound.program.names, type))
+    end
+    for name in walk.things
+        thing = get_text(bound.program.names, name)
+        # A thing that only one of the two versions has gives no other name to a slot of the process.
+        if ask_shown_name(bound.program, name) != "" && ask_shown_name(old_bound.program, get_number!(old_bound.program.names, thing)) != ""
+            push!(version.renamed, thing)
+        end
     end
     if length(walk.codes) == 0 && length(walk.closures) == 0
         return

@@ -52,6 +52,7 @@ struct ProcessCode
     slot_texts::TextTable
     added::Vector{Int}                       # the slots that the table of now has from new code and from first calls, and not from the version
     type_versions::NumberMap                 # the version that gave the process the description of a type, or 0 for that of the file
+    type_starts::NumberMap                   # how many changes the program had when it got a type or a block `forms Box`, or 0 for one of the file
     constant_values::NumberMap               # the values that constants had in the table of now, by `make_constant_key`
     own_types::Vector{Int}                   # the structs that the process got while it runs
     type_texts::NumberMap                    # the hash of the description of each of them
@@ -102,6 +103,7 @@ mutable struct NewCode
     states::VersionStates
     readers::OwnReaders                      # on what the codes depend that the process made
     last_change::ChangeFacts
+    change_count::Int                        # how many times the program changed
     branch::String                           # the branch with the edits of this process, or "" before the first one
     edited::Int                              # the last program that an edit of this process made, or 0
 end
@@ -133,12 +135,12 @@ function open_new_code()
     ccall((:add_missing_entries, RUNTIME), Cvoid, ())
     return NewCode(own, make_store(), make_no_version(), make_no_version(), make_code_machine(find_processor()), make_text_table(), make_process_code(),
                    make_text_table(), Int[], Int[], RequestCode[], make_number_map(), Any[], false, false, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
-                   ChangeFacts(0, 0, 0, 0), "", 0)
+                   ChangeFacts(0, 0, 0, 0), 0, "", 0)
 end
 
 function make_process_code()
     process = ProcessCode(make_text_table(), Int[], Int[], CodeTable[], make_number_map(), make_number_map(), make_number_map(), make_text_table(), Int[], make_number_map(),
-                          make_number_map(), Int[], make_number_map(), Int[], Int[], Int[], make_number_map(), String[], String[])
+                          make_number_map(), make_number_map(), Int[], make_number_map(), Int[], Int[], Int[], make_number_map(), String[], String[])
     missing_entry = ccall((:get_missing_entry, RUNTIME), Int, ())
     add_named_code!(process, "no code", missing_entry, 0)
     add_named_code!(process, "waiting", missing_entry, 0)
@@ -847,6 +849,7 @@ function note_types!(new_code::NewCode, place::Int, slots::Vector{Int}, numbers:
         elseif has_slot_start(names, slots[index], FORMS_SLOT_START) && !has_file_slot(process, number) && find_value(process.type_versions, number) == 0
             push!(process.own_forms, number)
             set_value!(process.type_versions, number, place)
+            set_value!(process.type_starts, number, new_code.change_count)
         end
         if !is_type_slot(names, slots[index]) || codes[index] <= WAITING_CODE
             continue
@@ -860,6 +863,7 @@ function note_types!(new_code::NewCode, place::Int, slots::Vector{Int}, numbers:
         elseif !is_function_type(names, type)
             if find_value(process.type_texts, number) == 0 && !has_file_slot(process, number)
                 push!(process.own_types, number)
+                set_value!(process.type_starts, number, new_code.change_count)
             end
             if !has_file_slot(process, number)
                 set_value!(process.type_texts, number, compute_part_hash(find_slot_code!(program, slots[index])))
