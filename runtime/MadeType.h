@@ -603,7 +603,7 @@ static const int64_t *skip_made_form(const int64_t *form) {
 static void write_made_description(char **table, int64_t type);
 
 // The blocks `forms Box` that have another content since a change of the program.
-static bool is_changed_block[SLOT_LIMIT + 1];
+static LARGE_TABLE(is_changed_block) bool is_changed_block[SLOT_LIMIT + 1];
 
 // The tables of the older versions of a program that changed while it runs (`NewCode.h`). A value can go from a function of one version to that of another one, so each table has each type.
 static struct {
