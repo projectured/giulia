@@ -4225,6 +4225,7 @@ end
 - A method inside a struct that does not call `new` is a method of the struct as one outside of it, so a struct without a line `global` keeps its default constructor.
   Julia gives such a struct no default constructor, so only a call that stops in Julia gives another result.
 - A program can not have a function with the name `new`, because `new` is a function of the language. Julia allows it outside of a struct.
+- A program can not have an own `vcat`, `which` or `Missing`, or another definition with a name of the language. Julia allows it, and the own definition hides the one of `Base`. A method such as `Base.vcat(first::A) where {A}` is allowed ([decision 376](../../design/architecture-decisions.md#376-load-refuses-a-definition-with-a-name-of-the-language-and-later-an-own-definition-hides-it)).
 - A `struct` that can not change has [no empty field](#a-field-without-a-value) that is or holds an address. Julia allows it.
 - A `mutable struct` has no field with its own type: `next::Node` in `Node` gives the error `Node holds itself`. In Julia, `new()` can leave such a field empty and fill it later. `next::Union{Nothing,Node}` is possible.
 - A call with values of open types calls the run process each time, also when its table has the row. Part 6 of

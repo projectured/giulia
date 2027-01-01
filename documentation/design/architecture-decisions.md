@@ -8536,3 +8536,20 @@ add((a, (b, c)) = (1, (2, 3)), d = 4) = a + b + c + d
 - **A condition can not use such a name yet,** because the conditions run before the body. The error names the argument that needs a name.
 - **Rejected: a slot for each part.** Then `add((a, b))` and `add(a, b)` have the same slots, and a call with a list of two values finds no method.
 - **Shown by:** [ArgumentPartsTest.jl](../../test/ArgumentPartsTest.jl), which compares with stock Julia, and random methods in the comparisons `reader`, `printer` and `language`.
+
+## 376. `load` refuses a definition with a name of the language, and later an own definition hides it
+
+**Built** in [Load.gl](../../compiler/Load.gl) (`check_written_name!`) and [Edit.gl](../../compiler/Edit.gl) (`find_name_fault`) on the branch `load-refuses-taken-names` ([git.md](../package/server/git.md)). **The user** decided on 2027-01-01: "it's ok to do option A now and
+option B later when the whole giulia source code is in a store and everyhing is bound, no?" The answer was yes. Option A is the refusal, and option B is an own definition that hides the name of the language.
+
+A store can hold `struct Missing`, which an older version of Giulia took, and save it in git as `struct Missing₄`. The reader takes each name with a number as a name of the program. So without this rule, `load` takes the file, and a `Missing` without a number in
+the next edit means the type of the language and not this struct.
+
+- **`load` refuses what `set` and `rename` refuse:** a definition whose name is a word, a type or a function of the language, such as `struct Missing₄` or `function vcat₃(…)`. The reader gives the reason for all three commands.
+- **One answer names each such definition** with its file and its line, up to 100 of them, and says what to do: give it another name with `giulia rename` in the store that saved the files, and save them again. The store keeps nothing of the commit.
+- **A method with the prefix stays allowed,** such as `Base.vcat(first::A) where {A}`, and so does a name that only starts as one of the language, such as `Missing2`.
+- **It is a difference from Julia for now.** There, a module can have its own `vcat` or `Missing`, and the own definition hides the one of `Base`.
+- **Option B comes when the complete source of Giulia is in a store** and each name in it is bound to its definition. Today a name of the language is a fixed number, such as `NAME_MISSING`, and the parser, the reader and the compiler select by this number before they
+  know the definitions of the program. Option B needs the other order: the word in the text of a program is bound to the definition of this program first, and only a word without one means the thing of the language.
+- **Rejected for now: option B with the fixed numbers.** Each place that selects by such a number needs an own question if the program hides the name.
+- **Shown by:** `test_load_names_of_the_language`, `test_load_name_of_a_called_function_of_the_language` and `test_load_names_beside_the_language` in [LoadTest.gl](../../test/LoadTest.gl).
