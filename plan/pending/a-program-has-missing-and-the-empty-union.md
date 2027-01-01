@@ -452,8 +452,8 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 
 | Job | Cause | Repair | The test here |
 | --- | --- | --- | --- |
-| `library`, seed 7003 | fault 668: the server stops with "the index 0 is outside" in `set program --whole --all` | open | `comparison/compare.jl library 1 --seed 7003` |
-| `language`, seed 7001 | fault 668 | open | `comparison/compare.jl language 1 --seed 7001` |
+| `library`, seed 7003 | fault 668: the server stops with "the index 0 is outside" in `set program --whole --all`. The code for `xor(list...)` (aad672ae2) needs the value of each call, and an own `Base.xor` without a result gave none | the run stops at such a list with a reason of its own | `LanguageListTest` |
+| `language`, seed 7001 | fault 668 | as for `library` | `LanguageListTest` |
 | test files 1 of 15 | `GeneralAnswerServerTest`: fault 653, the count of the blocked functions after a load | comes with the repair of 653 | `GeneralAnswerServerTest` |
 | test files 2 of 15 | `LibraryOutsideTest` reads a group of the library that uses `range.gl`, and its list of groups did not have it | 42e385df6 | `LibraryOutsideTest` |
 | test files 3 of 15 | `LoadTest.gl` expected a wrong number of a program, and `CollectTest.gl` counted rows of answers without a state, which `collect` deletes since fault 573 | 937249d70 | `ServerSaveProgramTest` |

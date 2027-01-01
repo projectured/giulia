@@ -3885,6 +3885,7 @@ end
 | ``write the value before `...` in parentheses, …`` | `f(a == b...)`, where Julia reads `a == (b...)` |
 | ``an index with the elements of a list, such as `items[places...]`, …`` | `items[places...]` |
 | … ``with a list whose count only the run knows is not in the language yet`` | `div(items...)` and `-(items...)`, and `f(items...)` where a method of `f` has a type parameter |
+| … ``with a list is not in the language yet when a method that can fit has no `return` with a value`` | `xor(items...)` with more than two values, when the program has an own method of `xor` such as `function Base.xor(mark::Mark, flag::Bool) … end` without a result. In Julia, this method gives `nothing`. The run stops there only when the types that the compiler knows can select this method. |
 | ``the call of `new` with a list is not in the language yet; give it each value`` | `new(values...)`, `hasmethod(values...)`, `invoke(values...)`, `applicable(values...)`, `enumerate(values...)`, `zip(values...)` `===(values...)`, and the same for `!==`, `isa` and `<:` |
 | ``a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any}), …`` | the end of a run of `rate(items...)` for `[1, 2]` |
 | ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` and `f(a::Int = 1, ::Int)` |

@@ -283,13 +283,59 @@ function is_in_list_tree(checker::FunctionChecker)::Bool
 end
 
 # When a call in the made tree of a call with a list comes back without a value, the call with the list gives none. Then let no `return` have the value of its call, and return true: the
-# tree needs another check.
+# tree needs another check. An operator between more than two values needs the value of each call, so the run stops in the place of such a statement.
 function drop_list_results!(checker::FunctionChecker)::Bool
-    if !is_in_list_tree(checker) || !has_return_without_value(checker, checker.tree.children[3])
+    if !is_in_list_tree(checker)
+        return false
+    end
+    names = checker.program.names
+    name = find_function_name(checker.program, get_spread_call(names, checker.slot))
+    if joins_values(name) && stop_lost_values!(checker, checker.tree.children[3], get_text(names, name))
+        return true
+    elseif !has_return_without_value(checker, checker.tree.children[3])
         return false
     end
     drop_returned_values!(checker.tree.children[3])
     return true
+end
+
+# In the made tree of the operator `name`, put a stop in the place of the first statement in each block that needs the value of a call which comes back without one, and let the block
+# end there. Return whether there is one.
+function stop_lost_values!(checker::FunctionChecker, block::Node, name::String)::Bool
+    is_changed = false
+    for place in 1:length(block.children)
+        statement = block.children[place]
+        if needs_lost_value(checker, statement)
+            stop = make_node(NODE_STOP, get_number!(checker.program.names, combine_texts(["the call of `", name,
+                "` with a list is not in the language yet when a method that can fit has no `return` with a value"])), Node[])
+            stop.target = STOP_NOT_YET
+            kept = Node[]
+            for index in 1:(place - 1)
+                push!(kept, block.children[index])
+            end
+            push!(kept, stop)
+            block.children = kept
+            return true
+        end
+        for child in statement.children
+            if child.kind == NODE_BLOCK && stop_lost_values!(checker, child, name)
+                is_changed = true
+            end
+        end
+    end
+    return is_changed
+end
+
+# Whether a statement needs the value of a call in it that comes back without one. A `return` of the call itself can go without it, and a block in the statement has statements of its own.
+function needs_lost_value(checker::FunctionChecker, node::Node)::Bool
+    for child in node.children
+        if child.kind == NODE_BLOCK
+            continue
+        elseif child.type == NAME_NOTHING && node.kind != NODE_RETURN && child.kind != NODE_STOP && !is_listed(checker.never_calls, child) || needs_lost_value(checker, child)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether the call of a `return` comes back without a value.

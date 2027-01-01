@@ -146,6 +146,13 @@ end
     program = compile_program(CALL_LIBRARY * "\n" * LANGUAGE_LIST_HEAD * "function use(text::String)\n    return string(join_plus(Flags(1)))\nend\n")
     result = only(run_calls(program, ["use" => "ab"]))
     @test result.outcome == Giulia.stopped && contains(result.text, "with a list of one value that is no number is not in the language yet")
+    # In Julia, the own method is not called here, and each run gives a number. The call of a value of an open type with two values has the same limit.
+    own_method = "struct Mark\n    bits::Int\nend\nfunction Base.xor(mark::Mark, flag::Bool)\n    mark.bits == 99 && println(\"no\")\nend\n"
+    uses = ["typed" => "join_xors(1, 2, 8)", "values" => "xor(Any[7, 2, 8]...)", "value" => "hide(xor)(7, 2, 8)"]
+    program = compile_program(CALL_LIBRARY * "\n" * LANGUAGE_LIST_HEAD * own_method * join("function use_$name(text::String)\n    return string($use)\nend\n" for (name, use) in uses))
+    for result in run_calls(program, ["use_$name" => "ab" for (name, _) in uses])
+        @test result.outcome == Giulia.stopped && contains(result.text, "`xor` with a list is not in the language yet when a method that can fit has no `return` with a value")
+    end
     find_messages(statement) = last.(find_errors(ask_about("function use(values::Int...)\n    return $statement\nend\n")))
     @test find_messages("-(values...)") == ["the call of `-` with a list whose count only the run knows is not in the language yet"]
 end
