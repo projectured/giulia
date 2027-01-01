@@ -6954,7 +6954,7 @@ value is such a tuple. The points below are proposals of the assistant. A tuple 
 - **Rejected: a second code for each method, which only a call with a tuple enters.** Each general code gets one more function, and the test needs only a few instructions beside the selection.
 - **Rejected: the number of the exact type in front of each tuple.** Each tuple that goes to an open place would pay for the search, also when nobody asks for its type.
 - **Not in the language yet:** the type of a tuple with a `Val` whose value only the run knows. The run ends there, and no `catch` takes this end.
-- **Shown by:** [TupleTypeTest.jl](../../test/TupleTypeTest.jl), which compares each form with stock Julia, and "an executable gives the exact type of a tuple that only the run knows" in
+- **Shown by:** [TupleTypeTest.jl](../../test/TupleTypeTest.jl) and [TupleTypeUseTest.jl](../../test/TupleTypeUseTest.jl), which compare each form with stock Julia, and "an executable gives the exact type of a tuple that only the run knows" in
   [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
 
 ## 284. The methods that can fit a call are an answer of the store
