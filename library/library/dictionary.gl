@@ -415,7 +415,7 @@ function empty!₆₈₇₁(dictionary::D)::D where {D<:StoredDict}
 end
 
 # The program expects `count` entries. Each list of a dictionary grows by two times when it is full, so the hint changes nothing.
-function sizehint!₇₁₆₈(dictionary::D, count::Int)::D where {D<:AbstractDict}
+function sizehint!₇₁₆₈(dictionary::D, count)::D where {D<:AbstractDict}
     return dictionary
 end
 
