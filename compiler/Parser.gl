@@ -2451,7 +2451,7 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     elseif name == NAME_SCOPED_VALUE && length(arguments) == 1 && (arguments[1].kind == NODE_TYPED_VALUE || arguments[1].kind == NODE_TYPED_NAME)
         # In the tree, a value with a type is the first value of `ScopedValue{Int}(0)`, so `ScopedValue(0::Int)` and `ScopedValue(x::Int)` can not have the same tree.
         return finish_other(parser, start, SCOPED_VALUE_FORM)
-    elseif called.kind == NODE_PARAMETERS && called.name == NAME_SCOPED_VALUE && length(arguments) == 1 && arguments[1].kind == NODE_KEYWORD
+    elseif called.kind == NODE_PARAMETERS && called.name == NAME_SCOPED_VALUE && length(arguments) == 1 && (arguments[1].kind == NODE_KEYWORD || arguments[1].kind == NODE_SPLAT)
         return finish_other(parser, start, SCOPED_VALUE_FORM)
     elseif called.kind == NODE_PARAMETERS && called.name == NAME_SCOPED_VALUE && length(called.children) == 1 && length(arguments) == 1 && length(values) == 2
         # `ScopedValue{Int}(0)` has its written type at its value.
@@ -2952,7 +2952,7 @@ function parse_index!(parser::Parser, start::Token, object::Node)::Node
         return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [object])
     elseif is_list && length(values) == 1 && is_list_loop(values[1]) && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
         return finish_list_rule(parser, start, object, values[1])
-    elseif is_list && has_joined_parts(values) && !was_in_index && has_end_inside(values[1], 1)
+    elseif is_list && has_joined_parts(values) && !was_in_index && has_end_without_index(values[1])
         return finish_other(parser, start, LAST_INDEX_FORM)
     elseif is_list && has_joined_parts(values)
         return finish_joined_parts(parser, start, [object], values[1].children)
@@ -3528,6 +3528,8 @@ function parse_task!(parser::Parser)::Node
         has_pool = count == 2 && task_name == NAME_SPAWN && is_pool(parser.names, arguments[1])
         if count != 1 && !has_pool || arguments[count].kind == NODE_KEYWORD
             return finish_other(parser, start, form)
+        elseif arguments[count].kind == NODE_SPLAT
+            return finish_other(parser, start, REST_FORM)
         end
         # The closure ends before the `)`.
         place = parser.place - 2
@@ -5309,6 +5311,8 @@ function parse_constant!(parser::Parser)::Node
     elseif target.kind != NODE_NAME && target.kind != NODE_TYPED_NAME || target.name == 0 || value.kind == NODE_ASSIGNMENT
         # In Julia, `const FIRST = second = 1` makes `second` a variable of the module. The target `::Int` has no name.
         return finish_other(parser, start, CONSTANT_FORM)
+    elseif value.kind == NODE_LIST_CALL && value.name == NAME_SCOPED_VALUE && has_kind(value.children, NODE_SPLAT)
+        return finish_other(parser, start, SCOPED_VALUE_FORM)
     elseif value.kind == NODE_CALL && value.name == NAME_SCOPED_VALUE
         first_value = find_only_value(value)
         if target.kind == NODE_TYPED_NAME || first_value.kind == NODE_NONE
