@@ -217,6 +217,12 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     # `.+(a, b, c)` is one call with three elements, also in the text `(+).(a, b, c)`.
     calls = (".+(a, b, c)", "(+).(a, b, c)", ".*(a, b, c, 4)", "(*).(a, b, c, 4)", "a .+ b .+ c", ".+(a .+ b, c, a)", "a .+ .*(a, b, c)", ".+(+(a, b, c), b, c)")
     @test compare_readers("function f(a, b, c)\n return $call\nend" for call in calls) == (; accepted = length(calls), rejected = 0, stricter = 0, different = 0)
+    # A list behind an operator has the values of a call, so no space stands before it. One value in parentheses can stand behind a space.
+    signs_of_one = ("-", "+", "!", "~", ".-", ".+", ".!", ".~")
+    lists = ["function f(a, b)\n return $sign $list\nend" for sign in signs_of_one for list in ("(a, b)", "(a,)", "()", "(a...)", "(; a)", "(a, b) -> a")]
+    @test compare_readers(lists) == (; accepted = 0, rejected = length(lists), stricter = 0, different = 0)
+    values = ["function f(a, b)\n return $sign $value\nend" for sign in ("-", "+", "!", ".-", ".+", ".!") for value in ("(a)", "(a + b)", "((a, b))")]
+    @test compare_readers(values) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
     result = compare_readers(dotted)
     @test result.different == 0 && result.accepted > 1000
     # The same for a task without parentheses, whose value ends at a space before the first comma and behind it.
