@@ -1040,8 +1040,9 @@ Any[x for x in items if x !== nothing]          # the written type of the elemen
 
   Only the run knows the type of such a list, and the compiler knows a type above it: `Vector{<:Item}` for elements below `Item`, and `Vector` for elements of the type `Any`. So `list[1]` has the type `Item` or `Any`, and a call with the list
   selects its method in the run.
-- **The nearest type can be one that the language does not have,** and then the run ends with the message of the limit. Two tuples with the same names and different types, or with different names and the same types, have such a type. The run also does not make the type
-  `Pair{Int}` for two pairs such as `1 => "a"` and `1 => 2`, though a program can write this type. Write the type before the `[`, as in `Any[x for x in items]`.
+- **The nearest type can be one that the language does not have,** and then the run ends with the message of the limit. Two tuples with the same names and different types, or with different names and the same types, have such a type. Write the type before the
+  `[`, as in `Any[x for x in items]`.
+- **Two pairs such as `:a => 1` and `:a => "b"` have the type `Pair{Symbol}`,** so the list is a `Vector{Pair{Symbol}}`, as in Julia. A method with an argument of this type takes the list, and so does `Vector{<:Pair}`.
 - **A tuple with names needs its type in a text of the program,** as at `typeof(value)`. Without it, the run ends with the message of the limit.
 - **An empty list of an open type has the type that the compiler knows for the element** ([decision 288](../../design/architecture-decisions.md#288-an-empty-list-from-a-rule-has-the-type-that-the-compiler-knows)). Julia takes the type that its own
   compiler finds, and the two can be different: for an empty `numbers::Vector{Any}`, `[x + 0.5 for x in numbers]` is an `Any[]` in Julia and a `Float64[]` here. Write the type before the `[` when it is important.
