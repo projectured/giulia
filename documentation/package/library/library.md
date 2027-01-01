@@ -184,6 +184,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/some.gl](../../../library/library/some.gl) | `something`, `Some` with `==`, `isequal` and `hash` | one to four values, of which `something` gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
 | [library/code.gl](../../../library/library/code.gl) | `GlobalRef` with `mod`, `name`, `==` and `hash` | [a name of a module](#a-name-of-a-module), as in `GlobalRef(Core, :x)` of Julia |
+| | `svec`, `SimpleVector` with `length`, `isempty`, an index, a loop, `keys`, `eltype` and `==` | [a list that does not change](#a-list-that-is-no-tuple), as `Core.svec` of Julia makes it |
 | | `isnothing` | a value of each type |
 | [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing` | [a value that is not known](#missing), a type, one to four values, and a list |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, `length`, `firstindex`, `lastindex`, `reverse`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
@@ -1159,6 +1160,23 @@ repr(GlobalRef(mod, :+))                     # :(Core.:+)
 - **Two of them are equal** when their modules are the same value and their names are the same, as in Julia. Equal ones have the same hash.
 - **The print is that of Julia,** also for a name that is an operator or a word of the language, such as `Core.:(==)` and `Core.var"if"`.
 - **The field `mod` takes each value,** because the library has no type for a module. A program gives a value of its own there, and the print of this value is the text before the point.
+
+## A list that is no tuple
+
+`svec(a, b)` makes a `SimpleVector`, the list that Julia uses inside its own code. It can not change, and it is no tuple and no array:
+
+```julia
+parts = svec(nothing, 3)
+length(parts)                                # 2
+parts[2]                                     # 3
+parts == svec(nothing, 3)                    # true
+parts == (nothing, 3)                        # false
+string(parts)                                # svec(nothing, 3)
+```
+
+- **An item can have each type,** so the type of `parts[2]` is `Any`. `parts[1:1]` is a new `SimpleVector`.
+- **Two lists are equal** when they have the same length and each item is `==` to the one at the same place.
+- **What is missing:** `first`, `last`, `map` and `in` with such a list, and `a, b = parts`. Julia has the name `svec` only in its module `Core`, and prints the type as `Core.SimpleVector`.
 
 ## The tasks
 

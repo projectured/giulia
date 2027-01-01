@@ -50,3 +50,82 @@ function Base.show(io::IO, reference::GlobalRef)::Nothing
     print(io, ":(", reference, ')')
     return nothing
 end
+
+# A list of values that does not change, as `Core.svec(1, "a")` of Julia makes it. It is no tuple and no array.
+struct SimpleVector₅₈₉₄₉
+    items₅₈₉₅₃::Tuple
+end
+
+function svec₅₈₉₅₀(items...)::SimpleVector
+    return SimpleVector(items)
+end
+
+function Base.length(vector::SimpleVector)::Int
+    return length(vector.items)
+end
+
+function firstindex₇₁₇₃(vector::SimpleVector)::Int
+    return 1
+end
+
+function Base.lastindex(vector::SimpleVector)::Int
+    return length(vector)
+end
+
+function isempty₆(vector::SimpleVector)::Bool
+    return length(vector) == 0
+end
+
+function eltype₇₁₉₃(::Type{SimpleVector})
+    return Any
+end
+
+function keys₇₁₅₃(vector::SimpleVector)
+    return OneTo(length(vector))
+end
+
+function Base.getindex(vector::SimpleVector, place::Int)
+    if !(1 <= place <= length(vector))
+        throw(BoundsError(vector, place))
+    end
+    return vector.items[place]
+end
+
+function Base.getindex(vector::SimpleVector, places::A)::SimpleVector where {A<:AbstractVector{Int}}
+    return svec(Any[vector[place] for place in places]...)
+end
+
+function Base.iterate(vector::SimpleVector, place::Int = 1)
+    if place > length(vector)
+        return nothing
+    end
+    return (vector[place], place + 1)
+end
+
+function Base.:(==)(one::SimpleVector, other::SimpleVector)::Bool
+    if length(one) != length(other)
+        return false
+    end
+    for place in 1:length(one)
+        if !(one[place] == other[place])
+            return false
+        end
+    end
+    return true
+end
+
+function Base.show(io::IO, vector::SimpleVector)::Nothing
+    print(io, "svec(")
+    for place in 1:length(vector)
+        if place > 1
+            print(io, ", ")
+        end
+        show(io, vector[place])
+    end
+    print(io, ')')
+    return nothing
+end
+
+function Base.hash(vector::SimpleVector, seed::UInt64)::UInt64
+    return hash(vector.items, xor(seed, 0x6c1d8b2a9f4e7035))
+end

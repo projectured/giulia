@@ -1,4 +1,4 @@
-# The values that Julia has for code: `GlobalRef`. Stock Julia runs the same calls with its own types.
+# The values that Julia has for code: `GlobalRef` and `Core.svec`. Stock Julia runs the same calls with its own types.
 
 load_helpers("LibraryCalls")
 
@@ -17,6 +17,7 @@ const CODE_LIBRARY = CALL_LIBRARY * read_groups("operator.gl", "codeunits.gl", "
     """
 
 const CODE_HEAD = """
+    using Core: svec
     get_module(name) = getfield(Main, name)
     """
 
@@ -37,21 +38,38 @@ const CODE_FUNCTIONS = """
     function compare_open_values(one, two)::String
         return string(one == two, one === two, isequal(one, two), hash(one) == hash(two), length(Set(Any[one, two])))
     end
+    function count_items(items)::Int
+        count = 0
+        for item in items
+            count += item === nothing ? 1 : 10
+        end
+        return count
+    end
     """
 
 const REFERENCE = "GlobalRef(get_module(:Core), :x)"
+const LIST = "svec(nothing, 3)"
 
 "Two values that are equal in Julia, or that differ in one part."
-const CODE_PAIRS = [REFERENCE => REFERENCE, REFERENCE => "GlobalRef(get_module(:Base), :x)", REFERENCE => "GlobalRef(get_module(:Core), :y)", REFERENCE => ":x"]
+const CODE_PAIRS = [REFERENCE => REFERENCE, REFERENCE => "GlobalRef(get_module(:Base), :x)", REFERENCE => "GlobalRef(get_module(:Core), :y)", REFERENCE => ":x", "svec()" => "svec()", LIST => LIST, LIST => "svec(nothing, 4)",
+                    LIST => "svec(nothing)", "svec(1, 2)" => "(1, 2)", "svec(1, 2)" => "[1, 2]", "svec(:a, \"b\", 'c')" => "svec(:a, \"b\", 'c')", "svec(svec(:a))" => "svec(svec(:a))",
+                    "svec(NaN)" => "svec(NaN)", "svec(0.0)" => "svec(-0.0)"]
 
 const CODE_CALLS = [["string($one == $two)" for (one, two) in CODE_PAIRS]; ["compare_open_values($one, $two)" for (one, two) in CODE_PAIRS];
-                    "$REFERENCE.name"; "$REFERENCE.mod"; "[$REFERENCE]"; "($REFERENCE, 1)"; "Dict($REFERENCE => 1)[$REFERENCE]"; "Any[$REFERENCE][1] == $REFERENCE"]
+                    "$REFERENCE.name"; "$REFERENCE.mod"; "[$REFERENCE]"; "($REFERENCE, 1)"; "Dict($REFERENCE => 1)[$REFERENCE]"; "Any[$REFERENCE][1] == $REFERENCE";
+                    ["$name($LIST)" for name in ("length", "isempty", "firstindex", "lastindex", "collect", "count_items", "string", "repr", "typeof", "eltype", "keys")];
+                    ["$LIST[$place]" for place in ("1", "2", "end", "[2, 1]", "1:1", "2:end", "3:2")];
+                    "svec(1, 2) == svec(1.0, 2)"; "svec([1], \"a\") == svec([1], \"a\")"; "svec([1]) === svec([1])"; "isempty(svec())"; "svec()"; "repr(svec(\"a\", 'b', :c, svec(), 1.5, 0x01))";
+                    "[$LIST]"; "($LIST, 1)"; "[item for item in $LIST]"; "($LIST...,)"; "svec([1, 2]..., 3)"; "$LIST isa Tuple"; "$LIST isa AbstractVector"]
 
 "Bodies that give the texts of ten values each. So the program has fewer functions, and the test costs less."
 write_bodies(calls) = ["return join([$(join(string.("string(", part, ")"), ", "))], \"\\n\")" for part in Iterators.partition(calls, 10)]
 
-const CODE_BODIES = ["names = $(repr(String.(CODE_NAMES)))\nreturn describe_names(names)"; write_bodies(CODE_CALLS)]
+const CODE_BODIES = ["names = $(repr(String.(CODE_NAMES)))\nreturn describe_names(names)"; write_body("$LIST[0]"); write_body("$LIST[3]"); write_bodies(CODE_CALLS)]
 
-@testset "a GlobalRef" begin
-    @test compare_bodies(CODE_LIBRARY, CODE_FUNCTIONS, CODE_BODIES; julia_head = CODE_HEAD) == []
+# The type of a list stands in the module `Core` of Julia.
+forget_module(text) = replace(text, "Core.SimpleVector" => "SimpleVector")
+
+@testset "a GlobalRef and a svec" begin
+    @test compare_bodies(CODE_LIBRARY, CODE_FUNCTIONS, CODE_BODIES; julia_head = CODE_HEAD, forget = forget_module) == []
 end

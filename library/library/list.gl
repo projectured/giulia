@@ -18,6 +18,8 @@ function Base.length(items::A)::Int where {A<:AbstractVector}
     return size(items)[1]
 end
 
+function firstindex₇₁₇₃ end
+
 function firstindex₇₁₇₃(items::A)::Int where {A<:AbstractVector}
     return 1
 end
