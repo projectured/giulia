@@ -491,7 +491,7 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | `tilde-in-the-comparison`: the comparison of the readers knows `~` with one value, and `[a ~b]` and `[a -1 [b]]` are as in Julia, faults 694 and 695 | 9c284f4c6 | merged, 9537510ea |
 | `ProcessServerTest` has the programs that a server, an instance and an executable start | 0f558cdc3 | `ProcessTest` needed 97 % of its limit, and it needs 59 % now |
 | the key of the prepared store has the server of the build | f3692d87e | A build keeps the numbers of its functions from the build before it. So the same files can give another compiler hash, and the tests took a store of the other one |
-| `types-with-parts-of-the-run`: a tuple type, a union, a new list and a type behind a variable take a type that only the run knows, fault 670 | 9af67c941 | merged, 65e928138. `TupleTypeTest` is near its limit, and its author splits the file |
+| `types-with-parts-of-the-run`: a tuple type, a union, a new list and a type behind a variable take a type that only the run knows, fault 670 | 9af67c941 | merged, 65e928138. `TupleTypeTest` needed 84 to 97 % of its limit, so `TupleTypeUseTest` has a part of its checks (0aed73ef4) |
 | `editor-forms`: the guide and a test for `Vector{Pair{Symbol}}` | edabdd766 | merged, f20ccc817 |
 | the comparison `program-changes` gives structs, fields and a function new names | 83ea143f8 | merged, a01fb4002 |
 | `tests-after-a-collect`, fault 665 | | not ready |
