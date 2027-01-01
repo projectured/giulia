@@ -119,8 +119,8 @@ function get_new_code()::NewCode
         return nothing
     end
     # The code of this function must be in the file of the program, because no other code can wait for its first call before.
-    add_waiting_code!()
-    faults = compile_given_code!(new_code, "", String[], String[], combine_texts([string(nameof(add_waiting_code!)), "()"]))
+    add_waiting_code!(0, 0)
+    faults = compile_given_code!(new_code, "", ["number", "address"], ["Int", "Int"], combine_texts([string(nameof(add_waiting_code!)), "(number, address)"]))
     if length(faults.lines) > 0
         error(combine_texts(["new code can not run: ", faults.messages[1]]))
     end
