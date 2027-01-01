@@ -418,6 +418,19 @@ function list_part_names(names::TextTable, tuple::Node)
     return found
 end
 
+# Whether two trees have the same kinds and names of nodes. The places in the text, and what a check writes into a node, can differ.
+function is_same_tree(tree::Node, other::Node)::Bool
+    if tree.kind != other.kind || tree.name != other.name || length(tree.children) != length(other.children)
+        return false
+    end
+    for index in 1:length(tree.children)
+        if !is_same_tree(tree.children[index], other.children[index])
+            return false
+        end
+    end
+    return true
+end
+
 # Number a node and all that is in it, from `number` on. Return the next number.
 function number_nodes!(node::Node, number::Int)::Int
     node.number = number
