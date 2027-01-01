@@ -393,6 +393,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `OpenStep.jl` | the check that the machine code of a function has a step for an open type exactly when its fact "exact types" says so |
 | `CallDepths.jl` | the check in stock Julia that no more calls wait inside a call than the depth that the compiler finds, and random programs with cycles of calls and declared depths |
 | `KeptObjects.jl` | the check in stock Julia that the result and the arguments of a call hold only what the summary of the method says, random programs of objects for it, and the check that the machine code of a method takes memory only where the fact "makes nothing" says so, and no more bytes than the facts of the method say |
+| `OpenPartPrograms.jl` | the library and the comparison with stock Julia for the two files about the use of a name of an open value, `OpenPartTest` and `OpenPartTypeTest` |
 | `StepProcess.jl`, `StepSamples.c` | the run process that stops after each instruction, and compares the list of a sample with the calls and the returns that ran |
 | `MemorySearch.c` | a process without a program that leaves the addresses of dead values on the stack and searches. `MemorySearchTest.jl` compiles it with `build_test_process` of `StepProcess.jl` |
 | `SlotComparison.jl` | random methods with type parameters: two of them have one slot when stock Julia finds their types equal |

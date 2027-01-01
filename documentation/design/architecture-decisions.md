@@ -5994,7 +5994,7 @@ find_entry((spans = [], by_key = entries), key)
 - **The facts say that such a read can make a value:** a part gets a box. A field of a type that needs no box gets none.
 - **`uses` and `rename` do not change.** A part has no number, so a new name of a field reaches no tuple, and the use stays in `open_uses`.
 - **A name that no struct has** gets a warning ([decision 340](#340-a-field-that-no-struct-has-gets-a-warning-when-a-tuple-can-have-it)).
-- **Shown by:** [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) in the store, in an instance and in an executable, and
+- **Shown by:** [OpenPartTest.jl](../../test/OpenPartTest.jl) and [OpenPartTypeTest.jl](../../test/OpenPartTypeTest.jl) beside stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) in the store, in an instance and in an executable, and
   [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
 
 ## 253. Each type asks one time whether an own method for properties can take it
@@ -7962,7 +7962,7 @@ get_size((size = "text",))     # "text". With the type `Int` for the use, the ru
   `size` of another type. Each error names what to write, and a test takes this way out for each of these texts.
 - **Rejected: the type of the fields, as [decision 164](#164-a-tuple-with-names-has-the-type-of-julia) had it,** "because a tuple is rare there and a field of a struct is not". The run then ends for a tuple with a part of another type, where Julia gives a value.
 - **Shown by:** "a use takes a part of each type, also when all fields with the name have one type" and "a read gives `Any` when a tuple with names can be the value, and else the type of the fields" and
-  "a write into a value of the type `Any` has the type of the fields" and "the error of a value of an open type names a way out that works" in [OpenPartTest.jl](../../test/OpenPartTest.jl).
+  "a write into a value of the type `Any` has the type of the fields" and "the error of a value of an open type names a way out that works" in [OpenPartTypeTest.jl](../../test/OpenPartTypeTest.jl).
 
 ## 340. A field that no struct has gets a warning when a tuple can have it
 
@@ -7985,7 +7985,7 @@ get_width(label) = label.widht                # a wrong name: a warning at the e
 - **Price:** a wrong name is no error of the edit any more. An agent sees the warning in the answer of its edit.
 - **Rejected: an error, but not when a tuple in the text of the program has the name.** The function is then refused until this text comes, and each edit has to keep a list of the names in all tuples.
 - **Rejected for now: the nearest name of a field in the warning.** The store has no list of all names of fields, and the server loads a thing of a program only when it needs it. No other message about a missing name has it.
-- **Shown by:** "a field that no struct has gets a warning, and a tuple can have it" in [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, and `test_checker_warns_about_a_field_that_no_struct_has` in [CheckerTest.gl](../../test/CheckerTest.gl).
+- **Shown by:** "a field that no struct has gets a warning, and a tuple can have it" in [OpenPartTypeTest.jl](../../test/OpenPartTypeTest.jl) beside stock Julia, and `test_checker_warns_about_a_field_that_no_struct_has` in [CheckerTest.gl](../../test/CheckerTest.gl).
 
 ## 341. A name of a field in a loop is a symbol or a number
 
