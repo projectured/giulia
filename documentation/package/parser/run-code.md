@@ -139,7 +139,7 @@ The language has no modules, so the names of the compiler are names of the progr
 | `function add_text!` | `compiler_add_text!` |
 | `const LIBC` | `COMPILER_LIBC` |
 
-Only the names that a program uses have none: `Code`, `CodeException`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store`, [`ask_program`, `edit_program`, `ProgramEdit`, `EditException`](program-edit.md), [`change_program`, `ChangeException`](program-change.md), [`build_program`, `BuildException`](program-build.md) and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
+Only the names that a program uses have none: `Code`, `CodeException`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store`, [`ask_program`, `edit_program`, `ProgramEdit`, `EditException`](program-edit.md), [`change_program`, `ChangeException`, `get_program_version`](program-change.md), [`build_program`, `BuildException`](program-build.md) and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
 
 - The prefix goes to **each** name that the files define, because a program can define any name. A list of the names that meet today is not enough.
 - A field and a variable with the name of a definition get the prefix too. So the server needs no types to write the names, and each use still finds its own definition.
