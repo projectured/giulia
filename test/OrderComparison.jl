@@ -463,16 +463,6 @@ function compare_order_states(send, counts, context, state, expected)
         text, other = (foldl((text, (_, hide)) -> hide(text), ORDER_CAUSES; init = text) for text in (text, other))
         println("$context: $place\n$(cut_same_part(text, other))\nthe first branch:\n$(cut_same_part(other, text))\n")
     end
-    # A program keeps the answer about the code of a method for exact types also when an edit takes the call away that needed it, and `callers` then names this method.
-    function has_old_callers(slot, text, other)
-        lists = [(found = match(r"\"callers\": \[(.*?)\]", shown); found === nothing ? [] : split(strip(found[1], '"'), "\", \"")) for shown in (text, other)]
-        hide(shown) = replace(shown, r"\"callers\": \[.*?\]" => "")
-        has_exact_code(state, caller) = any(((name, _),) -> startswith(name, "$caller where {"), keys(state.answers))
-        is_old = hide(text) == hide(other) && all(caller -> has_exact_code(state, caller) && !has_exact_code(expected, caller), setdiff(lists...)) &&
-                 all(caller -> has_exact_code(expected, caller) && !has_exact_code(state, caller), setdiff(reverse(lists)...))
-        counts[:old_callers] += is_old
-        return is_old
-    end
     for slot in union(keys(state.texts), keys(expected.texts))
         text, other = get(state.texts, slot, ""), get(expected.texts, slot, "")
         text == other || report("the text of $slot", text, other)
@@ -485,7 +475,7 @@ function compare_order_states(send, counts, context, state, expected)
         text, other = getfield(state, name)[slot], getfield(expected, name)[slot]
         # The state has the text of each definition already, and that of a struct has its inner methods in the order in which they came.
         hide(text) = replace(text, r"\"program\": \d+" => "", r"# program \d+" => "", r"\"text\": \"(?:[^\"\\]|\\.)*\"" => "")
-        compare_order_texts(counts, slot, hide(text), hide(other)) || name == :shown && has_old_callers(slot, hide(text), hide(other)) || has_same_errors(slot) ||
+        compare_order_texts(counts, slot, hide(text), hide(other)) || has_same_errors(slot) ||
             report("the $name of $slot", text, other)
     end
     for (key, answer) in expected.answers
@@ -609,7 +599,7 @@ Fill four branches with `count` random programs in four orders, compare them, an
 numbers come from `random` too, so a round has the same differences each time.
 """
 function compare_orders(random, count)
-    counts = Dict(name => 0 for name in (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :old_callers, :edits, :refused, :compiled, :same_code, :ran, :unsure, :different))
+    counts = Dict(name => 0 for name in (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :edits, :refused, :compiled, :same_code, :ran, :unsure, :different))
     mktempdir() do folder
         with_new_server(folder; seed = rand(copy(random), 1:1_000_000)) do send
             send_edit(send, "branch", "texts", "main")
