@@ -437,3 +437,8 @@ end
 function give_shape₂₂₀₀₄(items::Vector{T}, rule::R, size::IteratorSize)::Vector{T} where {T, R}
     return items
 end
+
+# The function of `in(x + 1 for x in items)`. A rule holds a closure of the method that writes it, so this method has a written result type.
+function (waiting::Fix2{typeof(in),R})(value::S)::Bool where {R<:ComputedItems, S}
+    return value in waiting.x
+end

@@ -112,27 +112,27 @@ function (waiting::Fix1{F,T})(value::S) where {F, T, S}
 end
 
 # `==(x)` is the function that compares each value with `x`, as in `findfirst(==(name), names)`.
-function Base.:(==)(x::T) where {T}
+function Base.:(==)(x::T)::Fix2{typeof(==),T} where {T}
     return Fix2(==, x)
 end
 
-function Base.:(!=)(x::T) where {T}
+function Base.:(!=)(x::T)::Fix2{typeof(!=),T} where {T}
     return Fix2(!=, x)
 end
 
-function Base.:(<)(x::T) where {T}
+function Base.:(<)(x::T)::Fix2{typeof(<),T} where {T}
     return Fix2(<, x)
 end
 
-function Base.:(<=)(x::T) where {T}
+function Base.:(<=)(x::T)::Fix2{typeof(<=),T} where {T}
     return Fix2(<=, x)
 end
 
-function Base.:(>)(x::T) where {T}
+function Base.:(>)(x::T)::Fix2{typeof(>),T} where {T}
     return Fix2(>, x)
 end
 
-function Base.:(>=)(x::T) where {T}
+function Base.:(>=)(x::T)::Fix2{typeof(>=),T} where {T}
     return Fix2(>=, x)
 end
 
@@ -141,7 +141,7 @@ function Base.in(items::T)::Fix2{typeof(in),T} where {T}
     return Fix2(in, items)
 end
 
-function Base.isequal(x::T) where {T}
+function Base.isequal(x::T)::Fix2{typeof(isequal),T} where {T}
     return Fix2(isequal, x)
 end
 
@@ -589,4 +589,9 @@ function findfirst₆₈₇₅(flags::A)::Union{Nothing,Int} where {A<:AbstractV
         end
     end
     return nothing
+end
+
+# A method can give a closure of its own only to a method with a written result type. So the function of `isequal(action)` has one, and it also takes a closure of the method that calls it.
+function (waiting::Fix2{typeof(isequal),F})(value::S)::Bool where {F<:Function, S}
+    return isequal(value, waiting.x)
 end
