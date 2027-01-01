@@ -1148,6 +1148,110 @@ const ENDS = """
         end
     end
 
+    @testset "an executable calls a method whose argument has a name for a type, and it has each such method for the values that its program makes" begin
+        definitions = """
+            struct Never
+                text::String
+            end
+
+            struct Box{T}
+                item::T
+            end
+
+            const Kinds = Union{Small, Other, Never}
+            const Single = Small
+            const Same = Single
+            const Mixed = Union{Same, Int}
+            const Table = Box{Int}
+
+            @noinline function choose_kind(number::Int)::Union{Small, Other}
+                return number == 1 ? Small(number) : Other("b")
+            end
+
+            @noinline function name_group(value)::String
+                return "no group"
+            end
+
+            @noinline function name_group(value::Kinds)::String
+                return "a group"
+            end
+
+            @noinline function name_single(value)::String
+                return "another"
+            end
+
+            @noinline function name_single(value::Single)::String
+                return "single"
+            end
+
+            @noinline function name_others(value)::String
+                return "another"
+            end
+
+            @noinline function name_others(value::Same)::String
+                return "the same"
+            end
+
+            @noinline function name_others(value::Table)::String
+                return string("a table of ", value.item)
+            end
+
+            @noinline function name_mixed(value)::String
+                return "not mixed"
+            end
+
+            @noinline function name_mixed(value::Mixed)::String
+                return "mixed"
+            end
+
+            @noinline function name_mixed(value::Union{Nothing, Table})::String
+                return "a table or nothing"
+            end
+
+            @noinline function name_pair(first::Kinds, second)::String
+                return string("a pair with ", second)
+            end
+
+            @noinline function name_pair(first::Kinds, second::Single)::String
+                return string("two kinds and ", second.number)
+            end
+            """
+        body = """
+            for value in Any[Small(1), Other("a"), 2, nothing, Box{Int}(3), Box{String}("b")]
+                    println(name_group(value), ", ", name_single(value), ", ", name_others(value), ", ", name_mixed(value))
+                end
+                for value in Any[Small(1), Other("a"), 2]
+                    println(name_pair(choose_kind(1), value), ", ", name_pair(choose_kind(2), value))
+                end
+                println(Any[Kinds][1] === Union{Never, Other, Small})"""
+        output = """
+            a group, single, the same, mixed
+            a group, another, another, not mixed
+            no group, another, another, mixed
+            no group, another, another, a table or nothing
+            no group, another, a table of 3, a table or nothing
+            no group, another, another, not mixed
+            two kinds and 1, two kinds and 1
+            a pair with Other("a"), a pair with Other("a")
+            a pair with 2, a pair with 2
+            true
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                _, path = build_main(send, folder, "named-types", make_program(definitions, strip(body)))
+                @test run_file(path) == (0, output, "")
+                # The next build takes the code of the store, and the text of no method changed.
+                for (edit, change) in (("const Kinds = Union{Small, Other, Never, Table}", "no group, another, a table of 3" => "a group, another, a table of 3"),
+                                       ("const Table = Box{String}", "no group, another, a table of 3, a table or nothing\nno group, another, another, not mixed" => "no group, another, another, not mixed\na group, another, a table of b, a table or nothing"))
+                    code, answer = send("set", "named-types"; input = edit)
+                    @test code == 0 && contains(answer, "\"errors\": []")
+                    @test first(send("build", "named-types", "main(Vector{String})", path)) == 0
+                    @test run_file(path) == (0, replace(output, change, "true\n" => "false\n"), "")
+                end
+            end
+        end
+    end
+
     @testset "an executable has the code for calls with keywords of a function that is a value only when its program has such a call" begin
         definitions = """
             function draw(number::Int; size::Int = 3)::Int

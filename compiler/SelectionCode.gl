@@ -548,7 +548,7 @@ function find_direct_calls(program::Program, call::Int)
     methods = Int[]
     covered = Int[]                          # the methods that take no value beside those of the slots
     for method in possible
-        method_types = get_selecting_types(names, method)
+        method_types = get_taken_types(program, method)
         lists = list_tested_types(program, types, method_types)
         is_covered = length(lists) > 0
         for index in 1:length(types)
@@ -646,7 +646,7 @@ function find_sure_method(program::Program, slot::Int, covered::Vector{Int})
     methods = find_possible_methods(program, slot)
     signatures = list_compared_signatures(program, methods)
     for index in 1:length(methods)
-        wins = !has_number(covered, methods[index]) && fits_types(program, types, get_selecting_types(program.names, methods[index]))
+        wins = !has_number(covered, methods[index]) && fits_types(program, types, get_taken_types(program, methods[index]))
         for other in 1:length(methods)
             wins = wins && (other == index || has_number(covered, methods[other]) || wins_against(program, signatures[index], signatures[other]))
         end

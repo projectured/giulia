@@ -4015,6 +4015,7 @@ name(shape::Shape) = …                        #   a Tag → call its method; e
   When one method surely wins for all values that the tests leave, the code calls it at the end. Else it asks the run process, which also finds the faults.
 - **A keyword and a written type of an `invoke` get no test,** because their values select no method. The code gives a keyword to the method that wins, and a method must take each value
   of the written type to win.
+- **A name for a type counts as the type that it means.** For `name(shape::Round) = …` with `const Round = Union{Circle, Oval}`, the code tests `Circle` and `Oval`, because no value has the type `Round`.
 - **The tests keep the call of the run process.** The record of a test names the method for each list of types
   ([decision 107](#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)), so a new method runs again only the tests whose selection it changes. Direct
   code records nothing. So the edits and the tests of an agent cost what they cost before.
