@@ -212,12 +212,11 @@ const LIST_CONSTRUCTOR_CALLS = [
     @test find_call_differences(CONSTRUCTORS_START * LIST_CONSTRUCTORS, show_calls(LIST_CONSTRUCTOR_CALLS)) == []
 end
 
-@testset "a call with a list of a type that only the run knows ends the run" begin
+@testset "a call with a list of a type that only the run knows" begin
     # The type of an open value is the one of the type parameter.
     calls = ["make_crate(hide(\"a\"), 2)", "make_crate(1, hide(2))", "make_of_tuple(hide(1), (2,))", "make_of_pair(hide(1), hide(2))", "make_shelf(hide(1), 2)", "make_sack(hide(1), 2)",
              "make_of_type(typeof(hide(1)), 1, 2)"]
-    stops = find_stops(LIST_CONSTRUCTORS, calls)
-    @test [call => stop for (call, stop) in zip(calls, stops) if !contains(stop, r"^the type T in a call that selects its method in the run is not in the language yet")] == []
+    @test find_call_differences(CONSTRUCTORS_START * LIST_CONSTRUCTORS, show_calls(calls)) == []
 end
 
 const LIST_CONSTRUCTOR_ERRORS = [
