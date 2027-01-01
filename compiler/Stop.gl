@@ -1156,7 +1156,9 @@ function place_node_stop!(plan::StopPlan, node::Node)::Node
     else
         place_inner_stops!(plan, node)
     end
-    if node.kind == NODE_STOP || node.kind == NODE_LIST
+    if node.kind == NODE_STOP
+        return cut_stop(node)
+    elseif node.kind == NODE_LIST
         return node
     end
     parts = list_strict_parts(plan.checker, node)
@@ -1183,6 +1185,23 @@ function place_node_stop!(plan::StopPlan, node::Node)::Node
         return make_call_stop(node, [node])
     end
     return node
+end
+
+# A stop with a part that is a stop too ends at this part, because nothing after it runs. The index of a part before it can ask for the object by its name.
+function cut_stop(stop::Node)
+    count = length(stop.children)
+    for index in 1:count
+        if stop.children[index].kind == NODE_STOP && (index < count || stop.target != STOP_CALL)
+            cut = make_call_stop(stop, copy_nodes(stop.children, 1, index))
+            if index > 1 && stop.target == STOP_CALL
+                cut.name = stop.name
+            elseif index > 1
+                cut.name = find_indexed_name(stop)
+            end
+            return cut
+        end
+    end
+    return stop
 end
 
 # The parts of a node up to a stop. The text of a value comes after all values of a joined text or of a print, so the code before the stop has only the value.
@@ -1237,9 +1256,9 @@ function has_stop(node::Node)::Bool
     return false
 end
 
-# Check the parts of a stop. Its last part can be the call that never comes back, and this call needs no stop again.
+# Check the parts of a stop. Its last part can be the call that never comes back, and this call needs no stop again. Another call in the parts needs one: the check of a
+# closure finds only after the stops in its block that it never comes back.
 function check_stop!(checker::FunctionChecker, node::Node)
-    count = length(checker.never_calls)
     for part in node.children
         if part.kind == NODE_ASSIGNMENT      # the variables before the missing part of a tuple
             check_assignment!(checker, part)
@@ -1248,7 +1267,8 @@ function check_stop!(checker::FunctionChecker, node::Node)
             find_value_type!(checker, part)
         end
     end
-    while length(checker.never_calls) > count
+    count = length(checker.never_calls)
+    if count > 0 && length(node.children) > 0 && checker.never_calls[count] === node.children[length(node.children)]
         pop!(checker.never_calls)
     end
 end

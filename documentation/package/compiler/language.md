@@ -213,6 +213,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
   places where these types do not fit. Such a place is no error: the run stops there with the exception of Julia, and each definition that leads to it gets a warning.
   With a tuple as the value, `value[3]` and `a, b = value` throw a `BoundsError` when the tuple has too few parts, and `value + 1` throws a `MethodError`. Before the exception, `a` gets its part, as in Julia.
   The default value of a keyword can be such a place. The call then computes each default value, and stops with a `MethodError`, as in Julia.
+  When two parts of a value have such a place, the run stops at the one that Julia computes first, also when this place is in a closure that the part calls.
   The default value of an argument of a closure can be such a place too. Only a call that leaves out the argument stops there. When the value does not fit the written type of the argument, the call stops with a `MethodError`.
 - **An own method of an operation** can have type parameters. The argument that makes it a method of the program is then a type such as `Box{T}`, or a type parameter with a limit such as
   `T<:Item`. `function Base.length(x::T) where {T}` is an error, because it takes each value.
