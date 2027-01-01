@@ -541,6 +541,10 @@ function search_answer!(program::Program, number::Int)::Bool
             end
         end
     end
+    if get_question_state(program, number) != STATE_VALID
+        # It left its group, because the others do not need it (`finish_circle!`). Now they have their answers.
+        return search_answer!(program, number)
+    end
     return true
 end
 
