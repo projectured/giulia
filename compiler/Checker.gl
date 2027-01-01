@@ -5570,6 +5570,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)::Int
         end
         return 0
     end
+    if joins_values(node.name) && length(types) > 2 && !has_number(types, 0) && length(find_possible_methods(program, get_slot!(program.names, node.name, types))) == 0
+        return find_joined_type!(checker, node)
+    end
     type = find_method_type!(checker, node, node.name, types)
     if type != NO_METHOD
         return type
@@ -5637,12 +5640,7 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)::Int
             return 0
         end
     elseif joins_values(node.name) && length(types) > 2
-        # No method takes all the values, so `xor(a, b, c)` is `xor(xor(a, b), c)`.
-        while length(node.children) > 2
-            join_first_values!(node)
-            node.children[1].number = node.number
-        end
-        return find_language_method_type!(checker, node)
+        return find_joined_type!(checker, node)
     elseif count != length(types)
         needed = " values"
         if count == 1
@@ -5655,6 +5653,15 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)::Int
         return find_conversion_type!(checker, node, types[1])
     end
     return find_array_call_type!(checker, node, types)
+end
+
+# The type of a call such as `xor(a, b, c)` when no method of the program takes all the values. The call becomes `xor(xor(a, b), c)`, as in Julia.
+function find_joined_type!(checker::FunctionChecker, node::Node)::Int
+    while length(node.children) > 2
+        join_first_values!(node)
+        node.children[1].number = node.number
+    end
+    return find_language_method_type!(checker, node)
 end
 
 # The type that a function of the language gives which computes a value from its arguments. `types` are those of the values.
