@@ -155,10 +155,8 @@ function compute_round(program::Program, kind::Int, name::Int)::String
     elseif value == NEVER_RESULT
         value = text
     elseif text != NEVER_RESULT && text != value
-        joined = join_types(program, get_number!(names, value), get_number!(names, text))
-        if joined == 0
-            state = ROUND_ERROR
-        elseif number >= LAST_GROWING_ROUND && get_text(names, joined) != value
+        joined = join_mixed_types(program, get_number!(names, value), get_number!(names, text))
+        if number >= LAST_GROWING_ROUND && get_text(names, joined) != value
             value = "Any"
         else
             value = get_text(names, joined)
@@ -361,15 +359,12 @@ function finish_circle!(program::Program, place::Int)
     worker = program.worker
     numbers = list_open_numbers(worker, place)
     solution = worker.open[place].solution
-    text = get_text(program.names, program.questions[solution].name)
-    circle = get_text_part(text, find_byte(text, 32) + 1, ncodeunits(text))
-    text = get_answer_text!(program, program.questions[solution].answer)
-    if text == NO_SOLUTION
+    if get_answer_text!(program, program.questions[solution].answer) == NO_SOLUTION
         answer_with_errors!(program, place, numbers)
         return
     end
-    round = read_integer(text, 1, find_byte(text, 32) - 1)
-    members = find_stored_members!(program, circle)
+    round = read_last_round!(program, solution)
+    members = find_solved_members!(program, solution)
     reads = list_member_reads!(program, members, round)
     closed = find_closed_members(reads)
     if length(closed) == length(numbers)
@@ -398,8 +393,16 @@ function list_open_numbers(worker::Worker, place::Int)
     return numbers
 end
 
-# The questions of a circle, for the search, which is no computation.
-function find_stored_members!(program::Program, circle::String)
+# The number of the last round of a circle, from the answer about its solution.
+function read_last_round!(program::Program, solution::Int)
+    text = get_answer_text!(program, program.questions[solution].answer)
+    return read_integer(text, 1, find_byte(text, 32) - 1)
+end
+
+# The questions of the circle with a solution, for the search, which is no computation.
+function find_solved_members!(program::Program, solution::Int)
+    text = get_text(program.names, program.questions[solution].name)
+    circle = get_text_part(text, find_byte(text, 32) + 1, ncodeunits(text))
     name = get_number!(program.names, combine_texts([MEMBERS_START, circle]))
     place = find_value(program.worker.circle_numbers, name)
     if place != 0
@@ -493,6 +496,11 @@ function list_reached_members(lists::Vector{Vector{Int}}, first::Int)
         end
     end
     return found
+end
+
+# The circle of a question has the same solution as before, and the last round gives the question another answer.
+function write_round_answer!(program::Program, number::Int, solution::Int)
+    write_circle_answer!(program, number, solution, find_solved_members!(program, solution), read_last_round!(program, solution))
 end
 
 # Give a question of a circle its answer from the last round. Its record has the solution and this answer of the round, which a comparison reads (`compare_reads!`), and then

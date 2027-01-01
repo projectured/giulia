@@ -602,6 +602,10 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
             program.change_count = program.change_count + 1
             return 0
         end
+        if outcome == ROUND_DIFFERS
+            write_round_answer!(program, number, question.reads[1])
+            return 0
+        end
         set_question_state!(program, number, STATE_NEW)
     end
     if open.record == 0
@@ -622,6 +626,9 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
                 program.order_marks[number] = UInt8(MARK_RECORDED)
             end
             return 0
+        elseif outcome == ROUND_DIFFERS
+            write_round_answer!(program, number, record.reads[1])
+            return 0
         end
         start_record!(open, open.record - 1)
     end
@@ -640,6 +647,7 @@ end
 
 const READS_FIT = 0
 const READS_DIFFER = -1
+const ROUND_DIFFERS = -2                     # the circle of the question has the same solution, and its last round gives the question another answer
 
 # Whether each question of a record has the same answer in this program. The functions of the compiler that ran are the last read of a
 # record, and they come first. Then the questions are asked in their order, and only after the same answers to those before them. So the
@@ -664,8 +672,9 @@ function compare_reads!(program::Program, open::OpenQuestion, reads::Vector{Int}
             end
         end
     end
-    if last > 3 && program.questions[reads[1]].kind == ASK_BODY && has_slot_start(program.names, program.questions[reads[1]].name, SOLUTION_START)
-        # An answer of a circle: the solution and the answer of the last round say all.
+    is_circle_answer = last >= 3 && program.questions[reads[1]].kind == ASK_BODY && has_slot_start(program.names, program.questions[reads[1]].name, SOLUTION_START)
+    if is_circle_answer
+        # The solution and the answer of the last round say all.
         last = 3
     end
     while open.place <= last
@@ -678,6 +687,9 @@ function compare_reads!(program::Program, open::OpenQuestion, reads::Vector{Int}
             try_answer!(program, read)
         end
         if question.answer != reads[open.place + 1]
+            if is_circle_answer && open.place == 3
+                return ROUND_DIFFERS
+            end
             return READS_DIFFER
         end
         open.place = open.place + 2
@@ -832,7 +844,8 @@ function compute_circle_record!(program::Program, number::Int)::Record
 end
 
 # Let each question of a group that still compares a record start its computation, and return whether there is one. Such a question waits for itself, so no record fits. The comparison named only
-# the first read without an answer, and the computation names each answer that it needs. These answers can bring more questions into the group, such as the other methods of a call after an edit.
+# the first read without an answer, and the computation names each answer that it needs. These answers can bring more questions into the group, such as the other methods of a call after an edit. They
+# can also take questions out of it, so each other question of the group tries again too.
 function compute_compared_questions!(program::Program, place::Int)
     worker = program.worker
     is_found = false
@@ -842,7 +855,11 @@ function compute_compared_questions!(program::Program, place::Int)
             is_found = true
             start_record!(open, 0)
             set_question_state!(program, open.number, STATE_NEW)
-            open.has_news = true
+        end
+    end
+    if is_found
+        for index in place:length(worker.open)
+            worker.open[index].has_news = true
             if index > place
                 push!(worker.path, index)
             end
