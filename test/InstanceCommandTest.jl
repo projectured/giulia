@@ -2477,7 +2477,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
     end
 
     @testset "an instance ends after its pause and with the server" begin
-        with_instance_server(; GIULIA_INSTANCE_PAUSE = "1") do send, server, folder
+        with_instance_server(; GIULIA_INSTANCE_PAUSE = "3") do send, server, folder
             ask_json(send, "start", "main", "a")
             process = only(list_instance_processes(server))
             # A copy has no pause, so it stays, and a copy that ends in another way loses its socket file too.

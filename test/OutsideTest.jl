@@ -66,24 +66,32 @@ const WAIT_TEXT = TEXT_FUNCTIONS * """
         push!(log, read_ready(4294967296))
         return join_texts(log, ",")
     end
-    # A sleep ends before the wait does, and a task with its time before a task with a later one.
+    # A sleep ends before the wait does, and a task with its time before a task with a later one. Two sleeps end in the order of their times only when they start at nearly the same
+    # time. A busy machine can take the processor away between the two starts, so the program looks at the clock then, and tries again.
     function run_sleeps(path::String)
         file = open_pipe(path)
-        log = String[]
-        reader = start_reader(log, file)
-        late = @async begin
-            sleep(0.006)
-            push!(log, "late")
-            call_system(:write, file, "x", 0)
+        while true
+            log = String[]
+            reader = start_reader(log, file)
+            start = time_ns()
+            late = @async begin
+                sleep(0.006)
+                push!(log, "late")
+                call_system(:write, file, "x", 0)
+            end
+            early = @async begin
+                sleep(0.002)
+                push!(log, "early")
+            end
+            yield()
+            is_early = time_ns() - start < UInt64(3_000_000)
+            wait(reader)
+            wait(early)
+            wait(late)
+            if is_early
+                return join_texts(log, ",")
+            end
         end
-        early = @async begin
-            sleep(0.002)
-            push!(log, "early")
-        end
-        wait(reader)
-        wait(early)
-        wait(late)
-        return join_texts(log, ",")
     end
     # All tasks that wait for one file go on, and one of them reads the text.
     function run_many(path::String)
