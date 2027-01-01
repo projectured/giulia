@@ -602,6 +602,9 @@ static const int64_t *skip_made_form(const int64_t *form) {
 
 static void write_made_description(char **table, int64_t type);
 
+// The blocks `forms Box` that have another content since a change of the program.
+static LARGE_TABLE(is_changed_block) bool is_changed_block[SLOT_LIMIT + 1];
+
 // The tables of the older versions of a program that changed while it runs (`NewCode.h`). A value can go from a function of one version to that of another one, so each table has each type.
 static struct {
     char ***items;
@@ -611,6 +614,8 @@ static struct {
 static void set_type_entry(char **table, int64_t type, char *description) {
     table[type] = description;
     for (int64_t index = 0; index < version_tables.count; index++) version_tables.items[index][type] = description;
+    // A closure of an older version runs with the table of this version.
+    if (version_tables.count) get_called_program()->table[type] = description;
 }
 
 static int64_t get_value_kind(char **table, int64_t type) {
@@ -1014,7 +1019,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
             add_word(words, word);
         }
     }
-    if (type->kind != VALUE_OPEN && type->calls && type->calls[0] > 0) {
+    if (type->kind != VALUE_OPEN && type->calls && type->calls[0] > 0 && !is_changed_block[type->forms_slot]) {
         words->words[2] = 8 * words->count;
         for (int64_t index = 0; index <= 2 * type->calls[0] + 1; index++) add_word(words, type->calls[index]);
     }
@@ -1187,6 +1192,12 @@ static Text *get_array_fields(void) {
     return fields;
 }
 
+// The list of the calls of a value of a made type, or NULL. It stands in the block `forms Box` of the version that the caller belongs to. A version without the struct has no such block and no such call.
+static const int64_t *find_made_calls(char **table, int64_t type) {
+    const int64_t *block = is_made_type(type) ? find_kept_block(table, get_made_type(type)->forms_slot) : NULL;
+    return block && block[2] > 0 ? block + 2 : NULL;
+}
+
 // The names of the fields of a new type. A tuple without names has none.
 static Text *find_made_fields(char **table, const MadeType *type) {
     if (type->forms_slot) return get_machine(table)->field_names[type->forms_slot];
@@ -1194,6 +1205,18 @@ static Text *find_made_fields(char **table, const MadeType *type) {
     if (type->kind != VALUE_NAMED_TUPLE) return find_tuple_names("", 0, 0)->fields;
     const Text *names = get_part_names(type->names);
     return find_tuple_names(names->bytes, names->count, type->names->fields[2 * type->names->count])->fields;
+}
+
+// A change of the program gave a block `forms Box` another content. Each type of it gets the new text with the names of its fields, because the change freed the old one. Its description loses the
+// list of its calls, which can differ between the versions, so a call of a value goes to `find_made_calls`.
+static void change_made_types(Program *program, int64_t forms_slot) {
+    is_changed_block[forms_slot] = true;
+    for (int64_t place = 0; place < ready_count; place++) {
+        if (made_types[place].forms_slot != forms_slot) continue;
+        int64_t type = SLOT_LIMIT + 1 + place;
+        program->field_names[type] = program->field_names[forms_slot];
+        ((TypeDescription *)program->table[type])->calls_place = 0;
+    }
 }
 
 // Gives each new type its name, its description and the names of its fields.

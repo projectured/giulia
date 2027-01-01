@@ -4,7 +4,12 @@
 # Whether a definition of now needs a slot. The server in Julia keeps the checks of the same slots (`get_made_slots`). A function that has `f` only as a value which no call can
 # reach needs no code of `f`.
 function is_needed_slot(bound::BoundProgram, slot::Int)
-    program = bound.program
+    return is_needed_code(make_reached_lists(bound.program), slot)
+end
+
+# The same for a search that has the callers of other slots in `reached` already.
+function is_needed_code(reached::ReachedLists, slot::Int)
+    program = reached.program
     if !is_made_slot(program.names, slot)
         return true
     end
@@ -12,7 +17,7 @@ function is_needed_slot(bound::BoundProgram, slot::Int)
     if needed.change_count != program.change_count
         # The search looks at each function of the program. So it starts only for a code that no definition names on a short way, and whose error is not one of each call. Both answers are those of the search, so the
         # questions before this one do not change the answer.
-        if is_named_by_definition(program, slot)
+        if is_named_by_definition(reached, slot)
             return true
         elseif is_call_error(find_question_text!(program, ASK_RESULT_TYPE, slot))
             # A function that calls `spread draw(Tuple)` has the error itself when `draw` needs a keyword, and code without a tree has a stop there. So no answer names the slot.
@@ -27,9 +32,9 @@ end
 
 # Whether a definition names a slot in its answer, directly or through other slots with a tree. Each step is one of `find_needed_slots!`. A function that only read the result type of a code does not count: after
 # such a read, the check of `row.items` drops the call in `name == :big ? count_down(1) : getfield(row, name)`. A program can also need a slot without such a way, for example through a value.
-function is_named_by_definition(program::Program, slot::Int)
+function is_named_by_definition(reached::ReachedLists, slot::Int)
+    program = reached.program
     slots = [slot]
-    reached = make_reached_lists(program)
     place = 1
     while place <= length(slots)
         for caller in list_callers!(reached, slots[place])

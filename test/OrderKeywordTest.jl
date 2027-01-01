@@ -18,6 +18,10 @@ const SINGLE_CALLS = ["ReverseOrdering(Reverse) === Forward", "reverse(Forward) 
                       "try_call(() -> sort([2, 1]; order = open_value(3)))", "try_call(() -> sort([2, 1]; rev = open_value(1)))", "sort([3, 1, 2]; by = open_value(-), lt = open_value(<))",
                       "sort([Rated(2, \"b\"), Rated(1, \"c\"), Rated(2, \"a\")]; order = Reverse)[1].name", "sort([3, 1, 2], rev = nothing)", "issorted([3, 2, 1]; order = Reverse, rev = false)", "sort(3:-1:1; order = Reverse)", "sort(\"cab\" |> collect; order = By(uppercase, Reverse))"]
 
+"Sorts of a list and of a part of a list, with and without a keyword. A part of a list changes the list."
+const LIST_CALLS = ["sort(items)", "sort!(items)", "sortperm(items)", "sort(items; rev = true)", "sort!(items; by = abs)", "sortperm(items; lt = >)", "sort!(view(items, 3:27))", "sort!(view(items, 3:27); rev = true)",
+                    "sort!(view(items, 2:5); by = abs, rev = true)", "sort!(view(items, 2:5); lt = >)", "sort!(view(items, 2:5); order = By(abs))", "sort!(view(items, 1:0))", "sort(view(items, 3:27))", "sortperm(view(items, 3:27))"]
+
 @testset "an order of texts and floats gives the results of stock Julia" begin
     rng = Xoshiro(330)
     draw_text() = repr(join(rand(rng, ['a', 'B', 'c', 'é'], rand(rng, 1:4))))
@@ -35,7 +39,8 @@ end
     bodies = [
         ["weights = $(write_random_list(draw_number, 6))\nreturn describe_both($order, [3, 1, 6, 2, 5, 4], [2, 5])" for order in PLACE_ORDERS];
         ["return describe_keywords($keywords, $(write_random_list(draw_number, 12)))" for keywords in KEYWORDS];
-        ["return string($call)" for call in SINGLE_CALLS]
+        ["return string($call)" for call in SINGLE_CALLS];
+        ["items = $(write_random_list(draw_number, 30))\nsorted = $call\nreturn string(items, sorted, typeof(sorted) == typeof(items))" for call in LIST_CALLS]
     ]
     @test compare_orders(bodies) == []
 end

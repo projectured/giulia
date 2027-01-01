@@ -881,6 +881,8 @@ total = add(first, (reset!(box); box.count))    # `(a; b)` is `begin a; b end` i
 - **The steps run in the order of Julia,** and only one path runs.
 - **An assignment as a value of a call, of a tuple, of an array or of an index** needs a `;` as in Julia: `add((count = 1;), 2)`. Without it, Julia reads a keyword or a name in a tuple, so `add((count = 1), 2)` is an error in both languages.
   Behind a `=`, a `return` and in a test, it needs none: `first = last = 0`.
+- **A chain of assignments runs its value first, and then its places from the last one to the first.** `last = item().count = next!(source)` calls `next!`, then `item`, and then it changes `last`. So `last = last.next = item` gives the older `last`
+  its `next`. In a single assignment such as `item().count = next!(source)`, the object of the field comes before the value.
 - **`a ? b : c` as a statement** needs a statement in each path: `is_open ? close!(box) : open!(box)`.
 - **Behind the `?`, a macro has its parentheses,** as in `is_large ? @async(sort(items)) : nothing`. Without them, the macro takes the `:` too, as in Julia, and the text is an error.
 - **A condition of a method and the default value of an argument** are stricter. A `requires`, a `provides`, a `declares` and a `maintains` hold no block and no `?`. A default value assigns no variable.

@@ -6401,7 +6401,7 @@ const NAMES::Vector{String} = String[]
 `low <= x < high`, `for i in 1:3, j in 1:2`, `2x`, `0x1f`, `a ≤ b`, a mark such as `@inbounds` and a text above a definition have the meaning of Julia ([the short forms](../package/compiler/language.md#the-short-forms)).
 
 - **The tree is that of the long form.** A note beside it names the written form, as it does for `1_000` ([decision 39](#39-a-comment-stands-beside-the-tree)). The key of the code comes from the tree, so an edit of the form alone compiles nothing
-  and runs no test. The checker, the facts and the machine code learn no new form but the next two.
+  and runs no test. The checker, the facts and the machine code learn no new form but the next two. The value of an assignment is the one place where an update has another tree ([decision 243](#243-a-block-as-a-value-is-some-steps-before-a-hidden-variable)).
 - **In code for a macro, a function with a name always keeps its form,** and one without a name does too ([decision 328](#328-a-function-in-code-for-a-macro-keeps-its-written-form)). There, a note also names `f(x) = begin … end`, and the word `function` of a function inside another one, because Julia gives a macro another tree for each form. In the code of a
   function, both are the same local function, and one with many lines prints with the word `function`.
 - **A value that the long form names two times is a node of its own, `NODE_KEPT`.** `low <= read(file) < high` is `low <= (kept 1 read(file)) && (kept 1) < high`. The first use runs the value, and the second one reads the result. A name or a
@@ -6477,6 +6477,10 @@ get_half(box) = return let half = div(box.width, 2); half end
 - **Paths with two types that no variable can have are an error,** and the message names both. **Rejected: `Any`,** as Julia computes it. Then a wrong path is found only in a run, and each use of the value is slow.
 - **The steps are no closure.** A `return` leaves the function and a `break` leaves the loop, as in Julia, and the block costs no object.
 - **An assignment in a call, a tuple, an array or an index needs a `;`,** as in `f((a = 1;))`. Both languages read this form in the same way. **Rejected: `f((a = 1))`.** One pair of parentheses less makes it a keyword, and a reader does not see it.
+- **A chain such as `last = item().count = next!(source)` computes its value before its places,** as in Julia: a hidden variable gets the value, then the last place gets it, and the first place gets it at the end (`make_chain`). A single assignment
+  computes the object of a field before the value. **Rejected: each assignment of a chain is a single one,** because the objects of the places then run before the value, and no error says that the order is another one than in Julia.
+- **An update that is the value of an assignment is no part of a chain,** as in Julia: `item().count = total += next!(source)` calls `item` first. Its tree is that of `item().count = total = total + next!(source)`, where `next!` runs first, so the parser gives the
+  node of such an update the name `=` (`mark_inner_update!`). Each other update keeps the tree of its long form.
 - **A `let` and a `local` make new variables, and the check gives each one a place of its own.** `let count = count + 1` reads the older `count` first. A `local` stands before each use of its name in its block, so one name has one meaning in a block.
   **Rejected: each order that Julia takes.** Julia looks at the whole block for a `local`, so a use before it reads a variable without a value.
 - **Each value of a `let` belongs to the scope around its variable, as in Julia.** `let width = (count = 3)` gives the function a variable `count`. A block that is no scope computes the value first, and the block of the `let` stands behind it. Each later variable stands in a `let` of its own (`make_nested_let`), so its value sees the variables before it and none that only the block assigns. **Rejected: only the first value is computed around the block,** because a closure in a later value then shares a variable with the block, and gives a value that Julia does not give. **Rejected: each value belongs to the `let`.** Then `@isdefined(count)` behind the `let` says silently that the function has no such variable.
@@ -7526,6 +7530,10 @@ each method. Now it goes over them once for each name, and writes down two lists
   The largest memory is 9,865 MB in place of 9,688 MB. It comes at the end of the request, when five more processes work, and not in the search.
 - **The search in the program before the edit does the same** (`OldReachedLists`). It reads the readers from the store, so an edit that gives many methods another result type also needs one statement for each name, and not one for each method.
 - **The lists live as long as the search,** as the answers in `ReachedLists` do. Nothing new goes into the store.
+- **A code of a method counts as a caller only when a definition of now needs it** (`is_needed_code`, the rule of [decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them) for errors). With `flip(x::C)` and
+  `g(x::P) where {P<:C} = flip(x)`, the call `g(C(1))` makes the code `g(C)`, and this code calls `flip`. The code stays in the store after a delete of the call. A new store with the same program does not have it, so
+  `show flip(C)` must not name `g(C)`: an answer depends on the program, and not on the edits before it. For the program before the edit no list of the needed codes exists. There a code counts when a definition
+  called it, directly or through other codes.
 - **The order of the callers stays,** because the lists have the order of the readers.
 - **Rejected: one table for all names,** as the search for the functions that can not run has it (`CallerSearch`). It gives the callers in another order. For the source of the compiler it needs 75 ms in place of 35 ms, because it asks for each caller again if it read the name.
 - **Rejected: an option that leaves the list out of the answer.** The converter sends `--all` to get each error, and does not read the callers. But the search is now 2 % of the time of this request, so the option would give almost nothing.
@@ -7731,6 +7739,8 @@ end
 - **Why now:** 219 methods of DataFrames and the 17 packages below it need only these names, and 214 of them get a text in Giulia with them. No Julia source of the owner has an own `By`, `Lt`, `Perm`, `Forward`, `Reverse`, `ord` or `lt`.
 - **The keywords of a sort go into one struct,** `KeywordOrder`, because the body of a method with keywords knows no exact type of their values. So only the calls of `by`, `lt` and an order of the program are open. A sort without `by`, `lt` and `order` gets the exact value `Forward` or
   `Reverse`. **Rejected:** the combined order as an open value. A sort then needs 3.8 times the instructions, and an executable with a sort is 174 kB larger.
+- **A sort of a `Vector` without a keyword has a method of its own,** and so has `sortperm`. The method with keywords reaches `KeywordOrder` in each call, also when the call gives no keyword. An executable with `sort([3, 1, 2])` has 424 kB with the own method, and 814 kB without it
+  (2027-01-01). The method of `sort!` with keywords takes an `AbstractVector`, as in Julia, because one signature has one method.
 - **Cost:** an executable with a sort or a search is 13 kB larger (3.3 %), because an order of the program can be each order. One with `sortperm` of a list of an open type is 4.5 % larger. The owner accepted both. The load of the library needs 1.8 % more, with the five small functions of the same branch (2026-12-30).
 - **Rejected: wait for the namespaces.** The 219 methods would wait too, and the move of a name is a small step then.
 - **Shown by:** [OrderValueTest.jl](../../test/OrderValueTest.jl) and [OrderKeywordTest.jl](../../test/OrderKeywordTest.jl).
@@ -7817,8 +7827,9 @@ make_item(Label, "a")
   ([decision 287](#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). So the choice of the constructor, its exceptions and the change of a value have no rule of their own.
 - **The entries stand in a block of their own, `calls Label`,** and the run process finds it at the first call. **Rejected:** a list of calls in the description of the struct, as a function has it. Each program that holds a `Label` in an open place would then need all constructors of
   `Label`, although few programs call a type that is a value.
-- **A program without such a call stays as it is.** With one, it has the constructors of the types that can come: the types in the text as values, and each type with a description in the file when a code
-  takes the type of a value that only the run knows, such as `typeof(x)`, or asks a question such as `supertype(T)`.
+- **A program without such a call stays as it is.** With one, it has the constructors of the types that can come: the types in the text as values, and each type that a value can have when a code
+  takes the type of a value that only the run knows, such as `typeof(x)`, or asks a question such as `supertype(T)`. An executable then has the constructors of the types of its values, of each type that a code names, and of each type that the descriptions of these name: the types of the fields, the parts and the types
+  above. It leaves out only the types that have their description for the list of the methods of a call, and that the run can not make. **Rejected:** each type with a description in the file, because a call such as `print(x)` names the type of each of its methods. `sum([3, 1, 2])` then has 4,433 functions in place of 1,067 (2027-01-01).
 - **The result has the type `Any`,** because a constructor of Julia can give each value. `type(value)::Item` makes it exact again. **Rejected:** a result from all constructors of all types below `Item`, because each new type below `Item` would check each such call again.
 - **A list, `type(values...)`, has a branch for each count of values up to 12.** The call of a function in a variable has the same branches. A longer list ends the run. **Rejected:** one entry that takes a list of each length. Each function that is a value would then need a second code
   of its call, and no program of ours gives such a call more than 12 values.

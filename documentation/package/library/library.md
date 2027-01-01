@@ -182,7 +182,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `isnothing` | a value of each type |
 | [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing` | [a value that is not known](#missing), a type, one to four values, and a list |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
-| [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a `Vector`, with the keywords `lt`, `by`, `rev` and `order` |
+| [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a list whose items can change, with the keywords `lt`, `by`, `rev` and `order` |
 | | `searchsortedfirst`, `searchsortedlast` | a list in this order and a value, with the same keywords |
 | | `Forward`, `Reverse`, `By`, `Lt`, `Perm`, `Ordering`, `ForwardOrdering`, `ReverseOrdering`, `DirectOrdering`, `lt`, `ord`, `ordtype`, `reverse` | [the values that describe an order](#the-values-that-describe-an-order) |
 | | `cmp` | two values |
@@ -820,6 +820,7 @@ insert!(sizes, searchsortedfirst(sizes, size), size)
 - **An own type** gets its order by its own `Base.isless`, also as a part of a tuple.
 - **A list with a wrong order** gives the same place in `searchsortedfirst` and `searchsortedlast` as in Julia, because both look at the same items.
 - **A sort by `isless` is the fastest,** also with `rev = true`: the compiler makes exact code for it. The functions of `lt` and `by` and another `order` are open values, so each comparison calls them with values in boxes. It needs 6 to 15 times the instructions.
+  A sort of a `Vector` without a keyword also makes a smaller executable, because only such a sort needs no code for a call of each value.
 - **`sort` of a range gives the range,** as in Julia. The keyword `alg` of `sort!`, `sort` and `sortperm` takes only `MergeSort`, and it changes nothing: each sort here keeps the places of two items that are equal in the order.
 
 ### The values that describe an order

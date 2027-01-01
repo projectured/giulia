@@ -178,7 +178,7 @@ The comparison counts these differences apart:
 | `refused_groups` | 158 | fault 195 below |
 | `examples` | 97 | a message names the first type that the search finds, also by this plan |
 | `old_fields` | 55 | the first exception above |
-| `old_callers` | 1 | fault 196 below |
+| `old_callers` | 1 | fault 196 below. The count is gone with its repair |
 | `unknown` | 584 of the outcomes | a limit of the language that Julia does not have, such as no known winner between two methods |
 
 **The small example of the round 1002:**
@@ -221,6 +221,8 @@ end
   already. The comparison `orders` sends each group in one step now, without this exception.
 - **Fault 196: the callers of `show` can name a method that no longer calls the function.** With only `u1(::Vector)`, a call with a `Vector{Int}` makes a code of `u1(Vector)` for this type, and this code calls `take_field`. Then the method `u1(::Vector{<:Real})` comes and takes the call. No call needs the first code any more, but its answer
   stays, and `show take_field` still names `u1(Vector)`. `find_method_callers!` and `list_callers!` of [Query.gl](../../compiler/Query.gl) read each answer about a code that holds, and do not ask if a call needs it. The comparison counts it as `old_callers`.
+  **Repaired** on 2027-01-01, on the branch `callers-of-an-old-code`. New random texts of the comparisons `servers` and `store` found it again, as fault 653. A code of a method counts as a caller only when a definition needs it. The comparison `orders` has no
+  exception for it now.
 
 **The circles of the editor** (the key press program, Giulia 80c05cd08): 33 circles with 64 methods. The largest ones have six methods: `firstindex` and `isempty`, each with a method for a `Vararg`.
 

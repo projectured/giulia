@@ -1664,7 +1664,17 @@ function parse_expression!(parser::Parser, has_list::Bool)::Node
     elseif token.name != NAME_ASSIGN
         return finish_update!(parser, start, token.name, left, value)
     end
+    mark_inner_update!(value)
     return finish_node(parser, start, NODE_ASSIGNMENT, 0, [left, value])
+end
+
+# An update that is the value of another assignment has the name of the `=`. The tree of `total += size` is that of `total = total + size`, but the places of `last = total = total + size` are a chain
+# (`has_object_places`), and those of `last = total += size` are none.
+function mark_inner_update!(value::Node)
+    assignment = open_assignment(value)
+    if is_update(assignment)
+        assignment.name = NAME_ASSIGN
+    end
 end
 
 # An update such as `total += value`. Its tree is that of `total = total + value`, where both places have the same letters of the text.

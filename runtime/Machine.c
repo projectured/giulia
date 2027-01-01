@@ -589,6 +589,8 @@ static RARE void add_value_argument(char **table, const char *value) {
 static const char METHOD_TEXT_START[] = "no method matching ";
 static const char TYPE_CALL_REASON[] = "no method fits the call ";
 
+static const int64_t *find_call_list(char **table, const char *called);
+
 // Starts the text for the call of a value. A text that ends with a `(` still needs the types of the values (`finish_method_text`).
 static RARE void start_call_text(char **table, const char *called) {
     int64_t type = get_type(called);
@@ -598,7 +600,7 @@ static RARE void start_call_text(char **table, const char *called) {
         add_method_text(&method_text, "(");
         return;
     }
-    if (!((const TypeDescription *)table[type])->calls_place) {
+    if (!find_call_list(table, called)) {
         start_method_text("objects of type ");
         add_value_type(table, called);
         add_method_text(&method_text, " are not callable.");
@@ -688,6 +690,8 @@ static const int64_t *find_kept_block(char **table, int64_t slot) {
     return block;
 }
 
+static const int64_t *find_made_calls(char **table, int64_t type);
+
 // The list of the calls of a value: their count, and for each one the count of its values, or a `CallMark`, and the slot of its entry. NULL when no call takes the value. The list of a
 // type as a value is a block of its own (`compiler/TypeCall.gl`).
 static const int64_t *find_call_list(char **table, const char *called) {
@@ -697,7 +701,7 @@ static const int64_t *find_call_list(char **table, const char *called) {
         mark_type(table, find_julia_part(type)->type);
         return find_kept_block(table, type->constructors);
     }
-    return description->calls_place ? (const int64_t *)((const char *)description + description->calls_place) : NULL;
+    return description->calls_place ? (const int64_t *)((const char *)description + description->calls_place) : find_made_calls(table, get_type(called));
 }
 
 // The entry of a value for a count of values or for a `CallMark`, or NULL. A mark with the slot 0 is a constructor of a type that only the run makes, which the language can not call yet. Behind
@@ -3039,8 +3043,8 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
     }
     bool fits_count = count >= 0;
     if (!fits_count) count = -1 - count;
-    if (kind == REFUSED_VALUE && fits_count && is_called_type(table, (const char *)first)) {
-        // The code looks only in the description of the value, which has no calls of the type itself.
+    if (kind == REFUSED_VALUE && fits_count && !called && (is_called_type(table, (const char *)first) || get_type((const char *)first) > SLOT_LIMIT)) {
+        // The code looks only in the description of the value, which has no calls of the type itself, and none of a made type in a program that changed them.
         char *entry = find_marked_entry(table, (const char *)first, count);
         if (entry) return entry;
     }
