@@ -120,7 +120,7 @@ const NO_ORDER = "there is no method isless(Label, Label) for the order of two v
         answer = ask("set"; input = "function wrap(value::T) where {T}\n    return Box{T}(valeu)\nend")
         @test get_warnings(answer) == [("wrap(Any)", 2, "there is no variable or constant valeu")] && get_part(answer, "blocked_count") == "1"
         @test contains(answer, "{\"test\": \"test_box()\", \"error_in\": \"wrap(Any)\"}")
-        @test contains(ask("show", "test_box"), "\"blocked_by\": \"wrap(Any)")
+        @test contains(ask("show", "test_box"), "\"blocked_by\": [\"wrap(Any)")
         # An error that one type alone brings names this type, and it goes away with the last call for the type.
         reading = """
             function change(items::Vector{Int})
@@ -449,7 +449,7 @@ end
         message = "with T = Int: repeat_free(Any, Int) calls itself and has no written result type"
         @test contains(answer, "\"errors\": [{\"slot\": \"repeat_free(Any, Int)\", \"line\": 5, \"message\": \"$message\"}]")
         @test contains(ask("show", "repeat_free"), "\"errors\": [{\"line\": 5, \"message\": \"$message\"}]")
-        @test contains(ask("show", "test_repeat"), "\"blocked_by\": \"repeat_free(Any, Int) where {Int}\"")
+        @test contains(ask("show", "test_repeat"), "\"blocked_by\": [\"repeat_free(Any, Int) where {Int}\"]")
         @test contains(ask("explain", "test_repeat()"), "test_repeat() can not run, because repeat_free(Any, Int) has an error")
         # A traced run shows a value with types inside each other.
         small, large = ask("explain", "test_small()"), ask("explain", "test_large()")
@@ -535,10 +535,10 @@ end
             """)
         @test count("\"message\":", answer) == 1 && contains(answer, "{\"slot\": \"make_broken()\", \"line\": 2")
         for name in ("go", "back")
-            @test (name, contains(ask("show", name), "\"errors\": [], \"blocked_by\": \"make_broken()\"")) == (name, true)
+            @test (name, contains(ask("show", name), "\"errors\": [], \"blocked_by\": [\"make_broken()\"]")) == (name, true)
         end
         @test contains(ask("explain", "test_back()"), "test_back() can not run, because make_broken() has an error")
-        @test contains(ask("show", "stay"), "\"errors\": [], \"blocked_by\": null") && contains(ask("test"), "\"passed\": 1")
+        @test contains(ask("show", "stay"), "\"errors\": [], \"blocked_by\": []") && contains(ask("test"), "\"passed\": 1")
         # The exact code has the error, and it blocks a method that blocks its own method. So the method must not hide the error.
         for (argument, name, caller) in ((1, "step(value::Int)", "step(1)"), ("open_value(1)", "step(value::Any)", "walk(Box(1))"))
             answer = ask("set"; input = """
@@ -577,10 +577,10 @@ end
             end
             """)
         @test contains(answer, "{\"slot\": \"descend(Any)\", \"line\": 2, \"message\": \"descend(Any) calls itself through climb(Any), and none of them has a written result type\"}")
-        @test contains(ask("show", "climb"), "\"blocked_by\": \"descend(Any)\"")
+        @test contains(ask("show", "climb"), "\"blocked_by\": [\"descend(Any)\"]")
         # The edit takes the type parameter away, and the program before has a call of `climb` with 9 types inside each other.
         @test !contains(ask("set"; input = "function climb(value)\n    return 1\nend\n"), "\"error\":")
-        @test contains(ask("show", "climb"), "\"errors\": [], \"blocked_by\": null")
+        @test contains(ask("show", "climb"), "\"errors\": [], \"blocked_by\": []")
     end
 end
 
@@ -605,7 +605,7 @@ end
             """)
         @test count("\"message\":", answer) == 1 && contains(answer, "SIZE is no set of restrictions")
         for method in ("measure(Any)", "measure(Int, Any)", "measure(Bool)")
-            @test (method, contains(ask("show", method), "\"errors\": [], \"blocked_by\": \"measure\"")) == (method, true)
+            @test (method, contains(ask("show", method), "\"errors\": [], \"blocked_by\": [\"measure\"]")) == (method, true)
         end
         @test ask("explain", "test_measure()") == "{\"error\": \"test_measure() can not run, because measure has an error\"}\n"
         ask("set"; input = "keeps(measure, !writes)")
@@ -818,7 +818,7 @@ end
     with_both_servers() do ask
         answer = ask("set", "--all"; input = make_program(""))
         @test contains(answer, "\"errors\": [{\"slot\": \"draw(Kept)\", \"line\": 3, \"message\": \"draw(Kept) calls itself and has no written result type\"}]")
-        @test contains(ask("show", "draw(Plain)"), "\"blocked_by\": \"draw(Kept)\"")
+        @test contains(ask("show", "draw(Plain)"), "\"blocked_by\": [\"draw(Kept)\"]")
         answer = ask("set"; input = "function draw(kept::Kept{T})::Nothing where {T}\n    print(round(T, 1.5))\n    draw(kept.value)\n    return nothing\nend")
         @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1")
     end
@@ -962,7 +962,7 @@ end
     with_both_servers() do ask
         @test contains(ask("set"; input = row), faults * "1, ")
         @test contains(ask("set"; input = test), faults * "2, ")
-        @test endswith(ask("show", "make_row"), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
+        @test endswith(ask("show", "make_row"), "\"errors\": [], \"blocked_by\": [\"Row\"]}\n")
         @test contains(ask("set"; input = "abstract type Shape end"), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, ")
         @test contains(ask("delete", "Shape"), r"\"errors\": \[{\"slot\": \"Row\", \"line\": 1, \"message\": \"Shape\S* was deleted\"}\], \"blocked_count\": 2, ")
     end
@@ -975,7 +975,7 @@ end
            "function test_row()\n    return count_row([1, 2, 3]) == 3\nend\n"
     with_both_servers() do ask
         @test contains(ask("set", "--all"; input = row * test), "\"errors\": [{\"slot\": \"Row\", \"line\": 1, \"message\": \"there is no abstract type Shape\"}], \"blocked_count\": 3, ")
-        @test endswith(ask("show", "count_row"), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
+        @test endswith(ask("show", "count_row"), "\"errors\": [], \"blocked_by\": [\"Row\"]}\n")
         @test contains(ask("set"; input = "abstract type Shape end"), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, ")
         @test contains(ask("delete", "Shape"), "\"blocked_count\": 3, ")
     end
@@ -1043,7 +1043,7 @@ end
             @test contains(answer, "\"}], \"blocked_count\": 1, ")
             @test contains(ask("show", "measure(Box, Int, Any)"), "\"errors\": [{$(error(names))")
             @test contains(ask("show", "measure(Shape, Int, Int)"), "\"errors\": []")
-            @test contains(ask("show", "label"), "\"errors\": [], \"blocked_by\": \"measure(Box, Int, Any)\"")
+            @test contains(ask("show", "label"), "\"errors\": [], \"blocked_by\": [\"measure(Box, Int, Any)\"]")
         end
         @test contains(ask("set"; input = "function label(shape::Box)\n    return measure(shape, 1, true)\nend"), "\"errors\": [], \"blocked_count\": 0, ")
         @test contains(ask("show", "measure(Box, Int, Any)"), "\"errors\": []")

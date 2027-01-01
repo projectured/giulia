@@ -354,8 +354,10 @@ function find_slots_difference(bound::BoundProgram)::String
                     return combine_texts([show_name(bound, slot), " needs also ", show_name(bound, called)])
                 end
             end
-            if calls.obstacle != 0 && is_exact_slot(program.names, calls.obstacle) && !has_number(listed, calls.obstacle)
-                return combine_texts([show_name(bound, slot), " needs also the code that blocks it, ", show_name(bound, calls.obstacle)])
+            for obstacle in calls.obstacles
+                if is_exact_slot(program.names, obstacle) && !has_number(listed, obstacle)
+                    return combine_texts([show_name(bound, slot), " needs also the code that blocks it, ", show_name(bound, obstacle)])
+                end
             end
         end
     end

@@ -275,8 +275,10 @@ function read_needed_made_slots(program::Program, text::String, form::Int)
             push!(needed, value)
         end
     end
-    if answer.obstacle != 0 && is_exact_slot(names, answer.obstacle)
-        push!(needed, answer.obstacle)
+    for obstacle in list_obstacle_definitions(program, answer.obstacles)
+        if is_exact_slot(names, obstacle)
+            push!(needed, obstacle)
+        end
     end
     return needed
 end

@@ -464,7 +464,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         return facts
     end
     facts = make_local_facts(length(tree.children[1].children), length(checker.variables))
-    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || length(checker.obstacles) > 0
         facts.is_known = false
         return facts
     end
@@ -2245,7 +2245,7 @@ end
 # with an error: the body of such a method gets no steps, but its conditions keep the errors of their own. A choice only gives one of its values, so it is no such operation. A call of a C
 # function can change the memory of C for each type of its values.
 function takes_unknown_value(checker::FunctionChecker, node::Node)
-    if length(checker.error_nodes) == 0 && checker.obstacle == 0 || calls_method(node) || node.kind == NODE_KEPT || node.kind == NODE_STEPS || node.kind == NODE_IF || node.kind == NODE_C_CALL
+    if length(checker.error_nodes) == 0 && length(checker.obstacles) == 0 || calls_method(node) || node.kind == NODE_KEPT || node.kind == NODE_STEPS || node.kind == NODE_IF || node.kind == NODE_C_CALL
         return false
     elseif node.kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR)
         return false

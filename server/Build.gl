@@ -499,9 +499,10 @@ function find_stop_of_function(bound::BoundProgram, start::Int)::StopOfFunction
         return stop
     end
     search = make_caller_search(bound)
+    circles = make_shown_circles()
     for fault in list_error_faults(bound)
         if find_error_definition(bound.program, fault.slot) == definition || fault.is_function && can_reach!(search, start, fault.slot)
-            for shown in list_errors(bound, fault.slot, fault.is_function)
+            for shown in list_errors(bound, circles, fault.slot, fault.is_function)
                 push!(stop.errors, shown)
             end
         end
