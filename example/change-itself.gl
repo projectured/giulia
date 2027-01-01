@@ -1,6 +1,7 @@
 # group change-itself.gl
-# A program that changes itself while it runs. It prints a number, replaces its own function `get_number`, and writes its own executable again: the first run
-# prints 0, the next one prints 1. The compiler is a part of the program, so no server must work. But the store that built the program must be at the same place.
+# A program that changes itself while it runs. It replaces its own function `get_number`, goes back to the version before, and changes again. Then it writes its own
+# executable, so the next run starts with the new version: the first run begins with 0, the next one with 1. The compiler is a part of the program, so no server must
+# work. But the store that built the program must be at the same place.
 
 const LIBC = "libc.so.6"
 
@@ -16,14 +17,30 @@ function get_own_path()::String
     return unsafe_string(path)
 end
 
+# The text of `get_number` for another number. The compiler gets it while the program runs.
+function write_get_number(number::Int)::String
+    return "@noinline function get_number()::Int\n    return $number\nend"
+end
+
+# Change this process to a version of the program, and call `get_number`. The process goes on without a new start, and the call runs the code of the version.
+function change_to(version::Int, sentence::String)
+    start = time_ns()
+    change_program(version)
+    duration = (time_ns() - start) ÷ 1000
+    println("$sentence get_number() gives $(get_number()). The change took $duration microseconds.")
+end
+
 function main()
     number = get_number()
-    println(number)
-    # The compiler checks the new text, and the store gets it as a new version of the program.
-    edit = edit_program("@noinline function get_number()::Int\n    return $(number + 1)\nend")
-    # From now on, this process runs the new version.
-    change_program(edit.version)
-    println("This process changed itself: get_number() gives $(get_number()) now.")
+    println("get_number() gives $number.")
+    # An edit with the text of now changes nothing. It gives the number of the version that runs.
+    old_version = edit_program(write_get_number(number)).version
+    # The compiler checks the new text, and the store gets it as a new version of the program. This process still runs the old one.
+    edit = edit_program(write_get_number(number + 1))
+    change_to(edit.version, "The program changed itself:")
+    change_to(old_version, "It went back:")
+    change_to(edit.version, "It changed again:")
     # The next run starts with the new version too.
     build_program(edit.branch, "main()", get_own_path())
+    println("The program wrote its own file. The next run starts with $(number + 1).")
 end

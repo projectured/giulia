@@ -10,7 +10,7 @@ Small programs in Giulia, and two scripts that turn a program into an executable
 | [hanoi.gl](hanoi.gl) | solves the Towers of Hanoi for the number of disks given on the command line | `solve_hanoi(Vector{String})` |
 | [hello-window.gl](hello-window.gl) | opens a window that says `Hello, world!` | `main()` |
 | [mandelbrot.gl](mandelbrot.gl) | shows the Mandelbrot set in a window, with zoom and pan | `main()` |
-| [change-itself.gl](change-itself.gl) | prints a number, then changes itself so that the next run prints the next number | `main()` |
+| [change-itself.gl](change-itself.gl) | changes itself while it runs, goes back, and writes its own file, so that the next run prints the next number | `main()` |
 
 ## Trying them
 
@@ -107,16 +107,24 @@ The script needs no SDL2, but the executable does. `~/mandelbrot-edited` shows t
 
 ## A program that changes itself
 
-`change-itself` prints a number, replaces its own function `get_number` while it runs, and writes its own executable again. Each run therefore prints the next number:
+`change-itself` replaces its own function `get_number` while it runs, goes back to the previous version, changes again, and then writes its own executable. The next run therefore starts with the next number:
 
 ```
 $ ~/change-itself
-0
-This process changed itself: get_number() gives 1 now.
+get_number() gives 0.
+The program changed itself: get_number() gives 1. The change took 224 microseconds.
+It went back: get_number() gives 0. The change took 108 microseconds.
+It changed again: get_number() gives 1. The change took 28 microseconds.
+The program wrote its own file. The next run starts with 1.
 $ ~/change-itself
-1
-This process changed itself: get_number() gives 2 now.
+get_number() gives 1.
+The program changed itself: get_number() gives 2. The change took 184 microseconds.
+It went back: get_number() gives 1. The change took 36 microseconds.
+It changed again: get_number() gives 2. The change took 25 microseconds.
+The program wrote its own file. The next run starts with 2.
 ```
+
+All lines of a run come from one process, which never restarts.
 
 The program contains the Giulia compiler. Add the functions that it needs to the store once, then build it like the other examples:
 
@@ -128,11 +136,14 @@ sh build.sh ~/store change-itself.gl ~/change-itself
 
 The merge takes about 12 seconds, and the first build 4 to 8 seconds. The other examples still build in less than a second afterwards. A run takes about 0.6 seconds. The executable is about 7 MB, because the compiler is in it.
 
-A run makes three calls:
+A run makes three kinds of calls:
 
-1. `edit_program` checks and compiles the new text of `get_number`, and saves it in the store as a new version of the program.
-2. `change_program` switches the running process to that version. The second line of the output comes from the same process, which now runs the new function.
+1. `edit_program` checks and compiles the new text of `get_number`, and saves it in the store as a new version of the program. The running process does not change yet.
+2. `change_program` switches the running process to the version with the given number. The next call of `get_number` runs the code of that version. The number can be that of a new version or of an
+   older one, so the same function also goes back. It compiles nothing, because the machine code of both versions is already in the process.
 3. `build_program` writes the executable of the new version over the old file. It compiles only `get_number`; everything else is already in the store.
+
+To go back, the program needs the number of the version that it started with. An edit that changes nothing returns this number.
 
 `get_number` is marked `@noinline`, so its code is not copied into `main`. This matters because `main` is still running when the program changes, and a running function must keep its code.
 
