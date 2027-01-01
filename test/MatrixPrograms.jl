@@ -89,8 +89,8 @@ for the executable.
 """
 function compare_matrix_bodies(bodies; library = MATRIX_LIBRARY, text = MATRIX_TYPES, size = length(bodies), open_size = length(bodies))
     differences = []
-    # A program of Julia names `size` with its module to give it a method.
-    compare_part(part, is_direct) = compare_compiled_bodies(library, text, part, is_direct, "import Base: size\n", forget_known_parts)
+    # A program of Julia names `size` and `similar` with their module to give them a method.
+    compare_part(part, is_direct) = compare_compiled_bodies(library, text, part, is_direct, "import Base: size, similar\n", forget_known_parts)
     open_bodies = filter(contains(r"\bhide\(|\bAny\b"), bodies)
     parts = [[(part, false) for part in Iterators.partition(bodies, size)]; [(part, true) for part in Iterators.partition(open_bodies, open_size)]]
     for (part, is_direct) in parts
