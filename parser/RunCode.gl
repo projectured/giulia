@@ -138,18 +138,12 @@ function run_with_hook(work::Any, hook::Any)::Any
     end
 end
 
-# Call a hook, when there is one, before the compiler starts. What the hook calls for the first time gets its machine code here, because a function can not get it while the compiler works. The hook can not
-# use the compiler in this call either.
+# Call the hook of a work, when there is one, before the compiler starts. What the hook calls for the first time gets its machine code here, because a function can not get it while the compiler works. The
+# hook can not use the compiler in this call either. A work without a hook, which runs in new code with a hook, has the hook of that code.
 function call_hook_before_compiler(new_code::NewCode, hook::Any)
-    if hook === nothing
-        return
-    end
     new_code.is_editing = true
     try
-        with(CODE_HOOK => nothing) do
-            hook()
-            return nothing
-        end
+        call_hook_alone(hook === nothing ? CODE_HOOK[] : hook)
     finally
         new_code.is_editing = false
     end
@@ -177,9 +171,14 @@ function start_hook!()
     return
 end
 
-# Call the hook of the code that this task runs. The checks in the hook itself do not call it again.
+# Call the hook of the code that this task runs.
 function call_hook()
-    hook = CODE_HOOK[]
+    call_hook_alone(CODE_HOOK[])
+    return
+end
+
+# Call a hook, when there is one. The checks in the hook itself do not call it again.
+function call_hook_alone(hook::Any)
     if hook !== nothing
         with(CODE_HOOK => nothing) do
             hook()
@@ -435,7 +434,11 @@ function find_type_code!(new_code::NewCode, type::Any)::Any
     end
     place = find_value(new_code.type_places, number)
     if place == 0
-        push!(new_code.type_codes, read_type_code!(new_code, number))
+        # This read comes before the first call of the hook, so no check calls the hook of the code around this code here.
+        type_code = with(CODE_HOOK => nothing) do
+            return read_type_code!(new_code, number)
+        end
+        push!(new_code.type_codes, type_code)
         place = length(new_code.type_codes)
         set_value!(new_code.type_places, number, place)
     end
