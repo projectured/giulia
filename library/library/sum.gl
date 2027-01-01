@@ -307,14 +307,14 @@ function sum₈₂₆₅(change::F, items::Vector{T})::Any where {F, T}
 end
 
 # The value of the first item in a fold, as in Julia: `+` makes an `Int` of a `Bool`, and `*` makes a `String` of a `Char`. So a collection with only one item has a result of the type that more items give.
-function reduce_first₅₅₄₁₂(join::F, item::T) where {F, T}
+function reduce_first₅₈₉₆₀(join::F, item::T) where {F, T}
     return item
 end
 
-function reduce_first₅₅₄₁₂(join::typeof(+), item::Bool)::Int
+function reduce_first₅₈₉₆₀(join::typeof(+), item::Bool)::Int
     return Int(item)
 end
 
-function reduce_first₅₅₄₁₂(join::typeof(*), item::Char)::String
+function reduce_first₅₈₉₆₀(join::typeof(*), item::Char)::String
     return string(item)
 end
