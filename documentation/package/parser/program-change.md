@@ -61,7 +61,8 @@ A function in the main loop of a program always waits. So a program that changes
 3. **The change.** The program writes the entries that differ into its table of functions, between two calls. No other task and no hook runs in this moment ([ProgramChange.gl](../../../parser/ProgramChange.gl)).
 
 - **One table for the version of now.** The table keeps its address, so the change writes only its differences. A version that leaves an old closure behind gets a table of its own, and its functions call each other through it.
-- **The machine code stays in the process.** Two versions with the same code of a function share it, so a change back compiles nothing.
+- **The machine code stays in the process.** Two versions with the same code of a function share it, so a change back compiles nothing. Each new version of a function takes about 50 KB. A change
+  between two versions that exist already takes no memory that stays.
 - **What `run_code` brought** belongs to the version of its time. A change takes it out of the table, and the next use brings it again.
 - **A first call finds the version of its caller,** because the table of the caller goes to the compiler.
 - **A type as a value** has the constructors of the version of the caller, because the list of them has an entry in the table.
