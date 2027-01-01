@@ -74,6 +74,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `digits` | a whole number, alone or [with a type before it](#the-digits-and-the-next-float), with the keywords `base` and `pad` |
 | | `nextfloat`, `prevfloat` | a `Float64` or a `Float32`, alone or [with a count of steps](#the-digits-and-the-next-float) |
 | [library/parse.gl](../../../library/library/parse.gl) | `parse`, `tryparse` | [a type or a value that only the run knows](../compiler/language.md#a-number-from-a-text-of-an-open-type), the keyword `base`, and `parse` also a type of whole numbers and a character |
+| [library/largenumber.gl](../../../library/library/largenumber.gl) | `Int128`, `UInt128`, `BigInt`, without a value | [the types of the large numbers](#the-types-of-the-large-numbers), for a question such as `value isa BigInt` |
 | [library/power.gl](../../../library/library/power.gl) | `x ^ y` with a float as the exponent | [two values of the type `Float64`](#the-power-of-two-floats), or one of them and an `Int` or a `Float32` |
 | | `log`, `log2`, `log10`, `exp10`, `cbrt` | [a `Float64` or an `Int`](#the-logarithms-and-the-power-of-10) |
 | | `fma` | three values of the type `Float64` |
@@ -690,6 +691,23 @@ exponent from -4,096 to 24,576 it multiplies, and for each other one it computes
 - **The comparison:** 66,000,000 results with stock Julia have no difference. The inputs were random bits, numbers near 1 and near each limit, whole powers of 10, whole numbers, and very small and very large numbers.
 - **`log`** and `log10` are one function with another factor, as in Julia, so they share the table and the code for a number near 1.
 - **What is missing:** `exp` and `exp2`, and each of these functions for a `Float32`.
+
+## The types of the large numbers
+
+Giulia has whole numbers with at most 64 bits. The library has the types of Julia for larger ones, so a program can name them, but no value has one of these types:
+
+```julia
+value isa Union{Int128,UInt128,BigInt}       # false for each value
+BigInt <: Signed                             # true
+tryparse(Int, "9223372036854775808")         # nothing
+BigInt(5)                                    # an error
+```
+
+- **Each call that would make such a number stops,** so a program never gets a wrong number from it: `BigInt(x)`, `Int128(x)`, `UInt128(x)`, and `parse` and `tryparse` with one of these types. The message names the
+  type and the value: `` `BigInt` is a type for numbers with more than 64 bits, which Giulia does not have, so it can not take 5 ``.
+- **`tryparse` stops for each text,** also for one that is no number. Julia gives `nothing` for such a text.
+- **The types have the place that they have in Julia:** `Int128` and `BigInt` are below `Signed`, and `UInt128` is below `Unsigned`. `isprimitivetype(Int128)` is `false`, and in Julia it is `true`.
+- **What is missing:** `big(x)`, and a number in the text of a program with more than 64 bits.
 
 ## The digits and the next float
 
@@ -1518,7 +1536,7 @@ port, server = listenany(8000)                              # the first free por
 - **`getaddrinfo(name)` lets the other tasks run** while a thread of the C library asks for the address. A text with the numbers of an address, and `localhost`, need no thread. A copy of the process that the system makes during a search has no such thread, and it asks again without one.
 - **A test** that uses a connection needs `declares(outside_effect)`.
 - **In an instance,** the [backup](../runtime/instance.md) holds the connections of the requests before too. So the other end sees a `close` of such a connection at the end of the request, and not at once.
-- **What is different:** the print of a stream says `open` where Julia can also say `active` or `paused`. `IPv6` has the fields `upper` and `lower` in place of `host`, because the language has no `UInt128`. A number in an address of the version 6 that is above `ffff` or has a sign is an `ArgumentError`, where Julia takes some of them.
+- **What is different:** the print of a stream says `open` where Julia can also say `active` or `paused`. `IPv6` has the fields `upper` and `lower` in place of `host`, because no value has the type `UInt128`. A number in an address of the version 6 that is above `ffff` or has a sign is an `ArgumentError`, where Julia takes some of them.
   A connection that nobody closes stays open until the process ends, because no code runs when the memory of a value goes back.
 - **What is missing:** the literals `ip"127.0.0.1"`, `parse(IPv4, text)` (`IPv4(text)` does the same), `UDPSocket`, `getnameinfo`, `getipaddr`, and names of computers that are not ASCII.
 

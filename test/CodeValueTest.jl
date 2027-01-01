@@ -1,4 +1,4 @@
-# The values that Julia has for code: `GlobalRef` and `Core.svec`. Stock Julia runs the same calls with its own types.
+# What the parser of Julia takes from `Core` and `Base` for its own values: `GlobalRef`, `Core.svec`, and the types of the large numbers. Stock Julia runs the same calls with its own types.
 
 load_helpers("LibraryCalls")
 
@@ -72,4 +72,42 @@ forget_module(text) = replace(text, "Core.SimpleVector" => "SimpleVector")
 
 @testset "a GlobalRef and a svec" begin
     @test compare_bodies(CODE_LIBRARY, CODE_FUNCTIONS, CODE_BODIES; julia_head = CODE_HEAD, forget = forget_module) == []
+end
+
+const LARGE_LIBRARY = CALL_LIBRARY * read_groups("largenumber.gl")
+
+# The program has a part of the functions that the parser of Julia has for its numbers.
+const LARGE_FUNCTIONS = """
+    function parse_whole_number(text::String)::Any
+        number::Any = tryparse(Int, text)
+        if isnothing(number)
+            number = tryparse(Int128, text)
+            if number === nothing
+                number = parse(BigInt, text)
+            end
+        end
+        return number
+    end
+    function name_large_type(value)::Symbol
+        if value isa Union{Int128,UInt128,BigInt}
+            return value isa Int128 ? Symbol("@int128_str") : value isa UInt128 ? Symbol("@uint128_str") : Symbol("@big_str")
+        end
+        return :none
+    end
+    function add_open_numbers(one::Integer, two::Signed)::Any
+        return one + two * 2
+    end
+    """
+const LARGE_CALLS = ["parse_whole_number(\"12\")", "parse_whole_number(\"-9223372036854775808\")", "join([name_large_type(value) for value in Any[1, 0x01, 2.5, \"a\", nothing, true, 'c']])",
+                     "(Int128 <: Signed, UInt128 <: Unsigned, BigInt <: Signed, Int128 <: Unsigned, BigInt <: AbstractFloat)", "(Int128, UInt128, BigInt)", "add_open_numbers(Any[0x01][1], Any[2][1])",
+                     "(isconcretetype(Int128), isbitstype(UInt128), ismutabletype(BigInt), isbitstype(BigInt))", "Int128[]", "sum([1, 2])", "Any[1][1] isa Signed"]
+"Each call makes a number with a type that Giulia has no numbers of."
+const LARGE_STOPS = ["parse_whole_number(\"9223372036854775808\")", "Int128(5)", "UInt128(0x05)", "BigInt(5)", "Any[BigInt][1](5)", "parse(UInt128, \"0x1ffffffffffffffff\")", "parse(BigInt, \"12\"; base = 8)",
+                     "tryparse(BigInt, \"12\")", "tryparse(Any[UInt128][1], SubString(\"12\", 1))"]
+
+@testset "no value has a type for numbers with more than 64 bits, and a call that would make one stops" begin
+    # Each other call gives what it gives in Julia, so only the calls that stop are different, in both ways of the compile.
+    differences = compare_bodies(LARGE_LIBRARY, LARGE_FUNCTIONS, write_body.([LARGE_CALLS; LARGE_STOPS]))
+    @test sort!(first.(differences)) == sort!(repeat(write_body.(LARGE_STOPS), 2))
+    @test filter(stop -> !occursin(r"^throws `U?(Int128|BigInt)` is a type for numbers with more than 64 bits, which Giulia does not have", last(last(stop))), differences) == []
 end

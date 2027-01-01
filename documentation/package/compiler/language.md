@@ -4076,7 +4076,8 @@ Each of them has a plan:
 - `round` has no rounding mode and no `base`. The value of `digits` and of `sigdigits` of a `round`, and those of `base` and `pad` of a `string`, are of the type `Int`, and Julia takes each type of whole numbers.
 - `round(x; digits = 2)` with a value of an open type is refused in a program with a method of `round` that can take the value.
 - A float is written with decimal digits. Julia also reads `0x1p3`.
-- A whole number with another base has at most 64 bits. Julia has `UInt128` and `BigInt` for more digits.
+- A whole number has at most 64 bits. The library has the types `Int128`, `UInt128` and `BigInt` of Julia [by their names only](../library/library.md#the-types-of-the-large-numbers): no value has one of them, and a call
+  that would make one, such as `BigInt(5)`, stops with an error.
 - `@nospecialize(x) = value` for an argument is an error, and Julia takes it. Write `@nospecialize(x = value)`.
 - An `if`, a `try` or a `let` at the start of a statement is the whole statement, so `if a` … `end + 1` is refused. Julia reads a sum there.
 - An `if`, a `try`, a `let` and a `begin` block behind the `->` of a closure or the `=` of a short function give no value without a `return`, also in parentheses and with a mark before them. In Julia, they do.

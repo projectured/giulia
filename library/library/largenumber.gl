@@ -1,0 +1,39 @@
+# The types of Julia for whole numbers with more than 64 bits. Giulia has no such numbers, so no value has one of these types. A program can name them, as in `value isa BigInt`, and each
+# call that would make such a number stops with a reason.
+
+struct Int128₅₈₉₅₅ <: Signed
+end
+
+function Int128₅₈₉₅₅(value)
+    error(describe_large_number(Int128, value))
+end
+
+struct UInt128₅₈₉₅₆ <: Unsigned
+end
+
+function UInt128₅₈₉₅₆(value)
+    error(describe_large_number(UInt128, value))
+end
+
+mutable struct BigInt₅₈₉₅₇ <: Signed
+end
+
+function BigInt₅₈₉₅₇(value)
+    error(describe_large_number(BigInt, value))
+end
+
+function describe_large_number₅₈₉₅₈(type::Type, value)::String
+    return string("`", type,
+                  "` is a type for numbers with more than 64 bits, which Giulia does not have, so it can not take ",
+                  repr(value))
+end
+
+function Base.parse(type::Type{N}, text::AbstractString;
+                    base::Integer = 10)::N where {N<:Union{BigInt,Int128,UInt128}}
+    error(describe_large_number(type, String(text)))
+end
+
+function Base.tryparse(type::Type{N}, text::AbstractString;
+                       base::Integer = 10)::Union{Nothing,N} where {N<:Union{BigInt,Int128,UInt128}}
+    error(describe_large_number(type, String(text)))
+end
