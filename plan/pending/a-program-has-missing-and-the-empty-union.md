@@ -411,6 +411,8 @@ keeps `Missing` beside the nearest type there, as `Nothing`, and eight test file
 
 ## 8. The state of the third and the fourth join on 2026-12-31
 
+**Both joins are on `main` since 2027-01-01 18:51,** as parts of the fifth join (fa47fe0ff, 39 of 39 jobs green). They had no land of their own. The user said "yes, land and push the fifth join". The rest of this section is the state before that land.
+
 Both joins are finished, and nothing of them is on `main`. The land of each one needs the word of the owner. The third join goes first, then the fourth.
 
 | | Third join | Fourth join |
@@ -448,7 +450,7 @@ The runs tested a merge with `main`, and its content is equal to the content of 
 
 ## 9. The sixth join on 2027-01-01
 
-The branch `joined-language-6-next` has the fourth join and the parts of other sessions that came after it. It is a preparation: nothing of it goes to `main` before the third and the fourth join. It has no seed of its own yet. The branch `joined-language-6-trial` has a seed of one round for runs at GitHub, and no measure comes from it.
+The branch `joined-language-6-next` has the fourth join and the parts of other sessions that came after it. The branch `joined-language-6-both` has the fifth join too, and it is the source of the seed and of the land. It has no seed of its own yet. The branch `joined-language-6-trial` has a seed of one round for runs at GitHub, and no measure comes from it.
 
 **The first complete run at GitHub,** 53127245773, tested 87a64deb2 with the trial seed. 11 jobs were red. The last column names the test that finds the cause on this computer before a run.
 
