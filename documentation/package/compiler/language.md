@@ -1725,7 +1725,7 @@ end
   `AbstractChar` needs a test with `isa` first, because Julia has methods of its own for it. So does `Union{Nothing,Stack}`, for which the language has no `iterate(nothing, state)`.
 - **`a, b = items`, `for (a, b) in values` and `f(items...)` call `iterate` too** when only the run knows the type of the value. `a, b = items` asks for two elements and for no more, and `f(items...)` for all of them. Too few elements throw the `BoundsError` of Julia. The run looks one
   time at the value, as a loop does, so an array and a tuple go the way that they have without an own `iterate`. The elements of an own `iterate` first go into an array. So `!makes` does not hold for such a statement, and `ends` does not hold because of the rule below.
-  For a value whose type the compiler knows as one of the program, `f(countdown...)` calls `iterate` too, but `a, b = countdown` and `for (a, b) in countdown` are an error of the edit.
+  For a value whose type the compiler knows as one of the program, `f(countdown...)` and `a, b = countdown` call `iterate` too, but `for (a, b) in countdowns` with a list of such values is an error of the edit.
 - **An `iterate` with the result type `Any`** works too. A loop throws a `TypeError` when it gives another value than `nothing` or a tuple. Julia takes the fields of such a value.
 - **The compiler does not know whether such a loop ends,** because no rule says that `iterate` gives `nothing` at some time. So its method can not keep `ends`, as with a `while` without a measure.
 - **An `iterate` that can give `nothing` makes a tuple in memory of its own for each element,** because `Union{Nothing,Tuple{Int,Int}}` is an open type. So a method with such a loop can not keep `!makes` or `exact_types`.

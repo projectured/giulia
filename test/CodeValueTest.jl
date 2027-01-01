@@ -45,6 +45,14 @@ const CODE_FUNCTIONS = """
         end
         return count
     end
+    # Code for each value, as a hook of the parser gives one.
+    function hide(value)::Any
+        return value
+    end
+    function take_two(value)::String
+        first, second = value
+        return string(first, " ", second)
+    end
     """
 
 const REFERENCE = "GlobalRef(get_module(:Core), :x)"
@@ -65,7 +73,12 @@ const CODE_CALLS = [["string($one == $two)" for (one, two) in CODE_PAIRS]; ["com
 "Bodies that give the texts of ten values each. So the program has fewer functions, and the test costs less."
 write_bodies(calls) = ["return join([$(join(string.("string(", part, ")"), ", "))], \"\\n\")" for part in Iterators.partition(calls, 10)]
 
-const CODE_BODIES = ["names = $(repr(String.(CODE_NAMES)))\nreturn describe_names(names)"; write_body("$LIST[0]"); write_body("$LIST[3]"); write_bodies(CODE_CALLS)]
+"Each body takes the items of a list apart. The first ones know the type of the list, and the others find it in the run."
+const TAKEN_LISTS = ["parts, place = svec(Any[:a, 1], 12)\nreturn string(parts, \" \", place)", "one, _, three = svec(1, \"b\", nothing)\nreturn string(one, three)", "list = Any[0, 0]\nlist[2], list[1] = svec(:x, :y)\nreturn string(list)",
+                     "parts = svec(1, 2)\ntotal = 0\nfor index in 1:3\none, two = parts\ntotal += one + two * index\nend\nreturn string(total)", "one, two, three = svec(1, 2)\nreturn string(one)",
+                     "parts, place = hide(svec(Any[:a, 1], 12))\nreturn string(parts, \" \", place)", "return take_two(svec(1.5, svec()))", "return take_two((1, 'b'))", "return take_two(svec(1))"]
+
+const CODE_BODIES = ["names = $(repr(String.(CODE_NAMES)))\nreturn describe_names(names)"; write_body("$LIST[0]"); write_body("$LIST[3]"); TAKEN_LISTS; write_bodies(CODE_CALLS)]
 
 # The type of a list stands in the module `Core` of Julia.
 forget_module(text) = replace(text, "Core.SimpleVector" => "SimpleVector")
