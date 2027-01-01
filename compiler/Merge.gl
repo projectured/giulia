@@ -65,6 +65,7 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
                        removed::Vector{String}, text::String)
     requires(base_count >= 0)
     provides(result -> length(result) == 0 || bound.fault == "")
+    bound.is_merge = !is_request
     places = Int[]
     for number in numbers
         push!(places, get_thing!(bound, get_number!(bound.program.names, number)))
@@ -696,7 +697,7 @@ function find_source_call(merge::Merge, index::Int)
     return 0
 end
 
-# A function can not have two methods with the same types. The one of the target stays. It is a conflict when they are not equal.
+# A function can not have two methods with the same types. The one of the target stays. It is a conflict when they are not equal. Two methods that the source changed both stay.
 function drop_double_method!(merge::Merge, index::Int)
     bound = merge.bound
     method = load_thing!(bound, index)
@@ -705,7 +706,7 @@ function drop_double_method!(merge::Merge, index::Int)
     end
     for other_index in copy(load_members!(bound, method.owner))
         other = load_thing!(bound, other_index)
-        if other_index != index && other.slot == method.slot && method.kind == NODE_FUNCTION
+        if other_index != index && other.slot == method.slot && method.kind == NODE_FUNCTION && !has_source_edit(merge, other_index, method)
             conflicts = OpenConflict[]
             for conflict in merge.conflicts
                 is_about_methods = conflict.part == PART_CONTENT && (conflict.index == index || conflict.index == other_index)
@@ -735,6 +736,30 @@ function drop_double_method!(merge::Merge, index::Int)
             remove_thing!(bound, index)
         end
     end
+end
+
+# Whether the source has an edit of its own in the other one of two methods that have the same types now. An open name of the source got its thing from the target, and the source changed both
+# methods. Then none of them goes away, because nothing says that the edit is lost: the merge is refused, until an agent changes one of the branches.
+function has_source_edit(merge::Merge, other_index::Int, method::Thing)
+    item = find_item(merge, other_index)
+    if item == 0
+        return false
+    end
+    source = get_version(merge, item, 0, PART_CONTENT)
+    if has_number(merge.taken_things, other_index)
+        # Its open names have their things here, and not in the text of the source.
+        if load_thing!(merge.bound, other_index).content == method.content
+            return false
+        end
+    elseif source == "" || source == method.content || !has_types(merge.bound, source, method.slot)
+        return false
+    end
+    for part in PART_REQUIRES:PART_KEEPS
+        if !is_unchanged(merge, item, part, get_version(merge, item, 0, part))
+            return true
+        end
+    end
+    return !is_unchanged(merge, item, PART_CONTENT, source)
 end
 
 # Whether a content is a method with the types of a slot. No method is one too.
