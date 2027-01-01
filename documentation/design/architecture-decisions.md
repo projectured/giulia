@@ -7390,7 +7390,7 @@ get_size(point::Point{N,T}) where {N,T} = N      # 2 for Point((1, 2)), which is
 - **A type parameter has no written kind.** The compiler finds from the definitions what it stands for: a type (`value::T`, or a limit), a count (`NTuple{N,T}`, `AbstractArray{T,N}`), the value of a `Val`, or nothing certain (the `K` of a `Tag{K}` that no field names).
   The search goes through the braces of other structs, so `f(point::Point{N}) where {N}` knows that `N` is a count from the field of `Point`.
 - **In exact code, the number is a literal.** In a general code, `%part(Val{N}(), 3)` reads it from the word of the selection, where the 3 says that it is a count. A count is an `Int` there, so `1:N` needs no test. A value without a certain kind has the type `Any`.
-- **A call whose values leave a type parameter without a type is an error,** also for `Holder(nothing)` with a field `value::Union{Nothing,T}`. Julia throws an `UndefVarError`, so no program loses a result. When only the run knows the value, the run stops.
+- **A call whose values leave a type parameter without a type throws an `UndefVarError`,** also for `Holder(nothing)` with a field `value::Union{Nothing,T}` ([decision 381](#381-a-call-can-leave-a-type-parameter-without-a-type)).
 - **Rejected: a mark in the text,** such as `struct Point{N::Int,T}`. Julia does not read it.
 - **Rejected: each type parameter in a value place as a value of the type `Any`.** The loop `for index in 1:N` in a general code then selects a method of `:` in the run for each call.
 - **Rejected: a number of another type than `Int` or `Bool`,** such as the `0x01` of `Tag{0x01}`. It is another type than `Tag{1}` in Julia, and the word of a part has no room for the type of the number.
@@ -8593,6 +8593,30 @@ normalize("é"; stripmark = true)              # e
 - **Rejected: a call of the library of C that Julia uses.** Each executable would need this library.
 - **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
 - **Shown by:** [GraphemeTest.jl](../../test/GraphemeTest.jl), which compares with stock Julia: each character of Unicode with a mark behind it, each pair of parts, and 10,000 random texts.
+
+## 381. A call can leave a type parameter without a type
+
+**Built** in [GeneralCheck.gl](../../compiler/GeneralCheck.gl) (`check_general_method`), [Stop.gl](../../compiler/Stop.gl) (`find_lost_parameter`, `make_lost_stop`) and [MadeType.gl](../../compiler/MadeType.gl) (`write_type_checks!`).
+**The user** decided it on 2027-01-01 with the words "Way B as in Julia": a method can use a type parameter that some call leaves without a type. Before, such a method was an error of the edit.
+
+```julia
+get_key_type(pairs::Pair{K,V}...) where {K, V} = K
+
+get_key_type("a" => 1)                # String
+get_key_type()                        # UndefVarError: `K` not defined in static parameter matching
+```
+
+- **The edit gives a warning and no error,** as decision 371 does for a variable. The first use of the type parameter gets it. A method that asks `@isdefined(K)` gets none.
+- **Only the use in the run throws,** after the values that Julia computes before it. `f()::K` calls `f` first, and `K[f()]` and `Dict{K,Int}(f())` do not. `K[f()...]` calls `f` first. A result type `::K` stops the call before its first statement.
+- **A closure that names the type parameter stops where the method makes it,** also with only an `@isdefined(K)` in it, because Julia gives the closure the type at this place. The rule in `[f(x)::K for x in items()]` is such a closure, so
+  the call stops before `items()`. `K[f(x) for x in items()]` makes no closure, and it stops after `items()`.
+- **An exact code pays nothing for a right call.** The code of a call that leaves the type parameter without a type has the stop, and no other code has one.
+- **A general code tests the word of the type parameter before each use,** and only for a type parameter that a call can leave without a type.
+- **`Holder(nothing)` follows the same rule** for a field `value::Union{Nothing,T}`. So decision 308 needs no exception, and the call computes its values before it throws.
+- **The value of a keyword gives its type parameter no type yet.** Julia gives it one, so this case stays an error of the edit.
+- **Rejected: an error of the edit with a second method as the way out.** Packages have methods such as `OrderedDict(pairs::Pair{K,V}...)`, and Julia takes them without a second method.
+- **The exception has the scope `:static_parameter` at each use.** Stock Julia gives `:local` at some of them, when its optimizer moved the test of the type.
+- **Shown by:** [TypeParameterListTest.jl](../../test/TypeParameterListTest.jl), which compares each form of a use with stock Julia, and [LateReadTest.jl](../../test/LateReadTest.jl) for the warnings.
 
 ## 392. A value alone in a line is an error
 

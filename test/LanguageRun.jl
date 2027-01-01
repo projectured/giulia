@@ -394,6 +394,8 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "invalid index: ") && return describe_wrong_index(replace(exception.msg, "$program_module." => ""))
     exception isa ArgumentError && startswith(exception.msg, "cannot convert a value to Union{}") && return exception.msg
     exception isa UndefRefError && return "the program reads "
+    exception isa UndefVarError && exception.scope === :local && return "the program reads the variable `$(exception.var)` before it has a value"
+    exception isa UndefVarError && exception.scope === :static_parameter && return "the call leaves the type parameter `$(exception.var)` without a type"
     exception isa ArgumentError && startswith(exception.msg, "cannot convert NULL") && return "`unsafe_string` of the null address"
     # The message of `parse` is the reason.
     exception isa Union{ArgumentError,OverflowError} && any(start -> startswith(exception.msg, start), NUMBER_MESSAGES) && return exception.msg

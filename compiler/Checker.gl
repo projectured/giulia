@@ -849,8 +849,10 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
         checker = check_passes!(checker)
         drop_unsure_answers!(checker)
     end
-    if runs_exact_code(checker)
+    if !is_request && !has_unknown_types
         add_stop_warnings!(checker, tree.children[3])
+    end
+    if runs_exact_code(checker)
         add_default_warning!(checker, tree.children[3].children)
     end
     if checker.has_dead_code
@@ -4069,12 +4071,20 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
     written = node.children[1]
     loop = node.children[2]
     element = 0
+    lost = find_lost_parameter(checker, node)
+    if lost != 0
+        add_check_error!(checker, node, describe_lost_use(names, lost))
+        return 0
+    elseif written.kind != NODE_NONE && find_first_name(names, written.name, list_lost_parameters(checker)) != 0
+        make_pushed_steps!(names, node, true)
+        return find_steps_type!(checker, node)
+    end
     if written.kind != NODE_NONE
         element = find_type!(checker, written.name, written)
         if element != 0 && !check_inner_union!(checker, element, written)
             element = 0
         elseif element != 0 && is_run_type(checker, element)
-            make_pushed_steps!(names, node)
+            make_pushed_steps!(names, node, find_first_name(names, element, list_unsure_types(program, checker.slot)) != 0)
             return find_steps_type!(checker, node)
         end
     end
@@ -6534,8 +6544,12 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
             lost = find_lost_name(program, method, made)
             # A field with a type that is not in the language takes each value and gives no type, so the definition of the struct is then the obstacle.
             if lost != 0 && is_layout_valid(get_layout!(checker, get_type_name(program.names, made)))
-                add_check_error!(checker, node, describe_lost_name(program.names, made, lost))
-                return 0
+                # As in Julia, the call computes its values, and then the constructor of the struct has no type for its type parameter.
+                node.kind = NODE_STOP
+                node.name = get_number!(program.names, describe_lost_name(program.names, made, lost))
+                node.target = STOP_PARAMETER
+                node.type = lost
+                return NEVER
             end
             return find_struct_type!(checker, node, made, get_slot_types(program.names, slot))
         end
@@ -6973,26 +6987,27 @@ function describe_unknown_name(checker::FunctionChecker, name::Int, start::Strin
     end
     if has_number(variables, name)
         return combine_texts(["a path reads ", get_text(checker.program.names, name), " before it has a value"])
-    elseif is_lost_parameter(checker, name)
-        return combine_texts(["the call leaves ", get_text(checker.program.names, name), " without a type, and this place uses it"])
+    elseif has_number(list_lost_parameters(checker), name)
+        return describe_lost_use(checker.program.names, name)
     end
     return describe_missing_thing(checker.program, name, start, role)
 end
 
-# Whether a name is that of a type parameter that the call of this exact code leaves without a type.
-function is_lost_parameter(checker::FunctionChecker, name::Int)
+# The names of the type parameters that the call of this exact code leaves without a type.
+function list_lost_parameters(checker::FunctionChecker)
     names = checker.program.names
-    if !is_exact_slot(names, checker.slot)
-        return false
+    lost = Int[]
+    if !is_exact_slot(names, checker.slot) || !has_number(get_exact_types(names, checker.slot), 0)
+        return lost
     end
     types = get_exact_types(names, checker.slot)
     parameters = get_type_parameters(ask_tree(checker.program, get_general_slot(names, checker.slot)))
     for index in 1:length(parameters)
-        if parameters[index].name == name && index <= length(types) && types[index] == 0
-            return true
+        if index <= length(types) && types[index] == 0
+            push!(lost, parameters[index].name)
         end
     end
-    return false
+    return lost
 end
 
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)

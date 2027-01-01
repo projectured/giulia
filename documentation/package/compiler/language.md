@@ -202,10 +202,10 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **A method has one slot, also when it has type parameters.** `f(a::Item)` and `f(a::A) where {A<:Item}` accept the same calls, so they are one method with the slot `f(Item)`. A parameter
   that a type of the text can not replace gets a number: `f(a::A, b::A) where {A<:Item}` has the slot `f(#1<:Item, #1)`, and a command can name the method by it.
 - **A call finds the types as Julia does.** `f(a::T, b::T)` needs two values of one type, and `f(a::Vector{<:Tuple{T,T}})` takes no `[(1, "a")]`. A limit can use another type parameter. `T` gets a type from
-  `Vector{Box{<:Vector{T}}}`, and none from `Vector{Box{<:T}}` alone. A type parameter that no value gives a type is an error at its use in the method. A method without such a use runs: `pick(value::Union{Nothing,T}) where {T}` takes `nothing`, and the type of `value` is then `Nothing`. A second method can also take exactly these calls. So
+  `Vector{Box{<:Vector{T}}}`, and none from `Vector{Box{<:T}}` alone. A call can leave a type parameter without a type: `pick(value::Union{Nothing,T}) where {T}` takes `nothing`, and the type of `value` is then `Nothing`. As in Julia, only a use of `T` in the run of such a call throws the exception ``UndefVarError: `T` not defined in static parameter matching``, and a closure that names `T` throws it where the method makes the closure. The edit gives a warning at the first use, and a method that asks `@isdefined(T)` gets none. A second method can also take exactly these calls. So
   `find_rest(::Type{Union{Missing,T}}) where {T}` can use `T` when the program has the method `find_rest(::Type{Missing})`. The same rule holds for a `T` with a limit, such as `T<:Item`. Julia
   gives this `T` the type `Union{}` for the call `find_rest(Missing)`, because no other type fits the limit. The value of a keyword gives no type yet. A list can be empty, so
-  `Object(pairs::Pair{K,V}...) where {K,V}` with `Object{K,V}(…)` in its body has this error, also when a method `Object()` takes the call without arguments. The way out is a first argument that gives the types:
+  `Object(pairs::Pair{K,V}...) where {K,V}` with `Object{K,V}(…)` in its body has this warning, also when a method `Object()` takes the call without arguments. A first argument that gives the types takes it away:
   `Object(pair::Pair{K,V}, pairs::Pair{K,V}...) where {K,V}`.
 - **The limit of a struct is a part of the type without braces.** For `struct Amount{T<:Real}`, `f(a::Amount)` accepts fewer types than `f(a::Amount{<:Number})`, as in Julia. So a call with an `Amount{Int}` goes to
   the first one.
@@ -322,7 +322,7 @@ end
 - **A computed number is no part of a type.** `Point{N + 1,T}` is refused.
 - **`NTuple{N,T}` is a tuple with `N` parts of the type `T`.** `Vararg{T,N}` at the end of a `Tuple` is the same for the last parts. For `()`, no value gives `T` a type. So a method with `f(parts::NTuple{N,T}) where {N,T}` can use `N`, and the checker
   refuses each use of `T` in it. A second argument, such as `point::Point{N,T}`, gives `T` its type.
-- **A call that leaves a type parameter without a type makes no struct.** `Point(())` is an error of the call, where Julia throws an `UndefVarError`. Write `Point{0,Int}(())`.
+- **A call that leaves a type parameter without a type makes no struct.** `Point(())` throws an `UndefVarError` in the run, as in Julia, and the edit gives a warning. Write `Point{0,Int}(())`.
 - **A limit takes a number only through `Any`.** `Tag{3}` fits `Tag{<:Any}` and `Tag`, and not `Tag{<:Real}`, as in Julia. For `f(x::Tag{<:T}, y::T) where {T}` and `Tag{3}`, `T` is `Any`. The run stops when only it knows such a value. A method such as
   `f(x::Tag{<:T}) where {T}` is an error of the call with `Tag{3}`, because `T` is then the number itself.
 - **A number at the place of a type has no meaning.** Such places are `x::K`, `Box{K}(1)` and `Vector{K}(undef, 2)`. The run ends with a message for a `Tag{3}`, and no `catch` takes this end. Julia throws an exception there. The questions about a type, such as `nameof(K)`,
@@ -3714,8 +3714,6 @@ end
 | ``area is no type, so nothing stands in braces behind the name of its method`` | `function area{T}(x) where {T}` |
 | ``` `new` needs a type for each type parameter of Box, as in `new{T}(value)` ``` | `new(value)` in a method `Box(…)` of `struct Box{T}` |
 | ``` `new` leaves the field text of Row without a value, which only a `mutable struct` permits``` | `new(1)` for `struct Row` with the fields `size::Int` and `text::String` |
-| ``a call can leave T without a type, and this place uses it`` | `T` in the body, when no argument gives it a type and the method does not ask `@isdefined(T)` |
-| ``the call leaves T without a type, and this place uses it`` | the same in a method that asks, for a call such as `f(nothing)`; a run that comes to the call stops |
 | ``the value of a keyword gives T no type in the language yet, so name T in the type of an argument before the `;` `` | a type parameter that only a keyword names |
 | ``with T = Label: …`` | an error of the method that only the code for this type has, such as a wrong `declares` |
 | ``get_largest(Vector{T}) with T = Label, line 5: …, so the run stops there`` | a warning: this call leads to a place where the type does not fit |
@@ -3732,7 +3730,6 @@ end
 | ``K is a value in braces, as in `Val{K}` or `NTuple{K,Int}`, and no type`` | the type parameter of a value at the place of a type, such as `x::K` |
 | ``Point{Int,Int} has no value: the count of the parts of a tuple is Int, and no whole number from 0 to 100`` | the call of a struct whose field has a wrong count of parts |
 | ``Box{3} has no value: 3 is a value in braces, and no type`` | the call of a struct whose field has a number as its type |
-| ``the values give T of Point no type, so write the type in braces behind Point`` | `Point(())`, and `Holder(nothing)` for a field `value::Union{Nothing,T}` |
 | ``a symbol in the braces of `Val` has no comma, no brace, no quote, …`` | `Val{Symbol("a,b")}` |
 | ``write `Val{:dark}()` without a value, or `Val(name)` with one`` | `Val{:dark}(x)` |
 | ``write each type in the braces here, and not a limit such as `<:Item` `` | `<:Item` in the braces of a supertype or of a call |
@@ -4204,7 +4201,6 @@ end
 - [`test ? 1 : "a"`](#a-block-with-a-value) is refused, where Julia gives the value of the path with its own type.
 - Two `local` with one name in one block, and a `local` with the name of a variable that has a value there, are refused. Julia takes the first form, and the second one in some places.
 - A closure can not stand before the `local` of its variable in the same block, which Julia takes.
-- A use of a type parameter that a call leaves without a type is an error of this call, where Julia throws an `UndefVarError`. `@isdefined(T)` keeps a use away from such a call.
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its
   number, so `'\xc3\xa9'` is refused. Julia reads all of them.
 - The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.

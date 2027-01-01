@@ -289,6 +289,25 @@ function put_exact_types!(program::Program, slot::Int, tree::Node)
         type.name = put_argument_types(names, type.name, parameters, slot_types)
     end
     replace_tree_parameters!(names, tree, parameters, list_found_types(parameters, slot_types))
+    stop_at_lost_result!(names, tree, parameters, slot_types)
+end
+
+# A result type that names a type parameter without a type stops the call before its first statement, as in Julia.
+function stop_at_lost_result!(names::TextTable, tree::Node, parameters::Vector{Node}, types::Vector{Int})
+    if tree.kind != NODE_FUNCTION || tree.children[2].kind == NODE_NONE || !has_number(types, 0)
+        return
+    end
+    lost = Int[]
+    for index in 1:length(types)
+        if types[index] == 0
+            push!(lost, parameters[index].name)
+        end
+    end
+    parameter = find_first_name(names, tree.children[2].name, lost)
+    if parameter != 0
+        tree.children[3].children = [make_lost_stop(names, parameter, tree.children[2].number, Node[])]
+        tree.children[2] = make_node(NODE_NONE, 0, Node[])
+    end
 end
 
 # Put the types of a general code into the tree of its method. The arguments and the result have open types. A keyword keeps its type with unknown types, because the code tests the

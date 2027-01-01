@@ -940,9 +940,10 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         break;
     case FAULT_VARIABLE: {
         const Text *name = (const Text *)first;
-        snprintf(fault_text, sizeof fault_text, "the program reads the variable `%.*s` before it has a value", (int)(name->count < 200 ? name->count : 200), name->bytes);
+        const char *form = second ? "the call leaves the type parameter `%.*s` without a type, and the program uses it" : "the program reads the variable `%.*s` before it has a value";
+        snprintf(fault_text, sizeof fault_text, form, (int)(name->count < 200 ? name->count : 200), name->bytes);
         set_fault(strlen(fault_text));
-        fault.first = 0;
+        fault.first = fault.second = 0;
         break;
     }
     case FAULT_NULL_ADDRESS: set_fault(sprintf(fault_text, "`unsafe_string` of the null address")); break;
@@ -1274,7 +1275,10 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
     } else if (has_type_name(table, exception, "UndefRefError")) {
         end_run(table, FAULT_UNDEFINED, UNDEFINED_THROWN, 0);
     } else if (has_type_name(table, exception, "UndefVarError")) {
-        if (has_type_name(table, (const char *)fields[1], "Symbol") && has_text(*(const Text **)fields[1], "local")) end_run(table, FAULT_VARIABLE, fields[0], 0);
+        if (has_type_name(table, (const char *)fields[1], "Symbol")) {
+            const Text *scope = *(const Text **)fields[1];
+            if (has_text(scope, "local") || has_text(scope, "static_parameter")) end_run(table, FAULT_VARIABLE, fields[0], has_text(scope, "static_parameter"));
+        }
     } else if (has_type_name(table, exception, "MethodError")) {
         end_run(table, FAULT_METHOD, fields[1], 0);
     } else if (has_type_name(table, exception, "TypeError")) {
@@ -2116,7 +2120,7 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_UNDEFINED: return make_object(table, types[UNDEF_REF_ERROR], 0);
     case FAULT_VARIABLE:
         // The field `scope` has an open type, so its symbol is an object with a type.
-        return make_two_words(table, types[UNDEF_VAR_ERROR], (int64_t)find_symbol(table, (const Text *)first), (int64_t)make_word(table, types[SYMBOL_TYPE], find_named_symbol(table, "local")));
+        return make_two_words(table, types[UNDEF_VAR_ERROR], (int64_t)find_symbol(table, (const Text *)first), (int64_t)make_word(table, types[SYMBOL_TYPE], find_named_symbol(table, second ? "static_parameter" : "local")));
     case FAULT_NULL_ADDRESS: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, NULL_MESSAGE));
     case FAULT_NO_NUMBER: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, number_message->bytes));
     case FAULT_OVERFLOW: return make_word(table, types[OVERFLOW_ERROR], copy_message(table, types, number_message->bytes));

@@ -410,6 +410,11 @@ function find_errors_of_slot(text::String, slot::String)::String
     return describe_errors_of_slot(find_slot_errors(check_text(text)), slot)
 end
 
+# The warnings of this method, as `describe_line_messages` writes them.
+function find_warnings_of_slot(text::String, slot::String)::String
+    return describe_line_messages(get_slot_check(check_text(text), slot).warnings)
+end
+
 function count_warnings(text::String, slot::String)::Int
     return length(get_slot_check(check_text(text), slot).warnings)
 end

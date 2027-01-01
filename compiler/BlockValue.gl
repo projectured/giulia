@@ -581,7 +581,9 @@ end
 #     T[f(x) for x in items]
 #
 #     STEPS[V = T[], for x in items push!(V, f(x)) end, V]
-function make_pushed_steps!(names::TextTable, node::Node)
+#
+# With `keeps_values`, hidden variables get the values of the loop before the `T[]`, as in Julia. This counts only when the run can stop at `T`.
+function make_pushed_steps!(names::TextTable, node::Node, keeps_values::Bool)
     name = get_number!(names, combine_texts([HIDDEN_NAME_START, "of list ", make_number_text(node.number)]))
     added = get_added_element(node.children[2])
     added.children = [make_place_node(node, NODE_NAME, name, Node[]), added.children[1]]
@@ -589,7 +591,12 @@ function make_pushed_steps!(names::TextTable, node::Node)
     added.name = NAME_PUSH
     added.target = 0
     start = make_hidden_assignment(node, name, make_place_node(node, NODE_EMPTY_ARRAY, 0, [node.children[1]]))
-    node.children = [start, node.children[2], make_place_node(node, NODE_NAME, name, Node[])]
+    loop = node.children[2]
+    steps = Node[]
+    if keeps_values
+        loop.children[1] = keep_loop_values!(steps, names, node, loop.children[1])
+    end
+    node.children = join_nodes(steps, [start, loop, make_place_node(node, NODE_NAME, name, Node[])])
     node.kind = NODE_STEPS
     node.name = 0
     return

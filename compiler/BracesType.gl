@@ -186,6 +186,16 @@ function names_type_in_tree(node::Node)
     return node.name != 0 && (node.kind == NODE_NAME || is_named_call(node) || node.kind == NODE_SUPERTYPE)
 end
 
+# Whether the name of a node can be a type that the code computes before the values of the node: `T` in `T[a, b]`, and `Vector{T}` in `Vector{T}(undef, count)`.
+function names_first_type(node::Node)
+    return node.name != 0 && (is_named_call(node) || node.kind == NODE_TYPED_ARRAY)
+end
+
+# The same for the type of `T[items...]`, which Julia computes after all values of the node.
+function names_list_type(node::Node)
+    return node.name != 0 && node.kind == NODE_LIST_ARRAY
+end
+
 # Put the types into each type of a tree. A type parameter that stands for a value in braces becomes the literal of this value, except at the place of a type.
 function replace_tree_parameters!(names::TextTable, node::Node, parameters::Vector{Node}, types::Vector{Int})
     if names_type_in_tree(node)
