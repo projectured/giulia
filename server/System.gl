@@ -11,17 +11,21 @@ const ERROR_TRY_AGAIN = 11
 const ERROR_EXISTS = 17
 const ERROR_SYSTEM_FILE_COUNT = 23           # the system has too many open files
 const ERROR_FILE_COUNT = 24                  # this process has too many
+const ERROR_LINK = 40                        # the last name of a path is a link, and `OPEN_NO_LINK` does not take it
 
 const OPEN_READ = 0
 const OPEN_WRITE = 1
 const OPEN_READ_WRITE = 2
 const OPEN_CREATE = 64
 const OPEN_EMPTY = 512                       # the file loses what it has
+const OPEN_NO_WAIT = 2048                    # the open of a pipe does not wait for its other end
 const OPEN_FOLDER = 65536
+const OPEN_NO_LINK = 131072                  # the last name of the path must not be a link
 const CLOSE_ON_EXEC = 524288                 # a program that this process starts does not get the file
 
 const FILE_MODE = 420                        # `rw-r--r--`
 const FOLDER_MODE = 493                      # `rwxr-xr-x`
+const PROGRAM_MODE = 493
 
 # ------------------------------------------------------------------------------------------------------------------------------ memory
 
@@ -263,11 +267,6 @@ function read_memory_file(file::Int)
     return read_to_end(file)
 end
 
-# Let each user read and run a file, and its owner change it: the mode 755 in octal.
-function allow_running(path::String)
-    check_call(Int(ccall((:chmod, LIBC), Int32, (Ptr{UInt8}, UInt32), path, UInt32(493))), combine_texts(["let ", path, " run"]))
-end
-
 function rename_file(path::String, new_path::String)
     check_call(Int(ccall((:rename, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), path, new_path)), combine_texts(["write ", new_path]))
 end
@@ -298,6 +297,7 @@ const ENTRY_FOLDER = 4
 const ENTRY_LINK = 10
 const KIND_BITS = 61440                      # the bits of `st_mode` that give the kind of a file
 const KIND_FOLDER = 16384
+const KIND_PLAIN = 32768
 
 # An entry of a folder. A link counts as what it means.
 struct FolderEntry
@@ -416,6 +416,79 @@ function lock_file(file::Int, kind::Int)
             return false
         end
     end
+end
+
+# Whether a path is the name of an open file. A link to the file has another number.
+function has_path(file::Int, path::String)
+    numbers = make_zeros(18)
+    # On this kind of processor, `struct stat` has the numbers of the disk and of the file at the bytes 0 and 8.
+    check_call(Int(ccall((:fstat, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(file), numbers)), "read the state of a file")
+    named = make_zeros(18)
+    return ccall((:lstat, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), path, named) == Int32(0) && numbers[1] == named[1] && numbers[2] == named[2]
+end
+
+# Whether an open file is a plain one of this user that has only one name. So no link, pipe, folder or device, and no file that another path or another user has too.
+function is_own_file(file::Int)
+    numbers = make_zeros(18)
+    # On this kind of processor, `struct stat` has the number of the names at byte 16, the mode at byte 24, and the user at byte 28.
+    check_call(Int(ccall((:fstat, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(file), numbers)), "read the state of a file")
+    user = ccall((:geteuid, LIBC), UInt32, ())
+    return numbers[3] == 1 && numbers[4] & KIND_BITS == KIND_PLAIN && numbers[4] >>> 32 == Int(user)
+end
+
+# Take the lock of the unfinished file of a path, and make the file when no process left one. Return the number of the open file, or -1 when another process has the lock. The file still has its name
+# then, because the other process can give its file another name before it ends the lock.
+function lock_unfinished_file(path::String, new_path::String)
+    file = open_file(new_path, OPEN_READ | OPEN_CREATE | OPEN_NO_LINK | OPEN_NO_WAIT)
+    if file < 0 && get_error_number() != ERROR_LINK
+        error(combine_texts(["can not write ", path, ": ", describe_error()]))
+    elseif file < 0 || !is_own_file(file)
+        if file >= 0
+            close_file(file)
+        end
+        error(combine_texts(["can not write ", path, ": ", new_path, " is not a plain file of this user with one name"]))
+    end
+    # A file system without locks gives another error, and the write goes on.
+    is_busy = !lock_file(file, LOCK_ALONE | LOCK_NO_WAIT) && get_error_number() == ERROR_TRY_AGAIN
+    if is_busy || !has_path(file, new_path)
+        close_file(file)
+        return -1
+    end
+    return file
+end
+
+const REPLACE_PAUSE = 10                     # the milliseconds until a process looks again whether another one still writes the same path
+
+# Write a whole file in one step: the unfinished file `<path>.new` gets the bytes, and then the name `path`. Each user can run the file of a program. So a process that runs or reads the old file keeps it, and a link at the path
+# goes away and its target stays. Two processes can write the same path at the same time, so each one has a lock of the unfinished file, and this function returns false when another process has it.
+# When a process ends in the middle, the next one takes its file. After the check of the open file, each step but the last one goes through the open file and not through its name.
+function try_replace_file(path::String, bytes::Vector{UInt8}, is_program::Bool)
+    new_path = combine_texts([path, ".new"])
+    lock = lock_unfinished_file(path, new_path)
+    if lock < 0
+        return false
+    end
+    is_done = false
+    try
+        # The system starts no file that is open for writing, so this file is closed before it gets its name.
+        file = check_call(open_file(combine_texts(["/proc/self/fd/", make_number_text(lock)]), OPEN_WRITE | OPEN_EMPTY), combine_texts(["write ", new_path]))
+        try
+            write_bytes(file, bytes)
+        finally
+            close_file(file)
+        end
+        if is_program
+            check_call(Int(ccall((:fchmod, LIBC), Int32, (Int32, UInt32), Int32(lock), UInt32(PROGRAM_MODE))), combine_texts(["let ", new_path, " run"]))
+        end
+        rename_file(new_path, path)
+        is_done = true
+    finally
+        if !is_done
+            delete_file(new_path)
+        end
+        close_file(lock)
+    end
+    return true
 end
 
 # --------------------------------------------------------------------------------------------------------------------------- processes

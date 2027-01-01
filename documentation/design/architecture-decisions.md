@@ -7946,7 +7946,8 @@ Before, only an own `show` could read the key, and `print(IOContext(io, :compact
 **Built** on a branch ([ProgramEdit.gl](../../parser/ProgramEdit.gl), [program-edit.md](../package/parser/program-edit.md)). **The owner** said on 2026-12-30 "The agent can give a name, if not than option A is fine", to the question which name the
 branch of a program gets. Option A is the name of the file with a number.
 
-- **`edit_program(text; branch = "gradient")` makes the branch `gradient`.** Without a name, the branch is `editor-1` for the file `editor`, and `editor-2` for its next process.
+- **`edit_program(text; branch = "gradient")` makes the branch `gradient`.** Without a name, the edit goes on in the branch of the file ([decision 373](#373-without-a-name-an-edit-goes-on-in-the-branch-that-the-file-came-from)), and a
+  new branch is `editor-1` for the file `editor`, or `editor-2` when there is an `editor-1`.
 - **A name that a branch has already is refused** (a proposal of the assistant). The process would else add its versions to the work of somebody else because of a wrong name.
 - **The name counts for the first edit** (a proposal of the assistant). A later edit with another name is refused, and the text names the branch of the program. An edit with the same name is good, so an agent can give the name each time.
 - **Rejected: the process gives a random name.** Nobody can say then which program a branch belongs to.
@@ -8115,3 +8116,39 @@ answers only a `hasmethod` with the name of a function in the text.
 - **Rejected: a `Method` with the fields `name`, `file`, `line` and `module` now.** No program that Giulia converts reads them from a `which`. They can come later and change no text.
 - **Cost:** `which` is a name of the language, so a program can add methods to it only as `Base.which`. `which(name)` for the path of a program is a method of this function.
 - **Shown by:** [MethodQuestionTest.jl](../../test/MethodQuestionTest.jl): each question beside stock Julia, an edit of the methods in a server, and an executable. [RandomMethodTest.jl](../../test/RandomMethodTest.jl): random methods.
+
+## 372. A program writes its own executable with `build_program`
+
+**Built** on the branch `build-from-inside` ([ProgramBuild.gl](../../parser/ProgramBuild.gl), [program-build.md](../package/parser/program-build.md)). **The user** decided on 2026-12-31 that the function exists: "first, add the
+build_program function". The use is a program that edits itself, writes its new version into its own file, and is another program at its next start. The points below are **proposals** of the assistant.
+
+```julia
+edit = edit_program("function get_number()\n    return 1\nend")
+build_program(edit.branch, "main()", "/home/me/counter")
+```
+
+- **The function does the work of `giulia build`** and gives the same bytes. It takes a branch, so a program can build only what a person can build too.
+- **A build that fails throws a `BuildException`** with the answer of `giulia build` as its message, as an `EditException` has the one of `giulia set`. The old file stays as it was.
+- **The new file takes the part of `giulia` from the file that runs.** This part stands before the program in the file. **Rejected:** the program `giulia` of the store. It can have another version than the compiler of the program.
+- **The new file names the store of the old one.** So the next version can edit itself too, and the working folder of the process does not count.
+- **One build at a time writes an unfinished file,** also in `giulia build`, because it takes a lock of `<path>.new`. Two processes of one program can write the same path at the same time, and without the lock, a start could find a file with
+  the bytes of both. A build makes this file itself, or takes the one that a killed build of the same user left. **Rejected:** the number of the process in the name of this file. A process that signal 9 ends would leave a file that no later build uses.
+- **Rejected: the options of `giulia build`** for the size, the safety level and the processor. No program needs them now, and they can come later as keywords.
+- **Rejected: the number of a version in place of the branch.** `giulia build` takes a branch, and one form for both is enough.
+- **Cost:** a build from inside does not use the parts that the last build of a server kept, so it looks at each function of the program again.
+- **Shown by:** [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).
+
+## 373. Without a name, an edit goes on in the branch that the file came from
+
+**Built** on the branch `build-from-inside` ([ProgramEdit.gl](../../parser/ProgramEdit.gl), [program-edit.md](../package/parser/program-edit.md#the-branch)). **The user** decided on 2026-12-31: "go on in the branch that the file came
+from by default". The question was where a program that wrote its own executable puts the edit of its next run. Before, each process made a new branch, so ten runs left ten branches.
+
+- **The file says its branch.** An executable has the name of its branch and the number of its program already, so nothing new is in the file or in the store.
+- **The edit goes there only when the branch still has the program of the file** (a proposal of the assistant). When a person or another process edited the branch meanwhile, the edit makes a new branch from the program of the file, and the
+  edits of the others stay as they are. **Rejected:** a merge in silence. The process would not know the edits of the others, and its next executable would have them.
+- **A file from `main` gets a branch of its own** (a proposal of the assistant, and not a word of the user), because other branches start from `main`. The same holds for a branch with the setting `tests` or `git`, whose work a program can not do.
+- **The name of the branch of the file is allowed as `branch`** (a proposal of the assistant), also `main`. The name of each other branch that is there is refused, as in decision 349.
+- **A stopped edit gives the branch its program from before.** Only a branch that the edit made goes away.
+- **It counts for each branch,** also for one that a person made and built with `giulia build`. The words of the user name no exception.
+- **Shown by:** "the branch of a program" in [ProgramEditTest.jl](../../test/ProgramEditTest.jl), `check_branch_of_file` in [ChangeChecks.gl](../../test/ChangeChecks.gl), and the branches of the four runs, of an edit of a person and of a file
+  from `main` in [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).
