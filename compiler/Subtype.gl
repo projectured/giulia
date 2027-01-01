@@ -90,7 +90,7 @@ function is_subtype(program::Program, type::Int, other::Int)::Bool
         return holds_tuples(names, other) && is_tuple_subtype(program, type, other) || other == NAME_NAMED_TUPLE && is_named_tuple_type(names, type)
     elseif is_function_type(names, type)
         return other == NAME_FUNCTION_TYPE
-    elseif is_plain_type(type) && !is_language_supertype(other) || is_type_value(names, type)
+    elseif is_plain_type(type) && type != NAME_POINTER && !is_language_supertype(other) || is_type_value(names, type)
         return false
     elseif type == NAME_ANY_TYPE
         return other == NAME_TYPE_TYPE           # In Julia, each of the two is below the other one.

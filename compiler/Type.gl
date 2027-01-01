@@ -813,11 +813,11 @@ function make_union_type(names::TextTable, types::Vector{Int})
     return get_number!(names, combine_texts(["Union{", join_texts(first_texts, ","), "}"]))
 end
 
-# Whether a type has something in braces, such as `Vector{Int}`, `Union{A,B}` or `Box{T}`. A type of the language with a fixed name, such as
-# `Ptr{UInt8}`, is one name, and so is a type that only the compiler makes, such as `Shared {Int}`. Its text has a space before the brace, so no type of
+# Whether a type has something in braces, such as `Vector{Int}`, `Union{A,B}`, `Ptr{UInt8}` or `Box{T}`. An exception of the language with a fixed name, such as
+# `Base.InvalidCharError{Char}`, is one name, and so is a type that only the compiler makes, such as `Shared {Int}`. Its text has a space before the brace, so no type of
 # a program has the same text. `AbstractVector` has the braces of `AbstractArray{<:Any,1}`.
 function has_braces(names::TextTable, type::Int)
-    if is_bare_array_name(type)
+    if is_bare_array_name(type) || type == NAME_POINTER
         return true
     end
     text = get_text(names, type)
