@@ -302,6 +302,9 @@ void start_code_hook(void) {
     pthread_mutex_unlock(&hook.lock);
 }
 
+// In how many `finally` blocks and calls of `disable_sigint` the task is. No check calls the hook there.
+int64_t get_stop_delays(void) { return machine.stop_delays; }
+
 void end_code_hook(void) {
     pthread_mutex_lock(&hook.lock);
     if (--hook.count == 0) call_code_hook = NULL;
