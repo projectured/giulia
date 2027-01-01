@@ -8615,6 +8615,8 @@ make_shape(is_round) = is_round ? Circle(1.0) : Square(2.0)      # the result ha
 - **Two addresses have the type `Any`.** Julia gives `Ptr`, and a plain `Ptr` is no type of the language.
 - **Rejected: a union of the two types,** as the compiler of Julia has it for a few types. A third value would change the type of each caller, and the code of a union is that of an open type here.
 - **Rejected: an error that names the form.** This was the rule before. Each package of Julia needs then another text, and the converter needs a round to find each place.
+- **The cost:** no exact row is more than 1.7 % worse. The largest one is `set` of one small function with a warning of an exact code, with 1.6 % more instructions. The compiler needs 1.6 % more instructions for the same source, and
+  the executable of the compiler is 0.3 % larger. Each other executable of the measures has the same size.
 - **Shown by:** [JoinedTypeTest.gl](../../test/JoinedTypeTest.gl), [VariableTypeTest.jl](../../test/VariableTypeTest.jl), and the random programs of the comparisons `types` and `language`, which compare the types and the values with stock Julia.
 
 ## 388. A program that makes the text of another one names its numbers
