@@ -504,6 +504,8 @@ write(9107, Vector{UInt8}) hewx1lbele
 write(9108, String) mzb69b1q37
 write(9108, Vector{UInt8}) k0v92h02iy
 write(IO, 7195{String}) wl93bn1w4k
+write(IO, 8781) wls1njfn7u
+write(IO, 8896) nzx16vnqgx
 write(IO, Any, Any, Vararg{Any}) y8jpx97g8d
 write(IO, Bool) gl8srz8k4o
 write(IO, Char) fvzedtsv42
