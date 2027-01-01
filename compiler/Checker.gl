@@ -6036,7 +6036,16 @@ function find_rounded_type!(checker::FunctionChecker, node::Node, types::Vector{
     value = node.children[1]
     digits = get_argument(node.children[2])
     type = types[1]
-    check_found_type!(checker, digits, types[2], NAME_INT, combine_texts(["the keyword `", keyword, "` of `round`"]))
+    digits_type = types[2]
+    if is_open_type(program, digits_type) || digits_type != NAME_INT && is_integer_type(digits_type)
+        # As in Julia, each whole number can be the count of the digits.
+        word = make_inner_node(node, NODE_TEXT, get_number!(names, keyword), Node[])
+        word.type = NAME_STRING
+        digits = make_inner_node(node, NODE_CALL, get_number!(names, "%take_digit_count"), [digits, word])
+        digits_type = find_helper_type!(checker, digits, [digits_type, NAME_STRING])
+        digits.type = digits_type
+    end
+    check_found_type!(checker, digits, digits_type, NAME_INT, combine_texts(["the keyword `", keyword, "` of `round`"]))
     if type == 0
         return 0
     elseif is_open_type(program, type)
@@ -6065,7 +6074,7 @@ function find_rounded_type!(checker::FunctionChecker, node::Node, types::Vector{
         type = wide
     end
     node.children = [value, digits]
-    if types[2] != NAME_INT
+    if digits_type != NAME_INT
         return 0
     end
     return find_helper_type!(checker, node, [type, NAME_INT])

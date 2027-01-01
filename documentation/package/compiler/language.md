@@ -1198,6 +1198,8 @@ tens or hundreds for a count below 0. `round(x; sigdigits = 3)` keeps the first 
 - **A base below 0** gives the digits of a negative number without a sign, as in Julia. For a number above the largest one of the type with a sign, such as `UInt32(4294967295)`, Julia throws an
   `InexactError` there. Giulia throws it only for a `UInt64`, and gives the digits of each smaller number.
 - **The value can have an open type.** A value that is no number then throws a `MethodError`. The type of `round(x; digits = 2)` is `Union{Float64,Float32}` there.
+- **The count of the digits** of a `round` can have each type of whole numbers, and an open type. A value that is no whole number then throws the `TypeError` of Julia. Two cases differ: `digits = nothing` throws this
+  `TypeError` too, where Julia throws a `MethodError`. And Julia gives `round(1234.5; sigdigits = UInt64(1))` without a change, because its difference `1 - 4` of two counts is a large number there. Giulia gives `1000.0`.
 - **`round` steps over the point and back:** `round(x * 100.0) / 100.0`, as Julia does. So the result is not always the nearest number with two digits.
 
 ## A command
@@ -4110,7 +4112,7 @@ Each of them has a plan:
 - A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.
 - A default value that does not fit the type of its argument is an error, also when another method of the function takes it. Julia
   then calls the other method.
-- `round` has no rounding mode and no `base`. The value of `digits` and of `sigdigits` of a `round`, and those of `base` and `pad` of a `string`, are of the type `Int`, and Julia takes each type of whole numbers.
+- `round` has no rounding mode and no `base`. The values of `base` and `pad` of a `string` are of the type `Int`, and Julia takes each type of whole numbers.
 - `round(x; digits = 2)` with a value of an open type is refused in a program with a method of `round` that can take the value.
 - A float is written with decimal digits. Julia also reads `0x1p3`.
 - A whole number has at most 64 bits. The library has the types `Int128`, `UInt128` and `BigInt` of Julia [by their names only](../library/library.md#the-types-of-the-large-numbers): no value has one of them, and a call
