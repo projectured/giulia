@@ -1275,3 +1275,153 @@ function test_facts_exception_and_end_of_condition()
     check_text(get_text_part(list, 1, ncodeunits(start)), start)
     return check_refusal(point, "the branch main has no method Point")
 end
+
+# The names of the entries of an answer, in the order of the answer.
+function list_facts_entries(answer::String)::Vector{String}
+    start = "{\"method\": \""
+    behind = "\", \"facts\""
+    found = String[]
+    place = find_text_place(answer, start, 1)
+    while place > 0
+        first = place + ncodeunits(start)
+        last = find_text_place(answer, "\"", first)
+        if get_text_part(answer, last, last + ncodeunits(behind) - 1) == behind
+            push!(found, get_text_part(answer, first, last - 1))
+        end
+        place = find_text_place(answer, start, last)
+    end
+    return found
+end
+
+# The methods of a function have the order of the text, and not the one in which they came. The codes of a method with type parameters, the fields that a method changes, and the exceptions
+# that can leave it have the order of their names, and not the one of the numbers that the store gave to the things.
+function test_facts_lists_have_the_same_order_in_each_store()
+    declares(outside_effect)
+    text = """
+        mutable struct Cow
+            size::Int
+        end
+        struct CowFault <: Exception
+        end
+        function weigh(item::Cow)::Int
+            return item.size
+        end
+        mutable struct Ant
+            size::Int
+        end
+        struct AntFault <: Exception
+        end
+        function weigh(item::Ant)::Int
+            return item.size
+        end
+        mutable struct Elk
+            size::Int
+        end
+        struct ElkFault <: Exception
+        end
+        function weigh(item::Elk)::Int
+            return item.size
+        end
+        mutable struct Bee
+            size::Int
+        end
+        struct BeeFault <: Exception
+        end
+        function weigh(item::Bee)::Int
+            return item.size
+        end
+        mutable struct Dog
+            size::Int
+        end
+        struct DogFault <: Exception
+        end
+        function weigh(item::Dog)::Int
+            return item.size
+        end
+        function pass(value::T)::T where {T}
+            return value
+        end
+        function pass_all()::Int
+            return pass(Cow(1)).size + pass(Ant(1)).size + pass(Elk(1)).size + pass(Bee(1)).size + pass(Dog(1)).size
+        end
+        function grow_all(cow::Cow, ant::Ant, elk::Elk, bee::Bee, dog::Dog)
+            cow.size = 2
+            ant.size = 2
+            elk.size = 2
+            bee.size = 2
+            dog.size = 2
+            return nothing
+        end
+        function fail_all(size::Int)::Int
+            if size == 1
+                throw(CowFault())
+            end
+            if size == 2
+                throw(AntFault())
+            end
+            if size == 3
+                throw(ElkFault())
+            end
+            if size == 4
+                throw(BeeFault())
+            end
+            if size == 5
+                throw(DogFault())
+            end
+            return size
+        end
+        """
+    # The methods came in another order than that of the text.
+    server = start_facts_server(["""
+        mutable struct Cow
+            size::Int
+        end
+        struct CowFault <: Exception
+        end
+        mutable struct Ant
+            size::Int
+        end
+        struct AntFault <: Exception
+        end
+        mutable struct Elk
+            size::Int
+        end
+        struct ElkFault <: Exception
+        end
+        mutable struct Bee
+            size::Int
+        end
+        struct BeeFault <: Exception
+        end
+        mutable struct Dog
+            size::Int
+        end
+        struct DogFault <: Exception
+        end
+        function weigh(item::Dog)::Int
+            return item.size
+        end
+        function weigh(item::Bee)::Int
+            return item.size
+        end
+        function weigh(item::Elk)::Int
+            return item.size
+        end
+        function weigh(item::Ant)::Int
+            return item.size
+        end
+        function weigh(item::Cow)::Int
+            return item.size
+        end
+        """])
+    change_good(server, "main", "set", ["--whole"], combine_texts(["# group main.gl\n", text]))
+    weigh = explain_facts(server, "weigh")
+    pass = explain_facts(server, "pass")
+    grow = explain_facts(server, "grow_all")
+    fail = explain_facts(server, "fail_all")
+    end_test_server(server)
+    check_text(join_texts(list_facts_entries(weigh), " | "), "weigh(Cow) | weigh(Ant) | weigh(Elk) | weigh(Bee) | weigh(Dog)")
+    check_text(join_texts(list_facts_entries(pass), " | "), "pass(Any) where {Ant} | pass(Any) where {Bee} | pass(Any) where {Cow} | pass(Any) where {Dog} | pass(Any) where {Elk}")
+    check_parts(grow, ["\"changes\": [\"cow\", \"ant\", \"elk\", \"bee\", \"dog\"], \"fields\": [\"Ant.size\", \"Bee.size\", \"Cow.size\", \"Dog.size\", \"Elk.size\"]"])
+    return check_parts(fail, ["\"types\": [\"AntFault\", \"BeeFault\", \"CowFault\", \"DogFault\", \"ElkFault\"]"])
+end

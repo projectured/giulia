@@ -344,13 +344,10 @@ and the first method with the fact is the cause.
 hide_union_causes(text) = replace(text, r"(\"step\": \"[^\"]*Union\{[^\"]*\")\}[^\]]*\]" => s"\1")
 
 """
-The lines of a text, the exact codes of a method in the list of its facts, and the fields that such an entry names, in the order of their texts. A text for LLVM names a type by its place in
-the list of its names, as a number behind a dollar sign, so the places go away.
+The lines of a text in the order of their texts. A text for LLVM names a type by its place in the list of its names, as a number behind a dollar sign, so the places go away.
 """
 function sort_order_lines(text)
     text = replace(text, r"\$\d+" => "\$")
-    text = replace(text, r"\[?\{\"method\": \"[^\"]*\", \"facts\"" => s"\n\0")
-    text = replace(text, r"\"fields\": \[[^\]]*\]" => found -> join(sort!(split(chop(found; head = 11, tail = 1), ", ")), ", "))
     return join(sort!([strip(line, ['[', ']', '{', '}', ',', ' ']) for line in split(text, '\n')]), '\n')
 end
 

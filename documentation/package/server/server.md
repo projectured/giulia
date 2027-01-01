@@ -247,7 +247,7 @@ The text of a commit in git has `failed_before` and `removed_tests` too, in the 
 `giulia explain <branch> <method> --facts` gives the facts that the compiler has about a method
 ([decision 120](../../design/architecture-decisions.md#120-a-fact-of-a-method-is-yes-no-or-unknown-and-its-summary-names-the-step-of-the-method-that-is-the-cause)).
 The name can be a method, such as `'add(Vector{Int}, Int)'`, a function, which gives each of its methods, or a struct, which gives the methods that
-make it. A method with type parameters has an entry for each code that a run can reach now: `pass(Any) where {String}` when a call gives it a text, and `pass(Any) where {*}`, the
+make it. The methods have the order of the text. The codes of a method and the names in a fact have the order of their names, so two stores with the same text give the same answer. A method with type parameters has an entry for each code that a run can reach now: `pass(Any) where {String}` when a call gives it a text, and `pass(Any) where {*}`, the
 [general code](../compiler/machine-code.md), when a call selects the method while the program runs. A fact has the value `yes`, `no` or `unknown`:
 
 | Fact | What a `yes` says |
