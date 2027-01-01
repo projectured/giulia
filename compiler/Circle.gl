@@ -551,7 +551,7 @@ function finish_circle!(program::Program, place::Int)
     members = find_solved_members!(program, solution)
     reads = list_member_reads!(program, members, round)
     closed = find_closed_members(reads)
-    if length(closed) == length(numbers)
+    if is_closed_circle(members, closed, numbers)
         for number in numbers
             write_circle_answer!(program, number, solution, members, round)
         end
@@ -567,6 +567,19 @@ function finish_circle!(program::Program, place::Int)
     elseif !start_rounds!(program, place, kept)
         answer_with_errors!(program, place, kept)
     end
+end
+
+# Whether some open questions are exactly those of a circle that read each other. A question that waits for the circle can stand beside them.
+function is_closed_circle(members::CircleMembers, closed::Vector{Int}, numbers::Vector{Int})
+    if length(closed) != length(numbers)
+        return false
+    end
+    for number in numbers
+        if !has_number(closed, find_value(members.places, number))
+            return false
+        end
+    end
+    return true
 end
 
 function list_open_numbers(worker::Worker, place::Int)
