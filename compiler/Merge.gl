@@ -112,8 +112,10 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
     separate_fields!(merge)
     bound.emptied_structs = list_emptied_structs(merge)
     bound.conflict_methods = list_conflict_methods(merge)
+    bound.conflict_slots = list_conflict_slots(merge, bound.conflict_methods)
     decide!(bound, removed, text)
     bound.conflict_methods = Int[]
+    bound.conflict_slots = Int[]
     remove_emptied_things!(merge)
     join_fields!(merge)
     separate_fields!(merge)
@@ -129,6 +131,12 @@ function decide!(bound::BoundProgram, removed::Vector{String}, text::String)
     found = Int[]
     for reference in removed
         push!(found, find_decided_thing!(bound, reference))
+    end
+    for place in 1:length(bound.conflict_methods)
+        if has_number(found, bound.conflict_methods[place])
+            # It goes away, so a text with its types in the source is another method.
+            bound.conflict_slots[place] = 0
+        end
     end
     if bound.fault == "" && text != ""
         set_text!(bound, text, "")
@@ -153,6 +161,30 @@ function list_conflict_methods(merge::Merge)
         end
     end
     return methods
+end
+
+# The slot that each method with a conflict has in the source. An open name can have another thing there, so the text of the source has other types than the method here. An agent can give this text as
+# the decision.
+function list_conflict_slots(merge::Merge, methods::Vector{Int})
+    slots = Int[]
+    for index in methods
+        source = ""
+        for conflict in merge.conflicts
+            if conflict.index == index && conflict.part == PART_CONTENT
+                source = conflict.source
+            end
+        end
+        item = find_item(merge, index)
+        if source == "" && item != 0
+            source = get_version(merge, item, 0, PART_CONTENT)
+        end
+        if source == ""
+            push!(slots, 0)
+        else
+            push!(slots, find_slot(merge.bound.program.names, read_content_text(merge.bound, source).tree))
+        end
+    end
+    return slots
 end
 
 # The thing that goes away in a decision.
