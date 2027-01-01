@@ -390,7 +390,7 @@ end
     @test compare_type_calls(LIST_CALLERS, others; library = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl")) == []
     text, runs = make_call_program(LIST_CALLERS, ["repr(open_value($call))" for call in ends])
     results = run_calls(compile_program(CALL_LIBRARY * text), runs)
-    is_end(result) = result.outcome == Giulia.stopped && contains(result.text, r"^Giulia has no call of this type (that only the run knows yet, and Julia has one|with these values yet, and Julia can have one)$")
+    is_end(result) = result.outcome == Giulia.stopped && contains(result.text, r"^Giulia has no call of (the type .+ that only the run knows yet, and Julia has one|this type with these values yet, and Julia can have one)$")
     @test [call => result.text for (call, result) in zip(ends, results) if !is_end(result)] == []
 end
 

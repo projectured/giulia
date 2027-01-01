@@ -16,7 +16,7 @@ const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defi
     "1 + shout(count)" => "! CodeException CodeException(1, \"closure ", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
     "Shade(5)" => "! CodeException CodeException(1, \"Shade has no method; `reinterpret(Shade, number)` makes a value of this primitive type\")", "reinterpret(Shade, count)" => "! CodeException CodeException(1, \"`reinterpret` needs a number with the size of Shade, count gives Int\")",
     "make(1)" => "! MethodError MethodError: no method matching Point{Int64}(::Int64)",
-    "Row((size = 2,))" => "! MissingFormError Giulia has no call of this type that only the run knows yet",
+    "Row((size = 2,))" => "! MissingFormError Giulia has no call of the type @NamedTuple{size::Int64} that only the run knows yet",
     # A name in the text of the type has another value in the code, so `make` is a variable.
     "begin\n    Point = 3\n    make[Point]\nend" => "! CodeException CodeException(1, \"`kind[a, b]` with a type that is a value is not in the language yet",
     # Only the run finds the function here.

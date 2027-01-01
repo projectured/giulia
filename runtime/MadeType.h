@@ -884,13 +884,15 @@ static int64_t count_given_parts(char **table, const MadeType *type) {
     return count;
 }
 
-// The slot of the block with the calls of a made type itself, or 0. A type that leaves a part open has one when it gives only its first types, such as `Grid{Int}` for a `Grid{T,C}`.
+// The slot of the block with the calls of a made type itself, or 0. An abstract type has one when it leaves no part open, and each type when it gives only its first types, such as `Grid{Int}` for a
+// `Grid{T,C}`.
 static int64_t find_constructors(char **table, const MadeType *type) {
     if (type->kind != VALUE_OPEN) return type->constructors;
     int64_t given = type->partial_calls ? count_given_parts(table, type) : 0;
-    bool is_partial = given > 0 && given < type->parts.count;
-    for (int64_t index = 0; is_partial && index < given; index++) is_partial = !type->parts.items[index].is_open;
-    return is_partial && type->partial_calls[given - 1] > 0 ? type->partial_calls[given - 1] : 0;
+    for (int64_t index = 0; index < given; index++)
+        if (type->parts.items[index].is_open) return 0;
+    if (given == type->parts.count) return given ? type->constructors : 0;
+    return given && type->partial_calls[given - 1] > 0 ? type->partial_calls[given - 1] : 0;
 }
 
 // The name that `get_julia_type_name` of the compiler gives a type.
