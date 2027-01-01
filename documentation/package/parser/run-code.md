@@ -114,6 +114,16 @@ giulia merge giulia-compiler main --only run_code parse_code --with-used
   giulia merge giulia-compiler main --known --with-used
   ```
 
+- **A merge can not change a compiler that came into the branch as a text,** for example with the text of a program from another store. A merge compares the numbers of the things, and a text gives each thing a new number. The
+  message of `giulia build` then names another way: give the branch its text without the groups of the compiler, and bring the compiler again. `giulia list giulia-compiler --all` names these groups.
+
+  ```
+  giulia set main --whole < text-without-these-groups
+  giulia merge giulia-compiler main --only run_code parse_code --with-used
+  ```
+
+- **Each compiler in the program must be that of the server.** A program can have two, when a merge with `--only` brings one beside the other. The message names the constant with the wrong hash, such as `COMPILER_HASH₉₆₀₀`.
+
 ## The names of the compiler
 
 The language has no modules, so the names of the compiler are names of the program. So that they do not meet the names of the program, the server gives each of them a prefix when it makes one of the two branches:
