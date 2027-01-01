@@ -253,7 +253,7 @@ Each step needs a word of the owner. The steps 1 to 4 have it.
   `run_code` started the hook before it prepared the code, so on a slow machine a check called the hook earlier. Now the checks start after the first call (`check_first_call_behind_long_work`).
   New code without a hook that runs in known code with a hook makes the first call with the hook of the code around it (`check_outer_hook_of_new_code`).
   A known code can also call a function that waits for its machine code, and there is no first call of the hook before it. So each call of a hook by a check goes through one rule
-  ([section 6.8](#68-the-first-call-of-a-hook), `check_hook_around_first_call`, `check_hook_around_change`, `check_hook_around_edits`, `check_hook_around_other_change`, `check_stop_around_first_call`, `check_first_call_in_finally`).
+  ([section 6.8](#68-the-first-call-of-a-hook), `check_hook_around_first_call`, `check_hook_around_change`, `check_hook_around_edits`, `check_hook_around_other_change`, `check_stop_around_first_call`, `check_hook_behind_stopped_edit`, `check_first_call_in_finally`).
 - [ ] **Step 4: the tools of the agent:** read a definition, find its callers, write an edit, and change to a version. *Done when* a test agent that follows a fixed script makes the edit of step 3 through the tools.
   *Needs* step 3, and the tool server of the assistant. The functions for the agent work, and a script used them in the complete editor. The code tool of the editor, which lets a real agent call them, is a part of the plan of
   the assistant and is not built yet.

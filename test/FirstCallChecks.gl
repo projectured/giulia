@@ -450,6 +450,23 @@ function check_stop_around_first_call()
     return check_text(get_problem(() -> run_code(parse_code("xor(5, 9)"), (;))), "no exception")
 end
 
+# The first call of the hook takes the store away, so the edit throws before its work starts. The hook is not ready for the next work of the compiler then, which has no first call.
+function check_hook_behind_stopped_edit()
+    change_to_text(write_long_function("measure_first"))
+    own = get_new_code().own
+    folder = own.folder
+    calls = HookCalls(0, 0, false, 0, String[])
+    problems = String[]
+    steps = Any[count -> push!(problems, get_problem(() -> edit_program(OTHER_SCALE))), count -> set_store_folder(own, folder), find_function("measure_first"), count -> wait_for_picture(calls)]
+    check_text(draw_around_steps(steps, calls, () -> get_new_code().is_editing ? set_store_folder(own, "/no-folder") : "late 15"), "no exception; late 15 false; false 1")
+    return length(problems) == 1 && problems[1] != "no exception"
+end
+
+@noinline function set_store_folder(own::OwnStore, folder::String)::String
+    own.folder = folder
+    return "late 15"
+end
+
 @noinline function run_in_last_part(step::Any, calls::HookCalls, counts::Vector{Int})
     try
         push!(counts, length(calls.messages))
@@ -546,7 +563,7 @@ const FIRST_CALL_CHECKS = Any[check_first_call_in_constant, check_first_open_cal
                               check_first_call_with_a_declaration, check_first_call_in_new_code, check_first_call_with_an_error, check_hook_in_constant, check_effects_in_constant,
                               check_new_function_in_hook, check_hook_of_known_code, check_hook_that_needs_compiler, check_first_call_behind_long_work,
                               check_outer_hook_of_new_code, check_outer_hook_of_edit, check_outer_hook_of_types, check_outer_hook_of_finally, check_outer_hook_after_end, check_outer_hook_beside_another,
-                              check_hook_around_first_call, check_hook_around_change, check_hook_around_edits, check_hook_around_other_change, check_stop_around_first_call, check_first_call_in_finally,
+                              check_hook_around_first_call, check_hook_around_change, check_hook_around_edits, check_hook_around_other_change, check_stop_around_first_call, check_hook_behind_stopped_edit, check_first_call_in_finally,
                               check_stop_at_first_call, check_new_way_of_hook, check_first_call_in_new_hook]
 
 function run_first_call_checks()

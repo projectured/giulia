@@ -45,12 +45,7 @@ function change_program(program::Int)
     if !has_program_version(new_code, program)
         call_hook_before_compiler(new_code, nothing)
     end
-    reason = ""
-    try
-        reason = use_program!(() -> change_to_program!(new_code, program, start), new_code)::String
-    finally
-        new_code.ready_hook = nothing
-    end
+    reason = run_after_first_call(() -> use_program!(() -> change_to_program!(new_code, program, start), new_code), new_code)::String
     if reason != ""
         throw(ChangeException(reason))
     end

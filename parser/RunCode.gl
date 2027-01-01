@@ -98,11 +98,7 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
     return run_with_hook(code_hook) do
         number = known
         if number == 0
-            try
-                add_given_code!(new_code, key, variable, used_names, types, text)
-            finally
-                new_code.ready_hook = nothing
-            end
+            run_after_first_call(() -> add_given_code!(new_code, key, variable, used_names, types, text), new_code)
             number = find_number(new_code.known_codes, key)
         end
         run_known_code(new_code, number, given)
@@ -156,7 +152,7 @@ end
 
 # Call the hook of a work, when there is one, before the compiler starts. What the hook calls for the first time gets its machine code here, because a function can not get it while the compiler works. The
 # hook can not use the compiler in this call either. A work without a hook, which runs in new code with a hook, has the hook of that code, but not where no check calls it: in a `finally` and in `disable_sigint`.
-# After the call, the hook is ready for this work. The caller sets `ready_hook` to `nothing` at the end of the work.
+# After the call, the hook is ready for the work that the caller does in `run_after_first_call`.
 function call_hook_before_compiler(new_code::NewCode, hook::Any)
     new_code.is_editing = true
     try
@@ -171,6 +167,15 @@ function call_hook_before_compiler(new_code::NewCode, hook::Any)
         new_code.is_editing = false
     end
     return
+end
+
+# Do the work behind a `call_hook_before_compiler`. At its end, no hook is ready, also when the work throws.
+function run_after_first_call(work::Any, new_code::NewCode)::Any
+    try
+        return work()
+    finally
+        new_code.ready_hook = nothing
+    end
 end
 
 # A hook, or another task, can not use the compiler while it works.
