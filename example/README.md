@@ -107,48 +107,50 @@ The script needs no SDL2, but the executable does. `~/mandelbrot-edited` shows t
 
 ## A program that changes itself
 
-`change-itself` replaces its own function `get_number` while it runs, goes back to the previous version, changes again, and then writes its own executable. The next run therefore starts with the next number:
+`change-itself` has a function `print_number` that prints a number. The program replaces this function while it runs, and the new version prints the next number. Then it goes back to the previous
+version, changes again, and writes its own executable. The next run therefore starts with the new version:
 
 ```
 $ ~/change-itself
-get_number() gives 0.
-The program changed itself: get_number() gives 1. The change took 224 microseconds.
-It went back: get_number() gives 0. The change took 108 microseconds.
-It changed again: get_number() gives 1. The change took 28 microseconds.
-The program wrote its own file. The next run starts with 1.
+The program starts with version 5
+  The number is 0.
+The program changed itself to version 6
+  The number is 1.
+The program went back to version 5
+  The number is 0.
+The program changed again to version 6
+  The number is 1.
+The store has version 6 in the branch change-itself-1, and the next run starts with it.
 $ ~/change-itself
-get_number() gives 1.
-The program changed itself: get_number() gives 2. The change took 184 microseconds.
-It went back: get_number() gives 1. The change took 36 microseconds.
-It changed again: get_number() gives 2. The change took 25 microseconds.
-The program wrote its own file. The next run starts with 2.
+The program starts with version 6
+  The number is 1.
+...
 ```
 
-All lines of a run come from one process, which never restarts.
+All lines of a run come from one process, which never restarts. `print_number` itself writes the lines with a number, so each of them shows the code of the version that runs.
 
 The program contains the Giulia compiler. Add the functions that it needs to the store once, then build it like the other examples:
 
 ```sh
-~/store/giulia merge giulia-compiler main --only edit_program ProgramEdit EditException change_program ChangeException build_program BuildException --with-used
+~/store/giulia merge giulia-compiler main --only edit_program ProgramEdit EditException change_program ChangeException get_program_version build_program BuildException --with-used
 sh build.sh ~/store change-itself.gl ~/change-itself
 ~/change-itself
 ```
 
 The merge takes about 12 seconds, and the first build 4 to 8 seconds. The other examples still build in less than a second afterwards. A run takes about 0.6 seconds. The executable is about 7 MB, because the compiler is in it.
 
-A run makes three kinds of calls:
+A run uses four functions:
 
-1. `edit_program` checks and compiles the new text of `get_number`, and saves it in the store as a new version of the program. The running process does not change yet.
-2. `change_program` switches the running process to the version with the given number. The next call of `get_number` runs the code of that version. The number can be that of a new version or of an
-   older one, so the same function also goes back. It compiles nothing, because the machine code of both versions is already in the process.
-3. `build_program` writes the executable of the new version over the old file. It compiles only `get_number`; everything else is already in the store.
+1. `get_program_version` returns the number of the version that the process runs. Each version is a program of the store, and its number never changes.
+2. `edit_program` checks and compiles the new text of `print_number`, and saves it in the store as a new version. The process does not change yet.
+3. `change_program` switches the running process to the version with the given number, in less than a millisecond. The next call of `print_number` runs the code of that version. The number can be that
+   of an older version, so the same function also goes back.
+4. `build_program` writes the executable of the new version over the old file. It compiles only `print_number`; everything else is already in the store.
 
-To go back, the program needs the number of the version that it started with. An edit that changes nothing returns this number.
+`print_number` is marked `@noinline`, so its code is not copied into its callers. This matters because `main` is still running when the program changes, and a running function must keep its code.
 
-`get_number` is marked `@noinline`, so its code is not copied into `main`. This matters because `main` is still running when the program changes, and a running function must keep its code.
-
-The program does not need the server, but it does need the store that built it, in the same place. Without the store, it prints the number and exits with an error. The runs save
-their versions in one branch of the store, `change-itself-1`; `~/store/giulia show change-itself-1 get_number` prints the function as it is now. To start again from 0, build the example
+The program does not need the server, but it does need the store that built it, in the same place. Without the store, it exits with an error. The runs save
+their versions in one branch of the store, `change-itself-1`; `~/store/giulia show change-itself-1 print_number` prints the function as it is now. To start again from 0, build the example
 again. It then uses a new branch, `change-itself-2`.
 
 ## Changing an example
