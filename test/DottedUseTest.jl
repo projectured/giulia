@@ -10,6 +10,11 @@ const DOTTED_USES = """
     end
     Base.broadcastable(point::Point) = Ref(point)
     Base.:+(first::Point, second::Point) = Point(first.x + second.x, first.y + second.y)
+    struct Row
+        items::Vector{Int}
+    end
+    Base.broadcastable(row::Row) = row.items
+    Base.:*(first::Row, second::Row) = Row([100, 100])
     show_point(point::Point) = string("(", point.x, ",", point.y, ")")
     move(point::Point, step; scale = 1) = point.x + step * scale
     function note!(seen::Vector{String}, name::String, value)
@@ -231,6 +236,12 @@ const DOTTED_USES = """
         others = [describe(items .|> twice), describe([[1, 2], [3]] .|> length), describe(5 .|> [twice, half]), describe(([twice] .∘ [half])[1](9)), describe(items .÷= 2), describe(items .%= 3)]
         return string(join_texts(parts, "; "), "; ", join_texts(others, "; "))
     end
+    function run_operators_with_other_counts(text::String)
+        grid = make_grid(2, 2)
+        parts = [describe((+).([1, 2], [3, 4], 5)), describe((*).(grid, grid, 2)), describe((*).(2, [3, 4], [5, 6], 7)), describe((+).(1:2, 1, 1)), describe((+).(1, 2, 3)), describe((*).(["a", "b"], text, "d"))]
+        others = [describe(map(is_same -> is_same(2), (==).([1, 2]))), describe((==).(3)(3)), describe(map(length, (:).([1, 2], 4))), describe((*).(Row([1, 2]), Row([3, 4]), 2)), describe((+).([1, 2], [3, 4] .* 2, 5) .+ 1), describe(grid .= (+).(grid, [1, 2], 3))]
+        return string(join_texts(parts, "; "), "; ", join_texts(others, "; "))
+    end
     function run_errors(text::String)
         parts = String[]
         for call in (() -> [1, 2] .+ [1, 2, 3], () -> [1, 2] .+ (1, 2, 3), () -> make_grid(2, 2) .+ [1, 2, 3], () -> string.(Dict(1 => 2)), () -> string.((a = 1,)))
@@ -245,7 +256,7 @@ const DOTTED_USES = """
     """
 
 @testset "a call with a dot stands in each place of a value, and an own type has its method of broadcastable" begin
-    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_single_values", "run_signs", "run_errors", "run_writes", "run_shared", "run_elements", "run_flags", "run_element_errors", "run_empty_writes", "run_unfinished_write") for text in ("abc", "xbyz")]
+    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_single_values", "run_signs", "run_operators_with_other_counts", "run_errors", "run_writes", "run_shared", "run_elements", "run_flags", "run_element_errors", "run_empty_writes", "run_unfinished_write") for text in ("abc", "xbyz")]
     for is_direct in (false, true)
         program = compile_program(DOTTED_LIBRARY * DOTTED_PROGRAM * DOTTED_USES; is_direct, starts = RUN_FUNCTIONS)
         @test find_differences(program, DOTTED_PROGRAM * DOTTED_USES, calls) == []

@@ -3225,7 +3225,8 @@ function check_dotted_call!(reader::PathReader, node::Node, assigned::Vector{Boo
     elseif call.kind == NODE_VALUE_CALL
         check_value_call!(reader, call, assigned)
     else
-        check_call!(reader, call, assigned)
+        # `(+).(a, b, c)` keeps its three values, because `a + b` has no dot. `DottedCall.gl` joins their elements.
+        check_call_values!(reader, call, assigned)
     end
     if !reader.reading.is_in_code && (call.kind != NODE_CALL && call.kind != NODE_VALUE_CALL && call.kind != NODE_SPLAT_TUPLE || call.kind == NODE_CALL && (calls_first_value(call.name) || call.name == NAME_HASMETHOD))
         add_code_error!(reader.reading, node, DOTTED_CALL_FORM)
@@ -3339,8 +3340,18 @@ function keep_common_values!(assigned::Vector{Bool}, others::Vector{Bool})
     end
 end
 
-# The parser knows no variables. So a call of a variable gets its own kind of node here, with the variable as its first value.
 function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    check_call_values!(reader, node, assigned)
+    if is_joined_operator(node.name)
+        # Julia computes `+(a, b, c)` as `(a + b) + c`.
+        while length(node.children) > 2
+            join_first_values!(node)
+        end
+    end
+end
+
+# The parser knows no variables. So a call of a variable gets its own kind of node here, with the variable as its first value.
+function check_call_values!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if is_joined_test(node)
         others = copy(assigned)
         check_test!(reader, node, assigned, others)
@@ -3423,13 +3434,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         return
     end
     name = get_text(reader.reading.names, node.name)
-    if node.name == NAME_PLUS || node.name == NAME_TIMES
+    if is_joined_operator(node.name)
         if count < 2
             add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs two values"]))
-        end
-        # Julia computes `+(a, b, c)` as `(a + b) + c`.
-        while length(node.children) > 2
-            join_first_values!(node)
         end
     elseif node.name == NAME_NOT
         if count != 1
@@ -3963,6 +3970,11 @@ function check_c_type!(reading::Reading, node::Node)
     else
         add_code_error!(reading, node, C_STRUCTS_ARE)
     end
+end
+
+# Whether an operator takes three or more values, as in `+(a, b, c)`.
+function is_joined_operator(name::Int)
+    return name == NAME_PLUS || name == NAME_TIMES
 end
 
 # Make one value of the first two values of an operation.
