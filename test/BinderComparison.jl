@@ -71,11 +71,12 @@ definition then gives it a new name, and a use is refused. Some definitions are 
 """
 function make_random_text(random, checked)
     function make_name(kind, other_share = 0.005)
-        name = choose_name(random, kind)
-        things = [thing for (thing, other) in checked.program.names if other == name && haskey(checked.program.contents, thing)]
+        # `name` is a variable of the whole function: the name of the struct that its constructor gets.
+        chosen = choose_name(random, kind)
+        things = [thing for (thing, other) in checked.program.names if other == chosen && haskey(checked.program.contents, thing)]
         rand(random) < other_share && (things = [thing for (thing, other) in checked.program.names if other in RANDOM_NAMES[kind]])
-        (length(things) > 1 || rand(random) < 0.1) && !isempty(things) && return name * write_low(checked.program.short_numbers[rand(random, sort!(things))])
-        return name
+        (length(things) > 1 || rand(random) < 0.1) && !isempty(things) && return chosen * write_low(checked.program.short_numbers[rand(random, sort!(things))])
+        return chosen
     end
     # The type parameter of the definition, or "". It can have the name of a thing, which it hides.
     parameter = ""
