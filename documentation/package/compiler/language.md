@@ -853,7 +853,7 @@ a literal. Each step runs in the order of Julia:
 ### The numbers with another base
 
 `0x1f` has the base 16, `0b101` the base 2 and `0o17` the base 8. The number has the smallest type with a place for each digit, also for a 0 at the start, as in Julia: `0x1f` is a `UInt8`, and `0x001f` is a `UInt16`. A
-number of more than 64 bits is an error, and so is a float with the base 16, such as `0x1p3`. A constant can have such a number too, as `const MASK = 0xff`. Its value is that of the call `UInt8(255)`. As in Julia, a `+` directly before the
+number of more than 64 bits is an error. A float with the base 16 has an exponent of two, as `0x1.8p3`, which is `12.0`. A constant can have such a number too, as `const MASK = 0xff`. Its value is that of the call `UInt8(255)`. As in Julia, a `+` directly before the
 number is a part of it, and `-0x1f` is the minus before the number. This counts for a macro, which gets `+0x1f` as the number and `-0x1f` as a call.
 
 ### The product without a sign
@@ -3586,7 +3586,7 @@ end
 | ``…, and the result can be or hold an object of an argument; when it is a number, write its type, as in `item.size::Int` `` | a method with `keeps(keeps_nothing)` whose result has an open type. The result of a variable gets no advice |
 | ``a test keeps `!outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in report(), `ccall((:getppid, LIBC))` has an effect outside of the program `` | a test that reaches a C function without the pure declaration, and has no `declares(outside_effect)`. A step of the test itself gets ``…, and `ccall((:getppid, LIBC))` has an effect outside of the program`` |
 | ``write `*` between these two values; only a number stands directly before a name or a bracket, as in `2x` `` | a value right after a text, a bracket or a number with another sign before it, which Julia reads as a product, such as `(a)b`, `2true`, `- 2x` or `+(a, b)f(x)` |
-| ``write a number with decimal digits, such as `16` or `1.5`, or a whole number of up to 64 bits as `0x1f`, `0b101` or `0o17` `` | a number such as `0x1p3`, `0b2`, `0x1fy` or one with more than 64 bits |
+| ``write a number with decimal digits, such as `16` or `1.5`, or a whole number of up to 64 bits as `0x1f`, `0b101` or `0o17` `` | a number such as `0x1.8`, `0b2`, `0x1fy` or one with more than 64 bits |
 | ``write a digit after the point of a number, such as `1.0`, and no point right after a number`` | a point that Julia does not read as a part of the number, as in `1.+x` and `1.5.x` |
 | ``the number does not fit into a `Float64` `` | a float that is too large for its type, such as `1e309`, and the same for `Float32` |
 | ``a text has the form `"…"` or `"""…"""`, with …`` | a text with another sign after `\`, such as `"\0"` and `"\033"`, or with the character 0, such as `"\x00"` |
@@ -4195,7 +4195,6 @@ end
   then calls the other method.
 - `round` has no rounding mode and no `base`. The values of `base` and `pad` of a `string` are of the type `Int`, and Julia takes each type of whole numbers.
 - `round(x; digits = 2)` with a value of an open type is refused in a program with a method of `round` that can take the value.
-- A float is written with decimal digits. Julia also reads `0x1p3`.
 - A whole number has at most 64 bits. The library has the types `Int128`, `UInt128` and `BigInt` of Julia [by their names only](../library/library.md#the-types-of-the-large-numbers): no value has one of them, and a call
   that would make one, such as `BigInt(5)`, stops with an error.
 - `@nospecialize(x) = value` for an argument is an error, and Julia takes it. Write `@nospecialize(x = value)`.

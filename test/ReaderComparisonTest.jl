@@ -2,6 +2,8 @@
 
 load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
 
+using Random: MersenneTwister
+
 @testset "the reader agrees with the parser of Julia" begin
     definitions = read_compiler_definitions()
     @test length(definitions) > 400
@@ -318,6 +320,19 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     @test compare_statements(updates) == (; accepted = 5, rejected = 0, stricter = 0, different = 0)
     @test compare_printed("function f(a)\n $assignment\n return x\nend" for assignment in assignments).different == 0
     @test compare_statements(["@inbounds(a[1] = 2, b)", "@inbounds(; a = 2)", "@inbounds(a[1] = 2) = 3", "@inbounds(a = 1, b = 2)"]).accepted == 0
+    # A float with the base 16 has an exponent of two. Its bits are those of stock Julia, also right between two floats.
+    floats = ["0x1p63", "0x1.8p3", "0x.8p0", "0x1.p3", "0x1P3", "0x1p-2", "0x1p+3", "0xAbC.dEfp-3", "0x1_0p3", "0x_1p3", "0x1p1_0", "0x0p0", "0x0p99999", "0xfp3", "0x1ep-1", "0x1fffffffffffff8p0", "0x1fffffffffffff7p0",
+              "0x1.00000000000008p0", "0x1.0000000000000801p0", "0x1.00000000000018p0", "0x1p-1074", "0x1p-1075", "0x1.8p-1075", "0x1.8p-1074", "0x1p-1076", "0x1p-99999", "0x1.fffffffffffffp1023", "0x0.fffffffffffff8p-1022"]
+    places = ["x = @", "x = -@", "x = a + +@", "x = f(@, [1 @])", "x = @ * a - @", "x = a[1]:@", "x = (@)^2", "x = \"\$(@)\"", "@m a @", "x = a ? @ : -@"]
+    statements = [replace(place, "@m" => "@m", r"@(?!m)" => float) for place in places for float in floats]
+    @test compare_statements(statements) == (; accepted = length(statements), rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $statement\n return x\nend" for statement in statements).different == 0
+    generator = MersenneTwister(713)
+    digits(count) = String(rand(generator, collect("0123456789abcdefABCDEF"), count))
+    random_floats = ["x = 0x$(digits(rand(generator, 1:20))).$(digits(rand(generator, 0:20)))p$(rand(generator, (rand(generator, -1160:1010), rand(generator, -60:60))))" for _ in 1:400]
+    @test compare_statements(random_floats).different == compare_statements(random_floats).stricter == 0
+    wrong = ["0x1.8", "0x1p", "0xp3", "0x.p3", "0x1p3x", "0x1p3f0", "0x1p3.5", "0x1p2000", "0x1_p3", "0x1__0p3", "0x1p3_", "0x1p+", "0b1p3", "0o1p3", "0x1.8.8p3", "0x1p3p3"]
+    @test compare_statements("x = $float" for float in wrong) == (; accepted = 0, rejected = length(wrong), stricter = 0, different = 0)
     # `:true` is `:(true)`, which is the value `true`.
     places = ["x = @", "x = f(@, a)", "x = [@, 1]", "x = a ? @ : 1", "x = a == @", "x = !@", "x = a[@]", "x = (@, a)", "x = (; b = @)", "x = \"\$(@)\"", "a && return @", "x = a:(@)", "x = @:a", "x = @.a"]
     statements = [replace(place, "@" => value) for place in places for value in (":true", ":false")]

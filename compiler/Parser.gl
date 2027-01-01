@@ -2082,7 +2082,7 @@ function parse_prefix!(parser::Parser)::Node
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.name == NAME_MINUS || start.name == NAME_PLUS
         # As in Julia, `+0x1f` is a number, and `-0x1f` is the minus before one.
-        is_based = next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) != 10
+        is_based = next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) != 10 && !is_power_text(parser.text, next.first, next.last)
         if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && (!is_based || start.name == NAME_PLUS)) && is_adjacent(parser) && !has_sign_before_value(parser)
             take_token!(parser)
             if is_based
@@ -3376,7 +3376,7 @@ function parse_value!(parser::Parser)::Node
         return parse_product!(parser, start, make_integer(parser, start))
     elseif start.kind == TOKEN_OTHER_NUMBER
         take_token!(parser)
-        if get_base(parser.text, start.first) != 10
+        if get_base(parser.text, start.first) != 10 && !is_power_text(parser.text, start.first, start.last)
             return parse_product!(parser, start, make_based_number(parser, start, start))
         end
         return parse_product!(parser, start, make_float(parser, start))
@@ -4132,7 +4132,10 @@ function make_float(parser::Parser, start::Token)
         width = 32
         type = "Float32"
     end
-    if is_infinity_bits(read_float_bits(parser.text, node.first, node.last), width)
+    bits = read_float_bits(parser.text, node.first, node.last)
+    if bits == NO_FLOAT_BITS
+        return finish_other(parser, start, NUMBER_FORM)
+    elseif is_infinity_bits(bits, width)
         return finish_other(parser, start, combine_texts(["the number does not fit into a `", type, "`"]))
     end
     node.name = get_number!(parser.names, get_text_part(parser.text, node.first, node.last))
