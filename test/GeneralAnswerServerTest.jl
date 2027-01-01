@@ -438,6 +438,25 @@ end
     end
 end
 
+@testset "a function with an error before a constant is a caller of the constant" begin
+    calls = ("apply(item -> leaf(item), LIMIT)", "apply(item -> leaf(item), 1) + LIMIT", "apply(item -> leaf(item), LIMIT + OTHER)", "apply(item -> leaf(item), DEPTH[])", "apply(item -> leaf(item), LIMIT; size = OTHER)")
+    with_both_servers() do ask
+        for call in calls, body in ("missing_name(item)", "item")
+            ask("set"; input = "function leaf(item)\n    return $body\nend\nfunction apply(call, item; size = 1)\n    return call(item)\nend\nconst LIMIT = 1 + 1\nconst OTHER = 2 + 2\nconst DEPTH = ScopedValue(1)\nfunction use()\n    return $call\nend\n")
+            for constant in ("LIMIT", "OTHER", "DEPTH")
+                callers = find_callers(ask("show", constant))
+                constant == "DEPTH" || @test (call, body, constant, callers) == (call, body, constant, contains(call, constant) ? "\"use()\"" : "")
+            end
+            # The new type of the value brings the callers from before the edit into the answer.
+            if contains(call, "LIMIT")
+                @test (call, body, find_callers(ask("set"; input = "const LIMIT = \"a\" * \"b\"\n"))) == (call, body, "\"use()\"")
+            end
+            ask("delete", "use()")
+            @test (call, body, find_callers(ask("show", "LIMIT"))) == (call, body, "")
+        end
+    end
+end
+
 # The type of the closure has the exact types of the method in its name, and no function has the name of a closure.
 @testset "the callers of a function that gets a closure from a method with a type parameter" begin
     with_both_servers() do ask

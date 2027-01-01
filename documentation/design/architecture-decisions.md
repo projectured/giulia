@@ -7540,6 +7540,8 @@ each method. Now it goes over them once for each name, and writes down two lists
   keywords, default values or errors. For example, in `use(value::P, other = 1; size::Int = missing_size) where {P} = pass(value)`, the code for `use(1)` ends at the error of the default value, and no answer names the
   body. But the check of `use(1)` read the check of this body. The search looks at the whole program, so it starts only when no definition names the code on a short way (`is_named_by_definition`).
 - **The text alone is no rule:** `g(x::P) where {P<:C} = flip(x)` has the call of `flip` too, and without a call of `g` the compiler does not know the method of `flip`. The rule for errors stays that of `is_needed_slot`.
+- **A constant has a second way to its callers too.** A caller normally asks for the type of the value, and the readers of this question are the callers. In `use() = apply(y -> leaf(y), LIMIT)`, an error in `leaf` blocks `use()`
+  before it asks. Then the callers come from the readers of the definition of the constant (`list_name_questions!`), as those of a function come from the readers of its methods.
 - **For the program before an edit there is no such search,** because its answers are only in the store. There the search goes back from the code over the calls, over the code without the keywords, and over the functions that read
   an error of a call (`had_calling_definition!`). The answer of an edit can lack a caller when the same edit takes away the last way to its code, and this way is none of these three.
 - **Rejected: a search from a code back over each answer that read it.** The question about the cycles reads the calls of each code, and nearly each other question reads the one about the cycles, so this search says yes for codes
