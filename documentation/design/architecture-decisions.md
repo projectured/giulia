@@ -7526,6 +7526,10 @@ each method. Now it goes over them once for each name, and writes down two lists
   The largest memory is 9,865 MB in place of 9,688 MB. It comes at the end of the request, when five more processes work, and not in the search.
 - **The search in the program before the edit does the same** (`OldReachedLists`). It reads the readers from the store, so an edit that gives many methods another result type also needs one statement for each name, and not one for each method.
 - **The lists live as long as the search,** as the answers in `ReachedLists` do. Nothing new goes into the store.
+- **A code of a method counts as a caller only when a definition of now needs it** (`is_needed_code`, the rule of [decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them) for errors). With `flip(x::C)` and
+  `g(x::P) where {P<:C} = flip(x)`, the call `g(C(1))` makes the code `g(C)`, and this code calls `flip`. The code stays in the store after a delete of the call. A new store with the same program does not have it, so
+  `show flip(C)` must not name `g(C)`: an answer depends on the program, and not on the edits before it. For the program before the edit no list of the needed codes exists. There a code counts when a definition
+  called it, directly or through other codes.
 - **The order of the callers stays,** because the lists have the order of the readers.
 - **Rejected: one table for all names,** as the search for the functions that can not run has it (`CallerSearch`). It gives the callers in another order. For the source of the compiler it needs 75 ms in place of 35 ms, because it asks for each caller again if it read the name.
 - **Rejected: an option that leaves the list out of the answer.** The converter sends `--all` to get each error, and does not read the callers. But the search is now 2 % of the time of this request, so the option would give almost nothing.
