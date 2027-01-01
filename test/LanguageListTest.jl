@@ -146,12 +146,14 @@ end
     program = compile_program(CALL_LIBRARY * "\n" * LANGUAGE_LIST_HEAD * "function use(text::String)\n    return string(join_plus(Flags(1)))\nend\n")
     result = only(run_calls(program, ["use" => "ab"]))
     @test result.outcome == Giulia.stopped && contains(result.text, "with a list of one value that is no number is not in the language yet")
-    # In Julia, the own method is not called here, and each run gives a number. The call of a value of an open type with two values has the same limit.
+    # In Julia, the own method is not called here, and each run gives a number. An operator as a value takes two values at most, so the third call stops before it asks for the method.
     own_method = "struct Mark\n    bits::Int\nend\nfunction Base.xor(mark::Mark, flag::Bool)\n    mark.bits == 99 && println(\"no\")\nend\n"
+    no_result = "`xor` with a list is not in the language yet when a method that can fit has no `return` with a value"
     uses = ["typed" => "join_xors(1, 2, 8)", "values" => "xor(Any[7, 2, 8]...)", "value" => "hide(xor)(7, 2, 8)"]
+    messages = [no_result, no_result, "Giulia has no call of typeof(xor) with 3 values yet, and Julia has one"]
     program = compile_program(CALL_LIBRARY * "\n" * LANGUAGE_LIST_HEAD * own_method * join("function use_$name(text::String)\n    return string($use)\nend\n" for (name, use) in uses))
-    for result in run_calls(program, ["use_$name" => "ab" for (name, _) in uses])
-        @test result.outcome == Giulia.stopped && contains(result.text, "`xor` with a list is not in the language yet when a method that can fit has no `return` with a value")
+    for (result, message) in zip(run_calls(program, ["use_$name" => "ab" for (name, _) in uses]), messages)
+        @test result.outcome == Giulia.stopped && contains(result.text, message)
     end
     find_messages(statement) = last.(find_errors(ask_about("function use(values::Int...)\n    return $statement\nend\n")))
     @test find_messages("-(values...)") == ["the call of `-` with a list whose count only the run knows is not in the language yet"]
