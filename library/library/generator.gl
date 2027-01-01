@@ -183,7 +183,7 @@ function fold_rule₉₄₅₈(join::F, measure::G, rule::R, init)::Any where {F
         if next === nothing
             throw(ArgumentError(NO_ITEMS))
         end
-        return fold_later_items(join, measure, rule, next[2], measure(next[1]))
+        return fold_later_items(join, measure, rule, next[2], reduce_first(join, measure(next[1])))
     end
     total = init
     for item in rule
@@ -463,4 +463,17 @@ end
 # The function of `in(x + 1 for x in items)`. A rule holds a closure of the method that writes it, so this method has a written result type.
 function (waiting::Fix2{typeof(in),R})(value::S)::Bool where {R<:ComputedItems, S}
     return value in waiting.x
+end
+
+# The results of a function for the items of a loop, without `init`. So the value without an `init` has an exact type here, and an executable needs no constructor of a type that only `init` could bring.
+function sum₈₂₆₅(rule::Generator{I,F})::Any where {I, F}
+    return add_results(identity, rule, use_first_item)
+end
+
+function maximum₈₃₀₆(rule::Generator{I,F})::Any where {I, F}
+    return fold_rule(max, identity, rule, use_first_item)
+end
+
+function minimum₇₂₀₁(rule::Generator{I,F})::Any where {I, F}
+    return fold_rule(min, identity, rule, use_first_item)
 end
