@@ -658,6 +658,22 @@ function test_use_before_called_function_gets_no_field()
     return true
 end
 
+# A generator gives its closure the items of a list. While `list_entries` has an error, nobody knows their type, so the use that has its field already is no error.
+function test_use_in_generator_behind_error_is_no_error()
+    declares(outside_effect)
+    server = make_test_server()
+    entries = "function list_entries(value::Int)\n    return [Entry(value)]\nend\n"
+    set_main(server, combine_texts([ENTRY_PROGRAM, "\nfunction Base.Generator(change, items)\n    return [change(item) for item in items]\nend\n\n", entries]))
+    for text in ["(item.path for item in list_entries(value))[1]", "(item.path for item in (Entry(other.path) for other in list_entries(value)))[1]"]
+        check_open_field(server, set_main(server, make_entry_use(combine_texts(["entry = Entry(", text, ")"]))))
+        answer = set_main(server, replace_text(entries, "Entry(value)", "missing_name(value)"))
+        check_parts(answer, ["\"errors\": [{\"slot\": \"list_entries(Int)\", \"line\": 2, \"message\": \"there is no function or struct missing_name\"}], \"blocked_count\": 2"])
+        check_open_field(server, set_main(server, entries))
+    end
+    end_test_server(server)
+    return true
+end
+
 # The same when one branch has the use behind the error, and a merge brings the repair of another branch.
 function test_merge_brings_repair_to_use_behind_error()
     declares(outside_effect)

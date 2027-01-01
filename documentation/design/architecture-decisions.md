@@ -6580,12 +6580,14 @@ A definition that calls one with an error is blocked, and the checker does not k
 - **Rejected: the number goes away when a later edit gives the object another type.** It was the other repair that the cases below accept. The repair of a function that 2,000 others call then cost 2.5 times as much and more,
   because each of them is written and checked again.
 - **A limit:** a new name of a field does not reach such a use before the error goes away. The answer to the new name lists it with the other open uses.
-- **The price:** the first edit of 2,000 functions behind one error costs 5.5 % more when each one reads 13 fields of a new variable, and the same when it reads fields of its arguments. In the program of ProjecturEd, with
-  32,465 blocked functions, an edit costs up to 2 % more.
+- **The price:** the first edit of 2,000 functions behind one error costs 5.4 % more when each one reads 13 fields of a new variable. When each one reads 13 fields of its arguments, the edit costs no more than before. In the
+  program of ProjecturEd, with 32,465 blocked functions, an edit costs up to 2 % more.
 - **The second check changes nothing else.** The code and the called definitions come from the first one.
 - **A call that never comes back has no known type in it.** The node of such a call has the type `nothing`, because its code gives no value. No value has this type, so `stop_here(1).size` is no error, also in the own
   check of a method with type parameters (`keeps_unknown_type`).
 - **A right program pays nothing,** and also not a blocked function without an error, when each object of its uses without a number is such an argument.
+- **The item of a generator has the hidden type too** when nobody knows the type of its list. In `Set(row.text for row in list_rows(1))`, `row` had the type `Any` while `list_rows` had an error, and then `row.text` with its number
+  was an error of a right function (fault 659, `find_rule_item_type` in [Iteration.gl](../../compiler/Iteration.gl)).
 - **The hidden type wins against each other type** when a variable gets values of two types. So the type of a variable only grows, and the passes of a check end. Before, `nothing`, an unknown value and an `Item` in one loop
   gave another type in each pass, and the check of a method with a type parameter did not end.
 - **An operation in a condition with a value without a type has no step.** A `provides` can ask about the result of a method whose body has an error, and a `maintains` about a field whose type does not exist. The check still looks for the

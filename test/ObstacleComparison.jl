@@ -20,6 +20,9 @@ const OBSTACLE_HELPERS = """
     function find_entry(entry::Entry, step)::Any
         return entry
     end
+    function Base.Generator(change, items)
+        return [change(item) for item in items]
+    end
     """
 const OBSTACLE_NAMES = ["step_$letter" for letter in 'a':'l']
 "The arguments of a method, in one list for each type. A call with a value of an open type can select each of them, and a method replaces the one with the same type."
@@ -29,9 +32,9 @@ const OBSTACLE_HEADS = [["(x::Int, depth::Int)::Int", "(x::Int, depth::Int = 2):
 "What a method calls: a function with an exact value or with a value of an open type, or a function that is a value. The name `missing_number` is an error of the method."
 const OBSTACLE_CALLS = ["NAME(x, depth - 1)", "NAME(open_it(x), depth - 1)", "NAME(1, depth - 1)", "NAME(open_it(\"a\"), depth - 1)", "NAME(open_it(Box(1)), depth - 1)",
                         "apply(NAME, open_it(1), depth - 1)", "apply(open_it(NAME), open_it(x), depth - 1)", "apply((y, d) -> NAME(y, d), open_it(x), depth - 1)", "missing_number"]
-"What gives the object of a read another value, of an open type. Without the type of the call of NAME, the object seems to have the type of its first value."
+"What gives the object of a read another value, mostly of an open type. Without the type of the call of NAME, the object seems to have the type of its first value, and the item of a generator has no type."
 const OBJECT_CHANGES = ["for step in NAME(value)\n        entry = find_entry(entry, step)\n    end", "entry = find_entry(entry, NAME(value))",
-                        "if length(NAME(value)) > 1\n        entry = find_entry(entry, value)\n    end"]
+                        "if length(NAME(value)) > 1\n        entry = find_entry(entry, value)\n    end", "entry = Entry((item.path for item in NAME(value))[1])"]
 "After so many steps, a new server goes on with the same store."
 const STEPS_BEFORE_NEW_SERVER = 20
 
@@ -41,7 +44,7 @@ function make_obstacle_method(random, name, heads = rand(random, OBSTACLE_HEADS)
 end
 
 function make_list_function(random, letter)
-    return "function list_$letter(value::Int)\n    return [value$(rand(random) < 0.4 ? ", missing_number" : "")]\nend\n"
+    return "function list_$letter(value::Int)\n    return [Entry(value)$(rand(random) < 0.4 ? ", missing_number" : "")]\nend\n"
 end
 
 function make_read_function(random, letter)
@@ -122,7 +125,8 @@ function compare_obstacles(random, step_count)
                     for (branch, (code, answer)) in unique(first, reverse(changed))
                         counts[:refused] += code != 0
                         now = read_obstacles(send, branch, code == 0 ? answer : "")
-                        text = last(send("show", branch))
+                        # An item has a known type only while its list has no error. So its use has a number, and the text shows it behind an error. A new branch does not know this number.
+                        text = replace(last(send("show", branch)), r"item\.path[₀-₉]+" => "item.path")
                         if contains(replace(text, r"\.path[₀-₉]+" => ""), r"\w[₀-₉]")
                             # Two things have one name after a merge. That is another text. But a field with a number is a difference, because no program has two fields with one name.
                             counts[:held] += 1
