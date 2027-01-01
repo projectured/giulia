@@ -7497,7 +7497,7 @@ The type of a closure names the machine code that makes it, so the two calls giv
 - **A method with one type parameter for two arguments still sees two types.** `f(a::F, b::F) where {F}` takes no two closures that two codes made, because the selection of a method reads the type numbers. `value isa F`, `S <: T` and the type of `[a, b]` read them too, so they give another answer than Julia
   ([language.md](../package/compiler/language.md#closures-and-functions-as-values)).
 - **Rejected for now: way A,** a type of a closure that names what Julia names. The general code must then make the type of each closure in the run, and all names of these types in the store change. It is a later step, for a program that compares the types of closures.
-- **Shown by:** [ClosurePlaceTest.jl](../../test/ClosurePlaceTest.jl), which compares each pair with stock Julia, and the random comparison `closures`.
+- **Shown by:** [ClosurePlaceTest.jl](../../test/ClosurePlaceTest.jl), which compares each pair with stock Julia, [ClosurePlaceTypeTest.jl](../../test/ClosurePlaceTypeTest.jl) for the types of the closures, and the random comparison `closures`.
 
 ## 315. A build keeps the list, the names and the texts of its functions for the next build
 
