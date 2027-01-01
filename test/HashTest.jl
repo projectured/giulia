@@ -461,6 +461,10 @@ end
           ["a method of `Base.hash` gives a UInt64; write `::UInt64` behind its arguments, and give such a value"]
     @test find_messages("function Base.isequal(a::Name, b::Name)\n    return Any[1][1]\nend\n") == ["a method of `Base.isequal` gives a Bool, the value gives Any; write `::Bool` behind its arguments"]
     @test find_messages("function Base.isequal(value)\n    return 1\nend\nfunction find_one(value)::Int\n    return isequal(value)\nend\n") == []
+    # `UInt` is another name of `UInt64`, and so are the names of C for it.
+    for type in ("UInt", "Csize_t", "Culong")
+        @test find_messages("function Base.hash(a::Name, seed::$type)::$type\n    return hash(1, seed)\nend\n") == []
+    end
     for arguments in ("a::Name", "a::Name, seed", "a::Name, seed::Int", "a::Name, seed::UInt64 = UInt64(1)", "a::Name, seed::UInt64, b::Int")
         @test_throws "a method of `Base.hash` has the value and then the seed with the type UInt64, as in `Base.hash(name::Name, seed::UInt64)`; `hash(name)` calls it" ask_about(
             structs * "function Base.hash($arguments)\n    return UInt64(1)\nend\n")

@@ -422,7 +422,7 @@ const HASH_METHODS = """
     function Base.:(==)(first::Data, second::Data)::Bool
         return first.value === second.value
     end
-    Base.hash(data::Data, seed::UInt64) = invoke(hash, Tuple{Any,UInt64}, data.value, seed)
+    Base.hash(data::Data, seed::UInt) = invoke(hash, Tuple{Any,UInt}, data.value, seed)
     struct Name
         text::String
     end

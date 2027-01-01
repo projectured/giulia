@@ -900,7 +900,7 @@ end
 # seed of another type is ambiguous there with the `hash(x::Any, seed::UInt)` that Julia has for each value.
 function takes_seed(arguments::Vector{Node}, count::Int)
     return count == 2 && length(arguments[1].children) == 1 && arguments[2].kind == NODE_TYPED_NAME && length(arguments[2].children) == 1 &&
-           arguments[2].children[1].kind == NODE_NAME && arguments[2].children[1].name == NAME_UINT64
+           arguments[2].children[1].kind == NODE_NAME && get_c_meaning(arguments[2].children[1].name) == NAME_UINT64
 end
 
 # A method of `convert` has a type and a value. The language gives back a value that has the type, and it changes a number, a `Bool` and a character into each other one. So a method between two
@@ -3855,7 +3855,7 @@ function invokes_hash_of_each_value(reader::PathReader, node::Node)
         return false
     end
     types = node.children[2].children
-    return length(types) == 2 && types[1].kind == NODE_NAME && types[1].name == NAME_ANY && types[2].kind == NODE_NAME && types[2].name == NAME_UINT64 &&
+    return length(types) == 2 && types[1].kind == NODE_NAME && types[1].name == NAME_ANY && types[2].kind == NODE_NAME && get_c_meaning(types[2].name) == NAME_UINT64 &&
            !is_keyword_or_list(node.children[3]) && !is_keyword_or_list(node.children[4])
 end
 

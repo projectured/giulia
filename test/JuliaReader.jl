@@ -1787,7 +1787,7 @@ function describe_invoke(args)
     parts = has_parameters ? [args[1]; args[3:end]] : args
     check(length(parts) >= 3)
     # The method of `hash` for each value.
-    parts[2:3] == [:hash, :(Tuple{Any,UInt64})] && length(parts) == 5 && !has_parameters && return describe_value(:(hash(objectid($(parts[4])), $(parts[5]))))
+    parts[2] === :hash && parts[3] in (:(Tuple{Any,UInt64}), :(Tuple{Any,UInt})) && length(parts) == 5 && !has_parameters && return describe_value(:(hash(objectid($(parts[4])), $(parts[5]))))
     types = describe_question_types(parts)
     return join_parts("invoke", describe_value(Expr(:call, parts[2], (has_parameters ? args[2:2] : [])..., parts[4:end]...)), types)
 end
