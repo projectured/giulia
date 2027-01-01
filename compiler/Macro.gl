@@ -826,13 +826,13 @@ function print_only_part!(printer::Printer, part::Node, rest::Int)
     end
 end
 
-# Whether a part ends with a `return`, a `break` or a `continue`, as `is_empty && break`.
+# Whether a part ends with a jump, as `is_empty && break`.
 function ends_with_jump(part::Node)
     node = part
     while is_guard(node)
         node = get_guarded_statement(node)
     end
-    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
+    return is_jump(node)
 end
 
 # Whether a part can stand behind a space without parentheses: its first letter is no operator, which Julia can read as one between two values. A `!` alone is an operator as a value, and
@@ -862,8 +862,8 @@ end
 
 # Whether a node in the place of a value is a part of a macro call or of a `quote` that no value can be.
 function is_code_only(node::Node)
-    return has_own_lines(node) || defines_thing(node) || node.kind == NODE_ASSIGNMENT || node.kind == NODE_LOCAL || node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE ||
-           is_guard(node) || node.kind == NODE_CLOSURE && node.name != 0
+    return has_own_lines(node) || defines_thing(node) || node.kind == NODE_ASSIGNMENT || node.kind == NODE_LOCAL || is_jump(node) || node.kind == NODE_LABEL || is_guard(node) ||
+           node.kind == NODE_CLOSURE && node.name != 0
 end
 
 # Print such a part without the end of its last line.

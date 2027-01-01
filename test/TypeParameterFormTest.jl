@@ -1025,6 +1025,7 @@ const STOP_BODIES = [
     "text = string(N, Loud(notes), Label(V))", "print(Loud(notes), V)", "println(N, Loud(notes), V)", "output = IOBuffer()\n print(output, Loud(notes), V)",
     "for place in eachindex([N, V])\n  count = place\n end", "test = V in Label(1)", "test = N in Label(V)", "test = ismutable(V)", "test = isbits(V)",
     "test = N == 1 && V == 1", "test = N == 9 && V == 1", "test = N == 2 || V == 1", "while V == 1\n  break\n end", "if N == 2\n  count = 2\n elseif V == 1\n  count = 3\n end",
+    "@label again\n count = count + 1\n if N + count == 2\n  @goto again\n end\n count = V", "@goto over\n @label over\n count = V",
     "test = V isa Int", "test = !(V == 1)", "test = V === 1", "count = V |> helper", "print(N, V)", "println(N, V)", "box = Box(helper(V))", "box = Box{Int}(V)", "count = -V", "count = Slot(N, V).items",
     "try\n  text = \"a\$(V)\"\n finally\n  N\n end", "try\n  throw(ArgumentError(\"a\"))\n catch exception\n  count = V\n end",
     # The object of an `end` has no name, so the code keeps its value.

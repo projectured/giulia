@@ -178,6 +178,17 @@ function test_request_gives_a_variable_another_type_with_a_first_assignment()
         RequestCase("if total > 0\n    total = \"a\"\nend", "2: total is Int, the value gives String; give the new value another name")]) == ""
 end
 
+# A jump can go over an assignment, so the request gets the variable too.
+function test_request_with_a_jump()
+    return find_wrong_request([
+        RequestCase("@label again\ntotal += 1\ntotal < 9 && @goto again\ntotal", "arguments: total; value: Int; results: total::Int"),
+        RequestCase("point.x > 1 && @goto done\ntotal = 5\n@label done\ntotal", "arguments: total, point; value: Int; results: total::Int"),
+        RequestCase("total > 1 && @goto done\nx = 5\n@label done", "arguments: total; value: none; results: x::Int"),
+        RequestCase("@goto done\nx = 5\n@label done", "2: `x = 5`: this can never run, because no path before it continues"),
+        RequestCase("@goto done", "1: `@goto done`: the function has no label done"),
+        RequestCase("total = 1\nfor index in 1:3\n    @label inside\nend\n@goto inside", "5: `@goto inside`: no loop, no `let` and no part of a `try` starts with a jump into it; put the label before it, or the `@goto` into the same one")]) == ""
+end
+
 # Each request can give a variable of the instance another type, so only a variable of a loop has a written type.
 function test_request_takes_a_written_type_only_for_a_variable_of_a_loop()
     message = ": a variable of the instance has the type of its last value, so write no type here"

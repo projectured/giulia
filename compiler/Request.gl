@@ -238,7 +238,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------- the reader
 
 function read_request(code::String, names::TextTable, variables::Vector{Int}, types::Vector{Int})
-    reading = Reading(code, names, "", Definition[], Int[], String[], Int[], Int[], Int[], false, false, true)
+    reading = Reading(code, names, "", Definition[], Int[], String[], Int[], Int[], Int[], false, false, true, true)
     request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[], false)
     lexer = read_tokens(code, names)
     parser = make_parser(code, names, lexer.tokens)
@@ -254,7 +254,8 @@ function read_request(code::String, names::TextTable, variables::Vector{Int}, ty
         add_error!(reading, 1, "the request holds no code")
         return request
     end
-    request.arguments = find_request_arguments(block, variables)
+    reading.can_have_label = parser.has_label
+    request.arguments = find_request_arguments(block, variables, parser.has_label)
     arguments = Node[]
     for index in request.arguments
         push!(arguments, make_node(NODE_TYPED_NAME, variables[index], [make_node(NODE_NAME, types[index], Node[])]))
@@ -265,13 +266,13 @@ function read_request(code::String, names::TextTable, variables::Vector{Int}, ty
     return request
 end
 
-# The variables of the instance that a request gets.
-function find_request_arguments(block::Node, variables::Vector{Int})
+# The variables of the instance that a request gets. A jump can go over an assignment, so `has_label` says that the request also gets each variable that it assigns first.
+function find_request_arguments(block::Node, variables::Vector{Int}, has_label::Bool)
     states = make_zeros(length(variables))  # 1 when the request gets the variable, 2 when it assigns it first
     mark_statement_variables!(states, block, variables)
     arguments = Int[]
     for index in 1:length(variables)
-        if states[index] == 1
+        if states[index] == 1 || states[index] == 2 && has_label
             push!(arguments, index)
         end
     end
@@ -459,18 +460,27 @@ function check_request_paths!(reading::Reading, tree::Node)
     block = tree.children[3]
     # A `local` has no scope at the top of a request, where each variable belongs to the instance.
     add_block_variables!(reader, assigned, block)
+    check_body_paths!(reader, tree, 1, assigned, true)
+end
+
+function check_request_statements!(reader::PathReader, block::Node, assigned::Vector{Bool})::Bool
+    can_continue = true
     count = length(block.children)
     for index in 1:count
         statement = block.children[index]
-        if index == count && (is_request_value(statement) || is_joined_text(reading.text, statement) || gives_path_value(statement))
+        if statement.kind == NODE_LABEL
+            check_label!(reader, statement, assigned, can_continue)
+            can_continue = true
+        elseif !can_continue
+            add_code_error!(reader.reading, statement, NEVER_RUNS)
+            return false
+        elseif index == count && (is_request_value(statement) || is_joined_text(reader.reading.text, statement) || gives_path_value(statement))
             check_expression!(reader, statement, assigned)
-        elseif !check_statement!(reader, statement, assigned)
-            if index < count
-                add_code_error!(reading, block.children[index + 1], "this can never run, because no path before it continues")
-            end
-            return
+        else
+            can_continue = check_statement!(reader, statement, assigned)
         end
     end
+    return can_continue
 end
 
 # Whether a statement is a value, which only the last statement of a request can be.
@@ -577,12 +587,14 @@ function check_request_once!(checker::FunctionChecker)
         if reaches_last
             reaches_last = check_statement_types!(checker, block.children[index])
         else
-            skip_code!(checker, block.children[index])
+            reaches_last = skip_statement_types!(checker, block.children[index])
         end
     end
     last = block.children[count]
     if !reaches_last
-        skip_code!(checker, last)
+        if skip_statement_types!(checker, last)
+            add_request_value!(checker, last, NAME_NOTHING)
+        end
     elseif last.kind == NODE_STEPS
         type = find_value_type!(checker, last)
         if type == NAME_NOTHING_TYPE
@@ -614,6 +626,7 @@ function check_request_once!(checker::FunctionChecker)
     elseif check_statement_types!(checker, last)
         add_request_value!(checker, last, NAME_NOTHING)
     end
+    note_missed_labels!(checker)
     # Each path can end with `error`.
     if checker.result_type == 0 && length(checker.error_nodes) == 0
         checker.result_type = NAME_NOTHING

@@ -734,7 +734,7 @@ function describe_last_statement(statement)
     head === :try && return describe_try(args; gives_value = true)
     head === :let && return describe_let(args; gives_value = true)
     HAS_VALUES[] && head === :(=) && args[1] === :_ && Meta.isexpr(args[2], :call) && is_tuple_call(args[2].args) && return describe_value(args[2])
-    return Meta.isexpr(statement, (:(=), :while, :for, :return, :break, :continue, :local)) || is_named_function(statement) ? describe_statement(statement) : describe_value(statement)
+    return Meta.isexpr(statement, (:(=), :while, :for, :return, :break, :continue, :local)) || is_named_function(statement) || is_label_or_goto(statement) ? describe_statement(statement) : describe_value(statement)
 end
 
 "An `if`, or a `test ? value : other`, whose two parts are no blocks in the tree of Julia, and whose tree in the language is that of an `if`."
@@ -1061,6 +1061,8 @@ function describe_statement(statement)
         return args[1] === nothing ? "(return)" : join_parts("return", describe_value(args[1]))
     elseif head in (:break, :continue)
         return join_parts(head, args...)
+    elseif is_label_or_goto(statement)
+        return join_parts(args[1] === Symbol("@label") ? "label" : "goto", args[3])
     elseif head === :try
         return describe_try(args)
     elseif head === :let
@@ -1102,6 +1104,9 @@ end
 "Whether a call makes a tuple: `NamedTuple()`, `NamedTuple{names}(values)` or `Tuple(items)`. A call with a list, as `Tuple(items...)`, is another form."
 is_tuple_call(args) = args == [:NamedTuple] || Meta.isexpr(args[1], :curly) && args[1].args[1] === :NamedTuple ||
                       args[1] === :Tuple && !any(argument -> Meta.isexpr(argument, :...), args)
+
+"Whether an expression is `@label name` or `@goto name`."
+is_label_or_goto(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] in (Symbol("@label"), Symbol("@goto")) && value.args[3] isa Symbol
 
 "A form that starts a task: `@async value`, `@spawn value` or `Threads.@spawn value`."
 is_async(value) = Meta.isexpr(value, :macrocall) && (value.args[1] === Symbol("@async") || is_spawn(value.args[1]))
@@ -1223,15 +1228,15 @@ function ends_with_action(value)
     Meta.isexpr(value, (:&&, :||)) && return ends_with_action(value.args[2])
     Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|> || any(is_list, value.args)
     Meta.isexpr(value, :dotted) && return ends_with_action(value.args[1])
-    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :ref, :block, :if, :try, :let)) || is_async(value) || is_macro_call(value)
+    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :ref, :block, :if, :try, :let)) || is_async(value) || is_macro_call(value) || is_label_or_goto(value)
 end
 
 "The functions of the language whose calls give no value."
 const FUNCTIONS_WITHOUT_VALUE = (:push!, :error, :throw, :rethrow, :print, :println, :show, :showerror, :unsafe_store!, :fix_address!, :free_address!, :(GC.gc))
 
 "Whether an operation such as `a && return b` or `a && throw(b)` is a guard in each place, and no value."
-ends_with_statement(value) = Meta.isexpr(value, (:&&, :||)) ? ends_with_statement(value.args[2]) : Meta.isexpr(value, (:(=), :return, :break, :continue)) || Meta.isexpr(value, :call) && value.args[1] in FUNCTIONS_WITHOUT_VALUE
-is_statement(value) = Meta.isexpr(value, (:(=), :block, :if, :elseif, :while, :for, :return, :break, :continue, :try, :let, :local, :&&, :||)) || is_named_function(value)
+ends_with_statement(value) = Meta.isexpr(value, (:&&, :||)) ? ends_with_statement(value.args[2]) : Meta.isexpr(value, (:(=), :return, :break, :continue)) || is_label_or_goto(value) || Meta.isexpr(value, :call) && value.args[1] in FUNCTIONS_WITHOUT_VALUE
+is_statement(value) = Meta.isexpr(value, (:(=), :block, :if, :elseif, :while, :for, :return, :break, :continue, :try, :let, :local, :&&, :||)) || is_named_function(value) || is_label_or_goto(value)
 
 is_definition(value) = Meta.isexpr(value, (:struct, :abstract, :primitive, :const)) || Meta.isexpr(value, :function) && !Meta.isexpr(value.args[1], (:tuple, :...)) || find_noinline_method(value) !== nothing
 
@@ -1873,6 +1878,8 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_BREAK && return join_parts("break", parts...)
     kind == Compiler.NODE_KEPT && return join_parts(name, parts...)
     kind == Compiler.NODE_CONTINUE && return "(continue)"
+    kind == Compiler.NODE_LABEL && return join_parts("label", name)
+    kind == Compiler.NODE_GOTO && return join_parts("goto", name)
     kind == Compiler.NODE_TRY && return join_parts("try", name == "" ? "-" : name, parts...)
     kind == Compiler.NODE_LET && return join_parts("let", parts...)
     kind == Compiler.NODE_LOCAL && return join_parts("local", parts...)

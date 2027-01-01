@@ -76,7 +76,7 @@ function parse_code(text::String)::Any
 end
 
 function make_code_reading(text::String)
-    return Reading(text, make_names(), "", Definition[], Int[], String[], Int[], Int[], Int[], false, false, true)
+    return Reading(text, make_names(), "", Definition[], Int[], String[], Int[], Int[], Int[], false, false, true, true)
 end
 
 # The trees of the expressions, the statements and the definitions of a text.
@@ -216,6 +216,14 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
         return make_call_code(maker, node)
     elseif kind == NODE_DOTTED_CALL
         return make_dotted_code(maker, node)
+    elseif kind == NODE_IS_DEFINED
+        return make_code("macrocall", Any[Symbol("@isdefined"), make_name_code(maker, node.children[1].name)])
+    elseif kind == NODE_LABEL || kind == NODE_GOTO
+        name = "@label"
+        if kind == NODE_GOTO
+            name = "@goto"
+        end
+        return make_code("macrocall", Any[Symbol(name), Symbol(get_text(maker.names, node.name))])
     elseif kind == NODE_MACRO_CALL
         return make_code("macrocall", add_codes!(Any[make_name_code(maker, node.name)], maker, node.children))
     elseif is_atomic(node)

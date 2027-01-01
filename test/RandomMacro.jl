@@ -175,7 +175,7 @@ function make_short_loop(place, depth)
     list() = make_macro_value(place, 0)
     head = choose(place, (() -> string("for x = ", list()), () -> string("for x in ", list(), ", y in ", list()), () -> string("for x = ", list(), ", (y, z) = ", list(), ", i in 1:3"), () -> string("@simd for x in ", list())))()
     can_leave = !startswith(head, "@")
-    block = join([make_update(place, depth - 1); can_leave && is_chosen(place, 0.5) ? choose(place, ("break", "a && break", "if a\n continue\n end")) : "f1(x)"], "\n")
+    block = join([make_update(place, depth - 1); can_leave && is_chosen(place, 0.5) ? choose(place, ("break", "a && break", "if a\n continue\n end", "@label again", "a && @goto again", "@goto again")) : "f1(x)"], "\n")
     return string(head, "\n", block, "\nend")
 end
 

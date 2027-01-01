@@ -1601,8 +1601,9 @@ function never_comes_back(program::Program, method::Int)::Bool
 end
 
 # Whether a method without a `return` never comes back, such as one that only throws. A call of a function in a line of its own ends no path here, also when this function never comes back.
+# A method with a `@goto` counts as one that can come back.
 function stops_without_return(body::Node)::Bool
-    return !has_return(body) && stops_run(body)
+    return !has_return(body) && stops_run(body) && !has_node_kind(body, NODE_GOTO)
 end
 
 # Whether no path reaches the end of a block or of a statement without a `return`: each one ends with `error`, a `throw` or a loop without an end.

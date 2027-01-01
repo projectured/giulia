@@ -82,7 +82,14 @@ const SAME_TEXTS = ["rho * 2", "1000.0 * rho / 12", "count * rho / (1 - (1 + rho
     "begin\n    f = x -> (y = 2x; double(y))\n    f(2)\nend", "apply_all(x -> flag ? (y = x; y + 1) : 0, [1, 2])",
     # A local function.
     "let\n    f(x) = (y = 2x; double(y))\n    1 + f(2)\nend", "let\n    function f(x)\n        return x + count\n    end\n    f(2)\nend", "let g(x) = begin\n        h(y) = y + 1\n        return h(x)\n    end\n    g(count)\nend",
-    "try\n    f(x) = x * 2\n    f(count)\ncatch\n    0\nend", "begin\n    f = let\n        g(x) = x + 1\n    end\n    f(count)\nend", "(let\n    g(x) = x + 1\nend)(count)"]
+    "try\n    f(x) = x * 2\n    f(count)\ncatch\n    0\nend", "begin\n    f = let\n        g(x) = x + 1\n    end\n    f(count)\nend", "(let\n    g(x) = x + 1\nend)(count)",
+    # A label and a jump.
+    "begin\n    x = 0\n    @label again\n    x += count\n    x < 20 && @goto again\n    x\nend", "begin\n    count > 1 && @goto done\n    x = 1\n    @label done\n    @isdefined(x)\nend",
+    "try\n    count > 1 && @goto done\n    x = 1\n    @label done\n    x\ncatch e\n    (e.var, e.scope)\nend", "begin\n    count > 1 && @goto done\n    println(name)\n    @label done\nend",
+    "begin\n    for x in list\n        for y in numbers\n            @goto never\n        end\n        x > 2 && @goto found\n    end\n    @label never\n    return \"none\"\n    @label found\n    \"found\"\nend",
+    "begin\n    halve = function (x)\n        steps = 0\n        @label again\n        x <= 1 && return steps\n        x = div(x, 2)\n        steps += 1\n        @goto again\n    end\n    halve(count * 20)\nend",
+    "if count > 1\n    @goto other\nelse\n    @label other\n    7\nend", "begin\n    x = 0\n    @label again\n    x += 1\n    if x > count\n        x\n    else\n        @goto again\n    end\nend",
+    "begin\n    x = count\n    @label again\n    if x > 0\n        x -= 1\n        print(x)\n        @goto again\n    end\nend"]
 
 "Texts with an empty list from a rule, and what the program gives. By decision 288 the list has the type that the compiler knows, and stock Julia takes the type of its own analysis."
 const EMPTY_LIST_TEXTS = ["[x + 0.5 for x in Any[]]" => "Float64[]"]

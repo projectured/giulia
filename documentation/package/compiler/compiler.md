@@ -117,6 +117,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [ComputedConstant.gl](../../../compiler/ComputedConstant.gl) | the computed constants: the method that gives the value, the errors of a definition and of a write, and the facts and the code of a read |
 | [DottedCall.gl](../../../compiler/DottedCall.gl) | the meaning of a call with a dot, such as `f.(items)`, `a .+ b` and `items .= f.(values)`: one list from a rule or one loop with writes over the places of its values, and the calls of the library around it |
 | [BlockValue.gl](../../../compiler/BlockValue.gl) | the value of a block, of an `if`, of a `?`, of a `try` and of an assignment: the steps that the check puts in its place; the blocks for a `let` and a `local` |
+| [Jump.gl](../../../compiler/Jump.gl) | the labels and the jumps of a function: the rules of the reader for their places and for the values of the variables, the types at a label, and the way of a run to a label |
 | [Command.gl](../../../compiler/Command.gl) | the literal of a command: its words, the call of `cmd_gen` that the checker puts in its place, and its print |
 | [PatternLiteral.gl](../../../compiler/PatternLiteral.gl) | the literals of a pattern and of the text of a change: their text and flags, the constant of each one, and the call of `r_str` or `s_str` that computes it |
 | [Task.gl](../../../compiler/Task.gl) | the tasks: the forms of `Task`, `schedule`, `wait`, `fetch` and `notify`, and the check, the facts and the code of each one |

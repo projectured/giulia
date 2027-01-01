@@ -11,6 +11,22 @@ const WITHOUT_TYPE = -1
 # The entry in `written_types` of a variable that starts with a value, such as an argument or the variable of a `for`: it has no place for `name::Type = value`.
 const HAS_FIRST_VALUE = -1
 
+# A label of a function, for the types of now of the variables (`Jump.gl`).
+mutable struct CheckedLabel
+    name::Int
+    number::Int                              # the number of its node when the check is behind it, else 0
+    has_path::Bool                           # whether a jump that the check found before the label comes from a path
+    types::Vector{Int}                       # up to the label, the types of now that these jumps joined; behind it, those at the label
+    jumps::Vector{Node}                      # these jumps
+end
+
+# A label at which a pass of the check knows too much: a jump from behind it brings another type of a variable, or it is the only way to the label.
+struct OpenLabel
+    scope::Int                               # the `base_scope` of its function
+    name::Int
+    variable::Int                            # the name of the variable, or `ONLY_FROM_BEHIND`
+end
+
 mutable struct FunctionChecker
     program::Program
     slot::Int
@@ -77,6 +93,8 @@ mutable struct FunctionChecker
     shared_reads::Vector{Int}                # and the places of those whose arrays more than one variable can hold
     can_have_steps::Bool                     # whether a `NODE_STEPS` can be in the tree; else no value assigns a variable
     waiting_variables::Vector{Int}           # the places of the variables that stand in the check before their first value, in the order of the text
+    labels::Vector{CheckedLabel}             # the labels of the function that the check found at a jump or at their place
+    open_labels::Vector{OpenLabel}           # what the passes of the check found out about the labels of the function and of its closures
 end
 
 # The text for LLVM of a function, in the parts that `compute_code` puts together.
@@ -786,12 +804,12 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Bool[], Int[], Int[], Layout[], Int[], Int[],
                            String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], Bool[], Bool[], Bool[], Node[], 0,
-                           CheckedClosure[], Int[], has_unknown_types, has_unknown_types, Int[], Int[], 0, Node[], false, StructStep[], Node[], Int[], true, Int[])
+                           CheckedClosure[], Int[], has_unknown_types, has_unknown_types, Int[], Int[], 0, Node[], false, StructStep[], Node[], Int[], true, Int[], CheckedLabel[], OpenLabel[])
 end
 
 # A function is checked again while the whole type of a variable grew after a read of it, so that a read in a loop sees the values of all its
 # passes. It is also checked again while a closure changed that the last pass found, because a call before its place saw the old one, and when the pass found the
-# first shared variables. Each check starts with the types and the closures that the last one found, and a type only grows, so this ends. After it, the
+# first shared variables or something new about a label. Each check starts with the types, the closures and the open labels that the last one found, and a type only grows, so this ends. After it, the
 # tree has no code that never runs, so the code and the facts of the function see only what runs.
 function check_function(program::Program, slot::Int, tree::Node)
     if drops_written_type(program, slot, tree)
@@ -849,9 +867,11 @@ function check_passes!(first::FunctionChecker)
     check_tree_once!(checker)
     shared_count = 0
     is_first = true
+    label_count = 0
     before = String[]
-    while has_grown_type(checker) || shared_count != length(checker.shared_names) || has_changed_closure(checker, before) || open_empty_boxes!(checker)
+    while has_grown_type(checker) || shared_count != length(checker.shared_names) || label_count != length(checker.open_labels) || has_changed_closure(checker, before) || open_empty_boxes!(checker)
         shared_count = length(checker.shared_names)
+        label_count = length(checker.open_labels)
         before = list_closure_texts(checker)
         last = checker
         known_types = list_named_types(last)
@@ -862,6 +882,7 @@ function check_passes!(first::FunctionChecker)
         checker = make_checker(first.program, first.slot, first.tree, first.is_request, first.has_unknown_types, known_types)
         checker.hides_types = first.hides_types
         checker.can_have_steps = first.can_have_steps
+        checker.open_labels = last.open_labels
         use_closures!(checker, last)
         check_tree_once!(checker)
     end
@@ -988,6 +1009,7 @@ function check_function_once!(checker::FunctionChecker)
     end
     add_early_variables!(checker, checker.base_scope)
     check_statements!(checker, tree.children[3])
+    note_missed_labels!(checker)
     # Each result can be in code that never runs. Then each path ends with `error` or never ends.
     if checker.hides_types
         checker.result_type = hide_missing_type(checker, checker.result_type)
@@ -1750,12 +1772,17 @@ end
 
 # Check the statements of a block. Return whether a path reaches its end. The statements after one that no path leaves at its end never run.
 function check_statements!(checker::FunctionChecker, block::Node)::Bool
-    continues = true
+    return check_statements!(checker, block, true)
+end
+
+# The same with `is_reached`, which says that a path comes to the block.
+function check_statements!(checker::FunctionChecker, block::Node, is_reached::Bool)::Bool
+    continues = is_reached
     for statement in block.children
         if continues
             continues = check_statement_types!(checker, statement)
         else
-            skip_code!(checker, statement)
+            continues = skip_statement_types!(checker, statement)
         end
     end
     return continues
@@ -1808,6 +1835,10 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         # A local function is a variable that gets the closure.
         type = find_value_type!(checker, statement)
         statement.target = assign_variable!(checker, statement, statement.name, get_kept_type(checker, statement, type), 0)
+    elseif statement.kind == NODE_LABEL
+        check_label_types!(checker, statement, true)
+    elseif statement.kind == NODE_GOTO
+        check_goto_types!(checker, statement)
     elseif statement.kind == NODE_ADD
         statement.type = find_child_type!(checker, statement, 1)
     elseif statement.kind == NODE_REQUIRES
@@ -2307,11 +2338,10 @@ function check_if!(checker::FunctionChecker, node::Node)::Bool
 end
 
 # Check the block that runs where a condition is `is_true`. Return whether a path reaches its end. When the types of the condition say that it is
-# never `is_true`, the block never runs, and it gets no check: its variables can have no type there.
+# never `is_true`, the block runs only behind a label in it, and what never runs gets no check: its variables can have no type there.
 function check_branch!(checker::FunctionChecker, condition::Node, is_true::Bool, block::Node)::Bool
     if !can_hold(checker, condition, is_true)
-        skip_code!(checker, block)
-        return false
+        return skip_statement_types!(checker, block)
     end
     set_test_types!(checker, condition, is_true)
     return check_statements!(checker, block)
@@ -2603,7 +2633,7 @@ end
 
 # Whether no path reaches the end of a statement that has no block.
 function ends_path(node::Node)
-    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE || node.kind == NODE_STOP || is_throw(node)
+    return is_jump(node) || node.kind == NODE_STOP || is_throw(node)
 end
 
 # Go over code that never runs. Its variables get their places without a type, because the next check of the function can find that the code runs.
@@ -2630,6 +2660,9 @@ function skip_code!(checker::FunctionChecker, node::Node)
         return
     elseif node.kind == NODE_LOCAL
         add_variable!(checker, node.name, 0)
+        return
+    elseif node.kind == NODE_LABEL
+        node.target = 0
         return
     elseif node.kind == NODE_ASSIGNMENT
         for name in list_given_names(checker.program.names, node)
@@ -2696,20 +2729,28 @@ end
 
 # Take the code that never runs out of a block of a checked function. Return whether a path reaches the end of the block.
 function cut_block!(checker::FunctionChecker, block::Node)::Bool
+    return cut_block!(checker, block, true)
+end
+
+# The same with `is_reached`, which says that a path comes to the block.
+function cut_block!(checker::FunctionChecker, block::Node, is_reached::Bool)::Bool
     kept = Node[]
-    continues = cut_statements!(checker, block, kept)
+    continues = cut_statements!(checker, block, kept, is_reached)
     block.children = kept
     return continues
 end
 
 # Add the statements of a block that can run to `kept`. Return whether a path reaches the end of the block.
-function cut_statements!(checker::FunctionChecker, block::Node, kept::Vector{Node})::Bool
+function cut_statements!(checker::FunctionChecker, block::Node, kept::Vector{Node}, is_reached::Bool)::Bool
+    continues = is_reached
     for statement in block.children
-        if !cut_statement!(checker, statement, kept)
-            return false
+        if continues
+            continues = cut_statement!(checker, statement, kept)
+        else
+            continues = cut_skipped_statement!(checker, statement, kept)
         end
     end
-    return true
+    return continues
 end
 
 # Whether a condition only compares symbols of the text or asks for a field with a written name, so that it has no effect. An own `getproperty` tests its name so.
@@ -2740,10 +2781,16 @@ function cut_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node}
         node.children[1] = cut_value!(checker, node.children[1])
         if !can_be_true || !can_be_false
             add_value_statements!(kept, node.children[1])
-            if can_be_true
-                return cut_statements!(checker, node.children[2], kept)
+            if length(checker.labels) > 0 && (starts_path(node.children[2]) || starts_path(node.children[3]))
+                branch = TAKES_ELSE
+                if can_be_true
+                    branch = TAKES_THEN
+                end
+                return cut_decided_if!(checker, node, kept, branch)
+            elseif can_be_true
+                return cut_statements!(checker, node.children[2], kept, true)
             end
-            return cut_statements!(checker, node.children[3], kept)
+            return cut_statements!(checker, node.children[3], kept, true)
         end
         push!(kept, node)
         then_continues = cut_block!(checker, node.children[2])
@@ -2763,7 +2810,7 @@ function cut_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node}
         push!(kept, node)
         return cut_block!(checker, node)
     elseif node.kind == NODE_BLOCK
-        return cut_statements!(checker, node, kept)
+        return cut_statements!(checker, node, kept, true)
     elseif node.kind == NODE_FOR && has_empty_list(checker, node)
         for value in list_loop_values(node)
             add_value_statements!(kept, cut_value!(checker, value))

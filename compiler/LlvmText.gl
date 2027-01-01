@@ -1425,16 +1425,30 @@ end
 
 # Write the statements of a block. Return whether a path reaches its end.
 function write_statements!(writer::LlvmWriter, block::Node)::Bool
+    return write_statements!(writer, block, true)
+end
+
+# The same with `is_reached`, which says that a path comes to the block. Else a path can only start at a label in it.
+function write_statements!(writer::LlvmWriter, block::Node, is_reached::Bool)::Bool
     outer = writer.node
+    continues = is_reached
+    if !is_reached
+        add_line!(writer, ["unreachable"])
+    end
     for statement in block.children
         writer.node = statement.number
-        if !write_statement!(writer, statement)
-            writer.node = outer
-            return false
+        if statement.kind == NODE_LABEL
+            write_label!(writer, statement, continues)
+            continues = true
+        elseif continues
+            continues = write_statement!(writer, statement)
+        elseif starts_path(statement)
+            add_label!(writer, "after", make_label_number!(writer))
+            continues = write_statement!(writer, statement)
         end
     end
     writer.node = outer
-    return true
+    return continues
 end
 
 function write_statement!(writer::LlvmWriter, node::Node)::Bool
@@ -1466,6 +1480,9 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
     elseif node.kind == NODE_CONTINUE
         leave_handlers!(writer, length(writer.loop_ends))
         add_line!(writer, ["br label %", writer.loop_steps[length(writer.loop_steps)]])
+        return false
+    elseif node.kind == NODE_GOTO
+        write_goto!(writer, node)
         return false
     elseif node.kind == NODE_TRY
         return write_try!(writer, node)
@@ -1772,12 +1789,12 @@ function write_if!(writer::LlvmWriter, node::Node)::Bool
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", condition, ", label %then", number, ", label %else", number])
     add_label!(writer, "then", number)
-    then_continues = write_statements!(writer, node.children[2])
+    then_continues = write_statements!(writer, node.children[2], takes_branch(node, TAKES_THEN))
     if then_continues
         add_line!(writer, ["br label %end", number])
     end
     add_label!(writer, "else", number)
-    else_continues = write_statements!(writer, node.children[3])
+    else_continues = write_statements!(writer, node.children[3], takes_branch(node, TAKES_ELSE))
     if else_continues
         add_line!(writer, ["br label %end", number])
     end
