@@ -758,7 +758,7 @@ function answer_circle!(program::Program, open::Vector{OpenQuestion}, needed::In
     while open[first].number != needed
         first = first - 1
     end
-    if answer_property_circle!(program, open, first)
+    if answer_property_circle!(program, open, first) || answer_stop_circle!(program, open, first)
         return
     end
     slots = Int[]
@@ -802,26 +802,61 @@ end
 # type does not wait for itself (`drops_written_type`). So each question of the kind `ASK_PROPERTY_BODY` in the circle has no text as its answer, the code keeps the type `Any`, and the
 # other questions can try again. Each question waits for the first missing answer, so the circles of a program do not depend on the question that comes first.
 function answer_property_circle!(program::Program, open::Vector{OpenQuestion}, first::Int)
-    numbers = Int[]
-    computations = Record[]
-    place = 0
+    places = Int[]
     for index in first:length(open)
-        number = open[index].number
-        if program.questions[number].kind == ASK_PROPERTY_BODY
-            if place == 0
-                place = index
-            end
-            program.worker.needed = 0
-            push!(numbers, number)
-            push!(computations, compute_circle_record!(program, number))
+        if program.questions[open[index].number].kind == ASK_PROPERTY_BODY
+            push!(places, index)
         end
     end
-    if place == 0
+    return answer_circle_part!(program, open, places)
+end
+
+# Whether an exact code that stops ends the circle of the open questions from `first` on. Such a code has its own body, and its result type waits for the body of its method only to find an error
+# there (`stops_by_own_error`). When this body waits for the result type, as in a method `f(x::T)` that calls `f(1.5)`, the code gives the type that it has, and the other questions can try again. So
+# the method has a complete check: it names its own errors, and it is not blocked by a code that has no error. A circle with a method that names the circle itself keeps its error.
+function answer_stop_circle!(program::Program, open::Vector{OpenQuestion}, first::Int)
+    places = Int[]
+    for index in first:length(open)
+        question = program.questions[open[index].number]
+        next = program.questions[open[index == length(open) ? first : index + 1].number]
+        if question.kind == ASK_BODY && names_own_circle(program, question.name)
+            return false
+        elseif question.kind == ASK_RESULT_TYPE && next.kind == ASK_BODY && next.name != question.name && is_exact_slot(program.names, question.name) &&
+               !is_general_code(program.names, question.name) && find_made_method(program, question.name) == next.name
+            push!(places, index)
+        end
+    end
+    program.worker.circle = place_beside(program, Int[])
+    for place in places
+        push!(program.worker.circle, program.questions[open[place].number].name)
+    end
+    is_answered = answer_circle_part!(program, open, places)
+    program.worker.circle = place_beside(program, Int[])
+    return is_answered
+end
+
+# Whether the check of a method names a circle with this method as an error, also when an exact code is the obstacle. It is a method of the program without type parameters.
+function names_own_circle(program::Program, slot::Int)
+    names = program.names
+    return !is_exact_slot(names, slot) && !is_selection_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !has_slot_start(names, slot, SPREAD_SLOT_START) &&
+           !has_type_parameters(ask_tree(program, slot))
+end
+
+# Answer the questions at some places of a circle, and let the others from the first one of them on try again. Without a place, nothing changes and the answer is `false`.
+function answer_circle_part!(program::Program, open::Vector{OpenQuestion}, places::Vector{Int})
+    if length(places) == 0
         return false
+    end
+    numbers = Int[]
+    computations = Record[]
+    for place in places
+        program.worker.needed = 0
+        push!(numbers, open[place].number)
+        push!(computations, compute_circle_record!(program, open[place].number))
     end
     program.worker.needed = 0
     clear_also_needed!(program)
-    while length(open) >= place
+    while length(open) >= places[1]
         program.worker.open_questions[pop!(open).number] = false
     end
     for index in 1:length(numbers)
