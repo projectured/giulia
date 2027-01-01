@@ -16,7 +16,7 @@ This guide says which command to run after a change, how the test command works,
 | a part of the compiler, the server or the run process, before a land | the comparison of the part, which GitHub runs when the land names it, such as `--compare proof,language`: a short [random comparison](#the-random-comparisons), or a kind of [comparison/](#the-comparison-with-stock-julia-by-commands) |
 | a test | `test/run-faults.jl` with `random 20` for the code that the test must guard ([The faults](#the-faults)). The report of the next night has more faults |
 | a task of `test/agent-tasks/`, or its program | `julia --project test/check-agent-tasks.jl <task>`, and then `test/run-agent-tasks.jl --agent solution <task>` ([The tasks for agents](#the-tasks-for-agents)) |
-| the compiler, the server or the seed, before a land | `CloneTest` and `SeedTest`, and each other file of [the list of GitHub](#the-files-that-only-github-runs) whose part the branch changes |
+| the compiler, the server or the seed, before a land | `CloneTest`, `SeedTest` and `SeedBlocksTest`, and each other file of [the list of GitHub](#the-files-that-only-github-runs) whose part the branch changes |
 | before each other land | nothing more here: GitHub runs all test files ([the land on GitHub](#the-land-on-github)) |
 
 Run the smallest set of files that covers the change first.
@@ -137,7 +137,7 @@ GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` 
 
 | File | What it checks | Run it here by its name before a land |
 |---|---|---|
-| `CloneTest` | the seed in git starts a clone of this commit | when the branch changes the compiler, the server or the seed. Run `SeedTest` too. |
+| `CloneTest` | the seed in git starts a clone of this commit | when the branch changes the compiler, the server or the seed. Run `SeedTest` and `SeedBlocksTest` too. |
 | `TestProgramTest`, `ReaderProgramTest` | [the tests of the compiler in Giulia](#the-tests-in-giulia) | when the branch changes the compiler or one of these tests |
 | `LanguageProgramTest` | [the tests of the language and of a full stack in Giulia](#the-tests-in-giulia) | when the branch changes the machine code of a form of the language, the run process, or one of these tests |
 | `BuildTest` | an executable gives the output and the end of the same call in a test, and a build with kept code gives the same bytes | when the branch changes `server/Build.gl`, `server/ExecutableSlots.gl`, `runtime/Executable.c`, `runtime/ExecutableMain.c`, `runtime/ExecutableBytes.S` or `runtime/compile.sh`. Such branches come often. |
@@ -589,7 +589,8 @@ Some kinds of tests are special:
 - **The checks:** a test of the text ([CodeTextTest.gl](../../test/CodeTextTest.gl)) shows the check at the start of a function that calls a function, of its copy and of the code for a traced
   run, no check in a function that calls none, and the checks after the blocks of each kind of loop. The language program gives the results of stock Julia with a search at each check ([LanguageTest.jl](../../test/LanguageTest.jl)).
 - **The seed:** the seed in git starts a clone of this commit, and the compiler of the clone compiles itself to the same bytes. `write-seed`
-  writes the code of the store of this clone, and no test starts a clone from the written seed. A build keeps a file whose bytes stay the same. A source with an error stops the start with the error. A first start that a signal ends leaves no part of the branch `server` ([SeedTest.jl](../../test/SeedTest.jl), [CloneTest.jl](../../test/CloneTest.jl),
+  writes the code of the store of this clone, and no test starts a clone from the whole written seed. A start takes a block of machine code from the seed only when nothing that makes the block differs
+  ([SeedBlocksTest.jl](../../test/SeedBlocksTest.jl), [SeedBlocksTest.gl](../../test/SeedBlocksTest.gl)). A seed of the source of the clone has the same texts for LLVM as the clone. A build keeps a file whose bytes stay the same. A source with an error stops the start with the error. A first start that a signal ends leaves no part of the branch `server` ([SeedTest.jl](../../test/SeedTest.jl), [CloneTest.jl](../../test/CloneTest.jl),
   [CloneErrorTest.jl](../../test/CloneErrorTest.jl)).
 - **An executable:** [BuildTest.jl](../../test/BuildTest.jl) builds a program and runs the file, also in a container of `bwrap` with only the C library
   and its loader. Two builds of one program give the same bytes, and a build after an edit of one function compiles one function. [KeptBuildTest.jl](../../test/KeptBuildTest.jl) shows which parts

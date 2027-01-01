@@ -301,10 +301,11 @@ mutable struct Store
     settings::String                         # the settings of the compiler, such as `copy limit=0`
     input_keys::NumberMap                    # the number of the key of each input of a test that the request looked at, plus 1, by the number of its name
     float_marks::NumberMap                   # of the code with a number: 2 when it gives C a float or takes one from it, 1 when not, for the codes that a search looked at
+    seed_blocks::SeedBlocks                  # the blocks that this process can take in place of a compile; only the first start of a clone has some
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", "", "", make_number_map(), make_number_map())
+    return Store(0, 0, Int[], 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", "", "", make_number_map(), make_number_map(), make_no_seed_blocks())
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -347,7 +348,7 @@ end
 
 function connect_to_store()
     return Store(0, open_store(""), make_zeros(QUERY_COUNT), 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
-                 make_branch_move(), "/", "", get_environment(SETTINGS_VARIABLE), make_number_map(), make_number_map())
+                 make_branch_move(), "/", "", get_environment(SETTINGS_VARIABLE), make_number_map(), make_number_map(), make_no_seed_blocks())
 end
 
 # Close the connections of this process. A holder keeps no connection between two requests, so a copy of it has no connection of another process, and no
