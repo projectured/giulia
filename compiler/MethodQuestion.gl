@@ -218,7 +218,7 @@ end
 # The calls in the description of a type of values.
 function list_value_calls(program::Program, type::Int)
     names = program.names
-    if is_function_type(names, type) || is_own_type(names, type) && !is_union_type(names, type) && ask_tree_kind(program, type) != NODE_ABSTRACT_TYPE
+    if is_function_type(names, type) || is_own_type(names, type) && !is_union_type(names, type) && ask_type_kind(program, type) != NODE_ABSTRACT_TYPE
         return list_called_calls(program, type)
     end
     return Int[]

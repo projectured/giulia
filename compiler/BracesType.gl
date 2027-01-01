@@ -63,12 +63,8 @@ end
 
 # Whether a name is that of a struct or of an abstract type with type parameters.
 function takes_type_parts(program::Program, name::Int)
-    text = ask(program, ASK_TREE, name)
-    if text == ""
-        return false
-    end
-    kind = get_byte(text, 1)
-    return (kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE) && ends_with_type_parameters(text)
+    text = ask(program, ASK_SIGNATURE, name)
+    return starts_type_definition(text) && ends_with_type_parameters(text)
 end
 
 # The type parameters that a type takes in its braces: those of its definition, and one for `Vector`.
@@ -78,7 +74,7 @@ function list_type_parameters(program::Program, name::Int)
     elseif !takes_type_parts(program, name)
         return Node[]
     end
-    text = ask(program, ASK_TREE, name)
+    text = ask(program, ASK_SIGNATURE, name)
     return read_tree!(TextReader(text, find_type_parameter_list(text)), program.names).children
 end
 

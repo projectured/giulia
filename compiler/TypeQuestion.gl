@@ -325,7 +325,7 @@ end
 
 # Whether a type has a definition `abstract type` in the program.
 function is_own_abstract_type(program::Program, type::Int)
-    return is_own_type(program.names, type) && ask_tree_kind(program, get_type_name(program.names, type)) == NODE_ABSTRACT_TYPE
+    return is_own_type(program.names, type) && ask_type_kind(program, get_type_name(program.names, type)) == NODE_ABSTRACT_TYPE
 end
 
 # ------------------------------------------------------------------------------------------------------- the answers of the compiler
@@ -431,8 +431,7 @@ end
 
 # Whether a type is a `primitive type` of the program, also without its types in braces.
 function is_primitive_definition(program::Program, type::Int)
-    return is_own_type(program.names, type) && ask_tree_kind(program, get_type_name(program.names, type)) == NODE_STRUCT &&
-           is_primitive_type(ask_tree(program, get_type_name(program.names, type)))
+    return is_own_type(program.names, type) && is_primitive_type(ask_type_signature(program, get_type_name(program.names, type)))
 end
 
 # The kind of the definition of a type without its types in braces. Julia defines `Vector` as a struct that can change.
@@ -443,7 +442,7 @@ function get_definition_kind(program::Program, type::Int)
     elseif name == NAME_ABSTRACT_ARRAY
         return NODE_ABSTRACT_TYPE
     end
-    return ask_tree_kind(program, name)
+    return ask_type_kind(program, name)
 end
 
 # Whether a value can have a type itself. A tuple type has such values when each part has.

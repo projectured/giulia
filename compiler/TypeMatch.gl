@@ -246,7 +246,7 @@ function is_lost_type(program::Program, part::Int)::Bool
     if is_union_type(names, type) || holds_tuples(names, type) || is_language_name(get_type_name(names, type))
         return false
     end
-    kind = ask_tree_kind(program, type)
+    kind = ask_type_kind(program, type)
     return kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT && kind != NODE_ABSTRACT_TYPE
 end
 
@@ -497,9 +497,15 @@ end
 
 # The answer about the signature of a method: its types and its type parameters, or "" for a method without type parameters, whose slot has its types. So a new
 # body of a method changes no selection.
+#
+# For a type, it is the tree without the fields, the methods and each `global` inside it: the kind, the supertype, the type parameters, and the bits of a `primitive type`. So a new field of a
+# struct changes no answer that needs only these.
 function compute_signature(program::Program, method::Int)
     bytes = UInt8[]
-    if ends_with_method_parameters(ask(program, ASK_TREE, method))
+    text = ask(program, ASK_TREE, method)
+    if starts_type_definition(text)
+        append_tree!(bytes, program.names, remove_fields(ask_tree(program, method)))
+    elseif ends_with_method_parameters(text)
         tree = ask_tree(program, method)
         types = list_argument_nodes(tree)
         made = find_made_type(program.names, tree)
@@ -509,6 +515,15 @@ function compute_signature(program::Program, method::Int)
         append_tree!(bytes, program.names, make_signature_node(types, get_type_parameters(tree)))
     end
     return make_text(bytes)
+end
+
+# Whether the text of a tree is that of a struct or of an abstract type.
+function starts_type_definition(text::String)
+    if text == ""
+        return false
+    end
+    kind = get_byte(text, 1)
+    return kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE
 end
 
 # Whether the text of the tree of a method has type parameters. They come after its arguments, its result type, its block, its braces and the struct around it.
@@ -660,7 +675,7 @@ end
 # parameter, because the values of the fields then give its type.
 function find_open_constructor(program::Program, name::Int)
     names = program.names
-    kind = ask_tree_kind(program, name)
+    kind = ask_type_kind(program, name)
     if kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT || has_braces(names, name) || !takes_type_parts(program, name) || has_inner_method(program, name) ||
        has_inner_method(program, get_braces_list_name(names, name))
         return 0
@@ -2084,7 +2099,7 @@ function names_values(program::Program, name::Int)
     elseif name <= LAST_SIGN
         return false
     end
-    kind = ask_tree_kind(program, name)
+    kind = ask_type_kind(program, name)
     return kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE
 end
 

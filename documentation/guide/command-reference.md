@@ -13,7 +13,7 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | --- | --- |
 | **Read a program** | |
 | `giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...] [--all]` | List the groups, the definitions in some groups, or the definitions that contain a text. |
-| `giulia show <branch> [<thing>...] [--numbers]` | Print the whole program, a group, or single definitions with their result types and callers. With `--numbers`, print the number of every definition and field. |
+| `giulia show <branch> [<thing>...] [--numbers]` | Print the whole program, a group, or single definitions with their result types and callers. `callers` leaves out a method with a type parameter that no function calls yet; `giulia uses <branch> <thing>` gives the complete list. With `--numbers`, print the number of every definition and field. |
 | `giulia show <branch> <definition> --version <number>` | Print an older version of a definition, with the names that everything has now ([details](#the-versions-of-a-definition)). |
 | `giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...] [--all]` | List every definition that uses a thing, with the lines of the uses. |
 | `giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...] [--names\|--counts] [--all]` | Show how the second branch differs from the first, in the whole program or in a part of it: with the lines that changed, with only the names, or with only the counts ([details](#a-comparison-of-two-branches)). |
@@ -102,7 +102,7 @@ long lists of names are replaced by numbers:
 
 | Instead of | The answer has | In |
 | --- | --- | --- |
-| `callers` | `caller_count` | a change to a function or a computed constant whose result type changed |
+| `callers` | `caller_count` | a change to a function or a computed constant whose result type changed. As in `show`, a method with a type parameter that no function calls yet is not among them; `giulia uses` gives the complete list |
 | `used`, `calls`, `tasks` | `used_count`, `call_count`, `task_count` | a problem of a test |
 | `compiled`, `ran` | `compiled_count`, `ran_count` | the answer of `test` |
 

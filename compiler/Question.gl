@@ -50,7 +50,8 @@ const ASK_KEEPS_NOTHING = 42                 # the fact that nothing keeps an ob
 const ASK_FRESH_RESULT = 43                  # the fact that the result of a call of the method in a slot is new, and that nothing else holds it
 const ASK_TYPE_NAMES = 44                    # an input: the constants that are names for types, such as `Cell` of `const Cell = Box{Any}`, one in each line; its name is
                                              # `NAME_MODULE`
-const ASK_SIGNATURE = 45                     # the types of the arguments of a method and its type parameters, or "" for a method without type parameters
+const ASK_SIGNATURE = 45                     # the types of the arguments of a method and its type parameters, or "" for a method without type parameters;
+                                             # for a type, its definition without the fields
 const ASK_CHANGED_READS = 46                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
 const ASK_SCOPED_VALUES = 47                 # an input: the scoped values, one in each line; its name is `NAME_MODULE`
 const ASK_PROPERTY_BODY = 48                 # as `ASK_BODY`, for the code of a property method for one name, without the written result type `Any` of the method; or "" when this
@@ -1694,9 +1695,28 @@ function ask_tree_kind(program::Program, slot::Int)
     return get_byte(text, 1)
 end
 
+# The kind of the definition of a type, or `NODE_NONE` for each other name. A new field of a struct changes its tree and not this answer. So a question that needs no field asks this, and
+# not `ask_tree_kind`.
+function ask_type_kind(program::Program, type::Int)
+    text = ask(program, ASK_SIGNATURE, type)
+    if text == ""
+        return NODE_NONE
+    end
+    return get_byte(text, 1)
+end
+
+# The definition of a type without its body, or a `NODE_NONE` for each other name.
+function ask_type_signature(program::Program, type::Int)::Node
+    text = ask(program, ASK_SIGNATURE, type)
+    if text == ""
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    return read_tree!(TextReader(text, 1), program.names)
+end
+
 # The supertype that the definition of a type names, or `Any`. It is the first child of the tree, so this reads only the start of the text.
 function ask_supertype(program::Program, type::Int)
-    text = ask(program, ASK_TREE, type)
+    text = ask(program, ASK_SIGNATURE, type)
     if text == ""
         return NAME_ANY
     end

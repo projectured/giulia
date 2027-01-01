@@ -401,7 +401,7 @@ function is_open_pair_type(program::Program, type::Int)
         return false
     end
     family = get_type_name(program.names, type)
-    return ask_shown_name(program, family) == "Pair" && ask_tree(program, family).kind == NODE_STRUCT
+    return ask_shown_name(program, family) == "Pair" && ask_type_kind(program, family) == NODE_STRUCT
 end
 
 # The types of the first `count` parts of a value of a type, or a 0 for each part after an error. A tuple and a pair need so many parts. The run throws for an array and for a
