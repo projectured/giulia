@@ -198,9 +198,13 @@ function is_stopped_slot(bound::BoundProgram, slot::Int)::Bool
     if !has_slot_things!(bound.program, slot) || lacks_constructor!(bound.program, slot)
         return false
     end
-    definition = find_error_slot(bound, slot)
-    errors = ask_errors(bound, definition, find_function_name(bound.program, definition) != 0)
-    return length(errors.nodes) > 0 || errors.obstacle != 0
+    for definition in list_error_slots(bound, make_error_steps(), slot)
+        errors = ask_errors(bound, definition, find_function_name(bound.program, definition) != 0)
+        if length(errors.nodes) > 0 || length(errors.obstacles) > 0
+            return true
+        end
+    end
+    return false
 end
 
 # The errors that stop a run of this process in a program, from the function that its file starts with. A program without this function gives no reason: nothing of it says what the process can still call.

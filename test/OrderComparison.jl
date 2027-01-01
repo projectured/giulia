@@ -235,9 +235,13 @@ const SIZED_FIELD = r"\d+:~[0-9a-z]{10}(?:\{[^\n]*?\})?\.~[0-9a-z]{10}"
 
 """
 An answer with a line for each item of its lists that have the order of the long numbers, so `sort_order_lines` can order them: the fields in the answer about the facts of a method, and the
-methods in the answer about a circle of calls.
+methods in the answer about a circle of calls and in the one about what blocks a call that selects its method in the run. `name` is the name of the question.
 """
-function split_order_lists(kind, answer)
+function split_order_lists(kind, answer, name = "")
+    if kind == Compiler.ASK_BODY && startswith(name, "select ")
+        # The sizes of the texts go away, because the count of the methods stands in front of the first one.
+        return replace(answer, r"\d+:(?=~[0-9a-z]{10}\()" => "\n", r"(?<=\))(?=\d+:)" => "\n")
+    end
     if kind == Compiler.ASK_CYCLE_FACTS
         items, rest = String[], answer
         while !isempty(rest)
@@ -296,7 +300,7 @@ function read_order_state(send, folder, branch, asked_slots)
     uses = Dict(slot => describe_uses(send("uses", branch, slot, "--all")) for slot in asked_slots)
     names = read_thing_names(folder)
     thing_names = intersect(Set(values(names)), Set(match(r"^[^({]*", slot).match for slot in keys(texts)))
-    answers = Dict((show_question_name(names, name), kind) => show_thing_names(names, split_order_lists(kind, answer)) for ((name, kind), answer) in read_check_answers(folder, number)
+    answers = Dict((show_question_name(names, name), kind) => show_thing_names(names, split_order_lists(kind, answer, name)) for ((name, kind), answer) in read_check_answers(folder, number)
                    if !(kind in KINDS_OF_GROUPS || is_old_question(names, thing_names, name)))
     return (; branch, number, texts, tests, facts, shown, uses, answers)
 end
@@ -436,21 +440,23 @@ function cut_same_part(text, other)
     return "⋯"^(place > 200) * first(chop(text; head = max(place - 200, 0), tail = 0), 500)
 end
 
-"The errors of a definition that has no result type, without those that name a circle of calls, or `nothing` for another definition."
+"The errors of a definition that has no result type, as `show` gives them, or `nothing` for another definition."
 function describe_own_errors(send, branch, slot)
     code, answer = send("show", branch, slot)
     code == 0 && startswith(answer, "{") || return nothing
     definition = read_json_answer((code, answer))
     get(definition, "result", "") === nothing || return nothing
-    return sort!([(error["line"], sort_order_names(error["message"])) for error in definition["errors"] if !contains(error["message"], "calls itself")])
+    return sort!([(error["line"], sort_order_names(error["message"])) for error in definition["errors"]])
 end
 
 """
 Compare what two branches say about one program. The known differences count apart, and each other one prints and counts as `different`. `context` says which program and which branch it is.
 """
 function compare_order_states(send, counts, context, state, expected)
-    # In a program with errors, the way to a circle decides which member has the error, and which one of the functions with an error the answer names.
-    function has_same_errors(slot)
+    # Only one answer of a circle keeps the list of its functions, and the other errors name this function. It is the first one in the order of the long numbers. So the kept answers differ, and the
+    # errors that a person reads must be the same. The value of a constant has a question of its own.
+    function has_same_errors(name)
+        slot = replace(name, r"^value (\w+)\(\)$" => s"\1")
         same = describe_own_errors(send, state.branch, slot) == describe_own_errors(send, expected.branch, slot) !== nothing
         counts[:circles] += same
         return same
@@ -590,13 +596,17 @@ function compare_order_tests(counts, context, program::OrderedProgram, state)
     end
 end
 
+const ORDER_COUNTS = (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :edits, :refused, :compiled, :same_code, :ran, :unsure, :different)
+
+make_order_counts() = Dict(name => 0 for name in ORDER_COUNTS)
+
 """
 Fill four branches with `count` random programs in four orders, compare them, and make one more edit in each one. Then a new branch gets the text after the edit in one step. `error_in`,
 `union_order`, `list_order` and `member_order` count known differences, which come from the order of the long numbers. These
 numbers come from `random` too, so a round has the same differences each time.
 """
 function compare_orders(random, count)
-    counts = Dict(name => 0 for name in (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :edits, :refused, :compiled, :same_code, :ran, :unsure, :different))
+    counts = make_order_counts()
     mktempdir() do folder
         with_new_server(folder; seed = draw_server_seed(random)) do send
             send_edit(send, "branch", "texts", "main")

@@ -880,7 +880,7 @@ end
 # What blocks `f`, which returns a call beside some methods.
 function find_block_of_call(methods::String, call::String)::String
     text = combine_texts(["struct Bag{T} value::Int end\nstruct Kind{T} kind::Type{Int}; value::T end\n", methods, "\nfunction f(x::Int) return ", call, " end"])
-    return get_slot_check(check_text(text), "f(Int)").blocked_by
+    return join_texts(get_slot_check(check_text(text), "f(Int)").blocked_by, ", ")
 end
 
 function test_checker_blocks_a_call_by_the_method_with_a_type_that_is_not_in_the_language()
@@ -941,8 +941,8 @@ function find_wrong_wait_for_unfit_braces(method::String, call::String, slot::St
                                         "function use_it() return ", call, " end\n"]))
     errors = describe_errors_of_slot(find_slot_errors(checked), slot)
     check = get_slot_check(checked, "use_it()")
-    if errors != combine_texts(["1: ", message]) || length(check.errors) != 0 || !starts_with(check.blocked_by, slot)
-        return combine_texts([method, "\n=> ", errors, "; use_it() waits for ", check.blocked_by, "\n"])
+    if errors != combine_texts(["1: ", message]) || length(check.errors) != 0 || !starts_with(join_texts(check.blocked_by, ", "), slot)
+        return combine_texts([method, "\n=> ", errors, "; use_it() waits for ", join_texts(check.blocked_by, ", "), "\n"])
     end
     return ""
 end
@@ -963,7 +963,7 @@ function test_checker_takes_a_method_for_each_number_of_values()
                                         "function count_rows(rows::Box{Int}...)::Int return length(rows) end\n",
                                         "function use_it() return count_all(1, true) + count_rows(Box(1), Box(2)) + count_rows() end\n"]))
     check = get_slot_check(checked, "use_it()")
-    return length(check.errors) == 0 && check.blocked_by == ""
+    return length(check.errors) == 0 && length(check.blocked_by) == 0
 end
 
 # The call gives `T` no type, so the check takes the braces from the text of the method. There, `T` can be each type below the limit of the struct.
@@ -973,7 +973,7 @@ function test_checker_takes_a_union_whose_braces_get_no_type()
                                         "function take(bag::Union{Nothing,Box{Bag{T}}}, other::S; more::Int = 1)::S where {T<:Integer,S} return other end\n",
                                         "function use_it() return pick(nothing, 1) + take(nothing, 1) + take(nothing, 1; more = 2) end\n"]))
     check = get_slot_check(checked, "use_it()")
-    return length(check.errors) == 0 && check.blocked_by == ""
+    return length(check.errors) == 0 && length(check.blocked_by) == 0
 end
 
 # Two methods that accept the same calls are one method in Julia
@@ -1919,7 +1919,7 @@ function test_checker_gives_the_errors_of_a_union_that_do_not_depend_on_the_orde
                CheckCase(broken_box, [SlotError("Box", 2, "there is no type Ring"), SlotError("Holder", 2, "there is no type Ring"), SlotError(slot, 1, "there is no type Ring")]),
                CheckCase(text, [SlotError("Holder", 2, "there is no type Box"), SlotError("Holder", 2, "there is no type Ring"),
                                 SlotError(slot, 1, "there is no type Box"), SlotError(slot, 1, "there is no type Ring")])]) == "" &&
-           get_slot_check(check_text(broken_ring), slot).blocked_by == "Ring" && get_slot_check(check_text(broken_box), slot).blocked_by == "Box"
+           join_texts(get_slot_check(check_text(broken_ring), slot).blocked_by, ", ") == "Ring" && join_texts(get_slot_check(check_text(broken_box), slot).blocked_by, ", ") == "Box"
 end
 
 # A type without a value decides no test, so the function has the error or the obstacle of the type.
@@ -2122,17 +2122,19 @@ struct MethodWithoutWinner
     head::String
     slot::String
     name::String
+    below::Vector{String}                    # the types of the program that are below `Number`
     type::String
 end
 
 function test_checker_refuses_a_method_of_the_language_that_has_no_winner_in_julia()
     methods = [
-        MethodWithoutWinner("Base.:+(a::Money, b)", "+(Money, Any)", "Base.:(+)", "Any"),
-        MethodWithoutWinner("Base.:+(b::Real, a::Money)", "+(Real, Money)", "Base.:(+)", "Real"),
-        MethodWithoutWinner("Base.length(b::Union{Money,Coin})", "length(Union{Coin,Money})", "Base.length", "Union{Coin,Money}")]
+        MethodWithoutWinner("Base.:+(a::Money, b)", "+(Money, Any)", "Base.:(+)", ["Money"], "Any"),
+        MethodWithoutWinner("Base.:+(b::Real, a::Money)", "+(Real, Money)", "Base.:(+)", ["Money"], "Real"),
+        MethodWithoutWinner("Base.length(b::Union{Money,Coin})", "length(Union{Coin,Money})", "Base.length", ["Coin", "Money"], "Union{Coin,Money}")]
     cases = CheckCase[]
     for entry in methods
-        message = combine_texts(["Julia has methods of `", entry.name, "` for the types below Number, and Money is one, so the argument b needs ",
+        reasons = join_texts([combine_texts([" for the types below Number, and ", type, " is one"]) for type in entry.below], ", and")
+        message = combine_texts(["Julia has methods of `", entry.name, "`", reasons, ", so the argument b needs ",
                                  "an exact type or an abstract type of the program, it has ", entry.type])
         push!(cases, make_error_case(combine_texts([make_kinds_text(), "function ", entry.head, "\n return 1\nend"]), entry.slot, 1, message))
     end
@@ -6034,16 +6036,90 @@ function test_checker_needs_a_result_type_of_a_function_that_calls_itself()
     return find_first_wrong_case([
         make_error_case("function f(x::Int)\n if x < 2\n return 1\n end\n return x * f(x - 1)\nend", "f(Int)", 5, "f(Int) calls itself and has no written result type"),
         CheckCase(circle, [SlotError("f(Int)", 2, "f(Int) calls itself through g(Int), h(Int), and none of them has a written result type"),
-                           SlotError("g(Int)", 2, "g(Int) calls itself through h(Int), f(Int), and none of them has a written result type"),
+                           SlotError("g(Int)", 2, "g(Int) calls itself through f(Int), h(Int), and none of them has a written result type"),
                            SlotError("h(Int)", 2, "h(Int) calls itself through f(Int), g(Int), and none of them has a written result type"),
                            make_blocked_slot("k()", "g(Int)")])]) == ""
+end
+
+# Methods that call each other in one circle: `f1()` calls `f2()`, and the last one calls `f1()`.
+function make_circle_text(count::Int)::String
+    parts = String[]
+    for index in 1:(count - 1)
+        push!(parts, combine_texts(["function f", make_number_text(index), "()\n return f", make_number_text(index + 1), "()\nend\n"]))
+    end
+    push!(parts, combine_texts(["function f", make_number_text(count), "()\n return f1()\nend\n"]))
+    return combine_texts(parts)
+end
+
+function find_circle_error(count::Int, slot::String)::String
+    return find_errors_of_slot(make_circle_text(count), slot)
+end
+
+function test_checker_names_the_first_ten_methods_of_a_circle_and_counts_the_others()
+    start = "2: f1() calls itself through f10(), f11(), "
+    return find_circle_error(11, "f1()") == combine_texts([start, "f2(), f3(), f4(), f5(), f6(), f7(), f8(), f9(), and none of them has a written result type"]) &&
+           find_circle_error(12, "f1()") == combine_texts([start, "f12(), f2(), f3(), f4(), f5(), f6(), f7(), f8() and 1 other, and none of them has a written result type"]) &&
+           find_circle_error(14, "f12()") == "2: f12() calls itself through f1(), f10(), f11(), f13(), f14(), f2(), f3(), f4(), f5(), f6() and 3 others, and none of them has a written result type"
+end
+
+# The store keeps the list of a circle one time, and not one time for each method.
+function test_checker_keeps_the_methods_of_a_circle_in_one_answer()
+    program = make_program_of_text(make_circle_text(200))
+    list_count = 0
+    size = 0
+    for index in 1:200
+        text = get_answer_of(program, ASK_FUNCTION, combine_texts(["f", make_number_text(index), "()"]))
+        circle = read_function_answer(program, text).circle
+        if length(circle) == 200
+            list_count = list_count + 1
+        elseif length(circle) > 0
+            return false
+        end
+        size = size + ncodeunits(text)
+    end
+    return list_count == 1 && size < 200 * 300
+end
+
+# Many functions can call one function with many methods, so the answer about the selection has the list of the methods with an error, and no answer about a caller has it. Each caller still
+# names all of them, and the general code of the call.
+function test_checker_keeps_what_blocks_the_callers_of_a_function_in_one_answer()
+    parts = ["function area(value::T) where {T}\n return value + missing_name\nend\n"]
+    for index in 1:200
+        number = make_number_text(index)
+        push!(parts, combine_texts(["struct Part", number, "\n size::Int\nend\nfunction area(part::Part", number, ")\n return 1 + \"a\"\nend\nfunction call", number, "(value)\n return area(value)\nend\n"]))
+    end
+    checked = check_text(combine_texts(parts))
+    expected = get_slot_check(checked, "call1(Any)").blocked_by
+    for index in 1:200
+        slot = combine_texts(["call", make_number_text(index), "(Any)"])
+        blocked_by = get_slot_check(checked, slot).blocked_by
+        if length(blocked_by) != 201 || join_texts(blocked_by, ", ") != join_texts(expected, ", ") || ncodeunits(get_answer_of(checked.program, ASK_FUNCTION, slot)) > 300
+            return false
+        end
+    end
+    return has_text(expected, "area(Part1)") && has_text(expected, "area(Part200)") && has_text(expected, "area(Any)")
+end
+
+# The calls of a function and the kind of a type stand behind the lists of what blocks them, and some readers read only this part.
+function test_checker_reads_what_stands_behind_the_obstacles_of_an_answer()
+    program = make_program_of_text(combine_texts(["function first_bad()\n return 1 + \"a\"\nend\nfunction second_bad()\n return 2 + \"a\"\nend\nfunction pick()\n return 3\nend\n",
+        "function f()\n return pick() + (first_bad() + second_bad())\nend\nabstract type Shape <: Missing\nend\nabstract type Round <: Shape\nend\n",
+        "struct Ball <: Shape\n size::Int\nend"]))
+    called = read_called_texts(get_answer_of(program, ASK_BODY, "f()"))
+    blocked = read_function_answer(program, get_answer_of(program, ASK_FUNCTION, "f()")).obstacles
+    get_answer_of(program, ASK_LAYOUT, "Round")
+    get_answer_of(program, ASK_LAYOUT, "Ball")
+    round_type = get_number!(program.names, "Round")
+    ball_type = get_number!(program.names, "Ball")
+    return join_texts(called, ", ") == "pick(), first_bad(), second_bad()" && length(blocked) > 0 && length(ask_layout(program, round_type).obstacles) == 1 && !has_layout(program, round_type) &&
+           length(ask_layout(program, ball_type).obstacles) == 1 && has_layout(program, ball_type)
 end
 
 function test_checker_gives_the_error_of_a_cycle_through_operators_to_the_definition()
     order = combine_texts(["struct Color\n red::Int\nend\nfunction Base.isless(a::Color, b::Color)\n return a > b\nend\n",
                            "function f(a::Color)\n return a > a\nend\nfunction g(a::Color)\n return a < a\nend"])
     slot = "isless(Color, Color)"
-    message = "isless(Color, Color) calls itself through >(Color, Color), <(Color, Color), and none of them has a written result type"
+    message = "isless(Color, Color) calls itself through <(Color, Color), >(Color, Color), and none of them has a written result type"
     return find_first_wrong_case([CheckCase(order, [SlotError(slot, 2, message), make_blocked_slot("f(Color)", slot),
                                                      make_blocked_slot("g(Color)", slot), make_blocked_slot("language >(Color, Color)", slot),
                                                      make_blocked_slot("language <(Color, Color)", slot)])]) == ""
@@ -6391,7 +6467,7 @@ function find_wrong_answer_in_an_order(source::NumberSource, graph::RandomCalls,
     end
     for index in 1:8
         answer = read_function_answer(program, answers[index])
-        found = describe_answer(get_name_or_none(program, answer.result_type), length(answer.error_messages), get_name_or_none(program, answer.obstacle))
+        found = describe_answer(get_name_or_none(program, answer.result_type), length(answer.error_messages), join_texts(list_sorted_names(program, answer.obstacles), ", "))
         expected = describe_expected_answer(graph, known, index)
         if found != expected
             return combine_texts([text, "f", make_number_text(index), "(): ", found, ", expected ", expected])
@@ -6490,6 +6566,348 @@ function test_checker_gives_the_same_answers_behind_a_chain_of_each_length_for_s
     return find_wrong_answer_behind_a_chain(4) == ""
 end
 
+# Methods that a call selects when the program runs, and that call each other
+
+const PART_FUNCTION_COUNT = 4                # the functions `p1` to `p4`
+const PART_METHOD_COUNT = 3                  # each has a method for `Box`, for `Ring` and for `Tube`
+
+# Random methods. The method at the place `3 * (f - 1) + m` is the method `m` of the function `f`. Each call has a value of the type `Shape`, so the run selects the method.
+struct RandomParts
+    callees::Vector{Vector{Int}}             # the functions that a method calls, one after the other
+    written::Vector{Bool}                    # it has a written result type
+    faulty::Vector{Bool}                     # it has an error of its own
+end
+
+function make_random_parts(source::NumberSource)::RandomParts
+    parts = RandomParts(Vector{Int}[], Bool[], Bool[])
+    for index in 1:(PART_FUNCTION_COUNT * PART_METHOD_COUNT)
+        callees = Int[]
+        for call in 1:get_next_number!(source, 3)
+            push!(callees, get_next_number!(source, PART_FUNCTION_COUNT) + 1)
+        end
+        push!(parts.callees, callees)
+        push!(parts.written, get_next_number!(source, 6) == 0)
+        push!(parts.faulty, get_next_number!(source, 8) == 0)
+    end
+    return parts
+end
+
+function get_part_type(index::Int)::String
+    return ["Box", "Ring", "Tube"][rem(index - 1, PART_METHOD_COUNT) + 1]
+end
+
+function get_part_slot(index::Int)::String
+    return combine_texts(["p", make_number_text(div(index - 1, PART_METHOD_COUNT) + 1), "(", get_part_type(index), ")"])
+end
+
+function make_random_parts_text(parts::RandomParts)::String
+    texts = ["abstract type Shape end\nstruct Box <: Shape\n inner::Shape\nend\nstruct Ring <: Shape\n inner::Shape\nend\nstruct Tube <: Shape\n inner::Shape\nend\n"]
+    for index in 1:length(parts.callees)
+        function_name = combine_texts(["p", make_number_text(div(index - 1, PART_METHOD_COUNT) + 1)])
+        push!(texts, combine_texts(["function ", function_name, "(shape::", get_part_type(index), ")"]))
+        if parts.written[index]
+            push!(texts, "::Int")
+        end
+        push!(texts, "\n")
+        if parts.faulty[index]
+            push!(texts, " missing_function()\n")
+        end
+        for place in 1:length(parts.callees[index])
+            push!(texts, combine_texts([" x", make_number_text(place), " = p", make_number_text(parts.callees[index][place]), "(shape.inner)\n"]))
+        end
+        push!(texts, " return 1\nend\n")
+    end
+    return combine_texts(texts)
+end
+
+const PART_OPEN = 0                          # no answer yet
+const PART_TYPED = 1                         # it has a result type
+const PART_BLOCKED = 2                       # it has an answer without a result type: an error of its own, or a call without a type
+const PART_CIRCLE = 3                        # it waits for itself
+
+# The methods of a function, as places.
+function list_part_methods(called::Int)::Vector{Int}
+    return [PART_METHOD_COUNT * (called - 1) + 1, PART_METHOD_COUNT * (called - 1) + 2, PART_METHOD_COUNT * (called - 1) + 3]
+end
+
+# The first function that a method calls and that has no result type, because one of its methods has none, or 0.
+function find_untyped_callee(parts::RandomParts, has_type::Vector{Bool}, index::Int)::Int
+    for called in parts.callees[index]
+        for method in list_part_methods(called)
+            if !has_type[method]
+                return called
+            end
+        end
+    end
+    return 0
+end
+
+# The methods with a result type, by a search that repeats until nothing changes.
+function find_typed_parts(parts::RandomParts)::Vector{Bool}
+    has_type = copy(parts.written)
+    changed = true
+    while changed
+        changed = false
+        for index in 1:length(has_type)
+            if !has_type[index] && !parts.faulty[index] && find_untyped_callee(parts, has_type, index) == 0
+                has_type[index] = true
+                changed = true
+            end
+        end
+    end
+    return has_type
+end
+
+# Whether a method reaches another one through the methods without an answer that it waits for.
+function reaches_part(parts::RandomParts, has_type::Vector{Bool}, states::Vector{Int}, from::Int, to::Int)::Bool
+    waiting = [from]
+    seen = copy(parts.written)
+    for index in 1:length(seen)
+        seen[index] = false
+    end
+    while length(waiting) > 0
+        for method in list_part_methods(find_untyped_callee(parts, has_type, pop!(waiting)))
+            if method == to && !parts.written[method]
+                return true
+            elseif states[method] == PART_OPEN && !parts.written[method] && !seen[method]
+                seen[method] = true
+                push!(waiting, method)
+            end
+        end
+    end
+    return false
+end
+
+# Whether each method without an answer that a method reaches also reaches the method.
+function is_in_closed_circle(parts::RandomParts, has_type::Vector{Bool}, states::Vector{Int}, index::Int)::Bool
+    for other in 1:length(states)
+        if states[other] == PART_OPEN && reaches_part(parts, has_type, states, index, other) && !reaches_part(parts, has_type, states, other, index)
+            return false
+        end
+    end
+    return reaches_part(parts, has_type, states, index, index)
+end
+
+# The state of each method. A method gets its answer when each method of the first call without a type has one. When no method can get one this way, each circle that waits for no
+# method outside of it gets the error of the circle.
+function find_part_states(parts::RandomParts)::Vector{Int}
+    has_type = find_typed_parts(parts)
+    states = Int[]
+    for index in 1:length(has_type)
+        push!(states, PART_OPEN)
+    end
+    changed = true
+    while changed
+        changed = false
+        for index in 1:length(states)
+            if states[index] == PART_OPEN
+                called = find_untyped_callee(parts, has_type, index)
+                has_answers = true
+                if called != 0
+                    for method in list_part_methods(called)
+                        has_answers = has_answers && (states[method] != PART_OPEN || parts.written[method])
+                    end
+                end
+                if has_answers
+                    states[index] = PART_BLOCKED
+                    if called == 0 && !parts.faulty[index]
+                        states[index] = PART_TYPED
+                    end
+                    changed = true
+                end
+            end
+        end
+        if !changed
+            closed = Int[]
+            for index in 1:length(states)
+                if states[index] == PART_OPEN && !parts.written[index] && is_in_closed_circle(parts, has_type, states, index)
+                    push!(closed, index)
+                end
+            end
+            for index in closed
+                states[index] = PART_CIRCLE
+                changed = true
+            end
+        end
+    end
+    return states
+end
+
+# How many errors about a circle an answer has.
+function count_circle_errors(answer::FunctionAnswer)::Int
+    count = 0
+    for message in answer.error_messages
+        for place in 1:ncodeunits(message)
+            if has_text_at(message, place, "calls itself")
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
+
+# The first answer of some random programs in 3 orders of the checks each that is not the expected one, or "".
+function find_wrong_answer_of_random_parts(start::Int, program_count::Int)::String
+    source = NumberSource(start)
+    circle_count = 0
+    for round in 1:program_count
+        parts = make_random_parts(source)
+        text = make_random_parts_text(parts)
+        states = find_part_states(parts)
+        for turn in 1:3
+            program = make_program_of_text(text)
+            count = length(states)
+            first = get_next_number!(source, count)
+            answers = String[]
+            for index in 1:count
+                push!(answers, "")
+            end
+            for step in 0:(count - 1)
+                index = rem(first + 5 * step, count) + 1
+                answers[index] = get_answer_of(program, ASK_FUNCTION, get_part_slot(index))
+            end
+            for index in 1:count
+                answer = read_function_answer(program, answers[index])
+                has_circle = count_circle_errors(answer) == 1
+                is_blocked = length(answer.obstacles) > 0
+                expects_block = states[index] == PART_BLOCKED && find_untyped_callee(parts, find_typed_parts(parts), index) != 0
+                if has_circle != (states[index] == PART_CIRCLE) || is_blocked != expects_block
+                    return combine_texts([text, get_part_slot(index), ": ", join_texts(answer.error_messages, "; "), ", blocked by ", join_texts(list_sorted_names(program, answer.obstacles), ", "), ", expected the state ",
+                                          make_number_text(states[index])])
+                elseif has_circle
+                    circle_count = circle_count + 1
+                end
+            end
+        end
+    end
+    if circle_count < program_count
+        return combine_texts(["only ", make_number_text(circle_count), " methods in a circle"])
+    end
+    return ""
+end
+
+function test_checker_gives_the_error_to_each_method_of_a_circle_for_the_programs_of_start_1()
+    return find_wrong_answer_of_random_parts(1, 25) == ""
+end
+
+function test_checker_gives_the_error_to_each_method_of_a_circle_for_the_programs_of_start_2()
+    return find_wrong_answer_of_random_parts(2, 25) == ""
+end
+
+# Places where many methods or types are the reason. The numbers of the names follow the order of the definitions, so each program is checked with this order and with the opposite one.
+
+const NAMED_SHAPES = ["abstract type Shape end", "struct Box <: Shape inner::Any end", "struct Ring <: Shape inner::Any end", "struct Tube <: Shape inner::Any end"]
+
+# What is wrong in the messages about a slot of some definitions, or "". A message names each reason, in the order of the alphabet. `expected` has the errors, the slots that block it, and the
+# warnings, each with its line.
+function find_wrong_names(definitions::Vector{String}, slot::String, expected::String)::String
+    texts = join_lists(NAMED_SHAPES, definitions)
+    opposite = String[]
+    for index in 1:length(texts)
+        push!(opposite, texts[length(texts) + 1 - index])
+    end
+    for text in [join_texts(texts, "\n"), join_texts(opposite, "\n")]
+        checked = check_text(text)
+        found = combine_texts([describe_errors_of_slot(find_slot_errors(checked), slot), describe_line_messages(get_slot_check(checked, slot).warnings)])
+        if found != expected
+            return combine_texts([text, "\n=> ", found])
+        end
+    end
+    return ""
+end
+
+function join_lists(first::Vector{String}, second::Vector{String})::Vector{String}
+    joined = String[]
+    for text in first
+        push!(joined, text)
+    end
+    for text in second
+        push!(joined, text)
+    end
+    return joined
+end
+
+function test_checker_names_each_method_with_an_error_that_a_call_waits_for()
+    return find_wrong_names(["function area(shape::Box) return missing_one(shape) end", "function area(shape::Ring) return missing_two(shape) end",
+                             "function show_area(shape::Union{Box,Ring}) return area(shape) end"], "show_area(Union{Box,Ring})", "blocked by area(Box), area(Ring)") == ""
+end
+
+function test_checker_names_each_struct_with_an_error_in_a_union()
+    definitions = ["struct Bad size::Missing1 end", "struct Worse size::Missing2 end", "struct Holder part::Union{Bad,Worse} end",
+                   "function read_part(holder::Holder) return holder.part end"]
+    return find_wrong_names(definitions, "read_part(Holder)", "blocked by Bad, Worse") == ""
+end
+
+function test_checker_names_each_refused_method_of_a_call_and_of_a_question()
+    methods = ["function area(kinds::Vector{Val{1}}, shape::Box) return 1 end", "function area(kinds::Vector{Val{1}}, shape::Ring) return 2 end",
+               "function show_area(shape::Tube) return area(1, shape) end", "function has_area(shape) return hasmethod(area, Tuple{Int,typeof(shape)}) end"]
+    blocked = "blocked by area(Vector{Val{1}}, Box), area(Vector{Val{1}}, Ring)"
+    return find_wrong_names(methods, "show_area(Tube)", blocked) == "" && find_wrong_names(methods, "has_area(Any)", blocked) == ""
+end
+
+function test_checker_names_each_method_of_a_question_with_a_type_that_does_not_exist()
+    return find_wrong_names(["function area(other::Box, shape::Missing1) return 1 end", "function area(other::Ring, shape::Missing2) return 2 end",
+                             "function has_area(shape) return hasmethod(area, Tuple{typeof(shape),typeof(shape)}) end"],
+                            "has_area(Any)", "blocked by area(Box, Missing1), area(Ring, Missing2)") == ""
+end
+
+const JOIN_METHODS = ["function join_two(x::Box, y) return 1 end", "function join_two(x, y::Box) return 2 end", "function join_two(x::Ring, y) return 3 end",
+                      "function join_two(x, y::Ring) return 4 end"]
+
+function test_checker_names_each_list_of_types_without_a_winner()
+    return find_wrong_names(join_lists(JOIN_METHODS, ["function show_join(x, y) return join_two(x, y) end"]), "show_join(Any, Any)",
+                            combine_texts(["1: the call join_two(Any, Any) fits join_two(Any, Box) and join_two(Box, Any) for values of the types (Box, Box), ",
+                                           "join_two(Any, Box) and join_two(Ring, Any) for values of the types (Ring, Box), ",
+                                           "join_two(Any, Ring) and join_two(Box, Any) for values of the types (Box, Ring), ",
+                                           "join_two(Any, Ring) and join_two(Ring, Any) for values of the types (Ring, Ring), and none of them accepts fewer types, so the run stops for them; ",
+                                           "write a method for each of these lists of types, or make one of the methods narrower"])) == ""
+end
+
+# Each of 9 structs has a method for both places, so the call has 81 lists of types, and only one of them has no winner.
+function test_checker_warns_about_a_call_with_more_lists_of_types_than_it_looks_at()
+    definitions = String[]
+    for first in 1:9
+        type = combine_texts(["S", make_number_text(first)])
+        push!(definitions, combine_texts(["struct ", type, " value::Int end"]))
+        push!(definitions, combine_texts(["function join_two(x::", type, ", y) return 1 end"]))
+        push!(definitions, combine_texts(["function join_two(x, y::", type, ") return 2 end"]))
+        for second in 1:9
+            if first != 4 || second != 7
+                push!(definitions, combine_texts(["function join_two(x::", type, ", y::S", make_number_text(second), ") return 3 end"]))
+            end
+        end
+    end
+    push!(definitions, "function show_join(x, y) return join_two(x, y) end")
+    return find_wrong_names(definitions, "show_join(Any, Any)",
+                            combine_texts(["1: the call join_two(Any, Any) can have more than 64 lists of types that fit two methods, and the compiler did not look at each of them; ",
+                                           "the run stops for a list when none of its methods accepts fewer types"])) == ""
+end
+
+function test_checker_names_each_method_of_push_that_julia_finds_ambiguous()
+    return find_wrong_names(["function Base.push!(list, item::Box) return 1 end", "function Base.push!(list, item::Ring) return 2 end",
+                             "function add_item(list, item) return push!(list, item) end"], "add_item(Any, Any)",
+                            combine_texts(["1: Julia has a method of `push!` for each array, and it finds the call push!(Any, Any) ambiguous for an array, because push!(Any, Box) and push!(Any, Ring) ",
+                                           "take other values too; write a method for arrays only, or give the first argument a type that holds no array"])) == ""
+end
+
+function test_checker_names_each_method_that_compares_a_type_without_a_hash()
+    return find_wrong_names(["function Base.:(==)(x::Box, y::Shape) return true end", "function Base.:(==)(x::Shape, y::Box) return true end", "function make_hash(x::Box) return hash(x) end"],
+                            "make_hash(Box)", combine_texts(["1: there is no method hash(Box, UInt64), and two equal values need one hash: the program has the methods ==(Box, Shape) and ==(Shape, Box); ",
+                                                             "write `Base.hash`, which uses only what these methods compare"])) == ""
+end
+
+function test_checker_leaves_out_each_lower_type_of_a_union_in_braces()
+    return find_wrong_names(["function count_parts(parts::Vector{Union{Box,Ring,Shape}}) return length(parts) end"], "count_parts(Vector{Union{Box,Ring,Shape}})",
+                            "1: write Shape in place of Union{Box,Ring,Shape} in braces, because Box is below Shape, and Ring is below Shape") == ""
+end
+
+function test_checker_names_each_type_below_a_type_of_the_language()
+    start = "1: Julia has methods of `Base.:(+)` for the types below Signed, and Cents is one, and for the types below Signed, and Money is one, so the argument "
+    needed = " needs an exact type or an abstract type of the program, it has "
+    return find_wrong_names(["struct Money <: Signed count::Int end", "struct Cents <: Signed count::Int end", "function Base.:(+)(x::Union{Money,Cents}, y) return 1 end"],
+                            "+(Union{Cents,Money}, Any)", combine_texts([start, "x", needed, "Union{Cents,Money}; ", start, "y", needed, "Any"])) == ""
+end
+
 # A long chain of calls
 
 function make_call_chain_text()::String
@@ -6516,7 +6934,7 @@ end
 # An answer about a function. Each bit of `parts` says whether one of its lists or fields has something, and no two lists have the same count. The texts of the code look like
 # fields, so a reader that stops at a wrong place reads a wrong value.
 function make_part_answer(program::Program, parts::Int)::FunctionAnswer
-    answer = FunctionAnswer(0, Int[], String[], 0, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
+    answer = FunctionAnswer(0, Int[], String[], Int[], Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[], Int[])
     names = Int[]
     for slot in ["f(Int)", "g(String)", "h()", "k(Bool)", "type Typeof {f}", "type Typeof {g}"]
         push!(names, get_number!(program.names, slot))
@@ -6529,7 +6947,7 @@ function make_part_answer(program::Program, parts::Int)::FunctionAnswer
         answer.error_messages = ["2:an error", ""]
     end
     if has_answer_part(parts, 2)
-        answer.obstacle = names[4]
+        answer.obstacles = [names[4], names[2], names[6], names[1]]
     end
     if has_answer_part(parts, 3)
         answer.called_slots = [names[1], names[2], names[3]]
@@ -6546,6 +6964,7 @@ function make_part_answer(program::Program, parts::Int)::FunctionAnswer
         answer.warning_nodes = [41, 42, 43]
         answer.warning_messages = ["1:8", "a warning", "another warning"]
         answer.closures = ["1:9"]
+        answer.circle = names
     end
     return answer
 end
@@ -6566,8 +6985,8 @@ function describe_part_flag(flag::Bool)::String
     return "no"
 end
 
-function describe_answer_calls(type::Int, messages::Vector{String}, obstacle::Int, called_slots::Vector{Int}, value_slots::Vector{Int})::String
-    parts = [describe_part_numbers([type, obstacle, length(messages)]), "| ", describe_part_numbers(called_slots), "| ", describe_part_numbers(value_slots)]
+function describe_answer_calls(type::Int, messages::Vector{String}, obstacles::Vector{Int}, called_slots::Vector{Int}, value_slots::Vector{Int})::String
+    parts = [describe_part_numbers([type, length(messages)]), "| ", describe_part_numbers(obstacles), "| ", describe_part_numbers(called_slots), "| ", describe_part_numbers(value_slots)]
     for message in messages
         push!(parts, "| ")
         push!(parts, message)
@@ -6588,7 +7007,7 @@ end
 function read_answer_part(program::Program, reader::Int, text::String)::String
     if reader == 1
         calls = read_function_calls(program, text)
-        return describe_answer_calls(calls.result_type, calls.error_messages, calls.obstacle, calls.called_slots, calls.value_slots)
+        return describe_answer_calls(calls.result_type, calls.error_messages, calls.obstacles, calls.called_slots, calls.value_slots)
     elseif reader == 2
         return describe_part_flag(is_valid_answer(text))
     elseif reader == 3
@@ -6601,7 +7020,7 @@ end
 # The same part of a complete answer.
 function get_answer_part(reader::Int, answer::FunctionAnswer)::String
     if reader == 1
-        return describe_answer_calls(answer.result_type, answer.error_messages, answer.obstacle, answer.called_slots, answer.value_slots)
+        return describe_answer_calls(answer.result_type, answer.error_messages, answer.obstacles, answer.called_slots, answer.value_slots)
     elseif reader == 2
         return describe_part_flag(is_function_valid(answer))
     elseif reader == 3

@@ -893,11 +893,21 @@ function test_run_with_measure_that_stays()
     return true
 end
 
+# Two methods with an error stop the compiler at the call of their caller, and the cause of each fact names both of them in the order of their names.
+function test_facts_name_each_method_with_an_error()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, "struct Ant\n    size::Int\nend\n\nstruct Bee\n    size::Int\nend\n\nfunction weigh(item::Bee)\n    return missing_two(1)\nend\n\nfunction weigh(item::Ant)\n    return missing_one(1)\nend\n\nfunction weigh_all(item)\n    return weigh(item)\nend\n")
+    check_parts(ask_facts(server, "weigh_all"), ["the compiler can not check it, because weigh(Ant) and weigh(Bee) have an error"])
+    end_test_server(server)
+    return true
+end
+
 # The method ends by the measure of its loop.
 function test_facts_of_loop_measure()
     declares(outside_effect)
     server = make_level_server(make_measure_program())
-    check_text(ask_server(server, ["show", "main", "search"]), "{\"program\": 2, \"slot\": \"search(Vector{Int}, Int)\", \"group\": \"main.gl\", \"text\": \"function search(values::Vector{Int}, value::Int)\\n    low = 1\\n    high = length(values)\\n    while low < high\\n        declares(ends(measure = high - low))\\n        middle = (low + high) ÷ 2\\n        if values[middle] < value\\n            low = middle + 1\\n        else\\n            high = middle\\n        end\\n    end\\n    return low\\nend\", \"result\": \"Int\", \"callers\": [\"test_loops()\"], \"errors\": [], \"blocked_by\": null}\n")
+    check_text(ask_server(server, ["show", "main", "search"]), "{\"program\": 2, \"slot\": \"search(Vector{Int}, Int)\", \"group\": \"main.gl\", \"text\": \"function search(values::Vector{Int}, value::Int)\\n    low = 1\\n    high = length(values)\\n    while low < high\\n        declares(ends(measure = high - low))\\n        middle = (low + high) ÷ 2\\n        if values[middle] < value\\n            low = middle + 1\\n        else\\n            high = middle\\n        end\\n    end\\n    return low\\nend\", \"result\": \"Int\", \"callers\": [\"test_loops()\"], \"errors\": [], \"blocked_by\": []}\n")
     check_text(ask_facts(server, "search"), "{\"methods\": [{\"method\": \"search(Vector{Int}, Int)\", \"facts\": {\"!writes\": {\"value\": \"yes\"}, \"!outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\", \"from\": \"the measure of a loop\", \"cause\": [{\"method\": \"search(Vector{Int}, Int)\", \"line\": 4, \"step\": \"a `while` ends by its measure\"}]}, \"same_result\": {\"value\": \"yes\"}, \"!throws\": {\"value\": \"unknown\", \"types\": [\"BoundsError\"], \"cause\": [{\"method\": \"search(Vector{Int}, Int)\", \"line\": 7, \"step\": \"can throw `BoundsError`\"}]}, \"exact_types\": {\"value\": \"yes\"}, \"!makes\": {\"value\": \"yes\"}, \"keeps_nothing\": {\"value\": \"yes\"}, \"fresh_result\": {\"value\": \"yes\"}, \"call_depth\": {\"value\": 1}, \"made_bytes\": {\"value\": 0}}}]}\n")
     end_test_server(server)
     return true

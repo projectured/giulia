@@ -110,6 +110,8 @@ mutable struct OpenQuestion
     named::Vector{Int}                       # the other questions that its computation named with `ask_each`, and that the search did not look at yet
     record::Int                              # the place of the record that it compares, 0 before the first one, or `NO_RECORD` after the last one
     place::Int                               # the place of the next read to compare
+    has_news::Bool                           # its computation can come further than before: it did not start yet, or a question that it needed got its answer
+    first::Int                               # the place in `Worker.open` of the first question that it waits for, also through other ones, or its own place when there is none before it
 end
 
 const NO_RECORD = -1
@@ -118,8 +120,14 @@ const NO_RECORD = -1
 # leaves the rest of the chain to its loop.
 const INSIDE_LIMIT = 16
 
-function make_open_question(number::Int)
-    return OpenQuestion(number, Int[], 0, 1)
+function make_open_question(number::Int, place::Int)
+    return OpenQuestion(number, Int[], 0, 1, true, place)
+end
+
+# A method that takes a closure of the method `owner`, so its own answer waits for the check of this method.
+struct ClosureTaker
+    owner::Int
+    method::Int
 end
 
 # The state of the computations that one worker runs now, one inside the other. The rest of `Program` is about the program itself: its questions and their answers. So the answers do not
@@ -129,20 +137,24 @@ mutable struct Worker
     open_marks::Vector{Int}                  # the mark that each of these computations gives to the questions that it reads
     last_mark::Int                           # the last mark that `start_mark!` gave
     needed::Int                              # the first question that has no answer yet, and that a computation needs
-    circle::Vector{Int}                      # the slots of the functions that call each other, while their answers are computed
+    circle::Vector{Int}                      # the slots of all functions that call each other, while their answers are computed, in the order of their texts
+    circle_places::NumberMap                 # for each of these slots, its place in `circle`
+    circle_methods::Vector{Int}              # their methods as an error names them, each one time
+    closure_takers::Vector{ClosureTaker}     # those of them that take a closure
     is_in_circle::Bool                       # the computation of a question of a circle runs
     also_needed::Vector{Int}                 # the other questions without an answer that a computation with `ask_each` needs
     searches_inside::Bool                    # the innermost computation finds a missing answer of a chain inside itself
     inside_count::Int                        # how many searches for an answer run inside a computation now
-    outer_circle::Int                        # an open question where a circle ends, while the loops inside of the loop with this question hand over their open questions, or 0
-    handed::Vector{OpenQuestion}             # these questions: each one waits for the next one, and the last one for `outer_circle`
+    open::Vector{OpenQuestion}               # the questions that wait for an answer: those of each search stand behind those of the search around it
+    path::Vector{Int}                        # the places in `open` of the questions that a search works on: each one needs the next one, and the last one is the next to continue
+    is_handed::Bool                          # a search inside a computation ended without an answer, and its open questions go on in the search around the computation
     part_marks::Vector{UInt8}                # a function of the compiler writes 1 into its byte when it starts
-    open_questions::Vector{Bool}             # for each question, whether it waits for another question
+    open_places::Vector{Int}                 # for each question, its place in `open`, or 0
     question_marks::Vector{Int}              # for each question, the newest mark that a walk over many questions gave to it, or 0
 end
 
 function make_worker()
-    return Worker(Vector{Int}[], Int[], 0, 0, Int[], false, Int[], false, 0, 0, OpenQuestion[], UInt8[], Bool[], Int[])
+    return Worker(Vector{Int}[], Int[], 0, 0, Int[], make_number_map(), Int[], ClosureTaker[], false, Int[], false, 0, OpenQuestion[], Int[], false, UInt8[], Int[], Int[])
 end
 
 # The questions about one program, which can change. After a change, `update_program!` finds the answers again.
@@ -232,7 +244,7 @@ function get_question!(program::Program, kind::Int, name::Int)
             push!(program.newest_questions, 0)
         end
         push!(program.questions, place_beside(program, Question(kind, name, 0, Int[], Int[], Record[], false)))
-        push!(program.worker.open_questions, false)
+        push!(program.worker.open_places, 0)
         push!(program.worker.question_marks, 0)
         push!(program.states, UInt8(STATE_NEW))
         push!(program.order_marks, UInt8(0))
@@ -344,11 +356,16 @@ function ask_each(program::Program, kind::Int, names::Vector{Int})
     return texts
 end
 
-# Ask one of some questions that a computation reads together. When an answer before it is missing too, `program.worker.also_needed` gets this question.
+# Ask one of some questions that a computation reads together. When an answer before it is missing too, `program.worker.also_needed` gets this question. The computation of a question of a circle
+# gets no text then, and it still reads the question: when an edit gives a function outside of the circle another answer, this function can belong to the circle.
 function ask_also(program::Program, kind::Int, name::Int)
     needed = program.worker.needed
+    if needed != 0 && program.worker.is_in_circle && is_in_chain(kind)
+        add_read!(program, get_question!(program, kind, name))
+        return ""
+    end
     text = ask(program, kind, name)
-    if needed != 0 && !program.worker.is_in_circle
+    if needed != 0
         number = find_question(program, kind, name)
         if !has_known_answer(program, number)
             push!(program.worker.also_needed, number)
@@ -379,9 +396,9 @@ end
 
 # Find the first missing answer of a computation inside this computation, which then continues and does not start again. Return whether the answer is there. Without it, the
 # computation stops, and the loop of `search_answer!` around it finds the answer. This is so in a circle and at the depth `INSIDE_LIMIT`. The loop then takes the
-# same way: in both cases, a computation waits for its first missing answer. So the circles do not depend on the depth.
+# same way: in both cases, a computation waits for its first missing answer. So the groups do not depend on the depth.
 function find_inside!(program::Program, number::Int)
-    if !program.worker.searches_inside || program.worker.outer_circle != 0 || program.worker.inside_count == INSIDE_LIMIT || program.worker.open_questions[number]
+    if !program.worker.searches_inside || program.worker.is_handed || program.worker.inside_count == INSIDE_LIMIT || program.worker.open_places[number] != 0
         return false
     end
     program.worker.inside_count = program.worker.inside_count + 1
@@ -419,59 +436,71 @@ function find_answer_number!(program::Program, kind::Int, name::Int)
     return program.questions[number].answer
 end
 
-# Find the answer to a question and to all that it needs. `open` has the questions that wait for each other, the last one for nothing. The other
-# questions that a computation named with `ask_each` get their answers one after the other, and then the question tries again. Return whether the answer is there: a search inside a
-# computation ends without it when a question outside of this search waits for it too, because all questions of a circle must be in one loop. The search then hands its open questions
-# over. The computation around it stops, and the next loop has the same list as if no search ran inside. So no loop goes over a circle again.
+# Find the answer to a question and to all that it needs. Return whether the answer is there.
+#
+# A question that needs an open one can not get its answer alone: they are in a group, with all questions on the way between them. The search still finds each other answer that the questions of
+# the group need. When none of them can come further, `answer_circle!` answers the whole group. So the group is each question that waits for itself through the others, and no order of the work
+# changes it. The search is that of `find_call_sets`: `OpenQuestion.first` says how far back a question waits, and the first question of a group waits for none before it.
+#
+# A search inside a computation ends without the answer when one of its questions needs a question of a search around it, because all questions of a group must be in one search. Its open questions
+# stay in the list. The computation around it stops, and the search of the computation goes on with them, as if no search ran inside.
 function search_answer!(program::Program, number::Int)::Bool
     if get_question_state(program, number) == STATE_VALID
         # The server asks for thousands of answers that are there, such as the codes of all functions that a test reaches.
         return true
     end
-    open = place_beside(program, [make_open_question(number)])
-    program.worker.open_questions[number] = true
-    while length(open) > 0
-        top = open[length(open)]
+    worker = program.worker
+    first_place = length(worker.open) + 1
+    path_length = length(worker.path)
+    add_open_question!(worker, number)
+    while length(worker.path) > path_length
+        place = worker.path[length(worker.path)]
+        top = worker.open[place]
         needed = 0
-        is_answered = false
         if length(top.named) > 0
             needed = pop!(top.named)
             if get_question_state(program, needed) == STATE_VALID
+                top.has_news = true
                 needed = 0
             end
-        elseif get_question_state(program, top.number) != STATE_VALID
+        elseif get_question_state(program, top.number) == STATE_VALID
+            remove_open_questions!(worker, place)
+            if length(worker.path) > path_length
+                worker.open[worker.path[length(worker.path)]].has_news = true
+            end
+        elseif top.has_news
+            top.has_news = false
             clear_also_needed!(program)
             needed = continue_answer!(program, top)
-            if length(program.worker.also_needed) > 0
-                top.named = program.worker.also_needed
+            if length(worker.also_needed) > 0
+                top.named = worker.also_needed
                 clear_also_needed!(program)
             end
-            is_answered = needed == 0
+            if worker.is_handed
+                # The needed question is open, and it stands behind this one.
+                worker.is_handed = false
+                needed = 0
+            end
+        elseif top.first < place
+            pop!(worker.path)
+            before = worker.open[worker.path[length(worker.path)]]
+            if top.first < before.first
+                before.first = top.first
+            end
         else
-            is_answered = true
+            answer_circle!(program, place)
         end
-        if program.worker.outer_circle == 0 && needed != 0 && program.worker.open_questions[needed]
-            program.worker.outer_circle = needed
-        end
-        if is_answered
-            program.worker.open_questions[top.number] = false
-            pop!(open)
-        elseif program.worker.outer_circle != 0
-            circle = program.worker.outer_circle
-            ends_here = has_open_question(open, circle)
-            for question in program.worker.handed
-                push!(open, question)
-            end
-            if !ends_here
-                program.worker.handed = open
+        if needed != 0
+            needed_place = worker.open_places[needed]
+            if needed_place == 0
+                add_open_question!(worker, needed)
+            elseif needed_place < first_place
+                push!(top.named, needed)
+                worker.is_handed = true
                 return false
+            elseif needed_place < top.first
+                top.first = needed_place
             end
-            program.worker.handed = place_beside(program, OpenQuestion[])
-            program.worker.outer_circle = 0
-            answer_circle!(program, open, circle)
-        elseif needed != 0
-            program.worker.open_questions[needed] = true
-            push!(open, place_beside(program, make_open_question(needed)))
         end
     end
     return true
@@ -480,6 +509,24 @@ end
 function clear_also_needed!(program::Program)
     if length(program.worker.also_needed) > 0
         program.worker.also_needed = place_beside(program, Int[])
+    end
+end
+
+# Let a search work on a question that no search has yet.
+function add_open_question!(worker::Worker, number::Int)
+    place = length(worker.open) + 1
+    push!(worker.open, place_beside(worker, make_open_question(number, place)))
+    push!(worker.path, place)
+    worker.open_places[number] = place
+end
+
+# Take the open questions from a place on out of the lists of the searches.
+function remove_open_questions!(worker::Worker, place::Int)
+    while length(worker.open) >= place
+        worker.open_places[pop!(worker.open).number] = 0
+    end
+    while length(worker.path) > 0 && worker.path[length(worker.path)] >= place
+        pop!(worker.path)
     end
 end
 
@@ -495,18 +542,9 @@ function has_each_answer!(program::Program)
     return false
 end
 
-function has_open_question(open::Vector{OpenQuestion}, number::Int)
-    for question in open
-        if question.number == number
-            return true
-        end
-    end
-    return false
-end
-
 # Try to answer a question. Return 0, or the question of a chain that must have an answer first.
 function try_answer!(program::Program, number::Int)::Int
-    return continue_answer!(program, make_open_question(number))
+    return continue_answer!(program, make_open_question(number, 0))
 end
 
 # Continue the search for the answer to an open question. Return as `try_answer!`.
@@ -751,85 +789,177 @@ function compute_circle_record!(program::Program, number::Int)::Record
     return record
 end
 
-# The open questions from `needed` to the last one wait for each other. Each of them gets an answer that says so. These answers have
-# no record, because they come from all of them together. A circle of functions has the slots of their bodies. A circle without a body is one of
-# facts, whose answers say that nothing is known: the names of its questions stand for it, so that a computation sees a circle.
-function answer_circle!(program::Program, open::Vector{OpenQuestion}, needed::Int)
-    first = length(open)
-    while open[first].number != needed
-        first = first - 1
+# Let each question of a group that still compares a record start its computation, and return whether there is one. Such a question waits for itself, so no record fits. The comparison named only
+# the first read without an answer, and the computation names each answer that it needs. These answers can bring more questions into the group, such as the other methods of a call after an edit.
+function compute_compared_questions!(program::Program, place::Int)
+    worker = program.worker
+    is_found = false
+    for index in place:length(worker.open)
+        open = worker.open[index]
+        if open.record != NO_RECORD
+            is_found = true
+            start_record!(open, 0)
+            set_question_state!(program, open.number, STATE_NEW)
+            open.has_news = true
+            if index > place
+                push!(worker.path, index)
+            end
+        end
     end
-    if answer_property_circle!(program, open, first)
+    return is_found
+end
+
+# The open questions from a place on wait for each other, and have each answer that they need from other questions. Each of them gets an answer that says so. These answers have
+# no record, because they come from all of them together.
+function answer_circle!(program::Program, place::Int)
+    worker = program.worker
+    if compute_compared_questions!(program, place)
         return
     end
-    slots = Int[]
-    for index in first:length(open)
-        question = program.questions[open[index].number]
-        if question.kind == ASK_BODY
-            push!(slots, question.name)
-        end
+    numbers = Int[]
+    for index in place:length(worker.open)
+        push!(numbers, worker.open[index].number)
     end
-    if length(slots) == 0
-        for index in first:length(open)
-            push!(slots, program.questions[open[index].number].name)
-        end
+    if answer_property_circle!(program, numbers)
+        # The first question tries again, and the others do so when it needs them.
+        remove_open_questions!(worker, place + 1)
+        worker.open[place].has_news = true
+        worker.open[place].first = place
+        return
     end
+    start_circle!(program, numbers)
     computations = Record[]
-    start = 1                                # the place in `slots` of the function of a question
-    for index in first:length(open)
-        program.worker.circle = place_beside(program, Int[])
-        for distance in 0:(length(slots) - 1)
-            push!(program.worker.circle, slots[rem(start + distance - 1, length(slots)) + 1])
-        end
-        if program.questions[open[index].number].kind == ASK_BODY
-            start = start + 1
-        end
-        program.worker.needed = 0
-        push!(computations, compute_circle_record!(program, open[index].number))
+    for number in numbers
+        worker.needed = 0
+        push!(computations, compute_circle_record!(program, number))
     end
-    program.worker.circle = place_beside(program, Int[])
-    program.worker.needed = 0
+    end_circle!(worker)
+    worker.needed = 0
     clear_also_needed!(program)
-    while length(open) >= first
-        number = pop!(open).number
+    connect_circle!(program, numbers, computations)
+    while length(numbers) > 0
+        number = pop!(numbers)
         computation = pop!(computations)
         push!(program.computed, number)
-        program.worker.open_questions[number] = false
         set_answer!(program, number, computation.reads, computation.answer, true)
     end
 end
 
-# Whether an own property ends the circle of the open questions from `first` on. The code of a property for one name leaves out the written result type `Any` of its method only when its
-# type does not wait for itself (`drops_written_type`). So each question of the kind `ASK_PROPERTY_BODY` in the circle has no text as its answer, the code keeps the type `Any`, and the
-# other questions can try again. Each question waits for the first missing answer, so the circles of a program do not depend on the question that comes first.
-function answer_property_circle!(program::Program, open::Vector{OpenQuestion}, first::Int)
-    numbers = Int[]
-    computations = Record[]
-    place = 0
-    for index in first:length(open)
-        number = open[index].number
-        if program.questions[number].kind == ASK_PROPERTY_BODY
-            if place == 0
-                place = index
+# Let each answer of a circle read the others: the first question reads all of them, and each of them reads the first one. A computation of a circle reads only its first missing answer. Without
+# these reads, an edit marks a part of the circle, and this part gets its answers alone, as a smaller circle.
+function connect_circle!(program::Program, numbers::Vector{Int}, computations::Vector{Record})
+    others = Int[]
+    for place in 2:length(numbers)
+        computations[place] = add_circle_reads(program, computations[place], [numbers[1]])
+        push!(others, numbers[place])
+    end
+    computations[1] = add_circle_reads(program, computations[1], others)
+end
+
+# The record of an answer that also reads some questions of its circle, which have no answer yet. The last read of a record stays the last one.
+function add_circle_reads(program::Program, computation::Record, numbers::Vector{Int})::Record
+    reads = Int[]
+    for number in numbers
+        if !has_read(computation.reads, number)
+            push!(reads, number)
+            push!(reads, 0)
+        end
+    end
+    for read in computation.reads
+        push!(reads, read)
+    end
+    return Record(place_beside(program, reads), computation.answer, 0)
+end
+
+# Put the functions of a circle into the worker: those whose body is a question of the circle, in the order of the texts of their slots. A circle without a body is one of
+# facts, whose answers say that nothing is known: the names of its questions stand for it, so that a computation sees a circle.
+function start_circle!(program::Program, numbers::Vector{Int})
+    bodies = String[]
+    others = String[]
+    for number in numbers
+        if program.questions[number].kind == ASK_BODY && has_slot_start(program.names, program.questions[number].name, SELECT_SLOT_START)
+            continue                         # a selection is no function, and the error of the circle names its methods
+        elseif program.questions[number].kind == ASK_BODY
+            push!(bodies, get_text(program.names, program.questions[number].name))
+        else
+            push!(others, get_text(program.names, program.questions[number].name))
+        end
+    end
+    if length(bodies) > 0
+        program.worker.circle = place_beside(program, list_sorted_names!(program, bodies))
+        add_circle_methods!(program)
+    else
+        program.worker.circle = place_beside(program, list_sorted_names!(program, others))
+    end
+    for place in 1:length(program.worker.circle)
+        set_value!(program.worker.circle_places, program.worker.circle[place], place)
+    end
+end
+
+function end_circle!(worker::Worker)
+    worker.circle = place_beside(worker, Int[])
+    worker.circle_places = place_beside(worker, make_number_map())
+    worker.circle_methods = place_beside(worker, Int[])
+    worker.closure_takers = place_beside(worker, ClosureTaker[])
+end
+
+function list_sorted_names!(program::Program, texts::Vector{String})
+    sort_texts!(texts)
+    names = Int[]
+    for text in texts
+        push!(names, get_number!(program.names, text))
+    end
+    return names
+end
+
+# Find the methods of the functions in `Worker.circle`, and which of them take a closure. The error of each method of the circle reads both.
+function add_circle_methods!(program::Program)
+    names = program.names
+    worker = program.worker
+    places = make_number_map()
+    for slot in worker.circle
+        method = get_shown_method(names, get_positional_slot(names, slot))
+        if find_value(places, method) == 0
+            set_value!(places, method, 1)
+            push!(worker.circle_methods, method)
+        end
+        types = get_slot_types(names, slot)
+        for type in get_exact_types(names, slot)
+            # An exact code has the type of a closure behind its arguments, as in `apply(Any) where {Closure {1, f(Int)}}`.
+            push!(types, type)
+        end
+        owners = Int[]
+        for type in types
+            if type != 0
+                add_closure_owners!(names, type, owners)
             end
+        end
+        for owner in owners
+            push!(worker.closure_takers, ClosureTaker(owner, method))
+        end
+    end
+end
+
+# Whether an own property ends the circle of some questions. The code of a property for one name leaves out the written result type `Any` of its method only when its
+# type does not wait for itself (`drops_written_type`). So each question of the kind `ASK_PROPERTY_BODY` in the circle has no text as its answer, the code keeps the type `Any`, and the
+# other questions can try again.
+function answer_property_circle!(program::Program, numbers::Vector{Int})
+    answered = Int[]
+    computations = Record[]
+    for number in numbers
+        if program.questions[number].kind == ASK_PROPERTY_BODY
             program.worker.needed = 0
-            push!(numbers, number)
+            push!(answered, number)
             push!(computations, compute_circle_record!(program, number))
         end
     end
-    if place == 0
-        return false
-    end
     program.worker.needed = 0
     clear_also_needed!(program)
-    while length(open) >= place
-        program.worker.open_questions[pop!(open).number] = false
+    for index in 1:length(answered)
+        push!(program.computed, answered[index])
+        set_answer!(program, answered[index], computations[index].reads, computations[index].answer, true)
     end
-    for index in 1:length(numbers)
-        push!(program.computed, numbers[index])
-        set_answer!(program, numbers[index], computations[index].reads, computations[index].answer, true)
-    end
-    return true
+    return length(answered) > 0
 end
 
 # Change an input. The answers change with the next `update_program!`.

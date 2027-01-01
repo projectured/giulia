@@ -83,7 +83,7 @@ function ask_function_layout(program::Program, type::Int)
     text = ask(program, ASK_CLOSURE, type)
     if text == ""
         layout = make_function_layout()
-        layout.obstacle = get_closure_method(program.names, type)
+        push!(layout.obstacles, get_closure_method(program.names, type))
         return layout
     end
     reader = TextReader(text, 1)
