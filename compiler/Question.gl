@@ -143,13 +143,15 @@ end
 mutable struct Round
     number::Int                              # the round, or 0 outside of each round
     kind::Int                                # the kind of the question
+    place::Int                               # its place in the circle
+    order::Vector{Int}                       # for each question of the circle, its place in the order of this round
     members::CircleMembers
     reads::Vector{Int}                       # the places of the questions of the circle that it read
     is_unknown::Bool                         # it needs an answer that no round knows yet
 end
 
 function make_no_round()
-    return Round(0, 0, CircleMembers("", Int[], Int[], make_number_map()), Int[], false)
+    return Round(0, 0, 0, Int[], CircleMembers("", Int[], Int[], make_number_map()), Int[], false)
 end
 
 # The state of the computations that one worker runs now, one inside the other. The rest of `Program` is about the program itself: its questions and their answers. So the answers do not
@@ -177,12 +179,14 @@ mutable struct Worker
     no_round::Round
     known_circles::Vector{CircleMembers}     # the circles whose questions this worker knows
     circle_numbers::NumberMap                # for the name of the list of each one, its place in `known_circles`
+    order_text::String                       # the last order of a round that this worker read, and its numbers
+    order::Vector{Int}
 end
 
 function make_worker()
     no_round = make_no_round()
     return Worker(Vector{Int}[], Int[], 0, 0, Int[], make_number_map(), Int[], ClosureTaker[], false, Int[], false, 0, OpenQuestion[], Int[], false, UInt8[], Int[], Int[], no_round, no_round, CircleMembers[],
-                  make_number_map())
+                  make_number_map(), "", Int[])
 end
 
 # The questions about one program, which can change. After a change, `update_program!` finds the answers again.
@@ -496,7 +500,7 @@ function search_answer!(program::Program, number::Int)::Bool
                 needed = 0
             end
         elseif get_question_state(program, top.number) == STATE_VALID
-            remove_open_questions!(worker, place)
+            remove_open_questions!(program, place)
             if length(worker.path) > path_length
                 worker.open[worker.path[length(worker.path)]].has_news = true
             end
@@ -554,10 +558,15 @@ function add_open_question!(worker::Worker, number::Int)
     worker.open_places[number] = place
 end
 
-# Take the open questions from a place on out of the lists of the searches.
-function remove_open_questions!(worker::Worker, place::Int)
+# Take the open questions from a place on out of the lists of the searches. A question without its new answer waits, because the questions that read its old one must look at the new one.
+function remove_open_questions!(program::Program, place::Int)
+    worker = program.worker
     while length(worker.open) >= place
-        worker.open_places[pop!(worker.open).number] = 0
+        number = pop!(worker.open).number
+        if worker.open_places[number] != 0 && get_question_state(program, number) == STATE_NEW && program.questions[number].answer != 0
+            add_waiting!(program, number)
+        end
+        worker.open_places[number] = 0
     end
     while length(worker.path) > 0 && worker.path[length(worker.path)] >= place
         pop!(worker.path)
@@ -881,7 +890,7 @@ function answer_circle!(program::Program, place::Int)
     end
     if answer_property_circle!(program, numbers)
         # The first question tries again, and the others do so when it needs them.
-        remove_open_questions!(worker, place + 1)
+        remove_open_questions!(program, place + 1)
         worker.open[place].has_news = true
         worker.open[place].first = place
         worker.open[place].solution = 0
@@ -1593,6 +1602,10 @@ function answer_waiting!(program::Program, layer::Int, later::Vector{Int})
             for reader in load_readers!(program, number)
                 add_waiting!(program, reader)
             end
+        elseif is_circle_name(program.names, program.questions[number].name)
+            # The next search that comes to the circle asks for it. An edit can make another circle, and then nobody does.
+            program.is_waiting[number] = false
+            forget_round!(program, number)
         elseif get_layer(kind) > layer
             # It still waits, so another changed answer does not put it into the list again.
             push!(later, number)
@@ -1600,6 +1613,21 @@ function answer_waiting!(program::Program, layer::Int, later::Vector{Int})
             # An answer that changes during the search can let it wait again.
             program.is_waiting[number] = false
             search_answer!(program, number)
+        end
+    end
+end
+
+# Let an answer about a circle be no answer of this program, when an answer that it read changed. The questions that read it wait, and those about a circle go the same way.
+function forget_round!(program::Program, number::Int)
+    state = get_question_state(program, number)
+    if state == STATE_VALID
+        # The search came to it after the change.
+        return
+    end
+    set_question_state!(program, number, STATE_NEW)
+    for reader in load_readers!(program, number)
+        if get_question_state(program, reader) == STATE_MARKED
+            add_waiting!(program, reader)
         end
     end
 end
