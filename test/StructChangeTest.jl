@@ -14,5 +14,5 @@ load_helpers("ProgramEditUse")
     end
     @test filter(!endswith(" passed"), outcomes) == String[]
     # A check without an outcome is not in the list `STRUCT_CHECKS`.
-    @test sort(outcomes) == sort(["$(found[1]) passed" for found in eachmatch(r"^function (check_\w+)\(\)"m, checks)])
+    @test find_wrong_outcomes(outcomes, checks) == []
 end
