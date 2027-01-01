@@ -39,10 +39,11 @@ function run_code(code::Any, names::Vector{Symbol}, values::Vector{Any}; hook::A
     if length(names) != length(values)
         error(combine_texts(["new code has ", make_number_text(length(names)), " names and ", make_number_text(length(values)), " values"]))
     end
-    return run_with_hook(() -> run_given_code(code, names, values), hook)
+    return run_given_code(code, names, values, hook)
 end
 
-function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{Any})::Any
+# The work before the first call of the hook reads the store too, so no check calls the hook there.
+function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{Any}, hook::Any)::Any
     refuse_new_definitions(given_code)
     refuse_wrong_returns(given_code, true)
     new_code = get_new_code()
@@ -83,14 +84,19 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
     text = make_text(writer.bytes)
     types = list_given_types(given)
     key = make_known_key(used_names, types, text)
-    number = find_number(new_code.known_codes, key)
-    if number == 0
-        call_hook_before_compiler(new_code)
-        add_given_code!(new_code, key, variable, used_names, types, text)
-        number = find_number(new_code.known_codes, key)
+    known = find_number(new_code.known_codes, key)
+    if known == 0
+        call_hook_before_compiler(new_code, hook)
     end
-    run_known_code(new_code, number, given)
-    return given[1]
+    return run_with_hook(hook) do
+        number = known
+        if number == 0
+            add_given_code!(new_code, key, variable, used_names, types, text)
+            number = find_number(new_code.known_codes, key)
+        end
+        run_known_code(new_code, number, given)
+        return given[1]
+    end
 end
 
 # The compiler of this process. The first call opens the store of the program.
@@ -132,12 +138,18 @@ function run_with_hook(work::Any, hook::Any)::Any
     end
 end
 
-# Call the hook of this task, when it has one, before the compiler starts. What the hook calls for the first time gets its machine code here, because a function can not get it while the compiler works. The
-# hook can not use the compiler in this call either.
-function call_hook_before_compiler(new_code::NewCode)
+# Call a hook, when there is one, before the compiler starts. What the hook calls for the first time gets its machine code here, because a function can not get it while the compiler works. The hook can not
+# use the compiler in this call either.
+function call_hook_before_compiler(new_code::NewCode, hook::Any)
+    if hook === nothing
+        return
+    end
     new_code.is_editing = true
     try
-        call_hook()
+        with(CODE_HOOK => nothing) do
+            hook()
+            return nothing
+        end
     finally
         new_code.is_editing = false
     end

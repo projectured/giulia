@@ -297,3 +297,13 @@ compare_own_edits(random, edit_count, agent_edit_count) = mktempdir() do folder
                 different = counts["different"] + faults[])
     end
 end
+
+"""
+The outcomes of a program with checks that are no `passed`, and behind them the checks of a text that have no outcome. A test compares this list with an empty one, so the first line of a failure
+names the checks, also in a log that cuts it.
+"""
+function find_wrong_outcomes(outcomes, text)
+    names = [found[1] for found in eachmatch(r"^function (check_\w+)\(\)"m, text)]
+    absent = ["$name has no outcome" for name in names if !any(startswith("$name "), outcomes)]
+    return vcat(filter(!endswith(" passed"), outcomes), absent)
+end
