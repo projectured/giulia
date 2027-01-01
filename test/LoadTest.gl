@@ -651,7 +651,7 @@ function test_load_numbers_of_a_name()
     check_text(read_load_text(folder, HASH_FILE), hash)
     # Another definition changes no number, neither in an empty store nor in one that has the program.
     numbers = list_load_long_numbers(one, folder, LOAD_LONG_NAMES)
-    more_text = make_load_whole_text("struct First\n    size::Int\nend\n\n")
+    more_text = make_load_whole_text("struct First\n    width::Int\nend\n\n")
     fourth = make_test_server()
     ask_load(fourth, ["set", "main", "--whole", "--numbers-of", "sample"], more_text)
     ask_load(one, ["set", "main", "--whole", "--numbers-of", "sample"], more_text)

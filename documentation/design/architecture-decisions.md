@@ -8636,3 +8636,11 @@ giulia set trial --from 12 --whole --numbers-of editor < all.txt
 - **Rejected: the table "slot, long number".** A slot of a method has the types that the compiler finds, so a program that makes a text does not know it before the compiler read this text.
 - **Rejected: no option.** A thing whose name stays keeps its number in any case. But two empty stores then get different numbers, and a merge between them finds no common thing.
 - **Shown by:** [LoadTest.gl](../../test/LoadTest.gl), the tests `test_load_numbers_of_a_name…`: equal files in two stores, the way through git into a third one, a text with one more definition, and a number that is in use.
+
+## 398. `Ref` stays a struct of the library
+
+**Built:** nothing changed. **The user** decided it on 2027-01-01 with the words "agreed, way A".
+
+- **`Ref` is the box for one value.** In Julia, `Ref{T}` is an abstract type above `Base.RefValue{T}`, `Ptr{T}` and some others. Here it is the struct itself, and `RefValue` does not exist.
+- **So an address is no `Ref`:** `C_NULL isa Ref` is `false`, and a method with the argument `value::Ref{T}` takes no address.
+- **Rejected: the form of Julia.** It needs a new abstract type of the language above a struct and `Ptr`, for a question that no converted package asks. When one does, the decision opens again.
