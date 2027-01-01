@@ -12,7 +12,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | --- | --- | --- |
 | [library/text.gl](../../../library/library/text.gl) | `isempty`, `nextind`, `prevind`, `thisind`, `isascii` | [a text or a part of a text](#a-part-of-a-text). The place is a whole number of each type. |
 | | `startswith`, `endswith`, `occursin` | a text or a part of a text, with one of them or with a `Char` |
-| | `first * second` | two of a text, a part of a text and a `Char`: a new text, as `string(first, second)` |
+| | `first * second` | two of a text, a part of a text and a `Char`: a new text, as `string(first, second)`. `*(value)` with one of them gives a text too. |
 | | `cmp` | two texts or parts of texts; the bytes decide the order |
 | | `join` | [each value with a loop](#texts-from-other-values), with no separator, with a text, a part or a `Char`, or with two texts, of which the second one stands before the last item |
 | | `repeat`, and `text ^ count` for the same | a text, a part of a text or a `Char` with a whole number, as in `' '^4` |
@@ -63,6 +63,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `fld1`, `prevpow`, `divrem`, `ndigits` | `Int` |
+| | `+x`, `*(x)`, `\|(x)`, `(&)(x)`, `xor(x)` | a number or `missing`, which each one gives back; the last three take only a whole number. `+` of a `Bool` gives an `Int`. |
 | | `isodd`, `iseven` | each type of a whole number, also `Bool`. Julia also takes a float. |
 | | `bswap` | each whole number and a `Bool` |
 | | `isnan`, `isinf`, `isfinite`, `isinteger`, `isone` | each number |
@@ -122,6 +123,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `append!`, `prepend!` | a `Vector`, with the items of one or more collections. A collection is each value that a `for` loop takes, also one of the program with an own `iterate`. A number and a character are a collection with one item |
 | | `empty`, `copyto!` | a `Vector`; `empty` also takes a `Dict` |
 | | `first(items, count)`, `last(items, count)`, `invperm` | each list |
+| | `get(items, place, default)`, `get(make, items, place)` | [the part at a place, or a default](#a-default-for-a-part-that-is-not-there) of a list, a matrix and a tuple, also of a tuple with names; [library/text.gl](../../../library/library/text.gl) has the first one for a text |
+| | `+items` | a list of numbers, which it gives back; [library/matrix.gl](../../../library/library/matrix.gl) has it for a matrix, also as `*(matrix)` |
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/matrix.gl](../../../library/library/matrix.gl) | `Matrix{T}(undef, height, width)`, `fill`, `zeros`, `ones`, `hcat`, `reduce(hcat, lists)`, `falses`, `trues` | [a new matrix](#the-matrices), with two numbers or with a tuple of them |
 | [library/dotted.gl](../../../library/library/dotted.gl) | `Base.broadcastable`, `Base.dotview`, and the functions that the compiler calls for a call with a dot | the elements and the shape of the values of `f.(items)` and `a .+ b`, and [the list, tuple or matrix](../compiler/language.md#a-call-with-a-dot) of the results, and the writes of `items .= value` |
@@ -181,7 +184,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `Some(value)` | a value that is there also when it is `nothing` |
 | | `isnothing` | a value of each type |
 | [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing` | [a value that is not known](#missing), a type, one to four values, and a list |
-| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
+| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, `length`, `firstindex`, `lastindex`, `reverse`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
 | [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a `Vector`, with the keywords `lt`, `by`, `rev` and `order` |
 | | `searchsortedfirst`, `searchsortedlast` | a list in this order and a value, with the same keywords |
 | | `Forward`, `Reverse`, `By`, `Lt`, `Perm`, `Ordering`, `ForwardOrdering`, `ReverseOrdering`, `DirectOrdering`, `lt`, `ord`, `ordtype`, `reverse` | [the values that describe an order](#the-values-that-describe-an-order) |
@@ -243,6 +246,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `mktemp` | nothing or a folder: the name of [a new file](#a-new-file-that-nobody-needs-later) and its stream; also with a function first |
 | | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `truncate`, `isreadable`, `iswritable`, `bytesavailable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
 | [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
+| | `write(stream, codeunits(text))`, `write(stream, view(bytes, 1:count))` | the bytes of a text, and a part of a list: the groups `codeunits.gl` and `view.gl` have them, for each `IO` too |
 | | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
 | | `displaysize` | nothing, or an output: [the lines and the columns](#the-standard-streams) for a text |
@@ -451,6 +455,21 @@ of Julia says that nobody can write into it. The method for an address, `unsafe_
 - **The type** has three parameters, `SubArray{T,P,I}`: the type of an item, of the list and of the places. In Julia it has five, so the text of `typeof(view(…))` differs. A `BoundsError` of a view names this type, and Julia writes
   `3-element view(::Vector{Int64}, 2:4) with eltype Int64` there.
 - **What is missing:** a view of a text, and a view with one place.
+
+## A default for a part that is not there
+
+`get(items, place, default)` gives the part at a place, or `default` when there is no such place, as in Julia. It takes a list, a matrix, a tuple, a text and a tuple with names:
+
+```julia
+get(["a", "b"], 3, "c")                 # "c"
+get((width = 3,), :height, 0)           # 0
+get("abc", 2, 'x')                      # 'b'
+get(() -> read_name(), names, 3)        # calls the function only when the list has no third item
+```
+
+- **The place** is a whole number of each type. A tuple with names takes a name, or a place of the type `Int`.
+- **A text has a place for each byte.** A place inside a character throws a `StringIndexError`, as `text[place]` does. As in Julia, a text has no method with a function before it.
+- **The place `true` of a list** throws an `ArgumentError`, as in Julia, and `false` gives the default.
 
 ## The matrices
 

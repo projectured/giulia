@@ -628,7 +628,8 @@ end
 
 function test_reader_refuses_a_method_of_the_language_with_a_wrong_count_of_arguments()
     return are_refused([
-        make_refused_signature("Base.:(+)(x::Row)", "a method of `Base.:(+)` has two arguments"),
+        make_refused_signature("Base.:(/)(x::Row)", "a method of `Base.:(/)` has two arguments"),
+        make_refused_signature("Base.:(+)(x::Row, y::Row, z::Row)", "a method of `Base.:(+)` has one or two arguments"),
         make_refused_signature("Base.:(==)(x::Row, y::Row, z::Row)", "a method of `Base.:(==)` has one or two arguments"),
         make_refused_signature("Base.:!(x::Row, y::Row)", "a method of `Base.:(!)` has one argument"),
         make_refused_signature("Base.:-(x::Row, y::Row, z::Row)", "a method of `Base.:(-)` has one or two arguments"),
@@ -1051,8 +1052,8 @@ function test_reader_refuses_a_bad_operator()
     return are_refused([
         make_refused_return("a // 2", "the operators are"), make_refused_return("a \\ 2", "the operators are"),
         make_refused_return("in(a, a, a)", "two values"), make_refused_return("in()", "two values"), make_refused_return("a'", "the operators are"),
-        make_refused_return("+a", "two values"), make_refused_return("==(a, a, a)", "two values"), make_refused_return("==()", "two values"),
-        make_refused_return("*(a)", "two values"),
+        make_refused_return("+()", "two values"), make_refused_return("==(a, a, a)", "two values"), make_refused_return("==()", "two values"),
+        make_refused_return("/(a)", "two values"), make_refused_return("&(a)", "not in the language"),
         make_refused_return("1 < a .< 3", "not in the language"), make_refused_return("1 .< a < 3", "not in the language"), make_refused_return("1 < a >: Int", "not in the language"),
         make_refused_body("return 1 < a <", 3, "a value is missing"), make_refused_return("1 < a = 3", "only a variable, a field or an element can get a value")])
 end
@@ -1061,7 +1062,7 @@ function test_reader_refuses_a_bad_number()
     return are_refused([
         make_refused_return("0b2", "decimal digits"), make_refused_return("0o8", "decimal digits"), make_refused_return("0x", "decimal digits"),
         make_refused_return("0x1g", "decimal digits"), make_refused_return("0x1_", "decimal digits"), make_refused_return("0x1__2", "decimal digits"), make_refused_return("0x1f.a", "decimal digits"),
-        make_refused_return("0x1p3", "decimal digits"), make_refused_return("+0x10", "two values"), make_refused_return("(0x1f)(2)", "write `*`"),
+        make_refused_return("0x1p3", "decimal digits"), make_refused_return("(0x1f)(2)", "write `*`"),
         make_refused_return("0x1ffffffffffffffff", "up to 64 bits"), make_refused_return("0x00000000000000001", "up to 64 bits"), make_refused_return("0o2000000000000000000000", "up to 64 bits"),
         make_refused_return("0b10000000000000000000000000000000000000000000000000000000000000000", "up to 64 bits"),
         make_refused_return("1e309", "does not fit into a `Float64`"), make_refused_return("-1e309", "does not fit into a `Float64`"),

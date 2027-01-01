@@ -219,3 +219,171 @@ function test_name_for_the_type_of_a_type_without_another_method()
     return select_by_other_name(hide_function(NamedDot)) == 1 && select_by_other_name(hide_function(NamedDot), 3) == 3 && applicable(select_by_other_name, hide_function(NamedDot)) &&
            !applicable(select_by_other_name, hide_function(NamedLine))
 end
+
+# An operator between two values with another count of values.
+# Only the run knows the type of the result.
+function hide_operand(value)::Any
+    return value
+end
+
+struct FlagSet
+    bits::Int
+end
+
+function Base.:(|)(first::FlagSet, second::FlagSet)
+    return FlagSet(first.bits | second.bits)
+end
+
+function Base.:(|)(flags::FlagSet)
+    return FlagSet(flags.bits + 100)
+end
+
+function Base.:(*)(flags::FlagSet)
+    return flags.bits
+end
+
+function Base.:(+)(flags::FlagSet)
+    return FlagSet(-flags.bits)
+end
+
+function Base.:(&)(flags::FlagSet)
+    return "all"
+end
+
+mutable struct CallOrder
+    text::String
+end
+
+function note_value(order::CallOrder, value)
+    order.text = string(order.text, value)
+    return value
+end
+
+function apply_to_three(f, first, second, third)
+    result = f(first, second, third)
+    for step in 1:2
+        result = f(result, second, third)
+    end
+    return result
+end
+
+function throws_method_error(f, value)
+    try
+        f(value)
+    catch exception
+        return exception isa MethodError
+    end
+    return false
+end
+
+function test_operator_with_one_value_calls_a_method_of_the_program()
+    flags = FlagSet(1)
+    return |(flags) === FlagSet(101) && *(flags) === 1 && +flags === FlagSet(-1) && (&)(flags) === "all" && hide_operand(|)(flags) === FlagSet(101) && |(hide_operand(flags)) === FlagSet(101) &&
+           hide_operand(*)(hide_operand(flags)) === 1 && +hide_operand(flags) === FlagSet(-1) && (&)(hide_operand(flags)) === "all"
+end
+
+function test_operator_with_one_value_that_no_method_takes()
+    return throws_method_error(|, hide_operand("a")) && throws_method_error(|, hide_operand(2.5)) && throws_method_error(+, hide_operand("a")) && throws_method_error(*, hide_operand(:a)) &&
+           throws_method_error(&, hide_operand(nothing))
+end
+
+function test_operator_with_more_than_two_values()
+    order = CallOrder("")
+    sum = hide_operand(+)(note_value(order, 1), note_value(order, 2), note_value(order, 3))
+    return |(1, 2, 4) === 7 && (&)(7, 6, 3) === 2 && |(FlagSet(1), FlagSet(2), FlagSet(4)) === FlagSet(7) && apply_to_three(+, 1, 2, 3) === 16 && apply_to_three(+, 1, 2.5, 3) === 17.5 &&
+           apply_to_three(|, FlagSet(1), FlagSet(2), FlagSet(4)) === FlagSet(7) && apply_to_three(hide_operand(xor), 1, 2, 4) === 7 && hide_operand(*)(2, 3, 4, 5) === 120 &&
+           hide_operand(|)(FlagSet(1), FlagSet(2), FlagSet(4), FlagSet(8)) === FlagSet(15) && sum === 6 && order.text == "123"
+end
+
+# `wait`, `fetch` and `notify` with a value whose type only the run knows, and as values.
+mutable struct Gate
+    is_open::Bool
+end
+
+function Base.wait(gate::Gate)
+    return gate.is_open
+end
+
+function Base.notify(gate::Gate)
+    gate.is_open = true
+    return "opened"
+end
+
+struct Signal
+    number::Int
+end
+
+function Base.notify(condition::Base.Condition, signal::Signal)
+    return "a signal"
+end
+
+function wait_for_value(value)
+    return wait(value)
+end
+
+function fetch_value(value)
+    return fetch(value)
+end
+
+function notify_value(value)
+    return notify(value)
+end
+
+function find_failed_wait(f)
+    task = @async throw(BoundsError([1], 2))
+    try
+        f(hide_operand(task))
+    catch exception
+        return exception isa TaskFailedException && exception.task === task
+    end
+    return false
+end
+
+function wake_with(value)
+    condition = Base.Condition()
+    first = @async wait(hide_operand(condition))
+    second = @async wait_for_value(condition)
+    yield()
+    count = notify(hide_operand(condition), value)
+    return count === 2 && fetch(first) === value && fetch_value(second) === value
+end
+
+function test_wait_and_fetch_of_a_task_in_the_run()
+    return fetch_value(@async 5) === 5 && fetch(hide_operand(@async "a")) == "a" && wait_for_value(@async 5) === nothing && find_failed_wait(wait) && find_failed_wait(fetch) &&
+           find_failed_wait(wait_for_value)
+end
+
+function test_fetch_of_another_value_gives_the_value()
+    gate = Gate(false)
+    return fetch(5) === 5 && fetch("a") == "a" && fetch_value(5) === 5 && fetch_value(nothing) === nothing && fetch_value(gate) === gate && fetch(gate) === gate
+end
+
+function test_condition_in_the_run()
+    condition = Base.Condition()
+    waiting = @async wait_for_value(condition)
+    yield()
+    return notify_value(condition) === 1 && fetch(waiting) === nothing && wake_with(7) && wake_with("text")
+end
+
+function test_wait_of_the_program_in_the_run()
+    gate = Gate(false)
+    return wait_for_value(gate) === false && notify_value(gate) == "opened" && wait_for_value(gate) === true && hide_operand(wait)(gate) === true && throws_method_error(notify, 5) &&
+           throws_method_error(wait_for_value, 5) && throws_method_error(wait, hide_operand(nothing)) && throws_method_error(notify_value, "a")
+end
+
+function test_notify_with_a_value_of_the_program()
+    condition = Base.Condition()
+    return notify(condition, Signal(1)) == "a signal" && notify(hide_operand(condition), Signal(1)) == "a signal" && notify(condition, hide_operand(Signal(1))) == "a signal" &&
+           notify(hide_operand(condition), hide_operand(Signal(1))) == "a signal" && notify(condition, 5) === 0 && notify(condition, hide_operand(5)) === 0 &&
+           notify(hide_operand(condition), 5) === 0
+end
+
+function test_functions_of_the_tasks_as_values()
+    condition = Base.Condition()
+    return apply_to_one(fetch, @async 3) === 3 && apply_to_one(fetch, 4) === 4 && apply_to_one(wait, @async 3) === nothing && hide_operand(fetch)(@async 5) === 5 &&
+           hide_operand(notify)(condition, 5) === 0 && applicable(wait, condition) && !applicable(wait, hide_operand(5)) && applicable(fetch, hide_operand(5)) && !applicable(notify, hide_operand(5))
+end
+
+function apply_to_one(f, value)
+    return f(value)
+end

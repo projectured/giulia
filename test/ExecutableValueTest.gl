@@ -637,7 +637,24 @@ function test_other_sources_of_values()
             function name_kind(value::Vector{String})::String
                 return "texts"
             end
-            """, "values = Any[arguments, 2]\n    println(name_kind(values[1]), length(arguments))", "texts0\n")])
+            """, "values = Any[arguments, 2]\n    println(name_kind(values[1]), length(arguments))", "texts0\n"),
+        ValueSource("a method that gives a type by a second name of it", """
+            const Numbers = Vector{Int}
+            const Word = Union{Symbol,String}
+
+            function name_kind(value::Numbers)::String
+                return "numbers"
+            end
+
+            function name_kind(value::Word, count::Int)::String
+                return "word"
+            end
+
+            function name_kind(value, count)::String
+                return "another with a count"
+            end
+            """, "for value in Any[[1], \"a\", 2]\n        println(name_kind(value), \", \", name_kind(value, 1))\n    end",
+            "numbers, another with a count\nanother, word\nanother, another with a count\n")])
 end
 
 # The types that the run takes from a list.

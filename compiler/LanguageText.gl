@@ -79,6 +79,36 @@ const TAKE_METHODS = """
     end
     """
 
+# The waits of the language, for a call that finds the type of its value in the run. With a type that the compiler knows, each one is an instruction. The library has the methods for an `Event`, a
+# `Channel` and a `Timer`. As in Julia, `fetch` gives each other value itself.
+const WAIT_METHODS = """
+    function wait(task::Task)
+        return wait(task)
+    end
+
+    function wait(condition::Base.Condition)
+        return wait(condition)
+    end
+    """
+const FETCH_METHODS = """
+    function fetch(task::Task)
+        return fetch(task)
+    end
+
+    function fetch(value::Any)
+        return value
+    end
+    """
+const NOTIFY_METHODS = """
+    function notify(condition::Base.Condition)::Int
+        return notify(condition)
+    end
+
+    function notify(condition::Base.Condition, value::Any)::Int
+        return notify(condition, value)
+    end
+    """
+
 # `IOBuffer(text)` and `IOBuffer(bytes)` give a buffer for reads. The second one reads the array itself, as in Julia. The array for the bytes at the end of a new buffer is that of all its bytes.
 const BUFFER_METHODS = """
     function IOBuffer()::IOBuffer
@@ -686,6 +716,12 @@ function get_language_text(names::TextTable, name::Int)
         return TAKE_METHODS
     elseif name == NAME_GET
         return GET_METHODS
+    elseif name == NAME_WAIT
+        return WAIT_METHODS
+    elseif name == NAME_FETCH
+        return FETCH_METHODS
+    elseif name == NAME_NOTIFY
+        return NOTIFY_METHODS
     elseif name == NAME_IO_BUFFER
         return BUFFER_METHODS
     elseif name == NAME_PROPERTYNAMES

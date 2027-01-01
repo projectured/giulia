@@ -48,12 +48,6 @@ static enum ValueForm get_named_tuple_form(char **table, const Tuple *tuple) {
     return FORM_NAMED_TUPLE;
 }
 
-// Whether a struct is a list: it is below `AbstractArray{T,1}`.
-static bool is_own_list(char **table, const TypeDescription *description) {
-    const BracesPart *braces = find_array_braces(table, description);
-    return braces && !braces->parts[1].is_limit && braces->parts[1].type == PART_VALUE_NUMBER_START + 1;
-}
-
 // Whether a type that is known around a list says the type of its items, so that the list does not show it. `AbstractVector` leaves this type open.
 static bool knows_items(char **table, const TypeDescription *known, const TypeDescription *list) {
     int64_t item = find_item_type(table, known);

@@ -242,9 +242,37 @@ const LIST_PROGRAM = LIST_TYPES * """
         sizes = string(size(numbers), size(numbers, 1), size(numbers, 2), size(Track(numbers)), size(Track(numbers), 1), size(Steps(4), 3), lastindex((1, text)), lastindex(()), lastindex(numbers, 1), lastindex(Steps(4), 1), lastindex(Track(numbers), 2))
         return join_texts([sizes, try_call(() -> size(numbers, 0)), try_call(() -> size(Steps(4), -1))], "; ")
     end
+    # A part at a place, or a default. The places are those of the list, the two beside it, and wrong ones.
+    function describe_part(items, place, default)
+        made = Int[]
+        function make_default()
+            push!(made, 1)
+            return default
+        end
+        return string(get(items, place, default), " ", get(make_default, items, place), " ", length(made))
+    end
+    function run_defaults(text::String)
+        numbers = read_numbers(text)
+        parts = String[]
+        for place in Any[0, 1, 2, length(numbers), length(numbers) + 1, -1, 0x02, Int16(3), 0xffffffffffffffff]
+            push!(parts, join_texts([string(get(text, place, 'x')), describe_part(numbers, place, "none"), describe_part(Track(numbers), place, nothing), describe_part(Steps(2), place, 0),
+                                     describe_part((7, text), place, 1.5), describe_part(Any[nothing, text], place, "none")], ", "))
+        end
+        for key in Any[1, 2, 3, :width, :name, :height]
+            push!(parts, describe_part((width = length(numbers), name = text), key, "none"))
+        end
+        known = string(get(numbers, 2, 0) + 1, get(numbers, Int8(1), 0) + 1, get(() -> 5, numbers, 4) + 1, get((1, 2), 3, 0), get((), 1, 0), get((width = 3,), :width, 0), get((width = 3,), :height, 0), get(text, 2, '-'))
+        push!(parts, known)
+        return join_texts(parts, "; ")
+    end
+    function run_text_defaults(text::String)
+        parts = [try_call(() -> get(text, place, 'x')) for place in 0:ncodeunits(text) + 1]
+        append!(parts, [try_call(() -> get(Steps(2), isempty(text), 0)), try_call(() -> get(() -> 0, [1, 2], isempty(text)))])
+        return join_texts(parts, "; ")
+    end
     """
 
-const LIST_FUNCTIONS = ["run_lists", "run_comparisons", "run_open_lists", "run_changes", "run_sizes"]
+const LIST_FUNCTIONS = ["run_lists", "run_comparisons", "run_open_lists", "run_changes", "run_sizes", "run_defaults"]
 
 "Random numbers as a text, with a space behind each one. Most of them are small, so that some are equal."
 draw_numbers(random) = join(string(rand(random, rand(random) < 0.8 ? (-9:20) : (-1000:1000)), " ") for _ in 1:rand(random, 0:rand(random, (3, 8, 24))))
@@ -258,7 +286,7 @@ const LIST_TEXTS = ["", "a", "é", "aé", "a😀", "日本", "a\xc3", "\xa9", "�
 write_for_julia(text) = replace(text, "function size(" => "function Base.size(")
 
 @testset "the functions give what those of stock Julia give" begin
-    calls = [[name => numbers for name in LIST_FUNCTIONS for numbers in LIST_NUMBERS]; ["run_texts" => text for text in LIST_TEXTS]]
+    calls = [[name => numbers for name in LIST_FUNCTIONS for numbers in LIST_NUMBERS]; [name => text for name in ["run_texts", "run_text_defaults"] for text in LIST_TEXTS]]
     for is_direct in (false, true)
         @test find_differences(compile_program(string(LIST_LIBRARY, "\n", TEXT_FUNCTIONS, LIST_PROGRAM); is_direct), write_for_julia(TEXT_FUNCTIONS * LIST_PROGRAM), calls) == []
     end

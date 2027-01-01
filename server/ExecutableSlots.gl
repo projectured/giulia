@@ -396,7 +396,7 @@ function add_direct_methods!(program::Program, needs::SlotNeeds, call::Int, resu
                 named_result = NAME_NOTHING_TYPE
             end
         end
-        taken = get_selecting_types(names, methods[index])
+        taken = get_method_types(program, get_positional_slot(names, methods[index]))
         compared = get_selecting_types(names, calls[index])
         for place in 1:length(types)
             # The code compares the type of the value with this exact type.
