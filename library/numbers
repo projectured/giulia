@@ -1645,6 +1645,7 @@ zip(Any, Any, Any) in7jtsh2i4
 7143(8614, Int) ll8i2gxn6t
 7143(8614, String) cu0hc5jwxe
 7143(8614, Symbol) z6dm82prug
+7143(IO, Symbol) g3vv59dymg
 7143(NamedTuple, Int) fg9qqf0181
 7143(NamedTuple, Symbol) ogkjbbc567
 7144 nakcgojs5e
@@ -1942,10 +1943,12 @@ zip(Any, Any, Any) in7jtsh2i4
 7207 om2sg34gro
 7208 f0jvebdnbg
 7208(20937, Int) rou4y3nzm6
+7208(7207{<:Integer}) l40z2x09k8
 7208(Int, 20937) ywlh6l9wjm
 7208(Int, Int) kxagmoe5b3
 7208(Union{Bool,20936}, Union{Bool,20936}) fq6llw1bf4
 7208{#1<:Integer}(#1, #1) hjgzjqraiq
+7208{#1<:Integer}(7207) htxw23gglo
 7208{#1<:Integer}(Integer, Integer) o58uze1ngv
 7209 jtq34z12iy
 7209(#1<:Union{Char,Int}, Int, #1) jnixgeek44
@@ -4988,3 +4991,15 @@ zip(Any, Any, Any) in7jtsh2i4
 58960(Any, Any) fqp9n7vyvo
 58960(Typeof {*}, Char) qyq3m8gri1
 58960(Typeof {+}, Bool) p2ghc0jxcl
+58970 g8mc7cpy0w
+58970(IO, Vararg{Any}) qjyz1x05rs
+58970(Vararg{Any}) gwgnm10cyx
+58971 rsladthsb8
+58971(Union{Int,Symbol}, Bool, Bool, Bool, Bool, Bool, Bool) wlbaj2mdij
+58972 apq9o40xzt
+58972(Int) z2bt6f7i68
+58972(Symbol) xbpchctt25
+58973 jmxdpnnwab
+58973(Union{Int,Symbol}) f6cgq2v0k5
+58974 n2y3mx3f32
+58974(IO, String, String, String) dnr56d3ok4

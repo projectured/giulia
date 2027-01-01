@@ -1390,16 +1390,19 @@ end
 | `IOContext(io, other)` | an output that writes to `io` and has the keys of `other` in place of its own |
 | `IOContext(io)` | an output that writes to `io` and has its keys |
 | `Base.get(io, key, default)` | the value of the key, with the type `Any`. An output without keys gives `default`. |
+| `for (key, value) in io.dict` | each pair of an `IOContext`, the newest one first |
 | `repr(value; context = io)` | the text of `show` with the keys of `io`. `nothing` stands for no keys. |
 
 - **An output can have an open type,** as the `io` of `sprint(io -> show(IOContext(io, :limit => true), value))`. A value that is no `IO` then throws the `MethodError` of Julia, after the call computed the value of each key. The `args` of
   this exception have each key and its value, where Julia has the pair.
+- **A loop over `io.dict` gives each pair that was added,** also the older ones of the same key. So `show_circular` of Julia finds each list around a value, which the key `:SHOWN_SET` holds. The output must have the type `IOContext`. Each other use
+  of `io.dict` is an error, because the value is no dictionary here. The print of the language adds the key `:typeinfo` in some places where Julia adds none, so count the pairs of one key and not all of them.
 - **Three keys have a meaning for the print of the language,** as in Julia. With `:limit => true`, an array shows only its first and its last elements. `:typeinfo` is the type that the reader of the text knows already, so
   `[1.5f0]` prints as `Float32[1.5]`. The print of an array sets it for its elements.
 - **With `:compact => true`, a float has at most 6 digits,** as in Julia: `1.23456789` prints as `1.23457`, `1234567.0` as `1.23457e6`, and `1.0e10` stays as it is. `show` of a `Float32` then has no `f0`, so `1.5f0` shows as `1.5`.
   Each array, tuple, struct, dictionary, set and pair gives the key to its parts, and none sets it. A pair shows as `1=>2`. A text with `$`, `string(…)` and `repr(value)` have no output, so their floats always have all their digits.
   An own `show` can read the key, as each other key.
-- **`get`, `take!` and `sprint` without the `Base.`** are functions of the [library](../library/library.md#what-it-has).
+- **`get`, `take!` and `sprint` without the `Base.`** are functions of the [library](../library/library.md#what-it-has). So is `haskey(io, :compact)`, which is `false` for each output without the key, as in Julia.
 
 ## The text of an exception
 

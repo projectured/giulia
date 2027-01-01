@@ -349,9 +349,21 @@ const SMALL_RANGE_CALLS = [[replace(call, "T" => type) for type in ("Int32", "UI
                              "sum_items(open_value(T(250):T(255)))", "T(2):T(3) == T(2):T(3)", "[2, 3] == T(2):T(3)", "reverse(T(2):T(4)) == [4, 3, 2]",
                              "T(5):T(2)", "T(1) in T(2):T(5)", "T(6) in T(2):T(5)", "T(3) in T(5):T(2)", "300 in T(2):T(5)", "open_value(T(3)) in open_value(T(2):T(5))", "open_value(T(6)) in T(2):T(5)")];
                            ["sum_items(Int32(2147483646):Int32(2147483647))", "length(Int32(-2147483648):Int32(2147483647))", "sum_items(0x00:0xff)", "length(0x00:0xff)", "collect(0xff:0xff)", "0xff:0x00", "0x00 in 0x00:0xff",
-                            "[make_small(c) for c in 0x3f:0x7c]"]; ["string(count_inside($first, $last))" for (first, last) in ("0x41" => "0x5a", "0x5a" => "0x41", "0x00" => "0xff", "0xff" => "0xff", "0x00" => "0x00")]]
+                            "[make_small(c) for c in 0x3f:0x7c]",
+                            "UnitRange(2:5)", "UnitRange(5:2)", "UnitRange(eachindex([1, 2]))", "typeof(UnitRange(eachindex([1, 2])))", "UnitRange(eachindex(Int[]))", "UnitRange(0x02:0x05)", "typeof(UnitRange(0x02:0x05))",
+                            "UnitRange(false:true)", "UnitRange(open_value(eachindex([1, 2])))", "UnitRange(open_value(Int32(2):Int32(5)))", "UnitRange(Steps(3))", "typeof(UnitRange(open_value(Steps(3))))",
+                            "UnitRange{Int}(0x02:0x05)", "UnitRange{UInt8}(eachindex([1, 2]))", "UnitRange{UInt8}(2:300)", "UnitRange{Int}(open_value(Steps(0)))"]; ["string(count_inside($first, $last))" for (first, last) in ("0x41" => "0x5a", "0x5a" => "0x41", "0x00" => "0xff", "0xff" => "0xff", "0x00" => "0x00")]]
 
 const SMALL_RANGE_TEXT = """
+    struct Steps <: AbstractUnitRange{Int}
+        count::Int
+    end
+    function first(steps::Steps)::Int
+        return 10
+    end
+    function last(steps::Steps)::Int
+        return 9 + steps.count
+    end
     function open_value(value)::Any
         return value
     end
@@ -380,7 +392,7 @@ const SMALL_RANGE_TEXT = """
     """
 
 @testset "a range of `Int32` or `UInt8` gives what that of stock Julia gives" begin
-    @test compare_bodies(RANGE_LIBRARY, SMALL_RANGE_TEXT, write_body.(SMALL_RANGE_CALLS)) == []
+    @test compare_bodies(RANGE_LIBRARY, SMALL_RANGE_TEXT, write_body.(SMALL_RANGE_CALLS); julia_head = "import Base: first, last\n") == []
 end
 
 # No `catch` takes this end, because the program goes on another way in Julia.

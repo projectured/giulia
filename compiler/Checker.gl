@@ -2877,6 +2877,7 @@ function check_walk!(checker::FunctionChecker, node::Node, shown::Node)
     if has_range_form(values)
         found = find_range_type!(checker, values)
     else
+        change_to_key_list!(checker, values)
         found = find_value_type!(checker, values)
     end
     if !is_counted(values)
@@ -2891,6 +2892,16 @@ function check_walk!(checker::FunctionChecker, node::Node, shown::Node)
         type = find_loop_type!(checker, values, shown, found)
     end
     check_passes!(checker, node, type)
+end
+
+# Let the value of `for (key, value) in io.dict` be a call of `%list_keys` when `io` is an `IOContext`. No other use of this field is in the language, so no program sees the type of the list.
+function change_to_key_list!(checker::FunctionChecker, values::Node)
+    names = checker.program.names
+    if values.kind == NODE_FIELD && length(values.children) == 1 && get_text(names, values.name) == KEYS_FIELD &&
+       get_checked_type(checker, values.children[1], find_value_type!(checker, values.children[1])) == NAME_IO_CONTEXT
+        values.kind = NODE_CALL
+        values.name = get_number!(names, "%list_keys")
+    end
 end
 
 # The type of the values of a loop with the form of a range, or 0 for a loop that only counts: over `first:last` with values of the type `Int`, and over the places of an array. Each other range is a value
@@ -3697,10 +3708,6 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         end
         return get_variable_type!(checker, node.target)
     elseif node.target != 0 && has_number(checker.waiting_variables, node.target)
-        # The reader marks each read that a path can reach without a value, and only such a read has a test in the code.
-        add_sure_error!(checker, node, combine_texts(["a path reads ", get_text(program.names, node.name), " before it has a value"]))
-        return 0
-    elseif node.target != 0 && !is_late_read(node) && has_number(checker.waiting_variables, node.target)
         # The reader marks each read that a path can reach without a value, and only such a read has a test in the code.
         add_sure_error!(checker, node, combine_texts(["a path reads ", get_text(program.names, node.name), " before it has a value"]))
         return 0
