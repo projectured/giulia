@@ -284,6 +284,14 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "~", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
                   "x = @ -> a", "x = (@) -> a", "x = (@).a", "x = (@)[1]", "x = @ + @", "x = (@) + (@)", "x = a ? @ : b", "x = \"\$(@)\"", "x = \"\$@\"", "for @ in a\n end", "x = [@ a]", "f(() -> (@ = a), b)", "f(() -> ((@, x) = a), b)")]
     @test compare_statements(statements).different == 0
+    # The `-` before a number is an operator when a `[` or a `{` is behind the number, also with a space between them.
+    places = ["x = [a -1 [b]]", "x = [a -9223372036854775808 [b]]", "x = a[b -9223372036854775808 [x]]", "x = [a -1.5 [b]]", "x = [a +1 [b]]", "x = [a -1 {b}]", "x = -1[1]", "x = [-1[1]]", "x = [a -1\n [b]]", "x = [a -1; [b]]",
+              "x = [a -1, [b]]", "x = [a -1 b]", "x = [a -2^2 [b]]", "x = [a -9223372036854775808 b]", "x = [a -1 (b)]", "x = f(-1, [b])", "x = f(-1\n[b])", "x = [f(-1) [b]]", "@m -1 [b]"]
+    @test compare_statements(places).different == 0
+    @test compare_statements(places).accepted > 8
+    # A pattern is in one line between two `"`, with flags or without them.
+    patterns = [replace("x = @", "@" => replace(place, "#" => text)) for place in ("#", "(#)", "f(#, a)", "[# a]") for text in ("r\"\"\"a\"\"\"", "r\"\"\"a\"\"\"m", "r\"\"\"a\nb\"\"\"i", "r\"a\nb\"i", "s\"\"\"a\"\"\"")]
+    @test compare_statements(patterns) == (; accepted = 0, rejected = 0, stricter = length(patterns), different = 0)
     # A `~` stands before one value.
     places = ["x = ~a", "x = a == ~b", "x = a * ~b + c", "x = -~a", "x = ~~a", "x = !~a", "x = ~a^2", "x = ~f(a)[1]", "x = [a, ~b]", "x = [a ~b]", "x = f(a, ~b)", "x = a ~ b", "x = a ~b", "x = a~b", "x = ~(a)", "x = ~(a, b)", "x = (~)(a)",
               "x = ~a ? b : c", "x = ~a:b", "x = ~[a]", "~a", "x = .~a", "x = a .~ b", "x = ~a.b", "x = a && ~b", "x ~= a", "x = ~", "x = ~ a", "x = [~a ~b]", "x = [\"a\",~\"b\"]", "x = ~a::Int", "x = ~-1", "x = ~1", "return ~a", "x = ~(a...)", "x = (~)(a...)", "x = f(~a...)", "x = f(a, b... ~ c)", "x = ~(a, b...)", "x = ~(a;)", "x = ~()", "x = .~(a)", "x = (~).(a)", "x = (~).(a, b)", "x = [a ~ b]", "x = [a~b]", "x = [a .~b]", "x = [a ~b c]", "x = [(a ~b)]", "x = [f(a ~b)]", "x = [a ~b; c -~a]", "x = [a + b ~b]", "x = [a == b ~c]", "x = [a\n~b]", "x = Int[a ~b]", "x = a[b ~c]", "x = a ~ b...", "x = ~(a..., b)", "@m a ~b", "@m a ~ b", "x = @async a ~b"]

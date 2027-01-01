@@ -2675,6 +2675,8 @@ end
 function test_reader_refuses_a_pattern_that_it_can_not_keep()
     return are_refused([
         make_refused_return("r\"\"\"a\"\"\"", PATTERN_FORM),
+        make_refused_return("(r\"\"\"a\"\"\"m)", PATTERN_FORM),
+        make_refused_return("r\"a\nb\"i", PATTERN_FORM),
         make_refused_return("s\"\"\"a\"\"\"", PATTERN_FORM),
         make_refused_return("r\"a\nb\"", PATTERN_FORM),
         make_refused_return("r\"a\"I", PATTERN_FLAGS_FORM),

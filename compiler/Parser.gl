@@ -2074,7 +2074,7 @@ function parse_prefix!(parser::Parser)::Node
         # `+` alone is the function, as in `reduce(+, items)`.
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.name == NAME_MINUS || start.name == NAME_PLUS
-        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) == 10) && is_adjacent(parser) && !is_sign(peek_token(parser), NAME_POWER)
+        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) == 10) && is_adjacent(parser) && !has_sign_before_value(parser)
             take_token!(parser)
             if next.kind == TOKEN_OTHER_NUMBER
                 return parse_value_types!(parser, start, parse_product!(parser, start, make_float(parser, start)))
@@ -2139,6 +2139,12 @@ function parse_prefix!(parser::Parser)::Node
         return finish_other(parser, start, PRODUCT_FORM)
     end
     return finish_node(parser, start, NODE_CALL, start.name, [value])
+end
+
+# Whether the `-` before a number is an operator, and not a part of the number: before a power, a `[` and a `{`. As in Julia, a space can stand before these signs: `[a -1 [b]]` has the call `-(1)`.
+function has_sign_before_value(parser::Parser)
+    token = peek_token(parser)
+    return is_sign(token, NAME_POWER) || is_sign(token, NAME_LEFT_BRACKET) || is_sign(token, NAME_LEFT_BRACE)
 end
 
 function starts_power(parser::Parser)
