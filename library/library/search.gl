@@ -26,6 +26,29 @@ function findnext₈₂₅₂(test::F, text::S, place::Int)::Union{Nothing,Int} 
     return nothing
 end
 
+# The search for one character compares the bytes of the text, and it copies no part. A byte below 128 is always a character of its own. Each other character is
+# compared where its first byte starts a character.
+function findnext₈₂₅₂(test::Fix2{F,Char}, text::S,
+                      place::Int)::Union{Nothing,Int} where {F<:Union{typeof(==),typeof(isequal)},
+        S<:Union{String,SubString{String}}}
+    part = SubString(text)
+    if place < 1 || place > part.ncodeunits || !isvalid(part, place)
+        check_search_place(String(text), place)
+        return nothing
+    end
+    whole = part.string
+    character = test.x
+    is_byte = character <= Char(127)
+    first = codeunit(string(character), 1)
+    for next in (part.offset + place):(part.offset + part.ncodeunits)
+        if codeunit(whole, next) == first &&
+           (is_byte || isvalid(whole, next) && whole[next] == character)
+            return next - part.offset
+        end
+    end
+    return nothing
+end
+
 function findnext₈₂₅₂(character::Char, text::S,
                       place::Int)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
     return findnext(==(character), text, place)
