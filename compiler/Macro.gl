@@ -800,7 +800,7 @@ function print_line_call!(printer::Printer, node::Node, rest::Int)
         else
             print_value!(printer, part, false, 0)
         end
-        if !can_start_part(printer, part_count + 1) || index < length(node.children) && (ends_with_async(printer, part) || ends_with_operator(printer, part))
+        if !can_start_part(printer, part_count + 1) || index < length(node.children) && (ends_with_async(printer, part) || ends_with_operator(printer, part) || meets_bracket(printer, node.children, index))
             remove_bytes!(printer, part_count)
             printer.line_start = part_line
             print_parts!(printer, part, true, 0)
