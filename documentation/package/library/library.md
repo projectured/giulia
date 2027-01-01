@@ -1652,7 +1652,7 @@ giulia merge library main --only min         # one function
    the clone and not its files, so commit a change before you load again.
 2. Write our own simple code for the kinds of values that a program needs now ([decision 56](../../design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies)). A kind that is missing is an error. It must never give a wrong
    result. Code that follows a file of Julia line by line needs a row in [THIRD-PARTY.md](../../../THIRD-PARTY.md).
-3. Write the program back with `giulia save library <clone>/library`. Do not change the files with an editor: the numbers of the definitions and the file `hash` must fit to the text ([git.md](../server/git.md)).
+3. Write the program back with `giulia save library <clone>/library`. Do not change the files with an editor: the numbers of the definitions and the file `hash` must fit to the text ([git.md](../server/git.md)). Start this server without the variable `GIULIA_SEED`: with it, two servers can give one long number to two different definitions, and a load of the merged library then refuses it.
 4. Add the kind of call to `LIBRARY_CALLS` in [LibraryComparison.jl](../../../test/LibraryComparison.jl), with a function that draws random arguments. Draw the arguments that are hard: the ends of the range, an empty text, a byte
    that belongs to no character, `-0.0`, `NaN`. The test fails when a function has no kind of call.
 5. Run `julia --project test/runtests.jl LibraryFunctionTest` and `julia --project=comparison comparison/compare.jl library 4`.
