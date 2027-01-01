@@ -232,6 +232,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `now()`, `now(UTC)`, `unix2datetime`, `datetime2unix` | the time of the machine, and the seconds since the start of the year 1970 |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
 | | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
+| | `Lockable(value)`, `Lockable(value, owned)` | the `Base.Lockable` of Julia: [a value with its lock](#a-value-with-its-lock), with `lock`, `unlock`, `trylock` and `lockable[]` |
 | | `LockedCondition()`, `LockedCondition(owned)` | the `Threads.Condition` of Julia, with the functions of a lock, `wait` and `notify` |
 | | `Event()`, `Event(autoreset)`, `reset` | the `Base.Event` of Julia, with `wait` and `notify` |
 | | `Semaphore(limit)`, `acquire`, `release` | the `Base.Semaphore` of Julia; `acquire(action, semaphore)` calls a function while the task has [a permit](#permits) |
@@ -1274,7 +1275,7 @@ end
 
 - **The order is that of Julia with one thread.** A task that wants a lock first lets the other tasks run 40 times, and then it waits in the list. So the task that gets the lock is the same one as in Julia, and a
   comparison of random programs shows it.
-- **Some names differ,** because a definition has no module: `LockedCondition` is `Threads.Condition`, `Event` is `Base.Event`, and `Semaphore`, `acquire` and `release` are those of `Base`. A program that has a struct `Event` of its own keeps it beside the one of the library.
+- **Some names differ,** because a definition has no module: `LockedCondition` is `Threads.Condition`, `Event` is `Base.Event`, and `Lockable`, `Semaphore`, `acquire` and `release` are those of `Base`. A program that has a struct `Event` of its own keeps it beside the one of the library.
 - **An exception from outside** (`schedule(task, exception; error = true)`) ends the wait for a lock, for an event or for a timer. A task that waits for a condition takes its lock again before it gets the exception.
   A stop by a person does the same, and a lock that `lock(owned) do` took always goes back.
 - **A timer has a task of its own,** which starts at its first time. The time counts from the moment when the program makes the timer, so late timers call their functions in the order of their times, as in Julia. So a run with an open timer is no run in which each task waits. `close(timer)` ends the waits for it with an `EOFError`, and lets the other tasks run, as in Julia.
@@ -1283,6 +1284,25 @@ end
   only where they wait.
 - **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`
   and `empty!` of a channel.
+
+### A value with its lock
+
+A `Lockable` keeps a value together with the lock that protects it:
+
+```julia
+function count_word!(counts::Lockable{Dict{String,Int},ReentrantLock}, word::String)
+    lock(counts) do items                        # `items` is the dictionary
+        items[word] = get(items, word, 0) + 1
+    end
+end
+
+counts = Lockable(Dict{String,Int}())            # with a new lock
+```
+
+- **`lock(action, counts)`** gives the value to the function and returns its result. The lock goes back also after an exception.
+- **`counts[]`** is the value for the task that has the lock, as between `lock(counts)` and `unlock(counts)`. In each other task, it throws a `ConcurrencyViolationError`.
+- **A constant can not hold a value that changes,** also not with a lock ([constants](../compiler/language.md#constants)), and `NAME[]` of a constant is an empty list. So give the `Lockable` to the functions that need it.
+- **What is missing:** a lock of another type than `ReentrantLock`. Write `lock(counts) do items` for `@lock counts …`.
 
 ### Permits
 
