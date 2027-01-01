@@ -1207,11 +1207,15 @@ function test_reader_refuses_a_bad_form_of_a_value()
         make_refused_return("getfield(a, :(=))", "the name of a field is no keyword")])
 end
 
-# The run process has no call of the type of an array, so a type that only the run knows can not stand in the braces of a new array.
-function test_reader_refuses_a_new_array_with_a_type_of_the_run()
-    form = "a value in the braces of a new array is not in the language yet"
-    return are_refused([
-        make_refused_return("Vector{typeof(a)}(undef, 1)", form), make_refused_return("Vector{Vector{typeof(a)}}(undef, 1)", form), make_refused_return("Vector{a}(undef, 1)", form)])
+# A type that only the run knows can stand in the braces of a new array and of a tuple type, and there too only the last part repeats.
+function test_reader_refuses_a_part_that_repeats_before_another_part_of_the_run()
+    return are_refused([make_refused_return("Tuple{Vararg{Int},typeof(a)}", "a part that repeats is the last one in the braces of a `Tuple`")])
+end
+
+function test_reader_reads_types_with_a_part_of_the_run()
+    return are_read([
+        "function f(a::Int, b::Type)\n return Vector{typeof(a)}(undef, 1)\nend", "function f(a::Int, b::Type)\n return Vector{Vector{typeof(a)}}(undef, 1)\nend", "function f(a::Int, b::Type)\n return Vector{b}(undef, 1)\nend",
+        "function f(a::Int, b::Type)\n return Tuple{Int,Vararg{typeof(a)}}\nend", "function f(a::Int, b::Type)\n return Union{Nothing,b}\nend", "function f(a::Int, b::Type)\n return Union{b,typeof(a)}[]\nend"])
 end
 
 # A letter with a number is a byte or a character that a text can hold, and a text in three quotes holds no value.
@@ -1317,7 +1321,7 @@ end
 function test_reader_refuses_a_bad_type_of_a_function()
     form = "`typeof` of a variable is a type only in the braces of a call"
     return are_refused([
-        make_refused_return("a::typeof(a)", form), make_refused_return("Union{Int,typeof(b)}[]", form), make_refused_return("a::typeof(1)", "a type is"),
+        make_refused_return("a::typeof(a)", form), make_refused_return("a::Union{Int,typeof(b)}", form), make_refused_return("a::typeof(1)", "a type is"),
         make_refused_return("Array{typeof(a),1}(undef, 1)", "of the types of the language, only `Vector` takes `typeof` of a variable in its braces"),
         make_refused_return("a::typeof(f, f)", "a type is"), make_refused_return("a::typeof(Box{Int})", "a type is"), make_refused_return("a::f(1)", "a type is"),
         RefusedText("function f(a::typeof(1))\n return a\nend", 1, "a type is"), RefusedText("function f(a::T, b::typeof(T)) where {T}\n return a\nend", 1, "T is a type parameter, and `typeof(T)` as a type names a function"),

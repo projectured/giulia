@@ -345,10 +345,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     @test compare_statements(["x = Union", "x = a[Union].b", "x = f(Union, a)", "x = a isa Union", "x = b::Union", "x = Union[]", "x = Union[a, b]", "x = Vector{Union}(undef, 1)", "x = (Union,)"]) ==
           (; accepted = 9, rejected = 0, stricter = 0, different = 0)
     @test compare_statements(["Union = a", "x = Union(a)", "x = Union -> a", "for Union in a\n end", "(Union, x) = a", "x = f(; Union = a)", "x = Union.a"]).different == 0
-    # The language has no new array yet whose type only the run knows.
+    # The type of a new array can have a part that only the run knows.
     new_arrays = ["return $type(undef, 1)" for type in ("Vector{typeof(x)}", "Vector{Vector{typeof(x)}}", "Vector{x}", "Vector{f(x)}")]
-    counts = compare_readers("function f(x)\n $statement\nend" for statement in new_arrays)
-    @test (counts.accepted, counts.different) == (0, 0)
+    @test compare_readers("function f(x)\n $statement\nend" for statement in new_arrays) == (; accepted = 4, rejected = 0, stricter = 0, different = 0)
     # The compiler knows this type, because `g` is a function and no variable.
     @test compare_readers(["function f(x)\n return Vector{typeof(g)}(undef, 1)\nend"]) == (; accepted = 1, rejected = 0, stricter = 0, different = 0)
     # A whole number in the braces of a type has 60 bits, so the reader refuses a larger one.
