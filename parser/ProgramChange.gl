@@ -613,7 +613,7 @@ function compare_type(new_code::NewCode, old_place::Int, place::Int, text::Strin
     use_version!(new_code, old_place)
     old_bound = new_code.open.bound
     use_version!(new_code, place)
-    comparison = TypeComparison(old_bound, bound, make_number_map())
+    comparison = TypeComparison(old_bound, bound, make_number_map(), true)
     old_type = get_number!(old_bound.program.names, text)
     if find_old_kind!(comparison, old_type) != KEPT_TYPE
         return combine_texts(["the struct ", show_names(bound, shown), " has other fields"])

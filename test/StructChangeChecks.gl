@@ -113,6 +113,9 @@ const FORMS_TEXT = """
 
 const FORMS_PICTURE = "12 34 12 56 70.5 8 2.5"
 
+# The function that shows the values, as `FORMS_TEXT` has it.
+const SHOW_TEXT = get_text_part(FORMS_TEXT, find_part(FORMS_TEXT, "@noinline function show_", 1), find_part(FORMS_TEXT, "@noinline function make_", 1) - 1)
+
 # For some structs another order of the fields, which has the same places in memory.
 const OTHER_ORDERS = [("Size", "struct %Size\n    height::Int\n    width::Int\nend"),
                       ("Range2", "struct %Range2{T}\n    last::Int\n    first::Int\n    value::T\nend"),
@@ -201,20 +204,34 @@ function check_orders_of_new_code()
     return check_orders(list_new_versions(), "New")
 end
 
+# The only field gets another name two times. Then an edit writes the old text again, which is good, and so are the edits after it.
+@noinline function check_field_names(versions::Vector{Int}, start::String, name::String, text::String)
+    struct_text = name == "Only" ? "struct %Only\n    value::Int\nend" : "struct %Lone{T}\n    value::T\nend"
+    other_text = name == "Only" ? "struct %Only\n    size::Int\nend\n\n@noinline function show_%forms(values::Vector{Any})\n    return \"\"\nend" : "struct %Lone{T}\n    size::T\nend\n\n@noinline function show_%forms(values::Vector{Any})\n    return \"\"\nend"
+    back = combine_texts([struct_text, "\n\n", SHOW_TEXT])
+    cells = check_refused_forms(versions, start, [(name, text), (name, other_text)], back)
+    places = [get_new_code().edited, make_version(OTHER_MARKS)]
+    for now in join_numbers(join_numbers(places, versions), places)
+        change_and_check(now)
+        check_text(show_old_and_new(cells, start), combine_texts([FORMS_PICTURE, " ", FORMS_PICTURE]))
+    end
+    return true
+end
+
 function check_field_name_of_file()
-    return length(check_refused_forms(list_file_versions(), "", [("Only", OTHER_ONLY)], OTHER_MARKS)) == 1
+    return check_field_names(list_file_versions(), "", "Only", OTHER_ONLY)
 end
 
 function check_field_name_of_new_code()
-    return length(check_refused_forms(list_new_versions(), "New", [("Only", OTHER_ONLY)], OTHER_MARKS)) == 1
+    return check_field_names(list_new_versions(), "New", "Only", OTHER_ONLY)
 end
 
 function check_field_name_of_made_type_of_file()
-    return length(check_refused_forms(list_file_versions(), "", [("Lone", OTHER_LONE)], OTHER_MARKS)) == 1
+    return check_field_names(list_file_versions(), "", "Lone", OTHER_LONE)
 end
 
 function check_field_name_of_made_type_of_new_code()
-    return length(check_refused_forms(list_new_versions(), "New", [("Lone", OTHER_LONE)], OTHER_MARKS)) == 1
+    return check_field_names(list_new_versions(), "New", "Lone", OTHER_LONE)
 end
 
 # An edit deletes a call of a made type, and another method for the same count of values stays.
