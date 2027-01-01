@@ -179,7 +179,34 @@ function check_deleted_error()
     return check_text(draw_picture(), "circle 7.5, SQUARE of 16, red, green, work 11")
 end
 
-const REACHED_ERROR_CHECKS = Any[check_error_in_own_function, check_errors_in_methods_of_the_language, check_error_that_nothing_reaches, check_old_value_with_an_error, check_deleted_error]
+# A build takes the program of the branch, also the part of the other agent. It gives the same error and writes no file, and the process goes on. A function that does not reach the error gets its file.
+function check_build_with_an_error()
+    change_to_text(OTHER_SQUARE)
+    set_as_other_agent(combine_texts([PEBBLE, BROKEN_METHODS[1][1], "missing_name", BROKEN_METHODS[1][2], "\n\nfunction run_nothing()\n    return\nend"]))
+    path = combine_texts([get_new_code().own.folder, "/built"])
+    check_problem(get_build_problem("run_reached_error_checks()", path), ["run_reached_error_checks() reaches errors", "length(Pebble), line 1: ", "missing_name"])
+    if has_file(path)
+        return check_text("the refused build wrote a file", "")
+    end
+    check_text(get_build_problem("run_nothing()", path), "no exception")
+    check_text(string(has_file(path), " ", draw_picture()), "true circle 6, SQUARE of 16, red, green, work 11")
+    return check_text(find_wrong_code(), "")
+end
+
+@noinline function get_build_problem(function_text::String, path::String)::String
+    try
+        build_program(get_new_code().branch, function_text, path)
+    catch exception
+        if exception isa BuildException
+            return exception.message
+        end
+        return describe_exception(exception)
+    end
+    return "no exception"
+end
+
+const REACHED_ERROR_CHECKS = Any[check_error_in_own_function, check_errors_in_methods_of_the_language, check_error_that_nothing_reaches, check_old_value_with_an_error, check_deleted_error,
+                                 check_build_with_an_error]
 
 function run_reached_error_checks()
     run_checks(REACHED_ERROR_CHECKS)

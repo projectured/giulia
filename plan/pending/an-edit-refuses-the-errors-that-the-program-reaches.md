@@ -41,11 +41,13 @@ In Julia, the edit is good, and only a call of the broken method throws an excep
 
 ## 5. The proof
 
-- **Five checks** ([ReachedErrorChecks.gl](../../test/ReachedErrorChecks.gl)) fail with the source of before and pass now. Another agent breaks a definition of the branch; the edit and `change_program` are refused with the error; the
+- **The checks** ([ReachedErrorChecks.gl](../../test/ReachedErrorChecks.gl)) pass. The first five fail with the source of before. Another agent breaks a definition of the branch; the edit and `change_program` are refused with the error; the
   program still draws, repairs the definition with its own edit, and changes to the new version.
 - **Own methods of 13 functions of the language** have an error, one after the other. In this program, 8 of them are refused, because its start reaches a call with an open value: `length`, `==`, `show`, `print`, `iterate`, `getindex`,
   `hash` and `getproperty`. The other 5 are accepted, and the program works with the version: `isequal`, `ncodeunits`, `push!`, `+` and `isless`.
 - **An edit that changes nothing** and has a `from` also brings the edits of the others into the version, so it has the same look at the errors.
+- **`build_program`** takes the program of the branch with the error. It is refused with the same error and writes no file, and a function that does not reach the error gets its file.
 - **The near files:** 18 files with 2,257 checks.
+- **Random edits:** 4 rounds of `own-edits` with 800 edits, and 4 rounds of `program-changes` with 1,200 changes, have no difference.
 
 What is left: the seed of the join that takes this, and the two scripts of the session that found the fault.
