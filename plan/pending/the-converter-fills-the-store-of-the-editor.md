@@ -1,6 +1,6 @@
 # The converter fills the store of the editor
 
-> **Status (2027-01-01):** the user said "agreed" to the goal, decision 388. Part 1 is built on the branch `numbers-of-a-name`. Each land needs a word of the user.
+> **Status (2027-01-01):** the user said "agreed" to the goal, decision 388. Part 1 is built on the branch `numbers-of-a-name`, and part 2 on a branch of the converter. Each land needs a word of the user.
 
 ## 1. The goal
 
@@ -9,10 +9,10 @@ A conversion of ProjecturEd uses two stores today. Giulia checks the program in 
 
 ## 2. The way
 
-1. The server runs on the store of the editor. An empty store gets the library of the converter in the branch `library`, as today.
-2. The branch `trial` starts from the program that the branch `editor` has, or from `library` when there is no `editor`.
-3. `giulia set trial --whole --numbers-of editor` gives the text. When Giulia refuses a definition, the next text goes into the same branch.
-4. `giulia merge trial editor` ends the conversion. The program of `trial` was made from that of `editor`, so the branch takes it in one transaction: all or nothing, also when the process ends in the middle.
+1. The server runs on the store of the editor. An empty store gets the library of the converter in the branch `converter-library`. The branches of the converter have names with `converter-` in front, because a store can have branches of a person.
+2. The branch `converter-trial` starts from the program that the branch `editor` has, or from `converter-library` when there is no `editor`.
+3. `giulia set converter-trial --whole --numbers-of converter` gives the text. When Giulia refuses a definition, the next text goes into the same branch.
+4. `giulia merge converter-trial editor` ends the conversion. The program of `converter-trial` was made from that of `editor`, so the branch takes it in one transaction: all or nothing, also when the process ends in the middle.
 
 **A program that runs from the old version** gets this merge as it gets each other edit of its branch: with all changes together, or with a reason why it can not take them. When an agent changed `editor` during the conversion, the merge keeps
 this change, or names the conflict. A change from before the conversion goes away, as today, because nobody edits a converted program.
@@ -26,7 +26,8 @@ each of them would keep only the history of the versions, which nobody reads for
 ## 3. The parts
 
 - [x] **Part 1, Giulia:** the option `--numbers-of`, its tests, the guide and the decision.
-- [ ] **Part 2, the converter:** one store, the merge at the end. `ThingNumber.jl`, the second server and the `load` go away. Where no store has a name, as in the run of the day, the store is a temporary one.
+- [x] **Part 2, the converter:** one store, the merge at the end. The files with the numbers, the second server and the `load` went away, with about 200 lines. Where no store has a name, as in a report, the store is a temporary one. A fact for each program
+  that merges: the answer of a merge with conflicts has the key `program` too, with the number of the old program. So a program must look for the key `conflicts`.
 - [ ] **Part 3, the measure:** the whole way from the Julia source to the start of the editor, before and after, with the load of the machine.
 
 ## 4. The proof
