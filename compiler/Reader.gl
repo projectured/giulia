@@ -4053,6 +4053,8 @@ function get_argument_count(name::Int)
         return 1
     elseif name == NAME_SETFIELD || name == NAME_SETPROPERTY
         return 3
+    elseif name == NAME_EMPTY_ITEMS
+        return 4
     elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ERROR && name != NAME_ROUND && name != NAME_HASH && name != NAME_ITERATE && name != NAME_LASTINDEX && name != NAME_PROMOTE_TYPE || is_parse_name(name)
         return 2
     end

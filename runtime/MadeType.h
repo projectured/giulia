@@ -1382,6 +1382,26 @@ static char *find_first_value(char **table, int64_t type, char *nothing) {
     return is_type_below(table, get_type(nothing), type, NULL) ? nothing : NULL;
 }
 
+// Takes the values out of the elements `first` to `last` of an array, which has `count` elements then. So one function does three things: it empties an element as `_unsetindex!` of Julia, and for `resize!` it
+// makes new places at the end or drops the last elements. A new place is as in `Vector{T}(undef, count)`: it has no value, or `missing` or `nothing`. As in Julia, an element that stays keeps its value when its type holds
+// no address. The search for free memory reads the whole room of an array, so the place of a dropped element gets 0.
+static void empty_items(char **table, char *items, int64_t first, int64_t last, int64_t count, char *nothing) {
+    const Operand object = read_operand(table, items);
+    Array *array = (Array *)items;
+    const int64_t before = array->count, type = object.part->count, size = get_element_size(table, &object);
+    const bool is_longer = count > before, is_shorter = count < before;
+    const bool is_right = is_longer ? first == before + 1 && last == count : is_shorter ? count >= 0 && first == count + 1 && last == before : first >= 1 && last <= before;
+    if (!is_right) fail("the library empties an element that an array does not have");
+    if (size > 0 && last > MOST_ELEMENT_BYTES / size) stop(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
+    char *value = is_longer ? find_first_value(table, type, nothing) : NULL;
+    while (array->room < last) grow_array(table, array, size);
+    if (is_longer || is_shorter || !has_no_address(table, type, NULL)) memset(array->elements + (first - 1) * size, 0, (last - first + 1) * size);
+    for (int64_t place = first; value && place <= last; place++) write_into_value(table, type, items, array->elements + (place - 1) * size, value);
+    array->count = count;
+    for (int64_t place = first; place <= last && place <= count; place++) note_array_write(table, &object, place);
+    if (is_shorter) note_array_write(table, &object, 0);
+}
+
 // A value of a list needs a method of `convert`. The code changes this value in the list and calls the function again.
 static void *ask_for_value(char **table, int64_t index) {
     get_machine(table)->needed_value = index;
