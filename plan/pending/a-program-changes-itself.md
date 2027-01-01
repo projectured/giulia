@@ -247,10 +247,9 @@ Each step needs a word of the owner. The steps 1 to 4 have it.
   - **Two closures of one place with other code are not equal with `===`,** also when the function that makes them has more than one code.
 - [x] **Step 3: ProjecturEd changes a function that draws** (2026-12-31, [the results](#65-the-results-of-the-steps-3-and-4)). The window computes its picture again. *Done when* a changed color in the function that draws a circle is in the picture after the change and gone after the
   change back, and a document with edits that are not saved is the same before and after. *Needs* step 2.
-- [ ] **A hook of a change,** for the window that draws its frames in the hook of `run_code`. A function of a change waits for its first call, and it can not get its machine code while the compiler reads the
-  store. So `run_code(code; hook)` with a hook that a change brought throws "a function needs its machine code while the compiler works", when the first call of the hook comes in this phase. A way out:
-  `run_code` gives the hook its machine code before it starts the compiler, and the same for each function that the hook calls. *Done when* `check_first_call_in_new_hook` of `FirstCallTest` expects no exception
-  any more. *Needs* step 2.
+- [x] **A hook of a change,** for the window that draws its frames in the hook of `run_code` (2027-01-01, [what it costs](#68-the-first-call-of-a-hook)). A function of a change waits for its first call, and it can not
+  get its machine code while the compiler reads the store. So `run_code(code; hook)` with a hook that a change brought threw an exception, when the first call of the hook came in this phase. Now this call comes before
+  the compiler starts. *Done when* a hook draws with a function that only the last change brought, while new code compiles, for two changes one after the other (`check_new_function_in_hook` of `FirstCallTest`).
 - [ ] **Step 4: the tools of the agent:** read a definition, find its callers, write an edit, and change to a version. *Done when* a test agent that follows a fixed script makes the edit of step 3 through the tools.
   *Needs* step 3, and the tool server of the assistant. The functions for the agent work, and a script used them in the complete editor. The code tool of the editor, which lets a real agent call them, is a part of the plan of
   the assistant and is not built yet.
@@ -425,6 +424,10 @@ rule of [program-change.md](../../documentation/package/parser/program-change.md
 - **The picture is right.** The gradient has 720,338 pixels in the picture after the change, and after the change back the picture is equal byte for byte.
 - **The memory:** 50 edits of a function that draws need about 9 MB more than 50 keys. An edit with 580 functions keeps about 2 MB, and it needs 150 to 220 MB while it works.
 - **The constants:** 361 of 514 constants get their value again after a change of a function that they can reach. This needs 31 to 35 ms together, and the slowest one 2.5 ms.
+- **A type that only the run made has a slower call after a change of its block** `forms Wrap`: about 105 ns against 63 to 73 ns (2026-12-31, one run each on a machine with other work). The call then looks for its method in
+  the block of the caller. The list `add_type_calls` for a made type can take this away, in about 40 lines (a guess).
+- **Fault 660, repaired 2027-01-01:** after an edit took away the last method of a function, a call of its value still went on with the last version, but `applicable` and `hasmethod` said `false` or threw an
+  `ErrorException`. Each question now goes to the version that its call goes to.
 - **The limits that stay** are in [program-change.md](../../documentation/package/parser/program-change.md#limits-of-today).
 
 ### 6.4 Open work after the land of step 2
@@ -440,7 +443,7 @@ These points came up while step 2 was built. None of them is decided, and none o
   `MethodError`. The call `Box{Vector{Any}}(first, second)` by the name is right. A type of the file gets the added calls from `add_type_calls`. The list of a made type is not in the memory for new code, so its
   distance does not always fit into the description.
 - **A first call while the compiler works.** A function that is only in the store gets its machine code at its first call. This is not possible while the process makes the machine code of other code, so the call throws an
-  exception. It happens in a hook. It also happens when only new code names `edit_program`, because the functions of the edit itself then wait. A program avoids it when its own code names these functions. The exception does
+  exception. It happens in a hook, but not in its first call (section 6.8). It also happens when only new code names `edit_program`, because the functions of the edit itself then wait. A program avoids it when its own code names these functions. The exception does
   not name the function, because the process has only the short name of the store in its memory. A better rule can be that the first call of a function of the compiler makes the machine code of all that it calls.
 - **An edit with hundreds of callers** needs 2 to 10 s.
 - **An edit can not delete a definition.** `edit_program` takes only the text of definitions, as `giulia set` does.
@@ -585,6 +588,27 @@ of Giulia, a person must make a change that stays in the Julia source too.
 
 **What works today without the steps 1 and 2:** a script did the steps 3 to 7 in the complete editor ([section 6.5](#65-the-results-of-the-steps-3-and-4)). In the trial folder for the user, an agent in a terminal can do the same. It
 sends its code to the window through a file, with the slow edits of 4 to 9 s.
+
+### 6.8 The first call of a hook
+
+`run_code` and `edit_program` call the hook one time before the compiler starts. What the hook calls for the first time gets its machine code there.
+
+- **The price:** one call of the hook for each edit and for each code that the process does not know. Without the call, a new text such as `xor(5, 1)` needs 20.07 million instructions, and with the call of a hook that only
+  counts 20.08 million. A known text needs 0.709 million both times, because its run does not call the hook before.
+- **Rejected: the machine code of each function that waits, before the compiler starts.** It must be each one, because the hook can get a function as a value. It makes each hook right, but in a small program with the
+  library 27 functions waited after `string(sort([3, 1, 2]), Dict("a" => 1))`. With all that they call, these were 2,500 functions, and their code took 5.8 s (one run on a machine with other work).
+- **Open: a hook that takes a new way while the compiler works,** for example after a click on something that only the last change brought. The call throws, and the code or the edit stops. The next try works
+  (`check_new_way_of_hook`).
+
+A way that closes this, not built: **the hook runs in a task of its own.** A check of the code changes to this task, and the task changes back at the end of the hook. When the hook needs machine code while
+`is_reading` holds, its task waits, and the compiler goes on. After `end_reading_program!`, the function gets its code and the hook goes on. What this needs:
+
+- a change to one task and back. `yield()` is not enough, because each other task of the program would then run in the middle of the compiler, and its first call would throw.
+- an exception of the hook must come to the code that it interrupted, also when the task waited in between. `run_code` must wait for the end of a hook that is not complete before it returns.
+- the scoped values of the code do not go to the hook, as today with `CODE_HOOK`.
+- a window stands still for the rest of the compilation in this case. In the complete editor, an edit takes 4 to 9 s.
+
+It is about 60 lines (a guess). A trial of the live editor can show whether a person meets this case.
 
 ## 7. Not in this plan
 

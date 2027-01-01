@@ -85,7 +85,7 @@ an old text over a new one, and an edit goes away without a word.
 
 ## The hook and a stop
 
-`edit_program(text; hook)` calls `hook()` about each 10 ms until the end, as [`run_code`](run-code.md) does. So a program can draw while the compiler works. The hook only draws and looks for a stop: `run_code`,
+`edit_program(text; hook)` calls `hook()` before the edit starts, and then about each 10 ms until the end, as [`run_code`](run-code.md) does. So a program can draw while the compiler works. The hook only draws and looks for a stop: `run_code`,
 `edit_program` and `change_program` throw an exception in it. An exception of the hook stops the edit.
 
 **A stopped edit leaves the store and the program as they were.** When the store has the edit already, the process takes it back: a branch that the edit made goes away, and another branch gets its program from before. When another
