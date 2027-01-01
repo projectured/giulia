@@ -455,7 +455,7 @@ describe_warnings(checked::CheckedProgram, slot::String) =
 
 function describe_messages(checked::CheckedProgram, slot::String, messages::Vector{CodeError}, get_nodes)
     isempty(messages) && return []
-    is_made_slot(slot) && return describe_made_messages(checked, slot, messages === checked.checks[slot].errors ? Compiler.list_made_errors : Compiler.list_exact_warnings)
+    is_made_slot(slot) && return describe_made_messages(checked, slot, messages === checked.checks[slot].errors ? Compiler.list_made_errors : list_exact_warnings)
     lines = @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound, program) = questions
@@ -465,6 +465,8 @@ function describe_messages(checked::CheckedProgram, slot::String, messages::Vect
     end
     return show_names(checked, [(; slot = get_shown_slot(slot), line, message.message) for (line, message) in zip(lines, messages)])
 end
+
+list_exact_warnings(bound, slot) = Compiler.list_exact_warnings(bound, Compiler.make_exact_callers(bound.program, false, Int[]), slot)
 
 "The messages about a slot that the compiler makes. They stand at definitions, because its code has no text."
 function describe_made_messages(checked::CheckedProgram, slot::String, list_messages)
