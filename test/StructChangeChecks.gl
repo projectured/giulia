@@ -37,6 +37,27 @@ end
     return applicable(value, 3)
 end
 
+struct Duo{S, T}
+    first::S
+    second::T
+end
+
+@noinline function make_duo(first::Any, second::Any)::Any
+    return first isa Float64 && second isa String ? Duo(first, second) : Duo(first, second)
+end
+
+@noinline function (duo::Duo)()
+    return string("duo ", duo.first, " ", duo.second)
+end
+
+@noinline function (duo::Duo)(first::Int, second::Int)
+    return string("duo ", first, " ", second, " ", duo.second)
+end
+
+@noinline function call_empty(value::Any)::Any
+    return value()
+end
+
 mutable struct Counter{T}
     count::Int
     value::T
@@ -261,6 +282,25 @@ function check_deleted_call_alone()
     return check_text(run_text("call_open(make_cup(2.5), 3, 4)", Cell[], 0), "open")
 end
 
+# A question about a call makes a block that names a type which only the run made. Then two edits give the fields of the struct another order and the old one again, and a call goes away. So the description
+# of this type is another one.
+function check_deleted_call_of_named_type()
+    first = get_first_version()
+    cells = Cell[]
+    check_text(run_text("string(can_call(make_duo(\"a\", 2.5)), call_empty(make_duo(\"a\", 2.5)))", cells, 0), "falseduo a 2.5")
+    make_version("struct Duo{S, T}\n    second::T\n    first::S\nend")
+    make_version("struct Duo{S, T}\n    first::S\n    second::T\nend")
+    version = delete_definition("(::Duo)()")
+    for index in 1:2
+        change_and_check(version)
+        check_text(run_text("call_empty(make_duo(\"a\", 2.5))", cells, 0), "no method")
+        check_text(run_text("call_open(make_duo(\"a\", 2.5), 3, 4)", cells, 0), "duo 3 4 2.5")
+        change_and_check(first)
+        check_text(run_text("call_empty(make_duo(\"a\", 2.5))", cells, 0), "duo a 2.5")
+    end
+    return true
+end
+
 # The struct is no `mutable struct` any more, so the edit takes away the method that writes a field too.
 function check_deleted_writer()
     make_version("struct Counter{T}\n    count::Int\n    value::T\nend")
@@ -379,14 +419,14 @@ function check_added_call_of_kept_function()
 end
 
 const STRUCT_CHECKS = Any[check_orders_of_file, check_orders_of_new_code, check_field_name_of_file, check_field_name_of_new_code, check_field_name_of_made_type_of_file,
-                          check_field_name_of_made_type_of_new_code, check_deleted_call_of_file, check_deleted_call_alone, check_deleted_writer, check_closure_after_way_back, check_questions_about_gone_things, check_deleted_structs_with_calls, check_deleted_structs_with_more_calls, check_added_call_of_kept_function,
+                          check_field_name_of_made_type_of_new_code, check_deleted_call_of_file, check_deleted_call_alone, check_deleted_call_of_named_type, check_deleted_writer, check_closure_after_way_back, check_questions_about_gone_things, check_deleted_structs_with_calls, check_deleted_structs_with_more_calls, check_added_call_of_kept_function,
                           check_struct_that_comes_back]
 
 # The file reaches each struct and each function, so the process has them from the start.
 @noinline function use_structs(count::Int)
     if count > 0
         cup = make_cup(count)
-        write_text(1, string(call_open(cup, count, count), can_call(cup), cup(count), cup(count, count, count), touch_open(make_counter(count)), show_forms(make_forms())))
+        write_text(1, string(call_open(cup, count, count), can_call(cup), cup(count), cup(count, count, count), touch_open(make_counter(count)), call_empty(make_duo(count, count)), can_call(make_duo(count, count)), call_open(make_duo(count, count), count, count), show_forms(make_forms())))
     end
 end
 

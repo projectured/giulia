@@ -667,7 +667,10 @@ function gather_codes!(new_code::NewCode, set::CodeSet, slots::Vector{Int}, has_
             push!(set.types, slot)
         end
         wants_code = !is_called_slot(program.names, slot) || is_wanted(slot)::Bool
-        if code > WAITING_CODE || code == WAITING_CODE && !wants_code || code == 0 && has_slot(number)::Bool && !is_wanted(slot)::Bool
+        if number > MADE_TYPE_START
+            # The run keeps the description that it made for this type, and the calls of the type come from a block such as `forms Box`.
+            continue
+        elseif code > WAITING_CODE || code == WAITING_CODE && !wants_code || code == 0 && has_slot(number)::Bool && !is_wanted(slot)::Bool
             continue
         elseif !wants_code
             add_code!(set, slot, number, WAITING_CODE)
