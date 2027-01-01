@@ -53,6 +53,7 @@ struct ProcessCode
     constant_values::NumberMap               # the values that constants had in the table of now, by `make_constant_key`
     own_types::Vector{Int}                   # the structs that the process got while it runs
     type_texts::NumberMap                    # the hash of the description of each of them
+    own_forms::Vector{Int}                   # the blocks `forms Box` that the process got while it runs, which say how each type with this name looks that only the run makes
     closure_types::Vector{Int}               # the types of closures that some versions do not share
     closure_places::Vector{Int}              # and the version where each one came
     known_closures::NumberMap                # which types are in this list
@@ -135,7 +136,7 @@ end
 
 function make_process_code()
     process = ProcessCode(make_text_table(), Int[], Int[], CodeTable[], make_number_map(), make_number_map(), make_number_map(), make_text_table(), Int[], make_number_map(),
-                          make_number_map(), Int[], make_number_map(), Int[], Int[], make_number_map(), String[], String[])
+                          make_number_map(), Int[], make_number_map(), Int[], Int[], Int[], make_number_map(), String[], String[])
     missing_entry = ccall((:get_missing_entry, RUNTIME), Int, ())
     add_named_code!(process, "no code", missing_entry, 0)
     add_named_code!(process, "waiting", missing_entry, 0)
@@ -830,6 +831,9 @@ function note_types!(new_code::NewCode, place::Int, slots::Vector{Int}, numbers:
             # New code can read a scoped value that nothing in its version reads.
             text = get_text(names, slots[index])
             keep_scoped_type!(process, text, find_scoped_type!(new_code.open.bound, text))
+        elseif has_slot_start(names, slots[index], FORMS_SLOT_START) && !has_file_slot(process, number) && find_value(process.type_versions, number) == 0
+            push!(process.own_forms, number)
+            set_value!(process.type_versions, number, place)
         end
         if !is_type_slot(names, slots[index]) || codes[index] <= WAITING_CODE
             continue

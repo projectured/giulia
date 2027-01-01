@@ -135,7 +135,7 @@ function change_to_version!(new_code::NewCode, place::Int, start::Int)::String
             add_change!(change, slot, number, get_table_jump!(new_code.process, number, address))
         end
     end
-    shown = list_change_names(new_code.open.bound, change)
+    shown = list_change_names(new_code, change)
     constants = list_changed_constants(new_code, place)
     versions = list_closure_versions(new_code)
     shared = list_shared_codes!(new_code, new_code.process.tables[1], change.slots, change.numbers, change.codes)
@@ -231,7 +231,12 @@ function add_new_codes!(change::TableChange, new_code::NewCode, set::CodeSet, ke
             if is_type
                 leaves_values = true
             else
-                push!(change.gone_calls, number)
+                # A later version can have the call again.
+                push!(change.added, number)
+                if !is_gone_call(new_code.process, find_value(new_code.process.tables[1].codes, number))
+                    push!(change.gone_calls, number)
+                    leaves_values = leaves_values || !has_called_type!(new_code, slot, number)
+                end
             end
         else
             push!(change.added, number)
@@ -243,17 +248,22 @@ function add_new_codes!(change::TableChange, new_code::NewCode, set::CodeSet, ke
     return leaves_values
 end
 
-# The names of the types, the fields and the lists of methods among the changed slots.
-function list_change_names(bound::BoundProgram, change::TableChange)
+# The names of the types, the fields and the lists of methods among the changed slots. A slot that the version does not have keeps its names, because an old closure can read a field of a value by its name.
+function list_change_names(new_code::NewCode, change::TableChange)
     slots = Int[]
     numbers = Int[]
     for index in 1:length(change.numbers)
-        if change.codes[index] == CODE_OF_FILE || change.codes[index] > WAITING_CODE
+        if change.codes[index] == CODE_OF_FILE && has_file_slot(new_code.process, change.numbers[index]) || change.codes[index] > WAITING_CODE
             push!(slots, change.slots[index])
             push!(numbers, change.numbers[index])
         end
     end
-    return make_added_names(bound, slots, numbers)
+    return make_added_names(new_code.open.bound, slots, numbers)
+end
+
+# Whether the code of an entry is that of a call that the version does not have: it refuses the call, or it goes on with the table of an older version.
+function is_gone_call(process::ProcessCode, code::Int)
+    return code > WAITING_CODE && (process.jump_tables[code] != 0 || starts_with(get_text(process.names, code), "refused "))
 end
 
 # Give the version of now a table of its own, for the closures of it that stay. A table that it left behind before gets what new code brought since then.
@@ -426,7 +436,37 @@ function find_struct_change!(new_code::NewCode, set::CodeSet, kept::CodeSet, pla
             gather_kept_codes!(new_code, kept, place, [slot], 0)
         end
     end
+    for index in 1:length(set.numbers)
+        if has_slot_start(names, set.slots[index], FORMS_SLOT_START) && has_file_slot(process, set.numbers[index])
+            reason = find_forms_change!(new_code, 1, place, set.slots[index])
+            if reason != ""
+                return reason
+            end
+        end
+    end
+    for number in process.own_forms
+        reason = find_forms_change!(new_code, find_value(process.type_versions, number), place, find_process_slot!(new_code, number))
+        if reason != ""
+            return reason
+        end
+    end
     return ""
+end
+
+# Why the types that only the run makes, such as `Box{Float64}`, look different in a version, or "". The slot is their block `forms Box`, and `old_place` is a version whose block the process has. An old
+# closure can make such a type at each time, so a block counts also before the first type.
+function find_forms_change!(new_code::NewCode, old_place::Int, place::Int, slot::Int)::String
+    names = new_code.open.bound.program.names
+    name = get_text(names, get_inner_slot(names, slot))
+    if old_place == place || find_slot_code!(new_code.open.bound.program, slot) == ""
+        return ""
+    end
+    use_version!(new_code, old_place)
+    old = new_code.open.bound.program
+    old_name = get_number!(old.names, name)
+    text = get_text(old.names, make_braces_type(old.names, old_name, list_unknown_types(old.names, list_type_parameters(old, old_name))))
+    use_version!(new_code, place)
+    return compare_type(new_code, old_place, place, text, name)
 end
 
 # Why a scoped value is another one in a version, or "". A new scoped value is no reason. The process has one place for the value of a `with`, and an old closure takes it for a value of the type in its own
@@ -480,21 +520,26 @@ function find_type_change!(new_code::NewCode, place::Int, number::Int, slot::Int
     if find_value(process.type_texts, number) != 0 && !has_other_description!(new_code, number, slot)
         return ""
     end
-    bound = new_code.open.bound
-    text = get_text(bound.program.names, get_slot_type(bound.program.names, slot))
+    text = get_text(new_code.open.bound.program.names, get_slot_type(new_code.open.bound.program.names, slot))
     old_place = find_value(process.type_versions, number)
     if old_place == 0
         old_place = 1
     end
+    return compare_type(new_code, old_place, place, text, text)
+end
+
+# Why a type has other values in a version than in the version at `old_place`, or "". The reason has the name `shown`. The compiler works on the version, before and after.
+function compare_type(new_code::NewCode, old_place::Int, place::Int, text::String, shown::String)::String
+    bound = new_code.open.bound
     use_version!(new_code, old_place)
     old_bound = new_code.open.bound
     use_version!(new_code, place)
     comparison = TypeComparison(old_bound, bound, make_number_map())
     old_type = get_number!(old_bound.program.names, text)
     if find_old_kind!(comparison, old_type) != KEPT_TYPE
-        return combine_texts(["the struct ", show_names(bound, text), " has other fields"])
+        return combine_texts(["the struct ", show_names(bound, shown), " has other fields"])
     elseif has_new_supertypes(comparison, old_type)
-        return combine_texts(["the type ", show_names(bound, text), " has other types above it"])
+        return combine_texts(["the type ", show_names(bound, shown), " has other types above it"])
     end
     return ""
 end

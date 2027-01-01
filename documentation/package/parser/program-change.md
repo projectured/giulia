@@ -45,7 +45,7 @@ A `ChangeException` has the reason as its `message`. Nothing changed then.
 | a function that waits on a stack has other code in the new version. The message names the function and the task. | try again when the function returned, for example in the next frame |
 | the program of the number does not have a function that waits. It belongs to another branch. | give the number of a version of this program |
 | the function that the file of the program starts with reaches an error in the new version, which another agent left there. The message names the definition and its errors. | repair the definition with an edit, and change to its version |
-| a struct has other fields, or other types above it | give the new struct another name, because the process has objects of the old one |
+| a struct has other fields, or other types above it. This is also so for a struct with type parameters such as `Wrap{T}`, when only the run made its types | give the new struct another name, because the process has objects of the old one |
 | a scoped value has another type than in a version that ran, also when a version between them did not have it | give the new constant another name, because `with` can hold a value of the old type. A definition that was deleted and written again is a new scoped value |
 | the build has no list of what its code read | build the program again |
 | a hook of new code or of an edit runs | wait for the end of this work |
@@ -65,6 +65,9 @@ A function in the main loop of a program always waits. So a program that changes
   between two versions that exist already takes no memory that stays.
 - **What `run_code` brought** belongs to the version of its time. A change takes it out of the table, and the next use brings it again.
 - **A first call finds the version of its caller,** because the table of the caller goes to the compiler.
+- **A type that the run made,** such as `Wrap{Int}`, stays in each version, and an old closure can still make one more after a change. The block `forms Wrap` of a version has the calls of its values and the
+  names of its fields ([MadeType.h](../../../runtime/MadeType.h)). When a change gives this block another content, each type of it gets the new names. From then on, a call of such a value looks for its method
+  in the block of its caller, which needs more instructions than the list in the description of the type.
 - **A type as a value** has the constructors of the version of the caller, because the list of them has an entry in the table.
 
 **The cost.** In a small program, an edit needs 7 to 80 ms and a change less than 1 ms. The numbers of the complete ProjecturEd are in [the plan](../../../plan/pending/a-program-changes-itself.md#62-the-design-of-step-2).
@@ -86,4 +89,5 @@ A function in the main loop of a program always waits. So a program that changes
 | Test | What it checks |
 | --- | --- |
 | [ChangeChecks.gl](../../../test/ChangeChecks.gl) | each rule of this document, in a program that edits itself and changes itself. [ProgramChangeTest.jl](../../../test/ProgramChangeTest.jl) builds it and runs each check in a process of its own. |
+| [MadeTypeChecks.gl](../../../test/MadeTypeChecks.gl) | the same for the types that only the run makes: an edit of their struct, of its calls and of its constructors. [MadeTypeChangeTest.jl](../../../test/MadeTypeChangeTest.jl) runs the checks. |
 | `program-changes` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 300 random changes: the picture is that of stock Julia for the text of the version, each old closure gives the value of its version, and the table has the code of the compiler |
