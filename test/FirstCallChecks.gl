@@ -351,12 +351,14 @@ end
     return length(steps)
 end
 
-# `count` is the count of the calls that run now, and `limit` the largest one.
+# `count` is the count of the calls that run now, and `limit` the largest one. A picture has the word `true` when the compiler works. An edit works also between two reads of the store, and its hook is ready for all of
+# this time. The first call comes before the work, so it has the word `false`.
 @noinline function note_picture(calls::HookCalls, draw::Any)
     calls.count = calls.count + 1
     calls.limit = calls.count > calls.limit ? calls.count : calls.limit
     picture = string(draw())
-    push!(calls.messages, string(picture, " ", get_new_code().is_reading))
+    new_code = get_new_code()
+    push!(calls.messages, string(picture, " ", new_code.is_reading || new_code.ready_hook !== nothing))
     calls.count = calls.count - 1
     return
 end
