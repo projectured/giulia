@@ -325,6 +325,16 @@ end
             @test find_conflicts(ask("merge", "fred", "hal", "--only", "f")) == ["f(Box)"]
             @test is_good(ask("merge", "fred", "hal", "f(Box)", "--only", "f", "-"; input = write_tray))
             @test is_good(ask("merge", "fred", "hal")) && contains(show("hal"), write_tray)
+            # Two conflicts have one slot: the source changed both methods, the target deleted both, and a new name there gives both the same types.
+            ask("branch", "nora", "main")
+            ask("set", "nora"; input = "struct Lid\nend\nfunction close(x::Lid)\n    return 1\nend\nfunction close(h::Cap)\n    return 2\nend"), ask("branch", "gina", "nora")
+            ask("set", "nora"; input = "function close(x::Lid)\n    return 5\nend\nfunction close(h::Cap)\n    return 6\nend")
+            ask("delete", "gina", "close(Lid)"), ask("delete", "gina", "close(Cap)"), ask("rename", "gina", "Lid", "Cap")
+            answer = ask("merge", "nora", "gina")
+            @test find_conflicts(answer) == ["close(Cap)", "close(Cap)"]
+            @test contains(answer, "\"note\": \"2 conflicts have the slot close(Cap); write close(Cap) in the command once for each one that must go away\"")
+            @test find_conflicts(ask("merge", "nora", "gina", "close(Cap)")) == ["close(Cap)"]
+            @test is_good(ask("merge", "nora", "gina", "close(Cap)", "close(Cap)")) && !contains(show("gina"), "function close(")
             # The source also deleted the struct, so its new method has an open name. It gets the struct of the target, and only then the two methods have the same types. The
             # merge compares both: it asks only when both sides changed the method, and a later full merge keeps the method and does not ask again.
             write_case(value) = "function g(x::Case)\n    return $value\nend"

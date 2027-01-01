@@ -130,14 +130,9 @@ end
 function decide!(bound::BoundProgram, removed::Vector{String}, text::String)
     found = Int[]
     for reference in removed
-        push!(found, find_decided_thing!(bound, reference))
+        push!(found, find_decided_thing!(bound, reference, found))
     end
-    for place in 1:length(bound.conflict_methods)
-        if has_number(found, bound.conflict_methods[place])
-            # It goes away, so a text with its types in the source is another method.
-            bound.conflict_slots[place] = 0
-        end
-    end
+    put_removed_methods_last!(bound, found)
     if bound.fault == "" && text != ""
         set_text!(bound, text, "")
     end
@@ -187,18 +182,43 @@ function list_conflict_slots(merge::Merge, methods::Vector{Int})
     return slots
 end
 
-# The thing that goes away in a decision.
-function find_decided_thing!(bound::BoundProgram, reference::String)
-    requires(reference != "")
-    decided = Int[]
-    found = find_things(bound, reference)
-    for index in found
-        if has_number(bound.conflict_methods, index)
-            push!(decided, index)
+# A text of the decision means a method that stays. The types that a method has in the source do not count when the method goes away, so a text with these types is another method.
+function put_removed_methods_last!(bound::BoundProgram, removed::Vector{Int})
+    methods = Int[]
+    slots = Int[]
+    removed_methods = Int[]
+    for place in 1:length(bound.conflict_methods)
+        if has_number(removed, bound.conflict_methods[place])
+            push!(removed_methods, bound.conflict_methods[place])
+        else
+            push!(methods, bound.conflict_methods[place])
+            push!(slots, bound.conflict_slots[place])
         end
     end
-    if length(found) > 1 && length(decided) == 1
-        return decided[1]
+    for index in removed_methods
+        push!(methods, index)
+        push!(slots, 0)
+    end
+    bound.conflict_methods = methods
+    bound.conflict_slots = slots
+end
+
+# The thing that goes away in a decision. Two methods with a conflict can have one name. Then the decision has the name one time for each method that goes away, and `removed` has the ones before.
+function find_decided_thing!(bound::BoundProgram, reference::String, removed::Vector{Int})
+    requires(reference != "")
+    found = find_things(bound, reference)
+    is_named = false
+    for index in found
+        if length(found) > 1 && has_number(bound.conflict_methods, index)
+            if !has_number(removed, index)
+                return index
+            end
+            is_named = true
+        end
+    end
+    if is_named
+        refuse!(bound, combine_texts(["the command removes ", reference, " more often than there are conflicts about it"]))
+        return 0
     end
     return find_meant_thing!(bound, reference)
 end

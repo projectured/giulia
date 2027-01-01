@@ -250,6 +250,8 @@ If someone else changed the same part of a definition in the meantime, the edit 
 - `from` is what you sent, and `into` is what program 14 contains. Both use the names of program 14, so you can edit either of them and send it with `--from 14`. A definition that was deleted is `null`.
 - `part` is the part that both sides changed: `name`, `place`, `content`, `requires`, `provides`, `declares`, `keeps`, or `struct`. `struct` means that one field is in two different structs; the texts are
   then those of the structs.
+- A new name in one branch can give two methods of the other branch the same argument types. Then two conflicts have the same `slot`, and the answer has a `note` that says so. Write the slot in the `merge` command once for each
+  method to delete: `giulia merge agent-a main 'take(D)' 'take(D)'` deletes both, and `giulia merge agent-a main 'take(D)' -` with a text for `take(D)` keeps the text and deletes the other method.
 - If an edit would give several things the same name, the answer lists them under `same_names`. This includes two fields of one struct, such as `["Point.top₁₂", "Point.top₁₃"]`.
 
 ### A part of the program

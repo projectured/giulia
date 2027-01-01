@@ -162,6 +162,8 @@ A request takes effect completely, or not at all. So the merge of a request refu
 
 **The text of a decision can have the types of each side.** Both branches can add a struct for the same open name, so a method `take(x::D)` has other types in each of them. The conflict shows `take(x::D₁)` and `take(x::D₂)`, and each of the two texts decides it. When the decision deletes the method with the conflict, a text with the types of the source is a new method. A text with the name `D` and no number is refused, because the merged program has two structs with this name.
 
+**Two conflicts can have one name,** when the source changed two methods, and a new name of the target gives both the same types. Each conflict has its own line in the answer. A delete takes one method away for each time that the command has the name, so `giulia merge agent-a main 'take(D)' 'take(D)'` takes both away. A text with one delete keeps the text and takes the other method away.
+
 **A merge refuses a decision that it does not use** ([decision 248](../../design/architecture-decisions.md#248-a-merge-without-a-conflict-refuses-a-decision)). Another agent can decide a conflict of `alice` and `main`
 in the branch `alice`, before the first agent sends its text. Then `alice` has all edits of `main`, and there is no conflict left. A text, or a thing that goes away, gives this answer, and nothing changes:
 

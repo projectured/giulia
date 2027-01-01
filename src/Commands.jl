@@ -31,7 +31,7 @@ function answer_request!(server::Server, arguments::Vector{String}, input::Strin
         return answer_command!(server, arguments, input)
     catch exception
         exception isa ReadException && return make_answer(false, (; errors = [(; error.line, error.message) for error in exception.errors]))
-        exception isa MergeException && return make_answer(false, (; exception.program, conflicts = map(describe_conflict, exception.conflicts)))
+        exception isa MergeException && return make_answer(false, (; exception.program, conflicts = map(describe_conflict, exception.conflicts), describe_shared_slots(exception.conflicts)...))
         exception isa Union{StoreException,EditException,RequestException,RefusedException} && return make_answer(false, (; error = exception.message))
         exception isa InterruptException && rethrow()
         report_fault!(server, "a request gave a fault in the server: $(join(arguments, ' '))", exception)
@@ -479,6 +479,14 @@ end
 
 describe_conflict(conflict::MergeConflict) =
     (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides", "declares", "keeps", "struct")[conflict.part], from = conflict.source, into = conflict.target)
+
+"The field `note` of the answer when more than one method with a conflict has the same slot. A new name can give two methods the same types."
+function describe_shared_slots(conflicts::Vector{MergeConflict})
+    slots = sort!([conflict.slot for conflict in conflicts if conflict.part == PART_CONTENT])
+    shared = filter(slot -> count(==(slot), slots) > 1, unique(slots))
+    notes = ["$(count(==(slot), slots)) conflicts have the slot $slot; write $slot in the command once for each one that must go away" for slot in shared]
+    return isempty(notes) ? (;) : (; note = join(notes, "; "))
+end
 
 "Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
 function answer_text!(server::Server, branch::String, references::Vector{String}, has_numbers::Bool)
