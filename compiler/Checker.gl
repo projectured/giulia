@@ -66,7 +66,9 @@ mutable struct FunctionChecker
     closures::Vector{CheckedClosure}         # what the check found about them, now or in the last pass
     value_slots::Vector{Int}                 # what the values of the function reach, as in `FunctionAnswer`
     has_unknown_types::Bool                  # the function is a method with type parameters, and an unknown type stands in the place of each one
-    hides_types::Bool                        # a value whose type is not known has the hidden type: in the check of such a method, and in the second check of `drop_unsure_errors!`
+    hides_types::Bool                        # a value whose type is not known has the hidden type: in the check of such a method, and in the second check of `drop_unsure_answers!`
+    read_arguments::Vector{Int}              # the arguments whose fields the uses without a number read, with a 0 for each other object (`find_read_argument`)
+    given_arguments::Vector{Int}             # the arguments that the function gives a value
     hidden_calls::Int                        # how many calls have no known type, so each of them can stay away for ever
     never_calls::Vector{Node}                # the calls that give no value because they never come back, at a place that needs one
     uses_condition::Bool                     # the function uses a struct with a condition
@@ -784,7 +786,7 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Bool[], Int[], Int[], Layout[], Int[], Int[],
                            String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], Bool[], Bool[], Bool[], Node[], 0,
-                           CheckedClosure[], Int[], has_unknown_types, has_unknown_types, 0, Node[], false, StructStep[], Node[], Int[], true, Int[])
+                           CheckedClosure[], Int[], has_unknown_types, has_unknown_types, Int[], Int[], 0, Node[], false, StructStep[], Node[], Int[], true, Int[])
 end
 
 # A function is checked again while the whole type of a variable grew after a read of it, so that a read in a loop sees the values of all its
@@ -814,7 +816,7 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
         place_parameter_stops!(checker)
     end
     checker = check_passes!(checker)
-    drop_unsure_errors!(checker)
+    drop_unsure_answers!(checker)
     while place_stops!(checker) || drop_list_results!(checker)
         last = checker
         checker = make_checker(program, slot, tree, is_request, has_unknown_types, Int[])
@@ -822,7 +824,7 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
         use_closures!(checker, last)
         checker.closures = CheckedClosure[]
         checker = check_passes!(checker)
-        drop_unsure_errors!(checker)
+        drop_unsure_answers!(checker)
     end
     if runs_exact_code(checker)
         add_stop_warnings!(checker, tree.children[3])
@@ -2926,6 +2928,9 @@ function assign_variable!(checker::FunctionChecker, node::Node, name::Int, type:
         variable = add_assigned_variable!(checker, name, 0)
     elseif length(checker.waiting_variables) > 0
         end_wait!(checker, variable)
+    end
+    if variable <= length(checker.argument_types) && !has_number(checker.given_arguments, variable)
+        push!(checker.given_arguments, variable)
     end
     if has_written_type(node) && !has_early_type(checker, name, node.children[3])
         set_written_type!(checker, node, variable, is_new)
@@ -5049,6 +5054,10 @@ function find_shown_field!(checker::FunctionChecker, node::Node, type::Int, layo
     end
     if found != 0
         add_field_use!(checker, node, layout.field_names[found])
+        argument = find_read_argument(checker, node)
+        if !has_number(checker.read_arguments, argument)
+            push!(checker.read_arguments, argument)
+        end
     end
     return found
 end

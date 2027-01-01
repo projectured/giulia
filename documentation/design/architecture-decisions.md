@@ -6613,10 +6613,22 @@ A definition that calls one with an error is blocked, and the checker does not k
 
 - **A second check decides which errors stay.** A function with a blocked call and an error is checked again, on a copy of its tree, with the hidden type in the place of each type that is not known. This is the
   own check of a method with type parameters ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)), for which each rule knows what an unknown type means. An error stays when both checks find it.
-- **The second check changes nothing else.** The code, the numbers of the fields and the called definitions come from the first one.
+- **The second check also decides which uses of a field get its number.** In `entry = find_entry(entry, get_steps(value))`, nobody knows the value while `get_steps` has an error, so the variable seems to keep the
+  type of its first value. A number of the field of this type stays in the text. After the repair of `get_steps`, the object can be a value of another type, and then a right function had the error that the field
+  belongs to another struct. So a use gets its number when both checks find the field, and it keeps its name before that ([decision 53](#53-an-open-use-of-a-field-keeps-its-name)). A function with an error of its own has the
+  same second check for its fields. It keeps all its errors. **A choice of the assistant.**
+- **A use needs no second check when its object is an argument, or a field of one,** and the function gives this argument no value. Its type stands in the slot, so no error hides it.
+- **Rejected: the number goes away when a later edit gives the object another type.** It was the other repair that the cases below accept. The repair of a function that 2,000 others call then cost 2.5 times as much and more,
+  because each of them is written and checked again.
+- **A limit:** a new name of a field does not reach such a use before the error goes away. The answer to the new name lists it with the other open uses.
+- **The price:** the first edit of 2,000 functions behind one error costs 5.4 % more when each one reads 13 fields of a new variable. When each one reads 13 fields of its arguments, the edit costs no more than before. In the
+  program of ProjecturEd, with 32,465 blocked functions, an edit costs up to 2 % more.
+- **The second check changes nothing else.** The code and the called definitions come from the first one.
 - **A call that never comes back has no known type in it.** The node of such a call has the type `nothing`, because its code gives no value. No value has this type, so `stop_here(1).size` is no error, also in the own
   check of a method with type parameters (`keeps_unknown_type`).
-- **A right program pays nothing,** and also not a blocked function without an error.
+- **A right program pays nothing,** and also not a blocked function without an error, when each object of its uses without a number is such an argument.
+- **The item of a generator has the hidden type too** when nobody knows the type of its list. In `Set(row.text for row in list_rows(1))`, `row` had the type `Any` while `list_rows` had an error, and then `row.text` with its number
+  was an error of a right function (fault 659, `find_rule_item_type` in [Iteration.gl](../../compiler/Iteration.gl)).
 - **The hidden type wins against each other type** when a variable gets values of two types. So the type of a variable only grows, and the passes of a check end. Before, `nothing`, an unknown value and an `Item` in one loop
   gave another type in each pass, and the check of a method with a type parameter did not end.
 - **An operation in a condition with a value without a type has no step.** A `provides` can ask about the result of a method whose body has an error, and a `maintains` about a field whose type does not exist. The check still looks for the
@@ -6627,7 +6639,8 @@ A definition that calls one with an error is blocked, and the checker does not k
 - **The limits:** code behind a blocked call that never comes back has the errors of code that runs. And an own error of a value that flows back to itself in a loop, or of some closures, can wait until the call is no longer blocked.
 - **Shown by:** the tests "behind a blocked call" in [CheckerTest.gl](../../test/CheckerTest.gl), "a condition can ask about a value whose type has an error" in [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), and the random comparison `own-errors` ([ErrorComparison.jl](../../test/ErrorComparison.jl)). A search also hid the result of each call
   of a program in turn. In the 44,377 checked bodies of the editor, the old checker gave 69 different false messages for 67,896 hidden calls. With the second check, a wider search gives none
-  for 195,951 hidden calls: it also hides the calls of a value and those that the language answers itself.
+  for 195,951 hidden calls: it also hides the calls of a value and those that the language answers itself. For the fields: three tests in [EditAnswerTest.gl](../../test/EditAnswerTest.gl), such as
+  `test_use_behind_error_gets_no_field`, and the functions `read_…` of the random comparison `obstacles` ([ObstacleComparison.jl](../../test/ObstacleComparison.jl)).
 
 ## 272. A function whose table would hold addresses is compiled a second time, without tables
 
