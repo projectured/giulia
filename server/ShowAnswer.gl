@@ -895,7 +895,7 @@ function list_program_faults(bound::BoundProgram)
             blocked_count = blocked_count + 1
         end
     end
-    return FaultLists(make_error_list("errors", errors, keys), blocked_count - own_count, list_warnings(bound))
+    return FaultLists(make_error_list("errors", errors, keys), blocked_count - own_count, list_warnings(bound, faults))
 end
 
 # Write the faults of a program, each one of them.
@@ -907,12 +907,12 @@ function write_faults!(writer::JsonWriter, bound::BoundProgram)
     write_shown_list_if_any!(writer, shown[2])
 end
 
-# The warnings of the function in a slot, as its errors.
-function list_slot_warnings(bound::BoundProgram, slot::Int)
+# The warnings of the function in a slot, as its errors. The warnings of one answer share `callers`.
+function list_slot_warnings(bound::BoundProgram, callers::ExactCallers, slot::Int)
     warnings = ShownError[]
     thing = find_slot_thing(bound, slot)
     if is_exact_slot(bound.program.names, slot)
-        return show_exact_messages(bound, list_exact_warnings(bound, slot))
+        return show_exact_messages(bound, list_exact_warnings(bound, callers, slot))
     elseif thing == 0
         return warnings                      # a made slot, such as a call with keywords, has the warnings of its method, which the method names
     end
@@ -924,17 +924,24 @@ function list_slot_warnings(bound::BoundProgram, slot::Int)
     return warnings
 end
 
-# The warnings of the functions: each call that can stop the run.
-function list_warnings(bound::BoundProgram)
+# The warnings of the functions: each call that can stop the run. `faults` has the functions that an error stops, as `list_faults` gives them.
+function list_warnings(bound::BoundProgram, faults::Vector{Fault})
     program = bound.program
     warnings = ShownError[]
     keys = String[]
+    stopped = Int[]
+    for fault in faults
+        if fault.is_function
+            push!(stopped, fault.slot)
+        end
+    end
+    callers = make_exact_callers(program, true, stopped)
     for item in read_list(program.store.store, LIST_WARNINGS)
         slot = load_name!(program, div(item, KIND_ROOM))
         number = load_stored_question!(program, item)
         question = program.questions[number]
         if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_warning(program, question)
-            for warning in list_slot_warnings(bound, slot)
+            for warning in list_slot_warnings(bound, callers, slot)
                 push!(warnings, warning)
                 push!(keys, make_error_key(warning))
             end

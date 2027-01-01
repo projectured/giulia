@@ -721,6 +721,28 @@ function read_reached_slots(program::Program, text::String)
     return slots
 end
 
+# The exact codes among the slots of `read_reached_slots`. Only a text with a brace at its end gets a number here, because a search reads the answers of many functions without such a call.
+function read_exact_slots(program::Program, text::String)
+    slots = Int[]
+    if text == ""
+        return slots
+    end
+    reader = make_call_reader(text)
+    for list in 1:2
+        count = read_number_field!(reader)
+        for index in 1:count
+            first = skip_field!(reader)
+            if first < reader.place && get_byte(text, reader.place - 1) == 125
+                slot = get_number!(program.names, get_text_part(text, first, reader.place - 1))
+                if is_exact_slot(program.names, slot)
+                    push!(slots, slot)
+                end
+            end
+        end
+    end
+    return slots
+end
+
 # The texts of the slots that the function of an answer calls.
 function read_called_texts(text::String)
     reader = make_call_reader(text)

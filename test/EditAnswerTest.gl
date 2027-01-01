@@ -588,6 +588,47 @@ function test_warning_has_line_of_newest_text()
     return true
 end
 
+# A function with a warning in its exact code for `Shape`, and no warning in its general code.
+const EXACT_CODE_WITH_WARNING = """
+    struct Holder{T}
+        value::T
+    end
+    function combine_parts(holder::Holder{T}) where {T}
+        return combine(holder.value, holder.value)
+    end
+    function find_broken()
+        return missing()
+    end
+    """
+
+# The functions with a warning of this exact code in an answer, each with the line of its call, in the order of their names.
+function list_exact_callers(answer::String)::String
+    callers = String[]
+    for name in ["behind", "direct", "through"]
+        for line in 1:4
+            if has_text_part(answer, combine_texts(["{\"slot\": \"", name, "()\", \"line\": ", make_number_text(line), ", \"message\": \"combine_parts(Holder{T}) with T = Shape, line 2: the call combine(Shape, Shape) fits "]))
+                push!(callers, combine_texts([name, " ", make_number_text(line)]))
+            end
+        end
+    end
+    return join_texts(callers, ", ")
+end
+
+# A function asks for no result type behind its first call of a function with an error, and the warning stands at this later call too. A caller that comes or goes changes the list.
+function test_warning_of_exact_code_stands_at_each_caller()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, combine_texts([CALL_WITHOUT_WINNER, EXACT_CODE_WITH_WARNING]))
+    check_text(list_exact_callers(set_main(server, "function direct()\n    return combine_parts(Holder{Shape}(Box(1)))\nend\n")), "direct 2")
+    check_text(list_exact_callers(set_main(server, "function behind()\n    find_broken()\n    return combine_parts(Holder{Shape}(Box(1)))\nend\n")), "behind 3, direct 2")
+    check_text(list_exact_callers(set_main(server, "function through()\n    call = () -> combine_parts(Holder{Shape}(Box(1)))\n    return call()\nend\n")), "behind 3, direct 2, through 2")
+    check_text(list_exact_callers(set_main(server, "function direct()\n    return 1\nend\n")), "behind 3, through 2")
+    check_text(list_exact_callers(set_main(server, "function behind()\n    find_broken()\n    return 2\nend\n")), "through 2")
+    check_text(list_exact_callers(set_main(server, "function through()\n    return 3\nend\n")), "")
+    end_test_server(server)
+    return true
+end
+
 # ------------------------------------------------------------------------------------------------ the limit of an answer
 
 const LONG_NAME_COUNT = 40

@@ -227,16 +227,22 @@ function list_callers!(reached::ReachedLists, slot::Int)
     add_name_readers!(reached, get_called_name!(reached, slot))
     callers = Int[]
     known = make_number_map()
+    add_reading_callers!(callers, known, reached, slot)
+    for caller in get_slot_list(reached.callers, slot)
+        add_unknown_number!(callers, known, caller)
+    end
+    return callers
+end
+
+# Add the callers that read the result type of the function in a slot.
+function add_reading_callers!(callers::Vector{Int}, known::NumberMap, reached::ReachedLists, slot::Int)
+    program = reached.program
     for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slot))
         question = program.questions[reader]
         if is_checked_body(program, reader) && has_number(list_reached_slots!(reached, question.answer), slot) && is_program_function(program.names, question.name)
             add_unknown_number!(callers, known, question.name)
         end
     end
-    for caller in get_slot_list(reached.callers, slot)
-        add_unknown_number!(callers, known, caller)
-    end
-    return callers
 end
 
 # The definitions whose text has a call of a method. A call goes to one of `slots`: the slot of the method, a slot that the compiler makes from the method, such as

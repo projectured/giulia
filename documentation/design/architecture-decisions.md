@@ -7527,10 +7527,15 @@ each method. Now it goes over them once for each name, and writes down two lists
 - **The search in the program before the edit does the same** (`OldReachedLists`). It reads the readers from the store, so an edit that gives many methods another result type also needs one statement for each name, and not one for each method.
 - **The lists live as long as the search,** as the answers in `ReachedLists` do. Nothing new goes into the store.
 - **The order of the callers stays,** because the lists have the order of the readers.
+- **The warnings of an exact code need no readers of a name** (`ExactCallers` in [ExactMessage.gl](../../compiler/ExactMessage.gl)). Each edit lists these warnings again with their callers, also when it changed something else. With one such warning for a method of `getindex`, the search over all uses of
+  `getindex` in the library cost each edit 7 million instructions. A function that calls an exact code reads its result type, so it is a reader of this one question. Only a function that an error stops can have a call that it did not ask for, and the answer of the edit has the list of these
+  functions already. So the search takes the readers of this question and the calls of these functions. With 2,000 functions that an error stops, it needs 2 % less than the search over the name in the library, and up to 3.5 % more in a program where the name has few uses. The server in Julia
+  keeps the search over the name, so each comparison of both servers compares the two searches.
 - **Rejected: one table for all names,** as the search for the functions that can not run has it (`CallerSearch`). It gives the callers in another order. For the source of the compiler it needs 75 ms in place of 35 ms, because it asks for each caller again if it read the name.
 - **Rejected: an option that leaves the list out of the answer.** The converter sends `--all` to get each error, and does not read the callers. But the search is now 2 % of the time of this request, so the option would give almost nothing.
 - **Shown by:** the server before the repair and the one after it beside each other: 192 random edits and 960 queries give the same texts, with 9,160 callers, and so does the text of the whole editor. The row "the whole answer about 400 own methods of `getproperty` with a new result type" of
-  [run-measures.jl](../../test/run-measures.jl) guards the growth: 1,754 million instructions in place of 9,255 million.
+  [run-measures.jl](../../test/run-measures.jl) guards the growth: 1,754 million instructions in place of 9,255 million. For the warnings of an exact code: 4,470 random edits with 31,000 such warnings give the same answers before and after, `test_warning_of_exact_code_stands_at_each_caller` in
+  [EditAnswerTest.gl](../../test/EditAnswerTest.gl) has each kind of caller, and the row "`set` of one small function in the library with a warning of an exact code" guards the price: 5.5 million instructions in place of 12.8 million.
 
 ## 321. The test files that hold the server copy one prepared store
 

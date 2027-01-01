@@ -442,7 +442,8 @@ end
 """
 Load the library of this checkout into an empty store, and bring `startswith` with all that it uses into an empty branch, both many times. Most definitions of the library use many others through open
 calls, so these are the edits and the merges with the most uses. A library that grows makes both dearer. Then change one small function in the branch with the library: the price of this edit must not
-follow the size of the library.
+follow the size of the library. After this, the branch gets a method of `getindex` with a warning in its exact code. Each answer names the callers of this code, and the many uses of `getindex` in the
+library must not make this dear.
 """
 function measure_library()
     files = mktempdir()
@@ -450,8 +451,9 @@ function measure_library()
     run_git(files, "init", "-q")
     run_git(files, "add", "-A")
     run_git(files, "commit", "-q", "-m", "library")
-    loads, merges, edits = RequestSamples(), RequestSamples(), RequestSamples()
+    loads, merges, edits, warned_edits = RequestSamples(), RequestSamples(), RequestSamples(), RequestSamples()
     warm_count, counted_count = LOAD_RUNS
+    warned_code = "struct Grid{T}\n    value::T\nend\nfunction Base.getindex(grid::Grid{T}, index::Int)::Int where {T}\n    return grid.value.size + index\nend\nfunction read_grid()\n    return Grid{Int}(1)[2]\nend"
     small_function(number) = "function add_number(x::Int)\n    return x + $number\nend"
     for index in 1:warm_count+counted_count
         with_counted_server() do server
@@ -466,12 +468,18 @@ function measure_library()
             end
             answer = measure_run!(() -> run_command(server.folder, "set", "library", "--from", number; input = small_function(3)), edits, server, index, warm_count)
             occursin("\"slot\": \"add_number(Int)\", \"change\": \"changed\"", answer) || push!(CHECK_FAILURES, "the edit of the library does not change one function: $(first(answer, 500))")
+            for input in (warned_code, small_function(4), small_function(5))
+                number = read_program(run_command(server.folder, "set", "library", "--from", number; input))
+            end
+            answer = measure_run!(() -> run_command(server.folder, "set", "library", "--from", number; input = small_function(6)), warned_edits, server, index, warm_count)
+            occursin("\"warnings\": [{\"slot\": \"read_grid()\", \"line\": 2, ", answer) || push!(CHECK_FAILURES, "the edit of the library does not name the caller with the warning: $(first(answer, 500))")
         end
     end
     rm(files; recursive = true)
     return [make_request_results("`load` of the library into an empty store", loads);
             make_request_results("`merge` of `startswith` of the library with all that it uses into an empty branch", merges);
-            make_request_results("`set` of one small function in the branch with the library", edits)]
+            make_request_results("`set` of one small function in the branch with the library", edits);
+            make_request_results("`set` of one small function in the library with a warning of an exact code", warned_edits)]
 end
 
 "Edit 100 functions of the branch `other` from its program with the number, with another text for each index, and return the number of the new program."
