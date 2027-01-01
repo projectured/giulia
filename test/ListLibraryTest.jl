@@ -298,7 +298,7 @@ const LIST_PROGRAM = LIST_TYPES * """
     function Base.getindex(items::Wide, place::Integer)
         return 2 * Int(place)
     end
-    function Base.getindex(items::Hollow, place::Int)
+    function Base.getindex(items::Hollow, place::Int)::Any
         if place % 3 == 2
             throw(BoundsError(items, place))
         end
