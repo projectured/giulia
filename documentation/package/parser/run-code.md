@@ -65,7 +65,8 @@ run_code(code, (; rate); hook)
 - **A call of a C function** comes to its end first, and so does LLVM in the compiler. While the task of the code waits, as in `sleep(1.0)`, the program does not call the hook, and its other tasks run.
 - **A hook is no part of a computation that it interrupts.** So it can draw while a constant computes its value, or while a method with `declares(!outside_effect)` runs. When such a method calls `run_code` itself, its run still ends,
   because `run_code` has effects outside of the program. The work of the compiler at a first call is no part of a computation either, and the
-  values that it makes do not count for a method with `declares(!makes)` or `makes(...)`.
+  values that it makes do not count for a method with `declares(!makes)` or `makes(...)`. The values of a hook do not count either, but for one case: when the hook throws and the
+  method catches the exception, the values that the hook made before it count for the method.
 - **A hook must be short.** It must not wait, change what the code reads, or use the compiler while it works. For the last case, `run_code`, `edit_program` and `change_program` throw an exception.
 
 **The exceptions** leave the program in work:
@@ -108,7 +109,7 @@ The language has no modules, so the names of the compiler are names of the progr
 | `function add_text!` | `compiler_add_text!` |
 | `const LIBC` | `COMPILER_LIBC` |
 
-Only the names that a program uses have none: `Code`, `CodeException`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store`, [`edit_program`, `ProgramEdit`, `EditException`](program-edit.md), [`change_program`, `ChangeException`](program-change.md), [`build_program`, `BuildException`](program-build.md) and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
+Only the names that a program uses have none: `Code`, `CodeException`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store`, [`ask_program`, `edit_program`, `ProgramEdit`, `EditException`](program-edit.md), [`change_program`, `ChangeException`](program-change.md), [`build_program`, `BuildException`](program-build.md) and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
 
 - The prefix goes to **each** name that the files define, because a program can define any name. A list of the names that meet today is not enough.
 - A field and a variable with the name of a definition get the prefix too. So the server needs no types to write the names, and each use still finds its own definition.

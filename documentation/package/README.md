@@ -37,7 +37,7 @@ and why it is built so. Read the document of a part before you change the part.
 | [library/library.md](library/library.md) | the functions of the library, how a program takes them, and how to add one |
 | [parser/parser.md](parser/parser.md) | `parse_code`, `parse_written_code`, `convert_julia_code`, the type `Code`, and how a program gets them |
 | [parser/run-code.md](parser/run-code.md) | `run_code`: a program runs new code in its own process, with its values |
-| [parser/program-edit.md](parser/program-edit.md) | `edit_program`: a program writes a new version of itself into its store |
+| [parser/program-edit.md](parser/program-edit.md) | `ask_program` and `edit_program`: a program reads its definitions and writes a new version of itself into its store |
 | [parser/program-change.md](parser/program-change.md) | `change_program`: a program that runs changes to another version of itself |
 | [parser/program-build.md](parser/program-build.md) | `build_program`: a program writes the executable of its next version, also into its own file |
 | [julia/julia-package.md](julia/julia-package.md) | the compiler as machine code in Julia, the tasks and the locks of the server in Julia |

@@ -186,6 +186,14 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------- an older version
 
+# The command that lists the versions of a definition, for a message.
+function describe_versions_command(branch::String, reference::String)
+    if branch == OWN_VERSION_NAME
+        return combine_texts(["`ask_program([\"versions\", \"", reference, "\"])` lists its versions"])
+    end
+    return combine_texts(["`giulia versions ", branch, " ", reference, "` lists the versions of the branch"])
+end
+
 # Show a version of a definition with the names that the newest program of the branch has. The version can come from each program of the store.
 function answer_show_version(store::Store, holder::Holder, branch::String, reference::String, version::Int)
     number = get_read_program(store, holder, branch)
@@ -198,8 +206,7 @@ function answer_show_version(store::Store, holder::Holder, branch::String, refer
             program = find_version_program(store, thing, version)
         end
         if program == 0
-            refuse_request(store, combine_texts(["the store has no version ", make_number_text(version), " of ", reference, "; `giulia versions ", branch, " ", reference,
-                                                 "` lists the versions of the branch"]))
+            refuse_request(store, combine_texts(["the store has no version ", make_number_text(version), " of ", reference, "; ", describe_versions_command(branch, reference)]))
         end
         take_version!(bound, open_program(store, program), thing)
     end
