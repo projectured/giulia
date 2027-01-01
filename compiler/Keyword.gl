@@ -99,22 +99,6 @@ function copy_keywords(names::TextTable, slot::Int, method::Int)
     return make_keyword_slot(names, method, list_keyword_names(names, slot), list_keyword_types(names, slot))
 end
 
-# The keywords of a method or of a closure: the typed names after the `;` of its tree, each with its default value as a second child or without one. `options...` has the name `...`.
-function list_keywords(tree::Node)
-    keywords = Node[]
-    if tree.kind != NODE_FUNCTION && tree.kind != NODE_CLOSURE
-        return keywords
-    end
-    for argument in tree.children[1].children
-        if argument.kind == NODE_KEYWORD && argument.name == NAME_DOTS
-            push!(keywords, make_node(NODE_TYPED_NAME, NAME_DOTS, argument.children[1].children))
-        elseif argument.kind == NODE_KEYWORD
-            push!(keywords, get_argument(argument))
-        end
-    end
-    return keywords
-end
-
 function has_keywords(tree::Node)
     if tree.kind != NODE_FUNCTION && tree.kind != NODE_CLOSURE
         return false
@@ -130,16 +114,6 @@ end
 function find_keyword(keywords::Vector{Node}, name::Int)::Node
     for keyword in keywords
         if keyword.name == name
-            return keyword
-        end
-    end
-    return make_node(NODE_NONE, 0, Node[])
-end
-
-# The first keyword without a default value that a call does not give, or a `NODE_NONE`.
-function find_missing_keyword(keywords::Vector{Node}, given::Vector{Int})::Node
-    for keyword in keywords
-        if length(keyword.children) == 1 && keyword.name != NAME_DOTS && !has_number(given, keyword.name)
             return keyword
         end
     end
