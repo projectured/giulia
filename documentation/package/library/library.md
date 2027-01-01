@@ -179,7 +179,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `Some(value)` | a value that is there also when it is `nothing` |
 | | `isnothing` | a value of each type |
 | [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing` | [a value that is not known](#missing), a type, one to four values, and a list |
-| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
+| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, `length`, `firstindex`, `lastindex`, `reverse`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
 | [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a `Vector`, with the keywords `lt`, `by`, `rev` and `order` |
 | | `searchsortedfirst`, `searchsortedlast` | a list in this order and a value, with the same keywords |
 | | `Forward`, `Reverse`, `By`, `Lt`, `Perm`, `Ordering`, `ForwardOrdering`, `ReverseOrdering`, `DirectOrdering`, `lt`, `ord`, `ordtype`, `reverse` | [the values that describe an order](#the-values-that-describe-an-order) |

@@ -334,6 +334,7 @@ iterate(9456, Any) d4tzn6r9ud
 iterate(AbstractMatrix, Int) bjk6m2m2h7
 iterate(AbstractVector) dlpk3amfrw
 iterate(AbstractVector, Tuple) g86h9hmcxe
+lastindex(7083) cay9le3f0r
 lastindex(AbstractMatrix) sfdeh5cdgr
 lastindex(AbstractMatrix, Int) mb46pq7dpb
 lastindex(AbstractString) gkrku5glro
@@ -347,6 +348,7 @@ length(20913{Tuple{#1,#2}}) v1qie9bmce
 length(20950) kfla1ln6kf
 length(20955) e7j6ho66k7
 length(20963) ba40i2j6jq
+length(7083) eyhaxqfw3i
 length(7089) lzdmc1y5xp
 length(7140) ll9afax7e5
 length(7151{#1,<:7139{#1}}) b1yjnlkyil
@@ -1561,6 +1563,7 @@ zip(Any, Any, Any) in7jtsh2i4
 7172(Matrix) uq41vqrjyn
 7172(Vector) vdlve1nirw
 7173 lyy8298fkb
+7173(7083) uzyjc2kd64
 7173(AbstractString) ffvn0ejmoi
 7173(AbstractVector) ajuld0fnt4
 7174 c7crae08zr
@@ -1600,6 +1603,7 @@ zip(Any, Any, Any) in7jtsh2i4
 7176(Tuple) ze0y4l1kor
 7176(Union{8830,20913,9456}) sle0t2wka8
 7177 khdj9dhckh
+7177(7083) y3grciu2yh
 7177(7206{<:Any,Int}) h0wrh9liri
 7177(8964{Float64,<:Any,<:Any,Int}) cljfrmu8w5
 7177(9651) kebk3u5zz8
