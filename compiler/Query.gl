@@ -332,10 +332,10 @@ function find_method_callers!(reached::ReachedLists, method::Int)
         end
         place = place + 1
     end
-    # An edit can leave a code in the store that no definition of now needs. Such a code does not count, because a new store with the same program does not have it.
+    # An edit can leave a code in the store that the check of no definition of now leads to. Such a code does not count, because a new store with the same program does not have it.
     for code in callers.codes
         definition = find_made_method(reached.program, code)
-        if !has_number(callers.definitions, definition) && is_needed_code(reached, code)
+        if !has_number(callers.definitions, definition) && is_checked_code(reached, code)
             push!(callers.definitions, definition)
         end
     end

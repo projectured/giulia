@@ -7592,6 +7592,11 @@ each method. Now it goes over them once for each name, and writes down two lists
   `g(x::P) where {P<:C} = flip(x)`, the call `g(C(1))` makes the code `g(C)`, and this code calls `flip`. The code stays in the store after a delete of the call. A new store with the same program does not have it, so
   `show flip(C)` must not name `g(C)`: an answer depends on the program, and not on the edits before it. For the program before the edit no list of the needed codes exists. There a code counts when a definition
   called it, directly or through other codes.
+- **The calls in a body that no call reaches count too** (`is_checked_code`). `use(value::Int; size::Int = pass(3))` has the small code `use(Int)`, which computes the default value, and the body `use(Int; size::Int)`. When `pass` has an
+  error, the small code ends before its call of the body, and no call reaches the body of `use(value::Int; size::Int)` without the keyword. But the check of the slot without keywords checks the body in each store. So the search goes from a
+  body to this slot, and `show pass(Int)` names `use(Int)`. The same holds for the code of exact types, such as `use(C) where {C}`, and for all that the body calls. A call that does not give a keyword which it must give has the error
+  itself, so its answer names no code. Here the read of the result type is the step back to the caller. The text alone is no rule: `g(x::P) where {P<:C} = flip(x)` has the call of `flip` too, and without a call of `g` the compiler does not
+  know the method of `flip`. The rule for errors stays that of `is_needed_slot`.
 - **The order of the callers stays,** because the lists have the order of the readers.
 - **The warnings of an exact code need no readers of a name** (`ExactCallers` in [ExactMessage.gl](../../compiler/ExactMessage.gl)). Each edit lists these warnings again with their callers, also when it changed something else. With one such warning for a method of `getindex`, the search over all uses of
   `getindex` in the library cost each edit 7 million instructions. A function that calls an exact code reads its result type, so it is a reader of this one question. Only a function that an error stops can have a call that it did not ask for, and the answer of the edit has the list of these
