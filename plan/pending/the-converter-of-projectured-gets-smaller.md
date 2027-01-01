@@ -42,7 +42,7 @@ The counts are test sets of the platform of ProjecturEd that stopped at this poi
 
 - [ ] **Step 2:** the two forms of the tests, 227 and 12, run on the commit of the fast build. *Done when* each form has a small program in the tests and the replacement by hand is named as not needed, or the gap that stays has a number.
   *Who:* "Giulia executable".
-- [x] **Step 3:** the array and the variable. P8 stays: `limit = 1` and then `limit = "none"` is an error that names the form `limit::Any = 1`. New is only the case where the type of the later value contains the type of the first one, as
+- [x] **Step 3:** the array and the variable. `limit = 1` and then `limit = "none"` is a warning since [decision 384](../../documentation/design/architecture-decisions.md#384-values-of-two-types-have-the-type-of-typejoin-and-a-warning) of 2027-01-01. This step has the case where the type of the later value contains the type of the first one, as
   `Vector{Int}` and then `Union{Nothing,Vector{Int}}`: the variable gets the wider type, as in Julia. *Who:* "Giulia plain tuples", after the land of `own-convert`.
   *Work:* the branch `places-with-two-types`. Its parts:
   - [x] **The array:** `[a, b]` has the type of stock Julia for values with known and with open types

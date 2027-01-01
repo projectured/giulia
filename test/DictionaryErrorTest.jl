@@ -131,7 +131,7 @@ const WRONG_USE = """
     for (body, message) in ("return length(Dict(5))" => "there is no Dict(Int); Dict exists as Dict(), Dict(AbstractDict), Dict(Pair), Dict(Pair, Pair, Vararg{Pair}), Dict(Pair{#1,#2}, Pair{#1,#2}, Vararg{Pair{#1,#2}}), Dict(Tuple), Dict(Vector), Dict(Vector{Pair{#1,#2}}), Dict(Vector{Tuple{#1,#2}})",
                             "return length(Set(1))" => "there is no Set(Int); Set exists as Set(), Set(AbstractSet), Set(Union{NamedTuple,Tuple}), Set(Vector)",
                             "return get(Dict([1 => 2]), 1, Val(:a))" => "a type parameter that is the type of a `Val`, as `T` of `f(x::T)`, is not in the language yet; write `x::Val` or `x` in the method",
-                            "count = get(Dict([1 => 2]), 1, 0)\n count = text\n return count" => "count is Int, text gives String; write `count::Any = …` at its first value",
+                            "count::Int = get(Dict([1 => 2]), 1, 0)\n count = text\n return count" => "count is Int, text gives String",
                             "return Dict([1 => 2]) + 1" => "`+` needs two numbers, it gets Dict{Int,Int} and Int")
         @test unique(last.(find_errors(ask_about(make_wrong_program(body))))) == [message]
     end

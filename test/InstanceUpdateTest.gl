@@ -1567,7 +1567,7 @@ function test_request_answers_errors_and_fault_of_closure()
     declares(outside_effect)
     server = start_visit_instance()
     check_answer(server, "keep((x::Int) -> other, values)", ["\"errors\": [{\"line\": 1, \"message\": \"there is no variable or constant other\"}]"])
-    check_answer(server, "count = 1\nkeep(values) do x::Int\n    count = \"a\"\n    return true\nend", ["\"errors\": [{\"line\": 3, \"message\": \"count is Int, the value gives String; write `count::Any = …` at its first value\"}]"])
+    check_answer(server, "keep(values) do x::Int\n    size::Int = 2\n    size = \"a\"\n    return true\nend", ["\"errors\": [{\"line\": 3, \"message\": \"size is Int, the value gives String\"}]"])
     check_instance_code(server, "visit((x::Int) -> error(\"no\"), values)", "no")
     end_test_server(server)
     return true

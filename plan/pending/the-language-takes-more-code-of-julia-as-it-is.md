@@ -408,8 +408,8 @@ I ran small programs in stock Julia and in Giulia (3e5588f5c). Julia accepts eac
 |---|---|
 | a loop, a range with an open end, `enumerate`, an index, a write to an index, an operation, a call, `a, b = value`, `f(items...)`, a condition | accepted, and the run decides |
 | a method that calls itself, without a written result type | refused |
-| a variable with two types | refused, and the message names the form: "x is Int, the value gives String; write `x::Any = …` at its first value". A later type that contains the first one makes the variable wider, as in Julia |
-| the results of a method with two types | refused: "the result of f(Int) is Int, the value gives String". The message does not name the form `::Any` yet |
+| a variable with two types | accepted since 2027-01-01 (decision 384), with the type of `typejoin` and a warning that names the form `x::Any = …` |
+| the results of a method with two types | accepted since 2027-01-01 (decision 384), with the type of `typejoin` and a warning that names the form `::Any` |
 | `x::Any = 1`, a variable with a written type | accepted since 2026-12-28 (decision 285) |
 | `[Circle(1), Square(2)]` and `[1, "a"]` | accepted since 2026-12-28 (decision 285), with the type of Julia; with open values, the run finds it |
 | a call of a method that always throws, as a value | refused: "gives no value" |
@@ -545,6 +545,8 @@ limit = "none"
 | A | An error, as today | A mistake shows at the edit. | Each program from Julia needs another form. |
 | B | The variable gets the type `Any`, with a warning | The text of Julia works. | The mistake runs. The next error is far from its cause. The callers get slower code. |
 | C | **An error, and the programmer can write `limit::Any = 1`** | The mistake still shows, and the text says what the programmer wants. Julia accepts the form. | The converter keeps one case. |
+
+**The user chose B with the type of `typejoin` on 2027-01-01:** "yes, accept values of two types as Julia does" ([decision 384](../../documentation/design/architecture-decisions.md#384-values-of-two-types-have-the-type-of-typejoin-and-a-warning)). It takes the place of P8:
 
 **P8. The owner chose C on 2026-12-26.** The error names the form to write. B would free up to 48 methods of the second text, which is 1 of 100: 28 with results of two types, and 20 with a variable. In 9 of these 20, the converter made the variable itself. The converter can write
 the form of C without a person, so I prefer the error that shows a mistake. The rule holds for the results of a method too, where `::Any` works today.
