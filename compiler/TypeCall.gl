@@ -80,7 +80,7 @@ function has_constructor_calls(program::Program, type::Int)
     if makes_language_value(type)
         return true
     elseif is_function_type(names, type) || is_shared_type(names, type) || is_union_type(names, type) || holds_tuples(names, type) || names_unknown_type(names, type) ||
-           has_braces(names, type) && is_open_type(program, type) && !gives_first_types(program, type)
+           has_braces(names, type) && is_open_type(program, type) && !gives_first_types(program, type) && !is_whole_abstract_type(program, type)
         return false
     elseif type == NAME_VECTOR || is_vector_type(names, type)
         return length(ask_methods(program, type)) > 0
@@ -93,6 +93,11 @@ function has_constructor_calls(program::Program, type::Int)
         return false
     end
     return kind != NODE_NONE
+end
+
+# Whether a type in braces is an abstract type of the program that leaves no part open, such as `Cover{Int}`. Its values have many types, but its constructors are those of this one type.
+function is_whole_abstract_type(program::Program, type::Int)
+    return !leaves_part_open(program, type) && get_definition_kind(program, type) == NODE_ABSTRACT_TYPE
 end
 
 function makes_language_value(type::Int)
@@ -377,7 +382,8 @@ function note_type_call!(checker::FunctionChecker, type::Int, count::Int)
     end
 end
 
-# Note that the code takes the type of a value that only the run knows.
+# Note that the code gets a type that only the run knows: that of a value, or one that the run process finds for another type, such as the type of a field. Each code that makes such a type calls this
+# function, or an executable has no constructors of the type.
 function note_each_type!(checker::FunctionChecker)
     if !shows_types(checker)
         add_slot!(checker, get_number!(checker.program.names, EACH_TYPE_SLOT))
@@ -385,13 +391,20 @@ function note_each_type!(checker::FunctionChecker)
 end
 
 # Whether the function is one of the language that only shows or compares the types that it takes, such as `language show(IO, Any)`. The ones that give a type, such as `supertype(value)`, have it
-# as their written result.
+# as their written result, and `uniontypes(value)` has a list of types.
 function shows_types(checker::FunctionChecker)
     if !has_slot_start(checker.program.names, checker.slot, LANGUAGE_SLOT_START)
         return false
     end
     result = checker.tree.children[2]
-    return result.kind == NODE_NONE || result.name != NAME_ANY && !holds_type_value(checker.program.names, result.name)
+    if result.kind == NODE_NONE
+        return true
+    end
+    type = result.name
+    while is_vector_type(checker.program.names, type)
+        type = get_element_type(checker.program.names, type)
+    end
+    return type != NAME_ANY && !holds_type_value(checker.program.names, type)
 end
 
 # ---------------------------------------------------------------------------------------------------------------------- a type whose braces only the run fills

@@ -586,6 +586,7 @@ function write_promotion!(writer::LlvmWriter, node::Node)::String
     for side in node.children
         push!(sides, write_side!(writer, side))
     end
+    note_each_type!(writer.checker)
     promoted = sides[1]
     for index in 2:length(sides)
         list = make_memory!(writer, "[2 x ptr]")

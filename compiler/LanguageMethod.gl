@@ -345,12 +345,15 @@ function is_map_name(program::Program, name::Int)::Bool
 end
 
 # The types for which Julia has more constructors than the library and the language, such as the one of `Set("aba")` and of `UnitRange(1, 2.5)`.
-const FEWER_NAMES = " AbstractArray Array BitMatrix BitVector BoundsError Channel CodeUnits Date DateTime Day Dict DimensionMismatch DomainError Hour IOStream IdDict Millisecond Minute Month OneTo Ref Regex ReverseOrdering Second Semaphore Set SimpleLogger SkipMissing StepRange StepRangeLen SubString Symbol SystemError Task Timer UnitRange WeakRef Week Year "
+const FEWER_NAMES = " AbstractArray AbstractUnitRange Array BitMatrix BitVector BoundsError Channel CodeUnits Date DateTime Day Dict DimensionMismatch DomainError Hour IOStream IdDict Millisecond Minute Month OneTo OrdinalRange Ref Regex ReverseOrdering Second Semaphore Set SimpleLogger SkipMissing StepRange StepRangeLen SubString Symbol SystemError Task Timer UnitRange WeakRef Week Year "
 
-# Whether a type is one of them. A type in braces has the name before its braces.
+# Whether a type is one of them. A type in braces has the name before its braces. Julia calls an abstract type of its library only with them, as in `AbstractUnitRange{Int}(1:3)`.
 function has_fewer_constructors(program::Program, type::Int)::Bool
     names = program.names
-    return ask(program, ASK_NAME_ROLE, has_braces(names, type) ? get_type_family(names, type) : type) == ROLE_FEWER
+    if has_braces(names, type)
+        return ask(program, ASK_NAME_ROLE, get_type_family(names, type)) == ROLE_FEWER
+    end
+    return ask(program, ASK_NAME_ROLE, type) == ROLE_FEWER && get_definition_kind(program, type) != NODE_ABSTRACT_TYPE
 end
 
 # The body of `map(a, b)` for a tuple whose names only the run knows.

@@ -741,7 +741,8 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count, bo
     }
     if (kind == VALUE_FUNCTION && !fits_count && strcmp(name, "typeof(print)") == 0) return write_output_reason();
     if (kind == VALUE_DATA_TYPE && (!find_call_list(table, (const char *)called) || find_marked_entry(table, (const char *)called, CALL_WITH_FEWER))) {
-        snprintf(fault_text, sizeof fault_text, "Giulia has no call of this type that only the run knows yet, and Julia has one");
+        const TypeDescription *called_type = *(const TypeDescription *const *)called;
+        snprintf(fault_text, sizeof fault_text, "Giulia has no call of the type %.200s that only the run knows yet, and Julia has one", name_type(table, find_julia_part(called_type)->type));
         return FAULT_LANGUAGE_LIMIT;
     }
     start_call_text(table, (const char *)called);

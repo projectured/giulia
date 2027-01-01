@@ -864,6 +864,17 @@ const CALLED_TYPES = """
         value::T
     end
 
+    abstract type Cover{T}
+    end
+
+    struct Sleeve{T} <: Cover{T}
+        value::T
+    end
+
+    function Cover{T}(value) where {T}
+        return Sleeve{T}(value)
+    end
+
     struct Outer
         small::Small
     end
@@ -943,6 +954,15 @@ const CALLED_TYPES = """
         return T(value)
     end
 
+    # The second method names types that only the run makes.
+    @noinline function name_box(value)::Int
+        return 0
+    end
+
+    @noinline function name_box(value::Union{Box{Small},Pocket{Small}})::Int
+        return 1
+    end
+
     function make_first(kind::Kind{Tuple{A,B}}, value)::Any where {A, B}
         return A(value)
     end
@@ -995,12 +1015,12 @@ const TYPE_SOURCES = [
         "    println(name_missing(() -> make_item(Leaf, 1)), \" \", name_missing(() -> make_item(Leaf, \"a\")), \" \", name_missing(() -> open_value(Leaf)()), make_from(Leaf, Any[Small(2), 3]))",
      "Leaf(<1>, 0)no small no small\nno small MethodError no smallLeaf(<2>, 3)\n"),
     # No code of these programs makes a value of the type before the call of the type.
-    ("the type of a field of a type", "println(make_item(fieldtype(open_value(Outer), :small), 5), make_item(typeof(open_value(1)), 2.0))", "<5>2\n"),
+    ("the type of a field of a type", "println(make_item(fieldtype(open_value(Outer), :small), 5))", "<5>\n"),
     ("the type of a field of a field", "println(make_item(fieldtype(fieldtype(typeof(open_value(Kind{Mark}())).parameters[1], :small), :number), 5.0))", "5\n"),
     ("the element type of an empty array", "println(make_item(take_element(Small[]), 5))", "<5>\n"),
     ("a type parameter of a value", "println(make_item(take_part(Kind{Twice}()), 5), make_item(typeof(open_value(Kind{Small}())).parameters[1], 5))", "Twice(10)<5>\n"),
-    ("a type in a union", "for type in uniontypes(open_value(Union{Small,Twice}))\n        print(make_item(type, 5), \" \")\n    end\n    println(make_item(typeof(open_value(1)), 2.0))", "<5> Twice(10) 2\n"),
-    ("a type in the union of a field", "for type in uniontypes(take_element(Union{Small,Twice}[]))\n        print(make_item(type, 5), \" \")\n    end\n    println(make_item(typeof(open_value(1)), 2.0))", "<5> Twice(10) 2\n"),
+    ("a type in a union", "for type in uniontypes(open_value(Union{Small,Twice}))\n        print(make_item(type, 5), \" \")\n    end", "<5> Twice(10) "),
+    ("a type in the union of a field", "for type in uniontypes(take_element(Union{Small,Twice}[]))\n        print(make_item(type, 5), \" \")\n    end", "<5> Twice(10) "),
     ("a type below a type", "for type in subtypes(open_value(Shape)::DataType)\n        print(make_item(type, 5), \" \")\n    end", "Ring(5) Square(5) "),
     ("the type above a type", "println(make_item(supertype(typeof(open_value(Ring(1)))), 5))", "Ring(5)\n"),
     ("a type beside the type of a value", "for type in subtypes(supertype(typeof(open_value(Ring(1)))))\n        print(make_item(type, 5), \" \")\n    end", "Ring(5) Square(5) "),
@@ -1010,9 +1030,14 @@ const TYPE_SOURCES = [
     ("a type in a field of a constant beside the type of a value", "println(make_item(KIND_HOLDER.kind, 5), make_item(typeof(open_value(1)), 2.0), make_from(KIND_HOLDER.other, Any[Small(5), 1]))", "Twice(10)2Mark(<5>, 1)\n"),
     ("a type that a default value gives", "println(make_default(5), make_other(5), make_item(typeof(open_value(1)), 2.0))", "Twice(10)Ring(5)2\n"),
     ("the type parameter of an empty array", "println(make_like(Twice[], 5), make_like(open_value(Small[]), 5))", "Twice(10)<5>\n"),
-    ("the type of a part of a tuple", "println(make_first(Kind{Tuple{Twice,Small}}(), 5), make_item(fieldtype(take_part(Kind{Tuple{Mark,Small}}()), 2), 5), make_item(typeof(open_value(1)), 2.0))", "Twice(10)<5>2\n"),
+    ("the type of a part of a tuple", "println(make_first(Kind{Tuple{Twice,Small}}(), 5), make_item(fieldtype(take_part(Kind{Tuple{Mark,Small}}()), 2), 5))", "Twice(10)<5>\n"),
     ("the type that two types have in common", "println(make_item(promote_type(typeof(open_value(Ring(1))), typeof(open_value(Square(1)))), 5))", "Ring(5)\n"),
-    ("the type that two types in variables have in common", "println(make_item(promote_type(open_value(Ring), open_value(Square)), 5), make_item(typeof(open_value(1)), 2.0))", "Ring(5)2\n"),
+    ("the type that two types in variables have in common", "println(make_item(promote_type(open_value(Ring), open_value(Square)), 5))", "Ring(5)\n"),
+    ("a type that the run makes and that a method names", "box = open_value(Box(open_value(Small(1))))\n    println(name_box(box), make_item(typeof(box), Small(2)))", "1Box{Small}(<2>)\n"),
+    ("a type with braces from the run that a method names", "kinds = Any[Box, Pocket]\n    println(name_box(make_filled(kinds[1], Small(1))), name_box(make_filled(kinds[2], Small(4))))", "11\n"),
+    ("the type of a part of a type that the run makes", "box = open_value(Box(open_value(Box(open_value(Small(1))))))\n    println(name_box(box), make_item(typeof(box).parameters[1], Small(2)))", "0Box{Small}(<2>)\n"),
+    ("an abstract type with braces in a variable", "println(make_item(open_value(Cover{Small}), Small(5)))", "Sleeve{Small}(<5>)\n"),
+    ("the type above a type that the run makes", "println(make_item(supertype(typeof(make_filled(open_value(Sleeve), Small(1)))), Small(5)))", "Sleeve{Small}(<5>)\n"),
     ("the type of an argument of a method", "println(make_from(list_argument_types(read_mark, 1)[1], Any[Small(5), 1]))", "Mark(<5>, 1)\n"),
     ("the type of an exception of the run", "println(make_marked(typeof(catch_failure(() -> div(1, open_value(0)::Int)))))", "DivideError()\n"),
     ("a type that a test compares with", "println(name_ring(open_value(1)), make_item(typeof(open_value(Small(1))), 5), name_ring(make_item(typeof(open_value(Ring(1))), 5)))", "another<5>ring\n"),

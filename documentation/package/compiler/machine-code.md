@@ -148,12 +148,14 @@ machine. So a block has the same bytes in each process, and its key can be the h
   `return Label(value)`, so the choice of the constructor and each exception are those of the call by the name. The first word of the description of `Label` has the number of this block. The code of `type(value)` looks only at the list in the description of the
   called value, which a type does not have. The run process then finds the block, and the program goes on with its entry.
   When each constructor for a count of values needs a keyword, as in `Label(; text)`, the checker refuses the call by the name without this keyword. Then `called Label()` calls `select Label()`, which throws the exception of stock Julia, an `UndefKeywordError`.
-  A type in braces such as `Box{Int}` has a block of its own. The types with the name `Box` that only the run makes share the block `calls Box{#T {Any}}`, which `forms Box` names. Its entries give the type to the selection.
+  A type in braces such as `Box{Int}` has a block of its own, and so has an abstract type such as `Cover{Int}`. The types with the name `Box` that only the run makes share the block `calls Box{#T {Any}}`, which `forms Box` names. Its entries give the type to the selection.
   One entry of this block takes each call with keywords, also that of `Box{T}(value; size = 1)` in a general code. The count of the values says which selection gets them, and the keywords go to it as one tuple with names.
   All array types with a type in braces, such as `Vector{Int}`, share the block `calls Vector{#T {Any}}` in the same way. Most programs have a description for each of many array types, and with a block for each one, the count of the codes is
   the count of the types times the count of the lists that a call can get.
   The description alone brings no block into a program. A code with `Label` as a value names the block, and the block comes in when a code of the program calls a value that can be a type: this code names the slot `calls of types`. A code that takes the type of a
-  value which only the run knows, such as `typeof(value)`, names the slot `calls of each type`, and then each type with a description has its block.
+  value which only the run knows, such as `typeof(value)`, names the slot `calls of each type`, and then each type that a value can have has its block.
+  So does each other code that gets a type from the run process, such as `fieldtype(kind, :small)`, `promote_type(kind, other)` and `uniontypes(kind)` with types in variables (`note_each_type!`). A function of the language that only shows or
+  compares types, such as `print`, names no such slot (`shows_types`).
 - **A type whose parts only the run knows.** The check makes the call `%braces(kind, Any[V])` of `kind{V}`. The run process finds the type `Box{Int}` for the type `Box` and the values, or it makes the type with the block `forms Box`. The last word of the block
   `calls Box` is the number of the slot `forms Box`, which comes into a program only when a code names the slot `calls of types in braces`.
 - **A struct that is a function.** `function (limit::AtLeast)(value::Int)` is a method of the function `::` of the language, in the slot `::(AtLeast, Int)`, and the struct is its first argument. An answer shows the slot

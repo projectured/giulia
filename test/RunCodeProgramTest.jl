@@ -15,6 +15,39 @@ const NAMES_OF_COMPILER = """
     end
     """
 
+"""
+Two types of which the finished code makes no value. It names `Tagged` only as the type of a method that an open call can select, so its file does not have the constructor. It names `Checked` only in a test.
+"""
+const UNUSED_TYPES = """
+    struct Tagged
+        text::String
+        function Tagged(text)
+            return new(string("tag ", text))
+        end
+    end
+
+    struct Checked
+        text::String
+        function Checked(text)
+            return new(string("checked ", text))
+        end
+    end
+
+    @noinline function has_mark(value)::Bool
+        return value isa Checked
+    end
+
+    @noinline function has_mark(value::Tagged)::Bool
+        return true
+    end
+    """
+
+"Texts of new code that call such a type: as a value in a list, as the type of a value, and as a function."
+const TEXTS_WITH_UNUSED_TYPES = [
+    "has_mark(count)" => "false"
+    reduce(vcat, [["begin\n    kind = Any[$type][1]\n    kind(\"a\").text\nend" => "\"$word a\"", "typeof(Any[$type(\"b\")][1])(\"c\").text" => "\"$word c\"", "apply_all(kind -> kind(\"d\").text, [$type])" => "Any[\"$word d\"]",
+                   "has_mark($type(name))" => "true"] for (type, word) in (("Tagged", "tag"), ("Checked", "checked"))])]
+
 "Texts with a name of the compiler, and what the program gives: its own thing, or no thing."
 const TEXTS_WITH_NAMES = ["get_text(Node(name), count)" => "\"pipe3\"", "Node(\"a\")" => "Node(\"a\")", "Node(name).name" => "\"pipe\"", "apply_all(x -> get_text(Node(name), x), [1, 2])" => "Any[\"pipe1\", \"pipe2\"]",
                           "TextTable(1)" => "! UndefVarError UndefVarError: `TextTable` not defined in global scope", "make_text(count)" => "! UndefVarError UndefVarError: `make_text` not defined in global scope",
@@ -26,7 +59,8 @@ const TEXTS_WITH_NAMES = ["get_text(Node(name), count)" => "\"pipe3\"", "Node(\"
         mkdir(store)
         # Only the server searches less often. The program with the new code has the settings of the tests.
         with_new_server(store; search_each = get_search_of_large_server()) do send
-            code, answer = send("set", "main"; input = "$RUN_CODE_PROGRAM\n$NAMES_OF_COMPILER", limit = 120)
+            program = replace(RUN_CODE_PROGRAM, "elseif text == \"lists\"" => "elseif has_mark(Any[text][1])\n                return\n            elseif text == \"lists\"")
+            code, answer = send("set", "main"; input = "$program\n$NAMES_OF_COMPILER\n$UNUSED_TYPES", limit = 120)
             @test code == 0 && contains(answer, "there is no function or struct run_code; `giulia merge giulia-compiler <branch> --only run_code parse_code --with-used` brings it into a branch")
             code, answer = send("merge", "giulia-compiler", "main", "--only", "run_code", "parse_code", "parse_written_code", "convert_julia_code", "--with-used"; limit = 120)
             @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"blocked_count\": 0")
@@ -41,6 +75,11 @@ const TEXTS_WITH_NAMES = ["get_text(Node(name), count)" => "\"pipe3\"", "Node(\"
                     for (text, value) in TEXTS_WITH_NAMES
                         @test (text, ask(text)) == (text, value * "\n")
                         @test ask("count + 1") == "4\n"
+                    end
+                end
+                @testset "new code calls a type whose constructor the file does not have" begin
+                    for (text, value) in TEXTS_WITH_UNUSED_TYPES
+                        @test (text, ask(text)) == (text, value * "\n")
                     end
                 end
             end

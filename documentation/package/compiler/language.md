@@ -2033,6 +2033,7 @@ wrap(Box, 1)                                        # Box{Int64}(1)
   without a keyword, the result has the type without this.
   Such a call with a keyword needs about 3,700 instructions, which is 5 times as many as the same call without one, because the run finds each keyword by its name. In a loop that runs very often, give the type a constructor that takes the value without a keyword. The written type behind the call changes only the reads
   of its result.
+- **An abstract type in braces is a function too,** when the program has a constructor such as `Cover{T}(value) where {T}`. It can come from the text, as `Cover{Int}`, or from the run, as `supertype(typeof(sleeve))`.
 - **`type[]` is an empty list with elements of the type,** as in `typeof(node)[]` and `Box{V}[]`. The list is a `Vector` for the compiler, and `push!` changes each new element into the type. For a `value::Any` before the brackets, a
   method of the library makes the list, `Base.getindex(kind::Type, values...)`.
 - **`type[a, b]` is a list with these elements,** as in `typeof(node)[node, other]` and `kind[a, b]`. The same method of the library makes it: it takes the empty list and adds each value with `push!`, which changes the
@@ -2044,6 +2045,7 @@ wrap(Box, 1)                                        # Box{Int64}(1)
   a constructor of `kind{V}` with an argument such as `rest...`, when no text of the program names this type; and each constructor that the call by the
   name does not have, such as `Bool(2)`. The run stops there with a message.
 - **`Symbol`, `Set`, `Dict` and other types of the library take more values in Julia,** such as `Symbol("a", 1)`, `Set("aba")`, `Dict(1 => 2, "a" => 4.5)`, `UnitRange(1, 2.5)` and `BoundsError([1])`. The run ends there too, and no `catch` takes the end.
+  Two abstract types are such types only with their braces: `AbstractUnitRange{Int}(1:3)` and `OrdinalRange{Int,Int}(1:3)`, which give a range in Julia.
   This also holds for `Set(value)` and the other types by their names, when only the run knows the type of the value. `FEWER_NAMES` in `compiler/LanguageMethod.gl` has the names of these types.
 - **What differs from Julia:** the run does not know which values these constructors take in Julia, so it also ends for `Set(nothing)`, where Julia throws a `MethodError`. And it knows these types only by their names, so an own type of the program
   with one of the names ends the run where Julia throws. This happens only for a call that no constructor takes, so no call gives another value. Each other type of the program throws the
