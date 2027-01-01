@@ -445,17 +445,17 @@ function ask_round_result!(program::Program, members::CircleMembers, round::Int,
     return read_field!(TextReader(body, 1))
 end
 
-# The solution of a circle: the number of its last round, and a hash of what each question of the circle read in it.
+# The solution of a circle: the number of its last round, and a hash of what each question of the circle read in each round.
 function compute_solution(program::Program, name::Int)::String
     text = get_text(program.names, name)
     circle = get_text_part(text, find_byte(text, 32) + 1, ncodeunits(text))
     members = find_members!(program, circle)
+    reads = UInt8[]
     texts = String[]
     round = 1
     last = LAST_ROUND
     while round <= last
         found = String[]
-        reads = UInt8[]
         has_error = false
         for place in 1:length(members.names)
             text = ask(program, members.kinds[place], get_round_name!(program, round, circle, members.names[place]))
@@ -647,15 +647,31 @@ function find_round_answer!(program::Program, members::CircleMembers, round::Int
     return number
 end
 
-# For each question of a circle, the places of those that its answer in the last round read.
+# The rounds of a circle up to its last one.
+function list_rounds(last::Int)
+    rounds = Int[]
+    round = last
+    while round > 0
+        push!(rounds, round)
+        round = get_round_before(round)
+    end
+    return rounds
+end
+
+# For each question of a circle, the places of those that it read in the rounds. All rounds count: a question that waits for another one reads it in the first round, also when the end does not need it.
 function list_member_reads!(program::Program, members::CircleMembers, last::Int)
     lists = Vector{Int}[]
     for member in 1:length(members.names)
         list = Int[]
-        number = find_round_answer!(program, members, last, member)
-        reader = TextReader(read_field!(TextReader(get_answer_text!(program, program.questions[number].answer), 1)), 1)
-        while reader.place <= ncodeunits(reader.text)
-            push!(list, read_number_field!(reader))
+        for round in list_rounds(last)
+            number = find_round_answer!(program, members, round, member)
+            reader = TextReader(read_field!(TextReader(get_answer_text!(program, program.questions[number].answer), 1)), 1)
+            while reader.place <= ncodeunits(reader.text)
+                read = read_number_field!(reader)
+                if !has_number(list, read)
+                    push!(list, read)
+                end
+            end
         end
         push!(lists, list)
     end
