@@ -274,6 +274,8 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
         return make_fact_code(maker, node)
     elseif kind == NODE_KEEPS
         return make_code("call", add_fact_codes!(Any[Symbol("keeps")], maker, node.children))
+    elseif has_typed_places(node)
+        return make_code("=", Any[make_code(maker, make_written_places(node)), make_code(maker, node.children[2])])
     elseif kind == NODE_ASSIGNMENT && length(node.children) == 3
         target = make_code("::", Any[make_code(maker, node.children[1]), make_code(maker, node.children[3])])
         return make_code("=", Any[target, make_code(maker, node.children[2])])

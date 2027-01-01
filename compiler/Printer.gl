@@ -686,7 +686,7 @@ function print_assignment!(printer::Printer, node::Node, is_enclosed::Bool, rest
         print_update!(printer, node, rest)
         return
     end
-    places = node.children[1]
+    places = make_written_places(node)
     value = node.children[2]
     if is_enclosed || places.kind != NODE_TUPLE || !print_open_tuple!(printer, places, "", 2)
         print_value!(printer, places, false, 2)

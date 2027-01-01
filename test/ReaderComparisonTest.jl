@@ -306,6 +306,12 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     types = ["Int", "Any", "Vector{Int}", "Union{Nothing,Box{T}}", "Tuple{Int,Vararg{Int}}", "typeof(a)", "Core.Int", "1", "(Int)", "Int = 2"]
     @test compare_statements("$place::$type = $value" for place in ("c", "a", "_", "a.b", "a[1]", "f(a)", "(c)", "(c, a)", "1", "Int") for type in types for value in ("1", "a -> a", "b = 1", "1, 2")).different == 0
     @test compare_statements("c::$type = $value" for type in types[1:5] for value in ("1", "(1, 2)", "f(a)", "[a]")) == (; accepted = 20, rejected = 0, stricter = 0, different = 0)
+    typed_places = ["c::$type, a = 1, 2" for type in types[1:5]]
+    append!(typed_places, ["a, c::Int = f(b)", "(c::Any, d::Int) = b", "local c, d::Int = b", "let (c::Int, d) = b, e = 1\n f(c)\nend", "(c::Int,) = b", "c::Int, _ = b", "if a\n return c, d::Int = b\nend",
+                            "x = (c, d::Int) = b", "x = c, d::Int = e::Int = b", "x = c::Int = 1", "x = (c::Int = 1)", "x = begin\n c, d::Int = b\nend"])
+    @test compare_statements(typed_places) == (; accepted = length(typed_places), rejected = 0, stricter = 0, different = 0)
+    @test compare_statements(["c::Int, d.e = b", "c[1], d::Int = b", "c::Int, (d, e) = b", "c, (d::Int, e) = b", "c, _::Int = b", "c::Int, d... = b", "c, 1::Int = b", "c, f(a)::Int = b", "for (c::Int, d) in b\nend",
+                              "f(c, d::Int = b)", "x = (c, d::Int = b)", "f((c, d::Int) = b)", "f(; x = c::Int = 1)", "f(x = (c, d::Int) = b)", "x += c::Int = 1", "x, c::Int += b", "x = a::Int", "x = (a::Int, b)"]).different == 0
     @test compare_statements(["c::Int, a = 1, 2", "a, c::Int = 1, 2", "g(() -> (c::Int = 1))", "if a\n c::Int = 1\nend", "a && (c::Int = 1)", "x = (c::Int = 1)", "return c::Int = 1", "c::Int += 1", "c :: Int = 1", "c::Int\n= 1"]).different == 0
     # The type of a function, and of `Base.Condition`, whose name has the `Base.`. Each other name with a module has no type here.
     @test compare_statements("c::$type = 1" for type in ("typeof(f)", "typeof(Base.Condition)", "Vector{typeof(Base.Condition)}", "Union{Int,typeof(Base.Condition)}")) == (; accepted = 4, rejected = 0, stricter = 0, different = 0)
