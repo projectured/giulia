@@ -1328,8 +1328,10 @@ static char *iterate_value(char **table, char *value, int64_t *place, int64_t ne
     return NULL;
 }
 
-// The number of the elements of a value that has too few of them for an index or for `a, b = value`. A number and a character have one, and a pair has two.
+// The number of the elements of a value that has too few of them for an index or for `a, b = value`. A number and a character have one, and a pair has two. An array of a program
+// without open values, such as the compiler, can have no number of a type.
 static int64_t count_few_elements(char **table, char *value) {
+    if (get_type(value) == 0) return ((const Array *)value)->count;
     Operand operand = read_operand(table, value);
     if (is_open_tuple_kind(operand.kind)) return count_shown_parts(table, (const Tuple *)value);
     if (operand.kind == VALUE_TEXT) return ((const Text *)value)->count;
