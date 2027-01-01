@@ -926,7 +926,7 @@ function write_equality_call!(writer::LlvmWriter, equality::Int)
     result = find_known_result_type(checker.program, equality)
     value = add_value!(writer, ["call ", get_llvm_type!(checker, result), " @f\$", make_number_text(find_number_place(checker.called_slots, equality)), write_pointer_arguments(2)])
     if result != NAME_BOOL
-        write_type_check!(writer, value, result, NAME_BOOL)
+        write_type_check!(writer, value, result, NAME_BOOL, make_node(NODE_NONE, 0, Node[]))
     end
     return write_converted!(writer, value, result, NAME_BOOL)
 end

@@ -215,8 +215,13 @@ end
 
 # Whether a child of a node is a statement or a value, and not a type or a name.
 function is_code_part(checker::FunctionChecker, node::Node, child::Node)
-    if node.kind == NODE_BLOCK || node.kind == NODE_STEPS || node.kind == NODE_KEYWORD || node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
+    if node.kind == NODE_BLOCK || node.kind == NODE_STEPS || node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
         return true
+    elseif node.kind == NODE_KEYWORD
+        return child.kind != NODE_TYPED_NAME    # an argument of a closure, and not a value of a call
+    elseif node.kind == NODE_TYPED_NAME
+        # A closure computes the default value of an argument when a call does not give the argument. So the code stops there, and not where the closure gets its value.
+        return has_default_value(node) && child === node.children[2]
     elseif is_iteration(node)
         return child === node.children[length(node.children)]
     elseif node.kind == NODE_IF || node.kind == NODE_WHILE || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_CLOSURE
@@ -519,7 +524,9 @@ function make_error_stop(checker::FunctionChecker, stopped::Node, message::Strin
     stop = make_node(NODE_STOP, get_number!(names, message), Node[])
     stop.number = node.number
     stop.target = STOP_NOT_YET
-    if node.kind == NODE_TYPED_VALUE
+    if node.kind == NODE_TYPED_VALUE && node.name == TESTED_VALUE
+        return make_default_stop(checker, node, stop.name)
+    elseif node.kind == NODE_TYPED_VALUE
         if is_type_value(names, node.children[2].name)
             return stop                      # Julia throws a `TypeError` that needs a `Type`, and 3 has no type to name in the exception
         elseif node.children[1].type != 0 && !can_meet(program, node.children[1].type, open_code_type(checker, node.children[2].name))
@@ -689,6 +696,17 @@ function make_stopped_loop(names::TextTable, loop::Node, stop::Node)
     stopped = make_node(NODE_FOR, name, [get_loop_values(loop), block])
     stopped.number = loop.number
     return stopped
+end
+
+# The stop for a default value of a closure that does not fit its argument. Julia computes the value first, and then no method takes it: a `MethodError`.
+function make_default_stop(checker::FunctionChecker, node::Node, message::Int)
+    names = checker.program.names
+    value = node.children[1]
+    stop = make_node(NODE_STOP, message, [value])
+    stop.number = node.number
+    stop.target = STOP_METHOD
+    stop.type = make_refused_block(names, get_slot!(names, find_function_name(checker.program, checker.slot), [value.type]))
+    return stop
 end
 
 # Let a stop throw the `TypeError` of a value at a place that needs another type.
