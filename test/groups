@@ -16,6 +16,7 @@ compiler/Macro.gl
 compiler/Field.gl
 compiler/EmptyStore.gl
 compiler/Question.gl
+compiler/Circle.gl
 compiler/Layout.gl
 compiler/Subtype.gl
 compiler/BracesType.gl
