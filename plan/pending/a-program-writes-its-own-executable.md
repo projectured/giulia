@@ -79,5 +79,5 @@ The seed does not change here. The fourth join gets its seed one time, later.
 
 **Built** in `parser/ProgramEdit.gl` (`find_branch_of_file`), and decision 373 has the rules and which of them are proposals. The executable has the name of its branch already, so the store and the file did not change.
 
-- **A changes a program that a person built too.** A file from `giulia build feature` goes on in `feature`, when nobody edited `feature` after the build. Only `main` is an exception.
+- **A changes a program that a person built too.** A file from `giulia build feature` goes on in `feature`, when nobody edited `feature` after the build. This holds for `main` too, as the user decided on 2027-01-01.
 - **The take-back of a stopped edit changed:** it deletes a branch only when the edit made it.
