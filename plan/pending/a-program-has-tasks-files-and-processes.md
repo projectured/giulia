@@ -748,7 +748,7 @@ tasks, a lock, a channel and a stop gave one order in 200 runs. So a test compar
 ### `@async`
 
 - **`@async value` is `schedule(Task(() -> value))`,** with the rules of a closure: it shares the variables around it, and a block gives a value only with `return`, as in Julia. The printed form is `@async f(x)`, or
-  `@async begin` … `end` for each other body. A `$` in it, which copies a value in Julia, is an error with a message. The editor has none.
+  `@async begin` … `end` for each other body. A `$value` in it is the value from before the task starts, as in Julia (2027-01-01).
 - **A new task gets** the scoped values of the task that made it (section 5), no handler, no measure and no declared exceptions. It also gets the declaration that is active, so a C function in the task still
   breaks the `no_outside_effect` of the method that started it.
 - **`fetch(task)` has the type `Any`,** as in Julia. `fetch(task)::Int` makes it exact.

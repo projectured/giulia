@@ -105,7 +105,11 @@ end
     append!(bodies, [write_body("empty_shared($(repr(text)))") for text in texts])
     append!(bodies, write_body.(["empty_choice(\"abc\")", "empty_open(\"abc\")", "empty_open(:abc)", "empty_open(['a', 'b'])", "String(UInt8[])", "String(UInt8[226, 130])", "String(Any[UInt8[97, 98]][1])", "String([UInt8[97], UInt8[98]][2])",
                                  "empty_many(20000)"]))
-    @test compare_bodies(CALL_LIBRARY, BYTE_TEXT, bodies) == []
+    # A view of bytes and the value of `codeunits` are no `Vector`, so their text is a copy and the array keeps its bytes.
+    append!(bodies, write_body.(["String(view(make_bytes(\"abcdef\"), 2:3))", "String(view(make_bytes(\"abc\"), 1:0))", "String(view(make_bytes(\"abcdef\"), [3, 1]))", "String(view(codeunits(\"héllo\"), 2:4))", "String(codeunits(\"héllo\"))",
+                                 "String(codeunits(SubString(\"héllo\", 2)))", "String(Any[view(make_bytes(\"abc\"), 1:2)][1])", "String(Any[codeunits(\"abc\")][1])"]))
+    push!(bodies, "bytes = make_bytes(\"abc\")\n part = String(view(bytes, 1:2))\n return string(part, bytes)")
+    @test compare_bodies(string(CALL_LIBRARY, "\n", read_groups("codeunits.gl")), BYTE_TEXT, bodies) == []
 end
 
 @testset "the facts of a function say that `String(bytes)` changes the array" begin

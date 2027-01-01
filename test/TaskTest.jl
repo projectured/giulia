@@ -1780,6 +1780,36 @@ const FORM_TEXT = """
         value::Float64
         kind::UInt8
     end
+    function wait_and_join(first, second)
+        yield()
+        return string(first, " ", second)
+    end
+    # A `\$value` runs before the task starts, and once. The `\$` of a task in the task belongs to the inner one.
+    function run_value(text::String)
+        count = ncodeunits(text)
+        items = [count, 2]
+        tasks = [@async wait_and_join(\$count, count)]
+        push!(tasks, @async begin
+            later = [item + \$(add_item!(items, 7) * 10) for item in items]
+            yield()
+            return string(later, \$text, "x", fetch(@async wait_and_join(\$count, \$items[1])))
+        end)
+        for number in 1:3
+            push!(tasks, Threads.@spawn :default wait_and_join(\$number, \$wait_and_join(number, \$text)))
+        end
+        @async push!(items, \$count)
+        count += 5
+        text = "changed"
+        all = ""
+        for task in tasks
+            all = "\$all\$(fetch(task)::String); "
+        end
+        return string(all, items)
+    end
+    function add_item!(items::Vector{Int}, item::Int)
+        push!(items, item)
+        return length(items)
+    end
     function make_tasks(count::Int)
         tasks = Vector{Task}(undef, count)
         for number in count:-1:1
@@ -1988,7 +2018,7 @@ end
 
     @testset "the other forms of the language in a task" begin
         calls = [String(m.captures[1]) => argument for m in eachmatch(r"^function (run_\w+)\(text::String\)"m, FORM_TEXT) for argument in ("", "a", "abc")]
-        @test length(calls) == 36
+        @test length(calls) == 39
         for safety_level in (1, 2)
             @test find_differences(FORM_TEXT, calls; safety_level) == []
         end
@@ -2127,7 +2157,7 @@ end
         "y = ccall(:jl_set_task_tid, Cint, (Any, Cint), Task(g))" => "`ccall(:jl_set_task_tid, Cint, (Any, Cint…`: $thread_form",
         "y = ccall(:jl_set_task_tid, Cint, (Any, Cint), g, 0)" => "jl_set_task_tid needs Task, g gives Typeof {g}",
         "y = ccall(:jl_set_task_tid, Cint, (Any, Cint), Task(g), 1.5)" => "jl_set_task_tid needs the number of a thread, the value gives Float64",
-        "y = @async h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)",
+        "y = h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)", "y = @async @inbounds h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)", "y = @async x.\$x" => "`x.\$x`: $(Compiler.DOLLAR_FORM)",
         "y = @lock x g()" => "`@lock x g()`: `@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block",
         "y = Task()" => "`Task()`: $task_form", "y = Task(g, 1)" => "`Task(g, 1)`: $task_form", "y = Task(h)" => "$task_form; h gives Typeof {h}",
         "y = Task(5)" => "$task_form; the value gives Int", "y = Task(z -> z)" => "$task_form; the value gives Closure {1, f(Int)}", "y = Task(Own(1))" => "$task_form; Own gives Own",
@@ -2148,7 +2178,7 @@ end
         "wait()" => "`wait()`: `wait` needs a value", "wait(@async(g()), 1)" => "`wait` needs 1 value", "y = sleep" => "sleep is a function of the language, which is no value; write a closure that calls it, such as `value -> sleep(value)`")
         @test (body, find_messages(body)) == (body, [message])
     end
-    for body in ("y = @async g()", "@async begin\n g()\n end", "@async @inbounds for z in 1:x\n h(z)\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int", "y = fetch(x)::Int", "y = fetch(Base.Condition())", "y = wait",
+    for body in ("y = @async h(\$x)", "y = @async g()", "@async begin\n g()\n end", "@async @inbounds for z in 1:x\n h(z)\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int", "y = fetch(x)::Int", "y = fetch(Base.Condition())", "y = wait",
                  "y = wait(Base.Condition())", "y = notify(Base.Condition(), x; all = false, error = true)", "y = disable_sigint(() -> x)::Int", "y = errormonitor(@async g())\n wait(y)", "errormonitor(Task(g))", "y = Base.isempty(Base.Condition())\n y || return 1", "Base._wait2(Task(g), Task(g))", "Base._wait2(x, Task(g))", "Base._wait2(0.5, Task(g))", "isempty = 5\n y = isempty", "y = time() - 1.5\n y > 2.5 || return 1", "y = time_ns() + UInt64(1)", "sleep(x)", "sleep(UInt8(1))", "time = 5\n y = time + Int(time_ns()) - time", "disable_sigint() do\n g()\n end", "y = current_task().state", "y = @async 1\n y.result isa Int || return 2")
         @test (body, find_messages(body)) == (body, String[])
     end

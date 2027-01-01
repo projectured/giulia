@@ -77,7 +77,7 @@ const SWAP_FORM = "write `@atomicswap object.field = value`; an order such as `:
 const ORDER_FORM = "the order of a read is `:unordered`, `:monotonic`, `:acquire` or `:sequentially_consistent`; a write has `:release` in place of `:acquire`; an update and an `@atomicswap` take `:monotonic`, `:acquire`, `:release`, `:acquire_release` or `:sequentially_consistent`"
 const ATOMIC_FIELD_FORM = "write `@atomic name::Type` as a field of a `mutable struct`, without a default value"
 const TASK_THREAD_FORM = "write `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`; a program can call no other function of the inside of Julia"
-const DOLLAR_FORM = "a `\$` before a value is not in the language; for an `@async`, give the value a variable of its own before it"
+const DOLLAR_FORM = "a `\$` before a value is only in the language in the value of an `@async` or of a `Threads.@spawn`, and not in another macro there"
 const PLACE_FORM = "only a variable, a field or an element can get a value, as `name = value`"
 const ASSIGNMENT_FORM = "write an assignment that gives its value here as `(name = value;)`, with a `;`"
 const NUMBER_FORM = "write a number with decimal digits, such as `16` or `1.5`, or a whole number of up to 64 bits as `0x1f`, `0b101` or `0o17`"
@@ -99,6 +99,7 @@ mutable struct Parser
     kept_count::Int                          # how many values of `keep_value!` the definition has
     is_in_code::Bool                         # in the parts of a macro call or in the code of a `quote`, which can hold definitions (`Macro.gl`)
     is_in_quote::Bool                        # in the code of a `quote`
+    is_in_task::Bool                         # in the value of an `@async` or of a `@spawn`, and not in another macro there
     has_local::Bool                          # whether the text up to now has a `local`
     has_label::Bool                          # whether it has a `@label` or a `@goto`
     async_end::Int                           # the place behind the last `@async` whose value is not in parentheses
@@ -109,7 +110,7 @@ mutable struct Parser
 end
 
 function make_parser(text::String, names::TextTable, tokens::Vector{Token})
-    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, 0, false, false, false, false, 0, false, 0, 0, "")
+    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, 0, false, false, false, false, false, 0, false, 0, 0, "")
 end
 
 # What the brackets around a place mean for the tokens in them.
@@ -1861,7 +1862,7 @@ end
 
 # Add the number of each kept value in a tree. The code of a `quote` has a count of its own.
 function collect_kept_values!(found::Vector{Int}, names::TextTable, node::Node)
-    if node.kind == NODE_KEPT && length(node.children) == 1
+    if node.kind == NODE_KEPT && length(node.children) == 1 && node.name != NAME_DOLLAR
         push!(found, get_kept_number(names, node))
     end
     for index in 1:length(node.children)
@@ -1873,7 +1874,7 @@ end
 
 # Give each kept value in a tree the number that stands at the place of its own one in `found`.
 function rename_kept_values!(names::TextTable, node::Node, found::Vector{Int}, numbers::Vector{Int})
-    if node.kind == NODE_KEPT
+    if node.kind == NODE_KEPT && node.name != NAME_DOLLAR
         node.name = make_kept_name!(names, numbers[find_number_place(found, get_kept_number(names, node))])
     end
     for index in 1:length(node.children)
@@ -3235,6 +3236,9 @@ function parse_field!(parser::Parser, start::Token, object::Node)::Node
     elseif is_sign(token, NAME_DOLLAR)
         # A `$` with a right value is a name here. The value of this one says what is wrong.
         value = parse_value!(parser)
+        if value.kind == NODE_KEPT
+            return finish_other(parser, start, DOLLAR_FORM)
+        end
         return Node(value.kind, value.name, value.children, start.first, value.last, start.line, 0, 0, 0)
     end
     return fail!(parser, "the name of a field is missing after `.`")
@@ -3480,11 +3484,13 @@ function parse_sign_value!(parser::Parser)::Node
         if parser.is_in_quote && !is_in_text && (!is_adjacent(parser) || next.kind == TOKEN_KEYWORD || next.kind == TOKEN_SIGN && get_bracket_step(next) != 1)
             return fail!(parser, VALUE_OF_QUOTE_FORM)
         elseif is_adjacent(parser) && get_token(parser).kind != TOKEN_KEYWORD
-            parse_value!(parser)
+            value = parse_value!(parser)
             if is_in_text
                 return finish_other(parser, start, VALUE_IN_TEXT_FORM)
             elseif parser.is_in_quote
                 return finish_other(parser, start, VALUE_OF_QUOTE_FORM)
+            elseif parser.is_in_task && !parser.is_in_code
+                return finish_node(parser, start, NODE_KEPT, NAME_DOLLAR, [value])
             end
             return finish_other(parser, start, DOLLAR_FORM)
         end
@@ -3492,8 +3498,17 @@ function parse_sign_value!(parser::Parser)::Node
     return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
 end
 
-# The call of a macro. Of those of Julia, only `@async`, `@spawn` and the marks are in the language.
+# The call of a macro. A `$` in it belongs to this macro, and not to a task around it, as in Julia.
 function parse_macro_call!(parser::Parser)::Node
+    was_in_task = parser.is_in_task
+    parser.is_in_task = false
+    value = parse_called_macro!(parser)
+    parser.is_in_task = was_in_task
+    return value
+end
+
+# Of the macros of Julia, only `@async`, `@spawn` and the marks are in the language.
+function parse_called_macro!(parser::Parser)::Node
     start = get_token(parser)
     name = parser.tokens[parser.place + 1]
     text = ""
@@ -3596,6 +3611,7 @@ function parse_task!(parser::Parser)::Node
         form = SPAWN_FORM
         task_name = NAME_SPAWN
     end
+    parser.is_in_task = true
     list = finish_node(parser, start, NODE_LIST, 0, Node[])
     next = parser.tokens[parser.place]
     if next.kind == TOKEN_DOTTED_SIGN && next.first == name.last + 1

@@ -414,6 +414,8 @@ function empty!₆₈₇₁(dictionary::D)::D where {D<:StoredDict}
     return dictionary
 end
 
+function sizehint!₇₁₆₈ end
+
 # The program expects `count` entries. Each list of a dictionary grows by two times when it is full, so the hint changes nothing.
 function sizehint!₇₁₆₈(dictionary::D, count)::D where {D<:AbstractDict}
     return dictionary
@@ -931,4 +933,9 @@ function take_two_items₂₉₀₀₅(entry)
         # A value without two items is no entry, also when it has no loop.
     end
     throw(ArgumentError("AbstractDict(kv): kv needs to be an iterator of 2-tuples or pairs"))
+end
+
+# The tuple without one of its names. Julia has this function in `Base` and does not export it.
+function delete₅₈₉₇₇(values::T, name::Symbol)::NamedTuple where {T<:NamedTuple}
+    return (; (other => values[other] for other in keys(values) if other !== name)...)
 end

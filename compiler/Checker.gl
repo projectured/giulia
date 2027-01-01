@@ -63,7 +63,7 @@ mutable struct FunctionChecker
     field_names::Vector{Int}
     is_request::Bool                         # the function is the code of a request, and its result type is the type of its value
     value_variable::Int                      # in a request, the variable without a name that keeps the value of the last statement, or 0
-    value_node::Int                          # the number of this statement
+    value_node::Node                         # this statement; the steps of a call with a dot have its number too
     question_size::Int                       # the most types and values of a `hasmethod` that the run process answers, or 0
     text_size::Int                           # the most parts of a text that the run process joins from values or prints, at least 1 for a number from a text, or 0
     warning_nodes::Vector{Int}               # the warnings: a call that can stop the run, which blocks nothing
@@ -803,7 +803,7 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
         closure_method = make_exact_slot(program.names, slot, [get_hidden_type(program.names)])
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Bool[], Int[], Int[], Layout[], Int[], Int[],
-                           String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], Bool[], Bool[], Bool[], Node[], 0,
+                           String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, tree, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], Bool[], Bool[], Bool[], Node[], 0,
                            CheckedClosure[], Int[], has_unknown_types, has_unknown_types, Int[], Int[], 0, Node[], false, StructStep[], Node[], Int[], true, Int[], CheckedLabel[], OpenLabel[])
 end
 
@@ -827,6 +827,9 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
     can_have_steps = change_block_values!(program.names, tree, count) > 0 || is_closure_slot(program.names, slot)
     if change_dotted_calls!(program, tree, is_request)
         can_have_steps = true
+    end
+    if !is_request
+        convert_argument_values!(tree)
     end
     checker = make_checker(program, slot, tree, is_request, has_unknown_types, Int[])
     checker.can_have_steps = can_have_steps
@@ -959,7 +962,7 @@ function check_function_once!(checker::FunctionChecker)
         constant = ask_tree(program, tree.name)
         if constant.kind == NODE_CONSTANT
             add_check_error!(checker, tree, combine_texts([name, " is also the name of a constant"]))
-        elseif constant.kind == NODE_NONE && !has_name_braces(tree) && !takes_methods(tree.name) && is_julia_name(name)
+        elseif constant.kind == NODE_NONE && !has_name_braces(tree) && !has_base_methods(tree.name) && is_julia_name(name)
             add_check_error!(checker, tree, describe_julia_name(name))
         end
     end
@@ -3074,10 +3077,17 @@ end
 
 # A variable with the type of `name::Type = value` has this type for all its values, so the type stands at the first one. A general code knows only a type above one that names a
 # type parameter. Each request can give a variable of the instance another type, so it has no written one.
+#
+# An argument has the value of the call before this place, in its own type. So its variable takes both types, and the tree has the change of each new value (`convert_argument_values!`).
 function set_written_type!(checker::FunctionChecker, node::Node, variable::Int, is_new::Bool)
     type = find_type!(checker, node.children[3].name, node.children[3])
     if is_kept_variable(checker, variable)
         add_check_error!(checker, node, "a variable of the instance has the type of its last value, so write no type here")
+    elseif !is_new && node.children[3].target == 1 && (type == NAME_ANY || !is_shared(checker, variable))
+        if type != 0
+            joined = join_value_types(checker, checker.variable_types[variable], open_code_type(checker, type))
+            checker.variable_types[variable] = joined == 0 ? NAME_ANY : joined
+        end
     elseif !is_new
         add_check_error!(checker, node, combine_texts([get_text(checker.program.names, node.children[1].name), " has a value before this place; write its type at its first value"]))
     elseif type != 0

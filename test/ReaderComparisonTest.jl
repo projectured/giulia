@@ -34,6 +34,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         taken = make_texts(["@async[a...]", "@async f(a...)", "@async(f(a...))", "@async((a...,))", "@async (a...,)", "Threads.@spawn([a...])", "Threads.@spawn(:default, f(a...))"])
         @test compare_readers(refused) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
         @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        values = ["@async f(\$a, 1)", "@async \$a", "@async \$a.b", "@async \$a[1] + \$(a + 1)", "@async \$f(a)", "@async \$(f)(a)", "@async -\$a^2", "@async 1 < \$a < 3", "@async map(b -> b + \$a, \$a...)", "@async(f(\$(g(a))))", "Threads.@spawn :default f(\$a)",
+                  "@async begin\n f(\$a)\n g(@async h(\$a))\n end", "@async [\$a, b]", "@async \$a => 1", "@async f(\$(@async g(\$a)))"]
+        @test compare_readers(["function f(a)\n x = $value\n return x\nend" for value in values]) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
     end
     @testset "a guard at the end of a block that is the value of a `\$`" begin
         blocks = ["(a && g(b);)", "(a || g(b);)", "((a && g(b);))", "begin a && g(b) end", "begin\n x = a\n x && g(b)\n end", "(a && push!(b, 1);)", "if a\n a && g(b)\n else\n a || g(b)\n end"]
@@ -293,7 +296,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     @test compare_readers("const A = ScopedValue$type($value)" for value in ["-1", "f(x)", "b", "b.c", "(1, 2)", "x -> x + 1", "\"a\$(1)\"", "Int[]", "nothing", "Inf", ":a", "Vector{Int}", "Color(1, nothing)"] for type in ("", "{Any}", "{Union{Int,Nothing}}")) ==
           (; accepted = 39, rejected = 0, stricter = 0, different = 0)
     # A constant has any expression as its value, but a set of restrictions and a value on more lines have forms of their own.
-    values = ["-1", "- 1", "f(x)", "b", "b.c", "(1, 2)", "x -> x + 1", "\"a\$(1)\"", "[1, 2][1]", "Int[]", "nothing", "Inf", "C_NULL", ":a", "Vector{Int}", "Box{Int}(1)", "Color(1, nothing)"]
+    values = ["-1", "- 1", "f(x)", "b", "b.c", "(1, 2)", "x -> x + 1", "\"a\$(1)\"", "[1, 2][1]", "Int[]", "nothing", "Inf", "C_NULL", ":a", "Vector{Int}", "Box{Int}(1)", "NTuple{2,Int}(x)", "Color(1, nothing)"]
     @test compare_readers("const A$type = $value" for value in values for type in ("", "::Any")) == (; accepted = 2 * length(values), rejected = 0, stricter = 0, different = 0)
     forms = ["const A = ScopedValue(f(1), 2)", "const A = ScopedValue(x = 1)", "const A::Int = ScopedValue(1)", "const A = restrictions(f(1))", "const (A = 1)", "const A, B = 1, 2"]
     @test compare_readers(forms) == (; accepted = 0, rejected = length(forms), stricter = 0, different = 0)
