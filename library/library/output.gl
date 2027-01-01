@@ -221,18 +221,13 @@ mutable struct Text₅₉₀₁₀{T}
     content₅₉₀₁₁::T
 end
 
-function Base.print(io::IO, text::Text{T})::Nothing where {T}
-    print(io, text.content)
-    return nothing
-end
-
-function Base.print(io::IO, text::Text{F})::Nothing where {F<:Function}
-    text.content(io)
-    return nothing
-end
-
+# `print` of a struct calls `show`, so this one method is enough. A method for `print` too would bring a selection into each executable that prints a value of an open type.
 function Base.show(io::IO, text::Text{T})::Nothing where {T}
-    print(io, text)
+    if text.content isa Function
+        text.content(io)
+    else
+        print(io, text.content)
+    end
     return nothing
 end
 
