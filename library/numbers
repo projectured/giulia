@@ -751,11 +751,17 @@ zip(Any, Any, Any) in7jtsh2i4
 25(Float64, Int, Int) b9munqvg50
 25(Int, Int, Int) k4mgkraejl
 26 rli786p3p0
+26(Float32) l4yz975hkw
 26(Float64) v9a1qyea7t
 26(Int) hqnko21umf
+26(Union{Bool,Unsigned}) h1kp4jtlyk
+26(Union{Int16,Int32,Int8}) smjpom5sg6
 27 yirkvkjwuq
+27(Float32) sh3olqu078
 27(Float64) ii02rv72ga
 27(Int) gcwq3vevh2
+27(Union{Bool,Unsigned}) cqigp8m45j
+27(Union{Int16,Int32,Int8}) deymxi7s29
 28 hu0pwtvjtu
 28(Float64) ldduin109b
 28(Type{Int}, Float64) c26sum38jf
@@ -3095,10 +3101,13 @@ zip(Any, Any, Any) in7jtsh2i4
 8848(Float64) wksd6ih07k
 8848(Type{Float64}) bagm71k2ad
 8849 wrua96k7cv
+8849(Float32) dtwy7z4qbr
 8849(Float64) hibz4d6cqj
 8849(Int) dvj48j4dn5
+8849(Union{Bool,Int16,Int32,Int8,Unsigned}) vprh7dno8q
 8850 h478zkwd1w
 8850(Float64, Float64) fa4phv7cre
+8850(Real, Real) mhbz6p847s
 8851 rjqbsh7aro
 8851(Real) pbt3mlrlk1
 8852 enbcf0xl2e
@@ -4870,3 +4879,7 @@ zip(Any, Any, Any) in7jtsh2i4
 57369(Any, Float64, Vector{Float64}, Int, Int) k2tlizen53
 57370 k6mv1h9q4l
 57370(Any, Float64, Vector{Float64}, Int, Int) xl0vh19due
+58941 g3i2dmesmc
+58941(Real, Real) cypna9v3ko
+58943 r0kbkqaeop
+58943(Real, Bool) ix9ts8trmy

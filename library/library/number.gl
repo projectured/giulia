@@ -91,6 +91,22 @@ function abs₂₆(number::Float64)
     return reinterpret(Float64, reinterpret(UInt64, number) & UInt64(9223372036854775807))
 end
 
+# The smallest number of a type with a sign has no positive number, so it stays as it is. A number without a sign and a `Bool` stay too.
+function abs₂₆(number::N)::N where {N<:Union{Int16,Int32,Int8}}
+    if number < 0
+        return -number
+    end
+    return number
+end
+
+function abs₂₆(number::N)::N where {N<:Union{Bool,Unsigned}}
+    return number
+end
+
+function abs₂₆(number::Float32)::Float32
+    return reinterpret(Float32, reinterpret(UInt32, number) & 0x7fffffff)
+end
+
 function sign₂₇(number::Int)
     if number > 0
         return 1
@@ -106,6 +122,31 @@ function sign₂₇(number::Float64)
         return 1.0
     elseif number < 0.0
         return -1.0
+    end
+    return number
+end
+
+function sign₂₇(number::N)::N where {N<:Union{Int16,Int32,Int8}}
+    if number > 0
+        return N(1)
+    elseif number < 0
+        return -N(1)
+    end
+    return N(0)
+end
+
+function sign₂₇(number::N)::N where {N<:Union{Bool,Unsigned}}
+    if number == 0 || number isa Bool
+        return number
+    end
+    return N(1)
+end
+
+function sign₂₇(number::Float32)::Float32
+    if number > 0.0f0
+        return 1.0f0
+    elseif number < 0.0f0
+        return -1.0f0
     end
     return number
 end
@@ -504,12 +545,39 @@ function signbit₈₈₄₉(number::Int)::Bool
     return number < 0
 end
 
+function signbit₈₈₄₉(number::N)::Bool where {N<:Union{Bool,Int16,Int32,Int8,Unsigned}}
+    return number < 0
+end
+
+function signbit₈₈₄₉(number::Float32)::Bool
+    return reinterpret(Int32, number) < 0
+end
+
 # The size of a float with the sign of another one.
 function copysign₈₈₅₀(number::Float64, other::Float64)::Float64
     if signbit(number) == signbit(other)
         return number
     end
     return -number
+end
+
+# The same for two numbers of other types. A `Bool` becomes an `Int`, as in Julia.
+function copysign₈₈₅₀(number::M, other::N)::Real where {M<:Real, N<:Real}
+    return change_sign(number, signbit(number) != signbit(other))
+end
+
+# A number with its other sign when another number has a minus sign.
+function flipsign₅₈₉₄₁(number::M, other::N)::Real where {M<:Real, N<:Real}
+    return change_sign(number, signbit(other))
+end
+
+function change_sign₅₈₉₄₃(number::N, is_other::Bool)::Real where {N<:Real}
+    if is_other
+        return -number
+    elseif number isa Bool
+        return Int(number)
+    end
+    return number
 end
 
 function mod₃₂(number::Float64, divisor::Int)::Float64
