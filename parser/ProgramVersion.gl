@@ -17,11 +17,12 @@ mutable struct ProgramVersion
     codes::NumberMap                         # and these codes, as in a `CodeTable`
     states::NumberMap                        # the state of each closure and of each constant that the process knows in the version, by its number in `VersionStates`
     scoped::Vector{String}                   # the slots `first DEPTH()` of the scoped values with another type than in `base`
+    structs::Vector{String}                  # the types whose fields can be other ones than in `base`: the name of a struct with another text, and each type with other fields, such as `Box{Int}`
     table::Int                               # the place of the table that the version left behind, or 0
 end
 
 function make_program_version(program::Int, base::Int)
-    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), String[], 0)
+    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), String[], String[], 0)
 end
 
 function copy_number_map(map::NumberMap)
@@ -85,6 +86,9 @@ function compare_version!(new_code::NewCode, place::Int)
     for slot in walk.scoped
         push!(version.scoped, get_text(bound.program.names, slot))
     end
+    for type in walk.structs
+        push!(version.structs, get_text(bound.program.names, type))
+    end
     if length(walk.codes) == 0 && length(walk.closures) == 0
         return
     end
@@ -145,6 +149,15 @@ end
 # call of a type with a count of values that no constructor takes any more.
 function find_slot_code!(program::Program, slot::Int)::String
     if !has_slot_things!(program, slot) || lacks_constructor!(program, slot)
+        return ""
+    end
+    return find_direct_text!(program, slot)
+end
+
+# The same for a slot whose things the program has. The entry `open f(M)` or `boxed f(M)` of a method without code has no code either: the text of the compiler for it only ends the process.
+function find_direct_text!(program::Program, slot::Int)::String
+    names = program.names
+    if (has_slot_start(names, slot, OPEN_SLOT_START) || has_slot_start(names, slot, BOXED_SLOT_START)) && find_direct_text!(program, get_inner_slot(names, slot)) == ""
         return ""
     end
     return find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)

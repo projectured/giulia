@@ -263,7 +263,11 @@ end
 
 # Whether the code of an entry is that of a call that the version does not have: it refuses the call, or it goes on with the table of an older version.
 function is_gone_call(process::ProcessCode, code::Int)
-    return code > WAITING_CODE && (process.jump_tables[code] != 0 || starts_with(get_text(process.names, code), "refused "))
+    return is_jump_code(process, code) || code > WAITING_CODE && starts_with(get_text(process.names, code), "refused ")
+end
+
+function is_jump_code(process::ProcessCode, code::Int)
+    return code > WAITING_CODE && process.jump_tables[code] != 0
 end
 
 # Give the version of now a table of its own, for the closures of it that stay. A table that it left behind before gets what new code brought since then.
@@ -282,8 +286,9 @@ function keep_version_table!(new_code::NewCode)
     for number in own.codes.keys
         code = find_value(own.codes, number)
         if number != 0 && code >= WAITING_CODE
-            is_jump = process.jump_tables[code] != 0
-            if is_jump && is_new || !has_table_slot(process, table, number)
+            is_jump = is_jump_code(process, code)
+            # The table can have a jump to the table of now for a function that has its code only there, and the table of now gets a jump back.
+            if is_jump && is_new || !has_table_slot(process, table, number) || !is_jump && is_jump_code(process, find_value(table.codes, number))
                 if is_jump
                     code = get_table_jump!(process, number, own.address)
                 end
@@ -428,13 +433,18 @@ function find_struct_change!(new_code::NewCode, set::CodeSet, kept::CodeSet, pla
     end
     for number in process.own_types
         slot = find_process_slot!(new_code, number)
-        if find_value(set.codes, number) == 0 && has_other_description!(new_code, number, slot)
+        if find_value(set.codes, number) == 0
             reason = find_type_change!(new_code, place, number, slot)
             if reason != ""
                 return reason
+            elseif has_other_description!(new_code, number, slot)
+                gather_kept_codes!(new_code, kept, place, [slot], 0)
             end
-            gather_kept_codes!(new_code, kept, place, [slot], 0)
         end
+    end
+    reason = find_field_change!(new_code, place)
+    if reason != ""
+        return reason
     end
     for index in 1:length(set.numbers)
         if has_slot_start(names, set.slots[index], FORMS_SLOT_START) && has_file_slot(process, set.numbers[index])
@@ -448,6 +458,33 @@ function find_struct_change!(new_code::NewCode, set::CodeSet, kept::CodeSet, pla
         reason = find_forms_change!(new_code, find_value(process.type_versions, number), place, find_process_slot!(new_code, number))
         if reason != ""
             return reason
+        end
+    end
+    return ""
+end
+
+# Why a struct of the file has other fields in a version, or "". Two fields in another order, or another name of a field, can leave the description of the struct as it is.
+function find_field_change!(new_code::NewCode, place::Int)::String
+    process = new_code.process
+    names = new_code.open.bound.program.names
+    for between in list_versions_between(new_code.versions, new_code.now, place)
+        for text in new_code.versions[between].structs
+            type = get_number!(names, text)
+            slot = get_type_slot(names, type)
+            number = get_process_number!(new_code, slot)
+            reason = ""
+            if has_file_slot(process, number)
+                reason = find_type_change!(new_code, place, number, slot)
+            end
+            if reason == "" && !has_braces(names, type)
+                forms = make_selection_slot(names, FORMS_SLOT_START, type)
+                if has_file_slot(process, get_process_number!(new_code, forms))
+                    reason = find_forms_change!(new_code, 1, place, forms)
+                end
+            end
+            if reason != ""
+                return reason
+            end
         end
     end
     return ""
@@ -517,15 +554,30 @@ end
 # Why a struct is another one in a version than the one in the process, or "". The compiler works on the version.
 function find_type_change!(new_code::NewCode, place::Int, number::Int, slot::Int)::String
     process = new_code.process
-    if find_value(process.type_texts, number) != 0 && !has_other_description!(new_code, number, slot)
-        return ""
-    end
-    text = get_text(new_code.open.bound.program.names, get_slot_type(new_code.open.bound.program.names, slot))
+    names = new_code.open.bound.program.names
+    type = get_slot_type(names, slot)
+    shown = get_text(names, get_type_name(names, type))
     old_place = find_value(process.type_versions, number)
     if old_place == 0
         old_place = 1
     end
-    return compare_type(new_code, old_place, place, text, text)
+    if find_value(process.type_texts, number) != 0 && !has_other_description!(new_code, number, slot) && !has_other_text(new_code.versions, old_place, place, shown)
+        return ""
+    elseif find_slot_code!(new_code.open.bound.program, slot) == ""
+        # The version does not have the struct.
+        return ""
+    end
+    return compare_type(new_code, old_place, place, get_text(names, type), shown)
+end
+
+# Whether an edit between two versions gave a struct another text.
+function has_other_text(versions::Vector{ProgramVersion}, first::Int, second::Int, name::String)
+    for between in list_versions_between(versions, first, second)
+        if has_text(versions[between].structs, name)
+            return true
+        end
+    end
+    return false
 end
 
 # Why a type has other values in a version than in the version at `old_place`, or "". The reason has the name `shown`. The compiler works on the version, before and after.

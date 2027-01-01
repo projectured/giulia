@@ -1,0 +1,283 @@
+# Checks of the structs and the calls that are in the file of a program that changes itself, and of the same structs when new code brings them. The program is `ChangingProgram.gl`, and the helpers are those
+# of `ChangeChecks.gl`. `StructChangeTest.jl` builds the program, and `run_struct_checks` runs each check in a copy of the process.
+
+struct Cup{T}
+    value::T
+end
+
+@noinline function hide_value(value)::Any
+    return value
+end
+
+@noinline function make_cup(value::Any)::Any
+    return Cup(hide_value(value))
+end
+
+@noinline function (cup::Cup)(first::Int)
+    return string("one ", first, " ", cup.value)
+end
+
+@noinline function (cup::Cup)(first::Int, second::Int)
+    return string("two ", first, " ", second, " ", cup.value)
+end
+
+@noinline function (cup::Cup)(first::Any, second::Any)
+    return "open"
+end
+
+@noinline function (cup::Cup)(first::Int, second::Int, third::Int)
+    return "three"
+end
+
+@noinline function call_open(value::Any, first::Any, second::Any)::Any
+    return value(first, second)
+end
+
+@noinline function can_call(value::Any)::Bool
+    return applicable(value, 3)
+end
+
+mutable struct Counter{T}
+    count::Int
+    value::T
+end
+
+@noinline function make_counter(value::Any)::Any
+    return Counter(7, hide_value(value))
+end
+
+@noinline function touch_counter(counter::Counter)
+    counter.count += 1
+    return 1
+end
+
+@noinline function touch_counter(value::Any)
+    return 0
+end
+
+@noinline function touch_open(value::Any)::Int
+    return touch_counter(value)
+end
+
+# Structs with two functions that make and show a value of each. A `%` stands for the start of each name: the file has the text with "", and new code brings it with "New".
+const FORMS_TEXT = """
+    struct %Size
+        width::Int
+        height::Int
+    end
+
+    struct %Frame
+        size::%Size
+        name::String
+    end
+
+    struct %Range2{T}
+        first::Int
+        last::Int
+        value::T
+    end
+
+    mutable struct %Place
+        line::Int
+        column::Int
+    end
+
+    struct %Mixed
+        count::Int
+        part::Float64
+    end
+
+    struct %Only
+        value::Int
+    end
+
+    struct %Lone{T}
+        value::T
+    end
+
+    @noinline function show_%forms(values::Vector{Any})
+        size = values[1]::%Size
+        frame = values[2]::%Frame
+        range = values[3]::%Range2{Int}
+        place = values[4]::%Place
+        mixed = values[5]::%Mixed
+        only = values[6]::%Only
+        made = values[7]::%Lone
+        return string(size.width, size.height, " ", frame.size.width, frame.size.height, " ", range.first, range.last, " ", place.line, place.column, " ", mixed.count, mixed.part, " ", only.value, " ", made.value)
+    end
+
+    @noinline function make_%forms()
+        return Any[%Size(1, 2), %Frame(%Size(3, 4), "a"), %Range2{Int}(1, 2, 3), %Place(5, 6), %Mixed(7, 0.5), %Only(8), %Lone(hide_value(2.5))]
+    end
+    """
+
+const FORMS_PICTURE = "12 34 12 56 70.5 8 2.5"
+
+# For some structs another order of the fields, which has the same places in memory.
+const OTHER_ORDERS = [("Size", "struct %Size\n    height::Int\n    width::Int\nend"),
+                      ("Range2", "struct %Range2{T}\n    last::Int\n    first::Int\n    value::T\nend"),
+                      ("Place", "mutable struct %Place\n    column::Int\n    line::Int\nend"),
+                      ("Mixed", "struct %Mixed\n    part::Int\n    count::Float64\nend"),
+                      ("Mixed", "struct %Mixed\n    count::Float64\n    part::Int\nend")]
+const STRUCTS = "struct %Size\n    # The sides.\n    width::Int\n    height::Int\nend\n\nstruct %Range2{T}\n    first::Int\n    last::Int\n    value::T\nend\n\nmutable struct %Place\n    line::Int\n    column::Int\nend\n\nstruct %Mixed\n    count::Int\n    part::Float64\nend"
+
+# Two structs with another name for the only field, and the function that reads it.
+const OTHER_ONLY = "struct %Only\n    content::Int\nend\n\n@noinline function show_%forms(values::Vector{Any})\n    return string((values[6]::%Only).content)\nend"
+const OTHER_LONE = "struct %Lone{T}\n    content::T\nend\n\n@noinline function show_%forms(values::Vector{Any})\n    return string((values[7]::%Lone).content)\nend"
+
+@noinline function fill_names(text::String, start::String)::String
+    parts = String[]
+    first = 1
+    for place in 1:ncodeunits(text)
+        if get_byte(text, place) == 37
+            push!(parts, get_text_part(text, first, place - 1))
+            push!(parts, start)
+            first = place + 1
+        end
+    end
+    push!(parts, get_text_part(text, first, ncodeunits(text)))
+    return combine_texts(parts)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ checks
+
+# Each version of `forms` is refused, from both versions of `versions`, and each value stays as it is. The names of the structs start with `start`. The edit `repair` comes after each one. Return the values that
+# live on.
+@noinline function check_refused_forms(versions::Vector{Int}, start::String, forms::Any, repair::String)::Vector{Cell}
+    cells = Cell[]
+    check_text(run_text(fill_names("begin\n    push!(cells, Cell(make_%forms()))\n    show_%forms(cells[1].compute)\nend", start), cells, 0), FORMS_PICTURE)
+    found = String[]
+    wanted = String[]
+    for (name, text) in forms
+        version = make_version(fill_names(text, start))
+        for now in versions
+            change_and_check(now)
+            push!(found, combine_texts([get_refusal(version), " ", show_old_and_new(cells, start)]))
+            push!(wanted, combine_texts(["the struct ", start, name, " has other fields ", FORMS_PICTURE, " ", FORMS_PICTURE]))
+        end
+        make_version(fill_names(repair, start))
+    end
+    check_text(join_texts(found, "\n"), join_texts(wanted, "\n"))
+    return cells
+end
+
+@noinline function show_old_and_new(cells::Vector{Cell}, start::String)::String
+    return run_text(fill_names("string(show_%forms(cells[1].compute), \" \", show_%forms(make_%forms()))", start), cells, 0)
+end
+
+# The fields get another order, and then an edit writes the old order again, which is good.
+@noinline function check_orders(versions::Vector{Int}, start::String)
+    cells = check_refused_forms(versions, start, OTHER_ORDERS, STRUCTS)
+    good = make_version(fill_names(combine_texts([STRUCTS, "\n\n@noinline function get_%depth()\n    return 5\nend"]), start))
+    for now in [good, versions[1], versions[2], good]
+        change_and_check(now)
+        check_text(show_old_and_new(cells, start), combine_texts([FORMS_PICTURE, " ", FORMS_PICTURE]))
+    end
+    return true
+end
+
+@noinline function list_file_versions()
+    return [get_first_version(), change_to_text(OTHER_SCALE)]
+end
+
+# The file has no one of the structs with these names.
+@noinline function list_new_versions()
+    return [change_to_text(fill_names(FORMS_TEXT, "New")), change_to_text(OTHER_SCALE)]
+end
+
+function check_orders_of_file()
+    return check_orders(list_file_versions(), "")
+end
+
+function check_orders_of_new_code()
+    return check_orders(list_new_versions(), "New")
+end
+
+function check_field_name_of_file()
+    return length(check_refused_forms(list_file_versions(), "", [("Only", OTHER_ONLY)], OTHER_MARKS)) == 1
+end
+
+function check_field_name_of_new_code()
+    return length(check_refused_forms(list_new_versions(), "New", [("Only", OTHER_ONLY)], OTHER_MARKS)) == 1
+end
+
+function check_field_name_of_made_type_of_file()
+    return length(check_refused_forms(list_file_versions(), "", [("Lone", OTHER_LONE)], OTHER_MARKS)) == 1
+end
+
+function check_field_name_of_made_type_of_new_code()
+    return length(check_refused_forms(list_new_versions(), "New", [("Lone", OTHER_LONE)], OTHER_MARKS)) == 1
+end
+
+# An edit deletes a call of a made type, and another method for the same count of values stays.
+function check_deleted_call_of_file()
+    first = get_first_version()
+    cells = Cell[]
+    call = "string(call_open(make_cup(2.5), 3, 4), make_cup(1)(hide_value(3)))"
+    check_text(run_text(call, cells, 0), "two 3 4 2.5one 3 1")
+    version = delete_definition("(::Cup)(Int, Int)")
+    change_and_check(version)
+    check_text(run_text(call, cells, 0), "openone 3 1")
+    last = delete_definition("(::Cup)(Any, Any)")
+    change_and_check(last)
+    check_text(run_text("call_open(make_cup(2.5), 3, 4)", cells, 0), "no method")
+    for index in 1:2
+        change_and_check(first)
+        check_text(run_text(call, cells, 0), "two 3 4 2.5one 3 1")
+        change_and_check(version)
+        check_text(run_text(call, cells, 0), "openone 3 1")
+    end
+    return true
+end
+
+# The same before the first value and the first new code.
+function check_deleted_call_alone()
+    change_and_check(delete_definition("(::Cup)(Int, Int)"))
+    return check_text(run_text("call_open(make_cup(2.5), 3, 4)", Cell[], 0), "open")
+end
+
+# The struct is no `mutable struct` any more, so the edit takes away the method that writes a field too.
+function check_deleted_writer()
+    make_version("struct Counter{T}\n    count::Int\n    value::T\nend")
+    version = delete_definition("touch_counter(Counter)")
+    check_text(get_refusal(version), "the struct Counter has other fields")
+    check_text(run_text("begin\n    counter = make_counter(2.5)\n    string(touch_open(counter), counter.count, counter.value)\nend", Cell[], 0), "182.5")
+    change_and_check(make_version(join_texts(["mutable struct Counter{T}\n    count::Int\n    value::T\nend", "@noinline function touch_counter(counter::Counter)\n    counter.count += 2\n    return 2\nend", OTHER_SCALE], "\n\n")))
+    check_text(run_text("touch_open(make_counter(2.5))", Cell[], 0), "2")
+    return check_text(draw_picture(), "circle 7.5, square 4, red, green, work 11")
+end
+
+# Only new code makes the closure, in a version that the program left before and came back to. The closure lives on in the next version.
+function check_closure_after_way_back()
+    first = get_first_version()
+    second = change_to_text(OTHER_SCALE)
+    cells = Cell[]
+    texts = ["string(make_cup(2.5)(hide_value(3)))", "string(call_open(make_cup(1), 3, hide_value('a')))", "string(make_cup(1)(3, 4, hide_value(5)))"]
+    for index in 1:3
+        check_text(run_text(combine_texts(["begin\n    push!(cells, Cell(() -> ", texts[index], "))\n    1\nend"]), cells, 0), "1")
+        for version in [first, second, first]
+            change_and_check(version)
+            check_text(call_cell(cells[1]), "one 3 2.5")
+            check_text(index < 2 ? "open" : call_cell(cells[2]), "open")
+            check_text(index < 3 ? "three" : call_cell(cells[3]), "three")
+        end
+        change_and_check(rem(index, 2) == 0 ? second : first)
+    end
+    return true
+end
+
+const STRUCT_CHECKS = Any[check_orders_of_file, check_orders_of_new_code, check_field_name_of_file, check_field_name_of_new_code, check_field_name_of_made_type_of_file,
+                          check_field_name_of_made_type_of_new_code, check_deleted_call_of_file, check_deleted_call_alone, check_deleted_writer, check_closure_after_way_back]
+
+# The file reaches each struct and each function, so the process has them from the start.
+@noinline function use_structs(count::Int)
+    if count > 0
+        cup = make_cup(count)
+        write_text(1, string(call_open(cup, count, count), can_call(cup), cup(count), cup(count, count, count), touch_open(make_counter(count)), show_forms(make_forms())))
+    end
+end
+
+function run_struct_checks()
+    use_structs(length(get_environment("GIULIA_USE_STRUCTS")))
+    run_checks(STRUCT_CHECKS)
+end

@@ -45,7 +45,7 @@ A `ChangeException` has the reason as its `message`. Nothing changed then.
 | a function that waits on a stack has other code in the new version. The message names the function and the task. | try again when the function returned, for example in the next frame |
 | the program of the number does not have a function that waits. It belongs to another branch. | give the number of a version of this program |
 | the function that the file of the program starts with reaches an error in the new version, which another agent left there. The message names the definition and its errors. | repair the definition with an edit, and change to its version |
-| a struct has other fields, or other types above it. This is also so for a struct with type parameters such as `Wrap{T}`, when only the run made its types | give the new struct another name, because the process has objects of the old one |
+| a struct has other fields, or other types above it. Fields in another order are other fields, and so is a field with another name, unless `giulia rename` gave it this name. This is also so for a struct with type parameters such as `Wrap{T}`, when only the run made its types | give the new struct another name, because the process has objects of the old one |
 | a scoped value has another type than in a version that ran, also when a version between them did not have it | give the new constant another name, because `with` can hold a value of the old type. A definition that was deleted and written again is a new scoped value |
 | the build has no list of what its code read | build the program again |
 | a hook of new code or of an edit runs | wait for the end of this work |

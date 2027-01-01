@@ -681,7 +681,7 @@ function gather_codes!(new_code::NewCode, set::CodeSet, slots::Vector{Int}, has_
                 end
             end
         else
-            text = find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
+            text = find_direct_text!(program, slot)
             if !has_slot_code(program, text)
                 add_code!(set, slot, number, WAITING_CODE)
                 continue
