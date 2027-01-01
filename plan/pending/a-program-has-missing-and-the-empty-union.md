@@ -411,6 +411,8 @@ keeps `Missing` beside the nearest type there, as `Nothing`, and eight test file
 
 ## 8. The state of the third and the fourth join on 2026-12-31
 
+**Both joins are on `main` since 2027-01-01 18:51,** as parts of the fifth join (fa47fe0ff, 39 of 39 jobs green). They had no land of their own. The user said "yes, land and push the fifth join". The rest of this section is the state before that land.
+
 Both joins are finished, and nothing of them is on `main`. The land of each one needs the word of the owner. The third join goes first, then the fourth.
 
 | | Third join | Fourth join |
@@ -448,7 +450,7 @@ The runs tested a merge with `main`, and its content is equal to the content of 
 
 ## 9. The sixth join on 2027-01-01
 
-The branch `joined-language-6-next` has the fourth join and the parts of other sessions that came after it. It is a preparation: nothing of it goes to `main` before the third and the fourth join. It has no seed of its own yet. The branch `joined-language-6-trial` has a seed of one round for runs at GitHub, and no measure comes from it.
+The branch `joined-language-6-next` has the fourth join and the parts of other sessions that came after it. The branch `joined-language-6-both` has the fifth join too, and it is the source of the seed and of the land. It has no seed of its own yet. The branch `joined-language-6-trial` has a seed of one round for runs at GitHub, and no measure comes from it.
 
 **The first complete run at GitHub,** 53127245773, tested 87a64deb2 with the trial seed. 11 jobs were red. The last column names the test that finds the cause on this computer before a run.
 
@@ -488,7 +490,7 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | a call that leaves out a default value has the written result type of its method: fault 688 | 16081f3b6 | merged, ee3862d1d |
 | `functions-beside-the-library`: `Text` has one method of `show` | 1fe21656d | merged, 7672f9e34. be337918e made an executable beside the library 29 functions larger, and `ExecutableSlotsTest` permits 25. Now it is exactly 25, so each new type of the library with a method of `show`, `==` or `hash` needs this test |
 | `space-behind-a-dotted-sign`: no space stands before the list of `.-(a, b)`, fault 696 | 254959d1e | merged, f7d98a4c9 |
-| `tilde-in-the-comparison`: the comparison of the readers knows `~` with one value, and `[a ~b]` and `[a -1 [b]]` are as in Julia, faults 694 and 695 | 9c284f4c6 | merged, 9537510ea |
+| `tilde-in-the-comparison`: the comparison of the readers knows `~` with one value, and `[a ~b]` and `[a -1 [b]]` are as in Julia, faults 694 and 695 | 9c284f4c6, 3dd8b333c | merged, 9537510ea and the merge after 0aed73ef4. The first state made `ReaderComparisonTest` and `ReaderProgramTest` red: the printer wrote `[a (-1) [b]]` without its parentheses, and two counts of the comparison were wrong. 42 rounds of `reader` are green on 3dd8b333c |
 | `ProcessServerTest` has the programs that a server, an instance and an executable start | 0f558cdc3 | `ProcessTest` needed 97 % of its limit, and it needs 59 % now |
 | the key of the prepared store has the server of the build | f3692d87e | A build keeps the numbers of its functions from the build before it. So the same files can give another compiler hash, and the tests took a store of the other one |
 | `types-with-parts-of-the-run`: a tuple type, a union, a new list and a type behind a variable take a type that only the run knows, fault 670 | 9af67c941 | merged, 65e928138. `TupleTypeTest` needed 84 to 97 % of its limit, so `TupleTypeUseTest` has a part of its checks (0aed73ef4) |
