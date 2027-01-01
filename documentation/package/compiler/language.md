@@ -68,7 +68,8 @@ end
 - **A default value is a part of the method.** The call `f(1)` of `f(a::Int, b::Int = g(a))` runs `g(a)`, so the rule of a set holds for each default value too, also for the own `keeps` of
   a method.
 
-A default value can use the arguments before it, and its type must fit the type of its argument. A method with default values is also a method
+A default value can use the arguments before it, and its type must fit the type of its argument. When only the run knows the type of the value, as in
+`f(items::Vector{Any}, size::Int = items[1])`, the call without this argument selects its method with the value, and it throws a `MethodError` when no method takes it. A method with default values is also a method
 for each shorter list of values: `f(a::Int, b::Int = 2)` is also the method `f(Int)`, whose code computes `b = 2` and calls `f(a, b)`. So
 the call selects its method as in Julia, and the method with the fewest types wins. Such a method can not have the types of another method of
 the function, because Julia keeps only the later one of the two.
@@ -82,8 +83,8 @@ A call gives a keyword as `draw(text; size = 14)`, as `draw(text, size = 14)` or
 name of a keyword is no variable of the method that calls, so `draw(text, size = size)` can give the constant `size`. The
 values before the `;` select the method, and the keywords do not, as in Julia. But a call with keywords selects only among the methods that have
 a keyword, when one of them fits. A method without a keyword takes no call with one, also not when its default values lead to a method that has the keyword.
-A keyword that the call does not give gets its default value, which can use each argument before it. The order
-of the keywords in a call changes nothing.
+A keyword that the call does not give gets its default value, which can use each argument before it. When only the run knows the type of this value, as in `gap::Int = STYLE[:gap]`, the run tests it. The call computes each
+default value first, and then it throws a `MethodError` for one that does not fit, as in Julia. The order of the keywords in a call changes nothing.
 
 When the compiler knows the method, a call that gives a keyword that the method does not have, a value that never fits the type of its keyword, or no
 value for a keyword without a default value is an error at the call. With a value of an open type before the `;`, the method is selected
@@ -2885,8 +2886,7 @@ end
   and in a method with `declares(!makes)`, write a type for the argument, as in `item::Item`. The type of the result, as in `item.size::Int`, helps less, because the read still makes a box.
 - **A condition can not compute with such a field.** `requires(item.size * 2 < 10)` is an error when the type of `item` is not known, as for each other open value: the run selects the method of `*`, and this method can change something. The same holds for
   `provides(…)` and for a method with `keeps(!writes)`, `keeps(!outside_effect)` or `keeps(same_result)`. Write `item::Item`, `item.size::Int`, or `item isa Item &&` before the use.
-- **A place that needs a type that the compiler knows takes no such field.** Examples are the count in `Vector{Int}(undef, item.size)`, the text of `parse`, the second list of a `zip`, the time of a `sleep`, a value for C, a default value with a written type as in
-  `count::Int = item.size`, and the result of a test, of the start function of an executable and of `make_state()`. The error says what to write: `item.size::Int` for a value, and `::Bool` or `::Int` behind the arguments for a result.
+- **A place that needs a type that the compiler knows takes no such field.** Examples are the count in `Vector{Int}(undef, item.size)`, the text of `parse`, the second list of a `zip`, the time of a `sleep`, a value for C, and the result of a test, of the start function of an executable and of `make_state()`. The error says what to write: `item.size::Int` for a value, and `::Bool` or `::Int` behind the arguments for a result.
 - **For each other type of the value,** such as an abstract type `Item` of the program or `Union{Label,Point}`, the result has the type that the fields with this name have, in the structs that the value can be. When these fields have
   two types, it is the same type as for a call that selects one of two methods with these results.
 - **When no struct of the program has the field,** a use whose value can have each type gets a warning, because a tuple with names can have the name

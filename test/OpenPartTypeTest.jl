@@ -168,8 +168,6 @@ const WAY_ROWS = [
     (make_way_function("return Int(ccall((:strlen, OWN_LIBC), Csize_t, (Ptr{UInt8},), item.own_name))"), "C needs Ptr{UInt8}, the value gives Any; write its type behind it with `::`",
      "item.own_name" => "item.own_name::String", WAY_CALLS, "2"),
     (make_way_function("name = item.own_name\nreturn Int(ccall((:strlen, OWN_LIBC), Csize_t, (Ptr{UInt8},), name))"), "C needs Ptr{UInt8}, name gives Any; test it with `isa` first", "return" => "return !(name isa String) ? 0 :", WAY_CALLS, "2"),
-    ("function use(item, count::Int = item.own_size)\n return count\nend", "the argument count needs Int, the value gives Any; write its type, as in `item.own_size::Int`", "item.own_size" => "item.own_size::Int", WAY_CALLS, "3"),
-    ("function use(item; count::Int = item.own_size)\n return count\nend", "the keyword count needs Int, the value gives Any; write its type, as in `item.own_size::Int`", "item.own_size" => "item.own_size::Int", WAY_CALLS, "3"),
     ("function test_flag()\n return hide(true)\nend", "a test gives a Bool, test_flag() gives Any; write `::Bool` behind its arguments", "test_flag()" => "test_flag()::Bool", ["test_flag()"], "true"),
     ("function Base.isequal(a::Own, b::Own)\n return a.part.own_flag\nend", "a method of `Base.isequal` gives a Bool, the value gives Any; write `::Bool` behind its arguments", "b::Own)" => "b::Own)::Bool",
      ["isequal(Own($WAY_ITEM), Own(1))", "isequal(Own($WAY_TUPLE), Own(1))"], "true"),

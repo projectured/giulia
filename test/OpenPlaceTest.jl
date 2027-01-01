@@ -1,0 +1,160 @@
+# A value of an open type at a place that needs another type: the default value of a keyword, the count of a new array, `sleep` and `errormonitor`, and a later list of a `zip`. The run tests the value there, and each result and each exception is that of stock Julia.
+
+load_helpers("LibraryCalls")
+
+const PLACE_LIBRARY = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl")
+
+const PLACE_START = """
+    # The same value, for a caller that does not know its type.
+    function hide(value)::Any
+        return value
+    end
+    # A `MethodError` of a default value names a hidden method of Julia, so only its type is compared.
+    function describe_error(exception)::String
+        if exception isa MethodError
+            return "MethodError"
+        end
+        return string(exception)
+    end
+    """
+
+"The runs of some expressions in a program, each one with its expression as the name: the text of the value, or that of the exception."
+function make_place_runs(expressions)
+    return join("function run_$number(text::String)::String\n    try\n        return string($expression)\n    catch exception\n        return describe_error(exception)\n    end\nend\n"
+                for (number, expression) in enumerate(expressions))
+end
+
+"The expressions that the check refuses or whose text or exception is another one in stock Julia."
+function find_place_differences(methods, expressions)
+    text = PLACE_START * methods * make_place_runs(expressions)
+    errors = find_errors(ask_about(PLACE_LIBRARY * text))
+    isempty(errors) || return errors
+    differences = find_differences(text, ["run_$number" => "" for number in eachindex(expressions)]; known_text = PLACE_LIBRARY)
+    return [(expressions[parse(Int, chopprefix(name, "run_"))], expected, result) for ((name, _), expected, result) in differences]
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the default value of a keyword
+
+const DEFAULT_METHODS = """
+    const STYLE = Dict{Symbol,Any}(:gap => 4, :name => "line", :none => nothing, :part => 2.5)
+    get_style(name::Symbol) = STYLE[name]
+    struct Mark
+        size::Int
+    end
+    # Write the name of a default value into the list of those that the call computed.
+    function see(seen::Vector{Any}, name::Int, value)::Any
+        push!(seen, name)
+        return value
+    end
+    function make_row(; gap::Integer = get_style(:gap))
+        return gap + 1
+    end
+    function make_named(name::Symbol; gap::Int = get_style(name))
+        return gap + 1
+    end
+    function make_either(name::Symbol; gap::Union{Nothing,Int} = get_style(name))
+        return gap === nothing ? 0 : gap + 1
+    end
+    function make_wide(name::Symbol; gap = get_style(name), other::Any = get_style(name))
+        return (gap, other)
+    end
+    function make_two(first, second, seen = Any[]; one::Int = see(seen, 1, first), two::String = see(seen, 2, second))
+        return (one, two)
+    end
+    function make_next(first; one::Int = first, two::Int = one + 1)
+        return one + two
+    end
+    function make_rest(first; one::Int = first, others...)
+        return (one, length(others))
+    end
+    function make_rest_of(first::T, second; one::T = second, others...) where {T}
+        return (one, length(others))
+    end
+    function make_mark(first; mark::Mark = first, count::Int = 1)
+        return mark.size + count
+    end
+    function make_list(first::Vector{T}; one::T = first[1], other::Int = hide(5)) where {T}
+        return (one, other)
+    end
+    function make_text(first::Union{Nothing,Int}; size::Int = first)
+        return string(size)
+    end
+    function make_closure(first)
+        draw = (x; size::Int = hide(first)) -> x + size
+        return draw(1)
+    end
+    function make_short(first, second)
+        draw = (x, size::Int = hide(first); wide::String = hide(second)) -> string(x + size, wide)
+        return draw(1)
+    end
+    function make_both(first, second = first; size::Int = second)
+        return size
+    end
+    function count_seen(run)
+        seen = Any[]
+        text = try
+            string(run(seen))
+        catch exception
+            describe_error(exception)
+        end
+        return (text, seen)
+    end
+    """
+
+const DEFAULT_CALLS = ["make_row()", "make_row(gap = get_style(:gap))", "make_row(gap = get_style(:name))", "make_row(; hide((gap = 7,))...)", "make_row(; hide((;))...)", "make_row(; hide((gap = \"a\",))...)",
+    "make_named(:gap)", "make_named(:name)", "make_named(:none)", "make_named(:part)", "make_named(:name; gap = 2)", "make_named(hide(:gap))", "make_named(hide(:name))", "make_named(:name; hide((;))...)",
+    "make_either(:gap)", "make_either(:none)", "make_either(:name)", "make_wide(:gap)", "make_wide(:name)",
+    "make_two(1, \"b\")", "count_seen(seen -> make_two(1, \"b\", seen))", "count_seen(seen -> make_two(\"a\", \"b\", seen))", "count_seen(seen -> make_two(1, 2, seen))", "count_seen(seen -> make_two(\"a\", 2, seen; one = 3))",
+    "make_next(1)", "make_next(hide(1))", "make_next(hide(\"a\"))", "make_next(hide(1.5); two = 2)", "make_rest(hide(1))", "make_rest(hide(1); other = 2)", "make_rest(hide(\"a\"); other = 2)", "make_rest_of(1, 2)", "make_rest_of(1, \"a\")", "make_rest_of(1, 2; other = 3)", "make_rest_of(1, 2.5; other = 3)", "make_rest_of(1, 2; hide((other = 3,))...)",
+    "make_mark(Mark(3))", "make_mark(hide(Mark(3)))", "make_mark(hide(3))", "make_mark(hide(3); mark = Mark(1))", "make_list([1])", "make_list([1.5])", "make_list(hide([1]))",
+    "make_text(3)", "make_text(nothing)", "make_text(hide(3))", "make_text(hide(nothing))", "make_closure(1)", "make_closure(\"a\")", "make_closure(hide(2))", "make_short(1, \"b\")", "make_short(1, 2)", "make_short(\"a\", \"b\")",
+    "make_both(1)", "make_both(hide(1))", "make_both(1, hide(2))", "make_both(1, hide(\"a\"))"]
+
+@testset "the default value of a keyword can have an open type" begin
+    @test find_place_differences(DEFAULT_METHODS, DEFAULT_CALLS) == []
+    # A value that never fits is an error of the method.
+    messages = [message for (_, _, message) in find_errors(ask_about(PLACE_LIBRARY * PLACE_START * "function f(; size::Int = \"a\")\n    return size\nend\nfunction g(size::Int = \"a\")\n    return size\nend\n"))]
+    @test length(messages) == 2 && all(contains("needs Int"), messages)
+end
+
+# The call without an argument before the `;` selects its method with the default value, so another method can take the value.
+const ARGUMENT_METHODS = """
+    abstract type Items
+    end
+    struct Empty <: Items
+    end
+    struct Cell <: Items
+        value::Int
+        next::Items
+    end
+    function read_value(items::Items, state::Cell = items)
+        return state.value
+    end
+    function make_caret(list, index::Integer = length(list), other::Int = index)
+        return string(index, " ", other)
+    end
+    function choose(list, size::Int = list[1])::Int
+        return size + 1
+    end
+    function choose(list, size::String)::String
+        return string("text ", size)
+    end
+    function choose_more(list, size::Int = list[1]; gap::Int = list[2])::Int
+        return size + gap
+    end
+    function choose_more(list, size::Float64; gap::Float64 = 0.5)::Float64
+        return size + gap
+    end
+    function choose_part(list::Vector{T}, size::T = hide(list[1])) where {T}
+        return string(typeof(size), " ", size)
+    end
+    """
+
+const ARGUMENT_CALLS = ["read_value(Cell(4, Empty()))", "read_value(Empty())", "read_value(hide(Cell(4, Empty())))", "read_value(Empty(), Cell(3, Empty()))", "make_caret([1, 2])", "make_caret(hide([1, 2]))", "make_caret(hide(\"abc\"))",
+    "make_caret([1], 5)", "make_caret([1], hide(5))", "make_caret([1], hide(\"a\"))", "choose([1])", "choose(Any[1])", "choose(Any[\"a\"])", "choose(Any['a'])", "choose(hide(Any[\"a\"]))", "choose([1], \"b\")",
+    "choose_more(Any[1, 2])", "choose_more(Any[1, 2.5])", "choose_more(Any[1.5, 2])", "choose_more(Any[1.5, 2]; gap = 1.0)", "choose_more(Any[1.5, 2]; gap = 1)", "choose_more(Any[1, 2]; gap = hide(3))", "choose_part([1, 2])", "choose_part([\"a\"])",
+    "choose_part(Any[1.5])"]
+
+@testset "the default value of an argument before the `;` can have an open type" begin
+    @test find_place_differences(ARGUMENT_METHODS, ARGUMENT_CALLS) == []
+end

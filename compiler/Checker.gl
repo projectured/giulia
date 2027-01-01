@@ -979,7 +979,7 @@ function check_function_once!(checker::FunctionChecker)
         type = find_argument_type!(checker, get_variable_type(program.names, typed.children[1].name), argument)
         if length(typed.children) == 2 && !runs_exact_code(checker)
             count = length(checker.variables)
-            check_fits!(checker, typed.children[2], type, describe_argument(program.names, argument, place))
+            check_default_fits!(checker, argument, place, type)
             remove_variables!(checker, count)
         end
         add_argument!(checker, typed.name, type)
@@ -3374,6 +3374,16 @@ function check_found_type!(checker::FunctionChecker, node::Node, found::Int, typ
     elseif found != 0 && found != type
         add_check_error!(checker, node, combine_texts([user, " needs ", get_text(checker.program.names, type), ", ",
             describe_value(checker, node), " gives ", get_text(checker.program.names, found)]))
+    end
+end
+
+# Check that the default value of an argument can fit its type. The run tests a value of an open type: the small code of a method does so for a keyword (`tests_default_value`), and the code of a closure for each
+# argument (`TESTED_VALUE`). For an argument of a method before the `;`, the call without it selects its method with the default value (`make_default_tree`).
+function check_default_fits!(checker::FunctionChecker, argument::Node, place::Int, type::Int)
+    value = get_argument(argument).children[2]
+    found = find_value_type!(checker, value)
+    if found == 0 || !is_open_type(checker.program, found) || !can_meet(checker.program, found, type)
+        check_found_fits!(checker, value, found, type, describe_argument(checker.program.names, argument, place))
     end
 end
 

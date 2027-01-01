@@ -519,7 +519,7 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
         variable = make_name_node(keyword.name)
         declared = keyword.children[1].name
         place = find_number_place(given, keyword.name)
-        if place == 0 && length(keyword.children) == 2 && is_exact_slot(names, slot)
+        if place == 0 && tests_default_value(names, slot, keyword)
             push!(statements, make_node(NODE_ASSIGNMENT, declared, [variable, keyword.children[2]]))
             push!(untested, keyword)
         elseif place == 0 && length(keyword.children) == 2
@@ -615,7 +615,7 @@ function make_list_code_tree(program::Program, slot::Int, tree::Node, arguments:
             push!(values, make_node(NODE_KEYWORD, NAME_DOTS, [make_other_names(names, index - 1)]))
         else
             push!(values, make_node(NODE_KEYWORD, keywords[index].name, [make_name_node(keywords[index].name)]))
-            if is_exact_slot(names, slot) && length(keywords[index].children) == 2
+            if tests_default_value(names, slot, keywords[index])
                 push!(untested, keywords[index])
             end
         end
@@ -691,15 +691,24 @@ function make_keyword_test(keyword::Node, exception::Node)
     return make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_NOT, [test]), throw_block, make_node(NODE_BLOCK, 0, Node[])])
 end
 
+# Whether a small code tests the default value of a keyword. The check of a method refuses a value that never fits, but not one of an open type, such as `gap::Int = STYLE[:gap]`, and it does not
+# know a type with a type parameter. So only a literal in a method without type parameters needs no test. The machine code has nothing of a test that always holds.
+function tests_default_value(names::TextTable, slot::Int, keyword::Node)
+    return length(keyword.children) == 2 && keyword.children[1].name != NAME_ANY && (is_exact_slot(names, slot) || !is_literal(keyword.children[2]))
+end
+
 # The exception for a default value that does not fit its keyword: a `MethodError` with all values. Julia computes each default value first, and then its hidden method with the
-# body does not take the values. The check of a method finds such a default value, but not when its type has a type parameter. So an exact code has a test for each default
-# value, and the machine code has nothing of it when the value always fits.
+# body does not take the values.
 function make_default_error(program::Program, slot::Int, values::Vector{Node})
     names = program.names
     given = Node[]
     types = Int[]
     for value in values
-        push!(given, make_name_node(value.name))
+        if value.kind == NODE_KEYWORD
+            push!(given, copy_tree(value.children[1]))           # of `others...`, it is the tuple with the other keywords
+        else
+            push!(given, make_name_node(value.name))
+        end
         push!(types, NAME_ANY)
     end
     call = get_slot!(names, find_function_name(program, get_positional_slot(names, get_general_slot(names, slot))), types)
