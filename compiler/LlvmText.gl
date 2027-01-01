@@ -3287,13 +3287,13 @@ function write_typed_value!(writer::LlvmWriter, node::Node)
         return write_run_conversion!(writer, value, node.children[1].type, write_type_number!(writer, node.children[2].name), node.type)
     elseif node.name != PLACED_VALUE && !is_subtype(writer.checker.program, type, test)
         note_node!(writer, node)
-        write_type_check!(writer, value, type, test)
+        write_type_check!(writer, value, type, test, node)
     end
     return write_converted!(writer, value, type, node.type)
 end
 
-# Throw a `TypeError` for a value of the type `type` that does not have the type `test`.
-function write_type_check!(writer::LlvmWriter, value::String, type::Int, test::Int)
+# Throw a `TypeError` for a value of the type `type` that does not have the type `test`, or the `MethodError` of a default value.
+function write_type_check!(writer::LlvmWriter, value::String, type::Int, test::Int, node::Node)
     number = make_label_number!(writer)
     is_good = ""
     if is_run_type(writer.checker, test)
@@ -3303,10 +3303,15 @@ function write_type_check!(writer::LlvmWriter, value::String, type::Int, test::I
     end
     add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %wrong", number])
     add_label!(writer, "wrong", number)
-    address = add_value!(writer, ["ptrtoint ptr ", write_converted!(writer, value, type, NAME_ANY), " to i64"])
-    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_TYPE), ", i64 ", address, ", i64 ",
-        write_type_number!(writer, test), ")"])
-    add_line!(writer, ["unreachable"])
+    if node.kind == NODE_TYPED_VALUE && node.name == TESTED_VALUE
+        message = get_number!(writer.checker.program.names, "the default value does not fit its argument")
+        write_method_stop!(writer, make_default_stop(writer.checker, node, message), [value])
+    else
+        address = add_value!(writer, ["ptrtoint ptr ", write_converted!(writer, value, type, NAME_ANY), " to i64"])
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_TYPE), ", i64 ", address, ", i64 ",
+            write_type_number!(writer, test), ")"])
+        add_line!(writer, ["unreachable"])
+    end
     add_label!(writer, "fits", number)
 end
 

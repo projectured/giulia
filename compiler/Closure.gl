@@ -1083,7 +1083,7 @@ end
 function list_made_defaults(statements::Vector{Node})
     values = Node[]
     for statement in statements
-        if statement.kind == NODE_ASSIGNMENT && statement.children[2].kind == NODE_TYPED_VALUE && statement.children[2].name == PLACED_VALUE
+        if statement.kind == NODE_ASSIGNMENT && statement.children[2].kind == NODE_TYPED_VALUE && statement.children[2].name >= PLACED_VALUE
             push!(values, statement.children[2].children[1])
         elseif statement.kind == NODE_IF && length(statement.children[3].children) == 1 && statement.children[3].children[1].kind == NODE_ASSIGNMENT
             push!(values, statement.children[3].children[1].children[2])

@@ -2497,7 +2497,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_make!(facts, checker, node.type, node)
             return value
         elseif node.name != PLACED_VALUE && !is_subtype(program, node.children[1].type, node.children[2].name)
-            add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+            add_throw!(facts, checker, node.name == TESTED_VALUE ? NAME_METHOD_ERROR : NAME_TYPE_ERROR, node)
             add_type_test_step!(facts, checker, node.children[1].type, node.children[2].name, NAME_DECLARE, node)
         end
         value = place_value!(facts, checker, value, node.children[1].type, node.type, node)

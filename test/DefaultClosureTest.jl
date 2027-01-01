@@ -50,6 +50,36 @@ const DEFAULT_CLOSURE_HEAD = TEXT_FUNCTIONS * """
         add = value -> value + count
         return add(1)
     end
+    function show_call(action)
+        try
+            return string(action())
+        catch exception
+            return string(typeof(exception))
+        end
+    end
+    # For some types of `value`, the default value has no result. Julia finds this only in a call that does not give the argument.
+    function end_with(value::T, is_given::Bool) where {T}
+        add = (text, ending = value.text) -> string(text, ending)
+        return is_given ? add("a", "b") : add("a")
+    end
+    function add_field(value::T, is_given::Bool) where {T}
+        function add(count::Int; text = value.text, step::Int = 2)
+            return string(count + step, text)
+        end
+        return is_given ? add(1; text = "b") : add(1)
+    end
+    function add_typed(value::T, is_given::Bool) where {T}
+        add = (count; step::Int = value) -> count + step
+        return is_given ? add(1; step = 2) : add(1)
+    end
+    function add_item(values::Vector{T}, place::Int) where {T}
+        add = (count, step::Int = values[place]) -> count + step
+        return add(1)
+    end
+    function make_stopped(value::T) where {T}
+        add = (count, text = value.text; size = value.size) -> count
+        return "made"
+    end
     function call_twice(action)
         action()
         return action()
@@ -223,6 +253,11 @@ const DEFAULT_CLOSURES = [
     "type_parameter" => "return string(keep_in_type(size, Int[]), \" \", keep_in_type(text, [\"a\", \"b\"]))",
     "empty_list" => "return string(make_empty(size)(1), \" \", make_empty(text)(1, [\"a\"]), \" \", call_counts(make_empty(text)))",
     "same" => "make = (a::Int) -> (b = a) -> b\nreturn string(make(1) === make(1), make(1) === make(2), make(size)())",
+    "stops_argument" => "return string(end_with(Label(text), false), \" \", show_call(() -> end_with(size, false)), \" \", end_with(Label(text), true), \" \", end_with(size, true))",
+    "stops_keyword" => "return string(add_field(Label(text), false), \" \", show_call(() -> add_field(size, false)), \" \", add_field(Label(text), true), \" \", add_field(size, true))",
+    "stops_type" => "return string(add_typed(size, false), \" \", show_call(() -> add_typed(text, false)), \" \", add_typed(size, true), \" \", add_typed(text, true))",
+    "stops_item" => "return string(add_item([size, 2], 1), \" \", add_item(Any[size, text], 1), \" \", show_call(() -> add_item(Any[size, text], 2)), \" \", show_call(() -> add_item([text], 1)))",
+    "stops_without_call" => "return string(make_stopped(size), \" \", make_stopped(Label(text)))",
     "fails_known" => "give = (a, b = div(1, a)) -> a + b\nreturn string(give(size))",
     "fails_count" => "give = hide((a, b = 2) -> a + b)\nreturn string(give())",
     "fails_type" => "give = hide((a::Int, b = 2) -> a + b)\nreturn string(give(text))"]
@@ -265,5 +300,17 @@ end
             ("give = (a, b = a + \"b\") -> a\nreturn give(1, 2)", 2, "`+` needs a value of an exact type, a gives Any; test it with `isa` first"),
             ("task = Task((a, b = 1) -> a)\nreturn 1", 2, "write `Task(f)`, where `f` is a function without arguments, as in `Task(() -> value)`; the value gives Closure {1, use(Int)}"))
         @test find_messages(statements) == [("use(Int)", line, message)]
+    end
+end
+
+# The check of the code for exact types puts a stop at the error, and the argument must keep its name and its type.
+@testset "a default value with an error in a method with a type parameter that a function calls" begin
+    for (statement, message) in (
+            ("inner(y; step = missing_name(1)) = 1", "there is no function or struct missing_name"),
+            ("inner = (y; step = missing_name(1)) -> 1", "there is no function or struct missing_name"),
+            ("inner = (y, step = missing_name(1)) -> 1", "there is no function or struct missing_name"),
+            ("inner(y; step::Int = \"a\") = 1", "the keyword step needs Int, the value gives String"))
+        text = "function use(x::P) where {P}\n    $statement\n    return inner(x)\nend\nfunction call_it()\n    return use(1)\nend\n"
+        @test find_errors(ask_about(text)) == [("use(Any)", 2, message)]
     end
 end
