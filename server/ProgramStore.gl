@@ -68,6 +68,7 @@ mutable struct ProgramStore
     safety_level::Int                        # the level that a request gave the program, or -1 for the level of the process; only -1 writes states
     kept_obstacles::KeptObstacles            # the functions that can not run, as the last search found them
     needed_slots::NeededSlots                # the slots without a definition that the definitions need, as the last search found them
+    checked_slots::NeededSlots               # the same for those that the check of the program asks about
     turn::Int                                # how many times the memory took what other requests can have written into the store
     replaced_size::Int                       # the bytes of the texts that an input had before another text, since `drop_unused_answers!`
     new_versions::NumberMap                  # the version of each definition that the last edit changed, by its place in `things`, from `number_definitions!` on
@@ -75,7 +76,7 @@ end
 
 function make_program_store()
     return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], Int[], make_number_map(),
-                        0, String[], make_number_map(), StoredQuestion[], make_number_map(), Vector{Int}[], make_number_map(), StoredThing[], Int[], Int[], 0, 0, Int[], -1, make_kept_obstacles(), make_needed_slots(), 0, 0,
+                        0, String[], make_number_map(), StoredQuestion[], make_number_map(), Vector{Int}[], make_number_map(), StoredThing[], Int[], Int[], 0, 0, Int[], -1, make_kept_obstacles(), make_needed_slots(), make_needed_slots(), 0, 0,
                         make_number_map())
 end
 
