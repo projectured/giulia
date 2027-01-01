@@ -27,7 +27,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `chomp` | a text or a part of a text; it gives the text without one end of a line |
 | [library/codeunits.gl](../../../library/library/codeunits.gl) | `codeunits` | a text or a part of a text, as [a list of its bytes](#the-bytes-of-a-text) |
 | | `sizeof(units)` | the value of `codeunits` |
-| | `unsafe_wrap(Vector{UInt8}, text)` | a `String`: an array with [a copy of its bytes](#the-bytes-of-a-text) |
+| | `unsafe_wrap(Vector{UInt8}, text)` | a `String`: an array with [a copy of its bytes](#the-bytes-of-a-text). With an address of C, each call stops. |
 | [library/eachsplit.gl](../../../library/library/eachsplit.gl) | `eachsplit` | the same values and keywords as `split`. The loop finds each part when it needs it. The value also goes into `first`, `collect` and [each fold](#one-list-from-many-values). |
 | | `pairs(text)` | the places and the characters of a text, for a loop. `pairs` of a list and of a tuple stands [below](#the-items-of-a-list-as-entries). |
 | [library/encoding.gl](../../../library/library/encoding.gl) | `bytes2hex`, `base64encode` | a list of bytes, for `base64encode` also a text. Julia has `base64encode` in the package `Base64`. |
@@ -54,6 +54,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `is_id_start_char`, `is_id_char` | a `Char`: whether a name in a program can start with it, and whether it can stand behind the start. Both are `false` for a character that `isvalid` refuses. |
 | | `ismalformed`, `isoverlong` | a `Char`: whether its bytes are no form of UTF-8, and whether they are more than its code point needs |
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
+| [library/grapheme.gl](../../../library/library/grapheme.gl) | `isgraphemebreak!` | a state and two characters that stand behind each other: [whether a new letter starts](#where-a-new-letter-starts) between them. Julia has it in `Base.Unicode` and does not export it. |
 | [library/operator.gl](../../../library/library/operator.gl) | `isoperator` | a `Symbol` or a text: whether it is an operator of the parser of Julia. Julia does not export this name and the next one. |
 | | `operator_precedence` | a `Symbol`: 1 to 17 for an operator between two values, from `=` to `.`, and 0 for each other name |
 | [library/version.gl](../../../library/library/version.gl) | `VersionNumber` | [the version of a program or of a package](#the-versions) from one, two or three numbers, from three numbers and the parts of a pre-release and of a build, from a tuple with these values, or from a text |
@@ -435,6 +436,25 @@ equal to `σ` and `ς`. The same script writes these tables from the answers of 
 - **The test** compares each number up to 2,097,151 with Julia. The last code point of Unicode is 1,114,111, and Julia answers for the numbers above it too. When a new version of Julia knows more characters, the
   test fails, and the script writes the tables again.
 
+## Where a new letter starts
+
+What a person sees as one letter can have more than one character: an `e` with an accent behind it, the two characters of a flag, or a family of three people. `isgraphemebreak!(state, one, other)` says
+whether a new letter starts between two characters that stand behind each other:
+
+```julia
+state = Ref(Int32(0))
+isgraphemebreak!(state, 'e', '\u0301')       # false: the accent belongs to the `e`
+isgraphemebreak!(state, '\u0301', 'a')       # true
+```
+
+- **The state** keeps what the characters before the two say, so a loop over a text needs one state for the whole text. It starts with `Ref(Int32(0))`, and its numbers are those of Julia. A start with
+  `Ref(Int32(1))` is right too when the first character is a letter or a digit of ASCII.
+- **A character that is not valid** is a letter of its own, and the state starts again behind it.
+- **The rules** are those of Unicode (UAX 29) in the version of Julia. A table of 8.2 KB has the class of each character, from [the script of the other tables](#the-tables-of-characters). An executable that
+  calls the function gets 11.3 KB larger.
+- **The comparison:** the results and the states are those of stock Julia for each code point behind a letter, and for 3,000,000 random series of seven characters.
+- **What is missing:** `graphemes(text)` and `isgraphemebreak(one, other)`.
+
 ## The versions
 
 `VersionNumber` is the type of Julia for a version such as `1.7.0`:
@@ -471,7 +491,8 @@ end
 into the list is an error. Two such lists are `===` when their texts are. Julia writes the name of its type with the module, as `Base.CodeUnits{UInt8, String}`.
 
 `unsafe_wrap(Vector{UInt8}, text)` gives an array with the bytes, for a function that takes only a `Vector{UInt8}`. *A write into this array does not change the text.* In Julia, the array has the memory of the text, and the manual
-of Julia says that nobody can write into it. The method for an address, `unsafe_wrap(Vector{UInt8}, pointer, count)`, is missing.
+of Julia says that nobody can write into it. `unsafe_wrap(Array, address, count)` with a `Ptr{UInt8}` stops the run, because Giulia has no array over the memory of C. `unsafe_load(address, place)` reads a value there, and
+`unsafe_string(address, size)` makes a text.
 
 ## A part of a list without a copy
 
@@ -725,7 +746,7 @@ tryparse(Int, "9223372036854775808")         # nothing
 BigInt(5)                                    # an error
 ```
 
-- **Each call that would make such a number stops,** so a program never gets a wrong number from it: `BigInt(x)`, `Int128(x)`, `UInt128(x)`, and `parse` and `tryparse` with one of these types. The message names the
+- **Each call that would make such a number stops,** so a program never gets a wrong number from it: `BigInt(x)`, `Int128(x)` and `UInt128(x)` with a number or a character, also when only the run knows the type of `x`, and `parse` and `tryparse` with one of these types. The message names the
   type and the value: `` `BigInt` is a type for numbers with more than 64 bits, which Giulia does not have, so it can not take 5 ``.
 - **`tryparse` stops for each text,** also for one that is no number. Julia gives `nothing` for such a text.
 - **The types have the place that they have in Julia:** `Int128` and `BigInt` are below `Signed`, and `UInt128` is below `Unsigned`. `isprimitivetype(Int128)` is `false`, and in Julia it is `true`.
@@ -833,13 +854,14 @@ end
   `UnitRange{Int}`. A number that does not fit into this type throws an `InexactError`, as in `Int8(-1):UInt64(1)`.
 - **An `Int` and a `UInt64` make no range.** The items are of the type `UInt64` in Julia, so write `UInt64(1):last` or `1:Int(last)`. This way each item of `1:count` is an `Int`, also when only the run knows the type of `count`, and the code of
   such a loop is fast.
+- **A range with a step** has items of the type `Int` when one of its ends is an `Int` and the other one is a `Bool` or a whole number of at most 32 bits. So `5:-1:UInt32(3)` and `UInt8(1):2:9` are a `StepRange{Int,Int}`, as in Julia. The step is an `Int`.
 - **The length of such a range and its places are of the type `Int`.** Julia gives the length of a range of `UInt64` as a `UInt64`. `sort`, `unique`, `reverse` and `view` give an array with the same items, where Julia gives a range.
 - **`items[range]` and `text[range]`** take a range of each of these types but `Bool`, as in `bytes[UInt32(2):UInt32(5)]`.
 - **`eachindex(text)`** gives the places where the characters of the text start, for a loop, `collect`, `length`, `first` and `last`.
 - **`range`** takes the start, the stop, the step and the length: `range(3; length = 4)`, `range(3, 10; step = 2)`, `range(3; step = 2, length = 4)` and `range(; stop = 8, length = 3)`. Its result has the type of Julia. The type of the
   call is a `Union` of the possible ranges, because the keywords decide it. `range(1, 10; length = 4)` has items of the type `Float64`, as in Julia, also for whole numbers.
   The start and the stop can be a `Bool` or a whole number of at most 32 bits, both of one type or one of them an `Int`: `range(0x01, 0x09; length = 3)` is `1.0:4.0:9.0`.
-- **What is missing:** a step for other types than `Int` and `Char`, `range` with a step or without a stop for other types than `Int` and `Float64`,
+- **What is missing:** a step of another type than `Int`, a range with a step whose two ends are no `Int` and no `Char`, `range` with a step or without a stop for other types than `Int` and `Float64`,
   `items[range] = others`, an array or an own list as the index of a tuple or of a text, an array of the type `Bool` as an index, and `view`. When only the run knows the types, such an index ends the run, and no `catch` takes this end.
 
 ## The ranges of `Float64`

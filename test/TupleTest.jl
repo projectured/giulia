@@ -386,6 +386,14 @@ const TYPED_PLACE_FORMS = ["first, second::Int = VALUE\nreturn join_shown(Any[fi
     end
 end
 
+@testset "a value with too few elements says how many it has" begin
+    values = ["3" => 1, "2.5" => 1, "0x07" => 1, "true" => 1, "'c'" => 1, "\"a\"" => 1, "\"\"" => 0, "1 => 2" => 2, "[7, 8]" => 2, "Any[7]" => 1, "(7,)" => 1, "(a = 7, b = 8)" => 2]
+    pairs = "struct Pair{A,B}\nfirst::A\nsecond::B\nend\nfunction Base.:(=>)(first::A, second::B) where {A, B}\nreturn Pair{A,B}(first, second)\nend\n"
+    runs = join("function run_$place(text::String)\nfirst, second, third = hide($value)\nreturn text\nend\n" for (place, (value, _)) in enumerate(values))
+    results = run_calls(compile_program(TUPLE_FUNCTIONS * pairs * runs), ["run_$place" => "a" for place in eachindex(values)])
+    @test [value => result.text for ((value, count), result) in zip(values, results) if result.text != "the index $(count + 1) is outside, the number of elements is $count"] == []
+end
+
 # Tuples together with the own methods of the operations, and with the variables that closures share.
 const TUPLES_AND_OTHERS = TUPLE_FUNCTIONS * """
     struct Color

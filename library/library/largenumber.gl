@@ -4,21 +4,33 @@
 struct Int128₅₈₉₅₅ <: Signed
 end
 
-function Int128₅₈₉₅₅(value)
+function Int128₅₈₉₅₅(value::Number)
+    error(describe_large_number(Int128, value))
+end
+
+function Int128₅₈₉₅₅(value::AbstractChar)
     error(describe_large_number(Int128, value))
 end
 
 struct UInt128₅₈₉₅₆ <: Unsigned
 end
 
-function UInt128₅₈₉₅₆(value)
+function UInt128₅₈₉₅₆(value::Number)
+    error(describe_large_number(UInt128, value))
+end
+
+function UInt128₅₈₉₅₆(value::AbstractChar)
     error(describe_large_number(UInt128, value))
 end
 
 mutable struct BigInt₅₈₉₅₇ <: Signed
 end
 
-function BigInt₅₈₉₅₇(value)
+function BigInt₅₈₉₅₇(value::Number)
+    error(describe_large_number(BigInt, value))
+end
+
+function BigInt₅₈₉₅₇(value::AbstractChar)
     error(describe_large_number(BigInt, value))
 end
 

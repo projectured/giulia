@@ -847,6 +847,7 @@ static const char MISSING_FORM_TYPE[] = "MissingFormError";
 typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyException;
 static EmptyException full_stack_exception, interrupt_exception;
 static int64_t get_program_type(int64_t type);
+static int64_t count_few_elements(char **table, char *value);
 static int64_t get_type_place(char **table, int64_t type);
 static void check_type_value(char **table, int64_t type);
 
@@ -886,8 +887,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     }
     case FAULT_INDEX:
     case FAULT_TEXT_BOUNDS:
-        if (kind == FAULT_TEXT_BOUNDS) fault.second = ((const Text *)second)->count;
-        else fault.second = is_tuple(table, (const char *)second) ? count_shown_parts(table, (const Tuple *)second) : ((const Array *)second)->count;
+        fault.second = kind == FAULT_TEXT_BOUNDS ? ((const Text *)second)->count : count_few_elements(table, (char *)second);
         set_fault(sprintf(fault_text, "the index %" PRId64 " is outside, the number of elements is %" PRId64, first, fault.second));
         break;
     case FAULT_DIVISION: set_fault(sprintf(fault_text, "a division by zero, or the smallest number divided by -1")); break;
