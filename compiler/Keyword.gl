@@ -299,9 +299,17 @@ function compute_default_result_type(program::Program, slot::Int)
             end
         end
     end
+    is_in_circle = length(program.worker.circle) > 0
+    end_result = NEVER_RESULT
+    if is_in_circle && has_return(code.children[3])
+        # In a circle no question has an answer after the first missing one, and the result type of an exact code can miss the answer about its own method.
+        end_result = find_end_result(program, slot, find_function_name(program, method))
+    end
     result = compute_method_result_type(program, slot, code)
-    if result == NEVER_RESULT && has_return(code.children[3])
+    if result == NEVER_RESULT && !is_in_circle && has_return(code.children[3])
         return find_end_result(program, slot, find_function_name(program, method))
+    elseif result == NEVER_RESULT
+        return end_result
     end
     return result
 end
@@ -309,7 +317,11 @@ end
 # How a method of default values ends when it gives no value: `NEVER_RESULT`, or `nothing` when the call at its end comes back without a value. This call selects a method of the
 # function `name` again, which can be another one than the definition. No call for a default value comes back without a value.
 function find_end_result(program::Program, slot::Int, name::Int)
-    for text in read_called_texts(ask(program, ASK_BODY, slot))
+    answer = ask(program, ASK_BODY, slot)
+    if program.worker.needed != 0 || answer == ""
+        return ""
+    end
+    for text in read_called_texts(answer)
         called = get_number!(program.names, text)
         call = called
         if has_slot_start(program.names, called, SELECT_SLOT_START)
