@@ -28,6 +28,7 @@ end
 const COLORS = make_colors()
 const MARKS = make_marks()
 const LEVEL = ScopedValue(1)
+const HIDDEN_NAMES = [describe_hidden(1)]
 
 function make_colors()
     return ["red", "green"]

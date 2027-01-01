@@ -63,6 +63,9 @@ run_code(code, (; rate); hook)
 - **An exception of the hook stops the code,** also a loop without an end, and `run_code` throws it. Each `finally` of the code runs before. During a `finally` and inside `disable_sigint`, the program does not call the hook.
 - **This also holds inside a finished function** that the code calls, inside a task that the code starts, and while the compiler works.
 - **A call of a C function** comes to its end first, and so does LLVM in the compiler. While the task of the code waits, as in `sleep(1.0)`, the program does not call the hook, and its other tasks run.
+- **A hook is no part of a computation that it interrupts.** So it can draw while a constant computes its value, or while a method with `declares(!outside_effect)` runs. When such a method calls `run_code` itself, its run still ends,
+  because `run_code` has effects outside of the program. The work of the compiler at a first call is no part of a computation either, and the
+  values that it makes do not count for a method with `declares(!makes)` or `makes(...)`.
 - **A hook must be short.** It must not wait, change what the code reads, or use the compiler while it works. For the last case, `run_code`, `edit_program` and `change_program` throw an exception.
 
 **The exceptions** leave the program in work:
