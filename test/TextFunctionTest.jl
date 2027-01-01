@@ -82,6 +82,70 @@ const OUTPUT_TEXT = """
     function open_value(value)::Any
         return value
     end
+    # Each pair of an output, the newest first. The same key can be there more than once.
+    function list_pairs(io::IOContext)::String
+        text = ""
+        for (key, value) in io.dict
+            text = string(text, key, "=", value, ";")
+        end
+        return text
+    end
+    function list_open_pairs(io::IO)::String
+        if io isa IOContext
+            count = 0
+            for pair in io.dict
+                count += 1
+                pair[1] === :limit && break
+            end
+            return string(list_pairs(io), count)
+        end
+        return "no keys"
+    end
+    # As `show_circular` of Julia: the outputs around a value hold the lists that show it.
+    function finds_circle(io::IOContext, value)::Bool
+        depth = 1
+        for (key, shown) in io.dict
+            if key === :SHOWN_SET
+                if shown === value
+                    print(io, "#= circular reference @-\$depth =#")
+                    return true
+                end
+                depth += 1
+            end
+        end
+        return false
+    end
+    function show_nested(io::IO, list::Vector{Any})::Nothing
+        output = IOContext(io)
+        if finds_circle(output, list)
+            return nothing
+        end
+        inner = IOContext(output, :SHOWN_SET => list)
+        print(inner, "[")
+        for item in list
+            if item isa Vector{Any}
+                show_nested(inner, item)
+            else
+                print(inner, item)
+            end
+            print(inner, ",")
+        end
+        print(inner, "]")
+        return nothing
+    end
+    function make_circle(depth::Int)::Vector{Any}
+        list = Any[0]
+        inner = list
+        for number in 1:depth
+            inner = Any[number, inner]
+        end
+        push!(list, inner)
+        return list
+    end
+    function make_twins()::Vector{Any}
+        twin = Any[1, 2]
+        return Any[twin, twin, Any[twin]]
+    end
     # The value of the key is the output that the new one writes to.
     function hold_output(io::IO)::IO
         return IOContext(io, :limit => io)
@@ -90,9 +154,11 @@ const OUTPUT_TEXT = """
         return string(haskey(io, :compact), haskey(io, :limit), haskey(io, :color), haskey(io, open_value(:compact)), haskey(open_value(io), :limit))
     end
     """
-const KEY_CALLS = ["list_keys($io)" for io in ("IOBuffer()", "OwnOutput(UInt8[])", "IOContext(IOBuffer())", "IOContext(OwnOutput(UInt8[]), :limit => 1)", "IOContext(IOBuffer(), :compact => false)", "IOContext(IOBuffer(), :compact => nothing, :limit => true)",
+const KEY_CALLS = [["list_keys($io)" for io in ("IOBuffer()", "OwnOutput(UInt8[])", "IOContext(IOBuffer())", "IOContext(OwnOutput(UInt8[]), :limit => 1)", "IOContext(IOBuffer(), :compact => false)", "IOContext(IOBuffer(), :compact => nothing, :limit => true)",
                                                 "IOContext(IOContext(IOBuffer(), :color => true), :compact => true)", "IOContext(IOBuffer(), IOContext(IOBuffer(), :limit => false))",
-                                                "hold_output(IOBuffer())", "hold_output(OwnOutput(UInt8[]))", "hold_output(IOContext(IOBuffer(), :color => nothing))")]
+                                                "hold_output(IOBuffer())", "hold_output(OwnOutput(UInt8[]))", "hold_output(IOContext(IOBuffer(), :color => nothing))")]; "list_pairs(IOContext(IOContext(IOBuffer(), :SHOWN_SET => 1), :SHOWN_SET => 2))"; "list_pairs(IOContext(IOBuffer()))"; "list_pairs(IOContext(IOContext(IOBuffer(), :a => nothing, :b => [1]), :a => 'x', :typeinfo => Int))";
+             "list_pairs(IOContext(IOBuffer(), IOContext(IOContext(IOBuffer(), :limit => 1), :limit => 2)))"; "list_open_pairs(IOContext(IOBuffer(), :a => 1, :limit => 2, :b => 3))"; "list_open_pairs(IOBuffer())"; "list_open_pairs(OwnOutput(UInt8[]))";
+             ["sprint(show_nested, $list)" for list in ("make_circle(0)", "make_circle(1)", "make_circle(2)", "make_circle(5)", "make_twins()", "Any[]")]]
 
 # `printstyled` with each color, each style and the other values that Julia permits, and with an output that has no colors.
 const STYLE_TEXT = """

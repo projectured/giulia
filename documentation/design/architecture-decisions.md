@@ -4697,6 +4697,8 @@ and `take!` belong to the library. The other points are proposals of the assista
 - **A list has at most 20 calls,** the first 15 and the last 5, as [the answer to an agent](../package/runtime/runtime.md#the-calls-that-waited). Julia joins calls that repeat. This would need the whole list, and the run process keeps only these 20.
 - **`Base.get` and `Base.take!` are the names of the language,** so the library has `get` and `take!` with methods for dictionaries and channels too.
 - **`:key => value` stands only in the brackets of an `IOContext`,** until the language has pairs as values.
+- **`for (key, value) in io.dict` goes through the pairs of an output** (2027-01-01). `show_circular` of Julia has this loop, and the other uses of the field are in functions that Giulia has in another form, such as `haskey(io, key)`. The checker makes the
+  value of the loop a call of `%list_keys`, and no other use of the field is in the language. **Rejected:** a dictionary as the value. `AbstractDict` is a type of the library, and the compiler knows no type of the library.
 - **What is shorter than in Julia:** the list of the fields in a `FieldError`, and the methods that Julia proposes behind a `MethodError`. An agent gets both from the compiler, with the names of now.
 - **Cost:** `showerror`, `IOContext`, `Base.get` and three names with a `%` are names of the language. An exception of a call that finds no method has one text more in memory.
 - **Shown by:** [ShowErrorTest.jl](../../test/ShowErrorTest.jl), with 151 exceptions, 62 uses of an output and its keys and 9 lists of calls against stock Julia or against their exact texts, and with the names in both servers.
