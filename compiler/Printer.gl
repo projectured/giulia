@@ -1467,6 +1467,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, ":")
         print!(printer, get_name_text(printer, node.name))
     elseif node.kind == NODE_BOOL
+        print!(printer, find_note(printer, node, NOTE_FORM))
         if node.name == 1
             print!(printer, "true")
         else
@@ -2175,13 +2176,13 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     if node.name == NAME_COLON
         for index in 1:(length(node.children) - 1)
             part = node.children[index]
-            is_enclosed = takes_rest(part) || starts_with_comparison(printer, part) || index > 1 && starts_with_colon(part) || index == 1 && has_own_lines(part)
+            is_enclosed = takes_rest(part) || starts_with_comparison(printer, part) || index > 1 && starts_with_colon(printer, part) || index == 1 && has_own_lines(part)
             print_value!(printer, part, is_enclosed, measure_range_rest!(printer, node.children, index, rest))
             print!(printer, ":")
         end
         # Julia reads `a::b` as a value with a type.
         last = node.children[length(node.children)]
-        print_value!(printer, last, takes_rest(last) || starts_with_comparison(printer, last) || starts_with_colon(last), rest)
+        print_value!(printer, last, takes_rest(last) || starts_with_comparison(printer, last) || starts_with_colon(printer, last), rest)
         return
     end
     print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), width)
@@ -2556,8 +2557,8 @@ function starts_with_comparison(printer::Printer, node::Node)::Bool
 end
 
 # Whether the text of a value starts with a `:`. Directly behind the `:` of a range, the two would be one sign.
-function starts_with_colon(node::Node)
-    return node.kind == NODE_SYMBOL || node.kind == NODE_QUOTE
+function starts_with_colon(printer::Printer, node::Node)
+    return node.kind == NODE_SYMBOL || node.kind == NODE_QUOTE || node.kind == NODE_BOOL && find_note(printer, node, NOTE_FORM) == ":"
 end
 
 # Whether the text of a value starts with the `(` of a tuple or of statements. Directly behind a `-` or a `!`, Julia reads the parts as the values of a call.

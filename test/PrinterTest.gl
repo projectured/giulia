@@ -791,6 +791,17 @@ function test_printer_keeps_a_number_with_another_base()
     return find_wrong_pair(pairs) == ""
 end
 
+# As in Julia, `:true` is the value `true`. Behind the `:` of a range, it stands in parentheses.
+function test_printer_keeps_a_value_behind_a_colon()
+    pairs = FormPair[]
+    for value in ["true", "false"]
+        for place in ["x = VALUE", "x = f(VALUE, !VALUE)", "x = [VALUE]", "x = y ? VALUE : 1", "x = VALUE == y", "x = 1:(VALUE)", "x = VALUE:y", "return VALUE", "x = \"a\$(VALUE)\""]
+            push!(pairs, FormPair(wrap_statement(replace_text(place, "VALUE", combine_texts([":", value]))), wrap_statement(replace_text(place, "VALUE", value))))
+        end
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
 # The value takes a power, and the product stays whole beside each other operator.
 function test_printer_keeps_a_product_without_a_sign()
     pairs = FormPair[]

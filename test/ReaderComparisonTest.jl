@@ -318,6 +318,12 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     @test compare_statements(updates) == (; accepted = 5, rejected = 0, stricter = 0, different = 0)
     @test compare_printed("function f(a)\n $assignment\n return x\nend" for assignment in assignments).different == 0
     @test compare_statements(["@inbounds(a[1] = 2, b)", "@inbounds(; a = 2)", "@inbounds(a[1] = 2) = 3", "@inbounds(a = 1, b = 2)"]).accepted == 0
+    # `:true` is `:(true)`, which is the value `true`.
+    places = ["x = @", "x = f(@, a)", "x = [@, 1]", "x = a ? @ : 1", "x = a == @", "x = !@", "x = a[@]", "x = (@, a)", "x = (; b = @)", "x = \"\$(@)\"", "a && return @", "x = a:(@)", "x = @:a", "x = @.a"]
+    statements = [replace(place, "@" => value) for place in places for value in (":true", ":false")]
+    @test compare_statements(statements) == (; accepted = length(statements), rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $statement\n return x\nend" for statement in statements) == (; accepted = length(statements), different = 0)
+    @test compare_statements(["x = :true(1)", "x = : true", "x = quote\n f(:true)\nend"]).accepted == 0
     # A `~` stands before one value.
     places = ["x = ~a", "x = a == ~b", "x = a * ~b + c", "x = -~a", "x = ~~a", "x = !~a", "x = ~a^2", "x = ~f(a)[1]", "x = [a, ~b]", "x = [a ~b]", "x = f(a, ~b)", "x = a ~ b", "x = a ~b", "x = a~b", "x = ~(a)", "x = ~(a, b)", "x = (~)(a)",
               "x = ~a ? b : c", "x = ~a:b", "x = ~[a]", "~a", "x = .~a", "x = a .~ b", "x = ~a.b", "x = a && ~b", "x ~= a", "x = ~", "x = ~ a", "x = [~a ~b]", "x = [\"a\",~\"b\"]", "x = ~a::Int", "x = ~-1", "x = ~1", "return ~a", "x = ~(a...)", "x = (~)(a...)", "x = f(~a...)", "x = f(a, b... ~ c)", "x = ~(a, b...)", "x = ~(a;)", "x = ~()", "x = .~(a)", "x = (~).(a)", "x = (~).(a, b)", "x = [a ~ b]", "x = [a~b]", "x = [a .~b]", "x = [a ~b c]", "x = [(a ~b)]", "x = [f(a ~b)]", "x = [a ~b; c -~a]", "x = [a + b ~b]", "x = [a == b ~c]", "x = [a\n~b]", "x = Int[a ~b]", "x = a[b ~c]", "x = a ~ b...", "x = ~(a..., b)", "@m a ~b", "@m a ~ b", "x = @async a ~b"]

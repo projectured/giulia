@@ -13,7 +13,7 @@ const NOTE_FORM = 6                          # the short form of a construct, by
                                              # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; `≤`, `≥` or `≠`
                                              # for a comparison with this sign; a space for a product without a sign, such as `2x`; at a loop, `=` for `for i = 1:3`,
                                              # and a `,` before it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`;
-                                             # `[]` for an empty array of `Any` without the type of its elements
+                                             # `[]` for an empty array of `Any` without the type of its elements; `:` for `:true` and `:false`
 const NOTE_DESCRIPTION = 7                   # the text above a definition or a field, such as `"The area of a box."`, as it is written, with its quotes
 const NOTE_MARK = 8                          # the words of Julia that stand before the code and that the compiler only keeps: `@inline`, `@inbounds`, `@simd` or `@simd ivdep`,
                                              # the last two also with `@inbounds` before them; `Base.@propagate_inbounds` before a method; `@nospecialize` at an argument
@@ -241,6 +241,8 @@ function read_spellings!(reader::NoteReader, node::Node)
         end
     elseif kind == NODE_PATTERN && has_line_end(reader.text, node.first, node.last)
         push!(reader.notes, Note(node.number, NOTE_TEXT, "\"\"\""))
+    elseif kind == NODE_BOOL && get_byte(reader.text, node.first) == 58
+        push!(reader.notes, Note(node.number, NOTE_FORM, ":"))
     elseif kind == NODE_CALL && is_based_number(reader.text, node)
         push!(reader.notes, Note(node.number, NOTE_DIGITS, get_text_part(reader.text, node.first, node.last)))
         return

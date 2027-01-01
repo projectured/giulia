@@ -3738,7 +3738,18 @@ function parse_symbol!(parser::Parser, start::Token)::Node
     is_open = token.name == NAME_LEFT_PARENTHESIS || token.name == NAME_LEFT_BRACKET || token.name == NAME_LEFT_BRACE
     is_end = token.name == NAME_RIGHT_PARENTHESIS || token.name == NAME_RIGHT_BRACKET || token.name == NAME_RIGHT_BRACE || token.name == NAME_COMMA ||
              token.name == NAME_SEMICOLON
-    if token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE || is_symbol_token(parser, token)
+    if token.kind == TOKEN_KEYWORD && (token.name == NAME_TRUE || token.name == NAME_FALSE)
+        # As in Julia, `:true` is `:(true)`, which is the value `true` and no symbol.
+        if parser.is_in_quote
+            take_token!(parser)
+            return finish_other(parser, start, QUOTE_IN_QUOTE)
+        end
+        value = 0
+        if take_token!(parser).name == NAME_TRUE
+            value = 1
+        end
+        return finish_node(parser, start, NODE_BOOL, value, Node[])
+    elseif token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD || is_symbol_token(parser, token)
         take_token!(parser)
         if is_value_mark(get_text(parser.names, token.name))
             return finish_other(parser, start, SYMBOL_OF_VALUE_FORM)
@@ -3758,7 +3769,7 @@ function parse_symbol!(parser::Parser, start::Token)::Node
         return make_node(NODE_NONE, 0, Node[])
     elseif is_sign && token.name == NAME_AT
         return fail!(parser, QUOTED_CALL_FORM)
-    elseif token.kind == TOKEN_KEYWORD || is_sign && !is_open
+    elseif is_sign && !is_open
         take_token!(parser)
     elseif has_only_sign(parser, token)
         take_token!(parser)
