@@ -863,6 +863,15 @@ const CALLED_TYPES = """
         return T(value)
     end
 
+    # The second method names types that only the run makes.
+    @noinline function name_box(value)::Int
+        return 0
+    end
+
+    @noinline function name_box(value::Union{Box{Small},Pocket{Small}})::Int
+        return 1
+    end
+
     function make_first(kind::Kind{Tuple{A,B}}, value)::Any where {A, B}
         return A(value)
     end
@@ -933,6 +942,9 @@ const TYPE_SOURCES = [
     ("the type of a part of a tuple", "println(make_first(Kind{Tuple{Twice,Small}}(), 5), make_item(fieldtype(take_part(Kind{Tuple{Mark,Small}}()), 2), 5), make_item(typeof(open_value(1)), 2.0))", "Twice(10)<5>2\n"),
     ("the type that two types have in common", "println(make_item(promote_type(typeof(open_value(Ring(1))), typeof(open_value(Square(1)))), 5))", "Ring(5)\n"),
     ("the type that two types in variables have in common", "println(make_item(promote_type(open_value(Ring), open_value(Square)), 5), make_item(typeof(open_value(1)), 2.0))", "Ring(5)2\n"),
+    ("a type that the run makes and that a method names", "box = open_value(Box(open_value(Small(1))))\n    println(name_box(box), make_item(typeof(box), Small(2)))", "1Box{Small}(<2>)\n"),
+    ("a type with braces from the run that a method names", "kinds = Any[Box, Pocket]\n    println(name_box(make_filled(kinds[1], Small(1))), name_box(make_filled(kinds[2], Small(4))))", "11\n"),
+    ("the type of a part of a type that the run makes", "box = open_value(Box(open_value(Box(open_value(Small(1))))))\n    println(name_box(box), make_item(typeof(box).parameters[1], Small(2)))", "0Box{Small}(<2>)\n"),
     ("the type of an argument of a method", "println(make_from(list_argument_types(read_mark, 1)[1], Any[Small(5), 1]))", "Mark(<5>, 1)\n"),
     ("the type of an exception of the run", "println(make_marked(typeof(catch_failure(() -> div(1, open_value(0)::Int)))))", "DivideError()\n"),
     ("a type that a test compares with", "println(name_ring(open_value(1)), make_item(typeof(open_value(Small(1))), 5), name_ring(make_item(typeof(open_value(Ring(1))), 5)))", "another<5>ring\n"),
