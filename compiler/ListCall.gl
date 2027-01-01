@@ -802,11 +802,6 @@ function set_walked_parts!(block::Node, tuple::Node)
     end
 end
 
-# Whether an operator takes three values and more, which Julia joins from left to right: `|(a, b, c)` is `(a | b) | c`.
-function joins_values(name::Int)
-    return name == NAME_PLUS || name == NAME_TIMES || name == NAME_BAR || name == NAME_AMPERSAND || name == NAME_XOR
-end
-
 # The tree of an operator with a list, such as `|(flags...)`. When only the run knows the count, it is:
 #
 #     if length(t) < 2

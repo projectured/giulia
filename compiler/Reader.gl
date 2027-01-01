@@ -978,6 +978,11 @@ function has_own_values(names::TextTable, type::Int)
     return get_text(names, get_type_arguments(names, type)[2]) != "1"
 end
 
+# Whether an operator takes three values and more, which Julia joins from left to right: `|(a, b, c)` is `(a | b) | c`.
+function joins_values(name::Int)
+    return name == NAME_PLUS || name == NAME_TIMES || name == NAME_BAR || name == NAME_AMPERSAND || name == NAME_XOR
+end
+
 # Whether an operator takes a number of values. With one value, a comparison and `in` are calls of a method of the program, such as the `==(x)` that gives a test
 # and the `|(x)` that gives `x`.
 function is_operator_count(name::Int, count::Int)
