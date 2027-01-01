@@ -1442,7 +1442,7 @@ function write_method_stop!(writer::LlvmWriter, node::Node, values::Vector{Strin
     for place in places
         push!(refused, write_converted!(writer, values[place], node.children[place].type, NAME_ANY))
     end
-    reason = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, get_text(writer.checker.program.names, node.name)), " to i64"])
+    reason = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, show_stop_reason(writer.checker.program, node.name)), " to i64"])
     called = ""
     if kind == REFUSED_CONVERSION
         called = get_type_number!(writer, node.type)

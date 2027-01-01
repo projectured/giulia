@@ -226,6 +226,15 @@ make_ends_program(library) = """
     function measure_ball()::Int
         return measure(make_shapes()[2])
     end
+
+    # The code of this method for `T = Ball` stops at the comparison, because two balls have no order.
+    function is_smaller(first::T, second::T) where {T}
+        return isless(first, second)
+    end
+
+    function compare_balls()::Int
+        return is_smaller(Ball(1), Ball(2)) ? 1 : 0
+    end
     """
 
 "Run a command, and give its exit code, or the number of its signal as a negative number, with its output and its error output."
@@ -1704,6 +1713,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                               "with the types of its values, and none of them accepts fewer types\n" * origin)
                 path, origin = build("measure_ball()")
                 @test run_file(`$path`) == (1, "", "measure_ball: no method fits the call measure(Shape) with the types of its values\n" * origin)
+                # The text of a call that the code for one type refuses has the names that the program shows too.
+                path, origin = build("compare_balls()")
+                @test run_file(`$path`) == (1, "", "compare_balls: there is no method isless(Ball, Ball) for the order of two values; write `Base.isless`\n" * origin)
                 path, origin = build("call_greeting()")
                 @test run_file(`$path`) == (7, "", "")
                 rm(library)
