@@ -92,7 +92,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `issingletontype`, `nonnothingtype` | a type: whether it has only one value, such as `Nothing` and a struct without fields; and the type without `Nothing`, such as `Int` for `Union{Nothing,Int}` |
 | | `keytype`, `valtype` | a dictionary or a list, or the type of one. The keys of a list are its places, so `keytype` gives `Int`. |
 | | `ndims` | a list, a matrix, a number or a `Char`, or the type of one |
-| | `sizeof(type)`, `sizeof(items)` | `Bool`, `Char`, and each type of a number: the count of its bytes; also for a `Vector` of such values |
+| | `sizeof(type)`, `sizeof(value)`, `sizeof(items)` | `Bool`, `Char`, and each type of a number: the count of its bytes; also for a value of such a type, and for a `Vector` of such values |
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
 | | `get` | an output, a key and the value for an output without the key |
 | | `sprint` | a function that takes an output and no value more, or one, two or three, with the keywords `context` and `sizehint`. `context` is an output with keys, a pair such as `:limit => true`, a tuple of such pairs, or `nothing`. |
@@ -116,7 +116,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `length` | a rule with one `for` and no `if` |
 | [library/array.gl](../../../library/library/array.gl) | `isempty` | each list |
 | | `item in items` | a value, and each list or a tuple, also one with names; also a `Char`, and a text or another `Char` |
-| | `resize!`, `empty!`, `pushfirst!`, `insert!`, `popat!`, `reverse!`, `fill!`, `isassigned` | a `Vector`; `popat!` also with the value for a place that is not there. `resize!` makes an array longer only when its items are bits, such as numbers. |
+| | `resize!`, `empty!`, `pushfirst!`, `insert!`, `popat!`, `reverse!`, `fill!`, `isassigned` | a `Vector`; `popat!` also with the value for a place that is not there |
+| | `Base._unsetindex!(items, place)` | a `Vector` and a place: takes the item out of the place |
 | | `circshift` | each list, with a count of places. It gives a new `Vector`. |
 | | `deleteat!` | a `Vector`, with a place, a range, a list of places, or a list of the type `Bool` |
 | | `vcat`, `typed_vcat` | [lists and other values, as in `[a; b]`](#one-list-from-many-values) |
@@ -727,12 +728,15 @@ end
 - **`Vector{T}(items)` makes a new array of the type `Vector{T}`** from each list, as `Vector{Any}([1, 2])` and `Vector{Float64}(1:3)`. It changes each item to the type `T`, and throws a `MethodError` for an item that has no such value.
   `Vector{UInt8}(text)` has the bytes of a text.
   `Vector(items)` keeps the type of the items. `Vector{T}()` and `Vector()` are empty, and `Vector{T}(nothing, count)` has `nothing` in each place, as `Vector{T}(missing, count)` has `missing`.
-- **`resize!` to a longer array gives each new place the value 0,** where Julia gives any bits: `resize!([7], 3)` is `[7, 0, 0]`. For a `Bool` this is `false`, and for a `Char` it is the character 0. The items must be bits, such as numbers.
+- **`resize!` to a longer array makes places without an item,** as `Vector{T}(undef, count)` does. `isassigned` is `false` for such a place, and a read throws an `UndefRefError`. A number is 0 there, where Julia gives any bits: `resize!([7], 3)` is
+  `[7, 0, 0]`. For a `Bool` this is `false`, and for a `Char` it is the character 0. A union of `nothing` or `missing` with such types has this value.
 - **`resize!` to a shorter array also removes places without an item,** as in Julia, such as the end of `Vector{Any}(undef, 16)`.
+- **`Base._unsetindex!(items, place)` takes the item out of a place,** so the array does not keep it alive. The place has no item then, as in a new array. An item that is only bits stays, as in Julia. The package OrderedCollections calls this function for
+  each key that it deletes, and its `rehash!` leaves out the places without an item. Julia 1.14 gives the function the name `Base.unsetindex!`, which the library does not have.
 - **`circshift(items, count)`** moves each item `count` places to the end, and the items that pass it start again at the first place: `circshift([1, 2, 3], 1)` is `[3, 1, 2]`. A count below 0 moves them to the start.
 - **`permute!(items, places)`** puts the items in another order, as `items .= items[places]` in Julia: `permute!(["b", "a"], [2, 1])` is `["a", "b"]`. A place that the list does not have throws a `BoundsError`
   before an item moves. One place alone gives its item to all places, as in Julia, and each other wrong count of places throws a `DimensionMismatch`.
-- **What is missing:** `resize!` to a longer array of texts, structs or open values, which is an `ErrorException`; `resize!` of an array that has no item at all and whose type has no `nothing`, such as `Vector{String}(undef, 3)`, which is an `UndefRefError`; `checkbounds` with two places or with a list of the type `Bool`; and `findfirst` for a tuple, a set or a dictionary.
+- **What is missing:** `checkbounds` with two places or with a list of the type `Bool`; and `findfirst` for a tuple, a set or a dictionary.
 
 ## The functions for each list
 
@@ -1676,7 +1680,8 @@ Each kind of call of a text or of a number gets the same random arguments in thr
 again and compares the files, and merges the library into a program that has a `max` of its own. A program with each use of a `Ref`, also in calls of C, gives what it gives with the `Ref` of Julia.
 
 [ArrayLibraryTest.jl](../../../test/ArrayLibraryTest.jl) runs the functions for arrays with random arrays of numbers, texts, symbols, tuples, structs, arrays and open values, in Giulia and in stock Julia with its own functions. It has the
-calls that the cells of the editor make, and functions that change the array while the library reads it.
+calls that the cells of the editor make, and functions that change the array while the library reads it. [EmptyPlaceTest.jl](../../../test/EmptyPlaceTest.jl) takes items out of places
+and makes arrays longer and shorter, also with a search for free memory between the steps, and it checks that the array keeps no item that it gave up.
 
 [CollectionLibraryTest.jl](../../../test/CollectionLibraryTest.jl) does the same for `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` and `all`, and for `in` and `any` with a tuple. It calls
 them with known and with open types, and in a loop that reads the array.

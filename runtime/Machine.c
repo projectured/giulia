@@ -5250,6 +5250,7 @@ _Static_assert(offsetof(Machine, page_memories) == 157 * sizeof(void *) && offse
                "the check of a write and its entry read the wrong place");
 _Static_assert(offsetof(Machine, make_type) == 163 * sizeof(void *), "the code of a method with type parameters reads the wrong place");
 _Static_assert(offsetof(Machine, make_computed_type) == 186 * sizeof(void *), "the code of `new{typeof(a)}(a)` calls `make_computed_type` at the wrong place");
+_Static_assert(offsetof(Machine, empty_items) == 187 * sizeof(void *), "the code of `resize!` calls `empty_items` at the wrong place");
 _Static_assert(offsetof(Machine, take_called_field) == 158 * sizeof(void *), "the code calls `take_called_field` at the wrong place");
 _Static_assert(offsetof(Machine, ask_type) == 189 * sizeof(void *), "the code calls `ask_type` at the wrong place");
 _Static_assert(offsetof(Machine, list_types) == 190 * sizeof(void *), "the code calls `list_types` at the wrong place");
@@ -5340,6 +5341,7 @@ MAKE_ENTRY(start_constant, "");
 MAKE_ENTRY(keep_constant, "");
 MAKE_ENTRY(make_type, "");
 MAKE_ENTRY(make_computed_type, "");
+MAKE_ENTRY(empty_items, "");
 MAKE_ENTRY(make_struct, "");
 MAKE_ENTRY(make_array, "");
 MAKE_ENTRY(collect_values, "");
@@ -5403,7 +5405,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .compute_open_hash = enter_compute_open_hash, .convert_value = enter_convert_value,
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
-                     .is_subtype = enter_is_subtype, .make_type = enter_make_type, .make_computed_type = enter_make_computed_type, .make_struct = enter_make_struct, .make_array = enter_make_array,
+                     .is_subtype = enter_is_subtype, .make_type = enter_make_type, .make_computed_type = enter_make_computed_type, .empty_items = enter_empty_items, .make_struct = enter_make_struct, .make_array = enter_make_array,
                      .collect_values = enter_collect_values, .iterate_value = enter_iterate_value,
                      .parse_number = enter_parse_number,
                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers, .call_system = enter_call_system,

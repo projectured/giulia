@@ -5716,6 +5716,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return find_type_list_type!(checker, node)
     elseif node.name == NAME_NEW_STRUCT
         return find_copied_struct_type!(checker, node)
+    elseif node.name == NAME_EMPTY_ITEMS
+        return check_emptied_items!(checker, node)
     elseif node.name == NAME_ERROR
         types = find_argument_types!(checker, node)
         if length(types) != 1 || types[1] != 0 && types[1] != NAME_STRING

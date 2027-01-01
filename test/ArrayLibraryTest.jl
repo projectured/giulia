@@ -626,24 +626,6 @@ end
     @test find_first_errors("findfirst") == ["there is no findfirst(Limit, Vector{Int}); findfirst exists as findfirst(AbstractVector{Bool}), findfirst(Function, AbstractVector)"]
 end
 
-"What Julia has and the language does not have yet. Each one stops with a reason, and gives no wrong result."
-const LIMIT_PROGRAM = """
-    function run_longer_texts(text::String)
-        return string(length(resize!(["a", "b", "c"], ncodeunits(text))))
-    end
-    function run_texts_without_item(text::String)
-        return string(length(resize!(Vector{String}(undef, 3), ncodeunits(text))))
-    end
-    """
-
-@testset "the limits have a reason" begin
-    program = compile_program(KNOWN_TEXT * LIMIT_PROGRAM)
-    results = run_calls(program, ["run_longer_texts" => "abc", "run_longer_texts" => "abcd", "run_texts_without_item" => "a"])
-    @test (results[1].outcome, results[1].text) == (Giulia.passed, "3")
-    @test (results[2].outcome, results[2].text) == (Giulia.stopped, "`resize!` can not make an array longer yet when its items are more than bits; write `push!` for each new item")
-    @test (results[3].outcome, results[3].exception) == (Giulia.stopped, "UndefRefError")
-end
-
 @testset "a new place of a longer array has the value 0" begin
     program = compile_program(KNOWN_TEXT * """
         function run_new_places(text::String)

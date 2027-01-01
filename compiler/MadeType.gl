@@ -210,6 +210,31 @@ function copies_each_value(checker::FunctionChecker)::Bool
     return length(types) == 2 && types[1] == NAME_ANY
 end
 
+# `Base._empty_items!(items, first, last, count)` of the library. Julia has no function of this name, so a program can not call it.
+function check_emptied_items!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    types = find_argument_types!(checker, node)
+    if !changes_item_count(checker)
+        add_check_error!(checker, node, "only the library can call `Base._empty_items!`, in its methods of `_unsetindex!` and `resize!`")
+    elseif types[1] != 0 && !is_array_type(program.names, types[1])
+        check_type_of!(checker, node.children[1], get_vector_type(program.names, NAME_ANY), get_text(program.names, node.name))
+    end
+    for place in 2:4
+        check_found_type!(checker, node.children[place], types[place], NAME_INT, "Base._empty_items!")
+    end
+    return NAME_NOTHING
+end
+
+# Whether the checked function is `_unsetindex!` or `resize!`. The library has both, so the compiler finds them by their names of now.
+function changes_item_count(checker::FunctionChecker)::Bool
+    name = find_function_name(checker.program, checker.slot)
+    if name == 0 || is_language_name(name)
+        return false
+    end
+    shown = ask_shown_name(checker.program, name)
+    return shown == "_unsetindex!" || shown == "resize!"
+end
+
 # The type of `Box{T}(value)`, or of `new(value)` for such a struct. The run process changes each value into the type of its field, so the check only counts the values. When
 # a method of the program can take the call, the run process selects it. The last method of this selection is then the default constructor (`find_braces_constructor`).
 function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)::Int

@@ -236,6 +236,7 @@ The body of a general code can use a type parameter as a type. The code holds th
 | `T[]`, `T[a, b]`, `Vector{T}(undef, count)` | makes the array, and changes each value to the type of an element |
 | `Box{T}(value)`, `new{T}(value)`, `new(value)` | makes the struct, and changes each value to the type of its field; `new` can leave the last fields of a struct that can change [without a value](language.md#a-field-without-a-value) |
 | `Base._new_struct(value, fields)`, only in the library | makes a struct of the type of a value, with the same function of the run process. It gets the elements of the array `fields` as the values, and the last element is `nothing` for the fields without a value |
+| `Base._empty_items!(items, first, last, count)`, only in the library | takes the values out of the elements `first` to `last`, and the array has `count` elements then. The code for an exact type makes the same call, because the run process knows the type of each array |
 | `value isa Box{T}`, `value::T` | tests the type of the value; the variable has the open type of `Box{T}` after the test |
 | `T === Int`, `type = T`, `return T`, `is_int(T)` | gives the address of the description of the type |
 | `@isdefined(T)` | nothing: the code compares the word of `T` in the list of the selection with 0, which stands for a type parameter that the call leaves without a type |
