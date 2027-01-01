@@ -8535,7 +8535,7 @@ add((a, (b, c)) = (1, (2, 3)), d = 4) = a + b + c + d
 - **Rejected: a slot for each part.** Then `add((a, b))` and `add(a, b)` have the same slots, and a call with a list of two values finds no method.
 - **Shown by:** [ArgumentPartsTest.jl](../../test/ArgumentPartsTest.jl), which compares with stock Julia, and random methods in the comparisons `reader`, `printer` and `language`.
 
-## 380. `normalize` is a function of the library, and the names of a program keep their characters
+## 380. `normalize` is a function of the library, and the reader of Giulia does not use it
 
 **Built** in [library/normalform.gl](../../library/library/normalform.gl) on the branch `normal-forms`. **The user** decided it on 2027-01-01 with the words "yes, as in Julia".
 
@@ -8547,7 +8547,8 @@ normalize("é"; stripmark = true)              # e
 - **The library has the forms `:NFC` and `:NFD` and the keywords `compose`, `decompose`, `stable` and `stripmark`,** with the results and the errors of `Unicode.normalize` of Julia. 78 source files of ProjecturEd reach this function.
 - **The tables come from stock Julia,** by [make-character-tables.jl](../../test/make-character-tables.jl). They have 42,310 bytes. A rule gives the parts of a Korean syllable, and a text with only ASCII reads no table.
 - **`:NFKC`, `:NFKD`, `compat = true` and `casefold = true` throw an `ArgumentError` that names the form.** Their tables need 68 kB for the first three and 20 kB for the last one.
-- **The limit: the reader of Giulia does not use it.** A name in a program keeps the characters that the text has. Julia gives each name its form NFC, so there `é` in both ways is one name, and in Giulia these are two names.
+- **The reader of Giulia does not use it.** Julia gives each name of a program its form NFC, so `é` in both ways is one name there. A name of Giulia holds only the letters `a` to `z` and `A` to `Z`, digits, `_` and `!`, so no name has two
+  ways. When a later version takes other letters in a name, this question comes again. A text in quotes keeps its characters, as in Julia.
 - **Rejected: a call of the library of C that Julia uses.** Each executable would need this library.
-- **The cost:** LOAD_COST
+- **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
 - **Shown by:** [GraphemeTest.jl](../../test/GraphemeTest.jl), which compares with stock Julia: each character of Unicode with a mark behind it, each pair of parts, and 10,000 random texts.

@@ -259,7 +259,7 @@ lacks, with the number of methods that wait for each name, gave the order. These
 - **`skipmissing` and `nonmissingtype`** wait for the branch with `missing`.
 - **`escape_string` with an output and with its keywords, `isoverlong`, `'a' in "plan"`, `log2` and `sprint` with three values** stand on the next branch, in the section below. All together needed 1.41 % more for the load, which was too much for one branch.
 - **`showable`, `HTML`, `display`, `RoundUp` and `BitSet`** need a decision, or each one is a larger part of its own.
-- **`Unicode.normalize`** is built on the branch `normal-forms` ([decision 380](../../documentation/design/architecture-decisions.md#380-normalize-is-a-function-of-the-library-and-the-names-of-a-program-keep-their-characters)): [The normal form of a text](#the-normal-form-of-a-text).
+- **`Unicode.normalize`** is built on the branch `normal-forms` ([decision 380](../../documentation/design/architecture-decisions.md#380-normalize-is-a-function-of-the-library-and-the-reader-of-giulia-does-not-use-it)): [The normal form of a text](#the-normal-form-of-a-text).
 
 **The cost:** the load of the whole library into a new store needs 15,200 million instructions, where `main` needs 15,055 million: 0.97 % more. Of six small executables, five keep their size, and the one
 with `reduce(+, items)` gets 384 bytes larger.
@@ -273,7 +273,7 @@ with `reduce(+, items)` gets 384 bytes larger.
 - [x] **A text with only ASCII** comes back as it is, and the function reads no table.
 - [x] **What is not there:** `:NFKC`, `:NFKD`, `compat = true` and `casefold = true` throw an `ArgumentError` that names the form. Their tables need 68 kB and 20 kB more.
 - [x] **The comparison with stock Julia** (`GraphemeTest`): each character with parts, each pair, a sample of the Korean characters, 10,000 random texts with marks in a wrong order, and texts with broken UTF-8.
-- **The cost:** LOAD_COST. An executable has a table only when its code calls `normalize`.
+- **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
 
 ## `escape_string` with keywords, and four small functions
 
