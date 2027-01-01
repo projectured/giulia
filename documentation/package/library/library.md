@@ -1057,6 +1057,8 @@ end
   Two types that do not join, such as `Int` and `String`, give `Any`. A variable with such a value takes no value of a third type, as each other variable. The default can not be a `Val`.
   A function as the default, such as `get(actions, key, x -> x)`, gives `Any`. For a variable that takes values of any type, and for a `Val`, write the default as a function without arguments:
   `count = get(() -> 0, counts, key)` has the type `Any`.
+- **`get` also takes a tuple, a tuple with names and an array,** with a place or a name in the place of the key: `get(options, :size, 12)`, `get((4, 5), 3, 0)` and `get(items, 3, nothing)`. The result has the type `Any`. As for a dictionary, the value that makes the default can be a function or a type:
+  `get(Measure, options, :measure)` calls `Measure()` when `options` has no part `measure`.
 - **An exception in an own `hash` or `isequal`** leaves the dictionary as it was.
 - **`keys(dictionary)` and `values(dictionary)`** are looks at the dictionary and no copies. `keys` is a set, so `union(keys(a), keys(b))` works. `collect` gives an array.
 - **A dictionary with entries:** `Dict(:width => 1, :title => "x")` has two entries and is a `Dict{Symbol,Any}`, as in Julia ([decision 318](../../design/architecture-decisions.md#318-a-dictionary-from-pairs-of-different-types-has-the-types-of-a-list-from-a-rule)).

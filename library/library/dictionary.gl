@@ -209,6 +209,36 @@ function haskey₇₁₄₃(options::T, index::Int)::Bool where {T<:NamedTuple}
     return isdefined(options, index)
 end
 
+# A part of a tuple with names, by its name or by its place, or `default` when the tuple does not have it.
+function get₅₇₉₃(options::T, key::Union{Int,Symbol}, default)::Any where {T<:NamedTuple}
+    if isdefined(options, key)
+        return getfield(options, key)
+    end
+    return default
+end
+
+function get₅₇₉₃(make::Union{Function,Type}, options::T,
+                 key::Union{Int,Symbol})::Any where {T<:NamedTuple}
+    if isdefined(options, key)
+        return getfield(options, key)
+    end
+    return make()
+end
+
+function get₅₇₉₃(parts::T, index::Integer, default)::Any where {T<:Tuple}
+    if 1 <= index <= length(parts)
+        return parts[index]
+    end
+    return default
+end
+
+function get₅₇₉₃(make::Union{Function,Type}, parts::T, index::Integer)::Any where {T<:Tuple}
+    if 1 <= index <= length(parts)
+        return parts[index]
+    end
+    return make()
+end
+
 # The most common call has a method of its own, which calls the hash and the search without a call between them.
 function Base.getindex(dictionary::Dict{K,V}, key::S)::V where {S, K, V}
     number = find_equal_key(dictionary.keys, dictionary.index, key, make_key_hash(hash(key)))

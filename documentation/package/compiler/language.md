@@ -2198,6 +2198,7 @@ The parts of a tuple can have names. The type has the names and the types of the
 | a part | `size.width`, and by its place as a tuple without names: `size[2]` with an `Int` as in Julia, `size[end]`, `length(size)`, `a, b = size`, `for part in size` |
 | a part with a name that is a value | `size[name]` and `getfield(size, name)`, where `name` is a symbol. `size[:width]` is `size.width` |
 | whether there is a part | `haskey(size, name)` of the library, and `isdefined(size, name)` |
+| a part, or another value when there is none | `get(size, name, default)` and `get(make, size, name)` of the library |
 | a function for each part | `map(f, size)`, a tuple with the same names |
 | a comparison | `==`, `!=`, `===`, `!==`, `value isa @NamedTuple{width::Int}`, `typeof(size)`, `objectid(size)` |
 

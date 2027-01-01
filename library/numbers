@@ -966,10 +966,16 @@ zip(Any, Any, Any) in7jtsh2i4
 5793(7140, Any, Any) tt8bhh4208
 5793(7140, Any, Function) ixy9gwdi7q
 5793(8374, String, Any) z7p8iys0cz
+5793(AbstractArray, Integer, Any) y9oaebzgru
 5793(IO, Symbol, Any) ytalv345mx
+5793(NamedTuple, Union{Int,Symbol}, Any) tcuhfu6oka
+5793(Tuple, Integer, Any) r8o28u1im3
 5793(Union{Function,Type}, 20963, Any) lghhz0xats
 5793(Union{Function,Type}, 7140, Any) w0gp9mxqgs
 5793(Union{Function,Type}, 8374, String) v1h4hgz2jw
+5793(Union{Function,Type}, AbstractArray, Integer) zcsyxdaqpc
+5793(Union{Function,Type}, NamedTuple, Union{Int,Symbol}) rrh5rhdqtb
+5793(Union{Function,Type}, Tuple, Integer) qpbbrgamv5
 5794 ilvq4grn6k
 5794(Function) xqhz57lo97
 5794(Function, Any) esf0qmlgwk

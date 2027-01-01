@@ -427,6 +427,23 @@ function checkbounds₈₃₂₈(items::A, places::P)::Nothing where {A<:Abstrac
     return nothing
 end
 
+# An element of an array, or `default` when the array does not have the place.
+function get₅₇₉₃(items::A, index::Integer, default)::Any where {A<:AbstractArray}
+    place = Int(index)
+    if checkbounds(Bool, items, place)
+        return items[place]
+    end
+    return default
+end
+
+function get₅₇₉₃(make::Union{Function,Type}, items::A, index::Integer)::Any where {A<:AbstractArray}
+    place = Int(index)
+    if checkbounds(Bool, items, place)
+        return items[place]
+    end
+    return make()
+end
+
 # Check that a list has each place of a range. An empty range is in each list.
 function check_list_places₇₂₁₆(items::A, places::R)::Nothing where {A<:AbstractVector,
         R<:AbstractRange}
