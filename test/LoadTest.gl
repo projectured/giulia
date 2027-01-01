@@ -1522,7 +1522,8 @@ function test_load_double_number()
     # A store that has no program yet says the same.
     empty = make_test_server()
     check_load_wrong_file(empty, folder, "numbers", wrong, combine_texts(["to two definitions: ", parts[1], " and ", parts[2]]))
-    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(1, 0, "main"))
+    # The program is still the one of the first `load`.
+    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(2, 0, "main"))
     end_test_server(empty)
     end_test_server(other)
     end_test_server(one)

@@ -214,9 +214,11 @@ end
 
 @testset "a call with a list of a type that only the run knows" begin
     # The type of an open value is the one of the type parameter.
-    calls = ["make_crate(hide(\"a\"), 2)", "make_crate(1, hide(2))", "make_of_tuple(hide(1), (2,))", "make_of_pair(hide(1), hide(2))", "make_shelf(hide(1), 2)", "make_sack(hide(1), 2)",
+    calls = ["make_crate(hide(\"a\"), 2)", "make_crate(1, hide(2))", "make_of_tuple(hide(1), (2,))", "make_of_pair(hide(1), hide(2))", "make_shelf(hide(1), 2)",
              "make_of_type(typeof(hide(1)), 1, 2)"]
     @test find_call_differences(CONSTRUCTORS_START * LIST_CONSTRUCTORS, show_calls(calls)) == []
+    # The only constructor of `Sack` takes each number of values.
+    @test only(find_stops(LIST_CONSTRUCTORS, ["make_sack(hide(1), 2)"])) |> startswith("a call of a type that only the run knows is not in the language yet when its constructor takes any number of values")
 end
 
 const LIST_CONSTRUCTOR_ERRORS = [

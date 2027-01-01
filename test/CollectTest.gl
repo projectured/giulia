@@ -252,12 +252,14 @@ function test_rows_of_readers()
         store = open_test_store(server)
         start_writing!(store)
         run_commands!(store.database, "DROP TABLE IF EXISTS old_readers; CREATE TABLE old_readers AS SELECT question, reader FROM readers")
+        run_commands!(store.database, combine_texts(["DROP TABLE IF EXISTS old_states; CREATE TABLE old_states AS SELECT question FROM records WHERE number IN (", STATE_RECORDS, ")"]))
         end_writing!(store)
         disconnect_store!(store)
         ask_good(server, ["collect"], "")
         check_number(count_in_store(server, "SELECT COUNT(*) FROM (SELECT question, reader FROM readers EXCEPT SELECT question, reader FROM old_readers)"), 0)
-        # The first `collect` deletes only the empty program, so each row stays. In the second program, `advance` does not call `wrap`.
-        lost_count = count_in_store(server, "SELECT COUNT(*) FROM (SELECT question, reader FROM old_readers EXCEPT SELECT question, reader FROM readers)")
+        # The first `collect` deletes only the empty program and the answers without a state that the run of the tests stored, so each row of an answer with a state stays. In the second program, `advance` does
+        # not call `wrap`.
+        lost_count = count_in_store(server, "SELECT COUNT(*) FROM (SELECT question, reader FROM old_readers EXCEPT SELECT question, reader FROM readers) WHERE reader IN (SELECT question FROM old_states)")
         if input == make_example_text() && lost_count != 0 || input == without_call && lost_count == 0
             error(combine_texts(["the table of the readers lost ", make_number_text(lost_count), " rows"]))
         end
