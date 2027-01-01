@@ -66,7 +66,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 
 | File | What it does |
 | --- | --- |
-| [Text.gl](../../../compiler/Text.gl), [TextTable.gl](../../../compiler/TextTable.gl), [NumberMap.gl](../../../compiler/NumberMap.gl) | texts as bytes; a table that gives each text a number; a table from a number to a number, and the slots that a program needs now |
+| [Text.gl](../../../compiler/Text.gl), [TextTable.gl](../../../compiler/TextTable.gl), [NumberMap.gl](../../../compiler/NumberMap.gl) | texts as bytes; a table that gives each text a number; a table from a number to a number, the slots that each answer names, and the slots that a program needs now |
 | [FixedNames.gl](../../../compiler/FixedNames.gl) | the names that the compiler knows |
 | [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [FloatBits.gl](../../../compiler/FloatBits.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; the bits of a written float, exactly rounded, which the compiler computes with whole numbers; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
 | [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names of functions, types and macros that Julia has already |

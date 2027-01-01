@@ -252,3 +252,125 @@ function show_found_slots(bound::BoundProgram, slots::Vector{Int})::String
     end
     return combine_texts(["[", join_texts(sort_shown_texts(texts), ", "), "]"])
 end
+
+# Make `count` random requests to one program that stays in the memory, as the process of a branch keeps it. After each one, compare the two searches that read the slots of the answers from the tables of
+# the program with the same searches and empty tables, and each list in the tables with the text of its answer. Return the first difference, or "". `counts` gets how many requests changed the program.
+function compare_kept_slots!(counts::EditCounts, seed::Int, count::Int)::String
+    server = make_test_server()
+    state = [UInt64(seed) * 0x9e3779b97f4a7c15 + 0x0000000000000001]
+    variants = list_edit_variants()
+    texts = [EDITED_PROGRAM]
+    for variant in variants
+        push!(texts, variant[draw_place!(state, length(variant))])
+    end
+    set_main(server, join_texts(texts, "\n\n"))
+    send_request(server, ["branch", "other", "main"], "")
+    store = open_test_store(server)
+    holder = make_holder()
+    holder.branch = "main"
+    holder.socket = 0                        # a holder in a server has a socket, and then a request leaves its program in the holder
+    number = find_branch(store, "main")
+    take_held_program!(holder, open_program(store, number), number)
+    difference = find_slots_difference(holder.programs[1])
+    index = 0
+    while index < count && difference == ""
+        index = index + 1
+        words = ["set", "main", "--from", make_number_text(number)]
+        text = draw_variant!(state, variants)
+        action = draw_place!(state, 8)
+        if action == 1
+            words[1] = "delete"
+            push!(words, TAKEN_SLOTS[draw_place!(state, length(TAKEN_SLOTS))])
+        elseif action == 2
+            words[1] = "rename"
+            push!(words, "use_pick")
+            push!(words, "take_pick")
+        elseif action == 3
+            change_branch(server, "other", "set", String[], text)
+            words = ["merge", "main", "other"]
+        end
+        if words[1] != "set"
+            text = ""
+        end
+        take_newest_state!(store)
+        holder.is_given = false
+        answer_request(store, holder, words, text)
+        take_newest_state!(store)
+        newest = find_branch(store, "main")
+        if newest != number
+            counts.edits = counts.edits + 1
+            number = newest
+            take_held_program!(holder, holder.programs[1], number)
+            difference = find_slots_difference(holder.programs[1])
+        end
+        if length(list_faults(holder.programs[1])) > 0
+            counts.with_errors = counts.with_errors + 1
+        end
+        if difference != ""
+            difference = combine_texts(["seed ", make_number_text(seed), ", request ", make_number_text(index), ": ", difference, " after ", join_texts(words, " "), "\n", text])
+        end
+    end
+    disconnect_store!(store)
+    end_test_server(server)
+    return difference
+end
+
+# What the tables of a program change in the searches for the needed codes and for the functions that an error stops, or "".
+function find_slots_difference(bound::BoundProgram)::String
+    program = bound.program
+    faults = list_faults(bound)
+    needed = find_needed_slots!(program)
+    stopped = compute_obstacles(bound, faults).error_slots
+    made_slots = program.store.made_slots
+    reached_slots = program.store.reached_slots
+    program.store.made_slots = make_answer_slots()
+    program.store.reached_slots = make_answer_slots()
+    other_needed = find_needed_slots!(program)
+    other_stopped = compute_obstacles(bound, faults).error_slots
+    program.store.made_slots = made_slots
+    program.store.reached_slots = reached_slots
+    if !has_same_values(needed, other_needed)
+        return "another set of needed codes"
+    elseif !has_same_values(stopped, other_stopped)
+        return "another set of stopped functions"
+    end
+    # The search for the stopped functions reads the callers of many slots only one time. This search reads them for each slot, so it finds a caller that the other one left out.
+    search = make_caller_search(bound)
+    for slot in stopped.keys
+        if slot != 0
+            for caller in list_reaching_callers!(search, slot)
+                if find_value(stopped, caller) == 0
+                    return combine_texts([show_name(bound, caller), " reaches ", show_name(bound, slot), " and is not stopped"])
+                end
+            end
+        end
+    end
+    for slot in needed.keys
+        if slot != 0 && !has_made_code(program.names, slot)
+            calls = read_function_calls(program, find_question_text!(program, ASK_FUNCTION, slot))
+            listed = list_needed_made_slots(program, slot)
+            for called in calls.called_slots
+                if is_made_slot(program.names, called) && !has_number(listed, called)
+                    return combine_texts([show_name(bound, slot), " needs also ", show_name(bound, called)])
+                end
+            end
+            if calls.obstacle != 0 && is_exact_slot(program.names, calls.obstacle) && !has_number(listed, calls.obstacle)
+                return combine_texts([show_name(bound, slot), " needs also the code that blocks it, ", show_name(bound, calls.obstacle)])
+            end
+        end
+    end
+    return ""
+end
+
+# Whether two maps have the same keys with the same values.
+function has_same_values(first::NumberMap, second::NumberMap)::Bool
+    if first.count != second.count
+        return false
+    end
+    for index in 1:length(first.keys)
+        if first.keys[index] != 0 && find_value(second, first.keys[index]) != first.values[index]
+            return false
+        end
+    end
+    return true
+end

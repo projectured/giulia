@@ -51,6 +51,50 @@ function set_value!(map::NumberMap, key::Int, value::Int)
     end
 end
 
+# A set of numbers greater than 0. It takes less than half of the room of a map, which counts when a search keeps a large set for each name.
+mutable struct NumberSet
+    keys::Vector{Int}                        # the number at the place of its hash, or 0; the length is a power of 2
+    count::Int
+end
+
+function make_number_set()
+    return NumberSet(make_zeros(16), 0)
+end
+
+# The place of a number in the keys of a set, or the free one where it belongs.
+function find_set_place(keys::Vector{Int}, number::Int)
+    size = length(keys)
+    place = (xor(number, number >>> 17) * 40503 & (size - 1)) + 1
+    while keys[place] != 0 && keys[place] != number
+        place = place + 1
+        if place > size
+            place = 1
+        end
+    end
+    return place
+end
+
+function is_in_set(set::NumberSet, number::Int)
+    return set.keys[find_set_place(set.keys, number)] != 0
+end
+
+function add_to_set!(set::NumberSet, number::Int)
+    place = find_set_place(set.keys, number)
+    if set.keys[place] == 0
+        set.keys[place] = number
+        set.count = set.count + 1
+        if 2 * set.count > length(set.keys)
+            keys = set.keys
+            set.keys = make_zeros(2 * length(keys))
+            for key in keys
+                if key != 0
+                    set.keys[find_set_place(set.keys, key)] = key
+                end
+            end
+        end
+    end
+end
+
 # Add a number to a list when `known` does not have it yet. A list with many numbers needs this map, because `add_number!` looks at each number of the list.
 function add_unknown_number!(numbers::Vector{Int}, known::NumberMap, number::Int)
     if find_value(known, number) == 0
@@ -85,6 +129,58 @@ function get_slot_list(slots::SlotLists, slot::Int)
         return Int[]
     end
     return slots.lists[place]
+end
+
+# The slots that stand in the answers of a program, for walks over many functions. Each edit starts such walks again, and most of the answers are those of the walk before, so the text of each
+# answer is read only one time. The key is the number of the answer and not that of its question: an edit gives a question another answer, and a number never gets another text while the program
+# is in the memory. A new answer gets a number that no answer had (`NEW_ANSWER`), the store gives it a number of its own once, and after a `collect` the process reads the program again. All programs
+# of a store have the same numbers of answers, but the slots are numbers of the names of one program in the memory, so each of these programs has tables of its own.
+mutable struct AnswerSlots
+    places::NumberMap                        # for the key of an answer, the place in `numbers` where its slots begin
+    numbers::Vector{Int}                     # for each answer, the count of its slots, and then the slots
+    used_count::Int                          # how many of these numbers the last walk read
+end
+
+function make_answer_slots()
+    return AnswerSlots(make_number_map(), Int[], 0)
+end
+
+const OLD_SLOTS_ROOM = 65536                 # the numbers that answers without a use can have in a table beside those of the last walk, and as many as these again
+
+# Start a walk that reads the slots of answers. Each edit leaves the slots of the answers before it in the table, so the table starts again when the last walk used less than about a half of it.
+function start_slot_walk!(table::AnswerSlots)
+    if length(table.numbers) > 2 * table.used_count + OLD_SLOTS_ROOM
+        table.places = place_beside(table, make_number_map())
+        table.numbers = place_beside(table, Int[])
+    end
+    table.used_count = 0
+end
+
+# The forms of the answers with slots. Two answers with one text have one number, so each form has keys of its own.
+const FUNCTION_SLOTS = 0                     # the answer about a function or about its body
+const CODE_SLOTS = 1                         # the answer about a code
+const LINE_SLOTS = 2                         # one slot in each line
+const SLOTS_FORM_COUNT = 3
+
+# The place of the slots of an answer in a table, or 0.
+function find_slots_place!(table::AnswerSlots, answer::Int, form::Int)
+    place = find_value(table.places, SLOTS_FORM_COUNT * answer + form)
+    if place != 0
+        table.used_count = table.used_count + table.numbers[place] + 1
+    end
+    return place
+end
+
+# Write down the slots of an answer, and return their place.
+function add_answer_slots!(table::AnswerSlots, answer::Int, form::Int, slots::Vector{Int})
+    push!(table.numbers, length(slots))
+    place = length(table.numbers)
+    for slot in slots
+        push!(table.numbers, slot)
+    end
+    set_value!(table.places, SLOTS_FORM_COUNT * answer + form, place)
+    table.used_count = table.used_count + length(slots) + 1
+    return place
 end
 
 # The slots without a definition that the definitions of a program need now, directly or through each other. An edit can leave the answer about another one in the store, with

@@ -97,3 +97,23 @@ function test_second_random_edits()
     declares(outside_effect)
     return check_random_edits(20)
 end
+
+# The process of a branch keeps the slots of the answers from one edit to the next, and each search finds the same with them as without them.
+function check_kept_slots(seed::Int)::Bool
+    counts = EditCounts(0, 0, 0, 0)
+    check_text(compare_kept_slots!(counts, seed, 60), "")
+    if counts.edits < 30 || counts.with_errors < 10
+        error(combine_texts(["only ", make_number_text(counts.edits), " of 60 requests change the program, and ", make_number_text(counts.with_errors), " leave an error"]))
+    end
+    return true
+end
+
+function test_kept_slots_of_answers_after_random_edits()
+    declares(outside_effect)
+    return check_kept_slots(3)
+end
+
+function test_kept_slots_of_answers_after_other_random_edits()
+    declares(outside_effect)
+    return check_kept_slots(8)
+end

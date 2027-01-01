@@ -4422,7 +4422,8 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
 - **An error counts only when a definition of now needs its slot** (`is_needed_slot` in [NeededSlots.gl](../../compiler/NeededSlots.gl)). An edit can leave an older code in the store. The search follows the
   called slots of each definition, as the server in Julia does (`get_made_slots`). The list of the errors and the count of the blocked functions use the same slots, so an answer that counts a blocked function
   names an error.
-- **Two short questions stand before this search, and none of them changes its answer.** The search looks at each function: it takes 4 to 17 s in the complete editor with 184,361 functions. The first question is
+- **Two short questions stand before this search, and none of them changes its answer.** The first search in the memory of a program looks at the answer about each function: it takes 4 to 17 s in the complete editor with 184,361 functions. The next ones read
+  the slots that the memory keeps for each answer ([decision 254](#254-the-memory-of-a-program-keeps-the-functions-that-can-not-run)), which takes 0.3 s. The first question is
   whether a caller still names the slot in its answer, also through a call that selects its method in the run. The second is whether each call of the slot has the error itself, as for `spread draw(Tuple)` when `draw` needs a keyword. Then no answer names the slot.
   [EditErrorsTest.gl](../../test/EditErrorsTest.gl) compares random edits with the search alone.
 - **The list of the errors asks only about code with an error** (`list_error_faults`). Code that waits for a function with an error has none of its own, and an edit with one wrong call can stop a lot of such code.
@@ -6017,9 +6018,25 @@ edit and each `test` looks for the callers of each function with an error, and f
 - **Rejected: the search goes one time over all functions of the program,** with a list of the callers of each one. It needs no reads twice, but it reads the answers of all functions, also for one error that stops nothing: 2.8 s for the
   tests of the program above in place of 0.2 s.
 - **Rejected: an edit changes the kept result.** An edit can repair one error of two, or add a method that a call can select now. A function that stays blocked then has another error in its answer, so the change needs the same search.
+- **The memory of a program keeps the slots that each answer names** (`AnswerSlots` in [NumberMap.gl](../../compiler/NumberMap.gl), a proposal of the assistant). After an edit, this search and the one for the needed codes
+  ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)) go over the whole program again, but nearly all answers are those of the search before. So each search reads the
+  text of an answer one time, and then only numbers. The key is the number of the answer and not that of the question: an edit gives a question another answer, and a number of an answer never gets another text. So nothing in the table
+  becomes old, and no edit has to find what it must remove. A table starts again when the last search used less than about a half of it. The memory also keeps what the name of a slot says, such as whether it is a call of C.
+
+| The complete editor, 2 errors that stop 32,465 functions, d7a498f27 against this change | Before | Now |
+| --- | --- | --- |
+| `set` of one method that changes no error | 44.5 G instructions, 5.8 to 7.1 s | 12.4 G, 2.7 s |
+| the first `set` after a new start of the holder | 170 G | 157 G |
+
+- **A search reads the callers through one call of many methods only one time.** The callers of `select f(T)` are the same for each method that it can select, and a caller that comes again changes nothing. So the search leaves such a
+  list out when it gave all of it, until the list gets another caller. It gave not all of it when a caller reads nothing about the function of the slot: the value `isequal` also calls `==`, and a function that names this value reads nothing
+  about `==`.
+- **Rejected: the result of the search stays while an edit changes no call and no error.** Of 5,736 edited functions in the history of the editor, only 31 % keep their calls.
+- **Rejected: an edit changes lists of callers in the memory.** Each question with another answer then has to remove what its old answer named. A list that keeps one caller too many is a wrong answer that no other check finds.
 - **Shown by:** the random comparison `obstacles`, whose branch gives the answers of a new branch with the same text after each edit, merge and new start of the server. When the kept result does not become old, each of its rounds finds a
   difference. The old and the new search, beside each other in one server, gave the same functions in each of 23,972 searches of the comparisons
   `obstacles`, `histories`, `servers`, `store`, `program-merges`, `small-merges`, `conditions` and `field-renames`, and both servers of the table gave the same answers byte for byte.
+  For the kept slots, [EditErrorsTest.gl](../../test/EditErrorsTest.gl) makes 120 random edits, merges, new names and removals in one memory, and compares both searches with those that start with empty tables.
   [HolderTest.jl](../../test/HolderTest.jl) has one edit of each kind, and the rows "an edit beside an error that stops 2000 functions" and "the tests with no change and an error that stops 2000 functions" of
   [record.tsv](../../measure/record.tsv) hold the cost.
 
