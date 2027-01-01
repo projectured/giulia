@@ -1801,7 +1801,9 @@ function describe_node(names, node; has_value = false)
     if kind == Compiler.NODE_QUOTE
         # The names of the values are `$11`, `$12` and so on, and `$210` for the tenth one.
         code = JuliaReader.number_quoted_values(replace(parts[1], r"(?<!\\)\$\d(\d+)" => s"$\1"))
-        return join_parts("quote", JuliaReader.fill_values(code, [join_parts("\$", part) for part in parts[2:end]]))
+        # A `$` uses its value, so a guard at the end of a block there is a value.
+        values = [join_parts("\$", describe_last_statement(names, child)) for child in node.children[2:end]]
+        return join_parts("quote", JuliaReader.fill_values(code, values))
     end
     kind == Compiler.NODE_FUNCTION_NAME && return join_parts("function", name)
     kind == Compiler.NODE_LIST && return name == "" ? join_parts(parts...) : join_parts(name, parts...)
