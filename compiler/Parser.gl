@@ -2110,21 +2110,9 @@ function parse_prefix!(parser::Parser)::Node
         type = parse_type!(parser)
         return parse_arrow!(parser, start, finish_node(parser, start, NODE_TYPED_NAME, 0, [type]))
     end
-    if is_sign(next, NAME_LEFT_PARENTHESIS) && !is_adjacent(parser) && start.name != NAME_AMPERSAND
-        # Julia reads a list after an operator as the arguments of a call, and no space stands before them. One argument is a value in parentheses.
-        is_closure = has_arrow_after_bracket(parser)
-        place = parser.place
-        kept_count = parser.kept_count
-        arguments = parse_arguments!(parser)
-        is_list = length(arguments) != 1 || has_last_comma(parser)
-        if !parser.has_fault
-            go_back!(parser, place, kept_count)
-            if is_list && is_closure
-                return fail!(parser, "write a closure after an operator in parentheses, as in `!(() -> x)`")
-            elseif is_list || has_kind(arguments, NODE_KEYWORD)
-                return fail!(parser, "no space stands between an operator and the values of its call, as in `-(a, b)`")
-            end
-        end
+    list_fault = start.name == NAME_AMPERSAND ? "" : find_list_fault!(parser)
+    if list_fault != ""
+        return fail!(parser, list_fault)
     end
     value_start = get_token(parser)
     value = parse_prefix!(parser)
@@ -2138,6 +2126,29 @@ function parse_prefix!(parser::Parser)::Node
         return finish_other(parser, start, PRODUCT_FORM)
     end
     return finish_node(parser, start, NODE_CALL, start.name, [value])
+end
+
+# The message about a list that stands behind an operator and a space, as in `- (a, b)` and `.- (a, b)`, or an empty text. Julia reads a list after an operator as the arguments of a call, and no space
+# stands before them. One argument is a value in parentheses. The place of the parser does not change, but an error in the list is an error of the text.
+function find_list_fault!(parser::Parser)::String
+    if !is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) || is_adjacent(parser)
+        return ""
+    end
+    is_closure = has_arrow_after_bracket(parser)
+    place = parser.place
+    kept_count = parser.kept_count
+    arguments = parse_arguments!(parser)
+    is_list = length(arguments) != 1 || has_last_comma(parser)
+    if parser.has_fault
+        return ""
+    end
+    go_back!(parser, place, kept_count)
+    if is_list && is_closure
+        return "write a closure after an operator in parentheses, as in `!(() -> x)`"
+    elseif is_list || has_kind(arguments, NODE_KEYWORD)
+        return "no space stands between an operator and the values of its call, as in `-(a, b)`"
+    end
+    return ""
 end
 
 function starts_power(parser::Parser)
@@ -2183,6 +2194,10 @@ function parse_dotted_prefix!(parser::Parser, start::Token)::Node
     end
     if !is_prefix_operator(start.name)
         return fail!(parser, combine_texts(["a value is missing before `.", get_text(parser.names, start.name), "`"]))
+    end
+    list_fault = find_list_fault!(parser)
+    if list_fault != ""
+        return fail!(parser, list_fault)
     end
     value_start = get_token(parser)
     value = parse_prefix!(parser)
