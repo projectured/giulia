@@ -91,21 +91,24 @@ end
     calls = [("a*?", "", ["aaa", ""]), ("(?:a|)*?", "", ["aab"]), (raw"(ab|b)\w{2}", "", ["xbcd", "abcd"]), (raw".+\R", "", ["ab\r", "ab\r\n"]), (raw"(abc|b\1*)", "", ["b", "ab"]), (raw"(\S{0,2}){1,3}(\.|.)*+b", "", ["a"^200 * "b" * "a"^100]), ("(a|b)+c", "", ["ab"^20_000 * "c"]),
              ("(?:a?){3}?b", "", ["aab"]), (raw"^a$", "m", ["a\na\n", "\na", "a\r\na"]), (raw"a$", "", ["a\n", "a\n\n"]), (raw"a\Z|b\z", "", ["a\n", "b\n", "b"]), (raw"(?<=a|bc)(?<!xa)\w", "", ["xab bcd"]), (raw"(a)?(b)?\2", "", ["abb", "b"]),
              ("k", "i", ["K\u212a"]), ("[^k]", "i", ["K\u212aa"]), ("ß", "i", ["ẞ"]), (raw"\bé\B", "", ["é éa"]), (raw"a b # note", "x", ["ab"]), (raw"[ab]\"\\", "", ["b\"\\"]), ("", "", ["", "aé"]), (raw"(?i)a(?-i)b", "", ["Ab AB"]), (raw"\x{1F600}|\u00e9|\101|\e", "", ["😀éA\e"]),
-             ("(a{1,2}){2,3}", "", ["aaaaaaa"]), ("(?>a+)b|a", "", ["aaab", "aaa"]), ("(?<x>a)(b)(?<y>c)?", "", ["ab"])]
+             ("(a{1,2}){2,3}", "", ["aaaaaaa"]), ("(?>a+)b|a", "", ["aaab", "aaa"]), ("(?<x>a)(b)(?<y>c)?", "", ["ab"]),
+             (raw"(*CRLF)^((?>(?>Proxy-)?Authorization|(?>Set-)?Cookie): ).+$", "mi", ["Host: a\r\nCookie: b\nc\r\n\r\n", "Cookie: b\n", "x\nCookie: b"]), (raw"(*CRLF).+$", "m", ["a\rb\nc\r\nd", "\r\n\r\n"]), (raw"(*CR)^.$", "m", ["a\rb\nc\r\n"]), (raw"(*ANYCRLF)^.*$", "m", ["a\rb\nc\r\nd\u2028e"]),
+             (raw"(*ANY)^.*$", "m", ["a\vb\u2028c\r\nd"]), (raw"(*NUL)^.$", "m", ["a\0b\nc"]), (raw"(*LF)a$", "", ["a\n", "a\r\n"]), (raw"(*UTF8)(*CRLF)a\Z", "", ["a\r\n", "a\n"]), (raw"(*BSR_ANYCRLF)\R", "", ["\v\r\n\u2028\r"]), ("(*CRLF)a # b\nc\r\nd", "x", ["ad"]),
+             (raw"(*CRLF)[^\r]", "", ["\r\n\r\na"]), (raw"(*CRLF)[^\ra]", "", ["\r\n"]), (raw"(*ANYCRLF)\s$", "", ["\r\n"]), (raw"(*ANYCRLF)^\s*[^\r\n]+", "m", ["a\r\nb"])]
     (; found, different) = compare_pattern_calls(COMPILED_PATTERNS, EXACT_PATTERNS, [make_pattern_call(call...) for call in calls])
     @test different == 0
     @test found > length(calls)
 end
 
 @testset "a wrong pattern has the text and the offset of stock Julia" begin
-    patterns = ["(a", "a)", "[a", "[z-a]", raw"[a-\d]", raw"[\w-a]", "[[:foo:]]", "[:alpha:]", "[[.a.]]", "*a", "a**", "a{3,1}", "a{65536}", "(?", "(?z)", "(?<", "(?<>a)", "(?<1>a)", "(?<a", "(?<a>b)(?<a>c)", "(?<=a+)", "(?<=a|b*)c", "\\", "a\\", raw"\y", raw"(a)\2", raw"\x{110000}",
+    patterns = ["(a", "a)", "[a", "[z-a]", raw"[a-\d]", raw"[\w-a]", "[[:alpha:]-z]", raw"[\w-\x{110000}]", raw"[\w-\Qa\E]", "[[:foo:]]", "[:alpha:]", "[[.a.]]", "*a", "a**", "a{3,1}", "a{65536}", "(?", "(?z)", "(?<", "(?<>a)", "(?<1>a)", "(?<a", "(?<a>b)(?<a>c)", "(?<=a+)", "(?<=a|b*)c", "\\", "a\\", raw"\y", raw"(a)\2", raw"\x{110000}",
                 "[a\\", "(?i", "(?#a", "((?:a)", "a|*"]
     (; wrong, other_texts, different) = compare_pattern_calls(COMPILED_PATTERNS, STOCK_PATTERNS, [make_pattern_call(pattern, "", [""]) for pattern in patterns])
     @test (; wrong, other_texts, different) == (; wrong = length(patterns), other_texts = 0, different = 0)
 end
 
 @testset "a form that the library does not have is an error" begin
-    forms = [raw"\K" => raw"\K", raw"a\p{L}" => raw"\p", raw"\X" => raw"\X", raw"\h" => raw"\h", raw"\N" => raw"\N", raw"\G" => raw"\G", "(?R)" => "(?R", "(?1)" => "(?1", "(?|a|b)" => "(?|", "(*UTF)a" => "(*", "(?*a)" => "(?*", "(?<*a)" => "(?<*", "(a)(?(1)b)" => "(?(", "[[:punct:]]" => "[:punct:]"]
+    forms = [raw"\K" => raw"\K", raw"a\p{L}" => raw"\p", raw"\X" => raw"\X", raw"\h" => raw"\h", raw"\N" => raw"\N", raw"\G" => raw"\G", "(?R)" => "(?R", "(?1)" => "(?1", "(?|a|b)" => "(?|", "(*SKIP)a" => "(*SKIP)", "a(*CRLF)" => "(*", "(*CRLF" => "(*", "(?*a)" => "(?*", "(?<*a)" => "(?<*", "(a)(?(1)b)" => "(?(", "[[:punct:]]" => "[:punct:]"]
     results = run_calls(COMPILED_PATTERNS, ["run_pattern" => make_pattern_call(pattern, "", ["a"]) for (pattern, form) in forms])
     @test [result.text for result in results] == ["Giulia has no `$form` in a pattern" for (pattern, form) in forms]
     @test all(result -> result.exception == "ErrorException", results)

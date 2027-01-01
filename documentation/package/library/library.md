@@ -316,6 +316,9 @@ end
 ```
 
 - **`Regex(text, flags)` reads a pattern with the rules of Julia,** which has them from the C library PCRE2. The flags are `i`, `m`, `s` and `x`. A wrong pattern throws an `ErrorException` with the text and the offset of Julia.
+- **A word at the start of a pattern says what ends a line** for `.`, `^`, `$`, `\Z` and a comment of the flag `x`, as in PCRE2. In `r"(*CRLF)^Cookie: .+$"m`, a line ends only with `\r\n`, so the match stops before the `\r`, and a `\n` alone is a character of the
+  line. The words are `(*LF)`, `(*CR)`, `(*CRLF)`, `(*ANYCRLF)` for each of these three, `(*ANY)` for each text that `\R` finds, and `(*NUL)` for the character 0. Without a word, a line ends with `\n`. With `(*BSR_ANYCRLF)`, `\R` finds only the three.
+  `(*UTF)`, `(*UTF8)`, `(*UCP)`, `(*NO_JIT)`, `(*NO_START_OPT)`, `(*NO_AUTO_POSSESS)` and `(*NO_DOTSTAR_ANCHOR)` change no result.
 - **[The literal](../compiler/language.md#a-pattern) `r"[a-z]+"i` is computed one time in each process,** and `s"\1"` is the text of a change. `Regex(text)` is for a text that only the run knows. It reads the text again at each call, so keep its value in a
   field or a variable.
 - **A group can be `nothing`,** and it is a part of a text, so an array of texts needs `String(found[2])`. `parse(Int, found[2])` throws a `MethodError` for a group without a match, as in Julia. `"$(found[1])"` and `string(found[1])` have the text `nothing` for such a group, as in Julia. `isempty(found[1])`, `length`, `strip`, `split`, `==` and `something(found[1], "")` need no test.
@@ -349,7 +352,7 @@ chopsuffix("photo.jpg", r"\.\w+")                       # "photo"
 | a class of Unicode by its name | `\p{L}`, `\X` |
 | a call of a group or of the whole pattern, a condition | `(?R)`, `(?1)`, `(?(1)a)` |
 | a group that counts its numbers again, a look that keeps its ways | `(?\|a\|b)`, `(?*a)` |
-| a command for the engine of PCRE2 | `(*UTF)`, `(*SKIP)` |
+| another word for the engine of PCRE2, or a word behind the start | `(*SKIP)`, `(*NOTEMPTY)a`, `a(*CRLF)` |
 | other escapes | `\K`, `\G`, `\N`, `\h`, `\cA`, `(?P=name)`, `\Q` in a set |
 | the sets `ascii`, `blank`, `cntrl`, `graph`, `print`, `punct` and `xdigit` by their names | `[[:punct:]]` |
 | a text before a place, when its length has a limit but is not fixed | `(?<=a{1,2})` |

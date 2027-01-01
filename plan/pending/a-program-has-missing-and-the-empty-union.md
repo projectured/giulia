@@ -375,6 +375,8 @@ error in Julia too: "Tuple field type cannot be Union{}". So the result type is 
 - *An empty list from a rule has the type `Any[]` where only the call knows the type of the items (fault 568), open; it waits for a decision of the owner:* with `twice(l) = [x * 2 for x in l]`, `twice(Int[])` is an `Any[]`, and Julia gives an `Int[]`. It follows from decision 288. The question is on the local branch `empty-list-question`.
 - *A constructor with a keyword for a type that only the run makes (fault 615), repaired on 2027-01-01 for the join after the fifth; the run stopped there before:* `Box{K,V}(value; size = 1)` in a general code calls the type as a value, so the entry of the type for keywords takes the call.
   Its result has the type `Any` for the compiler. A call in a loop needs 3,670 instructions, and the same call without a keyword 708, because the run puts the keywords into one list and looks for each of them by its name. An entry for each written list of names is a saving for later.
+- *A word at the start of a pattern that says what ends a line (fault 617), repaired on 2027-01-01 for the join after the fifth; the pattern was an error before:* `r"(*CRLF)^Cookie: .+$"m`, which HTTP.jl has. The library knows each word of PCRE2 for the end of a line, and the words that change no result.
+  1,533 calls of `eachmatch` and `replace`, most of them at random, have the results of Julia. A word such as `(*SKIP)` stays an error that names it. With the words, the random patterns of `PatternTest` have another order, and they showed a second fault: a `-` behind a set by its name, as in `[[:alpha:]-z]`, was no error.
 - *The same constructor with a list of values (fault 620), open; the run stops with a message:*
 
   ```julia

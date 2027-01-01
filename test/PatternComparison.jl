@@ -216,10 +216,16 @@ end
 
 make_pattern_call(pattern, flags, texts) = join([pattern; flags; [string(isvalid(text) ? "+" : "-", text) for text in texts]], "\1")
 
+"Words at the start of a pattern that say what ends a line."
+const LINE_WORDS = ["(*CRLF)", "(*ANYCRLF)", "(*ANY)", "(*CR)", "(*LF)", "(*NUL)", "(*UTF)(*CRLF)", "(*BSR_ANYCRLF)"]
+
 "A call for a random pattern with some texts."
 function draw_pattern_call(random, text_count)
     item = draw_item(random, 3)
     text = item.text
+    if rand(random) < 0.15
+        text = string(rand(random, LINE_WORDS), text)
+    end
     if rand(random) < 0.08
         place = rand(random, 0:length(text))
         text = string(first(text, place), rand(random, WRONG_PARTS), chop(text; head = place, tail = 0))
