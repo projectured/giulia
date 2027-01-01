@@ -147,6 +147,57 @@ function test_late_variable_of_a_local_function()
     return is_even_count(10) && is_odd_count(7) && !is_even_count(3)
 end
 
+function call_late(f, value)
+    return f(value)
+end
+
+# A closure and a local function that use each other. The function also calls itself, so its own name has a meaning before the compiler knows its type.
+function test_late_function_that_calls_itself()
+    find_rest = count -> find_digit(count) + 1
+    function find_digit(count)::Any
+        if count > 100
+            return find_digit(count - 100)
+        elseif count > 10
+            return find_rest(count - 10)
+        end
+        return count
+    end
+    return find_rest(123) == 6 && find_digit(204) == 4 && call_late(find_digit, 114) == 5
+end
+
+# The function uses its own name only in a closure of its own.
+function test_late_function_that_a_closure_of_it_calls()
+    find_rest = count -> find_digit(count) + 1
+    function find_digit(count::Int)::Int
+        if count > 100
+            return call_late(other -> find_digit(other - 100), count)
+        elseif count > 10
+            return find_rest(count - 10)
+        end
+        return count
+    end
+    return find_rest(123) == 6 && call_late(find_digit, 204) == 4
+end
+
+function test_late_functions_in_a_circle_of_three()
+    find_first = count -> find_second(count) + 1
+    function find_second(count)::Any
+        if count > 100
+            return find_second(count - 100)
+        end
+        return find_third(count)
+    end
+    function find_third(count)::Any
+        if count > 50
+            return find_third(count - 50)
+        elseif count > 10
+            return find_first(count - 10)
+        end
+        return count
+    end
+    return find_first(173) == 6 && find_second(114) == 5 && call_late(find_third, 61) == 2
+end
+
 function test_late_variables_of_a_tuple()
     read = () -> (left, right)
     is_early = stops_late(read)
