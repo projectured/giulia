@@ -138,7 +138,9 @@ machine. So a block has the same bytes in each process, and its key can be the h
   The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
   `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. The entry
   `called length(Any)` of a function of the language calls `select length(Any)`. A function with `...` has the entry `called f(Vararg{Any})` for each other number of arguments. It gets the address of the values and
-  their count, makes a tuple of them and calls `spread f(Tuple)` ([decision 233](../../design/architecture-decisions.md#233-a-call-with-a-list-is-the-call-with-its-values)). A function
+  their count, makes a tuple of them and calls `spread f(Tuple)` ([decision 233](../../design/architecture-decisions.md#233-a-call-with-a-list-is-the-call-with-its-values)).
+  A function without `...` that has a method for more than 12 values has this entry too, only for the calls with a list that is longer than the branches of the call
+  ([decision 335](../../design/architecture-decisions.md#335-a-type-that-only-the-run-knows-is-a-function)). A function
   or a closure with keywords has one entry for all calls with keywords, `called f(Vararg{Any}; ...::NamedTuple)`. It also gets the tuple with the names and the values of the keywords
   ([decision 287](../../design/architecture-decisions.md#287-the-call-of-a-value-with-keywords-gives-them-as-one-tuple-with-names)). A new
   closure adds a description, and no list of all closures changes. A struct with a method of its call has such a list too, and its entry is `called ::(AtLeast, Any)` ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).

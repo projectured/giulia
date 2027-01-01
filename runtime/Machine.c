@@ -713,6 +713,14 @@ static char *find_marked_entry(char **table, const char *called, int64_t count) 
     return NULL;
 }
 
+// Whether a value has an entry of its own for a count of values. An executable can have left out the code of this entry.
+static bool takes_count(char **table, const char *called, int64_t count) {
+    const int64_t *calls = find_call_list(table, called);
+    for (int64_t index = 0; calls && index < calls[0]; index++)
+        if (calls[1 + 2 * index] == count) return true;
+    return false;
+}
+
 // Writes the reason of the call of a value that takes no such values, or not this count of them, and returns the kind of the fault.
 static int64_t write_call_reason(char **table, int64_t called, int64_t count, bool fits_count) {
     int64_t type = *(const int32_t *)((const char *)called - HEADER_SIZE);
@@ -3022,6 +3030,12 @@ _Noreturn static RARE void refuse_keywords(char **table, const char *const *valu
     refuse_values(table, 0, count - 1, values + 1);
 }
 
+// Throws the `MethodError` of a call with a list, whose called value takes no such count of values. `values` starts with the called one.
+_Noreturn static RARE void refuse_listed_values(char **table, const char *const *values, int64_t count) {
+    if (write_call_reason(table, (int64_t)values[0], count - 1, true) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    refuse_values(table, 0, count - 1, values + 1);
+}
+
 // Whether each value of the call of a block has the type `Any` there, as in `nameof(Any)`. Such a call stands in a text of the language, and Julia names the types of its values.
 static RARE bool has_open_values(const char *call) {
     call = strchr(call, '(') + 1;
@@ -3035,6 +3049,13 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
         const char *const *values = (const char *const *)first;
         char *entry = kind == CALL_WITH_KEYWORDS ? find_marked_entry(table, values[0], CALL_WITH_NAMES) : NULL;
         if (!entry) refuse_keywords(table, values, count, (const Tuple *)called);
+        return entry;
+    }
+    if (kind == CALL_WITH_LIST) {
+        const char *const *values = (const char *const *)first;
+        char *entry = find_marked_entry(table, values[0], CALL_WITH_EACH_COUNT);
+        if (!entry && takes_count(table, values[0], count - 1)) entry = find_marked_entry(table, values[0], CALL_WITH_MANY);
+        if (!entry) refuse_listed_values(table, values, count);
         return entry;
     }
     bool fits_count = count >= 0;

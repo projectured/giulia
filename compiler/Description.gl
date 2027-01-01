@@ -245,7 +245,7 @@ function compute_description(program::Program, slot::Int)
         calls = list_called_calls(program, type)
         if length(calls) > 0 || is_function_type(names, type)
             calls_place = 8 * (start + length(julia))
-            add_calls!(names, calls, slots, julia)
+            add_calls!(program, calls, slots, julia)
             push!(slots, get_question_block(names, type))
             push!(julia, combine_texts(["\$", make_number_text(length(slots) - 1)]))
         end
@@ -388,6 +388,9 @@ function list_called_calls(program::Program, type::Int)
     calls = Int[]
     if is_closure_type(names, type)
         calls = ask_closure_slots(program, type)
+        if length(calls) > 0 && find_repeated_place(names, get_slot_types(names, calls[1])) == 0 && count_fixed_arguments(names, get_slot_types(names, calls[1])) > OPEN_LIST_LIMIT
+            push!(calls, get_list_call!(names, type, Int[]))
+        end
         if length(calls) > 0 && has_keyword_part(names, ask_closure(program, type).slot)
             push!(calls, make_keyword_slot(names, get_list_call!(names, type, Int[]), [NAME_DOTS], [NAME_NAMED_TUPLE]))
         end
@@ -405,7 +408,7 @@ function list_called_calls(program::Program, type::Int)
             end
             push!(calls, get_slot!(names, name, types))
         end
-        if takes_each_count(program, name, first)
+        if takes_each_count(program, name, first) || takes_long_list(program, name, first)
             push!(calls, get_list_call!(names, name, first))
         end
         if takes_keywords(program, name, first)
@@ -447,25 +450,48 @@ function takes_each_count(program::Program, name::Int, first::Vector{Int})
     return false
 end
 
-# The count of the values of the call behind an entry `called …`, without the called one, -1 for the entry that takes each other count, or -2 for the entry that
-# takes each call with keywords.
-function count_entry_values(names::TextTable, call::Int)
+# Whether a function has a method for more values than a call with a list has branches, whose first arguments can have the types `first`. A longer list goes to the entry `called f(Vararg{Any})`
+# (`make_counted_call`), so such a function has this entry too.
+function takes_long_list(program::Program, name::Int, first::Vector{Int})
+    for method in ask_methods(program, name)
+        types = find_widest_types(program, method)
+        if length(types) - length(first) > OPEN_LIST_LIMIT && fits_types(program, first, copy_first_types(types, length(first)))
+            return true
+        end
+    end
+    return false
+end
+
+# The mark of the entry that takes only a list with the count of a method, for a function without `...`.
+const LONG_LIST_COUNT = -4
+
+# The count of the values of the call behind an entry `called …`, without the called one, -1 for the entry that takes each other count, -2 for the entry that takes each call with keywords, or
+# `LONG_LIST_COUNT`.
+function count_entry_values(program::Program, call::Int)
+    names = program.names
     types = get_selecting_types(names, call)
+    called_count = count_called_values(names, call)
     if has_keyword_part(names, call)
         return -2
-    elseif find_repeated_place(names, types) != 0
+    elseif find_repeated_place(names, types) == 0
+        return length(types) - called_count
+    elseif is_closure_slot(names, call)
+        if has_number(ask_closure_slots(program, find_function_name(program, call)), call)
+            return -1
+        end
+    elseif takes_each_count(program, find_function_name(program, call), copy_first_types(types, called_count))
         return -1
     end
-    return length(types) - count_called_values(names, call)
+    return LONG_LIST_COUNT
 end
 
 # Add the list of calls of a type to the words at the end of its description, and the slot of each entry to `slots`. The count of a call is that of its values
 # without the called one. The caller adds the slot of the block that answers the questions about these calls (`MethodQuestion.gl`).
-function add_calls!(names::TextTable, calls::Vector{Int}, slots::Vector{Int}, words::Vector{String})
+function add_calls!(program::Program, calls::Vector{Int}, slots::Vector{Int}, words::Vector{String})
     push!(words, make_number_text(length(calls)))
     for call in calls
-        push!(slots, make_selection_slot(names, CALLED_SLOT_START, call))
-        push!(words, make_number_text(count_entry_values(names, call)))
+        push!(slots, make_selection_slot(program.names, CALLED_SLOT_START, call))
+        push!(words, make_number_text(count_entry_values(program, call)))
         push!(words, combine_texts(["\$", make_number_text(length(slots) - 1)]))
     end
 end

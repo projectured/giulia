@@ -2012,7 +2012,7 @@ wrap(Box, 1)                                        # Box{Int64}(1)
 - **`type[]` is an empty list with elements of the type,** as in `typeof(node)[]` and `Box{V}[]`. The list is a `Vector` for the compiler, and `push!` changes each new element into the type. For a `value::Any` before the brackets, a
   method of the library makes the list, `Base.getindex(kind::Type)`.
 - **Not in the language yet:** a list with elements, such as `type[a, b]` or `type[f(x) for x in items]`; the call of a union and of a tuple type, such as `type((1, 2))` with `type = Tuple{Int,Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;
-  a list `values...` with more than 12 values in the call of a type or a function that only the run knows; a constructor of `kind{V}` with a keyword or
+  a constructor of `kind{V}` with a keyword or
   with an argument such as `rest...`, when no text of the program names this type; and each constructor that the call by the
   name does not have, such as `Bool(2)`. The run stops there with a message.
 - **`Symbol`, `Set`, `Dict` and other types of the library take more values in Julia,** such as `Symbol("a", 1)`, `Set("aba")`, `Dict(1 => 2, "a" => 4.5)`, `UnitRange(1, 2.5)` and `BoundsError([1])`. The run ends there too, and no `catch` takes the end.
@@ -2275,7 +2275,7 @@ end
   `Vector{Int}` for a `row::Vector{Int}`. When a list can be empty and no other element is there, the array has the open type `Vector`, because `[row...]` is `Any[]` for an empty list, as in Julia. A run that meets elements of two
   types, which are not both numbers, ends with a message, because the common type of Julia is not in the language.
 - **Not in the language yet:** `items[places...]`, `new(items...)`, `items::Cell... = ()`, and `Vararg{Cell,3}`. A list whose count only the run knows can not go to a function of the language, except to `iterate`, `push!`, the five operators and the four functions above. A function or a type in a
-  variable takes such a list with 12 values or fewer, as in `action(items...)`. The list can not go to a method with `where` or with an argument `::Type{Int}`. `f(a::T, b::T, items::Vector{T}...)` is refused, because a call without `items` has no `Vector{T}`.
+  variable takes such a list with each count of values, as in `action(items...)`. The list can not go to a method with `where` or with an argument `::Type{Int}`. `f(a::T, b::T, items::Vector{T}...)` is refused, because a call without `items` has no `Vector{T}`.
 
 ## Keywords from a value
 

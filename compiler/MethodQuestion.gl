@@ -239,13 +239,13 @@ function compute_question_block(program::Program, slot::Int)
     entries = Int[]
     takes_keyword = false
     for call in calls
-        count = count_entry_values(names, call)
+        count = count_entry_values(program, call)
         if count == -1
             takes_each_count = "1"
             add_question_counts!(program, entries, calls, call)
         elseif count == -2
             takes_keyword = true
-        else
+        elseif count >= 0
             push!(entries, call)
         end
     end
@@ -253,7 +253,7 @@ function compute_question_block(program::Program, slot::Int)
     lists = String[]                         # the lists behind the entries
     start = 2 + QUESTION_ENTRY_SIZE * length(entries)
     for call in entries
-        push!(words, make_number_text(count_entry_values(names, call)))
+        push!(words, make_number_text(count_entry_values(program, call)))
         if is_closure_slot(names, call)
             add_closure_question!(checker, words, lists, start, call, takes_keyword)
         else

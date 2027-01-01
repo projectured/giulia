@@ -157,6 +157,31 @@ const SOURCES = [
             return Any[value]
         end
         """, "values = Any[1, \"b\"]\n    println(name_kind(wrap(values[1])[1]), name_kind(wrap(values[2])[1]))", "smallanother\n"),
+    ("a constructor and a function that take more than 12 values, only from a list", """
+        struct Wide
+            a1::Int
+            a2::Int
+            a3::Int
+            a4::Int
+            a5::Int
+            a6::Int
+            a7::Int
+            a8::Int
+            a9::Int
+            a10::Int
+            a11::Int
+            a12::Int
+            a13::Int
+            last::Any
+        end
+        function name_wide(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14)
+            return name_kind(a14)
+        end
+        function call_list(call, values)
+            return call(values...)
+        end
+        """, "values = Any[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, Small(14)]\n    println(name_kind(call_list(Any[Wide, 1][1], values).last))\n    println(call_list(Any[name_wide, 1][1], values))\n    " *
+             "try\n        call_list(Any[Wide, 1][1], Any[values..., 15])\n    catch exception\n        println(exception isa MethodError)\n    end", "small\nsmall\ntrue\n"),
     ("the result of a closure", "", "makers = Any[number::Int -> Small(number)]\n    println(name_kind(makers[1](1)))", "small\n"),
     ("a value that a closure keeps", "", "kept = Small(1)\n    makers = Any[() -> kept, 2]\n    println(name_kind(makers[1]()))", "small\n"),
     ("the result of a function that is a value", """

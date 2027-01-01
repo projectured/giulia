@@ -121,9 +121,8 @@ __attribute__((used)) static char *fill_called_slot(int64_t slot, char **first, 
 __attribute__((used)) static char *refuse_gone_call(int64_t count, char **table, int64_t called, int64_t value_count, const Tuple *keywords) {
     const char *const *values = (const char *const *)called;
     if (count == CALL_WITH_NAMES) refuse_keywords(table, values, value_count, keywords);
-    if (count != CALL_WITH_EACH_COUNT) return refuse_call(table, REFUSED_VALUE, called, count, 0);
-    if (write_call_reason(table, (int64_t)values[0], value_count - 1, true) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
-    refuse_values(table, 0, value_count - 1, values + 1);
+    if (count != CALL_WITH_EACH_COUNT && count != CALL_WITH_MANY) return refuse_call(table, REFUSED_VALUE, called, count, 0);
+    refuse_listed_values(table, values, value_count);
 }
 
 // Such an entry keeps the arguments of the call, which are in registers or on the stack, asks a function for the machine code, and jumps to it. The register r11 has the number of the entry. When

@@ -112,13 +112,19 @@ function list_type_calls(program::Program, type::Int)
         return calls
     end
     add_counted_calls!(program, calls, type)
-    if takes_each_count(program, type, Int[])
+    if takes_each_count(program, type, Int[]) || takes_long_list(program, type, Int[]) || makes_wide_struct(program, type)
         push!(calls, get_list_call!(names, type, Int[]))
     end
     if takes_keywords(program, type, Int[])
         push!(calls, make_keyword_slot(names, get_list_call!(names, type, Int[]), [NAME_DOTS], [NAME_NAMED_TUPLE]))
     end
     return calls
+end
+
+# Whether the default constructor of a struct takes more values than a call with a list has branches. That of a struct of the language is none for a program.
+function makes_wide_struct(program::Program, type::Int)
+    constructor = find_default_constructor(program, type)
+    return constructor != 0 && !is_language_name(type) && length(get_slot_types(program.names, get_inner_slot(program.names, constructor))) > OPEN_LIST_LIMIT
 end
 
 # Add a call for each count of values that a constructor of a type can take. The methods of `Box{Int}` and of `Box{String}` are in one list, so a count can have only a method of the other type.
@@ -188,7 +194,7 @@ function compute_type_call_block(program::Program, slot::Int)
     slots = [slot]
     words = String[]
     type = get_inner_slot(names, slot)
-    add_calls!(names, list_block_calls(program, type), slots, words)
+    add_calls!(program, list_block_calls(program, type), slots, words)
     if names_unknown_type(names, type)
         add_missing_calls!(program, type, words)
     end

@@ -3644,7 +3644,7 @@ limit of 3,500 MB, so it is two files now.
 | `kind{V}` with `Tuple`, `Union` or `NamedTuple` in `kind` | "types in the braces of Tuple, when only the run knows this name, are not in the language yet" | gap |
 | `kind{V}` with a struct that takes no types | "the type Label takes no types in braces, as in Julia" | rule: the run ends, and Julia throws a `TypeError`. This is a choice of the assistant |
 | `kind{1}`, `kind{true}` | "the value 1 in braces at the place of a type is not in the language yet" | gap: `Box{1}` by its name has it too |
-| `type(values...)` and `action(values...)` with more than 12 values | "the call of a value with a list of more than 12 values is not in the language yet" | gap |
+| `type(values...)` and `action(values...)` with more than 12 values | the same as Julia, by the entry for each count of values ([decision 335](../../documentation/design/architecture-decisions.md#335-a-type-that-only-the-run-knows-is-a-function)) | repaired, fault 611 |
 | `kind{V}` with fewer types than `kind` takes, such as `Two{Int}` | "Two with fewer types in its braces than it takes, when only the run knows them, is not in the language yet" | gap: `Two{Int}` by its name is a value |
 | `result = action(values...)` with a function that gives no value | "the called function gives no value, and the place of its call needs one" | rule: [decision 131](../../documentation/design/architecture-decisions.md#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none) |
 

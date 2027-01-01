@@ -912,7 +912,8 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + skipped), String[], is_traced)
 end
 
-# The code of `called f(Vararg{Any})`, the entry of a function with `...` for each count of values that has no entry of its own. The run process gives it the
+# The code of `called f(Vararg{Any})`, the entry of a function with `...` for each count of values that has no entry of its own, and of a function with a method for more values than a call with a
+# list has branches. The run process gives it the
 # address of the values, with the called one first, and their count. It makes a tuple of them and calls `spread f(Tuple)`. `called f(Vararg{Any}; ...::NamedTuple)`,
 # the entry of a function for each call with keywords, gets the tuple with the keywords after them, and calls `spread f(Tuple; ...::NamedTuple)`.
 function compute_called_list_code(program::Program, slot::Int, call::Int, is_traced::Bool)
@@ -982,17 +983,19 @@ function compute_called_list_code(program::Program, slot::Int, call::Int, is_tra
 end
 
 # The code of `called Closure {1, f(Int)}(Any, Vararg{Any})`, the entry of a closure with an argument such as `rest...` for each count of values that has no entry of its own, and of
-# `called Closure {1, f(Int)}(Vararg{Any}; ...::NamedTuple)`, the entry of a closure for each call with keywords. The run process gives it the address of the values, the closure first,
+# `called Closure {1, f(Int)}(Vararg{Any}; ...::NamedTuple)`, the entry of a closure for each call with keywords. A closure without `...` that takes more values than a call with a list has branches
+# has the entry `called Closure {1, f(Int)}(Vararg{Any})` for such a list. The run process gives it the address of the values, the closure first,
 # their count, and for the second one the tuple with the keywords. The count of the values selects the code of the closure. The values for `rest...` go into one tuple, and the code of the
 # closure finds the keywords in theirs.
 function compute_closure_list_code(program::Program, slot::Int, call::Int, is_traced::Bool)
     names = program.names
     has_keyword = has_keyword_part(names, call)
-    methods = [call]
-    if has_keyword
-        methods = Int[]
-        for method in ask_closure_slots(program, find_function_name(program, call))
+    methods = Int[]
+    for method in ask_closure_slots(program, find_function_name(program, call))
+        if has_keyword
             push!(methods, make_keyword_slot(names, method, [NAME_DOTS], [NAME_NAMED_TUPLE]))
+        elseif method == call || count_fixed_arguments(names, get_slot_types(names, method)) > OPEN_LIST_LIMIT
+            push!(methods, method)
         end
     end
     results = Int[]

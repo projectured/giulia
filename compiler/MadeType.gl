@@ -43,7 +43,7 @@ function compute_forms_block(program::Program, slot::Int)
     constructors = combine_texts(["\$", make_number_text(add_slot!(checker, get_type_call_block(names, filled)))])
     words = [make_number_text(kind), constructors, make_number_text(length(calls))]
     for call in calls
-        push!(words, make_number_text(count_entry_values(names, call)))
+        push!(words, make_number_text(count_entry_values(program, call)))
         push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, CALLED_SLOT_START, call)))]))
     end
     if length(calls) == 0
