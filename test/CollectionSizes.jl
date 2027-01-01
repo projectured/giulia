@@ -27,9 +27,9 @@ const COLLECTIONS = Dict(
     "Enumerate" => ["enumerate([1])", "enumerate(skipmissing([1, missing]))"], "ReverseIterator" => ["reverse_iterator([1])"], "Zip" => ["zip([1], [2])", "zip([1], skipmissing([1, missing]))"], "ProductIterator" => ["product([1], [2])"],
     "Flatten" => ["flatten([[1]])"], "Count" => ["countfrom(1)"], "PartitionIterator" => ["partition([1, 2, 3], 2)", "partition(1:5, 2)", "partition(1:2:9, 2)", "partition(view([1, 2, 3], 1:3), 2)"], "Pairs" => ["pairs([1, 2])", "pairs((a = 1, b = 2))"])
 
-# `eltype` of a `Pair` is not in the library yet. The lines of `stdin` need an input, and `ENV` is another one in each process. Stock Julia throws an exception for a loop over a
+# The lines of `stdin` need an input, and `ENV` is another one in each process. Stock Julia throws an exception for a loop over a
 # `CartesianIndex`.
-const WITHOUT_ITEM_TYPE = ("Pair", "EachLine", "EnvDict", "CartesianIndex")
+const WITHOUT_ITEM_TYPE = ("EachLine", "EnvDict", "CartesianIndex")
 
 "The types of the first arguments of the methods of `Base.iterate` in a text. A type parameter gives the type above it."
 function list_iterated_types(text)

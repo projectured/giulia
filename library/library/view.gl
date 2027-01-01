@@ -39,3 +39,7 @@ function Base.setindex!(items::SubArray{T,P,I}, item::S, place::Int)::SubArray{T
     items.parent[items.indices[place]] = item
     return items
 end
+
+function Base.write(io::IO, part::SubArray)::Int
+    return write(io, collect(part))
+end

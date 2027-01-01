@@ -237,8 +237,8 @@ function eltype₇₁₉₃(::Type{Ref{T}}) where {T}
     return T
 end
 
-function eltype₇₁₉₃(::Type{Pair{A,B}}) where {A, B}
-    throw(ArgumentError("`eltype` of a pair is not in the library yet"))
+function eltype₇₁₉₃(::Type{Pair{A,B}})::Type where {A, B}
+    return Union{A,B}
 end
 
 function eltype₇₁₉₃(items::A) where {T, A<:AbstractVector{T}}
@@ -277,8 +277,8 @@ function eltype₇₁₉₃(reference::Ref{T}) where {T}
     return T
 end
 
-function eltype₇₁₉₃(pair::Pair{A,B}) where {A, B}
-    throw(ArgumentError("`eltype` of a pair is not in the library yet"))
+function eltype₇₁₉₃(pair::Pair{A,B})::Type where {A, B}
+    return Union{A,B}
 end
 
 function eltype₇₁₉₃(value::T)::Type where {T}

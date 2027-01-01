@@ -5,29 +5,29 @@ load_helpers("PreparedRunCode")
 
 "Texts that throw an exception, and what the program says about it."
 const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defined", "foo(count)" => "! UndefVarError UndefVarError: `foo` not defined",
-    "count + \"a\"" => "! CodeException CodeException(1, \"`+` needs two numbers, it gets Int and String\")", "count(4)" => "! CodeException CodeException(1, \"a call needs a function, count gives Int\")", "length(4)" => "! CodeException CodeException(1, \"a call needs a function, length gives Int\")",
-    "((x; count = count) -> x + count)(1)" => "! CodeException CodeException(1, \"`count`: the default value of the keyword count names count, which is no argument before it",
-    "((; length = 2) -> length)()" => "! CodeException CodeException(1, \"`length` is a given value, a name of the language and the keyword of a closure; give the keyword or the value another name\")",
-    "1 + println(count)" => "! CodeException CodeException(1, \"`println(count)`: this call gives no value\")", "error(\"no\")" => "! ErrorException no", "!flag || error(\"no\")" => "! ErrorException no", "x::Int = 3" => "! CodeException CodeException(1, \"a variable of the instance has the type of its last value, so write no type here\")", "mixed[9]" => "! BoundsError ", "throw_text()" => "! ErrorException own",
+    "count + \"a\"" => "! CodeException CodeException: `+` needs two numbers, it gets Int and String\n", "count(4)" => "! CodeException CodeException: a call needs a function, count gives Int\n", "length(4)" => "! CodeException CodeException: a call needs a function, length gives Int\n",
+    "((x; count = count) -> x + count)(1)" => "! CodeException CodeException: `count`: the default value of the keyword count names count, which is no argument before it",
+    "((; length = 2) -> length)()" => "! CodeException CodeException: `length` is a given value, a name of the language and the keyword of a closure; give the keyword or the value another name\n",
+    "1 + println(count)" => "! CodeException CodeException: `println(count)`: this call gives no value\n", "error(\"no\")" => "! ErrorException no", "!flag || error(\"no\")" => "! ErrorException no", "x::Int = 3" => "! CodeException CodeException: a variable of the instance has the type of its last value, so write no type here\n", "mixed[9]" => "! BoundsError ", "throw_text()" => "! ErrorException own",
     "call_deep(1000000)" => "! StackOverflowError StackOverflowError:",
     # The language itself has a `show`, and the last value in a closure needs a `return`.
-    "show(count)" => "! CodeException CodeException(1, \"`show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException(1, \"`y * y`: nothing uses this value",
-    "x -> begin\n    count\nend" => "! CodeException CodeException(1, \"`count`: nothing uses this value",
-    "1 + shout(count)" => "! CodeException CodeException(1, \"closure ", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
-    "Shade(5)" => "! CodeException CodeException(1, \"Shade has no method; `reinterpret(Shade, number)` makes a value of this primitive type\")", "reinterpret(Shade, count)" => "! CodeException CodeException(1, \"`reinterpret` needs a number with the size of Shade, count gives Int\")",
+    "show(count)" => "! CodeException CodeException: `show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException: `y * y`: nothing uses this value",
+    "x -> begin\n    count\nend" => "! CodeException CodeException: `count`: nothing uses this value",
+    "1 + shout(count)" => "! CodeException CodeException: closure ", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
+    "Shade(5)" => "! CodeException CodeException: Shade has no method; `reinterpret(Shade, number)` makes a value of this primitive type\n", "reinterpret(Shade, count)" => "! CodeException CodeException: `reinterpret` needs a number with the size of Shade, count gives Int\n",
     "make(1)" => "! MethodError MethodError: no method matching Point{Int64}(::Int64)",
     "Row((size = 2,))" => "! MissingFormError Giulia has no call of this type that only the run knows yet",
     # A name in the text of the type has another value in the code, so `make` is a variable.
-    "begin\n    Point = 3\n    make[Point]\nend" => "! CodeException CodeException(1, \"`kind[a, b]` with a type that is a value is not in the language yet",
+    "begin\n    Point = 3\n    make[Point]\nend" => "! CodeException CodeException: `kind[a, b]` with a type that is a value is not in the language yet",
     # Only the run finds the function here.
     "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",
-    "greet(count)" => "! CodeException CodeException(1, \"there is no greet(Int); greet exists as greet(String)\")",
-    "x = count > 5 ? 1 : return 3" => "! CodeException CodeException(1, \"`run_code` can not run a `return` in the middle of a value; write it as a statement, such as `x > 3 && return x`\")",
-    "begin\n    return name\n    count\nend" => "! CodeException CodeException(1, \"`count`: this can never run, because no path before it continues\")",
-    "function f(x)\n    return x\nend" => "! CodeException CodeException(1, \"`run_code` can not run a definition, and this code has a `function`\")",
+    "greet(count)" => "! CodeException CodeException: there is no greet(Int); greet exists as greet(String)\n",
+    "x = count > 5 ? 1 : return 3" => "! CodeException CodeException: `run_code` can not run a `return` in the middle of a value; write it as a statement, such as `x > 3 && return x`\n",
+    "begin\n    return name\n    count\nend" => "! CodeException CodeException: `count`: this can never run, because no path before it continues\n",
+    "function f(x)\n    return x\nend" => "! CodeException CodeException: `run_code` can not run a definition, and this code has a `function`\n",
     # The top of a request holds no `local`.
-    "begin\n    local x = count\n    x + 1\nend" => "! CodeException CodeException(1, \"`x = count`: `local x` makes a new variable of a function, a loop, a `let` or a `try`",
-    "begin\n    const A = 1\n    A\nend" => "! CodeException CodeException(1, \"`run_code` can not run a definition, and this code has a `const`\")"]
+    "begin\n    local x = count\n    x + 1\nend" => "! CodeException CodeException: `x = count`: `local x` makes a new variable of a function, a loop, a `let` or a `try`",
+    "begin\n    const A = 1\n    A\nend" => "! CodeException CodeException: `run_code` can not run a definition, and this code has a `const`\n"]
 
 @testset "run_code in a program that goes on" begin
     with_run_code_program() do ask, store
@@ -41,7 +41,7 @@ const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defi
             @test (ask("count_full_stacks()"), ask("call_late(3)")) == ("10\n", "7\n")
         end
         @testset "the names can come in a list, and a value of one code can go into another one" begin
-            @test ask("lists") == "2.5 5 6\n0.5 $(repr(2 * sqrt(4) + 0.5))\n! CodeException CodeException(1, \"a `Code` with the head `comparison` and 5 parts is no code of the language; `parse_code` gives the code of a text\")\n"
+            @test ask("lists") == "2.5 5 6\n0.5 $(repr(2 * sqrt(4) + 0.5))\n! CodeException CodeException: a `Code` with the head `comparison` and 5 parts is no code of the language; `parse_code` gives the code of a text\n"
         end
         @testset "the program calls the hook while new code runs, and an exception of the hook stops the code" begin
             @test ask("hook") == "! InterruptException InterruptException: 4\nend\n! InterruptException InterruptException: 4\n10 true\n"

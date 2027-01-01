@@ -447,9 +447,9 @@ function can_start_with(program::Program, types::Vector{Int}, first::Vector{Int}
     return true
 end
 
-# Whether a function has a method with `...`, or takes each count as `string` does, whose first arguments can get values of the types `first`.
+# Whether a function has a method with `...`, or takes each count as `string` and `+` do, whose first arguments can get values of the types `first`.
 function takes_each_count(program::Program, name::Int, first::Vector{Int})
-    if writes_values(name) || name == NAME_PROMOTE_TYPE
+    if writes_values(name) || joins_values(name) || name == NAME_PROMOTE_TYPE
         return true
     end
     for method in ask_methods(program, name)

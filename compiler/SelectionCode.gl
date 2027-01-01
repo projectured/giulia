@@ -548,7 +548,7 @@ function find_direct_calls(program::Program, call::Int)
     methods = Int[]
     covered = Int[]                          # the methods that take no value beside those of the slots
     for method in possible
-        method_types = get_selecting_types(names, method)
+        method_types = get_method_types(program, get_positional_slot(names, method))
         lists = list_tested_types(program, types, method_types)
         is_covered = length(lists) > 0
         for index in 1:length(types)
@@ -646,7 +646,7 @@ function find_sure_method(program::Program, slot::Int, covered::Vector{Int})
     methods = find_possible_methods(program, slot)
     signatures = list_compared_signatures(program, methods)
     for index in 1:length(methods)
-        wins = !has_number(covered, methods[index]) && fits_types(program, types, get_selecting_types(program.names, methods[index]))
+        wins = !has_number(covered, methods[index]) && fits_types(program, types, get_method_types(program, get_positional_slot(program.names, methods[index])))
         for other in 1:length(methods)
             wins = wins && (other == index || has_number(covered, methods[other]) || wins_against(program, signatures[index], signatures[other]))
         end
@@ -843,7 +843,9 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
         # `hash(x)` and `a === b` have no method of the program, and each is the same method of the language for each value.
         return compute_tested_code(program, slot, make_selection_slot(names, LANGUAGE_SLOT_START, call), is_traced)
     end
-    if has_keyword_part(names, call) || find_repeated_place(names, get_slot_types(names, call)) != 0
+    if has_keyword_part(names, call) && calls_made_type(program, call)
+        return compute_made_keyword_call(program, slot, call, is_traced)
+    elseif has_keyword_part(names, call) || find_repeated_place(names, get_slot_types(names, call)) != 0
         return compute_called_list_code(program, slot, call, is_traced)
     elseif is_fixed_function(find_function_name(program, call))
         return compute_tested_code(program, slot, make_selection_slot(names, LANGUAGE_SLOT_START, call), is_traced)
@@ -926,7 +928,7 @@ function compute_called_list_code(program::Program, slot::Int, call::Int, is_tra
     reason = ""
     if is_language_name(name) && has_keyword && name != NAME_DECLARE
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with a keyword is not in the language yet"])
-    elseif is_language_name(name) && name != NAME_ITERATE && name != NAME_DECLARE && !writes_values(name)
+    elseif is_language_name(name) && name != NAME_ITERATE && name != NAME_DECLARE && !writes_values(name) && !joins_values(name)
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with this count of values is not in the language yet"])
     else
         answer = ask(program, ASK_RESULT_TYPE, spread)

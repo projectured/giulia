@@ -13,7 +13,7 @@ in_two_numbers(body) = "function f(a::Int, b::Int)\n $body\n return a\nend"
 
 "The bodies in which both readers take the sign, with `@` for it. The text behind it is the one of the store, or the same one."
 const SIGN_BODIES = [
-    "x = a @ b", "x = a@b" => "x = a @ b", "x = a .@ b", "x = a.@b" => "x = a .@ b", "x = a @b" => "x = a @ b", "x = a @\n  b" => "x = a @ b", "x = (a\n @ b)" => "x = a @ b", "x = @(a, b)" => "x = a @ b", "x = (@)(a, b)" => "x = a @ b", "x = 2@3" => "x = 2 @ 3",
+    "x = a @ b", "x = a@b" => "x = a @ b", "x = a @ + b" => "x = a @ (+b)", "x = a .@ b", "x = a.@b" => "x = a .@ b", "x = a @b" => "x = a @ b", "x = a @\n  b" => "x = a @ b", "x = (a\n @ b)" => "x = a @ b", "x = @(a, b)" => "x = a @ b", "x = (@)(a, b)" => "x = a @ b", "x = 2@3" => "x = 2 @ 3",
     "x = a @ b @ a", "x = a @ (b @ a)", "x = a * b @ a", "x = a * (b @ a)", "x = a @ b * a", "x = (a @ b) ^ a", "x = a ^ b @ a", "x = a + b @ a", "x = (a + b) @ a", "x = -(a @ b)", "x = -a @ b" => "x = (-a) @ b", "x = a @ -b" => "x = a @ (-b)",
     "x = (a & b) @ a", "x = a & b @ a" => "x = (a & b) @ a", "x = a @ (b << a)", "x = a @ b == a", "x = a < b @ a", "x = a @==(b)" => "x = a @ ==(b)", "x = (a @ b).c", "x = (a @ b)::Int", "x = a::Int @ b", "x = a[end @ 2]", "x = \"\$(a @ b)\"",
     "x = [a @b]" => "x = [a @ b]", "x = [a, b @c]" => "x = [a, b @ c]", "x = y -> y @ 2", "x = @(a)" => "x = NAME(a)", "x = @(a, b, a)" => "x = NAME(a, b, a)", "x = @(a, b = 1)" => "x = NAME(a; b = 1)", "x = NAME(a; b)",
@@ -23,7 +23,7 @@ const SIGN_BODIES = [
     "a @= b", "a @=b" => "a @= b", "a[1] @= b @ 2"]
 
 "The bodies in which both readers refuse the sign."
-const WRONG_BODIES = ["x = a\n @ b", "x = a\n .@ b", "x = @.a", "x = a @ * b", "x = a @+ b * ", "@(a, b) = a", "a @ b = a", "@(y) = y", "(@, x) = a", "for @ in a\n end", "x = f(; @)", "x = (; @)", "x = (@, y) -> y", "x = a.@", "x = a .@ * b", "x = a @ + b", "x = a -@ b", "x = @::Function"]
+const WRONG_BODIES = ["x = a\n @ b", "x = a\n .@ b", "x = @.a", "x = a @ * b", "x = a @+ b * ", "@(a, b) = a", "a @ b = a", "@(y) = y", "(@, x) = a", "for @ in a\n end", "x = f(; @)", "x = (; @)", "x = (@, y) -> y", "x = a.@", "x = a .@ * b", "x = a -@ b", "x = @::Function"]
 
 "The definitions with an own method of the sign, and those in which it is a name."
 const SIGN_METHODS = ["function Base.:@(a::Row, b::Int)\n return 1\nend", "function Base.:(@)(a::Row, b::Int)\n return 1\nend", "function Base. :( @ )(a::Row, b::Int)\n return 1\nend"]
@@ -53,14 +53,14 @@ const OPEN_SIGN_BODIES = [
     "x = @", "x = f(@, a)", "x = [@, +]", "x = (@) === f", "x = f(; b = @)", "g(y) = y @ b", "x = \"@\"", "x = a < (b @ a)" => "x = a < b @ a", "for i in a @ b\n end" => "for i in a @ b\n    end"]
 
 "The bodies with the rank of one of the two signs. `∘` binds as `*`, and `|>` binds less than `:` and more than `==`."
-const COMPOSE_BODIES = ["x = -a ∘ b" => "x = (-a) ∘ b", "x = a * b ∘ a", "x = a * (b ∘ a)", "x = a ∘ b ÷ a", "x = a + b ∘ a", "x = (a + b) ∘ a", "x = a & b ∘ a" => "x = (a & b) ∘ a", "x = a ∘ (b & a)", "x = a ∘ b |> a", "x = a ∘ (b |> a)", "x = '∘'"]
+const COMPOSE_BODIES = ["x = a ∘ + b" => "x = a ∘ (+b)", "x = -a ∘ b" => "x = (-a) ∘ b", "x = a * b ∘ a", "x = a * (b ∘ a)", "x = a ∘ b ÷ a", "x = a + b ∘ a", "x = (a + b) ∘ a", "x = a & b ∘ a" => "x = (a & b) ∘ a", "x = a ∘ (b & a)", "x = a ∘ b |> a", "x = a ∘ (b |> a)", "x = '∘'"]
 const PIPE_BODIES = [
-    "x = -a |> b", "x = a + b |> a", "x = a + (b |> a)", "x = a * b |> a ∘ b", "x = a == b |> a", "x = (a == b) |> a", "x = a |> b == a", "x = a == b && b |> a", "x = (a == b && b) |> a", "x = a | b |> a" => "x = (a | b) |> a",
+    "x = a |> + b" => "x = a |> +b", "x = -a |> b", "x = a + b |> a", "x = a + (b |> a)", "x = a * b |> a ∘ b", "x = a == b |> a", "x = (a == b) |> a", "x = a |> b == a", "x = a == b && b |> a", "x = (a == b && b) |> a", "x = a | b |> a" => "x = (a | b) |> a",
     "a |> b", "|>(a, b)" => "a |> b", "a |> b |> a", "a == b && a |> b", "a == b || a |> b", "a |> y -> f(y)" => "a |> (y -> f(y))", "x = y -> (a == b && y |> b)" => "x = y -> a == b && y |> b", "a == b && return a |> b"]
 
 "The bodies in which both readers refuse the two signs."
 const WRONG_OPEN_BODIES = ["x = a\n @ b", "x = @ a", "@= b", "a @= b", "x = a\n .@ b", "x = @.a", "x = a @ * b", "@(a, b) = a", "a @ b = a", "@(y) = y", "@ = a", "(@, x) = a", "for @ in a\n end", "x = f(; @)", "x = (; @)", "x = (@, y) -> y",
-    "x = a.@", "x = a .@ * b", "x = a @ + b", "x = a -@ b", "x = @::Function", "x = !@b", "x = @[1]"]
+    "x = a.@", "x = a .@ * b", "x = a -@ b", "x = @::Function", "x = !@b", "x = @[1]"]
 
 @testset "both readers have `$sign`" for (sign, bodies, letters) in (("∘", COMPOSE_BODIES, 1), ("|>", PIPE_BODIES, 2))
     fill_sign(text) = replace(text, "@" => sign)

@@ -40,6 +40,10 @@ function Base.Vector{Int}(range::ArrayRange)
     return result
 end
 
+struct ArrayGrid <: AbstractMatrix{Int}
+    count::Int
+end
+
 @noinline function hide_array_value(value)
     return value
 end
@@ -107,4 +111,10 @@ end
 # The array keeps its type, so a value of another type has no place in it.
 function test_array_method_that_always_throws()
     return catch_array_error(() -> Vector{Int}(ArrayRow(["a"]))) == "MethodError" && catch_array_error(() -> Vector{String}(hide_array_value(ArrayRow([1])))) == "MethodError"
+end
+
+# An array with two dimensions is no value for a place of the type `Vector{Int}`.
+function test_matrix_is_no_vector()
+    return catch_array_error(() -> convert(Vector{Int}, hide_array_value(ArrayGrid(2)))) == "MethodError" &&
+           catch_array_error(() -> ArrayRow{Int}(hide_array_value(ArrayGrid(2)))) == "MethodError" && catch_array_error(() -> hide_array_value(ArrayGrid(2))::Vector{Int}) == "TypeError"
 end

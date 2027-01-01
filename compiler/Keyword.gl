@@ -552,15 +552,16 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
     if takes_others
         push!(values, make_node(NODE_KEYWORD, NAME_DOTS, [make_node(NODE_NAMED_TUPLE, 0, others)]))
     elseif length(others) > 0
-        push!(statements, make_unknown_keyword_throw(names, slot, copy_nodes(values, 1, positional_count)))
+        push!(statements, make_unknown_keyword_throw(names, slot, copy_nodes(values, 1, positional_count), find_made_type(names, tree)))
         return make_function_tree(tree.name, arguments, statements)
     end
     return finish_small_code(program, slot, tree, arguments, statements, values, untested)
 end
 
 # The throw for a keyword that the method does not have: the `MethodError` of the values before the `;`. When only the run knows the names of the keywords, the exception gets the values
-# as one tuple, and the list of the keywords for its text.
-function make_unknown_keyword_throw(names::TextTable, slot::Int, values::Vector{Node})
+# as one tuple, and the list of the keywords for its text. `made_type` is the type of `find_made_type` for a method such as `Box{T}(value; size = 1) where {T}`, whose block has only numbers
+# for the types in the braces. It stands behind the list, so the text names the type of the call.
+function make_unknown_keyword_throw(names::TextTable, slot::Int, values::Vector{Node}, made_type::Int)
     call = get_general_slot(names, slot)
     if has_slot_start(names, call, NEW_SLOT_START)
         call = copy_keywords(names, call, get_inner_slot(names, get_positional_slot(names, call)))
@@ -575,7 +576,11 @@ function make_unknown_keyword_throw(names::TextTable, slot::Int, values::Vector{
         parts.kind = NODE_SPLAT_TUPLE
         parts.children[length(values)] = make_node(NODE_SPLAT, 0, [values[length(values)]])
     end
-    return make_throw(make_node(NODE_CALL, block, [make_node(NODE_SPLAT, 0, [parts]), make_given_list(names, call)]))
+    parts_of_error = [make_node(NODE_SPLAT, 0, [parts]), make_given_list(names, call)]
+    if made_type != 0
+        push!(parts_of_error, make_name_node(made_type))
+    end
+    return make_throw(make_node(NODE_CALL, block, parts_of_error))
 end
 
 # The end of a small code: the tests of the default values in `untested`, and the call of the body with all values.
@@ -615,9 +620,9 @@ function make_list_code_tree(program::Program, slot::Int, tree::Node, arguments:
     keywords = list_keywords(tree)
     push!(arguments, make_names_argument(names))
     if length(keywords) == 0
-        return make_function_tree(tree.name, arguments, [make_unknown_keyword_throw(names, slot, values)])
+        return make_function_tree(tree.name, arguments, [make_unknown_keyword_throw(names, slot, values, find_made_type(names, tree))])
     end
-    statements = make_opened_keywords(program, slot, keywords, values)
+    statements = make_opened_keywords(program, slot, keywords, values, find_made_type(names, tree))
     untested = Node[]
     for index in 1:length(keywords)
         if keywords[index].name == NAME_DOTS
@@ -647,7 +652,7 @@ function make_other_names(names::TextTable, count::Int)
 end
 
 # The statements above that give each keyword its value. `values` are those before the `;`, for the exception.
-function make_opened_keywords(program::Program, slot::Int, keywords::Vector{Node}, values::Vector{Node})
+function make_opened_keywords(program::Program, slot::Int, keywords::Vector{Node}, values::Vector{Node}, made_type::Int)
     names = program.names
     statements = Node[]
     list = get_given_name(names, NAME_DOTS)
@@ -683,7 +688,7 @@ function make_opened_keywords(program::Program, slot::Int, keywords::Vector{Node
     end
     if !takes_others
         count = make_node(NODE_CALL, NAME_LENGTH, [make_name_node(known)])
-        block = make_node(NODE_BLOCK, 0, [make_unknown_keyword_throw(names, slot, copy(values))])
+        block = make_node(NODE_BLOCK, 0, [make_unknown_keyword_throw(names, slot, copy(values), made_type)])
         push!(statements, make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_GREATER, [count, make_node(NODE_INTEGER, length(keywords), Node[])]), block, make_node(NODE_BLOCK, 0, Node[])]))
     end
     return statements

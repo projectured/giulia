@@ -671,7 +671,7 @@ function make_default_tree(program::Program, slot::Int)
     end
     if has_number(given, NAME_DOTS) && !has_keywords(tree)
         # A method without keywords takes none of a list, also when the call with all values selects another method.
-        return make_function_tree(tree.name, arguments, [make_unknown_keyword_throw(names, get_inner_slot(names, slot), copy_nodes(values, 1, count))])
+        return make_function_tree(tree.name, arguments, [make_unknown_keyword_throw(names, get_inner_slot(names, slot), copy_nodes(values, 1, count), find_made_type(names, tree))])
     end
     if is_value_method(tree)
         return make_made_function(tree, arguments, statements, make_node(NODE_VALUE_CALL, 0, values))

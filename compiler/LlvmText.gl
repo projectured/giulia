@@ -1488,7 +1488,7 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
             # The values of the call are the parts of a tuple.
             list = node.children[1].children[1].children[1]
             tuple = write_converted!(writer, write_value!(writer, list), list.type, NAME_ANY)
-            if length(node.children[1].children) == 2
+            if length(node.children[1].children) > 1
                 list = node.children[1].children[2].children[1]
                 write_refused_list!(writer, node, block, tuple, write_converted!(writer, write_value!(writer, list), list.type, NAME_ANY))
                 return false
@@ -1548,6 +1548,11 @@ end
 # The same for a call with the parts of the tuple `tuple` and with keywords whose names only the run knows, which are in the tuple `keywords`.
 function write_refused_list!(writer::LlvmWriter, node::Node, block::String, tuple::String, keywords::String)
     note_node!(writer, node)
+    if length(node.children[1].children) == 3
+        # The text of the exception names the type of the call (`make_unknown_keyword_throw`).
+        number = add_value!(writer, ["shl i64 ", write_type_number!(writer, node.children[1].children[3].name), ", 32"])
+        block = add_value!(writer, ["or i64 ", number, ", ", block])
+    end
     called = add_value!(writer, ["ptrtoint ptr ", tuple, " to i64"])
     given = add_value!(writer, ["ptrtoint ptr ", keywords, " to i64"])
     add_line!(writer, ["call ptr ", use_helper!(writer, HELPER_REFUSE_CALL), "(ptr %table, i64 ", make_number_text(REFUSED_LIST_WITH_NAMES), ", i64 ", block, ", i64 ", given, ", i64 ", called, ")"])
@@ -1555,7 +1560,7 @@ function write_refused_list!(writer::LlvmWriter, node::Node, block::String, tupl
 end
 
 # Whether a value in a made tree is the exception of a call that no method fits. Its children are the values of the call before the `;`, or one tuple with them. Behind the tuple can be the list
-# of the keywords. The machine makes the exception, with the names of the block `methods refused f(T)`.
+# of the keywords, and behind this list the type of which the method makes a value. The machine makes the exception, with the names of the block `methods refused f(T)`.
 function is_missing_method(checker::FunctionChecker, node::Node)
     return node.kind == NODE_CALL && node.target != 0 && has_slot_start(checker.program.names, checker.called_slots[node.target], METHODS_SLOT_START)
 end

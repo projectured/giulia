@@ -43,6 +43,14 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     names = program.names
     node.target = 0
     values = node.children[1]
+    if node.name != 0 && is_run_struct(checker, node.name)
+        # As in `find_keyword_constructor_type!`, the type is the first value.
+        called = make_node(NODE_NAME, node.name, Node[])
+        called.line = node.line
+        called.number = node.number
+        values.children = join_nodes([called], values.children)
+        node.name = 0
+    end
     is_unknown = false                       # whether the call is one of a type that each exact code has for itself, as `T(parts...)`
     if node.name == 0 && values.children[1].kind == NODE_NAME
         first = values.children[1]
@@ -792,11 +800,6 @@ function set_walked_parts!(block::Node, tuple::Node)
             statement.children[1] = make_node(NODE_SPLAT_TUPLE, 0, [make_node(NODE_SPLAT, first, [copy_tree(tuple)])])
         end
     end
-end
-
-# Whether an operator takes three values and more, which Julia joins from left to right: `|(a, b, c)` is `(a | b) | c`.
-function joins_values(name::Int)
-    return name == NAME_PLUS || name == NAME_TIMES || name == NAME_BAR || name == NAME_AMPERSAND || name == NAME_XOR
 end
 
 # The tree of an operator with a list, such as `|(flags...)`. When only the run knows the count, it is:

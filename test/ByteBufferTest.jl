@@ -2,7 +2,7 @@
 
 load_helpers("LibraryCalls")
 
-const BUFFER_LIBRARY = join((CALL_LIBRARY, read_groups("path.gl", "file.gl", "task.gl", "stream.gl", "write.gl")), "\n")
+const BUFFER_LIBRARY = join((CALL_LIBRARY, read_groups("path.gl", "file.gl", "task.gl", "stream.gl", "write.gl", "codeunits.gl")), "\n")
 const BUFFER_TEXT = """
 # An output that keeps each byte that it gets.
 mutable struct ByteList <: IO
@@ -89,7 +89,9 @@ end
 """
 
 const WRITTEN_VALUES = ["'a'", "'é'", "'𝛼'", "Char(0)", ":name", "Symbol(\"a b\")", "true", "false", "0", "1", "-1", "typemax(Int)", "Int32(-5)", "Int16(300)", "Int8(-128)", "UInt64(1) << 63", "UInt32(70000)", "UInt16(65535)",
-                        "UInt8(200)", "1.5", "-0.0", "1.5f0", "NaN32", "\"text\"", "\"\"", "UInt8[1, 2]", "UInt8[]", "[1, -2]", "Int[]", "[1.5f0, 2.5f0]", "[0.1, 0.2]", "Int32[1, 2]", "UInt16[1, 515]", "SubString(\"héllo\", 1, 3)"]
+                        "UInt8(200)", "1.5", "-0.0", "1.5f0", "NaN32", "\"text\"", "\"\"", "UInt8[1, 2]", "UInt8[]", "[1, -2]", "Int[]", "[1.5f0, 2.5f0]", "[0.1, 0.2]", "Int32[1, 2]", "UInt16[1, 515]", "SubString(\"héllo\", 1, 3)",
+                        "codeunits(\"héllo\")", "codeunits(SubString(\"héllo\", 1, 3))", "codeunits(\"\")", "view(UInt8[1, 2, 3], 2:3)", "view([1, -2, 3], [3, 1])", "view(UInt8[1], 2:1)",
+                        "1:3", "0x01:0x04", "1:2:7", "3:2"]
 const READ_TEXTS = ["", "a", "one\ntwo\nthree", "héllo\r\nwörld x yes\r\n\n end\n", "x\n\nx\nx", "a longer text with more than one hundred bytes, so that a read of three bytes is only a part of it\nand a second line x\n"]
 
 @testset "a write of each value gives the bytes of stock Julia" begin

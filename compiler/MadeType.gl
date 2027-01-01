@@ -212,7 +212,7 @@ end
 
 # The type of `Box{T}(value)`, or of `new(value)` for such a struct. The run process changes each value into the type of its field, so the check only counts the values. When
 # a method of the program can take the call, the run process selects it. The last method of this selection is then the default constructor (`find_braces_constructor`).
-function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
+function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)::Int
     program = checker.program
     has_keyword = false
     has_error = false
@@ -231,6 +231,8 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
             return 0
         end
         return find_select_type!(checker, node, slot)
+    elseif has_keyword && !is_name_of_new(program.names, node.name)
+        return find_keyword_constructor_type!(checker, node)
     elseif is_abstract_type(program, name) || has_keyword || !is_name_of_new(program.names, node.name) && !calls_only_constructor(program, name, length(node.children))
         add_check_error!(checker, node, combine_texts(["a method of ", show_unknown_types(get_text(program.names, name)), " in a call that selects its method in the run",
             NOT_IN_RUN_YET]))
@@ -253,6 +255,17 @@ function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
     made_type = open_code_type(checker, type)
     checker.uses_condition = length(list_made_conditions(checker, made_type)) > 0 || checker.uses_condition
     return made_type
+end
+
+# The type of `Box{T}(value; size = 1)`. The call gets the type as a value, because the block of the constructors has one entry for all calls with keywords (`compute_made_keyword_call`).
+function find_keyword_constructor_type!(checker::FunctionChecker, node::Node)::Int
+    called = make_node(NODE_NAME, node.name, Node[])
+    called.line = node.line
+    called.number = node.number
+    node.kind = NODE_VALUE_CALL
+    node.name = 0
+    node.children = join_nodes([called], node.children)
+    return find_value_call_type!(checker, node)
 end
 
 # `new{typeof(a), T}(a, b)`. It is the call of `new` with the types of the variables in its braces. For a variable with an open type, an unknown type such as

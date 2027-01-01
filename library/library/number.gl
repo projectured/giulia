@@ -602,3 +602,28 @@ end
 function isone₉₄₄₅(number::N)::Bool where {N<:Number}
     return number == 1
 end
+
+# `+x`, `*(x)`, `|(x)`, `(&)(x)` and `xor(x)` give the value itself. `+true` is the `Int` 1, as in Julia.
+function Base.:(+)(x::T)::T where {T<:Union{Missing,Number}}
+    return x
+end
+
+function Base.:(+)(x::Bool)::Int
+    return Int(x)
+end
+
+function Base.:(*)(x::T)::T where {T<:Union{Missing,Number}}
+    return x
+end
+
+function Base.:(|)(x::T)::T where {T<:Union{Missing,Integer}}
+    return x
+end
+
+function Base.:(&)(x::T)::T where {T<:Union{Missing,Integer}}
+    return x
+end
+
+function Base.xor(x::T)::T where {T<:Union{Missing,Integer}}
+    return x
+end

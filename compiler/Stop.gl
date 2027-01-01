@@ -427,7 +427,7 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
     elseif node.kind == NODE_NAME
         return holds_value(parent.kind)
     end
-    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || names_new_array(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
+    return node.kind == NODE_LIST_CALL && is_struct_name(names, node.name) || node.kind == NODE_CALL && (is_name_of_new(names, node.name) || names_new_array(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
 end
 
 # Whether each name in a node of a kind is a value, or in the types of `value::Type` and of `Type[value]` a type that the code asks the run process for.
@@ -1017,7 +1017,7 @@ function lacks_operation(checker::FunctionChecker, name::Int, types::Vector{Int}
     names = program.names
     if length(types) == 0 || name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL || name == NAME_AND || name == NAME_OR || name == NAME_ISA || name == NAME_SUBTYPE
         return false
-    elseif needs_program_method(name, length(types))
+    elseif needs_program_method(name, length(types)) && !joins_values(name)
         return false                         # `f ∘ g`, `x |> f`, `x in items`, `a => b` and `<(x)` take all values in Julia
     elseif gives_missing(name, types)
         return false                         # `"a" < missing` and `(1, 2) < missing` are `missing` in Julia
@@ -1027,8 +1027,10 @@ function lacks_operation(checker::FunctionChecker, name::Int, types::Vector{Int}
         return false
     elseif name == NAME_NOT
         return types[1] != NAME_BOOL && !is_subtype(program, types[1], NAME_FUNCTION_TYPE)
+    elseif length(types) == 1 && (name == NAME_BAR || name == NAME_AMPERSAND || name == NAME_XOR)
+        return !is_integer_type(types[1]) && types[1] != NAME_MISSING
     elseif length(types) == 1 && types[1] == NAME_STRING
-        return true
+        return name != NAME_TIMES
     end
     for type in types
         if lacks_methods(program, type) && !(type == NAME_SYMBOL && name >= NAME_LESS && name <= NAME_GREATER_EQUAL)

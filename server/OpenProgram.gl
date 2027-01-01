@@ -169,7 +169,13 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ programs
 
-# A program of the store in the memory, with nothing loaded yet.
+# How a program gets the check that its question misses.
+const CHECK_OF_EDIT = "`edit_program` makes one for the program that it changes"
+
+const OWN_VERSION_NAME = "the program"       # stands for the branch in a question of `ask_program`, which names none
+
+# A program of the store in the memory, with nothing loaded yet. A connection that only reads can not store a check. So it gets a program only when the store has a check of this compiler with the
+# libraries of now, and otherwise it gets a refusal: the answers of another check can be wrong.
 function open_program(store::Store, number::Int)::BoundProgram
     program = make_program()
     program.order_seed = read_program_number(get_environment("GIULIA_ORDER_SEED"))
@@ -183,6 +189,9 @@ function open_program(store::Store, number::Int)::BoundProgram
     check = find_check(store, number)
     set_check_number!(link, check)
     if read_compiler(store, check) != store.compiler
+        if is_read_only(store.database)
+            refuse_request(store, combine_texts(["the program ", make_number_text(number), " has no check of the compiler in this process, and a question makes none; ", CHECK_OF_EDIT]))
+        end
         check_again!(bound)
         return open_program(store, number)
     end

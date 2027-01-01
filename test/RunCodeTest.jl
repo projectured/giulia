@@ -109,7 +109,8 @@ const JULIA_TEXTS = ["1 < count < 4", "count + 1 + count", "count * 2 * rho + 1"
                 @test (text, ask("\x05" * text)) == (text, run_in_julia(text))
             end
             @test ask("\x05x = 1; x + count") == "4\n"
-            @test startswith(ask("\x05x = 1\n1 // count"), "! CodeException CodeException(2, \"`1 // count`: ")
+            refusal = ask("\x05x = 1\n1 // count")
+            @test startswith(refusal, "! CodeException CodeException: `1 // count`: ") && endswith(refusal, ", in line 2\n")
         end
         @testset "an empty list from a rule is a known difference from stock Julia" begin
             for (text, value) in EMPTY_LIST_TEXTS

@@ -12,7 +12,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | --- | --- | --- |
 | [library/text.gl](../../../library/library/text.gl) | `isempty`, `nextind`, `prevind`, `thisind`, `isascii` | [a text or a part of a text](#a-part-of-a-text). The place is a whole number of each type. |
 | | `startswith`, `endswith`, `occursin` | a text or a part of a text, with one of them or with a `Char` |
-| | `first * second` | two of a text, a part of a text and a `Char`: a new text, as `string(first, second)` |
+| | `first * second` | two of a text, a part of a text and a `Char`: a new text, as `string(first, second)`. `*(value)` with one of them gives a text too. |
 | | `cmp` | two texts or parts of texts; the bytes decide the order |
 | | `join` | [each value with a loop](#texts-from-other-values), with no separator, with a text, a part or a `Char`, or with two texts, of which the second one stands before the last item |
 | | `repeat`, and `text ^ count` for the same | a text, a part of a text or a `Char` with a whole number, as in `' '^4` |
@@ -49,7 +49,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/replacement.gl](../../../library/library/replacement.gl) | `replace` | a text and one pair or more, of which some begin with a `Regex` |
 | | `SubstitutionString` | [a text that names the groups of a match](#the-functions-for-texts-with-a-pattern), such as `s"\2, \1"` |
 | | `unescape_string` | a text, alone or with the characters that keep their backslash |
-| [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isxdigit`, `isletter`, `isspace`, `isuppercase`, `islowercase`, `isascii`, `titlecase`, `lowercase`, `uppercase`, `textwidth`, `codepoint`, `isprint` | a `Char`; `isascii` also a text |
+| [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isnumeric`, `isxdigit`, `isletter`, `isspace`, `isuppercase`, `islowercase`, `isascii`, `titlecase`, `lowercase`, `uppercase`, `textwidth`, `codepoint`, `isprint` | a `Char`; `isascii` also a text |
 | | `category_code` | a `Char` or a code point: [the category of Unicode](#the-tables-of-characters) as an `Int32` with the number of Julia, such as 1 for a large letter |
 | | `is_id_start_char`, `is_id_char` | a `Char`: whether a name in a program can start with it, and whether it can stand behind the start. Both are `false` for a character that `isvalid` refuses. |
 | | `ismalformed`, `isoverlong` | a `Char`: whether its bytes are no form of UTF-8, and whether they are more than its code point needs |
@@ -63,6 +63,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64`; `clamp` also a `Float64` between two numbers of the type `Int`, and `mod` also one of each type |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `fld1`, `prevpow`, `divrem`, `ndigits` | `Int` |
+| | `+x`, `*(x)`, `\|(x)`, `(&)(x)`, `xor(x)` | a number or `missing`, which each one gives back; the last three take only a whole number. `+` of a `Bool` gives an `Int`. |
 | | `isodd`, `iseven` | each type of a whole number, also `Bool`. Julia also takes a float. |
 | | `bswap` | each whole number and a `Bool` |
 | | `isnan`, `isinf`, `isfinite`, `isinteger`, `isone` | each number |
@@ -83,7 +84,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `one` | a number, a text, or the type of one. A text gives the empty text. |
 | | `float` | a number, or the type of one. A float stays as it is, and a whole number becomes a `Float64`. |
 | | `floor(Int, x)`, `ceil(Int, x)` | `Int`, or `Float64` |
-| | `eltype` | a type, or a value. A tuple and a pair are an error. A `take`, a `drop`, a `flatten` and a rule with an `if` give the type of the items that they take from another collection. |
+| | `eltype` | a type, or a value. A tuple is an error. A `take`, a `drop`, a `flatten` and a rule with an `if` give the type of the items that they take from another collection. |
 | | `eps`, `floatmin`, `floatmax` | the type `Float64`, for `eps` also nothing |
 | | `isvalid(Char, number)`, `isvalid(character)` | an `Int`, an `Int32`, a `UInt32` or a `UInt8`; a `Char`, which can have bytes that are none of UTF-8 |
 | | `isprimitivetype` | a type: whether Julia defines it as a number of bits, such as `Int`, `Char`, `Ptr{Int}` and a `primitive type` of the program. A value that is no type gives `false`. |
@@ -122,6 +123,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `append!`, `prepend!` | a `Vector`, with the items of one or more collections. A collection is each value that a `for` loop takes, also one of the program with an own `iterate`. A number and a character are a collection with one item |
 | | `empty`, `copyto!` | a `Vector`; `empty` also takes a `Dict` |
 | | `first(items, count)`, `last(items, count)`, `invperm` | each list |
+| | `get(items, place, default)`, `get(make, items, place)` | [the part at a place, or a default](#a-default-for-a-part-that-is-not-there) of a list, a matrix and a tuple, also of a tuple with names; [library/text.gl](../../../library/library/text.gl) has the first one for a text |
+| | `+items` | a list of numbers, which it gives back; [library/matrix.gl](../../../library/library/matrix.gl) has it for a matrix, also as `*(matrix)` |
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/matrix.gl](../../../library/library/matrix.gl) | `Matrix{T}(undef, height, width)`, `fill`, `zeros`, `ones`, `hcat`, `reduce(hcat, lists)`, `falses`, `trues` | [a new matrix](#the-matrices), with two numbers or with a tuple of them |
 | [library/dotted.gl](../../../library/library/dotted.gl) | `Base.broadcastable`, `Base.dotview`, and the functions that the compiler calls for a call with a dot | the elements and the shape of the values of `f.(items)` and `a .+ b`, and [the list, tuple or matrix](../compiler/language.md#a-call-with-a-dot) of the results, and the writes of `items .= value` |
@@ -181,7 +184,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `Some(value)` | a value that is there also when it is `nothing` |
 | | `isnothing` | a value of each type |
 | [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing` | [a value that is not known](#missing), a type, one to four values, and a list |
-| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
+| [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, `length`, `firstindex`, `lastindex`, `reverse`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
 | [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a list whose items can change, with the keywords `lt`, `by`, `rev` and `order` |
 | | `searchsortedfirst`, `searchsortedlast` | a list in this order and a value, with the same keywords |
 | | `Forward`, `Reverse`, `By`, `Lt`, `Perm`, `Ordering`, `ForwardOrdering`, `ReverseOrdering`, `DirectOrdering`, `lt`, `ord`, `ordtype`, `reverse` | [the values that describe an order](#the-values-that-describe-an-order) |
@@ -243,6 +246,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `mktemp` | nothing or a folder: the name of [a new file](#a-new-file-that-nobody-needs-later) and its stream; also with a function first |
 | | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `truncate`, `isreadable`, `iswritable`, `bytesavailable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
 | [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
+| | `write(stream, codeunits(text))`, `write(stream, view(bytes, 1:count))`, `write(stream, 1:3)` | the bytes of a text, a part of a list, and the numbers of a range: the groups `codeunits.gl`, `view.gl` and `write.gl` have them, for each `IO` too |
 | | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
 | | `displaysize` | nothing, or an output: [the lines and the columns](#the-standard-streams) for a text |
@@ -316,6 +320,9 @@ end
 ```
 
 - **`Regex(text, flags)` reads a pattern with the rules of Julia,** which has them from the C library PCRE2. The flags are `i`, `m`, `s` and `x`. A wrong pattern throws an `ErrorException` with the text and the offset of Julia.
+- **A word at the start of a pattern says what ends a line** for `.`, `^`, `$`, `\Z` and a comment of the flag `x`, as in PCRE2. In `r"(*CRLF)^Cookie: .+$"m`, a line ends only with `\r\n`, so the match stops before the `\r`, and a `\n` alone is a character of the
+  line. The words are `(*LF)`, `(*CR)`, `(*CRLF)`, `(*ANYCRLF)` for each of these three, `(*ANY)` for each text that `\R` finds, and `(*NUL)` for the character 0. Without a word, a line ends with `\n`. With `(*BSR_ANYCRLF)`, `\R` finds only the three.
+  `(*UTF)`, `(*UTF8)`, `(*UCP)`, `(*NO_JIT)`, `(*NO_START_OPT)`, `(*NO_AUTO_POSSESS)` and `(*NO_DOTSTAR_ANCHOR)` change no result.
 - **[The literal](../compiler/language.md#a-pattern) `r"[a-z]+"i` is computed one time in each process,** and `s"\1"` is the text of a change. `Regex(text)` is for a text that only the run knows. It reads the text again at each call, so keep its value in a
   field or a variable.
 - **A group can be `nothing`,** and it is a part of a text, so an array of texts needs `String(found[2])`. `parse(Int, found[2])` throws a `MethodError` for a group without a match, as in Julia. `"$(found[1])"` and `string(found[1])` have the text `nothing` for such a group, as in Julia. `isempty(found[1])`, `length`, `strip`, `split`, `==` and `something(found[1], "")` need no test.
@@ -349,7 +356,7 @@ chopsuffix("photo.jpg", r"\.\w+")                       # "photo"
 | a class of Unicode by its name | `\p{L}`, `\X` |
 | a call of a group or of the whole pattern, a condition | `(?R)`, `(?1)`, `(?(1)a)` |
 | a group that counts its numbers again, a look that keeps its ways | `(?\|a\|b)`, `(?*a)` |
-| a command for the engine of PCRE2 | `(*UTF)`, `(*SKIP)` |
+| another word for the engine of PCRE2, or a word behind the start | `(*SKIP)`, `(*NOTEMPTY)a`, `a(*CRLF)` |
 | other escapes | `\K`, `\G`, `\N`, `\h`, `\cA`, `(?P=name)`, `\Q` in a set |
 | the sets `ascii`, `blank`, `cntrl`, `graph`, `print`, `punct` and `xdigit` by their names | `[[:punct:]]` |
 | a text before a place, when its length has a limit but is not fixed | `(?<=a{1,2})` |
@@ -448,6 +455,21 @@ of Julia says that nobody can write into it. The method for an address, `unsafe_
 - **The type** has three parameters, `SubArray{T,P,I}`: the type of an item, of the list and of the places. In Julia it has five, so the text of `typeof(view(…))` differs. A `BoundsError` of a view names this type, and Julia writes
   `3-element view(::Vector{Int64}, 2:4) with eltype Int64` there.
 - **What is missing:** a view of a text, and a view with one place.
+
+## A default for a part that is not there
+
+`get(items, place, default)` gives the part at a place, or `default` when there is no such place, as in Julia. It takes a list, a matrix, a tuple, a text and a tuple with names:
+
+```julia
+get(["a", "b"], 3, "c")                 # "c"
+get((width = 3,), :height, 0)           # 0
+get("abc", 2, 'x')                      # 'b'
+get(() -> read_name(), names, 3)        # calls the function only when the list has no third item
+```
+
+- **The place** is a whole number of each type. A tuple with names takes a name, or a place of the type `Int`.
+- **A text has a place for each byte.** A place inside a character throws a `StringIndexError`, as `text[place]` does. As in Julia, a text has no method with a function before it.
+- **The place `true` of a list** throws an `ArgumentError`, as in Julia, and `false` gives the default.
 
 ## The matrices
 
@@ -702,6 +724,7 @@ end
 - **`sort!` keeps the places of two items that are equal in the order,** also with `rev = true`, as in Julia. How often it calls `lt` and `by` differs from Julia.
 - **An argument with a type makes a closure faster:** `any((entry::Entry) -> entry.place > 3, entries)` takes no measurable time beside the loop. Without the type, each item gets a box.
 - **`Vector{T}(items)` makes a new array of the type `Vector{T}`** from each list, as `Vector{Any}([1, 2])` and `Vector{Float64}(1:3)`. It changes each item to the type `T`, and throws a `MethodError` for an item that has no such value.
+  `Vector{UInt8}(text)` has the bytes of a text.
   `Vector(items)` keeps the type of the items. `Vector{T}()` and `Vector()` are empty, and `Vector{T}(nothing, count)` has `nothing` in each place, as `Vector{T}(missing, count)` has `missing`.
 - **`resize!` to a longer array gives each new place the value 0,** where Julia gives any bits: `resize!([7], 3)` is `[7, 0, 0]`. For a `Bool` this is `false`, and for a `Char` it is the character 0. The items must be bits, such as numbers.
 - **`resize!` to a shorter array also removes places without an item,** as in Julia, such as the end of `Vector{Any}(undef, 16)`.

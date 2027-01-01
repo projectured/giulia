@@ -498,6 +498,20 @@ function check_function_that_waits()
     return check_text(change_inside(get_first_version()), "other: the function change_inside(Int) waits in the task 1")
 end
 
+# The text of an exception for a person, as a client of the program gets it.
+@noinline function write_exception(exception::Any)::String
+    buffer = IOBuffer()
+    showerror(buffer, exception)
+    return String(Base.take!(buffer))
+end
+
+function check_texts_of_exceptions()
+    check_text(write_exception(ChangeException("the function \"f\" waits")), "ChangeException: the function \"f\" waits")
+    check_text(write_exception(EditException("{\"error\": \"no\"}")), "EditException: {\"error\": \"no\"}")
+    check_text(write_exception(CodeException(1, "no value")), "CodeException: no value")
+    return check_text(write_exception(CodeException(3, "no value")), "CodeException: no value, in line 3")
+end
+
 struct WaitingCase
     start::Any                               # a function that makes the task for a gate
     text::String
@@ -511,6 +525,8 @@ function check_tasks_that_wait()
              WaitingCase(gate -> (@async hold_with_step(gate)), "function get_step()\n    return 1\nend", "the function hold_with_step(Gate) waits in the task ", "step 1"),
              WaitingCase(gate -> schedule(make_waiting_task(gate)), "@noinline function make_waiting_task(gate::Gate)\n    return Task(() -> string(\"other \", wait_for_gate(gate)))\nend",
                          "the function closure 1 of make_waiting_task(Gate)() waits in the task ", "the closure held 1"),
+             WaitingCase(gate -> (@async hold_each(gate)), "function hold_waiter(waiter::StepWaiter)::Int\n    return 3 * waiter.step\nend",
+                         "the function hold_waiter(Waiter) waits in the task ", "held for 7"),
              WaitingCase(gate -> (@async hold_and_make(gate)), "function get_made_text()\n    return \"two\"\nend", "the function hold_and_make(Gate) waits in the task ", "made with one")]
     for waiting in cases
         gate = Gate(false)
@@ -827,7 +843,7 @@ end
 const CHANGE_CHECKS = Any[check_change_of_function, check_comparison_of_codes,
                           check_change_of_copied_function, check_change_of_constant, check_change_of_struct, check_change_to_same_version, check_closure_of_version,
                           check_constant_of_old_closure, check_same_closure, check_scoped_value, check_new_scoped_value, check_scoped_value_made_again, check_scoped_value_without_reader, check_scoped_value_of_new_code, check_scoped_value_of_with, check_deleted_function, check_counts_of_function, check_call_of_type, check_task_that_starts_later,
-                          check_first_call_after_change, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,
+                          check_first_call_after_change, check_texts_of_exceptions, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,
                           check_large_result_of_new_code, check_struct_of_new_code, check_function_that_waits, check_tasks_that_wait, check_struct_that_changed, check_version_of_other_branch,
                           check_hook_of_edit, check_first_call_in_hook, check_stop_of_edit, check_stop_after_store, check_branch_of_file, check_version_of_other_agent, check_stop_after_edit_of_agent]
 

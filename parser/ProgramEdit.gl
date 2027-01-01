@@ -22,6 +22,11 @@ struct EditException <: Exception
     message::String
 end
 
+function Base.showerror(io::IO, exception::EditException)
+    print(io, "EditException: ", exception.message)
+    return
+end
+
 # Check the text of new and changed definitions, and write it as a new version of this program. An edit that gives an error in any definition writes nothing and throws an `EditException`. `branch` is
 # the name of a new branch, or that of the branch of this program. The other names of branches are refused. `from` is the number of the program in which the caller read the text, or 0 for the version of this process.
 #

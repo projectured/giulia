@@ -704,6 +704,12 @@ static const int64_t *find_call_list(char **table, const char *called) {
     return description->calls_place ? (const int64_t *)((const char *)description + description->calls_place) : find_made_calls(table, get_type(called));
 }
 
+// Ends a run at the call of a type that only the run makes, when a constructor such as `Box{T}(items...)` can take the values. The language has no such call yet.
+_Noreturn static RARE void stop_at_list_constructor(char **table) {
+    snprintf(fault_text, sizeof fault_text, "a call of a type that only the run knows is not in the language yet when its constructor takes any number of values");
+    stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+}
+
 // The entry of a value for a count of values or for a `CallMark`, or NULL. A mark with the slot 0 is a constructor of a type that only the run makes, which the language can not call yet. Behind
 // `CALL_WITH_FEWER` stands no entry: the result only says that the list has this mark.
 static char *find_marked_entry(char **table, const char *called, int64_t count) {
@@ -711,8 +717,7 @@ static char *find_marked_entry(char **table, const char *called, int64_t count) 
     for (int64_t index = 0; calls && index < calls[0]; index++) {
         if (calls[1 + 2 * index] != count) continue;
         if (calls[2 + 2 * index] || count == CALL_WITH_FEWER) return table[calls[2 + 2 * index]];
-        snprintf(fault_text, sizeof fault_text, "a call of a type that only the run knows is not in the language yet when its constructor takes %s", count == CALL_WITH_NAMES ? "a keyword" : "any number of values");
-        stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+        stop_at_list_constructor(table);
     }
     return NULL;
 }
@@ -2961,15 +2966,17 @@ static RARE void add_keyword_types(char **table, const Tuple *keywords) {
 }
 
 // Throws the `MethodError` of a call with the parts of a tuple, whose text of Julia names the type of each part. The parts are the values of the exception. `keywords` is NULL when
-// the block has the names of the keywords.
-_Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const Tuple *tuple, const Tuple *keywords, bool has_map_name) {
+// the block has the names of the keywords. `made_type` is the slot of the called type when the block does not name it, and 0 else.
+_Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const Tuple *tuple, const Tuple *keywords, int64_t made_type, bool has_map_name) {
     bool has_called = ((const int64_t *)table[methods_slot])[0] & CALLED_MARK;
     write_selection_reason(table, methods_slot, NULL, 0, -1, -1);
+    if (made_type) snprintf(fault_text, sizeof fault_text, "no method of the called type takes each keyword of the call, and their names are %s", read_part_names(table, keywords));
     start_method_text("no method matching ");
     TuplePart part = {.tuple = tuple};
     const char *values[tuple->count + 1];
     int64_t count = 0;
-    if (has_called && find_next_part(table, &part)) add_name_mark(get_type(make_part_value(table, &part)), NAME_CALLED);
+    if (made_type) add_name_mark(made_type, NAME_WHOLE);
+    else if (has_called && find_next_part(table, &part)) add_name_mark(get_type(make_part_value(table, &part)), NAME_CALLED);
     else add_name_mark(-methods_slot, NAME_FUNCTION);
     add_method_text(&method_text, "(");
     while (find_next_part(table, &part)) {
@@ -3037,6 +3044,7 @@ static RARE bool has_open_values(const char *call) {
 static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t count, int64_t called) {
     if (kind == CALL_WITH_KEYWORDS || kind == REFUSED_KEYWORDS) {
         const char *const *values = (const char *const *)first;
+        if (count < 0) stop_at_list_constructor(table);
         char *entry = kind == CALL_WITH_KEYWORDS ? find_marked_entry(table, values[0], CALL_WITH_NAMES) : NULL;
         if (!entry) refuse_keywords(table, values, count, (const Tuple *)called);
         return entry;
@@ -3060,8 +3068,8 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
         refused_call.has_pairs = count > 2 && strncmp(call, "IOContext(", 10) == 0;
         return thrower;
     }
-    if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called, NULL, count == 1);
-    if (kind == REFUSED_LIST_WITH_NAMES) refuse_list(table, first, (const Tuple *)called, (const Tuple *)count, false);
+    if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called, NULL, 0, count == 1);
+    if (kind == REFUSED_LIST_WITH_NAMES) refuse_list(table, (uint32_t)first, (const Tuple *)called, (const Tuple *)count, first >> 32, false);
     char *thrower = take_refused_call(table, count, kind == REFUSED_VALUE);
     if (kind == REFUSED_CONVERSION) refused_call.type = called;
     return thrower;

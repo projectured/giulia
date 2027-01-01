@@ -411,7 +411,7 @@ end
 function find_other_values(program::Program, call::Int)
     name = find_function_name(program, call)
     count = length(get_slot_types(program.names, call))
-    if !is_language_name(name) || name == NAME_DECLARE || is_listed_name(name)
+    if !is_language_name(name) || name == NAME_DECLARE || is_listed_name(name) || is_wait_name(name)
         return TAKES_NO_OTHER
     elseif count == 2 && (name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_ISEQUAL || is_fixed_operator(name)) || count == 1 && (name == NAME_HASH || name == NAME_REPR) || name == NAME_PRINT || name == NAME_PRINTLN ||
            name == NAME_STRING_CALL

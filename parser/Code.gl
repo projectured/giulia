@@ -14,6 +14,15 @@ struct CodeException <: Exception
     message::String
 end
 
+# The code of `run_code` has no lines and gives the line 1, so only a later line is in the text.
+function Base.showerror(io::IO, exception::CodeException)
+    print(io, "CodeException: ", exception.message)
+    if exception.line > 1
+        print(io, ", in line ", exception.line)
+    end
+    return
+end
+
 # What the way from a tree to a `Code` needs. Each maker has the names of the tree in `names`, and in `quoted` the children of the `quote` around a node, or none. A name such as `$11` stands
 # for one of them. A function below takes each maker, or it has one method for the maker of `parse_code` and one in `WrittenCode.gl`. Its type parameter gives it a code of its own for each maker,
 # so a program has only the code of the maker that it uses.

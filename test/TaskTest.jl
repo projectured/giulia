@@ -2144,11 +2144,11 @@ end
         "Base._wait2(Task(g))" => "`Base._wait2(Task(g))`: write `Base._wait2(task, waiter)`", "Base._wait2(Task(g), g)" => "Base._wait2 needs Task, g gives Typeof {g}", "Base._wait2(1, 2)" => "Base._wait2 needs Task, the value gives Int", "Base._wait2(\"1\", Task(g))" => "Base._wait2 needs Task, the value gives String",
         "y = notify()" => "`notify()`: `notify` needs a value", "y = notify(Base.Condition(), 1, 2)" => notify_form, "y = notify(Base.Condition(); any = true)" => notify_form,
         "wait(x)" => "wait needs a Task or a Base.Condition, x gives Int", "wait(Own(1))" => "wait needs a Task or a Base.Condition, Own gives Own",
-        "y = fetch(x)" => "fetch needs Task, x gives Int", "y = fetch(Base.Condition())" => "fetch needs Task, Base.Condition gives Base.Condition",
-        "wait()" => "`wait()`: `wait` needs a value", "wait(@async(g()), 1)" => "`wait` needs 1 value", "y = wait" => "wait is a function of the language, which is no value; write a closure that calls it, such as `value -> wait(value)`")
+        "y = fetch(x, x)" => "`fetch` needs 1 value", "y = notify(x)" => "notify needs Base.Condition, x gives Int",
+        "wait()" => "`wait()`: `wait` needs a value", "wait(@async(g()), 1)" => "`wait` needs 1 value", "y = sleep" => "sleep is a function of the language, which is no value; write a closure that calls it, such as `value -> sleep(value)`")
         @test (body, find_messages(body)) == (body, [message])
     end
-    for body in ("y = @async g()", "@async begin\n g()\n end", "@async @inbounds for z in 1:x\n h(z)\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int",
+    for body in ("y = @async g()", "@async begin\n g()\n end", "@async @inbounds for z in 1:x\n h(z)\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int", "y = fetch(x)::Int", "y = fetch(Base.Condition())", "y = wait",
                  "y = wait(Base.Condition())", "y = notify(Base.Condition(), x; all = false, error = true)", "y = disable_sigint(() -> x)::Int", "y = errormonitor(@async g())\n wait(y)", "errormonitor(Task(g))", "y = Base.isempty(Base.Condition())\n y || return 1", "Base._wait2(Task(g), Task(g))", "Base._wait2(x, Task(g))", "Base._wait2(0.5, Task(g))", "isempty = 5\n y = isempty", "y = time() - 1.5\n y > 2.5 || return 1", "y = time_ns() + UInt64(1)", "sleep(x)", "sleep(UInt8(1))", "time = 5\n y = time + Int(time_ns()) - time", "disable_sigint() do\n g()\n end", "y = current_task().state", "y = @async 1\n y.result isa Int || return 2")
         @test (body, find_messages(body)) == (body, String[])
     end

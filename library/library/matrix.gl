@@ -1587,3 +1587,11 @@ function Base._join_typed_rows(items::A, counts::C, values::P)::Nothing where {A
         C<:Tuple, P<:Tuple}
     throw(ArgumentError("It is unclear whether you intend to perform an indexing operation or typed concatenation. If you intend to perform indexing (v[1 + 2]), adjust spacing or insert missing operator to clarify. If you intend to perform typed concatenation (T[1 2]), ensure that T is a type."))
 end
+
+function Base.:(+)(matrix::A)::A where {A<:AbstractMatrix{<:Number}}
+    return matrix
+end
+
+function Base.:(*)(matrix::A)::A where {A<:AbstractMatrix{<:Number}}
+    return matrix
+end

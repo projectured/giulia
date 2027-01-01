@@ -265,7 +265,10 @@ giulia list main --reached-by advance
 {"program": 2, "definitions": [{"slot": "State", "kind": "struct"}, {"slot": "wrap(Int)", "result": "Int", "comment": "The point stays on the screen."}, {"slot": "advance(State)", "result": "State"}]}
 ```
 
-No definition that a run can need is missing. So the part can have more than one run uses:
+No definition that a run can need is missing, but for one: **the text that an exception prints when it ends the program.** No call names the own `showerror` of an exception that the code throws, so neither `--reached-by` nor
+`giulia merge … --with-used` finds it. A program without this method prints the exception as a value. To bring it, name it too: `--only read_size 'showerror(IO, SizeError)' --with-used`.
+
+The part can have more than one run uses:
 
 - A call whose method only the run selects reaches each method that it can select.
 - A function that is a value, as `measure` in `map(measure, items)`, comes with all its methods, because the code that gets the value can call each one.

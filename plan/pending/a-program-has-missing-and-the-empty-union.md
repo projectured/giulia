@@ -373,6 +373,29 @@ error in Julia too: "Tuple field type cannot be Union{}". So the result type is 
   The written type `change::typeof(double)` is right. The reader makes a computed constant of the value of `Change`, because it can not tell this from `const Change = typeof(SIZE)`, which is the type of the value of another constant and works as a value now. So the text
   alone does not decide it: the constant is a name for a type when `double` is a function, and an edit of `double` can change that.
 - *An empty list from a rule has the type `Any[]` where only the call knows the type of the items (fault 568), open; it waits for a decision of the owner:* with `twice(l) = [x * 2 for x in l]`, `twice(Int[])` is an `Any[]`, and Julia gives an `Int[]`. It follows from decision 288. The question is on the local branch `empty-list-question`.
+- *A constructor with a keyword for a type that only the run makes (fault 615), repaired on 2027-01-01 for the join after the fifth; the run stopped there before:* `Box{K,V}(value; size = 1)` in a general code calls the type as a value, so the entry of the type for keywords takes the call.
+  Its result has the type `Any` for the compiler. A call in a loop needs 3,670 instructions, and the same call without a keyword 708, because the run puts the keywords into one list and looks for each of them by its name. An entry for each written list of names removes this. It needs a new kind of row in the store, so it is a later step, for the day when a real program has such a call in a hot loop.
+- *A word at the start of a pattern that says what ends a line (fault 617), repaired on 2027-01-01 for the join after the fifth; the pattern was an error before:* `r"(*CRLF)^Cookie: .+$"m`, which HTTP.jl has. The library knows each word of PCRE2 for the end of a line, and the words that change no result.
+  1,533 calls of `eachmatch` and `replace`, most of them at random, have the results of Julia. A word such as `(*SKIP)` stays an error that names it. With the words, the random patterns of `PatternTest` have another order, and they showed a second fault: a `-` behind a set by its name, as in `[[:alpha:]-z]`, was no error.
+- *The same constructor with a list of values (fault 620), open; the run stops with a message:*
+
+  ```julia
+  struct Row{K,V}
+      pairs::Any
+      Row{K,V}(first::K, pairs::Pair{K,V}...; size = 1) where {K,V} = new{K,V}(pairs)
+  end
+  struct Item
+      value::Any
+  end
+  make_row(first::Pair{K,V}, other) where {K,V} = Row{K,V}(first.first, first, other; size = 2)
+  make_row(Item(1 => 'a').value, 1 => 'b')        # Giulia: a call of a type that only the run knows is not in the language yet when its constructor takes any number of values
+  ```
+
+  It is the same without the keyword. A constructor without `...` takes its values, also beside such a one.
+- *`current_exceptions()` (fault 616), open:* the way and its price are in [a-program-knows-the-exceptions-of-its-catch-blocks.md](a-program-knows-the-exceptions-of-its-catch-blocks.md).
+- *`explain` and an instance stop at a value of such a type (fault 618), open:* with `wrap(value::T) where {T} = Box{T}(value)`, a program runs `wrap(Item(1).value)` in a test and in an executable. `giulia explain` of the test and `giulia evaluate` in an instance stop with *a type that no code of this run names … is not in the language yet*.
+- *Small gaps that the tool server showed (fault 619), repaired on 2027-01-01 for the sixth join, each was an error of the edit or a message:* `isnumeric('1')`, `Vector{UInt8}("ab")`, `write(io, 1:2)`, and `eltype(1 => 'a')`, which is `Union{Char, Int64}`. `Lines(["a"])` with `const Lines = Vector{String}` works since the fifth join.
+  Two gaps beside them stay open, each with a clear error: `write(io, ['a', 'b'])`, and `collect(1 => 'a')`, which has the type `Vector{Any}` and not `Vector{Union{Char, Int64}}`.
 - *The attack of 2026-12-31 on the final code of the fourth join (8a637ea76) found no wrong value without a message:* 270 calls for 554 and 561, 261 heads of a `let` for 563, 2,111 calls for 564 (8 differ, all of them fault 567), 112 random edits with 6,022 tests, and 400 random sessions with 1,592 texts.
   It found the two differences with a message that the table above has. Random merges did not run on this code. The last 65 of them ran before the repairs 561 to 564, which change the compiler and not the merge.
 - *The rename of a field with 1000 open uses costs 5.9 % more instructions than on `main`:* 80.7 M on `main`, 78.4 M in the third join and 85.4 M in the fourth. The repair of 554 is the cause: it reads what is inside of a union for each type of an argument. A short test before this read comes with the fifth join.

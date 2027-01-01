@@ -39,7 +39,7 @@ Each other closure goes on with the version of now. The same holds for a task th
 
 ## When the program can not change
 
-A `ChangeException` has the reason as its `message`. Nothing changed then.
+A `ChangeException` has the reason as its `message`. Nothing changed then. [The text for a person](run-code.md#how-a-program-gets-it) needs its name in the command of the merge.
 
 | Reason | What the caller can do |
 | --- | --- |
@@ -85,7 +85,7 @@ A function in the main loop of a program always waits. So a program that changes
 - A function that waits on a stack can call a function as a value, such as `step(n)` with a `step` that only the run knows. When the new version deleted the last method that fits, the next call throws an
   `ErrorException` with "there is no code for", and not a `MethodError`.
 - A function that waits for its first call can not get its machine code while the process makes the machine code of other code. This happens in a hook, and in the work on an edit itself. The call throws an exception.
-  So a program that lets new code call `edit_program` or `change_program` names these functions in its own code, and then its file has them.
+  So a program that lets new code call `edit_program` or `change_program` also calls these functions in its own code, and then its file has them ([run-code.md](run-code.md#how-a-program-gets-it)).
 
 ## The tests
 

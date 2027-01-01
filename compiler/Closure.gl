@@ -999,7 +999,7 @@ function add_closure_keywords!(program::Program, slot::Int, closure::Node, argum
     is_opened = length(given) == 1 && given[1] == NAME_DOTS
     if is_opened
         push!(arguments, make_names_argument(names))
-        for statement in make_opened_keywords(program, slot, keywords, values)
+        for statement in make_opened_keywords(program, slot, keywords, values, 0)
             push!(statements, statement)
         end
     end
