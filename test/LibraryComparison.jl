@@ -178,7 +178,7 @@ const LIBRARY_CALLS = [
     LibraryCall("isapprox", ["Float64", "Int"], "Bool", random -> (number = draw_number(random); (Float64(number) * (1 + randn(random) * 10.0^rand(random, -17:-6)), number))),
     LibraryCall("cmp", ["String", "String"], "Int", with_text((random, text) -> (text, rand(random, Bool) ? draw_end(random, text, true) : draw_text(random)))),
     LibraryCall("isascii", ["String"], "Bool", random -> (rand(random, Bool) ? draw_text(random) : join(rand(random, "ab,\x7f", 5)),)),
-    (LibraryCall(name, ["Char"], "Bool", random -> (draw_any_character(random),)) for name in ("isuppercase", "islowercase", "isascii", "isxdigit"))...]
+    (LibraryCall(name, ["Char"], "Bool", random -> (draw_any_character(random),)) for name in ("isuppercase", "islowercase", "isascii", "isxdigit", "isnumeric"))...]
 
 describe_call(call::LibraryCall) = "$(call.name)($(join(call.argument_types, ", ")))"
 

@@ -564,6 +564,44 @@ function last₇₁₇₆(items::A, count::Int) where {A<:AbstractVector}
     return items[(size - min(count, size) + 1):size]
 end
 
+# The part of a list, a matrix or a tuple at a place, or `default` when there is no such place. The function `make` makes the default only when it is necessary.
+function get₅₇₉₃(items::A, place::I, default) where {A<:AbstractArray, I<:Integer}
+    if !(1 <= place <= length(items))
+        return default
+    elseif place isa Bool
+        throw(ArgumentError("invalid index: true of type Bool"))
+    end
+    return items[Int(place)]
+end
+
+function get₅₇₉₃(make::Union{Function,Type}, items::A, place::I) where {A<:AbstractArray,
+        I<:Integer}
+    if !(1 <= place <= length(items))
+        return make()
+    elseif place isa Bool
+        throw(ArgumentError("invalid index: true of type Bool"))
+    end
+    return items[Int(place)]
+end
+
+function get₅₇₉₃(parts::T, place::I, default) where {T<:Tuple, I<:Integer}
+    return 1 <= place <= length(parts) ? parts[Int(place)] : default
+end
+
+function get₅₇₉₃(make::Union{Function,Type}, parts::T, place::I) where {T<:Tuple, I<:Integer}
+    return 1 <= place <= length(parts) ? parts[Int(place)] : make()
+end
+
+# The key of a tuple with names is a name or a place.
+function get₅₇₉₃(options::T, key::K, default) where {T<:NamedTuple, K<:Union{Int,Symbol}}
+    return isdefined(options, key) ? options[key] : default
+end
+
+function get₅₇₉₃(make::Union{Function,Type}, options::T, key::K) where {T<:NamedTuple,
+        K<:Union{Int,Symbol}}
+    return isdefined(options, key) ? options[key] : make()
+end
+
 # The place of each number in a list that has the numbers from 1 to its length.
 function invperm₈₇₆₂(places::A)::Vector{Int} where {A<:AbstractVector{Int}}
     count = length(places)
