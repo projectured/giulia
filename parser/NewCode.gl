@@ -26,9 +26,11 @@ const PROCESS_KEY_OPEN_TUPLE = 5
 # The compiler forgets the program when its names and its answers have more bytes than this. They are about three fifths of the memory that it holds, so the limit stands for 50 MB.
 const KEPT_TEXT_LIMIT = 30000000
 
-# The code of a slot in a table, or in the list of a version. Each larger number is a place in the lists of `ProcessCode`.
-const CODE_OF_FILE = 0                       # what the file has: its code, or nothing
-const NO_CODE = 1
+# The code of a slot in a table, or in the list of a version. Each larger number is a place in the lists of `ProcessCode`. Read it with `find_table_code` and `find_version_code`: a list has a 0 also for a slot that
+# nobody asked about, and only these two functions tell it from the code of the file.
+const UNKNOWN_CODE = 0 - 1                   # the file does not have the slot, and nobody asked whether the version has it. The program of the version says it
+const CODE_OF_FILE = 0                       # the file has the slot, and this is its code
+const NO_CODE = 1                            # the version does not have the slot
 const WAITING_CODE = 2                       # the machine code comes at the first call
 
 # A table of the process: the one of now, or the one that an older version left behind.
@@ -304,9 +306,17 @@ function has_file_slot(process::ProcessCode, number::Int)
     return entry > 1
 end
 
-function has_table_slot(process::ProcessCode, table::CodeTable, number::Int)
+function find_table_code(process::ProcessCode, table::CodeTable, number::Int)::Int
     code = find_value(table.codes, number)
-    return code >= WAITING_CODE || code == CODE_OF_FILE && has_file_slot(process, number)
+    return code == CODE_OF_FILE && !has_file_slot(process, number) ? UNKNOWN_CODE : code
+end
+
+function is_known_code(code::Int)
+    return code == CODE_OF_FILE || code >= WAITING_CODE
+end
+
+function has_table_slot(process::ProcessCode, table::CodeTable, number::Int)
+    return is_known_code(find_table_code(process, table, number))
 end
 
 # Whether the process has the description of a type. It never loses one.
@@ -595,7 +605,7 @@ end
 function get_code_entry!(process::ProcessCode, number::Int, code::Int)
     if code == CODE_OF_FILE && has_file_slot(process, number)
         return find_value(process.file_entries, number) - 1
-    elseif code == CODE_OF_FILE || code == WAITING_CODE
+    elseif code == CODE_OF_FILE || code == WAITING_CODE || code == UNKNOWN_CODE
         return get_waiting_entry!(process, number)
     end
     return process.addresses[code]
@@ -802,7 +812,7 @@ function list_added_numbers(new_code::NewCode, table::CodeTable, set::CodeSet)
     end
     for number in set.numbers
         if !has_table_slot(new_code.process, table, number) ||
-           find_value(table.codes, number) == WAITING_CODE && find_version_code(new_code.versions, new_code.now, number) == WAITING_CODE && !has_number(new_code.process.added, number)
+           find_value(table.codes, number) == WAITING_CODE && find_version_code(new_code, new_code.now, number) == WAITING_CODE && !has_number(new_code.process.added, number)
             push!(found, number)
         end
     end
@@ -928,25 +938,30 @@ function write_shared_codes!(process::ProcessCode, shared::Vector{SharedCodes})
 end
 
 # What a table gets for the call of a value that it has no entry for. The compiler works on another version, which has the slot. A version that does not have the function or the closure calls it in the
-# table `target`. A version that has the function without a method for this count of values refuses the call.
+# table `target`.
 function find_missing_call!(new_code::NewCode, table::CodeTable, slot::Int, number::Int, target::Int)::Int
-    process = new_code.process
-    program_names = new_code.open.bound.program.names
-    type = get_process_number!(new_code, get_called_type_slot(new_code.open.bound.program, slot))
-    if !has_version_slot(new_code, table.version, type)
-        return get_table_jump!(process, program_names, slot, number, target)
-    end
     place = new_code.open.place
-    text = get_text(new_code.open.bound.program.names, slot)
+    names = new_code.open.bound.program.names
+    text = get_text(names, slot)
     use_version!(new_code, table.version)
-    program = new_code.open.bound.program
-    slot = get_number!(program.names, text)
-    code = WAITING_CODE
-    if find_slot_code!(program, slot) == ""
-        code = get_refused_code!(process, program.names, slot)
-    end
+    code = find_call_code!(new_code, get_number!(new_code.open.bound.program.names, text), number)
     use_version!(new_code, place)
-    return code
+    return code == NO_CODE ? get_table_jump!(new_code.process, names, slot, number, target) : code
+end
+
+# What the version that the compiler works on has for an entry such as `called f(Any)`, or for the block with the questions about the calls of `f`. A version that has the function without a method for this
+# count of values refuses the call. `NO_CODE` says that it does not have the function, the closure or the struct: then an old value goes on in the version that had it. A closure with another code has
+# another number.
+function find_call_code!(new_code::NewCode, slot::Int, number::Int)::Int
+    program = new_code.open.bound.program
+    if get_process_number!(new_code, slot) != number
+        return NO_CODE
+    elseif find_slot_code!(program, slot) != ""
+        return WAITING_CODE
+    elseif find_slot_code!(program, get_called_type_slot(program, slot)) != ""
+        return get_refused_code!(new_code.process, program.names, slot)
+    end
+    return NO_CODE
 end
 
 # Whether a slot is the entry for the call of a function as a value, of a closure or of an object, such as `called f(Any)`, and not of a type, such as `called Label(Any)`. The block `calls Label` names each
