@@ -117,7 +117,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/array.gl](../../../library/library/array.gl) | `isempty` | each list |
 | | `item in items` | a value, and each list or a tuple, also one with names; also a `Char`, and a text or another `Char` |
 | | `resize!`, `empty!`, `pushfirst!`, `insert!`, `popat!`, `reverse!`, `fill!`, `isassigned` | a `Vector`; `popat!` also with the value for a place that is not there |
-| | `Base._unsetindex!(items, place)` | a `Vector` and a place: takes the item out of the place |
+| | `_unsetindex!(items, place)` | a `Vector` and a place: takes the item out of the place. Julia does not export it, so write `Base._unsetindex!` there. |
 | | `circshift` | each list, with a count of places. It gives a new `Vector`. |
 | | `deleteat!` | a `Vector`, with a place, a range, a list of places, or a list of the type `Bool` |
 | | `vcat`, `typed_vcat` | [lists and other values, as in `[a; b]`](#one-list-from-many-values) |
@@ -731,7 +731,7 @@ end
 - **`resize!` to a longer array makes places without an item,** as `Vector{T}(undef, count)` does. `isassigned` is `false` for such a place, and a read throws an `UndefRefError`. A number is 0 there, where Julia gives any bits: `resize!([7], 3)` is
   `[7, 0, 0]`. For a `Bool` this is `false`, and for a `Char` it is the character 0. A union of `nothing` or `missing` with such types has this value.
 - **`resize!` to a shorter array also removes places without an item,** as in Julia, such as the end of `Vector{Any}(undef, 16)`.
-- **`Base._unsetindex!(items, place)` takes the item out of a place,** so the array does not keep it alive. The place has no item then, as in a new array. An item that is only bits stays, as in Julia. The package OrderedCollections calls this function for
+- **`_unsetindex!(items, place)` takes the item out of a place,** so the array does not keep it alive. The place has no item then, as in a new array. An item that is only bits stays, as in Julia. The package OrderedCollections calls this function for
   each key that it deletes, and its `rehash!` leaves out the places without an item. Julia 1.14 gives the function the name `Base.unsetindex!`, which the library does not have.
 - **`circshift(items, count)`** moves each item `count` places to the end, and the items that pass it start again at the first place: `circshift([1, 2, 3], 1)` is `[3, 1, 2]`. A count below 0 moves them to the start.
 - **`permute!(items, places)`** puts the items in another order, as `items .= items[places]` in Julia: `permute!(["b", "a"], [2, 1])` is `["a", "b"]`. A place that the list does not have throws a `BoundsError`

@@ -3765,7 +3765,7 @@ end
 | ``wait needs a Task or a Base.Condition, x gives Int`` | a `wait` for another value; `errormonitor` and `Base._wait2` need a task, `notify` and `Base.isempty` a condition |
 | ``there is no type Condition; the condition on which tasks wait is `Base.Condition` `` | `Condition` without its `Base.` in a program that has no struct with this name |
 | ``only the library can call `Base._new_struct`, in its method of `deepcopy_internal` for each value`` | `Base._new_struct` in a program. `deepcopy(value)` makes [a copy of a struct](../library/library.md#a-copy-with-all-that-a-value-holds) |
-| ``only the library can call `Base._empty_items!`, in its methods of `_unsetindex!` and `resize!` `` | `Base._empty_items!` in a program. `resize!(items, count)` and `Base._unsetindex!(items, place)` are the calls [for a program](../library/library.md#the-functions-for-arrays) |
+| ``only the library can call `Base._empty_items!`, in its methods of `_unsetindex!` and `resize!` `` | `Base._empty_items!` in a program. `resize!(items, count)` and `_unsetindex!(items, place)` are the calls [for a program](../library/library.md#the-functions-for-arrays) |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``there is no method zip(Vector{Int}, Vector{Bool}); `zip(items, others)` as a value needs a method of the program, …`` | `zip(items, others)` outside of the `in` of a `for` in a program without the library, or a call with one value or with four |
 | ``a method of `Base.zip` takes each value at each place, …`` | an own method such as `Base.zip(label::Label, others)` |
