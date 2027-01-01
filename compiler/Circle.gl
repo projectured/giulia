@@ -199,8 +199,8 @@ function read_round_text(text::String)
     return read_field!(reader)
 end
 
-# Ask a question in the computation of a round. The answer to a question of the circle comes from a round: a body reads the round before, and each other question reads the round itself, because it
-# stands between two bodies. Each other question has its normal answer.
+# Ask a question in the computation of a round. The answer to a question of the circle comes from a round: a body reads the round before, and so does each question that
+# reads a result type. Each other read is of the round itself. So no question of a round waits for itself. A question outside of the circle has its normal answer.
 function ask_in_round!(program::Program, kind::Int, name::Int)::String
     worker = program.worker
     round = worker.round
@@ -212,7 +212,7 @@ function ask_in_round!(program::Program, kind::Int, name::Int)::String
     asked = round.number
     if place != 0
         push!(round.reads, place)
-        if round.kind == ASK_BODY
+        if round.kind == ASK_BODY || kind == ASK_RESULT_TYPE
             asked = asked - 1
         end
         if asked == 0 && kind == ASK_RESULT_TYPE
@@ -473,7 +473,6 @@ function find_closed_members(reads::Vector{Vector{Int}})::Vector{Int}
         end
         first = next
     end
-    return Int[]
 end
 
 # A place and each place that it reaches through the lists, in the order of the places.
