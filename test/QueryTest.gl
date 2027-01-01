@@ -477,7 +477,7 @@ const SEARCHED_PROGRAM = """
         width::Int
     end
 
-    # Reads the area of one.
+    # Reads the area of one, and not sin(α_angle).
     function read_area(frame::Frame)
         requires(frame.width > 0)
         provides(area -> area >= frame.height || frame.height < 0)
@@ -558,7 +558,7 @@ function check_searched_branch(server::TestServer, branch::String)::Int
     complete = open_read_program(store, make_holder(), branch, number)
     searched = open_read_program(store, make_holder(), branch, number)
     parts = list_searched_parts(complete)
-    for word in ["cut_at", "limit_of_cut", "LARGEST", "SHARED", "Frame", "make_tall_frame", "requires", "provides", "extra", "extra2", "size", "new", "nothing_has_this", "2width", "main"]
+    for word in ["cut_at", "limit_of_cut", "LARGEST", "SHARED", "Frame", "make_tall_frame", "sin(α_angle)", "α_ang", "(α", "requires", "provides", "extra", "extra2", "size", "new", "nothing_has_this", "2width", "main"]
         push!(parts, word)
     end
     for part in parts

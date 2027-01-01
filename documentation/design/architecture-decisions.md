@@ -7500,7 +7500,7 @@ The type of a closure names the machine code that makes it, so the two calls giv
 - **A method with one type parameter for two arguments still sees two types.** `f(a::F, b::F) where {F}` takes no two closures that two codes made, because the selection of a method reads the type numbers. `value isa F`, `S <: T` and the type of `[a, b]` read them too, so they give another answer than Julia
   ([language.md](../package/compiler/language.md#closures-and-functions-as-values)).
 - **Rejected for now: way A,** a type of a closure that names what Julia names. The general code must then make the type of each closure in the run, and all names of these types in the store change. It is a later step, for a program that compares the types of closures.
-- **Shown by:** [ClosurePlaceTest.jl](../../test/ClosurePlaceTest.jl), which compares each pair with stock Julia, and the random comparison `closures`.
+- **Shown by:** [ClosurePlaceTest.jl](../../test/ClosurePlaceTest.jl), which compares each pair with stock Julia, [ClosurePlaceTypeTest.jl](../../test/ClosurePlaceTypeTest.jl) for the types of the closures, and the random comparison `closures`.
 
 ## 315. A build keeps the list, the names and the texts of its functions for the next build
 
@@ -8511,12 +8511,14 @@ from by default". The question was where a program that wrote its own executable
 - **The file says its branch.** An executable has the name of its branch and the number of its program already, so nothing new is in the file or in the store.
 - **The edit goes there only when the branch still has the program of the file** (a proposal of the assistant). When a person or another process edited the branch meanwhile, the edit makes a new branch from the program of the file, and the
   edits of the others stay as they are. **Rejected:** a merge in silence. The process would not know the edits of the others, and its next executable would have them.
-- **A file from `main` gets a branch of its own** (a proposal of the assistant, and not a word of the user), because other branches start from `main`. The same holds for a branch with the setting `tests` or `git`, whose work a program can not do.
-- **The name of the branch of the file is allowed as `branch`** (a proposal of the assistant), also `main`. The name of each other branch that is there is refused, as in decision 349.
+- **This holds for `main` too.** **The user** decided on 2027-01-01: "the agent can decide which branch to edit and use a new one if needed, only the defult is the program's branch, no?" So an agent that wants to keep `main` as it is gives the
+  name of a new branch.
+- **A branch with the setting `tests` or `git` gets no edit without its name** (a proposal of the assistant), because a program can not do the work of these settings. The edit makes a new branch.
+- **The name of the branch of the file is allowed as `branch`** (a proposal of the assistant). The name of each other branch that is there is refused, as in decision 349.
 - **A stopped edit gives the branch its program from before.** Only a branch that the edit made goes away.
 - **It counts for each branch,** also for one that a person made and built with `giulia build`. The words of the user name no exception.
 - **Shown by:** "the branch of a program" in [ProgramEditTest.jl](../../test/ProgramEditTest.jl), `check_branch_of_file` in [ChangeChecks.gl](../../test/ChangeChecks.gl), and the branches of the four runs, of an edit of a person and of a file
-  from `main` in [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).
+  from `main`, before and after an edit of a person there, in [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).
 
 ## 374. A method can take an argument apart, as in `add((a, b)) = a + b`
 
@@ -8537,3 +8539,60 @@ add((a, (b, c)) = (1, (2, 3)), d = 4) = a + b + c + d
 - **A condition can not use such a name yet,** because the conditions run before the body. The error names the argument that needs a name.
 - **Rejected: a slot for each part.** Then `add((a, b))` and `add(a, b)` have the same slots, and a call with a list of two values finds no method.
 - **Shown by:** [ArgumentPartsTest.jl](../../test/ArgumentPartsTest.jl), which compares with stock Julia, and random methods in the comparisons `reader`, `printer` and `language`.
+
+## 376. `load` refuses a definition with a name of the language, and later an own definition hides it
+
+**Built** in [Load.gl](../../compiler/Load.gl) (`check_written_name!`) and [Edit.gl](../../compiler/Edit.gl) (`find_name_fault`) on the branch `load-refuses-taken-names` ([git.md](../package/server/git.md)). **The user** decided on 2027-01-01: "it's ok to do option A now and
+option B later when the whole giulia source code is in a store and everyhing is bound, no?" The answer was yes. Option A is the refusal, and option B is an own definition that hides the name of the language.
+
+A store can hold `struct Missing`, which an older version of Giulia took, and save it in git as `struct Missing₄`. The reader takes each name with a number as a name of the program. So without this rule, `load` takes the file, and a `Missing` without a number in
+the next edit means the type of the language and not this struct.
+
+- **`load` refuses what `set` and `rename` refuse:** a definition whose name is a word, a type or a function of the language, such as `struct Missing₄` or `function vcat₃(…)`. The reader gives the reason for all three commands.
+- **One answer names each such definition** with its file and its line, up to 100 of them, and says what to do: give it another name with `giulia rename` in the store that saved the files, and save them again. The store keeps nothing of the commit.
+- **A method with the prefix stays allowed,** such as `Base.vcat(first::A) where {A}`, and so does a name that only starts as one of the language, such as `Missing2`.
+- **It is a difference from Julia for now.** There, a module can have its own `vcat` or `Missing`, and the own definition hides the one of `Base`.
+- **Option B comes when the complete source of Giulia is in a store** and each name in it is bound to its definition. Today a name of the language is a fixed number, such as `NAME_MISSING`, and the parser, the reader and the compiler select by this number before they
+  know the definitions of the program. Option B needs the other order: the word in the text of a program is bound to the definition of this program first, and only a word without one means the thing of the language.
+- **Rejected for now: option B with the fixed numbers.** Each place that selects by such a number needs an own question if the program hides the name.
+- **Shown by:** `test_load_names_of_the_language`, `test_load_name_of_a_called_function_of_the_language` and `test_load_names_beside_the_language` in [LoadTest.gl](../../test/LoadTest.gl).
+
+## 379. A program can write a method of `Base.string` for its own types
+
+**Built** in [Checker.gl](../../compiler/Checker.gl) (`put_own_text!`), [ListCall.gl](../../compiler/ListCall.gl) (`has_text_method`) and [Reader.gl](../../compiler/Reader.gl) (`check_language_method!`) on the branch `forms-of-the-parser-of-julia`. **The user** decided it on
+2027-01-01: to the question whether a program can write its own `string`, the answer was "yes, as in Julia". The parser of Julia has such a method for its `Kind`.
+
+```julia
+Base.string(kind::Kind) = kind.name
+
+string(kind)        # the own method
+"$kind"             # the own method
+"the $kind"         # the print of the value, without the own method
+```
+
+- **The text of one value calls the own method:** `string(x)`, `"$x"`, `error(x)` and `map(string, items)`, also for a value of an open type.
+- **A text with more values has the print of each value.** So `"$x"` and `"my $x"` can show the same value in two ways. This is the rule of Julia, where `"$x"` is the call `string(x)`, and `"my $x"` is `string("my ", x)`, which prints each value.
+  `string(x, 1)`, `print(io, x)`, `repr(x)` and `join(items)` do not call the own method either. A program that wants one text in all places writes a method of `Base.print` or `Base.show`.
+- **An own method takes one value, of a struct or an abstract type of the program, and gives a `String`.** So no program changes the text of a number, and a call has its type before the check of the method, as for `hash`.
+- **A program without such a method has the same machine code as without this decision.** A text then selects no method, and its code has the print of the value.
+- **Rejected: an own method that counts in each text,** such as `"my $x"` and `join`. It would be more regular, but a program of Julia would then give another text in Giulia.
+- **Rejected: a method with more arguments or with a keyword.** Julia takes it, and no converted program has one. The error of the edit names the form with one argument.
+- **Shown by:** [OwnTextTest.jl](../../test/OwnTextTest.jl), which compares 17 ways to make a text from 15 values with stock Julia and looks at the machine code, and [OwnPrintTest.jl](../../test/OwnPrintTest.jl), which adds, changes and deletes an own `string`.
+
+## 380. `normalize` is a function of the library, and the reader of Giulia does not use it
+
+**Built** in [library/normalform.gl](../../library/library/normalform.gl) on the branch `normal-forms`. **The user** decided it on 2027-01-01 with the words "yes, as in Julia".
+
+```julia
+normalize("e\u0301", :NFC) == "é"
+normalize("é"; stripmark = true)              # e
+```
+
+- **The library has the forms `:NFC` and `:NFD` and the keywords `compose`, `decompose`, `stable` and `stripmark`,** with the results and the errors of `Unicode.normalize` of Julia. 78 source files of ProjecturEd reach this function.
+- **The tables come from stock Julia,** by [make-character-tables.jl](../../test/make-character-tables.jl). They have 42,310 bytes. A rule gives the parts of a Korean syllable, and a text with only ASCII reads no table.
+- **`:NFKC`, `:NFKD`, `compat = true` and `casefold = true` throw an `ArgumentError` that names the form.** Their tables need 68 kB for the first three and 20 kB for the last one.
+- **The reader of Giulia does not use it.** Julia gives each name of a program its form NFC, so `é` in both ways is one name there. A name of Giulia holds only the letters `a` to `z` and `A` to `Z`, digits, `_` and `!`, so no name has two
+  ways. When a later version takes other letters in a name, this question comes again. A text in quotes keeps its characters, as in Julia.
+- **Rejected: a call of the library of C that Julia uses.** Each executable would need this library.
+- **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
+- **Shown by:** [GraphemeTest.jl](../../test/GraphemeTest.jl), which compares with stock Julia: each character of Unicode with a mark behind it, each pair of parts, and 10,000 random texts.

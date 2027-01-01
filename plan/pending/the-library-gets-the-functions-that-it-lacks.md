@@ -213,6 +213,8 @@ not show the types, so a number with a star is an upper limit.
 | 12 | `escape_raw_string(io, text)` | 0 | 5 |
 | 13 | `abs` of `Bool` and `UInt8`, and `*` of two texts; found by the session "Giulia plain tuples", and not in the 127 calls of the probe | not counted | 15 |
 
+- **Entry 11, `similar`:** built on the branch `similar-in-the-library` on 2027-01-01, in the file `library/similar.gl`, because the package OrderedCollections calls it. A view of a view, and a view of an own array type, give a result that the compiler knows only as `AbstractArray{T}`: such a method calls itself again, so its result type must be written.
+- **Three functions that the package SHA calls,** built on the same branch: `copyto!` with two places and a count, and `map!` with one or two arrays, in the file `library/copying.gl`, and one method of `zeros` for each type with a `zero` in place of four.
 - **Entry 13:** `*` of two texts is built on the branch `bytes-and-buffers` since 2026-12-28, as nine methods of the library for a text, a part of a text and a `Char`. No method for `*` of two texts was in the language, also not for exact types. `abs` waits.
 - **Entry 1,** `Sys.username()`, is built on the local branch `user-name`. No method of the program calls it.
 - **Entry 9 needs no change of the compiler.** This method takes a range and a list of places. Nine tests with exact, open and hidden types pass, and the whole library has no error. It needs the repair of fault 235, or each open write of an element is an
@@ -258,10 +260,22 @@ lacks, with the number of methods that wait for each name, gave the order. These
 - **The size of a terminal.** `displaysize(stdout)` gives 24 and 80 when the variables are not set, also in a terminal.
 - **`skipmissing` and `nonmissingtype`** wait for the branch with `missing`.
 - **`escape_string` with an output and with its keywords, `isoverlong`, `'a' in "plan"`, `log2` and `sprint` with three values** stand on the next branch, in the section below. All together needed 1.41 % more for the load, which was too much for one branch.
-- **`showable`, `HTML`, `display`, `RoundUp`, `BitSet` and `Unicode.normalize`** need a decision, or each one is a larger part of its own.
+- **`showable`, `HTML`, `display`, `RoundUp` and `BitSet`** need a decision, or each one is a larger part of its own.
+- **`Unicode.normalize`** is built on the branch `normal-forms` ([decision 380](../../documentation/design/architecture-decisions.md#380-normalize-is-a-function-of-the-library-and-the-reader-of-giulia-does-not-use-it)): [The normal form of a text](#the-normal-form-of-a-text).
 
 **The cost:** the load of the whole library into a new store needs 15,200 million instructions, where `main` needs 15,055 million: 0.97 % more. Of six small executables, five keep their size, and the one
 with `reduce(+, items)` gets 384 bytes larger.
+
+## The normal form of a text
+
+78 source files of ProjecturEd reach `Unicode.normalize`. `library/normalform.gl` has `normalize` with the forms `:NFC` and `:NFD` and with the keywords of Julia.
+
+- [x] **The tables** come from stock Julia by `test/make-character-tables.jl`: the parts of 2,081 characters, 961 pairs that are one character, and the order of the marks. They have 42,310 bytes. The Korean characters need no
+  table, because a rule gives their parts.
+- [x] **A text with only ASCII** comes back as it is, and the function reads no table.
+- [x] **What is not there:** `:NFKC`, `:NFKD`, `compat = true` and `casefold = true` throw an `ArgumentError` that names the form. Their tables need 68 kB and 20 kB more.
+- [x] **The comparison with stock Julia** (`GraphemeTest`): each character with parts, each pair, a sample of the Korean characters, 10,000 random texts with marks in a wrong order, and texts with broken UTF-8.
+- **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
 
 ## `escape_string` with keywords, and four small functions
 

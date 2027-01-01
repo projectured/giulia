@@ -73,12 +73,13 @@ const MATRIX_TYPES = """
 split_calls(text) = filter(!isempty, split(text, '\n'))
 
 """
-A result without the parts that Giulia does not write: the size of an array of the library or of the program in the text of a BoundsError, the module of `OneTo`, and the lines after the first line of a MethodError.
+A result without the parts that Giulia does not write: the size of an array of the library or of the program in the text of a BoundsError, the form of Julia for the name of a view in it, the modules of `OneTo` and `CodeUnits`, and the lines after the first line of a MethodError.
 """
 function forget_known_parts(text)
     text = replace(text, r"(MethodError: [^\n]*)\n.*"s => s"\1")
-    # Julia writes the name `OneTo` with its module, because it does not export the name.
-    text = replace(text, "Base.OneTo{" => "OneTo{")
+    # Julia writes these names with their module, because it does not export them.
+    text = replace(text, "Base.OneTo{" => "OneTo{", "Base.CodeUnits{" => "CodeUnits{")
+    text = replace(text, r"-element (view\([^;]*?\) with eltype \w+|SubArray\{[^;]*?\}) at index" => "-element view at index")
     return replace(text, r"attempt to access (\d+×\d+ )?(Table|BitMatrix|CartesianIndices\{.*\}|SubMatrix\{.*\}|view\(.*\) with eltype \w+) at index" => "attempt to access an array at index")
 end
 
@@ -89,8 +90,8 @@ for the executable.
 """
 function compare_matrix_bodies(bodies; library = MATRIX_LIBRARY, text = MATRIX_TYPES, size = length(bodies), open_size = length(bodies))
     differences = []
-    # A program of Julia names `size` with its module to give it a method.
-    compare_part(part, is_direct) = compare_compiled_bodies(library, text, part, is_direct, "import Base: size\n", forget_known_parts)
+    # A program of Julia names `size`, `similar` and `zero` with their module to give them a method.
+    compare_part(part, is_direct) = compare_compiled_bodies(library, text, part, is_direct, "import Base: size, similar, zero\n", forget_known_parts)
     open_bodies = filter(contains(r"\bhide\(|\bAny\b"), bodies)
     parts = [[(part, false) for part in Iterators.partition(bodies, size)]; [(part, true) for part in Iterators.partition(open_bodies, open_size)]]
     for (part, is_direct) in parts

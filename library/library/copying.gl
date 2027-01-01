@@ -1,0 +1,62 @@
+# Writes of many items into an array that is there.
+
+# Write `count` items of the array `from`, from the place `start` on, into the array `to` from `place` on. Both can be the same array: each item that is written is the one from before the call.
+function copyto!₈₇₆₁(to::A, place::P, from::B, start::S, count::C)::A where {A<:AbstractArray,
+        B<:AbstractArray, P<:Integer, S<:Integer, C<:Integer}
+    are_arrays = to isa Array && from isa Array # the texts of the errors are those of Julia, which has a method for two arrays
+    if count == 0
+        return to
+    elseif count < 0
+        throw(ArgumentError(are_arrays ? "Number of elements to copy must be non-negative." :
+                            "tried to copy n=$count elements, but n should be non-negative"))
+    end
+    check_copied_places(to, place, count, are_arrays)
+    check_copied_places(from, start, count, are_arrays)
+    if to isa Union{SubArray,SubMatrix} || from isa Union{SubArray,SubMatrix}
+        # A part can have the items of the other array, so the items go over a list.
+        write_items!(to, Int(place),
+                     [from[index] for index in Int(start):(Int(start) + Int(count) - 1)], 1,
+                     Int(count))
+    else
+        write_items!(to, Int(place), from, Int(start), Int(count))
+    end
+    return to
+end
+
+function check_copied_places₅₉₀₀₆(items::A, place::P, count::C,
+                                  are_arrays::Bool)::Nothing where {A<:AbstractArray, P<:Integer,
+        C<:Integer}
+    if place < 1 || place > length(items)
+        throw(BoundsError(items, place))
+    elseif count > length(items) - Int(place) + 1
+        throw(BoundsError(items, are_arrays ? length(items) + 1 : place))
+    end
+    return nothing
+end
+
+# In one array, the last item goes first when the items go to later places.
+function write_items!₅₉₀₀₇(to::A, place::Int, from::B, start::Int,
+                           count::Int)::Nothing where {A<:AbstractArray, B<:AbstractArray}
+    is_backward = to === from && place > start
+    for step in 0:(count - 1)
+        offset = is_backward ? count - 1 - step : step
+        to[place + offset] = from[start + offset]
+    end
+    return nothing
+end
+
+# Write the result of `change` for each item of one or two arrays into the array `to`, which can be one of them. The loop ends with the shortest array.
+function map!₅₉₀₀₅(change::F, to::A, from::B)::A where {F, A<:AbstractArray, B<:AbstractArray}
+    for place in 1:min(length(to), length(from))
+        to[place] = change(from[place])
+    end
+    return to
+end
+
+function map!₅₉₀₀₅(change::F, to::A, from::B, other::C)::A where {F, A<:AbstractArray,
+        B<:AbstractArray, C<:AbstractArray}
+    for place in 1:min(length(to), length(from), length(other))
+        to[place] = change(from[place], other[place])
+    end
+    return to
+end

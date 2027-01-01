@@ -1,4 +1,4 @@
-# The library of the tasks: the locks, the condition with a lock, the event, the semaphore and the timers of the group `library/task.gl`, and the channel of the group
+# The library of the tasks: the locks, the value with a lock, the condition with a lock, the event, the semaphore and the timers of the group `library/task.gl`, and the channel of the group
 # `library/channel.gl`, give the order, the values and the exceptions of those of Julia. `asyncmap` of the group `library/asyncmap.gl` does so too.
 
 load_helpers("TaskComparison")
@@ -1187,6 +1187,77 @@ function find_library_differences(text, calls; settings...)
     return [(call, first, second) for (call, first, second) in zip(calls, expected, results) if !is_same(first, second)]
 end
 
+# A value with a lock, and a second task that wants it while the first one has it. Each line of the log is what a call gives or its exception.
+const LOCKABLE_TEXT = DESCRIBE_TEXT * """
+    function describe_call(action::F)::String where {F}
+        try
+            return describe(action())
+        catch exception
+            return describe(exception)
+        end
+    end
+
+    function add_count!(counts::L, count::Int)::Int where {L}
+        return lock(counts) do items
+            push!(items, count)
+            return length(items)
+        end
+    end
+
+    function describe_lockable(counts::L)::String where {L}
+        log = String[]
+        push!(log, describe_call(() -> length(counts[])))           # without the lock
+        push!(log, describe_call(() -> trylock(counts)))
+        push!(log, describe_call(() -> length(counts[])))
+        other = @async begin
+            push!(log, describe_call(() -> trylock(counts)))
+            push!(log, describe_call(() -> length(counts[])))
+            push!(log, describe_call(() -> unlock(counts)))
+            lock(counts)
+            push!(log, describe_call(() -> counts[][1]))
+            unlock(counts)
+        end
+        yield()
+        yield()
+        push!(counts[], 7)
+        push!(log, "first ends")
+        unlock(counts)
+        wait(other)
+        push!(log, describe_call(() -> unlock(counts)))
+        push!(log, describe_call(() -> lock(items -> throw(NotFound(length(items))), counts)))
+        push!(log, describe(islocked(counts.lock)))
+        push!(log, describe(add_count!(counts, 2)))
+        return join_texts(log, "; ")
+    end
+
+    function hold_with_new_lock(text::String)
+        return describe_lockable(Lockable(Int[]))
+    end
+
+    function hold_with_old_lock(text::String)
+        owned = ReentrantLock()
+        counts = Lockable(Int[], owned)
+        lock(owned)
+        size = length(counts[])
+        unlock(owned)
+        return join_texts([describe(size), describe_lockable(counts)], "; ")
+    end
+
+    function make_number()
+        return Lockable(3)
+    end
+
+    function hold_without_name(text::String)
+        return describe_call(() -> make_number()[])
+    end
+
+    function hold_number(text::String)
+        number = Lockable(3)
+        lock(number)
+        return join_texts([describe(number[]), describe(lock(value -> value + 1, number)), describe(islocked(number.lock))], " ")
+    end
+    """
+
 make_play_calls(name, numbers) = [name => string(number) for number in numbers]
 find_calls(text, start) = [String(m.captures[1]) => "" for m in eachmatch(Regex("^function ($start\\w+)\\(text::String\\)", "m"), text)]
 
@@ -1195,9 +1266,9 @@ find_calls(text, start) = [String(m.captures[1]) => "" for m in eachmatch(Regex(
 
     @testset "the programs use each function that Julia has" begin
         names = unique(String(m.captures[1]) for m in eachmatch(r"^(?:mutable )?(?:function|struct) (?:Base\.)?([\w!]+)"m, TASK_LIBRARY))
-        names = filter(name -> isdefined(Base, Symbol(name)) && name != "showerror", names)
-        @test length(names) == 30
-        @test filter(name -> !occursin(Regex("\\b$name(?!\\w)"), LOCK_PLAY * CHANNEL_PLAY * MAP_PLAY * PERMIT_PLAY * TIMER_TEXT), names) == []
+        names = filter(name -> isdefined(Base, Symbol(name)) && !(name in ("showerror", "getindex")), names)
+        @test length(names) == 31
+        @test filter(name -> !occursin(Regex("\\b$name(?!\\w)"), LOCK_PLAY * CHANNEL_PLAY * MAP_PLAY * PERMIT_PLAY * TIMER_TEXT * LOCKABLE_TEXT), names) == []
     end
     @testset "$name have the order of Julia" for (name, text, run) in (("the locks, the conditions and the events", LOCK_PLAY, "run_locks"), ("the channels", CHANNEL_PLAY, "run_channels"), ("the calls of `asyncmap`", MAP_PLAY, "run_maps"),
                                                                     ("the permits of a semaphore", PERMIT_PLAY, "run_permits"))
@@ -1214,6 +1285,15 @@ find_calls(text, start) = [String(m.captures[1]) => "" for m in eachmatch(Regex(
         @test length(calls) == 4
         @test find_library_differences(CHANNEL_TEXT, calls) == []
         @test find_library_differences(CHANNEL_TEXT, calls; safety_level = 2) == []
+    end
+    @testset "a value with a lock" begin
+        calls = find_calls(LOCKABLE_TEXT, "hold_")
+        @test length(calls) == 4
+        @test find_library_differences(LOCKABLE_TEXT, calls) == []
+        @test find_library_differences(LOCKABLE_TEXT, calls; safety_level = 2) == []
+        # The text of the library gives the same in Julia.
+        own, julia = define_in_julia(TASK_LIBRARY * "\n" * LOCKABLE_TEXT), define_in_julia(JULIA_TYPES * "\n" * LOCKABLE_TEXT)
+        @test [call for call in calls if run_in_julia(own, call...) != run_in_julia(julia, call...)] == []
     end
     @testset "the limits of a semaphore" begin
         @test find_library_differences(PERMIT_PLAY, ["permit_limits" => ""]) == []

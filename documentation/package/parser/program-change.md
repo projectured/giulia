@@ -5,15 +5,17 @@
 `change_program` gives a program that runs the code of another version, without a new start. The program keeps its data, its tasks and its open files:
 
 ```julia
+old = get_program_version()                  # 412, the version that runs now
 edit = edit_program("function get_color(circle::Circle)\n    return RED\nend")
 change_program(edit.version)                 # the next call of get_color runs the new code
-change_program(412)                          # and back to the version of the build
+change_program(old)                          # and back to the version from before
 ```
 
 The number is that of a program of the store: a version that this process made, one that another agent wrote into the branch, or an older one. This document says what changes, what stays, and when the program can not change.
 
 ## What the program does after a change
 
+- **`get_program_version()` gives the number of the version that runs.** It is the number of the last `change_program`, or that of the file before the first one. An edit alone and a change that is refused do not change it. The first call opens the store, as the first `run_code` does, so it throws an exception in a program without its store.
 - **Each call after the change runs the new code.** A function that runs at this moment goes on with its old code until its end.
 - **A constant gets its value again** at its first use, when its computation can reach a definition that changed. When the program changes back, the constant has the object from before.
 - **The values stay.** An object that the old version made is an object of the new version too.
