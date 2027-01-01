@@ -20,7 +20,7 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia versions <branch> <definition> [--all]` | List the versions of a definition, with the versions that each one was made from ([details](#the-versions-of-a-definition)). |
 | **Change a program** | |
 | `giulia set <branch> --from <program> [<group>] [--all]` | Store the definitions from standard input in a branch. New definitions go to the end of their group. |
-| `giulia set <branch> --from <program> [<group>] --whole [--all]` | The same, but the input is the whole program or the whole group: definitions that are not in it are deleted. |
+| `giulia set <branch> --from <program> [<group>] --whole [--numbers-of <name>] [--all]` | The same, but the input is the whole program or the whole group: definitions that are not in it are deleted. |
 | `giulia rename <branch> --from <program> <thing> <name> [--all]` | Rename a definition, a field or a group. |
 | `giulia move <branch> --from <program> <thing> <group> [<thing>] [--all]` | Move a thing to the end of a group, or behind another thing. |
 | `giulia delete <branch> --from <program> <thing> [--all]` | Delete a thing. A function is deleted with all its methods. |
@@ -382,6 +382,10 @@ You can change this text and send it back. What `set` does with it depends on `-
 - **A whole text is refused** if it is empty, or if it is a whole program without a group line, so an accidentally lost text cannot delete your program. A group line with nothing below it empties the group.
 - **Numbers.** `show --numbers` prints the text in the form that the files in git have. A definition with a number can be renamed in the text and is still the same thing, with the same uses. Without the number, it
   is a new thing, and the old one is deleted.
+- **`--numbers-of <name>`** is for a program that makes the whole text, such as a converter. In a store, each definition also has a long number, which a merge and git use to find it in another store. A new definition gets it by
+  chance. With this option, the number comes from the name behind it, and from the kind, the owner and the name of the definition. So two empty stores get the same numbers from the same text. A definition that exists keeps its
+  number, so a store with a history can have other numbers than an empty one: a renamed definition has the number of its old name. When another definition has the number, the next one from the same name is taken.
+  `giulia set main --from 1 --whole --numbers-of editor < all.txt` is an example. The option needs `--whole`.
 - **Each thing has one name.** `set` refuses a text that gives one thing two names, or two things the same name. Use the number behind a name to say which one you mean.
 
 [WholeText.gl](../../compiler/WholeText.gl) splits the text into groups and does everything that only a whole text needs. The binder does the rest.

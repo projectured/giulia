@@ -1,10 +1,16 @@
 # The edits of a branch, and what their answers say.
 
-# A command that edits a branch, with all that comes behind the number of the program but the word `--whole`.
+# A command that edits a branch, with all that comes behind the number of the program but the options.
 struct EditCommand
     name::String
     parameters::Vector{String}
     input::String
+    number_source::String                    # the name that gives the long numbers of new things, or "" when they come by chance
+end
+
+# A command whose new things get their long numbers by chance.
+function EditCommand(name::String, parameters::Vector{String}, input::String)
+    return EditCommand(name, parameters, input, "")
 end
 
 function is_edit_command(name::String, count::Int)
@@ -26,6 +32,7 @@ end
 
 function make_edit!(bound::BoundProgram, command::EditCommand)
     parameters = command.parameters
+    bound.number_source = command.number_source
     if command.name == "set"
         set_text!(bound, remove_head(command.input), get_parameter(parameters, 1, ""))
     elseif command.name == "set --whole"

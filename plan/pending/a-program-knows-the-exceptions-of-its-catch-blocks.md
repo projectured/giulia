@@ -1,6 +1,6 @@
 # A program knows the exceptions of its `catch` blocks
 
-> **Status (2027-01-01):** a proposal of the assistant, not approved. No step started. It is fault 616.
+> **Status (2027-01-01):** approved by the user as decision 401: "yes, add current_exceptions as in Julia", in the way of [section 3](#3-the-way). No step started. The work starts after the conversion of ProjecturEd in one round. It is fault 616.
 
 ## 1. The problem
 

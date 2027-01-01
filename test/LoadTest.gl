@@ -614,6 +614,111 @@ function test_load_long_number_of_removed_method()
     return true
 end
 
+# The text of a whole program with one of each kind of definition. `head` stands before its first definition.
+function make_load_whole_text(head::String)::String
+    return combine_texts(["# group main.gl\n\n", head, LOAD_LONG_TEXT, "\n\n# group model/more.gl\n\n# More.\n\nconst MORE = LIMIT\n"])
+end
+
+# The long number of each of some things in the program that the branch `main` of a store has.
+function list_load_long_numbers(server::TestServer, folder::String, names::Vector{String})::Vector{String}
+    commit_load_program(server, folder, "numbers")
+    numbers = read_load_text(folder, "numbers")
+    found = String[]
+    for name in names
+        push!(found, find_load_long_number(numbers, find_load_line_start(folder, name)))
+    end
+    return found
+end
+
+const LOAD_LONG_NAMES = ["Box", "size", "Box(Bool)", "LIMIT", "Room", "Room(Int)", "Room(Bool)", "f", "f(Int)", "f(Bool)", "g", "g(Int)"]
+
+# With `--numbers-of`, two stores that are empty get the same program from the same text, with the same long numbers. Git brings this program into a third store, and it stays the same.
+function test_load_numbers_of_a_name()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    text = make_load_whole_text("")
+    ask_load(one, ["set", "main", "--whole", "--numbers-of", "sample"], text)
+    ask_load(other, ["set", "main", "--whole", "--numbers-of", "sample"], text)
+    check_load_same(one, other, "main", "main")
+    third = make_test_server()
+    commit_load_program(one, folder, "edit")
+    hash = read_load_text(folder, HASH_FILE)
+    ask_load(third, ["load", folder, "main"], "")
+    check_load_same(one, third, "main", "main")
+    check_text(ask_load(third, ["save", "main", folder], ""), ask_load(one, ["save", "main", folder], ""))
+    check_text(read_load_text(folder, HASH_FILE), hash)
+    # Another definition changes no number, neither in an empty store nor in one that has the program.
+    numbers = list_load_long_numbers(one, folder, LOAD_LONG_NAMES)
+    more_text = make_load_whole_text("struct First\n    width::Int\nend\n\n")
+    fourth = make_test_server()
+    ask_load(fourth, ["set", "main", "--whole", "--numbers-of", "sample"], more_text)
+    ask_load(one, ["set", "main", "--whole", "--numbers-of", "sample"], more_text)
+    check_text(join_texts(list_load_long_numbers(one, folder, LOAD_LONG_NAMES), " "), join_texts(numbers, " "))
+    check_text(join_texts(list_load_long_numbers(fourth, folder, LOAD_LONG_NAMES), " "), join_texts(numbers, " "))
+    # Another name gives other numbers.
+    ask_load(third, ["branch", "new", "main"], "")
+    ask_load(third, ["set", "main", "--whole"], "# group main.gl\n")
+    ask_load(third, ["set", "main", "--whole", "--numbers-of", "other"], text)
+    found = list_load_long_numbers(third, folder, LOAD_LONG_NAMES)
+    for place in 1:length(found)
+        if found[place] == numbers[place]
+            error(combine_texts([LOAD_LONG_NAMES[place], " has one number for two names"]))
+        end
+    end
+    end_test_server(fourth)
+    end_test_server(third)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# A thing keeps its number when it gets another name, so a new thing with the old name takes the next number that the name gives. A thing that was deleted gives its number free.
+function test_load_numbers_of_a_name_in_use()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    texts = String[]
+    for server in [one, other]
+        ask_load(server, ["set", "main", "--whole", "--numbers-of", "sample"], make_load_whole_text(""))
+        first = list_load_long_numbers(server, folder, ["LIMIT", "f(Bool)"])
+        ask_load(server, ["rename", "main", "LIMIT", "MOST"], "")
+        ask_load(server, ["set", "main", "--whole", "--numbers-of", "sample"], make_load_whole_text("const MOST = 4\n\n"))
+        second = list_load_long_numbers(server, folder, ["MOST", "LIMIT"])
+        check_text(second[1], first[1])
+        if second[2] == first[1]
+            error("two things have one number")
+        end
+        ask_load(server, ["delete", "main", "f(Bool)"], "")
+        ask_load(server, ["set", "main", "--whole", "--numbers-of", "sample"], make_load_whole_text("const MOST = 4\n\n"))
+        check_text(list_load_long_numbers(server, folder, ["f(Bool)"])[1], first[2])
+        push!(texts, second[2])
+    end
+    check_text(texts[1], texts[2])
+    check_load_same(one, other, "main", "main")
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
+# The option needs a name, and it is one of a whole text.
+function test_load_numbers_of_a_name_is_refused()
+    declares(outside_effect)
+    server = make_test_server()
+    use_load_store(server)
+    for words in [["--numbers-of", "sample"], ["--whole", "--numbers-of"], ["--whole", "--numbers-of", ""], ["--whole", "--numbers-of", "a", "--numbers-of", "b"]]
+        answer = change_branch(server, "main", "set", words, "# group main.gl\n\nconst A = 1")
+        if answer.is_good
+            error(combine_texts(["the store took ", join_texts(words, " ")]))
+        end
+        check_parts(answer.text, ["usage: giulia set <branch>"])
+    end
+    end_test_server(server)
+    return true
+end
+
 # The file shows the method inside its struct, so nothing stands between the line of `f` and its method there.
 function test_load_method_of_struct_before_first_method()
     declares(outside_effect)
