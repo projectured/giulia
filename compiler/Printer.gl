@@ -1486,7 +1486,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_COMMAND
         print_command!(printer, node)
     elseif node.kind == NODE_PATTERN
-        print!(printer, get_text(printer.names, node.name))
+        print_pattern!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_FACT
         print_fact!(printer, node, rest)
     elseif node.kind == NODE_RESTRICTIONS
@@ -2093,6 +2093,8 @@ function find_long_part(printer::Printer, node::Node)::Bool
     elseif node.kind == NODE_TEXT
         written = find_note(printer, node, NOTE_TEXT)
         return has_new_line(written, 1, ncodeunits(written))
+    elseif node.kind == NODE_PATTERN
+        return find_note(printer, node, NOTE_TEXT) != ""
     end
     for child in node.children
         if is_block_value(node, child) || find_long_part(printer, child)
@@ -2313,6 +2315,14 @@ function print_written_text!(printer::Printer, written::String, indent::Int)
     else
         print_shifted_text!(printer, written, 0, false)
     end
+end
+
+# Print a pattern or the text of a change. It keeps its lines in each place, because a `\n` in it is no new line of the text.
+function print_pattern!(printer::Printer, literal::String)
+    last = find_pattern_end(literal)
+    print!(printer, get_text_part(literal, 1, 1))
+    print_written_text!(printer, get_text_part(literal, 2, last), get_line_indent(printer) + 4)
+    print!(printer, get_text_part(literal, last + 1, ncodeunits(literal)))
 end
 
 # Print a text or a part of it, with `size` spaces before each line after the first one. A line with no byte gets them only with `is_filled`: when all

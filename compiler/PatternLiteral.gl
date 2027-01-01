@@ -1,7 +1,8 @@
 # The literals of a pattern, such as `r"[a-z]+"i`, and of the text of a change, such as `s"\1 \2"`.
 #
 # A `\` in such a text stands for itself, and only `\"` is a `"`, as in each text of Julia with a name before it. The name of the node is the literal as it is written, with
-# the name before the text and the flags after it. So `giulia show` gives the literal back.
+# the name before the text and the flags after it. So `giulia show` gives the literal back. The lines of `r"""…"""` lose their common spaces there, as those of each text between three quotes,
+# and the printer gives them the spaces of their place.
 #
 # The meaning is a method of the library, as for a command: `Base.r_str("[a-z]+", "i")` and `Base.s_str("\\1 \\2")`, for the macros `@r_str` and `@s_str` of Julia. The value is a
 # computed constant without a definition: the program computes it at the first use, one time in each process. The slot `value literal.72225b…()` has the bytes of the literal as
@@ -12,7 +13,7 @@ const PATTERN_SLOT_START = "value literal.72"          # the slot of a pattern: 
 const PATTERN_CHECK_START = "literal.check."           # the name of the constant that says whether the library can read a pattern
 const PATTERN_CHECK_SLOT_START = "value literal.check."
 
-const PATTERN_FORM = "write a pattern in one line between two `\"`, as `r\"[a-z]+\"i`, with `\\\"` for a `\"` in it"
+const PATTERN_FORM = "the text of a pattern holds no byte 0, and no carriage return behind a `\\`; write `\\r` for it"
 const PATTERN_FLAGS_FORM = "the flags of a pattern are letters behind the text, as in `r\"[a-z]+\"i`"
 const CHANGE_FLAGS_FORM = "the text of a change, such as `s\"\\1\"`, has no flags"
 
@@ -23,28 +24,41 @@ function is_literal_word(text::String)
     return text == "r" || text == "s"
 end
 
-# Whether the text of a literal is in one line between two `"`.
-function is_pattern_line(text::String, token::Token)
+# Whether the reader takes the bytes of a literal. The library has no pattern with a byte 0, and Julia keeps a carriage return only behind a `\`.
+function has_pattern_bytes(text::String, token::Token)
     for place in token.first:token.last
-        byte = get_byte(text, place)
-        if byte == 0 || byte == 10 || byte == 13
+        if get_byte(text, place) == 0 || get_byte(text, place) == 13 && get_byte(text, place - 1) == 92
             return false
         end
     end
-    return !is_long_text(text, token.first, token.last)
+    return true
+end
+
+# The text of a literal with its quotes, where a carriage return is a new line, also together with the new line behind it. Julia reads each text so.
+function get_line_text(text::String, first::Int, last::Int)
+    bytes = UInt8[]
+    for place in first:last
+        byte = get_byte(text, place)
+        if byte != 13
+            append_byte!(bytes, byte)
+        elseif peek_byte(text, place + 1) != 10
+            append_byte!(bytes, 10)
+        end
+    end
+    return make_text(bytes)
 end
 
 # The literal whose name is the token `start`. The next token is the text.
 function parse_pattern!(parser::Parser, start::Token)::Node
     token = take_token!(parser)
-    last = token.last
+    letters = ""
     flags = get_token(parser)
     has_flags = is_adjacent(parser) && (flags.kind == TOKEN_NAME || flags.kind == TOKEN_KEYWORD || flags.kind == TOKEN_INTEGER || flags.kind == TOKEN_OTHER_NUMBER ||
                                         is_sign(flags, NAME_IN) || is_sign(flags, NAME_ISA) || is_sign(flags, NAME_WHERE))
     if has_flags
         take_token!(parser)
     end
-    if !is_pattern_line(parser.text, token)
+    if !has_pattern_bytes(parser.text, token)
         return finish_other(parser, start, PATTERN_FORM)
     elseif has_flags
         if get_byte(parser.text, start.first) == 115
@@ -55,9 +69,11 @@ function parse_pattern!(parser::Parser, start::Token)::Node
                 return finish_other(parser, start, PATTERN_FLAGS_FORM)
             end
         end
-        last = flags.last
+        letters = get_text_part(parser.text, flags.first, flags.last)
     end
-    return finish_node(parser, start, NODE_PATTERN, get_number!(parser.names, get_text_part(parser.text, start.first, last)), Node[])
+    lines = get_line_text(parser.text, token.first, token.last)
+    literal = combine_texts([get_text_part(parser.text, start.first, start.last), get_written_text(lines, 1, ncodeunits(lines)), letters])
+    return finish_node(parser, start, NODE_PATTERN, get_number!(parser.names, literal), Node[])
 end
 
 function is_small_letter(byte::Int)
@@ -73,11 +89,19 @@ function find_pattern_end(literal::String)::Int
     return last
 end
 
-# The text of a literal: each `\` before the next `"` or before the end counts half, and the one that is left makes the `"` a part of the text.
+# The text of a literal: each `\` before the next `"` or before the end counts half, and the one that is left makes the `"` a part of the text. Between three quotes, a new line at the
+# start is no part of the text.
 function read_pattern_text(literal::String)::String
     bytes = UInt8[]
     last = find_pattern_end(literal)
     place = 3
+    if is_long_text(literal, 2, last)
+        last = last - 2
+        place = 5
+        if get_byte(literal, place) == 10
+            place = 6
+        end
+    end
     while place < last
         count = 0
         while get_byte(literal, place) == 92

@@ -239,6 +239,8 @@ function read_spellings!(reader::NoteReader, node::Node)
                 push!(reader.notes, Note(node.number, NOTE_TEXT, written))
             end
         end
+    elseif kind == NODE_PATTERN && has_line_end(reader.text, node.first, node.last)
+        push!(reader.notes, Note(node.number, NOTE_TEXT, "\"\"\""))
     elseif kind == NODE_CALL && is_based_number(reader.text, node)
         push!(reader.notes, Note(node.number, NOTE_DIGITS, get_text_part(reader.text, node.first, node.last)))
         return
@@ -913,6 +915,16 @@ end
 function has_new_line(text::String, first::Int, last::Int)
     for place in first:last
         if get_byte(text, place) == 10
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a pattern has more than one line. In its text, a carriage return is the end of a line too.
+function has_line_end(text::String, first::Int, last::Int)
+    for place in first:last
+        if get_byte(text, place) == 10 || get_byte(text, place) == 13
             return true
         end
     end

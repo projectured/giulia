@@ -1266,7 +1266,8 @@ end
 - **The flags are the letters of `Regex(text, flags)`:** `i`, `m`, `s` and `x`. The text of a change has no flags.
 - **A wrong pattern is known at the edit.** Only the library can say that `r"[a-z"` is wrong, so a process of the tests reads each new pattern one time ([PatternCheck.gl](../../../server/PatternCheck.gl)). The answer of the edit has
   the literal in [`wrong_patterns`](../../guide/command-reference.md#faults-and-warnings), and `giulia build` refuses the program. In Julia, the macro `@r_str` throws the same reason when it reads the file.
-- **A literal has one line.** Two forms of Julia are not in the language: a pattern between `"""` and one with a new line in it. Write `\n` for a new line.
+- **A literal can have more than one line,** also between `"""`, as in Julia. Then the lines lose their common spaces, and the printer gives them the spaces of their place. With the flag `x` the
+  pattern can have spaces and comments of its own. A carriage return in the text is a new line, as in Julia. Directly behind a `\` it is an error: write `\r` for it.
 - **The other texts with a name before them,** such as `raw"…"` and `b"…"`, are not in the language.
 
 ## A print
@@ -3600,7 +3601,7 @@ end
 | ``the code of a value in a command has no backtick; …`` | a command in `$(…)` of a command |
 | ``write one `\` before a backtick in a command`` | another count of `\` there, because Julia reads them in another way |
 | ``a command has one backtick on each side`` | a command between three backticks |
-| ``write a pattern in one line between two `"`, …`` | `r"""a"""`, or a new line in a pattern |
+| ``the text of a pattern holds no byte 0, …`` | a pattern with this byte in it, or with a `\` at the end of a line that ends with a carriage return |
 | ``the flags of a pattern are letters behind the text, …``, ``the text of a change, such as `s"\1"`, has no flags`` | `r"a"I`, `r"a"2`, `s"a"i` |
 | ``write a pattern as `r"[a-z]+"i` for `r_str` ``, ``write the text of a change as `s"\1"` for `s_str` `` | a call of the function of a literal |
 | ``a pattern needs the method `Base.r_str(pattern::String, flags::String)`, …`` | a literal in a program without the library |

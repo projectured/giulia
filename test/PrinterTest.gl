@@ -1328,7 +1328,8 @@ end
 
 # A pattern and the text of a change come back as they were written, also in the code of a text.
 function test_printer_keeps_each_form_of_a_pattern()
-    literals = ["r\"\"", "r\"[a-z]+\"", "r\"a\"i", "r\"\\\"\\\\\"imsx", "r\"\$a \$(b) \\\$\"m", "r\" # é😀 \"", "s\"\\1 \\g<name>\"", "s\"\\\\\\\"\"", "(r\"a\").pattern", "\"\$(r\"a\\\"b\"i) c\"", "f(r\"a\" => s\"b\"; c = r\"d\"i)"]
+    literals = ["r\"\"", "r\"[a-z]+\"", "r\"a\"i", "r\"\\\"\\\\\"imsx", "r\"\$a \$(b) \\\$\"m", "r\" # é😀 \"", "s\"\\1 \\g<name>\"", "s\"\\\\\\\"\"", "(r\"a\").pattern", "\"\$(r\"a\\\"b\"i) c\"", "f(r\"a\" => s\"b\"; c = r\"d\"i)",
+                "r\"\"\"a \"b\" c\"\"\"i", "r\"\"\"\"\"\"", "r\"a\nb\"", "r\"\"\"^([a-z]+)   # a word\n          [0-9]+     # a number\n\n        \"\"\"x", "f(a, s\"\"\"\n        \\1\n          \\2\"\"\", b)"]
     for literal in literals
         text = wrap_statement(combine_texts(["x = ", literal]))
         if print_text(text) != combine_texts([text, "\n"])

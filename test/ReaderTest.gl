@@ -2677,16 +2677,15 @@ end
 # A `\` stands for itself in a pattern, and a `$` has no value behind it. The names in it are no names of the program.
 function test_reader_takes_a_pattern_as_a_value()
     return are_read(["const WORD = r\"\\w+\"", "f(a) = match(r\"[a-z]+\"i, a)", "f(a) = replace(a, r\"(b)\" => s\"\\1\", r\"\\\"\\\\\"m => \"\")", "f(a) = r\"\$(\".pattern", "f(r, s) = r + s",
-                     "f(a) = \"\$(r\"a\"i)\"", "f(a) = [r\"a\", r\"b\"][1]", "f(a::Regex = r\"\") = a"])
+                     "f(a) = \"\$(r\"a\"i)\"", "f(a) = [r\"a\", r\"b\"][1]", "f(a::Regex = r\"\") = a", "f(a) = r\"\"\"a \"b\" \\\"\"\"\"i", "f(a) = s\"\"\"a\"\"\"", "f(a) = r\"a\nb\"",
+                     "f(a) = r\"\"\"\n    a # one\n      b\n    \"\"\"x", "f(a) = r\"a\rb\"i", "f(a) = r\"\"\"\r\n    a\r\n    b\"\"\"", "f(a) = s\"a\r\nb\""])
 end
 
 function test_reader_refuses_a_pattern_that_it_can_not_keep()
     return are_refused([
-        make_refused_return("r\"\"\"a\"\"\"", PATTERN_FORM),
-        make_refused_return("(r\"\"\"a\"\"\"m)", PATTERN_FORM),
-        make_refused_return("r\"a\nb\"i", PATTERN_FORM),
-        make_refused_return("s\"\"\"a\"\"\"", PATTERN_FORM),
-        make_refused_return("r\"a\nb\"", PATTERN_FORM),
+        make_refused_return("r\"a$(Char(0))b\"i", PATTERN_FORM),
+        make_refused_return("r\"\"\"a\n$(Char(0))b\"\"\"", PATTERN_FORM),
+        make_refused_return("s\"\"\"a\\\rb\"\"\"", PATTERN_FORM),
         make_refused_return("r\"a\"I", PATTERN_FLAGS_FORM),
         make_refused_return("r\"a\"i2", PATTERN_FLAGS_FORM),
         make_refused_return("s\"a\"i", CHANGE_FLAGS_FORM),

@@ -1160,12 +1160,12 @@ const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :els
 
 is_command(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] == GlobalRef(Core, Symbol("@cmd")) && value.args[3] isa String
 
-# The text of a pattern has one line, and its flags are small letters. The text of a change has no flags.
+# The text of a pattern has no byte 0 and no carriage return, which Julia keeps behind a `\`, and its flags are small letters. The text of a change has no flags.
 is_pattern(value) = Meta.isexpr(value, :macrocall) && value.args[1] in (Symbol("@r_str"), Symbol("@s_str")) && all(part -> part isa String, value.args[3:end])
 
 "A pattern such as `r\"[a-z]+\"i`, or the text of a change such as `s\"\\1\"`, with the text that the macro of Julia gets."
 function describe_pattern(name, text, flags...)
-    check(!occursin(r"[\0\n\r]", text) && all(flag -> occursin(r"^[a-z]+$", flag), flags) && (name === Symbol("@r_str") ? length(flags) < 2 : isempty(flags)))
+    check(!occursin(r"[\0\r]", text) && all(flag -> occursin(r"^[a-z]+$", flag), flags) && (name === Symbol("@r_str") ? length(flags) < 2 : isempty(flags)))
     return join_parts(name, repr(text), map(repr, flags)...)
 end
 
