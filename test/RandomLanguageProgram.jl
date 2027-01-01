@@ -653,7 +653,18 @@ function make_open_value(generator, variables, type, depth)
     from_text = is_number && "Nothing" in list_types_below(generator, type) && has_chance(generator, 0.2)
     value = from_text ? "tryparse($other, $(make_number_source(generator, other, part -> make_value(generator, variables, part, depth - 1))))" :
             other in ("Nothing", "Missing") ? lowercase(other) : make_value(generator, variables, other, depth - 1)
+    if depth > 0 && (type == "Any" || !is_union(type) && !is_open_tuple(type) && type != "NamedTuple") && has_open_chance(generator, generator.open_share / 3)
+        value = make_mixed_value(generator, variables, type, value, depth)
+    end
     return has_chance(generator, 0.3) ? "as_$(make_tag(type))($value)" : value
+end
+
+"The value of an open type from two paths, which can have two exact types: `(a ? b : c)`, and `(a && b)` or `(a || b)` in a place of each value. The type of the whole value is then that of `typejoin`."
+function make_mixed_value(generator, variables, type, value, depth)
+    condition = make_value(generator, variables, "Bool", depth - 1)
+    type == "Any" && rand(generator.open_random) < 0.3 && return "($condition $(rand(generator.open_random, ("&&", "||"))) $value)"
+    other = choose(generator, list_types_below(generator, type))
+    return "($condition ? $value : $(other in ("Nothing", "Missing") ? lowercase(other) : make_value(generator, variables, other, depth - 1)))"
 end
 
 "The smallest value of an open type. The generator makes the first struct below an abstract type before the type has a value, so its fields do not hold the type."

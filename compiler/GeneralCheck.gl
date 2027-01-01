@@ -585,7 +585,7 @@ function has_open_value(checker::FunctionChecker, types::Vector{Int})
     return false
 end
 
-# The type of the values of two types, as `join_types` gives it, for two values of the check. Two unknown types can be one type, so they have no error, and two tuples
+# The type of the values of two types, as `join_mixed_types` gives it, for two values of the check. Two unknown types can be one type, so nobody knows the type of both, and two tuples
 # can have one type too. The hidden type wins against each other type, so the type of a variable only grows and the passes of a check end.
 function join_value_types(checker::FunctionChecker, type::Int, other::Int)
     names = checker.program.names
@@ -601,8 +601,19 @@ function join_value_types(checker::FunctionChecker, type::Int, other::Int)
                (holds_only(checker.program, joined, NAME_NAMED_TUPLE) || holds_only(checker.program, joined, NAME_TUPLE))
     if (joined == 0 || is_wider) && checker.hides_types && (names_unknown_type(names, type) || names_unknown_type(names, other))
         return get_hidden_type(names)
+    elseif joined == 0
+        return join_mixed_types(checker.program, type, other)
     end
     return joined
+end
+
+# Whether two values of the check have two known types that have no wider one, such as `Int` and `Float64`. The type of both is then one that no value has.
+function mixes_types(checker::FunctionChecker, type::Int, other::Int)
+    names = checker.program.names
+    if type == 0 || other == 0 || join_types(checker.program, type, other) != 0
+        return false
+    end
+    return !checker.hides_types || !names_unknown_type(names, type) && !names_unknown_type(names, other)
 end
 
 # The type of one part of a tuple that the run chooses.

@@ -246,10 +246,7 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
     for index in 1:length(values)
         if inner.box_scopes[argument_count + index] == GIVEN_BOX
             variable = values[index].target
-            whole = join_variable_type(checker, variable, inner.variable_types[argument_count + index])
-            if whole != 0
-                checker.variable_types[variable] = whole
-            end
+            checker.variable_types[variable] = join_variable_type(checker, variable, inner.variable_types[argument_count + index])
         end
     end
     find_struct_steps!(inner)
@@ -295,6 +292,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     inner.uses_condition = checker.uses_condition
     inner.can_have_steps = checker.can_have_steps
     inner.open_labels = checker.open_labels
+    inner.mixed_values = checker.mixed_values
     use_closures!(inner, checker)
     error_count = length(checker.error_nodes)
     arguments = node.children[1].children

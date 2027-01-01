@@ -1273,20 +1273,25 @@ function check_stop!(checker::FunctionChecker, node::Node)
     end
 end
 
-# Add a warning for each place of an exact code where the run stops because of the types. The warnings keep the order of the nodes.
+# Add a warning to those of a function, which keep the order of the nodes.
+function add_ordered_warning!(checker::FunctionChecker, number::Int, message::String)
+    push!(checker.warning_nodes, number)
+    push!(checker.warning_messages, message)
+    place = length(checker.warning_nodes)
+    while place > 1 && checker.warning_nodes[place - 1] > number
+        checker.warning_nodes[place] = checker.warning_nodes[place - 1]
+        checker.warning_messages[place] = checker.warning_messages[place - 1]
+        place = place - 1
+    end
+    checker.warning_nodes[place] = number
+    checker.warning_messages[place] = message
+end
+
+# Add a warning for each place of an exact code where the run stops because of the types.
 function add_stop_warnings!(checker::FunctionChecker, node::Node)
     if node.kind == NODE_STOP && node.target != STOP_CALL
         message = combine_texts([get_text(checker.program.names, node.name), ", so the run stops there"])
-        push!(checker.warning_nodes, node.number)
-        push!(checker.warning_messages, message)
-        place = length(checker.warning_nodes)
-        while place > 1 && checker.warning_nodes[place - 1] > node.number
-            checker.warning_nodes[place] = checker.warning_nodes[place - 1]
-            checker.warning_messages[place] = checker.warning_messages[place - 1]
-            place = place - 1
-        end
-        checker.warning_nodes[place] = node.number
-        checker.warning_messages[place] = message
+        add_ordered_warning!(checker, node.number, message)
     end
     for child in node.children
         add_stop_warnings!(checker, child)
