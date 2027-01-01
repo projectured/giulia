@@ -18,7 +18,7 @@ const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defi
     "make(1)" => "! MethodError MethodError: no method matching Point{Int64}(::Int64)",
     "Row((size = 2,))" => "! MissingFormError Giulia has no call of the type @NamedTuple{size::Int64} that only the run knows yet",
     # A name in the text of the type has another value in the code, so `make` is a variable.
-    "begin\n    Point = 3\n    make[Point]\nend" => "! CodeException CodeException: `kind[a, b]` with a type that is a value is not in the language yet",
+    "begin\n    Point = 3\n    make[Point]\nend" => "! CodeException CodeException: `kind[a, b]` with a type that is a value needs the method `Base.getindex(kind::Type, values...)` of the library; without it, make the list with `kind[]` and `push!`\n",
     # Only the run finds the function here.
     "1 + functions[2](count)" => "! MissingFormError the called function gives no value, and the place of its call needs one",
     "greet(count)" => "! CodeException CodeException: there is no greet(Int); greet exists as greet(String)\n",
