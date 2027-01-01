@@ -95,11 +95,12 @@ this program, and reads from the store only what the holder does not have.
 - **`test`, `explain` and `profile` run in a copy,** because they run code of the program, which can take long.
 - **Which commands go to a holder.** `show`, `test`, `uses`, `list`, `compare`, `explain`, `profile`, `save`, each edit, `start`, `merge` for its target, and
   `evaluate`, `copy-instance`, `update` and `exchange-instances` for the branch of their instance, which is the copy for `exchange-instances`. `branch` goes to the holder of the source of
-  the new branch, when the source has one. Each other command goes to a copy of the server: `delete-branch`, `run`,
+  the new branch, when the source has one, and `delete-branch` to the holder of its branch, when it has one. Each other command goes to a copy of the server: `run`,
   `load`, `collect`, `forget`, `stop`, `instances`, `write-seed` and `build`.
 - **After an edit.** The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the
   old one. First the copy takes the written program as the one in the store (`keep_written_parts!` in
   [StoreWrite.gl](../../../server/StoreWrite.gl)), because the answer of the edit reads the program before the edit.
+  The tests of the edit run before this. When another request deleted or moved the branch in this time, the copy makes no next holder.
 - **After the plan of a `test`.** The copy of a `test` request makes the plan of the tests, and then a copy of itself as the next holder, before a test runs (`keep_planned_answers!` in
   [Holder.gl](../../../server/Holder.gl)). So the answers of the compiler that the plan needs stay, and the next request for the same tests computes none of them again. The program is the same, so
   the server takes this holder only in the place of the one that made the copy: of two such requests at the same time, the first one keeps its answers, and an edit that ended before it wins.
@@ -109,7 +110,7 @@ this program, and reads from the store only what the holder does not have.
   answer about a function, and not its code (`read_function_warnings` in [Checker.gl](../../../compiler/Checker.gl)).
 - **A new branch.** The copy that made a branch of the program of its holder makes a copy of itself as the first holder of the new branch (`answer_branch` in
   [BranchAnswer.gl](../../../server/BranchAnswer.gl)). So the first request of the branch reads nothing again, and has the answers that only the memory of the source has. The holder of the
-  source stays, and both share the memory that none of them writes. When the source has no holder, or another program than its holder, the first request of the new branch starts a holder.
+  source stays, and both share the memory that none of them writes. A holder that still has the name of the new branch is from a deleted branch, so the server ends it. When the source has no holder, or another program than its holder, the first request of the new branch starts a holder.
 - **A holder keeps no connection to the store.** It closes its connection after it read its program. Each copy connects again. A copy takes the
   program of its holder only when the branch still has it with its newest check, and no `collect` changed the store since. Else it reads from the
   store, and the server ends the holder. For a read, the holder takes the newest program itself, and stays.

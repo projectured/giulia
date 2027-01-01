@@ -342,6 +342,8 @@ function route_request(state::ServerState, work::UnwatchedWork, connection::Int,
     branch = find_request_branch(arguments)
     if length(arguments) >= 3 && arguments[1] == "branch" && find_branch_row(list_holder_rows(state), arguments[3]) != 0
         branch = arguments[3]                # a new branch gets a copy of the holder of its source
+    elseif length(arguments) >= 2 && arguments[1] == "delete-branch" && find_branch_row(list_holder_rows(state), arguments[2]) != 0
+        branch = arguments[2]                # the copy that deletes the branch finds it gone at its end, so the server ends the holder
     end
     if branch == "" && length(arguments) >= 2
         branch = use_instance_row!(state, arguments[1], arguments[2])

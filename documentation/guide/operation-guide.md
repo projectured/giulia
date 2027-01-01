@@ -14,7 +14,7 @@ commands in `~/shop`.
 | To | Run |
 | --- | --- |
 | start the server | `~/giulia/giulia start store &` |
-| check that it answers | `store/giulia branches` |
+| check that it answers | `store/giulia instances` |
 | print its process ID | `fuser store/lock` |
 | stop it | `fuser -k -TERM store/lock` |
 | remove unused data | `store/giulia collect` |
@@ -48,8 +48,10 @@ The server prints `The server is ready.` once it accepts commands. The first sta
 minute; later starts take about 0.1 seconds. A script can wait for the server like this:
 
 ```sh
-until store/giulia branches > /dev/null 2>&1; do sleep 0.2; done
+until store/giulia instances > /dev/null 2>&1; do sleep 0.2; done
 ```
+
+Do not use `giulia branches` for this check: it counts the tests of every branch, which can take up to a minute in a large program with errors.
 
 Without a running server, every command prints `no server has this store open` and exits with status 100.
 
