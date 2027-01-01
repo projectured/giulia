@@ -191,6 +191,10 @@ The number of steps is fixed. Each step lands alone, and each start and each lan
   are. The replacement by hand in the converter then goes away. *Needs* steps 3 and 4.
 - [ ] **Step 6: a block of memory with a fixed size** holds the elements of a matrix, and `matrix * matrix`, `matrix'`, `reshape` and `permutedims` come after it. *Done when* no program can change the length of `items`, the sum of step 2 is not slower than before, a loop that writes elements reads
   their place in memory one time, and random calls of the four functions agree with stock Julia. *Needs* step 2.
+  - **Decision 408** (the user, 2027-01-01: "yes, add Memory as in Julia"): the library gets the public type `Memory{T}` of Julia, with `Memory{T}(undef, n)`, the read, the write, `length` and the loop. `push!` is an error, as in Julia.
+    This is only the small type. A matrix over this block is not in this decision, and it gets a question of its own.
+  - The build starts after the conversion of ProjecturEd in one round, the namespaces and decision 401, or earlier when a part that the editor reaches needs it. Three facts come before the build: the count of the lines, the forms of `Memory`
+    that the packages StructUtils and JSON use, and whether the seed or the speed of `Vector` changes.
 
 ### What step 1 costs
 
