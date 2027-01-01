@@ -1544,7 +1544,7 @@ function refuse_load_names(one::TestServer, other::TestServer, folder::String, f
     refused = replace_text(refuse_load(other, [folder, "main"], folder), commit, "<commit>")
     run_git(folder, ["reset", "-q", "--hard", "HEAD~1"])
     # Nothing of the refused program is in the store.
-    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(1, 0, "main"))
+    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(2, 0, "main"))
     return refused
 end
 
@@ -1556,7 +1556,7 @@ function test_load_names_of_the_language()
     ask_load(one, ["set", "main"], make_load_named_program(""))
     commit_load_program(one, folder, "edit")
     other = make_test_server()
-    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(1, 1, "main"))
+    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(2, 1, "main"))
     start = "{\"error\": \"the files of the commit <commit> are no program: main.gl, line "
     called = "5: vcat is a function of the language; a method of it for a struct has the name `Base.vcat`"
     type = "9: Missing is a type of the language"
@@ -1577,11 +1577,11 @@ function test_load_name_of_a_called_function_of_the_language()
     declares(outside_effect)
     one = make_test_server()
     folder = make_load_repository(one)
-    ask_load(one, ["set", "main"], make_load_named_program("function join_lists()\n return vcat([1], [2])\nend"))
+    ask_load(one, ["set", "main"], make_load_named_program("function count_list()\n return length([1, 2])\nend"))
     commit_load_program(one, folder, "edit")
     other = make_test_server()
-    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(1, 1, "main"))
-    check_parts(refuse_load_names(one, other, folder, "vcat₃", "Xissing₄"), ["main.gl, line 5: vcat is a function of the language"])
+    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(2, 1, "main"))
+    check_parts(refuse_load_names(one, other, folder, "length₃", "Xissing₄"), ["main.gl, line 5: length is a function of the language"])
     end_test_server(other)
     end_test_server(one)
     return true
@@ -1597,7 +1597,9 @@ function test_load_names_beside_the_language()
         "macro part(a)\n return a\nend\n"]))
     commit_load_program(one, folder, "edit")
     other = make_test_server()
-    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(1, 1, "main"))
+    # The server of a test has no macro programs, and the macro is in the program all the same.
+    fault = "{\"slot\": \"@part(Any)\", \"line\": 1, \"message\": \"the macro `@part` can not run yet: Giulia has no macro programs\"}"
+    check_text(ask_load(other, ["load", folder, "main"], ""), replace_text(make_load_answer(2, 1, "main"), "\"errors\": []", combine_texts(["\"errors\": [", fault, "]"])))
     check_load_same(one, other, "main", "main")
     end_test_server(other)
     end_test_server(one)
