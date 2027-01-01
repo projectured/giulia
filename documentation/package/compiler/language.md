@@ -709,7 +709,7 @@ In plain Julia, the line of a function, such as `keeps(area, Algorithm)`, must s
 | a symbol | `:name`, also for a keyword such as `:end`; `:+`, `:.` and `:->` for a sign, with parentheses when it starts with a `=` or a `:`, such as `:(==)` and `:(::)`; and `Symbol(text)` for each other text. `Symbol("row_", index)` with two or more values has the text that `string` makes of them. `==`, `!=`, `===` and `!==` compare two symbols, and `objectid` of a symbol comes from its text. |
 | a chain of comparisons | `low <= x < high`, which is `low <= x && x < high` with one `x` ([below](#a-value-that-runs-one-time)) |
 | a product without a sign | `2x`, `2(x + 1)`, `2.5items[1]`: a number directly before a name or a bracket ([below](#the-product-without-a-sign)) |
-| an operator | `+`, `-`, `-x`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `≤`, `≥`, `≠`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>`, `>>>`; `f ∘ g`, `x \|> f`, `a => b`, `item in items`, `first:last` and `first:step:last`, which need a method of the program or of the library ([below](#the-signs-without-a-meaning)); `+x`, `*(x)`, `\|(x)` and `(&)(x)`, which need one too, and `\|(a, b, c)` for `a \| b \| c` ([below](#an-operator-with-one-value)) |
+| an operator | `+`, `-`, `-x`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `≤`, `≥`, `≠`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>`, `>>>`; `f ∘ g`, `x \|> f`, `a => b`, `item in items`, `first:last` and `first:step:last`, which need a method of the program or of the library ([below](#the-signs-without-a-meaning)); `~x`, `+x`, `*(x)`, `\|(x)` and `(&)(x)`, which need one too, and `\|(a, b, c)` for `a \| b \| c` ([below](#an-operator-with-one-value)) |
 | the order of two values | `isless(a, b)` of two numbers, where a `Bool` counts as a number, or of two characters. It puts `-0.0` before `0.0`, and `NaN` after each other float, as in Julia. |
 | a key | `isequal(a, b)` says whether two values are one key, and `hash(x)` and `hash(x, seed)` give a `UInt64` that two equal keys share ([below](#a-key-isequal-and-hash)) |
 | a function for numbers | `div` and `rem`, whose signs are `÷` and `%` ([below](#the-signs-of-div-and-rem)); `xor`; `sqrt(x)`, which gives a `Float64` for a whole number, and `round(x)`, which gives a whole number itself; `round(x; digits = 2)` ([below](#a-number-with-a-base-and-a-count-of-digits)); `round(T, x)`, which gives a whole number of the type `T`; `reinterpret(T, x)` with a number, a `Char` or a [primitive type](#a-type-as-a-number-of-bits) of the same size |
@@ -1539,7 +1539,7 @@ end
 | an index | `getindex(object, parts...)` for `object[parts...]`, and `setindex!(object, value, parts...)` for `object[parts...] = value`. A program writes only the brackets. |
 | an operator | `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `!`, `&`, `\|`, `<<`, `>>`, `>>>`, with as many arguments as the operator |
 | a comparison with one value | `==`, `!=`, `<`, `<=`, `>`, `>=`, `isequal` and `in` with one argument, for a call such as `==(x)` or `in(items)` |
-| an operator with one value | `+`, `*`, `\|`, `&` and `xor` with one argument, for a call such as `\|(x)` ([below](#an-operator-with-one-value)) |
+| an operator with one value | `~`, `+`, `*`, `\|`, `&` and `xor` with one argument, for a call such as `\|(x)` ([below](#an-operator-with-one-value)) |
 | a sign without a meaning | `∘`, `\|>`, `=>` and `in` with two arguments, `:` with two or three |
 | a key | `isequal(a, b)`, and `hash(value, seed::UInt64)`, which `hash(value)` calls ([below](#a-key-isequal-and-hash)) |
 | the last index | `lastindex(items)` and `lastindex(items, dimension)`, which `items[end]` and `items[end, 1]` call ([more](#the-last-index-of-a-value-of-the-program)) |
@@ -1639,6 +1639,17 @@ In Julia, `|(x)`, `+x`, `*(x)`, `(&)(x)` and `xor(x)` give `x` itself. `+true` i
 - **Each one is a call of a method with one argument,** as `==(x)` is. The library has the methods for the values that Julia takes, and a program can write one for its own type.
 - **With more than two values,** the operator stands between them from left to right: `|(a, b, c)` is `(a | b) | c`. This also holds when the function is a value, as in `map(+, first, second, third)`.
 - **The text `xor(a, b, c)`** is not in the language yet.
+- **`~x` changes each bit of a whole number,** so `~5` is `-6`, and `~0x0f` is `0xf0`. `~true` is `false`, and `~missing` is `missing`. The library has this method. `~` is a function as `+` is: `map(~, masks)`, `.~masks`,
+  and `typeof(~)` as the type of an argument. So a package can take it as a mark in an index:
+
+```julia
+function Base.getindex(items::Items, ::typeof(~), name::Symbol)    # the method that `items[~, :name]` calls
+    return find_deep(items, name)
+end
+```
+
+- **`~` takes only the value behind it,** as `!` does, so `a & ~b` needs no parentheses. Before a power it takes the whole power: `~a ^ 2` is `~(a ^ 2)`. Julia reads `a ~ b` as a call with two values, for which it has no method. The
+  language refuses this text.
 
 ### A key: `isequal` and `hash`
 
@@ -4075,6 +4086,25 @@ Each of them has a plan:
   - `fieldtype(Box{T}, :value)` with the symbol in the text, and `invoke(f, Tuple{T}, value)`.
 
   In a call whose types the compiler knows, each of them has its value.
+- **A rule with one loop over a matrix** gives a matrix in Julia, and the language does not have it yet (fault 683):
+
+```julia
+mutable struct CellBox
+    value::Any
+end
+
+function make_known(items::Matrix{Int})
+    return [CellBox(item) for item in items]        # an error: the compiler knows that `items` is a matrix
+end
+
+function make_open(compute::Function)
+    return [CellBox(item) for item in compute()]    # the run ends here when `compute()` gives a matrix
+end
+```
+
+  For a known matrix, the compiler can give the list its shape as it does for [two loops with a `,`](#a-list-from-a-rule). The open value is a question of its own. The type of such a list is now `Vector{CellBox}`, which the compiler knows. With a
+  matrix it is `Vector{CellBox}` or `Matrix{CellBox}`, so the type of each rule over an open value becomes open, and each use of such a list then selects its code in the run.
+  `collect(CellBox(item) for item in items)` of the library gives the matrix today.
 - The value of a keyword gives a type parameter no type. In Julia it does.
 - When a limit leaves only `Union{}` for a type parameter, the parameter has no type, and its use is an error. Julia gives `Union{}`, for example for the `T` of `f(::Type{Union{Missing,T}}) where {T<:Item}` in the call `f(Missing)`.
 - The types of an exact code have at most 8 types inside each other. A call above this limit stops the run. Without the limit, a method that calls itself with `Box(x)` needs codes without end.

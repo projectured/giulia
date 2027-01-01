@@ -4661,7 +4661,9 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
     name = get_text(names, node.name)
     other = combine_texts(["; the language compares two values, and `", name, "(value)` needs a method of the program, such as `function Base.:(", name,
         ")(value)`, or a closure `x -> x ", name, " value`"])
-    if node.name == NAME_COMPOSE
+    if node.name == NAME_TILDE
+        other = "; `~x` needs a method of the program, such as `function Base.:(~)(x::Int)`, which the library has for whole numbers and `missing`"
+    elseif node.name == NAME_COMPOSE
         other = "; `f ∘ g` needs a method of the program, such as `function Base.:(∘)(f, g)`, or a closure `x -> f(g(x))`"
     elseif node.name == NAME_PIPE
         other = "; `value |> f` needs a method of the program, such as `function Base.:(|>)(value, f)`, or the call `f(value)`"

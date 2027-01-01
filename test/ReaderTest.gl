@@ -1499,6 +1499,12 @@ function test_reader_refuses_a_closure_with_a_list_after_an_operator()
     return are_refused(cases)
 end
 
+# A `~` stands before one value. Julia reads `a ~ b` as a call with two values, for which it has no method.
+function test_reader_refuses_a_tilde_with_two_values()
+    return are_refused([make_refused_return("~(a, b)", "`~` needs one value"), make_refused_return("(~)(a, b)", "`~` needs one value"), make_refused_return("~()", "`~` needs one value"),
+        make_refused_return("a ~ b", NOT_IN_LANGUAGE), make_refused_return("[a ~b]", NOT_IN_LANGUAGE)])
+end
+
 # Julia reads a text right after a name as the call of a macro.
 function test_reader_refuses_a_text_right_after_a_name()
     cases = RefusedText[]
