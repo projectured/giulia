@@ -1,0 +1,55 @@
+# group change-itself.gl
+# A program that changes itself while it runs. Each version of it has another number in the function `print_number`. The process changes to a new version, goes back to
+# the version before, and changes again. Each time, it runs the function of the version, which prints its number. At the end, the program writes its own executable, so
+# the next run starts with the new version. The compiler is a part of the program, so no server must work. But the store that built the program must be at the same place.
+
+const LIBC = "libc.so.6"
+
+# The function that changes. A function that waits, such as `main`, must keep its code when the program changes. So `@noinline` says that no caller holds a copy of
+# this code.
+@noinline function print_number()::Int
+    println("  The number is 0.")
+    return 0
+end
+
+# The text of the same function with another number. The compiler gets it while the program runs.
+function write_print_number(number::Int)::String
+    return """
+        @noinline function print_number()::Int
+            println("  The number is $number.")
+            return $number
+        end
+        """
+end
+
+# Say which version runs, and run its function.
+function run_version(sentence::String)::Int
+    println("$sentence version $(get_program_version())")
+    return print_number()
+end
+
+function get_own_path()::String
+    path = ccall((:realpath, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Ptr{Cvoid}), "/proc/self/exe", C_NULL)
+    path == C_NULL && error("can not find the own file")
+    return unsafe_string(path)
+end
+
+function main()
+    old_version = get_program_version()
+    number = run_version("The program starts with")
+
+    # The compiler checks the new text, and the store gets it as a new version of the program. This process still runs the old one.
+    edit = edit_program(write_print_number(number + 1))
+    change_program(edit.version)
+    run_version("The program changed itself to")
+
+    change_program(old_version)
+    run_version("The program went back to")
+
+    change_program(edit.version)
+    run_version("The program changed again to")
+
+    # The store has the new version in this branch. The executable of it takes the place of the own file, so the next run starts with it.
+    build_program(edit.branch, "main()", get_own_path())
+    println("The store has version $(edit.version) in the branch $(edit.branch), and the next run starts with it.")
+end

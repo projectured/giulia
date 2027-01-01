@@ -10,6 +10,7 @@ Small programs in Giulia, and two scripts that turn a program into an executable
 | [hanoi.gl](hanoi.gl) | solves the Towers of Hanoi for the number of disks given on the command line | `solve_hanoi(Vector{String})` |
 | [hello-window.gl](hello-window.gl) | opens a window that says `Hello, world!` | `main()` |
 | [mandelbrot.gl](mandelbrot.gl) | shows the Mandelbrot set in a window, with zoom and pan | `main()` |
+| [change-itself.gl](change-itself.gl) | changes itself while it runs, goes back, and writes its own file, so that the next run prints the next number | `main()` |
 | [shop.gl](shop.gl) | writes the receipt of a shop; the [demonstrations](#demonstrations) edit this program | `main()` |
 
 Four more scripts demonstrate what is special about Giulia:
@@ -31,7 +32,7 @@ Install [what Giulia needs](../documentation/guide/setup-guide.md#what-the-machi
 sh start-store.sh ~/store
 ```
 
-The first start compiles the server, which takes up to half a minute. Later starts take about 0.1 seconds. The server keeps running in the background; the script prints the
+The first start compiles the server, which takes about half a minute. Later starts take about 0.1 seconds. The server keeps running in the background; the script prints the
 command that stops it.
 
 **2. Build an example and run it:**
@@ -72,7 +73,7 @@ sh build.sh ~/store hanoi.gl ~/hanoi 'solve_hanoi(Vector{String})'
 ~/hanoi 3
 ```
 
-The executable needs neither the store nor Giulia, so you can stop the server and still run it.
+The executable needs neither the store nor Giulia, so you can stop the server and still run it. The exception is [`change-itself`](#a-program-that-changes-itself), which needs its store.
 
 ## The examples with a window
 
@@ -159,6 +160,54 @@ process does not restart: the cart is still there, and its receipt has the new t
 
 At the end, the script copies the process, together with a list of 5,000,000 numbers (40 MB). The copy shares this memory, so it needs only about 2 MB of its own. A change in the copy does not
 affect the original.
+
+## A program that changes itself
+
+`change-itself` has a function `print_number` that prints a number. The program replaces this function while it runs, and the new version prints the next number. Then it goes back to the previous
+version, changes again, and writes its own executable. The next run therefore starts with the new version:
+
+```
+$ ~/change-itself
+The program starts with version 5
+  The number is 0.
+The program changed itself to version 6
+  The number is 1.
+The program went back to version 5
+  The number is 0.
+The program changed again to version 6
+  The number is 1.
+The store has version 6 in the branch change-itself-1, and the next run starts with it.
+$ ~/change-itself
+The program starts with version 6
+  The number is 1.
+...
+```
+
+All lines of a run come from one process, which never restarts. `print_number` itself writes the lines with a number, so each of them shows the code of the version that runs.
+
+The program contains the Giulia compiler. Add the functions that it needs to the store once, then build it like the other examples:
+
+```sh
+~/store/giulia merge giulia-compiler main --only edit_program ProgramEdit EditException change_program ChangeException get_program_version build_program BuildException --with-used
+sh build.sh ~/store change-itself.gl ~/change-itself
+~/change-itself
+```
+
+The merge takes about 12 seconds, and the first build up to 20 seconds, because it compiles the whole compiler. Later builds of this and the other examples take less than a second. A run takes about 0.6 seconds. The executable is about 7 MB, because the compiler is in it.
+
+A run uses four functions:
+
+1. `get_program_version` returns the number of the version that the process runs. Each version is a program of the store, and its number never changes.
+2. `edit_program` checks and compiles the new text of `print_number`, and saves it in the store as a new version. The process does not change yet.
+3. `change_program` switches the running process to the version with the given number, in less than a millisecond. The next call of `print_number` runs the code of that version. The number can be that
+   of an older version, so the same function also goes back.
+4. `build_program` writes the executable of the new version over the old file. It compiles only `print_number`; everything else is already in the store.
+
+`print_number` is marked `@noinline`, so its code is not copied into its callers. This matters because `main` is still running when the program changes, and a running function must keep its code.
+
+The program does not need the server, but it does need the store that built it, in the same place. Without the store, it exits with an error. The runs save
+their versions in one branch of the store, `change-itself-1`; `~/store/giulia show change-itself-1 print_number` prints the function as it is now. To start again from 0, build the example
+again. It then uses a new branch, `change-itself-2`.
 
 ## Changing an example
 
