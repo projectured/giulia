@@ -1617,6 +1617,12 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   branch took 1.9 to 2.4 s, and the second one 2.8 to 3.5 s. With the copy they take 0.9 to 1.1 s and 0.4 to 0.6 s. `branch` takes 0.01 to 0.07 s in place of 0.04 s and less, and a holder
   without a request has less than 1 MB of its own. It counts in the largest number of holders, but it ends before each holder that had a request, so new branches
   take no holder away from a branch with work.
+- **A deleted branch has no holder.** The server gives `delete-branch` to the holder of the branch. The copy that deletes the branch finds it gone at its end, and the server ends the holder, as
+  after each request that finds another program in the store. An edit writes the branch before its tests run, and a `test` request makes its plan first, so each of them looks at the newest state of
+  the store before it makes the next holder. When the branch is gone or has another program, it makes none. And the first holder of a new branch takes the place of each holder with the same name.
+  **Why:** the server compares two holders of a branch by the numbers of their programs. The program of the deleted branch can have a larger number than the one of a new branch with its name, so the
+  first holder of the new branch ended at once. Each answer was right, because a request compares the program of its holder with the store. But the first edit read the whole program from the store: in a
+  program of 34.7 MB it took 35 s in place of 6 s, and 7.4 GB of memory in place of 3.7 GB.
 - **Why a `test` request makes the next holder:** in the store with all tests of the platform packages, 91 % of a repeated `giulia test` was the plan of the tests: the
   request looked up the code of each name that the test reaches, and the memory with the answers went away with the request. Now the copy for `test` makes a copy of itself as the
   next holder after the plan and before the tests run. **The owner** approved this way and the limit of 2 GB for each holder on 2026-12-29. In this store, the holder grows from
@@ -1631,7 +1637,7 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
 - **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two
   edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. A read after a refused read and after a fault, an
   agent that does not take its answer or leaves, and the memory after many edits and after 1,000 reads. A new branch gets a copy of the holder of its source, also before a
-  `collect` and after a branch with the same name. The next holder has what the tests of the edit need and what the names of their run need, and a fault in the
+  `collect` and after a branch with the same name. A deleted branch leaves no holder, also when an edit of it still runs, and a new branch with its name gives the answers of a new store. The next holder has what the tests of the edit need and what the names of their run need, and a fault in the
   search for them loses no edit. The same holds for a `test` request, with the limit of the memory, a test that waits, an agent that leaves, and two requests at the same time. The kinds `servers` and `store` of
   [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
   [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and

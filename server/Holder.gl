@@ -477,14 +477,19 @@ function keep_planned_answers!(holder::Holder, branch::String, bound::BoundProgr
 end
 
 # Make a copy of this process as a holder of the program `number`, which `holder` has in its memory. Return true in the new holder. It takes the place of the holder with the process `replaced`
-# when that one has the same program, and the place of each holder with an older program. With `ends_holder`, the holder of this request ends then. This process has no connection to the store
-# after the call.
+# when that one has the same program, and the place of each holder with an older program. With `ends_holder`, the holder of this request ends then. When the branch has another program now or is
+# gone, make no holder. This process has no connection to the store after the call.
 function start_next_holder!(holder::Holder, connection::Int, number::Int, replaced::Int, ends_holder::Bool)
     bound = holder.programs[1]
     link = bound.program.store
     end_reading!(link.store)
+    # The tests of an edit and the plan of a `test` can take long, and another request can delete or move the branch in this time. The newest state of the store shows it.
+    is_newest = find_branch(link.store, holder.branch) == number
     disconnect_store!(link.store)
     holder.store = link.store
+    if !is_newest
+        return false
+    end
     pair = make_socket_pair()
     request = get_process_number()
     process = copy_beside_parent()
@@ -874,11 +879,12 @@ end
 
 # A copy made the next holder of its branch, or the first one of a new branch. It gets the requests of the branch when its program is newer than that of the
 # holder that gets them now, or when it has the same program and more answers than this holder, which made the copy. Otherwise it ends at once. So of two `test` requests at the same time, the
-# first one keeps its answers. `is_used` is false for the holder of a new branch, whose message comes through the holder of another branch.
+# first one keeps its answers. `is_used` is false for the holder of a new branch, whose message comes through the holder of another branch. The server always takes this one: a holder that
+# has the name already is from a deleted branch, and its program can have a larger number.
 function take_next_holder!(state::ServerState, work::UnwatchedWork, rows::Vector{HolderRow}, message::HolderMessage, is_used::Bool)
     program = message.words[2]
     index = find_branch_row(rows, message.text)
-    is_taken = index == 0 || rows[index].program < program || rows[index].program == program && rows[index].process_number == message.words[4]
+    is_taken = index == 0 || !is_used || rows[index].program < program || rows[index].program == program && rows[index].process_number == message.words[4]
     if is_taken && index != 0
         end_holder_row!(state, index, rows[index])
     elseif is_taken

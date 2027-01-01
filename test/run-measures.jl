@@ -395,6 +395,32 @@ function measure_late_edits(edit_count)
     end
 end
 
+"""
+Make the first edit of a branch many times, and then show the whole branch. Each time the branch has the name of a deleted one, whose program is newer than the one of the new branch. A request
+that gets no copy of the holder of `main` reads only what an edit needs, and then the `show` reads the rest.
+"""
+function measure_first_edits()
+    with_counted_server(; program = REACHING_PROGRAM) do server
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        function use_branch(index)
+            answer = run_command(server.folder, "set", "agent", "--from", PROGRAM_NUMBERS[server.folder]; input = make_edit(1000 + index))
+            run_command(server.folder, "show", "agent")
+            return answer
+        end
+        run_command(server.folder, "show", "main", "wrap")
+        run_command(server.folder, "branch", "agent", "main")
+        use_branch(0)
+        for index in 1:warm_count+counted_count
+            run_command(server.folder, "delete-branch", "agent")
+            run_command(server.folder, "branch", "agent", "main")
+            answer = measure_run!(() -> use_branch(index), samples, server, index, warm_count)
+            occursin(r"^\{\"program\": .*\"errors\": \[\]", answer) || push!(CHECK_FAILURES, "the first edit of a branch makes no program: $(first(answer, 500))")
+        end
+        return make_request_results("the first edit and the first `show` of a branch with the name of a deleted one, $FUNCTION_COUNT functions", samples)
+    end
+end
+
 run_git(folder, arguments...) = run(pipeline(addenv(`git -C $folder $(collect(String, arguments))`, "GIT_AUTHOR_NAME" => "agent", "GIT_AUTHOR_EMAIL" => "agent",
                                                     "GIT_COMMITTER_NAME" => "agent", "GIT_COMMITTER_EMAIL" => "agent"); stdout = devnull))
 
@@ -1417,7 +1443,7 @@ end
 The groups, and the parts of each one. No part uses a server of another part, so an exact run does some parts at the same time. The groups with the longest
 parts stand first, because a long part that starts last makes the run longer.
 """
-const GROUPS = ["git" => [measure_git], "library" => [measure_library], "disk" => [measure_disk], "late-edits" => [() -> measure_late_edits(1), () -> measure_late_edits(20)],
+const GROUPS = ["git" => [measure_git], "library" => [measure_library], "disk" => [measure_disk], "late-edits" => [() -> measure_late_edits(1), () -> measure_late_edits(20), measure_first_edits],
                 "programs" => [() -> measure_programs(filter(program -> program.is_compiler, MEASURE_PROGRAMS)),
                                () -> measure_programs(filter(program -> !program.is_compiler, MEASURE_PROGRAMS))],
                 "reports" => [() -> measure_reports(label, program) for (label, program) in LABELED_PROGRAMS],
