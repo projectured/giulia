@@ -2009,11 +2009,14 @@ wrap(Box, 1)                                        # Box{Int64}(1)
 - **`kind{V}` is a type whose parts only the run knows.** Before the braces stands a variable, a type parameter or a type of the program. In them stand types, variables and other expressions, such as `typeof(value)`. It is a value, so
   `kind{V}(value)`, `value isa kind{V}` and `type = kind{V}` work. The braces can leave out the last types, as in `Grid{typeof(value)}(value)` for a `Grid{T,C}`, but not when the limit of a type that they leave out names one of
   those in them, as in `struct Row{S,T<:Vector{S}}`.
+- **`Box{T}(value; size = 1)` calls the type as a value** in a call whose `T` only the run knows. The run selects the same constructor as in Julia, and a call that none takes throws the same `MethodError`. The compiler does not know the result, so it has
+  the type `Any`, and each read of a field of it is a read of [a value of an open type](#a-field-of-a-value-of-an-open-type). Write `Box{T}(value; size = 1)::Box{T}` to give it the type. In the code for the types of a call that the compiler knows, and
+  without a keyword, the result has the type without this.
 - **`type[]` is an empty list with elements of the type,** as in `typeof(node)[]` and `Box{V}[]`. The list is a `Vector` for the compiler, and `push!` changes each new element into the type. For a `value::Any` before the brackets, a
   method of the library makes the list, `Base.getindex(kind::Type)`.
 - **Not in the language yet:** a list with elements, such as `type[a, b]` or `type[f(x) for x in items]`; the call of a union and of a tuple type, such as `type((1, 2))` with `type = Tuple{Int,Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;
-  a list `values...` with more than 12 values in the call of a type or a function that only the run knows; a constructor of `kind{V}` with a keyword or
-  with an argument such as `rest...`, when no text of the program names this type; and each constructor that the call by the
+  a list `values...` with more than 12 values in the call of a type or a function that only the run knows; a constructor of `kind{V}` with
+  an argument such as `rest...`, when no text of the program names this type; and each constructor that the call by the
   name does not have, such as `Bool(2)`. The run stops there with a message.
 - **`Symbol`, `Set`, `Dict` and other types of the library take more values in Julia,** such as `Symbol("a", 1)`, `Set("aba")`, `Dict(1 => 2, "a" => 4.5)`, `UnitRange(1, 2.5)` and `BoundsError([1])`. The run ends there too, and no `catch` takes the end.
   This also holds for `Set(value)` and the other types by their names, when only the run knows the type of the value. `FEWER_NAMES` in `compiler/LanguageMethod.gl` has the names of these types.

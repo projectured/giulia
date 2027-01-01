@@ -4,7 +4,8 @@
 # one entry `called Label(Any)` for each count of values that a constructor takes, one for `...`, and one for keywords. The code of `called Label(Any)` calls the made function
 # `language Label(Any)`, whose tree is `function (first::Any) return Label(first) end`. So the choice of the constructor, the change of a value into the type of a field and each
 # exception are those of the call by the name. A type in braces such as `Box{Int}` has a block of its own. Each type with the name `Box` that only the run makes has the block of
-# `Box{#T {Any}}`, which the block `forms Box` names. Its entries select with the type, as the call `Box{T}(value)` in a general code (`compute_made_type_call`).
+# `Box{#T {Any}}`, which the block `forms Box` names. Its entries select with the type, as the call `Box{T}(value)` in a general code (`compute_made_type_call`). `Box{T}(value; size = 1)` in
+# a general code calls the type as a value, so it takes the entry for keywords of this block too (`compute_made_keyword_call`).
 #
 # The description of `Label` has the number of the slot `calls Label` in its first word, and the run process finds the block with it. The number alone does not bring the block into a
 # program. A code that has `Label` as a value names the slot too, and the block comes in when the program also has a call of a value that can be a type, whose code names the slot
@@ -142,23 +143,15 @@ function add_counted_calls!(program::Program, calls::Vector{Int}, type::Int)
     return
 end
 
-# Add the marks of the constructors with `...` and with keywords to the list of a type that only the run makes. Their entries have the slot 0, because the language has no such call yet
-# (`find_marked_entry` in `Machine.c`).
+# Add the mark of the constructors with `...` to the list of a type that only the run makes. Its entry has the slot 0, because the language has no such call yet (`find_marked_entry` in
+# `Machine.c`).
 function add_missing_calls!(program::Program, type::Int, words::Vector{String})
     takes_list = false
-    takes_names = false
     for method in ask_methods(program, type)
-        if fits_called_type(program, type, method)
-            takes_list = takes_list || find_repeated_place(program.names, find_widest_types(program, method)) != 0
-            takes_names = takes_names || has_keywords(ask_tree(program, method))
-        end
+        takes_list = takes_list || fits_called_type(program, type, method) && find_repeated_place(program.names, find_widest_types(program, method)) != 0
     end
     if takes_list
         push!(words, "-1")
-        push!(words, "0")
-    end
-    if takes_names
-        push!(words, "-2")
         push!(words, "0")
     end
     words[1] = make_number_text(length(words) ÷ 2)
@@ -167,9 +160,13 @@ end
 
 # The calls in the block of a type, which can be one that only the run makes. No value of a type with an error exists, and the limit of such a type can be no type of the program.
 function list_block_calls(program::Program, type::Int)
-    if names_unknown_type(program.names, type)
+    names = program.names
+    if names_unknown_type(names, type)
         calls = Int[]
         add_counted_calls!(program, calls, type)
+        if length(list_keyword_constructor_calls(program, type)) > 0
+            push!(calls, make_keyword_slot(names, get_list_call!(names, type, Int[]), [NAME_DOTS], [NAME_NAMED_TUPLE]))
+        end
         return calls
     elseif has_wrong_definition(program, type)
         return Int[]
@@ -254,12 +251,7 @@ function compute_made_type_call(program::Program, slot::Int, call::Int, is_trace
         return write_slot_module(program, slot, checker, writer, "ptr", pointers, String[], is_traced)
     end
     target = make_number_text(add_slot!(checker, selection))
-    type = add_value!(writer, ["load ptr, ptr %a1"])
-    number = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ASK_TYPE), "(ptr %table, i64 ", make_number_text(TYPE_QUESTION_VECTOR), ", ptr ", type, ", ptr null)"])
-    address = add_value!(writer, ["inttoptr i64 ", number, " to ptr"])
-    machine = add_value!(writer, ["load ptr, ptr %table"])
-    place = add_value!(writer, ["getelementptr ptr, ptr ", machine, ", i64 ", make_number_text(SELECTED_TYPES_PLACE - 1)])
-    add_line!(writer, ["store ptr ", address, ", ptr ", place])
+    write_called_type!(writer, "%a1")
     arguments = String["(ptr %table"]
     for pointer in list_pointer_names(2, count + 1)
         push!(arguments, combine_texts([", ptr ", pointer]))
@@ -267,6 +259,95 @@ function compute_made_type_call(program::Program, slot::Int, call::Int, is_trace
     push!(arguments, ")")
     caller = write_called_result!(writer, target, result, combine_texts(arguments), make_pointer_types(count))
     return write_slot_module(program, slot, checker, writer, "ptr", pointers, [caller], is_traced)
+end
+
+# Give the type that is a called value to the next selection (`pass_types!`).
+function write_called_type!(writer::LlvmWriter, value::String)
+    type = add_value!(writer, ["load ptr, ptr ", value])
+    number = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ASK_TYPE), "(ptr %table, i64 ", make_number_text(TYPE_QUESTION_VECTOR), ", ptr ", type, ", ptr null)"])
+    address = add_value!(writer, ["inttoptr i64 ", number, " to ptr"])
+    machine = add_value!(writer, ["load ptr, ptr %table"])
+    place = add_value!(writer, ["getelementptr ptr, ptr ", machine, ", i64 ", make_number_text(SELECTED_TYPES_PLACE - 1)])
+    add_line!(writer, ["store ptr ", address, ", ptr ", place])
+end
+
+# The calls of a type that only the run makes with keywords: one for each count of values that a constructor with a keyword takes.
+function list_keyword_constructor_calls(program::Program, type::Int)
+    names = program.names
+    calls = Int[]
+    counted = Int[]
+    add_counted_calls!(program, counted, type)
+    for plain in counted
+        for method in find_possible_methods(program, plain)
+            if has_keywords(ask_tree(program, find_keyword_method(program, method)))
+                push!(calls, make_keyword_slot(names, plain, [NAME_DOTS], [NAME_NAMED_TUPLE]))
+                break
+            end
+        end
+    end
+    return calls
+end
+
+# The code of `called Box{#T {Any}}(Vararg{Any}; ...::NamedTuple)`, the entry of each type with the name `Box` that the run makes for all calls with keywords. It gets what the code of
+# `compute_called_list_code` gets. The count of the values says which selection takes the values, the keywords and the type. For another count, no constructor fits, or the run stops because
+# a constructor such as `Box{T}(items...; size = 1)` can take the values.
+function compute_made_keyword_call(program::Program, slot::Int, call::Int, is_traced::Bool)
+    names = program.names
+    calls = list_keyword_constructor_calls(program, find_function_name(program, call))
+    selections = Int[]
+    results = Int[]
+    for counted in calls
+        push!(selections, make_selection_slot(names, SELECT_SLOT_START, counted))
+        push!(results, find_known_result_type(program, selections[length(selections)]))
+    end
+    if program.worker.needed != 0
+        return ""
+    end
+    checker = make_slot_checker(program, slot)
+    writer = make_slot_writer(checker, false)
+    pointers = ["ptr", "i64", "ptr"]
+    write_slot_mark!(writer)
+    if has_number(results, 0)
+        write_wrong_methods!(writer, [selections[find_number_place(results, 0)]])
+        return write_slot_module(program, slot, checker, writer, "ptr", pointers, String[], is_traced)
+    end
+    callers = String[]
+    for index in 1:length(calls)
+        target = make_number_text(add_slot!(checker, selections[index]))
+        count = length(get_selecting_types(names, calls[index]))
+        number = make_label_number!(writer)
+        fits = add_value!(writer, ["icmp eq i64 %a2, ", make_number_text(count + 1)])
+        add_line!(writer, ["br i1 ", fits, ", label %fits", number, ", label %other", number])
+        add_label!(writer, "fits", number)
+        write_called_type!(writer, add_value!(writer, ["load ptr, ptr %a1"]))
+        arguments = String["(ptr %table"]
+        for place in 1:count
+            address = add_value!(writer, ["getelementptr ptr, ptr %a1, i64 ", make_number_text(place)])
+            push!(arguments, combine_texts([", ptr ", add_value!(writer, ["load ptr, ptr ", address])]))
+        end
+        push!(arguments, ", ptr %a3)")
+        push!(callers, write_called_result!(writer, target, results[index], combine_texts(arguments), make_pointer_types(count + 1)))
+        add_label!(writer, "other", number)
+    end
+    first = add_value!(writer, ["ptrtoint ptr %a1 to i64"])
+    given = add_value!(writer, ["ptrtoint ptr %a3 to i64"])
+    given_count = "%a2"
+    if takes_list_with_keywords(program, find_function_name(program, call))
+        given_count = "-1"
+    end
+    add_line!(writer, ["call ptr ", use_helper!(writer, HELPER_REFUSE_CALL), "(ptr %table, i64 ", make_number_text(REFUSED_KEYWORDS), ", i64 ", first, ", i64 ", given_count, ", i64 ", given, ")"])
+    add_line!(writer, ["unreachable"])
+    return write_slot_module(program, slot, checker, writer, "ptr", pointers, callers, is_traced)
+end
+
+# Whether a constructor of a type has keywords and an argument such as `items...`.
+function takes_list_with_keywords(program::Program, type::Int)
+    for method in ask_methods(program, type)
+        if fits_called_type(program, type, method) && find_repeated_place(program.names, find_widest_types(program, method)) != 0 && has_keywords(ask_tree(program, method))
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a value of a type can be a type itself, such as the value of `type::Type{<:Item}`. `can_be_function` already says it for a value of the type `Any`.

@@ -43,6 +43,14 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     names = program.names
     node.target = 0
     values = node.children[1]
+    if node.name != 0 && is_run_struct(checker, node.name)
+        # As in `find_keyword_constructor_type!`, the type is the first value.
+        called = make_node(NODE_NAME, node.name, Node[])
+        called.line = node.line
+        called.number = node.number
+        values.children = join_nodes([called], values.children)
+        node.name = 0
+    end
     is_unknown = false                       # whether the call is one of a type that each exact code has for itself, as `T(parts...)`
     if node.name == 0 && values.children[1].kind == NODE_NAME
         first = values.children[1]

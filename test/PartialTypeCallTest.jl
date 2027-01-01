@@ -99,6 +99,20 @@ const RUN_STRUCTS = """
         rest::B
     end
     Listed{A}(first, rest...) where {A} = Listed{A,Any}(first, rest)
+    struct Kept{A,B}
+        items::B
+        is_kept::Bool
+        Kept{A,B}(items::B; is_kept = false) where {A,B} = new{A,B}(items, is_kept)
+        Kept{A,B}(items::B, size::Int; is_kept = false, depth::Int = 2) where {A,B} = new{A,B}(items, is_kept && size == depth)
+    end
+    struct Filled{A}
+        items::Any
+        Filled{A}(first::A, rest::A...; size::Int = 1) where {A} = new{A}((first, rest, size))
+        Filled{A}(first::A, other::String; size::Int = 1) where {A} = new{A}((first, other, size))
+    end
+    make_kept(items::Vector{A}; options...) where {A} = Kept{A,Vector{A}}(items; options...)
+    make_sized(items::Vector{A}, sizes...; options...) where {A} = Kept{A,Vector{A}}(items, sizes...; options...)
+    make_sure(items::Vector{A}) where {A} = Kept{A,Vector{A}}(items; is_kept = true)
     """
 
 const RUN_CALLS = [
@@ -110,6 +124,12 @@ const RUN_CALLS = [
     "Limited{find_type(Label(\"a\"))}(Label(\"a\"))", "Limited{find_type(Label(\"a\"))}(1)", "Limited{find_type(Label(\"a\")),find_type(:a)}(Label(\"a\"))",
     "Limited{find_type(Label(\"a\")),find_type(1),find_type(2)}(Label(\"a\"), [1], 2)", "Limited{find_type(Label(\"a\"))}",
     "make_parts(1, \"a\", 'b', nothing)", "make_parts(open_value(:a), open_value(1), 2.5, [1])", "Parts{find_type(1),find_type('a')}(1, 'a', 2, 3)", "Parts{find_type(1),find_type('a'),find_type(2),find_type(3)}(1, 'a', 2, 3)", "Parts{find_type(1),find_type('a')}",
+    "Limited{find_type(Label(\"a\")),find_type(1)}(Label(\"a\"); kind = 2)", "Kept{find_type(1),find_type([1])}([1]; is_kept = true)", "Kept{find_type(1),find_type([1])}([1]; wrong = 1)",
+    "Kept{find_type(1),find_type([1])}(['a']; is_kept = true)", "Kept{find_type(1),find_type([1])}([1], 3; is_kept = true, depth = 3)", "Kept{find_type(1),find_type([1])}([1], 3; depth = \"a\")",
+    "Kept{find_type(1),find_type([1])}([1], 3, 4; is_kept = true)", "make(Kept{find_type('a'),find_type(['a'])}, ['a'])", "make_keyed(Kept{find_type('a'),find_type(['a'])}, ['a'])",
+    "make_kept(open_value([1]))", "make_kept(open_value([1]); is_kept = true)", "make_kept(open_value(['a']); wrong = 1)", "make_kept(open_value([1]); is_kept = true, wrong = 1)", "make_sure(open_value([1.5]))",
+    "make_sized(open_value([1]), 2; is_kept = true)", "make_sized(open_value([1]); is_kept = true)", "make_sized(open_value([1]), 2, 3; is_kept = true)", "make_sized(open_value([1]), 'a'; is_kept = true)",
+    "Filled{find_type(1)}(1; size = 2)", "Filled{find_type(1)}(1, 2; size = 2)", "Filled{find_type(1)}(1, \"a\"; size = 2)", "Filled{find_type(1)}(1, 'a'; size = 2)",
     "Chain{find_type(1)}(2)", "Listed{find_type(1),find_type(2)}(1, 2)", "Listed{find_type(1),find_type(2)}(1, 2, 3)", "Chain{find_type(\"a\")}(\"a\")", "Chain{find_type(1)} === Chain{Int}", "Row{Int}(1)"]
 
 @testset "a type with only its first types in braces, which only the run knows, is a function and a value" begin
@@ -120,11 +140,11 @@ end
 const STOPPED_RUN_CALLS = [
     "Limited{find_type(1)}(1)" => "outside of its limit",
     "Row{find_type(1)}(1)" => "with fewer types in its braces than it takes is not in the language yet",
-    "Limited{find_type(Label(\"a\")),find_type(1)}(Label(\"a\"); kind = 2)" => "is not in the language yet when its constructor takes a keyword",
+    "Filled{find_type(1)}(1, 2, 3; size = 2)" => "is not in the language yet when its constructor takes any number of values",
     "Listed{find_type(1)}(1, 2, 3)" => "is not in the language yet when its constructor takes any number of values",
 ]
 
-@testset "such a type ends the run for a type outside of its limit, for a limit that names one of its types, and for a constructor with keywords or any number of values" begin
+@testset "such a type ends the run for a type outside of its limit, for a limit that names one of its types, and for a constructor with any number of values" begin
     for (call, text) in STOPPED_RUN_CALLS
         program, runs = make_call_program(GRIDS * RUN_STRUCTS, ["repr(open_value($call))"])
         result = only(run_calls(compile_program(program), runs))
