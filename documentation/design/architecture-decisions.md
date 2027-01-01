@@ -8269,6 +8269,8 @@ read()                         # 5
 - **The box says whether the variable has a value.** No value of a number is free for this, and one rule for all types is simpler than an empty address for some of them. A box that no closure reads too early keeps one field, so other programs pay nothing.
 - **A read without a value throws an `UndefVarError`,** as [decision 371](#371-a-read-of-a-variable-without-a-value-is-an-undefvarerror-of-the-run) says for each variable.
 - **A `local` behind the closure stays refused,** because the check finds the variables of a `local` at its place in the text.
+- **Two closures that use each other get their types in more than one pass.** In the first one, a variable that the closure uses has no type, so the closure has none. When the pass finds no error, such a variable gets the type `Any`, and the next
+  pass gives each closure its type. So a local function has its own name in each pass, also while its type is not known. Without the name, its call of itself is an error, and this error also keeps the types away.
 - **Rejected: `count = nothing` before the closure,** which the converter wrote. The variable then has the type `Union{Nothing,Int}`, and each use of it needs a test.
 - **Shown by:** [LateVariableTest.gl](../../test/LateVariableTest.gl), which stock Julia runs too, and by random closures in the comparison `library` (`make_late_body` of [CollectionComparison.jl](../../test/CollectionComparison.jl)).
 
