@@ -424,6 +424,9 @@ the owner.
     ([decision 375](../../documentation/design/architecture-decisions.md#375-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). The near test files pass.
     - **What blocks a call with open values stands one time,** in the answer about the selection (`write_blocked_selection`), and each caller has only the slot of the selection. With the list in
       each caller, a new method of a function with 300 methods with an error cost 301.8 M instructions, against 172.0 M without the lists. It costs 130.4 M now.
+    - **An edit that makes a circle gave the error to a part of it only (fault 601).** A question that compared its old record named one missing answer, and a circle did not know the functions that it
+      had skipped. The comparison `circles` found 143 of 800 random programs with this fault, and it finds none of 4,000 now. On the join without this plan, 287 of 800 programs change their errors when the types get other
+      names. The complete ProjecturEd has this case too: an error in `map_reference_forward(MtmContactsToWidgets, …)` hides the circle of `map_reference_forward(NavigatorToWidget, …)` in some stores.
     - **The message "the selection of … for a value of the type …" stays in the compiler** (`check_tuple_selection!`), and no program is known that can give it. Each call opens its tuples before the
       selection, so this check finds only a call for which the compiler forgot it. Without the check, such a call would take a wrong method with no message. The test of its list of methods is gone,
       because its program is a valid program now.

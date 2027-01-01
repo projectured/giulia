@@ -8181,12 +8181,16 @@ A search that begins at `edge` gives other errors for the same program. The numb
   method of the program.
 - **A result type of a call that selects in the run** names the questions of all its methods together (`ask_each`), so all of its methods are in the circle.
 - **An answer from outside of a circle is there before.** So the check of a function in a circle never meets an answer that is there only because another search asked for it.
+- **After an edit, the circle is the same as in a new program.** A question from before the edit compares its old record first, and this comparison names only the first answer that is missing. So before a
+  circle gets its answers, each such question starts its computation, which names all of them (`compute_compared_questions!`). The computation of a question of a circle skips the answers after the first missing one,
+  but its record has them (`ask_also`). So an edit that puts one of these functions into the circle reaches the circle.
 - **Rejected: the search closes the first circle, and sorts its names.** The names then have a fixed order, but the set of the functions still depends on the start.
 - **Rejected: a question of its own for the list of a circle.** All answers of a circle come from one computation, so none of them has a record, and nothing would say when this answer is old.
 - **Rejected: a list only for a small circle, and a count for a large one.** The first ten names of a large circle then need the names of the things, which the compiler does not know.
 - **Rejected: a walk over all calls of the program before the check.** A call of a method with a type parameter is known only after the check of the method that calls it.
-- **Shown by:** "gives the error to each method of a circle" in [CheckerTest.gl](../../test/CheckerTest.gl), where random methods have the errors that a simple model expects for each order of the questions, and
-  [same-answers.jl](../../probe/same-answers.jl), which gives one program to stores with other numbers.
+- **Shown by:** "gives the error to each method of a circle" in [CheckerTest.gl](../../test/CheckerTest.gl), where random methods have the errors that a simple model expects for each order of the questions,
+  [same-answers.jl](../../probe/same-answers.jl), which gives one program to stores with other numbers, and the comparison `circles` ([CircleComparison.jl](../../test/CircleComparison.jl)), which edits random programs and gives their
+  types other names.
 
 ## 361. A question about the methods of a function takes each function that is a value
 

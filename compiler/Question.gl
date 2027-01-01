@@ -351,11 +351,16 @@ function ask_each(program::Program, kind::Int, names::Vector{Int})
     return texts
 end
 
-# Ask one of some questions that a computation reads together. When an answer before it is missing too, `program.worker.also_needed` gets this question.
+# Ask one of some questions that a computation reads together. When an answer before it is missing too, `program.worker.also_needed` gets this question. The computation of a question of a circle
+# gets no text then, and it still reads the question: when an edit gives a function outside of the circle another answer, this function can belong to the circle.
 function ask_also(program::Program, kind::Int, name::Int)
     needed = program.worker.needed
+    if needed != 0 && program.worker.is_in_circle && is_in_chain(kind)
+        add_read!(program, get_question!(program, kind, name))
+        return ""
+    end
     text = ask(program, kind, name)
-    if needed != 0 && !program.worker.is_in_circle
+    if needed != 0
         number = find_question(program, kind, name)
         if !has_known_answer(program, number)
             push!(program.worker.also_needed, number)
@@ -763,10 +768,33 @@ function compute_circle_record!(program::Program, number::Int)::Record
     return record
 end
 
+# Let each question of a group that still compares a record start its computation, and return whether there is one. Such a question waits for itself, so no record fits. The comparison named only
+# the first read without an answer, and the computation names each answer that it needs. These answers can bring more questions into the group, such as the other methods of a call after an edit.
+function compute_compared_questions!(program::Program, place::Int)
+    worker = program.worker
+    is_found = false
+    for index in place:length(worker.open)
+        open = worker.open[index]
+        if open.record != NO_RECORD
+            is_found = true
+            start_record!(open, 0)
+            set_question_state!(program, open.number, STATE_NEW)
+            open.has_news = true
+            if index > place
+                push!(worker.path, index)
+            end
+        end
+    end
+    return is_found
+end
+
 # The open questions from a place on wait for each other, and have each answer that they need from other questions. Each of them gets an answer that says so. These answers have
 # no record, because they come from all of them together.
 function answer_circle!(program::Program, place::Int)
     worker = program.worker
+    if compute_compared_questions!(program, place)
+        return
+    end
     numbers = Int[]
     for index in place:length(worker.open)
         push!(numbers, worker.open[index].number)
