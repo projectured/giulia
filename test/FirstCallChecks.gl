@@ -287,6 +287,56 @@ function check_outer_hook_of_types()
     return check_outer_hook("run_inner_types(number, INNER_TYPES)", 0, 52, write_inner_types())
 end
 
+@noinline function run_in_finally(number::Int)::Int
+    result = 0
+    try
+        result = number
+    finally
+        result = run_inner_code(number)
+    end
+    return result
+end
+
+@noinline function run_in_disabled(number::Int)::Int
+    return disable_sigint(() -> run_inner_code(number))::Int
+end
+
+# In a `finally` and in `disable_sigint`, no check calls the outer hook, and the new code there makes no first call with it.
+function check_outer_hook_of_finally()
+    for text in ["run_in_finally(number)", "run_in_disabled(number)"]
+        run_code(parse_code(text), (; number = 61))
+        check_text(draw_around(text, 62, () -> "a call"), "no exception; no call")
+    end
+    return true
+end
+
+@noinline function start_late_code(number::Int, tasks::Vector{Task})::Int
+    push!(tasks, @async begin
+        sleep(0.2)
+        return run_inner_code(number)
+    end)
+    return 1
+end
+
+# Run code whose task runs new code after the end of the outer code, and return how often the hook of the outer code ran after this end. `other_hook` is that of another code, which waits for the task.
+function count_late_calls(number::Int, other_hook::Any)::Int
+    tasks = Task[]
+    calls = HookCalls(0, 0, false, 0, String[])
+    run_code(parse_code("start_late_code(number, tasks)"), (; number, tasks); hook = () -> note_file_state(calls))
+    calls.count = 0
+    run_code(parse_code("wait(task)"), (; task = tasks[1]); hook = other_hook)
+    return calls.count
+end
+
+function check_outer_hook_after_end()
+    return check_text(string(count_late_calls(71, nothing)), "0")
+end
+
+# The checks call hooks here, because the other code has one.
+function check_outer_hook_beside_another()
+    return check_text(string(count_late_calls(72, () -> nothing)), "0")
+end
+
 # `count` is the count of the calls that run now, and `limit` the largest one.
 @noinline function run_with_busy_hook(calls::HookCalls, measure::Any)::Any
     return run_code(make_long_code(4), (;); hook = () -> use_compiler(calls, measure)) == 8 ? 3 : 0
@@ -360,7 +410,8 @@ end
 const FIRST_CALL_CHECKS = Any[check_first_call_in_constant, check_first_open_call_in_constant, check_first_call_in_changed_function, check_first_call_behind_other_reads,
                               check_first_call_with_a_declaration, check_first_call_in_new_code, check_first_call_with_an_error, check_hook_in_constant, check_effects_in_constant,
                               check_new_function_in_hook, check_hook_of_known_code, check_hook_that_needs_compiler, check_first_call_behind_long_work,
-                              check_outer_hook_of_new_code, check_outer_hook_of_edit, check_outer_hook_of_types, check_stop_at_first_call, check_new_way_of_hook, check_first_call_in_new_hook]
+                              check_outer_hook_of_new_code, check_outer_hook_of_edit, check_outer_hook_of_types, check_outer_hook_of_finally, check_outer_hook_after_end, check_outer_hook_beside_another,
+                              check_stop_at_first_call, check_new_way_of_hook, check_first_call_in_new_hook]
 
 function run_first_call_checks()
     run_checks(FIRST_CALL_CHECKS)

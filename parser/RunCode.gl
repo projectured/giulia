@@ -12,8 +12,14 @@
 
 const NEW_CODE = ScopedValue{Any}(nothing)      # the `NewCode` of this process, from its first new code to its end
 const GIVEN_VALUES = ScopedValue{Any}(nothing)  # the list whose values and types the run process reads
-const CODE_HOOK = ScopedValue{Any}(nothing)     # the hook of the new code that runs in this task, or `nothing`
+const CODE_HOOK = ScopedValue{Any}(nothing)     # the `CodeHook` of the new code that runs in this task, or `nothing`
 const GIVEN_TYPE_LIMIT = 2000                   # the most bytes of the name of the type of a variable
+
+# The hook of a code, and whether this code still runs. A task that the code started can go on after its end, and then it does not call the hook.
+mutable struct CodeHook
+    call::Any
+    is_running::Bool
+end
 
 # Run the code of an expression or of a statement, and give its value. A loop has the value `nothing`. The code gets the given values under their names. The compiler checks all of the code
 # before the first part runs. A name that means nothing throws an `UndefVarError`, and each other error of the compiler throws a `CodeException`.
@@ -129,21 +135,27 @@ function run_with_hook(work::Any, hook::Any)::Any
         return work()
     end
     start_hook!()
+    running = CodeHook(hook, true)
     try
-        return with(CODE_HOOK => hook) do
+        return with(CODE_HOOK => running) do
             return work()
         end
     finally
+        running.is_running = false
         ccall((:end_code_hook, RUNTIME), Cvoid, ())
     end
 end
 
 # Call the hook of a work, when there is one, before the compiler starts. What the hook calls for the first time gets its machine code here, because a function can not get it while the compiler works. The
-# hook can not use the compiler in this call either. A work without a hook, which runs in new code with a hook, has the hook of that code.
+# hook can not use the compiler in this call either. A work without a hook, which runs in new code with a hook, has the hook of that code, but not where no check calls it: in a `finally` and in `disable_sigint`.
 function call_hook_before_compiler(new_code::NewCode, hook::Any)
     new_code.is_editing = true
     try
-        call_hook_alone(hook === nothing ? CODE_HOOK[] : hook)
+        if hook !== nothing
+            call_hook_alone(hook)
+        elseif ccall((:get_stop_delays, RUNTIME), Int, ()) == 0
+            call_hook()
+        end
     finally
         new_code.is_editing = false
     end
@@ -171,19 +183,20 @@ function start_hook!()
     return
 end
 
-# Call the hook of the code that this task runs.
+# Call the hook of the code that this task runs, when there is one.
 function call_hook()
-    call_hook_alone(CODE_HOOK[])
+    hook = CODE_HOOK[]
+    if hook isa CodeHook && hook.is_running
+        call_hook_alone(hook.call)
+    end
     return
 end
 
-# Call a hook, when there is one. The checks in the hook itself do not call it again.
+# The checks in the hook itself do not call it again.
 function call_hook_alone(hook::Any)
-    if hook !== nothing
-        with(CODE_HOOK => nothing) do
-            hook()
-            return nothing
-        end
+    with(CODE_HOOK => nothing) do
+        hook()
+        return nothing
     end
     return
 end
