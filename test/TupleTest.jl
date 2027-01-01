@@ -352,6 +352,40 @@ make_calls(program::String) = [String(m.captures[1]) => argument for m in eachma
     end
 end
 
+# A place of a tuple with a written type, as in `first, second::Int = value`. The variable changes each value into its type, also the ones after the first.
+
+const TYPED_PLACE_FUNCTIONS = TUPLE_FUNCTIONS * """
+    struct Steps
+        first::Any
+        second::Any
+    end
+    function Base.iterate(steps::Steps, place::Int = 1)
+        if place > 2
+            return nothing
+        end
+        return (place == 1 ? steps.first : steps.second, place + 1)
+    end
+    """
+
+const TYPED_PLACE_VALUES = ["(3, 4)", "hide((3, 4))", "hide((3, 4.0))", "hide((3, 4.5))", "hide((3, \"a\"))", "hide((3.0, 0x04, 5))", "[3, 4]", "hide([3.5, 4.0])", "Steps(3, 4.0)", "hide(Steps(2.0, 4))", "hide(Steps(3, nothing))", "hide((3,))", "hide(nothing)"]
+
+const TYPED_PLACE_FORMS = ["first, second::Int = VALUE\nreturn join_shown(Any[first, second])", "first::Int, second = VALUE\nreturn join_shown(Any[first, second])", "(first::Any, second::Float64) = VALUE\nreturn join_shown(Any[first, second])",
+                           "local first, second::Int = VALUE\nsecond = 7.0\nreturn join_shown(Any[first, second])", "second = 5\nlet (first, second::Int) = VALUE\nreturn join_shown(Any[first, second])\nend",
+                           "total = 0\nfor index in 1:3\nfirst, second::Int = VALUE\ntotal += second\nsecond = hide(2.0 * index)\ntotal += second\nend\nreturn tell(total)",
+                           "first, second::Int = VALUE\nread = () -> second\nsecond = hide(9.0)\nreturn join_shown(Any[first, read()])", "first, second::Int = VALUE\nchange = () -> begin\nsecond = hide(8.0)\nreturn second\nend\nreturn join_shown(Any[change(), second])",
+                           "first, second::Int = VALUE\nread = () -> second\nsecond = hide(9.5)\nreturn join_shown(Any[first, read()])", "whole = (first, second::Int) = VALUE\nreturn join_shown(Any[whole isa Tuple, first, second])",
+                           "first, second::Union{Nothing,Int} = VALUE\nreturn join_shown(Any[first, second])", "first, second::Int = hide(1), hide(2.0)\nthird, second = VALUE\nreturn join_shown(Any[first, second, third])"]
+
+@testset "a place of a tuple with a written type" begin
+    bodies = [replace(form, "VALUE" => value) for form in TYPED_PLACE_FORMS for value in TYPED_PLACE_VALUES]
+    runs = join("function run_$place(text::String)\n$body\nend\n" for (place, body) in enumerate(bodies))
+    calls = ["run_$place" => "a" for place in eachindex(bodies)]
+    for is_direct in (false, true)
+        found = find_differences(TYPED_PLACE_FUNCTIONS * runs, calls; is_direct)
+        @test [(bodies[parse(Int, chopprefix(name, "run_"))], expected, result) for ((name, _), expected, result) in found] == []
+    end
+end
+
 # Tuples together with the own methods of the operations, and with the variables that closures share.
 const TUPLES_AND_OTHERS = TUPLE_FUNCTIONS * """
     struct Color

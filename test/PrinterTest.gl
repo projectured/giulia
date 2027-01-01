@@ -1417,7 +1417,9 @@ end
 # Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
 function test_printer_writes_the_parentheses_of_values_only_where_they_are_needed()
     return print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==
-           "function f(p)\n    a, b = 1, 2\n    (a,) = p\n    c = (1, 2)\n    return (a, b)\nend\n"
+           "function f(p)\n    a, b = 1, 2\n    (a,) = p\n    c = (1, 2)\n    return (a, b)\nend\n" &&
+           print_text("function f(p)\n(a, b::Int) = (1, 2); local (c::Any, d) = p; (e::Vector{Int},) = p; return g((a, b::Int) = p)\nend") ==
+           "function f(p)\n    a, b::Int = 1, 2\n    local c::Any, d = p\n    (e::Vector{Int},) = p\n    return g((a, b::Int) = p)\nend\n"
 end
 
 # The closure that a call gets first goes behind its other values.

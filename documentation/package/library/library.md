@@ -1197,7 +1197,8 @@ string(parts)                                # svec(nothing, 3)
 
 - **An item can have each type,** so the type of `parts[2]` is `Any`. `parts[1:1]` is a new `SimpleVector`.
 - **Two lists are equal** when they have the same length and each item is `==` to the one at the same place.
-- **What is missing:** `first`, `last`, `map` and `in` with such a list, and `a, b = parts`. Julia has the name `svec` only in its module `Core`, and prints the type as `Core.SimpleVector`.
+- **`a, b = parts`** takes the first items, also when only the run knows that the value is such a list.
+- **What is missing:** `first`, `last`, `map` and `in` with such a list. Julia has the name `svec` only in its module `Core`, and prints the type as `Core.SimpleVector`.
 
 ## The tasks
 

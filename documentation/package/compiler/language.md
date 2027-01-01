@@ -667,7 +667,7 @@ end
 
 | Statement | Form |
 | --- | --- |
-| an assignment | `name = value`, `value.field = other`, `values[index] = other`; `name::Type = value` at the [first value](#the-type-of-a-variable) of a variable |
+| an assignment | `name = value`, `value.field = other`, `values[index] = other`; `name::Type = value` and `name, other::Type = value` at the [first value](#the-type-of-a-variable) of a variable |
 | an update | `name += value`, `value.field *= other`, `values[index] -= other`, and the same with `/`, `÷`, `%`, `^`, `&`, `\|`, `<<`, `>>` and `>>>` ([below](#a-value-that-runs-one-time)) |
 | a condition | `if` … `elseif` … `else` … `end`. In the place of a value, it gives [the value of its path](#a-block-with-a-value). |
 | a new variable | `local name = value`, `local name`, `local name::Type`, and `let name = value` … `end` for the variables of one block ([below](#let-and-local)) |
@@ -1725,7 +1725,7 @@ end
   `AbstractChar` needs a test with `isa` first, because Julia has methods of its own for it. So does `Union{Nothing,Stack}`, for which the language has no `iterate(nothing, state)`.
 - **`a, b = items`, `for (a, b) in values` and `f(items...)` call `iterate` too** when only the run knows the type of the value. `a, b = items` asks for two elements and for no more, and `f(items...)` for all of them. Too few elements throw the `BoundsError` of Julia. The run looks one
   time at the value, as a loop does, so an array and a tuple go the way that they have without an own `iterate`. The elements of an own `iterate` first go into an array. So `!makes` does not hold for such a statement, and `ends` does not hold because of the rule below.
-  For a value whose type the compiler knows as one of the program, `f(countdown...)` calls `iterate` too, but `a, b = countdown` and `for (a, b) in countdown` are an error of the edit.
+  For a value whose type the compiler knows as one of the program, `f(countdown...)` and `a, b = countdown` call `iterate` too, but `for (a, b) in countdowns` with a list of such values is an error of the edit.
 - **An `iterate` with the result type `Any`** works too. A loop throws a `TypeError` when it gives another value than `nothing` or a tuple. Julia takes the fields of such a value.
 - **The compiler does not know whether such a loop ends,** because no rule says that `iterate` gives `nothing` at some time. So its method can not keep `ends`, as with a `while` without a measure.
 - **An `iterate` that can give `nothing` makes a tuple in memory of its own for each element,** because `Union{Nothing,Tuple{Int,Int}}` is an open type. So a method with such a loop can not keep `!makes` or `exact_types`.
@@ -2121,7 +2121,7 @@ A tuple is a list of values that can not change, and each part has its own type.
 | --- | --- |
 | a tuple | `(a, b)`, `(a,)` with one part, `()` with none. After `return` and `=`, the parentheses can go: `return a, b` and `pair = a, b`. |
 | the type of a tuple | `Tuple{Int,String}`, `Tuple{}`, and `NTuple{4,Int}` with a written number from 0 to 100, which is `Tuple{Int,Int,Int,Int}` |
-| a value that is taken apart | `a, b = value` with a tuple, an array or [a pair](#pairs), `(a, b) = value`, `i, (a, b) = value`, `x[1], point.y = value`, and `a, = value` with the `=` in the line of the comma. A name of `_` only takes a part that nobody uses. |
+| a value that is taken apart | `a, b = value` with a tuple, an array or [a pair](#pairs), `(a, b) = value`, `i, (a, b) = value`, `a, b::Int = value`, `x[1], point.y = value`, and `a, = value` with the `=` in the line of the comma. A name of `_` only takes a part that nobody uses. |
 | a loop that takes each element apart | `for (a, b) in pairs`, `for (index, (name, value)) in enumerate(items)`, and so in a list from a rule and in a rule without brackets |
 | an argument of a closure that is taken apart | `((a, b),) -> a + b`, `((a, _)::Tuple{Int,Any}, c) -> a + c`, `((i, (a, b)),) -> a + i`, `do (a, b), c` … `end` |
 | an argument of a method that is taken apart | `add((a, b)) = a + b`, `get_place((_, place)::Tuple{Nothing,Any}) = place`, `add((a, (b, c)) = (1, (2, 3)), d = 4) = a + b + c + d`, and so in a constructor and in the call of a struct |
@@ -2134,6 +2134,8 @@ A tuple is a list of values that can not change, and each part has its own type.
 - **`a, b = value` takes a tuple or an array.** The parts that are too many are lost, as in Julia. A tuple with too few parts is an error of the edit, and an array with too few elements throws a
   `BoundsError`. A value of an open type can also be a tuple with names, a text or a number, which gives its parts, its characters or itself, as in Julia. A loop over a value of an open type
   takes the same values. A struct with an own [`iterate`](#a-loop-over-a-value-of-the-program-iterate) gives the elements of this method. Each other value, such as `nothing`, a symbol, a type or a struct without an `iterate`, throws a `MethodError`, as in Julia.
+- **A name can have a written type,** as in `name, count::Int = parts`, also behind a `local` and in the head of a `let`. The variable then has this type for all its values, by the rules of
+  [`count::Int = value`](#the-type-of-a-variable). Each place of such a tuple needs a name. Give a field, an element and a tuple in the tuple their values in a statement of their own.
 - **The order of `a, b = value` is that of Julia.** With the values in the text, as in `x[i], i = 2, 9`, the code computes all values and then writes each place from left to right. With another
   value, each variable gets its part when the code reads it, and the fields and the elements get theirs after the last part.
 - **`==` compares the parts** by the rules of `==` for their types, and two tuples with different counts are not equal. So a part that is an array is compared element by element, and a method of
@@ -3861,6 +3863,7 @@ end
 | ``no pass of this list gives an element; …`` | `[x for x in ()]` without a type before the `[` |
 | ``each part of a tuple goes to a variable, a field or an element, …`` | another form on the left side, such as `a, 1 = value` |
 | ``a tuple in the places before a `=` needs a name in each place, …`` | `a, (b, x.c) = value` |
+| ``a written type in the places before a `=` needs a name in each place, …`` | `a::Int, x.c = value` and `a::Int, (b, c) = value` |
 | ``write the number of the parts as a number from 0 to 100, …`` | `NTuple{Int}`, `NTuple{101,Int}` |
 | ``get_pair() gives Tuple{Int,String}, which has no part 3`` | a written index outside of a tuple |
 | ``get_pair() gives Tuple{Int,String}, which has fewer than 3 parts`` | `a, b, c = get_pair()` |

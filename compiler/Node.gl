@@ -395,6 +395,29 @@ function has_written_type(node::Node)
     return node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME && length(node.children) == 3
 end
 
+# Whether an assignment to a tuple writes the type of a place, as in `name, other::Int = value`. A list after the value has the type of each place, or a `NODE_NONE`.
+function has_typed_places(node::Node)
+    return node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_TUPLE && length(node.children) == 3
+end
+
+# The place before the `=` of an assignment to a tuple as the text has it, with the written types in it.
+function make_written_places(node::Node)
+    places = node.children[1]
+    if !has_typed_places(node)
+        return places
+    end
+    parts = Node[]
+    for index in 1:length(places.children)
+        part = places.children[index]
+        type = node.children[3].children[index]
+        if type.kind != NODE_NONE
+            part = Node(NODE_TYPED_VALUE, 0, [part, type], part.first, type.last, part.line, part.number, 0, 0)
+        end
+        push!(parts, part)
+    end
+    return make_place_node(places, NODE_TUPLE, places.name, parts)
+end
+
 # The variables that an assignment gives a value, or a `try` its exception, as the checker found them.
 function list_given_variables(node::Node)
     variables = Int[]

@@ -47,7 +47,7 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
                 child = make_shape_steps(names, child)
                 count = count + 1
                 node.children[index] = child
-            elseif child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_TUPLE && has_inner_tuple(child.children[1])
+            elseif child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_TUPLE && (has_inner_tuple(child.children[1]) || has_typed_places(child))
                 child = make_place_node(child, NODE_BLOCK, 0, list_part_steps(names, child))
                 node.children[index] = child
             elseif child.kind == NODE_FOR && child.name == 0 && has_inner_tuple(child.children[3])
@@ -142,7 +142,10 @@ function add_variable_steps!(steps::Vector{Node}, names::TextTable, variable::No
     end
     types = Node[]
     assignment = variable
-    if variable.kind == NODE_TYPED_NAME
+    if has_typed_places(variable)
+        add_typed_places!(steps, names, variable)
+        return
+    elseif variable.kind == NODE_TYPED_NAME
         push!(types, variable.children[1])
     elseif variable.kind == NODE_ASSIGNMENT && has_written_type(variable)
         push!(types, variable.children[3])
@@ -154,6 +157,19 @@ function add_variable_steps!(steps::Vector{Node}, names::TextTable, variable::No
     if variable.kind != NODE_NAME && variable.kind != NODE_TYPED_NAME
         push!(steps, assignment)
     end
+end
+
+# The same for `local name, other::Type = value`, where each name has the type of its place.
+function add_typed_places!(steps::Vector{Node}, names::TextTable, variable::Node)
+    for index in 1:length(variable.children[3].children)
+        place = variable.children[1].children[index]
+        type = variable.children[3].children[index]
+        if !is_unused_name(names, place.name)
+            types = type.kind == NODE_NONE ? Node[] : [type]
+            push!(steps, make_place_node(variable, NODE_LOCAL, place.name, types))
+        end
+    end
+    push!(steps, make_place_node(variable, NODE_ASSIGNMENT, 0, [variable.children[1], variable.children[2]]))
 end
 
 # Add the statement that gives the value of a new variable to a hidden one, and return the new variable with the hidden one as its value.
@@ -196,7 +212,15 @@ end
 function list_part_steps(names::TextTable, assignment::Node)
     steps = Node[]
     places = assignment.children[1]
-    if has_inner_tuple(places)
+    if has_typed_places(assignment)
+        # Each part gets a hidden name, and each name gets its value from left to right, with the type of its place.
+        places = open_inner_tuples!(steps, names, places, true)
+        for index in 1:length(steps)
+            if assignment.children[3].children[index].kind != NODE_NONE
+                push!(steps[index].children, assignment.children[3].children[index])
+            end
+        end
+    elseif has_inner_tuple(places)
         places = open_inner_tuples!(steps, names, places, assignment.children[2].kind == NODE_TUPLE)
     end
     all_steps = [make_place_node(assignment, NODE_ASSIGNMENT, 0, [places, assignment.children[2]])]

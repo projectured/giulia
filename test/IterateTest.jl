@@ -696,6 +696,15 @@ const TAKE_NAMES = ["take_two", "take_three", "take_places", "take_typed", "take
     @test find_missing_facts(TAKE_FORMS, ["$name(hide(1))" for name in TAKE_NAMES]) == []
 end
 
+@testset "`a, b = value` takes the elements of a value whose type the compiler knows as one of the program" begin
+    values = filter(contains(r"^(Stack|Pairs|Head|Wrap|TextView|Endless|Failing|Never|Mixed|Lost|Named|Once|Rows)\("), OPEN_VALUES)
+    # The value stands in the text, in a variable with this type, and in a loop, which checks its body more than one time.
+    bodies = [replace(form, "VALUE" => value) for value in values for form in ("first, second = VALUE\n    return name_all(first, second)", "first, _, third = VALUE\n    return name_all(first, third)",
+                  "value = VALUE\n    list = Any[0, 0]\n    for index in 1:2\n        list[2], list[1] = value\n    end\n    return name_all(list[1], list[2])")]
+    runs = join("function run_$place(text::String)\n    $body\nend\n" for (place, body) in enumerate(bodies))
+    @test [(bodies[parse(Int, chopprefix(name, "run_"))], expected, result) for ((name, _), expected, result) in find_differences(TAKE_FORMS * runs, ["run_$place" => "a" for place in eachindex(bodies)])] == []
+end
+
 @testset "a value whose type only the run knows gives its elements to `a, b = items` and to `f(items...)`" begin
     # Each function stands there a second time as a general code.
     general = join("function general_$(match[1])(items::T) where {T}\n$(match[2])\nend\n" for match in eachmatch(r"^function (\w+)\(items\)\n(.*?)\nend$"ms, TAKE_FORMS) if match[1] in TAKE_NAMES)

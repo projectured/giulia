@@ -923,8 +923,8 @@ function make_local_function(text::String, node::Node)::Node
     end
     target = node.children[1]
     result_type = make_node(NODE_NONE, 0, Node[])
-    if target.kind == NODE_TYPED_NAME && target.name != 0
-        return make_typed_assignment(node)
+    if target.kind == NODE_TYPED_NAME || target.kind == NODE_TUPLE
+        return make_typed_value(node)
     elseif target.kind == NODE_TYPED_VALUE
         result_type = target.children[2]
         target = target.children[1]
@@ -940,12 +940,47 @@ function make_local_function(text::String, node::Node)::Node
     return Node(NODE_CLOSURE, target.name, children, node.first, node.last, node.line, 0, 0, 0)
 end
 
+# An assignment with a written type in its place, such as `name::Type = value`, in the form that the reader checks. Each other value stays as it is.
+function make_typed_value(value::Node)
+    if value.kind == NODE_ASSIGNMENT && value.children[1].kind == NODE_TYPED_NAME && value.children[1].name != 0
+        return make_typed_assignment(value)
+    elseif value.kind == NODE_ASSIGNMENT && value.children[1].kind == NODE_TUPLE
+        return make_typed_places(value)
+    end
+    return value
+end
+
 # The assignment `name::Type = value`. The name is its target, as in each other assignment, and the type stands after the value.
 function make_typed_assignment(node::Node)
     typed = node.children[1]
     type = typed.children[1]
     target = Node(NODE_NAME, typed.name, Node[], typed.first, type.first - 3, typed.line, 0, 0, 0)
     return Node(NODE_ASSIGNMENT, 0, [target, node.children[2], type], node.first, node.last, node.line, 0, 0, 0)
+end
+
+# The assignment `name, other::Type = value`. Each name is a place of its tuple, as in each other assignment, and a list after the value has the type of each place, or a `NODE_NONE`.
+function make_typed_places(node::Node)
+    tuple = node.children[1]
+    places = Node[]
+    types = Node[]
+    has_type = false
+    for place in tuple.children
+        if place.kind == NODE_TYPED_NAME && place.name != 0 && length(place.children) == 1
+            typed = make_typed_assignment(Node(NODE_ASSIGNMENT, 0, [place, place], place.first, place.last, place.line, 0, 0, 0))
+            push!(places, typed.children[1])
+            push!(types, typed.children[3])
+            has_type = true
+        else
+            push!(places, place)
+            push!(types, Node(NODE_NONE, 0, Node[], place.first, place.first - 1, place.line, 0, 0, 0))
+        end
+    end
+    if !has_type
+        return node
+    end
+    target = Node(NODE_TUPLE, tuple.name, places, tuple.first, tuple.last, tuple.line, 0, 0, 0)
+    list = Node(NODE_LIST, 0, types, tuple.first, tuple.last, tuple.line, 0, 0, 0)
+    return Node(NODE_ASSIGNMENT, 0, [target, node.children[2], list], node.first, node.last, node.line, 0, 0, 0)
 end
 
 # The block of a closure from what stands after its `->` or its `=`: a `begin` block, a statement, or a value that the closure returns, such as `x + 1` and `cell.count = x`. A `let`, and a `begin` block with
@@ -1198,11 +1233,7 @@ function parse_return!(parser::Parser)::Node
     token = get_token(parser)
     is_end = is_alone || is_sign(token, NAME_RIGHT_PARENTHESIS) || is_sign(token, NAME_RIGHT_BRACKET) || is_sign(token, NAME_RIGHT_BRACE) || is_sign(token, NAME_COMMA)
     if !is_statement_end(token) && !is_end
-        value = parse_line_value!(parser)
-        if value.kind == NODE_ASSIGNMENT && value.children[1].kind == NODE_TYPED_NAME && value.children[1].name != 0
-            value = make_typed_assignment(value)
-        end
-        push!(values, value)
+        push!(values, make_typed_value(parse_line_value!(parser)))
     end
     return finish_node(parser, start, NODE_RETURN, 0, values)
 end
@@ -1668,7 +1699,7 @@ function parse_expression!(parser::Parser, has_list::Bool)::Node
         return finish_update!(parser, start, token.name, left, value)
     end
     mark_inner_update!(value)
-    return finish_node(parser, start, NODE_ASSIGNMENT, 0, [left, value])
+    return finish_node(parser, start, NODE_ASSIGNMENT, 0, [left, make_typed_value(value)])
 end
 
 # An update that is the value of another assignment has the name of the `=`. The tree of `total += size` is that of `total = total + size`, but the places of `last = total = total + size` are a chain
