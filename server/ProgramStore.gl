@@ -68,6 +68,7 @@ mutable struct ProgramStore
     safety_level::Int                        # the level that a request gave the program, or -1 for the level of the process; only -1 writes states
     kept_obstacles::KeptObstacles            # the functions that can not run, as the last search found them
     needed_slots::NeededSlots                # the slots without a definition that the definitions need, as the last search found them
+    checked_slots::NeededSlots               # the same for those that the check of the program asks about
     reached_slots::AnswerSlots               # the slots that the function of an answer reaches, or those that a code calls
     made_slots::AnswerSlots                  # the slots without a definition that the function or the code of an answer needs
     slot_traits::Vector{UInt8}               # for each slot, what `find_slot_traits!` read in its name, or 0
@@ -79,7 +80,7 @@ end
 
 function make_program_store()
     return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], Int[], make_number_map(),
-                        0, String[], make_number_map(), StoredQuestion[], make_number_map(), Vector{Int}[], make_number_map(), StoredThing[], Int[], Int[], 0, 0, Int[], -1, make_kept_obstacles(), make_needed_slots(),
+                        0, String[], make_number_map(), StoredQuestion[], make_number_map(), Vector{Int}[], make_number_map(), StoredThing[], Int[], Int[], 0, 0, Int[], -1, make_kept_obstacles(), make_needed_slots(), make_needed_slots(),
                         make_answer_slots(), make_answer_slots(), UInt8[], make_value_slots(), 0, 0,
                         make_number_map())
 end
