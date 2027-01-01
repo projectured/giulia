@@ -10,6 +10,11 @@ const DOTTED_USES = """
     end
     Base.broadcastable(point::Point) = Ref(point)
     Base.:+(first::Point, second::Point) = Point(first.x + second.x, first.y + second.y)
+    struct Row
+        items::Vector{Int}
+    end
+    Base.broadcastable(row::Row) = row.items
+    Base.:*(first::Row, second::Row) = Row([100, 100])
     show_point(point::Point) = string("(", point.x, ",", point.y, ")")
     move(point::Point, step; scale = 1) = point.x + step * scale
     function note!(seen::Vector{String}, name::String, value)
@@ -234,7 +239,7 @@ const DOTTED_USES = """
     function run_operators_with_other_counts(text::String)
         grid = make_grid(2, 2)
         parts = [describe((+).([1, 2], [3, 4], 5)), describe((*).(grid, grid, 2)), describe((*).(2, [3, 4], [5, 6], 7)), describe((+).(1:2, 1, 1)), describe((+).(1, 2, 3)), describe((*).(["a", "b"], text, "d"))]
-        others = [describe(map(is_same -> is_same(2), (==).([1, 2]))), describe((==).(3)(3)), describe(map(length, (:).([1, 2], 4))), describe((+).([1, 2], [3, 4] .* 2, 5) .+ 1), describe(grid .= (+).(grid, [1, 2], 3)), describe((|).([1, 2], [4, 8], 16)), describe((&).([7, 6], 3, [5, 2])), describe((&).([7, 6]))]
+        others = [describe(map(is_same -> is_same(2), (==).([1, 2]))), describe((==).(3)(3)), describe(map(length, (:).([1, 2], 4))), describe((*).(Row([1, 2]), Row([3, 4]), 2)), describe((+).([1, 2], [3, 4] .* 2, 5) .+ 1), describe(grid .= (+).(grid, [1, 2], 3)), describe((|).([1, 2], [4, 8], 16)), describe((&).([7, 6], 3, [5, 2])), describe((&).([7, 6]))]
         return string(join_texts(parts, "; "), "; ", join_texts(others, "; "))
     end
     function run_errors(text::String)
