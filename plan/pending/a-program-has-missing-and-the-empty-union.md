@@ -456,7 +456,7 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | --- | --- | --- | --- |
 | `library`, seed 7003 | fault 668: the server stops with "the index 0 is outside" in `set program --whole --all`. The code for `xor(list...)` (aad672ae2) needs the value of each call, and an own `Base.xor` without a result gave none | the run stops at such a list with a reason of its own | `LanguageListTest` |
 | `language`, seed 7001 | fault 668 | as for `library` | `LanguageListTest` |
-| test files 1 of 15 | `GeneralAnswerServerTest`: fault 653, the count of the blocked functions after a load | comes with the repair of 653 | `GeneralAnswerServerTest` |
+| test files 1 of 15 | `GeneralAnswerServerTest`: fault 653, the count of the blocked functions after a load | bf05ae84c, the version of the trial run of the fifth join | `GeneralAnswerServerTest` |
 | test files 2 of 15 | `LibraryOutsideTest` reads a group of the library that uses `range.gl`, and its list of groups did not have it | 42e385df6 | `LibraryOutsideTest` |
 | test files 3 of 15 | `LoadTest.gl` expected a wrong number of a program, and `CollectTest.gl` counted rows of answers without a state, which `collect` deletes since fault 573 | 937249d70 | `ServerSaveProgramTest` |
 | test files 6 of 15 | `ProcessTest`: the list of groups, as in job 2 | 42e385df6 | `ProcessTest` |
@@ -479,6 +479,7 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 
 | Part | Commit | What the merge needs |
 | --- | --- | --- |
+| the newer repair of fault 653 | 79969a5b1 | its near files and its price are not done yet. The final seed needs it |
 | `forms-of-the-print-of-julia` | ef7ce5590 | conflicts only in `library/hash` and `library/numbers` |
 | `an-element-becomes-empty` | 0aa833c10 | conflicts in `library/hash`, `library/numbers` and `test/TestFiles.jl`. Its helper has the number 150, which the join uses already, so it gets 151. It also has the repair of fault 681 |
 | `editor-forms` | 53646d598 has fault 673 | one more commit comes |
