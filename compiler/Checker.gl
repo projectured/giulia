@@ -5553,7 +5553,7 @@ function find_select_obstacle(program::Program, call::Int, select::Int)::Int
 end
 
 # The type of a call of a function of the language that takes methods of a program, such as `length(x)` and `Int(x)`.
-function find_language_method_type!(checker::FunctionChecker, node::Node)
+function find_language_method_type!(checker::FunctionChecker, node::Node)::Int
     program = checker.program
     types = find_argument_types!(checker, node)
     name = get_text(program.names, node.name)
