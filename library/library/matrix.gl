@@ -1002,6 +1002,14 @@ function maximum₈₃₀₆(change::F, matrix::Matrix{T}; init = use_first_item
     return maximum(change, matrix.items; init)
 end
 
+function prod₉₄₄₆(matrix::Matrix{T}; init = use_first_item)::Any where {T}
+    return prod(matrix.items; init)
+end
+
+function prod₉₄₄₆(change::F, matrix::Matrix{T}; init = use_first_item)::Any where {F, T}
+    return prod(change, matrix.items; init)
+end
+
 function give_shape₂₂₀₀₄(items::Vector{T}, rule::R, size::HasShape{2})::Matrix{T} where {T, R}
     return shape_items(items, find_shape(rule))
 end

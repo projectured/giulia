@@ -159,8 +159,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `filter`, `filter!` | a function and a list, for `filter!` a `Vector` |
 | | `argmax` | a function and a list or a tuple |
 | | `argmin` | a list or a tuple, which gives the place of the smallest item, or a function before it, which gives the item |
-| | `minimum`, `maximum` | [each value that a loop takes](#one-list-from-many-values), with a function before it or alone. `min` and `max` compare two items. `maximum` with a function has the keyword `init`, and with a rule both have it. |
-| | `extrema` | the smallest and the largest item of such a value, also with a function before it |
+| | `minimum`, `maximum` | [each value that a loop takes](#one-list-from-many-values), with a function before it or alone, and with the keyword `init`. `min` and `max` compare two items. |
+| | `extrema` | the smallest and the largest item of such a value, also with a function before it. `init` has the first value of both, such as `(0, 0)`. |
 | | `ifelse` | a `Bool` and two values of any types. A call computes both values. |
 | | `invokelatest` | a function or another value with a call, then its values and its keywords: `invokelatest(f, values...; options...)` is `f(values...; options...)`. Each call takes the newest methods, so the name is there only for programs from Julia. |
 | | `ntuple` | a function and the count of the parts |
@@ -171,8 +171,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `identity` | each value |
 | [library/fold.gl](../../../library/library/fold.gl) | `foldl`, `foldr`, `reduce` | a function of two values and [each value that a loop takes](#one-list-from-many-values), for `foldr` a list or a tuple, with the keyword `init` |
 | | `mapreduce` | a function for each item, and then the same values and keyword |
-| [library/sum.gl](../../../library/library/sum.gl) | `sum` | [each value that a loop takes](#one-list-from-many-values), with a function before it or alone, and with the keyword `init`. A call with only a tuple has no `init`. |
-| | `prod` | a list of whole numbers, or a tuple of numbers. Small whole numbers get more bits, as in Julia. A list of floats is not there, because the order of the products of Julia depends on the processor. |
+| [library/sum.gl](../../../library/library/sum.gl) | `sum` | [each value that a loop takes](#one-list-from-many-values), with a function before it or alone, and with the keyword `init` |
+| | `prod` | each such value, with a function before it or alone, and with the keyword `init`. Small whole numbers get more bits, as in Julia. A list of floats has the order of Julia on a processor with rows of 8 floats, as `sum` has it. |
 | [library/conversion.gl](../../../library/library/conversion.gl) | `String` | a symbol, or a `Vector{Char}`. The `String` of a text and of `copy(bytes)` is a part of the language. |
 | | `oftype` | two values: the second one in the type of the first one |
 | | `unsigned` | a whole number, or a type of whole numbers: the same bits in the type without a sign |
@@ -801,6 +801,8 @@ end
 - **`sum(measure, items)`** adds one item after the other, and a list with more than 1,024 items in halves.
 - **A sum of small whole numbers is an `Int`, or a `UInt64` for numbers without a sign,** so `sum(UInt8[200, 100])` is `UInt64(300)`. The first two numbers of a list decide this, and the first one of a tuple and of a rule, as in Julia: `sum(Any[UInt8(1), 2])` is an `Int`, and `sum((UInt8(1), 2))` is a `UInt64`. The sum of a range `first:last` comes from its start and its length, as in Julia. So `sum(1:n)` needs no loop, and `sum(0x01:0x03)` and `sum(x for x in 0x01:0x03)` are an `Int`.
 - **The result of `sum` has the type `Any`,** because `init` can decide its type: `sum(Int[]; init = 0.5)` is `0.5`. Write the type where the code after it needs it: `sum(sizes)::Int`.
+- **A call of `minimum` or `maximum` with `init` has one code for all types,** so it takes more time than the same call without `init`, and its result has the type `Any`. For a list with 1,000 items it takes
+  more than 300 times the instructions.
 - **`argmin` gives the first smallest item,** and a `NaN` is less than each other number, as in Julia.
 - **`zeros` has a method for each type,** so a call with a type that only the run knows finds it too. `fill(0x0001, 3)` makes an array for each other value.
 - **What is missing:** `argmin` and `argmax` of a dictionary; `argmax(items)` without a function.
@@ -855,7 +857,7 @@ end
 - **`typed_vcat(T, items, others)`** is the same with the type `T` of the items, for `T[items; others]`. Julia has it as `Base.typed_vcat`.
 - **`foldr(join, items; init = last)`** joins from the end: `join(items[1], join(items[2], last))`. The result of `foldl`, `foldr` and `reduce` is open. `init` can also be `nothing`.
 - **`reduce` and `mapreduce` join a list with more than 1,024 items in halves** when the call has no `init`, as in Julia.
-- **Each value that a loop takes** goes into `any`, `all`, `count`, `minimum`, `maximum`, `extrema`, `sum`, `foldl`, `reduce` and `mapreduce`: a set, the keys and the values of a dictionary, the parts of `eachsplit`, a range, a rule, and a value of
+- **Each value that a loop takes** goes into `any`, `all`, `count`, `minimum`, `maximum`, `extrema`, `sum`, `prod`, `foldl`, `reduce` and `mapreduce`: a set, the keys and the values of a dictionary, the parts of `eachsplit`, a range, a rule, and a value of
   the program that has only a method of `iterate`. The items join from the first one to the last one. `eltype` of a value of the program is `Any` without a [method of its own](#what-a-collection-says-about-its-items), so `sum` of such a value without items throws a `MethodError`, as in Julia.
 - **A list, a set, a text or the values of a dictionary without items** give the value of Julia: `reduce(+, Int[])` is 0, `foldl(*, Float64[])` is 1.0, `&` gives `true`, `|` gives `false`, and `*` of texts and characters gives the empty text. `mapreduce` does
   this only with `identity`, `abs` and `abs2` as its function. Each other call throws the `ArgumentError` of Julia. A program can add methods to `reduce_empty` and `mapreduce_empty`, which give these values.
@@ -885,7 +887,7 @@ The language makes a call from [a rule without brackets](../compiler/language.md
 
 - **The functions stop as those of Julia do:** `any`, `all` and `in` at the first item that gives the answer, `first` after one item, and `isempty` of a rule with an `if` after the first item that stays. Each item is computed one time
   for each loop.
-- **`sum(rule; init = 0)` begins with `init`,** and it is the sum of no items. The same is true for `minimum`, `maximum`, `foldl` and `reduce`.
+- **`sum(rule; init = 0)` begins with `init`,** and it is the sum of no items. The same is true for `prod`, `minimum`, `maximum`, `foldl` and `reduce`.
 - **`Dict(rule)` takes pairs, and tuples with two parts.** When a later key or value does not fit the types of the entries before it, the dictionary gets the nearest types above all of them, as in Julia.
 - **The result has the type `Any`, `Vector`, `Set` or `Dict` for the compiler,** and the value has its exact type. A method that gives a closure of its own to another one needs a written result type there, so write the type where the
   code after it needs it: `sum(x * x for x in items)::Int`.
@@ -896,7 +898,7 @@ The language makes a call from [a rule without brackets](../compiler/language.md
 - **What differs from Julia:** a generator with a function has the type `Generator{I,F}` without the name `Base` in front of it.
 - **What takes a rule too, because it takes each value with a loop:** `join`, `foreach`, `append!`, `union!`, `merge!`, `Set{T}(rule)`, `Dict{K,V}(rule)`, `IdSet{T}(rule)` and `IdDict{K,V}(rule)`.
 - **`Tuple(rule)` and `f(rule...)`** are forms of the [language](../compiler/language.md#a-rule-without-brackets). `max(rule...)` and `min(rule...)` take two or three numbers, because the library has no `max` for more of them. Use `maximum(rule)`.
-- **What is missing:** the value that `reduce(+, rule)`, `foldl(*, rule)`, `mapreduce(abs, +, rule)` and `sum(abs, rule)` have in Julia for a rule without items, which is an `ArgumentError` here when the call has no `init`; `prod`, `allequal`,
+- **What is missing:** the value that `reduce(+, rule)`, `foldl(*, rule)`, `mapreduce(abs, +, rule)` and `sum(abs, rule)` have in Julia for a rule without items, which is an `ArgumentError` here when the call has no `init`; `allequal`,
   `IdDict(rule)`, and `length` of a rule with two `for`.
 
 ## The functions for collections, and `something`

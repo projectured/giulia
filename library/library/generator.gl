@@ -259,37 +259,59 @@ function add_results₉₄₆₁(change::F, rule::R, init)::Any where {F, R}
     if next !== nothing
         return fold_later_items(+, change, rule, next[2], widen_number(change(next[1])))
     elseif change === identity
-        return add_nothing(rule)
+        return find_empty_result(find_zero, rule)
     end
     throw(ArgumentError(NO_ITEMS))
 end
 
-# The sum of a rule without items. It is known only when no function changes the items, and when they are numbers.
-function add_nothing₉₄₆₂(rule::Generator{I,F})::Any where {I, F}
+# The sum or the product of a rule without items, which `find` gives for the type of the items. It is known only when no function changes the items.
+function find_empty_result₅₇₃₆₈(find::E, rule::Generator{I,F})::Any where {E, I, F}
     if rule.f === identity
-        return add_nothing(rule.iter)
+        return find_empty_result(find, rule.iter)
     end
     throw(ArgumentError(NO_ITEMS))
 end
 
-function add_nothing₉₄₆₂(rule::Filter{F,I})::Any where {F, I}
-    return add_nothing(rule.itr)
+function find_empty_result₅₇₃₆₈(find::E, rule::Filter{F,I})::Any where {E, F, I}
+    return find_empty_result(find, rule.itr)
 end
 
-function add_nothing₉₄₆₂(rule::R)::Any where {R<:ComputedItems}
+function find_empty_result₅₇₃₆₈(find::E, rule::R)::Any where {E, R<:ComputedItems}
     if IteratorEltype(R) isa HasEltype
-        return find_zero(eltype(R))
+        return find(eltype(R))
     end
     throw(ArgumentError(NO_ITEMS))
 end
 
-function add_nothing₉₄₆₂(items::A)::Any where {A}
-    return find_zero(eltype(items))
+function find_empty_result₅₇₃₆₈(find::E, items::A)::Any where {E, A}
+    return find(eltype(items))
 end
 
 # Julia has the type of the items of a tuple from its type. Here the parts give it, and an empty tuple gives no type.
-function add_nothing₉₄₆₂(items::T)::Any where {T<:Tuple}
-    return find_zero(eltype([item for item in items]))
+function find_empty_result₅₇₃₆₈(find::E, items::T)::Any where {E, T<:Tuple}
+    return find(eltype([item for item in items]))
+end
+
+function prod₉₄₄₆(rule::R; init = use_first_item)::Any where {R<:ComputedItems}
+    return multiply_results(identity, rule, init)
+end
+
+function prod₉₄₄₆(change::F, rule::R; init = use_first_item)::Any where {F, R<:ComputedItems}
+    return multiply_results(change, rule, init)
+end
+
+function multiply_results₅₇₃₆₆(change::F, rule::R, init)::Any where {F, R}
+    if init !== use_first_item
+        return fold_rule(multiply_factors, change, rule, init)
+    end
+    next = iterate(rule)
+    if next !== nothing
+        return fold_later_items(multiply_factors, change, rule, next[2],
+                                widen_factor(change(next[1])))
+    elseif change === identity
+        return find_empty_result(find_one, rule)
+    end
+    throw(ArgumentError(NO_ITEMS))
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ a set and a dictionary

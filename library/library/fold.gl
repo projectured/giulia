@@ -283,3 +283,61 @@ function maximum₈₃₀₆(change::C, items::A;
     end
     return find_largest(change, items, 2, change(items[1]))
 end
+
+# A list of floats has the order of the work of Julia on a processor with rows of 8 floats, so a product has the same bits on each processor.
+function prod₉₄₄₆(items::Vector{Float64}; init = use_first_item)::Any
+    if init !== use_first_item
+        return prod(identity, items; init)
+    elseif length(items) < 16
+        return prod(identity, items)
+    end
+    return join_floats(*, 1.0, items, 1, length(items))
+end
+
+# The product of each other list, and of each list when the call gives `init`.
+function prod₉₄₄₆(items::A; init = use_first_item)::Any where {A<:AbstractVector}
+    return prod(identity, items; init)
+end
+
+# The product of the results of a function for the items. A list with more than 1,024 items is multiplied in halves, as in Julia, because the order decides the last bits of a product of floats.
+function prod₉₄₄₆(change::F, items::A; init = use_first_item)::Any where {F, A<:AbstractVector}
+    if init !== use_first_item
+        return fold_changed(change, multiply_factors, items, 1, length(items), init)
+    elseif length(items) == 0
+        return widen_factor(fold_no_items(change, *, items))
+    end
+    return multiply_part(change, items, 1, length(items))
+end
+
+function multiply_part₅₇₃₆₅(change::F, items::A, first::Int, last::Int)::Any where {F,
+        A<:AbstractVector}
+    if last - first >= 1024
+        middle = first + (last - first) ÷ 2
+        return multiply_part(change, items, first, middle) *
+               multiply_part(change, items, middle + 1, last)
+    end
+    return fold_changed(change, multiply_factors, items, first + 1, last,
+                        widen_factor(change(items[first])))
+end
+
+# The items of each other value that a `for` loop takes, from the first one to the last one.
+function prod₉₄₄₆(change::F, items::I; init = use_first_item)::Any where {F, I}
+    total = init
+    is_empty = init === use_first_item
+    for item in items
+        if is_empty
+            total = widen_factor(change(item))
+            is_empty = false
+        else
+            total = multiply_factors(total, change(item))
+        end
+    end
+    if is_empty
+        return widen_factor(fold_no_items(change, *, items))
+    end
+    return total
+end
+
+function prod₉₄₄₆(items::I; init = use_first_item)::Any where {I}
+    return prod(identity, items; init)
+end
