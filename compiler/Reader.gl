@@ -3314,7 +3314,8 @@ function check_dotted_call!(reader::PathReader, node::Node, assigned::Vector{Boo
     elseif call.kind == NODE_VALUE_CALL
         check_value_call!(reader, call, assigned)
     else
-        check_call!(reader, call, assigned)
+        # `(+).(a, b, c)` keeps its three values, because `a + b` has no dot. `DottedCall.gl` joins their elements.
+        check_call_values!(reader, call, assigned)
     end
     if !reader.reading.is_in_code && (call.kind != NODE_CALL && call.kind != NODE_VALUE_CALL && call.kind != NODE_SPLAT_TUPLE || call.kind == NODE_CALL && (calls_first_value(call.name) || call.name == NAME_HASMETHOD))
         add_code_error!(reader.reading, node, DOTTED_CALL_FORM)
@@ -3428,8 +3429,18 @@ function keep_common_values!(assigned::Vector{Bool}, others::Vector{Bool})
     end
 end
 
-# The parser knows no variables. So a call of a variable gets its own kind of node here, with the variable as its first value.
 function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    check_call_values!(reader, node, assigned)
+    if is_operator(node.name) && joins_values(node.name)
+        # Julia computes `+(a, b, c)` as `(a + b) + c`.
+        while length(node.children) > 2
+            join_first_values!(node)
+        end
+    end
+end
+
+# The parser knows no variables. So a call of a variable gets its own kind of node here, with the variable as its first value.
+function check_call_values!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if is_joined_test(node)
         others = copy(assigned)
         check_test!(reader, node, assigned, others)
@@ -3519,10 +3530,6 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     elseif is_operator(node.name)
         if !is_operator_count(node.name, count) && (count < 3 || !joins_values(node.name))
             add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs two values"]))
-        end
-        # Julia computes `+(a, b, c)` as `(a + b) + c`.
-        while joins_values(node.name) && length(node.children) > 2
-            join_first_values!(node)
         end
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN
         add_code_error!(reader.reading, node, OPERATORS_ARE)
