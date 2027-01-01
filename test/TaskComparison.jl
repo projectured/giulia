@@ -13,6 +13,7 @@ const JULIA_TYPES = """
     const Event = Base.Event
     const ConcurrencyViolationError = Base.ConcurrencyViolationError
     const reset = Base.reset
+    const Lockable = Base.Lockable
     const Semaphore = Base.Semaphore
     const acquire = Base.acquire
     const release = Base.release
