@@ -1020,6 +1020,9 @@ function check_function_once!(checker::FunctionChecker)
         checker.result_type = needed_result
     elseif !has_result(tree.children[3])
         checker.result_type = NAME_NOTHING
+    elseif program.worker.round.number != 0
+        # The result type of a function of a circle only grows from round to round.
+        checker.result_type = find_known_result!(program, slot)
     end
     if needed_result != 0 && checker.result_type != 0 && checker.result_type != needed_result
         add_check_error!(checker, tree, combine_texts(["a method of `", get_method_name(program.names, tree.name), "` gives a ", get_text(program.names, needed_result),

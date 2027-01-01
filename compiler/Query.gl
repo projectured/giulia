@@ -190,9 +190,9 @@ function get_made_method!(reached::ReachedLists, slot::Int)
     return method - 1
 end
 
-# Whether a question is one about a body, with an answer that holds.
+# Whether a question is one about the body of a slot, with an answer that holds. An answer of a round of a circle is none: the answer about the slot itself reads the same questions.
 function is_checked_body(program::Program, question::Int)
-    return is_body_kind(program.questions[question].kind) && get_question_state(program, question) == STATE_VALID
+    return is_body_kind(program.questions[question].kind) && get_question_state(program, question) == STATE_VALID && !is_circle_name(program.names, program.questions[question].name)
 end
 
 # Write down what the functions call that read the questions about a name (`list_name_questions!`).
@@ -286,7 +286,7 @@ function list_code_slots!(reached::ReachedLists, method::Int)
     while place <= length(slots)
         for reader in load_readers!(program, get_question!(program, ASK_TREE, slots[place]))
             question = program.questions[reader]
-            if (question.kind == ASK_TREE || question.kind == ASK_RESULT_TYPE) && question.name != method && !is_closure_slot(program.names, question.name) &&
+            if (question.kind == ASK_TREE || question.kind == ASK_RESULT_TYPE) && question.name != method && !is_circle_name(program.names, question.name) && !is_closure_slot(program.names, question.name) &&
                find_made_method(program, question.name) == method
                 add_unknown_number!(slots, known, question.name)
             end

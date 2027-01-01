@@ -742,8 +742,8 @@ function list_possible_callers(bound::BoundProgram, slot::Int)
         for read in list_call_questions!(program, slots.numbers[place])
             for reader in load_readers!(program, read)
                 question = program.questions[reader]
-                if !is_body_kind(question.kind) || is_closure_slot(program.names, question.name)
-                    # The method that has the closure reads the question too.
+                if !is_body_kind(question.kind) || is_circle_name(program.names, question.name) || is_closure_slot(program.names, question.name)
+                    # The method that has the closure reads the question too, and so does the answer about a function of a circle.
                 else
                     caller = question.name
                     if is_made_slot(program.names, caller)

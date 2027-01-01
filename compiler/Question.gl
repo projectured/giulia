@@ -112,6 +112,7 @@ mutable struct OpenQuestion
     place::Int                               # the place of the next read to compare
     has_news::Bool                           # its computation can come further than before: it did not start yet, or a question that it needed got its answer
     first::Int                               # the place in `Worker.open` of the first question that it waits for, also through other ones, or its own place when there is none before it
+    solution::Int                            # the question about the solution of the circle whose questions stand in `Worker.open` from this one on, or 0
 end
 
 const NO_RECORD = -1
@@ -121,13 +122,34 @@ const NO_RECORD = -1
 const INSIDE_LIMIT = 16
 
 function make_open_question(number::Int, place::Int)
-    return OpenQuestion(number, Int[], 0, 1, true, place)
+    return OpenQuestion(number, Int[], 0, 1, true, place, 0)
 end
 
 # A method that takes a closure of the method `owner`, so its own answer waits for the check of this method.
 struct ClosureTaker
     owner::Int
     method::Int
+end
+
+# The questions of a circle, whose answers are found in rounds (`Circle.gl`).
+struct CircleMembers
+    circle::String                           # the hash of their list
+    kinds::Vector{Int}
+    names::Vector{Int}
+    places::NumberMap                        # for the number of each question, its place in the lists
+end
+
+# The computation of an answer in one round of a circle.
+mutable struct Round
+    number::Int                              # the round, or 0 outside of each round
+    kind::Int                                # the kind of the question
+    members::CircleMembers
+    reads::Vector{Int}                       # the places of the questions of the circle that it read
+    is_unknown::Bool                         # it needs an answer that no round knows yet
+end
+
+function make_no_round()
+    return Round(0, 0, CircleMembers("", Int[], Int[], make_number_map()), Int[], false)
 end
 
 # The state of the computations that one worker runs now, one inside the other. The rest of `Program` is about the program itself: its questions and their answers. So the answers do not
@@ -151,10 +173,16 @@ mutable struct Worker
     part_marks::Vector{UInt8}                # a function of the compiler writes 1 into its byte when it starts
     open_places::Vector{Int}                 # for each question, its place in `open`, or 0
     question_marks::Vector{Int}              # for each question, the newest mark that a walk over many questions gave to it, or 0
+    round::Round                             # the round that the innermost computation belongs to, or `no_round`
+    no_round::Round
+    known_circles::Vector{CircleMembers}     # the circles whose questions this worker knows
+    circle_numbers::NumberMap                # for the name of the list of each one, its place in `known_circles`
 end
 
 function make_worker()
-    return Worker(Vector{Int}[], Int[], 0, 0, Int[], make_number_map(), Int[], ClosureTaker[], false, Int[], false, 0, OpenQuestion[], Int[], false, UInt8[], Int[], Int[])
+    no_round = make_no_round()
+    return Worker(Vector{Int}[], Int[], 0, 0, Int[], make_number_map(), Int[], ClosureTaker[], false, Int[], false, 0, OpenQuestion[], Int[], false, UInt8[], Int[], Int[], no_round, no_round, CircleMembers[],
+                  make_number_map())
 end
 
 # The questions about one program, which can change. After a change, `update_program!` finds the answers again.
@@ -263,6 +291,8 @@ end
 function ask(program::Program, kind::Int, name::Int)
     if program.worker.needed != 0 && program.worker.is_in_circle && is_in_chain(kind)
         return ""
+    elseif program.worker.round.number != 0 && is_in_chain(kind)
+        return ask_in_round!(program, kind, name)
     end
     number = find_question(program, kind, name)
     is_known = number != 0 && has_known_answer(program, number)
@@ -359,6 +389,9 @@ end
 # gets no text then, and it still reads the question: when an edit gives a function outside of the circle another answer, this function can belong to the circle.
 function ask_also(program::Program, kind::Int, name::Int)
     needed = program.worker.needed
+    if program.worker.round.number != 0 && is_in_chain(kind)
+        return ask(program, kind, name)
+    end
     if needed != 0 && program.worker.is_in_circle && is_in_chain(kind)
         add_read!(program, get_question!(program, kind, name))
         return ""
@@ -467,6 +500,8 @@ function search_answer!(program::Program, number::Int)::Bool
             if length(worker.path) > path_length
                 worker.open[worker.path[length(worker.path)]].has_news = true
             end
+        elseif top.solution != 0 && get_question_state(program, top.solution) == STATE_VALID
+            finish_circle!(program, place)
         elseif top.has_news
             top.has_news = false
             clear_also_needed!(program)
@@ -629,6 +664,10 @@ function compare_reads!(program::Program, open::OpenQuestion, reads::Vector{Int}
             end
         end
     end
+    if last > 3 && program.questions[reads[1]].kind == ASK_BODY && has_slot_start(program.names, program.questions[reads[1]].name, SOLUTION_START)
+        # An answer of a circle: the solution and the answer of the last round say all.
+        last = 3
+    end
     while open.place <= last
         read = reads[open.place]
         question = program.questions[read]
@@ -681,6 +720,8 @@ end
 function compute_record!(program::Program, number::Int)::Record
     question = program.questions[number]
     searches_inside = program.worker.searches_inside
+    round = program.worker.round
+    program.worker.round = program.worker.no_round
     program.worker.searches_inside = can_search_inside(program, question.kind)
     push!(program.worker.open_reads, place_beside(program, Int[]))
     push!(program.worker.open_marks, start_mark!(program))
@@ -692,9 +733,11 @@ function compute_record!(program::Program, number::Int)::Record
         text = compute_text(program, question.kind, question.name)
     end
     program.worker.searches_inside = searches_inside
+    program.worker.round = program.worker.no_round
     if length(program.part_names) > 0 && question.kind != ASK_COMPILER_PARTS
         ask(program, ASK_COMPILER_PARTS, find_marked_parts!(program, question.kind))
     end
+    program.worker.round = round
     pop!(program.worker.open_marks)
     # A record lives as long as its question, so it has no room for other reads.
     open_reads = pop!(program.worker.open_reads)
@@ -808,8 +851,8 @@ function compute_compared_questions!(program::Program, place::Int)
     return is_found
 end
 
-# The open questions from a place on wait for each other, and have each answer that they need from other questions. Each of them gets an answer that says so. These answers have
-# no record, because they come from all of them together.
+# The open questions from a place on wait for each other, and have each answer that they need from other questions. When the body of a function is one of them, the result types of these
+# functions come from the rounds of `Circle.gl`. Otherwise, or when the rounds find no end, each question gets an answer that says that they wait for each other.
 function answer_circle!(program::Program, place::Int)
     worker = program.worker
     if compute_compared_questions!(program, place)
@@ -824,8 +867,19 @@ function answer_circle!(program::Program, place::Int)
         remove_open_questions!(worker, place + 1)
         worker.open[place].has_news = true
         worker.open[place].first = place
+        worker.open[place].solution = 0
         return
     end
+    plain = list_plain_questions(program, numbers)
+    if (has_body_question(program, plain) || length(plain) < length(numbers)) && start_rounds!(program, place, plain)
+        return
+    end
+    answer_with_errors!(program, place, plain)
+end
+
+# Give each of some questions that wait for each other an answer that says so. These answers have no record, because they come from all of them together.
+function answer_with_errors!(program::Program, place::Int, numbers::Vector{Int})
+    worker = program.worker
     start_circle!(program, numbers)
     computations = Record[]
     for number in numbers
@@ -1571,7 +1625,9 @@ end
 function compute_text(program::Program, kind::Int, name::Int)::String
     requires(kind >= 1 && kind <= KIND_COUNT)
     requires(name >= 1 && name <= length(program.names.texts))
-    if kind == ASK_TREE
+    if is_in_chain(kind) && is_circle_name(program.names, name)
+        return compute_circle_text(program, kind, name)
+    elseif kind == ASK_TREE
         return compute_tree(program, name)
     elseif kind == ASK_LAYOUT
         return compute_layout(program, name)

@@ -313,7 +313,11 @@ end
 
 # The number of the answer about a body before the edit, for a reader with a number of the store, or 0 for each other question and for the body of a closure.
 function find_old_body_answer!(program::Program, reader::Int)
-    if !is_body_kind(rem(reader, KIND_ROOM)) || is_closure_slot(program.names, load_name!(program, div(reader, KIND_ROOM)))
+    if !is_body_kind(rem(reader, KIND_ROOM))
+        return 0
+    end
+    name = load_name!(program, div(reader, KIND_ROOM))
+    if is_circle_name(program.names, name) || is_closure_slot(program.names, name)
         return 0
     end
     return read_state(program.store, reader).answer
@@ -473,7 +477,7 @@ function read_caller!(search::CallerSearch, reader::Int)
     end
     program = search.bound.program
     question = program.questions[reader]
-    if !is_body_kind(question.kind) || get_question_state(program, reader) != STATE_VALID || !is_program_function(program.names, question.name)
+    if !is_checked_body(program, reader) || !is_program_function(program.names, question.name)
         return false
     end
     set_value!(search.read_answers, reader, 1)

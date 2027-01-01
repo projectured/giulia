@@ -143,7 +143,7 @@ const COMPILER_PARTS = [
     "the random numbers" => (["Random"], ["TestProgramTest", "RandomTest", "TestRunTest"]),
     "the files" => (["File"], ["TestProgramTest", "FileTest"]),
     "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "ListCall", "LlvmTuple"], ["TestProgramTest", "ListPushTest", "LanguageListTest", "TupleTest", "NamedTupleTest", "PairTest"]),
-    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "PrecompileLine", "StructStep", "Cycle", "Bound", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "KeptBoundTest", "QuestionTest", "MergeTest"]),
+    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "PrecompileLine", "StructStep", "Cycle", "Circle", "Bound", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "KeptBoundTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "MadeType", "ArrayType", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "StructCheckTest", "TextLengthTest", "OpenArrayTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."

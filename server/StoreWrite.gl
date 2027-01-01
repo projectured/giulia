@@ -497,8 +497,8 @@ end
 function list_reached_slots!(program::Program, order::StateOrder, number::Int, has_own_property::Bool)
     names = program.names
     question = program.questions[number]
-    if get_question_state(program, number) != STATE_VALID
-        return Int[]
+    if get_question_state(program, number) != STATE_VALID || is_circle_name(names, question.name)
+        return Int[]                         # the answers about the functions of a circle name what the rounds reach
     elseif question.kind == ASK_RESULT_TYPE
         if has_slot_start(names, question.name, SELECT_SLOT_START)
             return list_unasked_codes(program, get_inner_slot(names, question.name), get_answer_text!(program, question.answer))
