@@ -41,7 +41,11 @@ function change_program(program::Int)
         throw(ChangeException(reason))
     end
     start = Int(time_ns())
-    reason = use_program!(() -> change_to_program!(new_code, program, start), new_code)::String
+    # The comparison with a version that this process did not prepare can take long.
+    if !has_program_version(new_code, program)
+        call_hook_before_compiler(new_code, nothing)
+    end
+    reason = run_after_first_call(() -> use_program!(() -> change_to_program!(new_code, program, start), new_code), new_code)::String
     if reason != ""
         throw(ChangeException(reason))
     end
@@ -67,13 +71,20 @@ function has_stored_program(database::Int, number::Int)::Bool
     return read_first_number(database, combine_texts(["SELECT COUNT(*) FROM programs WHERE number = ", make_number_text(number)])) != 0
 end
 
+function has_program_version(new_code::NewCode, program::Int)::Bool
+    for version in new_code.versions
+        if version.program == program
+            return true
+        end
+    end
+    return false
+end
+
 # Why a number that no version of this process has can not be one of its versions, or "". The program of another branch does not have a function that waits here. The comparison with such a program would
 # look at almost each function.
 function find_foreign_program!(new_code::NewCode, program::Int)::String
-    for version in new_code.versions
-        if version.program == program
-            return ""
-        end
+    if has_program_version(new_code, program)
+        return ""
     end
     if !has_stored_program(new_code.own.database, program)
         return combine_texts(["the store has no program ", make_number_text(program)])
@@ -444,6 +455,8 @@ end
 function write_change!(new_code::NewCode, place::Int, change::TableChange, constants::ConstantStates, versions::Vector{Int}, shared::Vector{SharedCodes}, process_names::ProcessNames, has_other_names::Bool)
     process = new_code.process
     table = process.tables[1]
+    # The hook had its first call before the change, and a function that it uses can be another one now.
+    new_code.ready_hook = nothing
     new_code.change_count += 1
     new_code.versions[place].last_use = new_code.change_count
     note_types!(new_code, place, change.slots, change.numbers, change.codes)

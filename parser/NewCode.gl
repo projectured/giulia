@@ -98,6 +98,7 @@ mutable struct NewCode
     type_codes::Vector{Any}                  # the code that names it, or `nothing`
     is_reading::Bool                         # whether a read of the store is open
     is_editing::Bool                         # whether an edit of the program is not at its end, or a hook runs before the compiler starts
+    ready_hook::Any                          # the `CodeHook` that had its first call before the work of now, or `nothing`
     versions::Vector{ProgramVersion}         # the first one is that of the file
     now::Int                                 # the place of the version that runs
     states::VersionStates
@@ -134,7 +135,7 @@ function open_new_code()
     open_llvm()
     ccall((:add_missing_entries, RUNTIME), Cvoid, ())
     return NewCode(own, make_store(), make_no_version(), make_no_version(), make_code_machine(find_processor()), make_text_table(), make_process_code(),
-                   make_text_table(), Int[], Int[], RequestCode[], make_number_map(), Any[], false, false, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
+                   make_text_table(), Int[], Int[], RequestCode[], make_number_map(), Any[], false, false, nothing, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
                    ChangeFacts(0, 0, 0, 0), 0, "", 0)
 end
 

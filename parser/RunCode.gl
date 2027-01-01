@@ -91,13 +91,14 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
     types = list_given_types(given)
     key = make_known_key(used_names, types, text)
     known = find_number(new_code.known_codes, key)
+    code_hook = make_code_hook(hook)
     if known == 0
-        call_hook_before_compiler(new_code, hook)
+        call_hook_before_compiler(new_code, code_hook)
     end
-    return run_with_hook(hook) do
+    return run_with_hook(code_hook) do
         number = known
         if number == 0
-            add_given_code!(new_code, key, variable, used_names, types, text)
+            run_after_first_call(() -> add_given_code!(new_code, key, variable, used_names, types, text), new_code)
             number = find_number(new_code.known_codes, key)
         end
         run_known_code(new_code, number, given)
@@ -129,37 +130,52 @@ end
 
 const HOOK_KEY = "hook"                      # each other key has a new line
 
-# Do some work and give its result. The program calls `hook()` about each 10 ms until the end of the work. Without a hook, it is `nothing`.
+function make_code_hook(hook::Any)
+    return hook === nothing ? nothing : CodeHook(hook, true)
+end
+
+# Do some work and give its result. The program calls the `CodeHook` about each 10 ms until the end of the work. Without a hook, it is `nothing`.
 function run_with_hook(work::Any, hook::Any)::Any
     if hook === nothing
         return work()
     end
     start_hook!()
-    running = CodeHook(hook, true)
     try
-        return with(CODE_HOOK => running) do
+        return with(CODE_HOOK => hook) do
             return work()
         end
     finally
-        running.is_running = false
+        (hook::CodeHook).is_running = false
         ccall((:end_code_hook, RUNTIME), Cvoid, ())
     end
 end
 
 # Call the hook of a work, when there is one, before the compiler starts. What the hook calls for the first time gets its machine code here, because a function can not get it while the compiler works. The
 # hook can not use the compiler in this call either. A work without a hook, which runs in new code with a hook, has the hook of that code, but not where no check calls it: in a `finally` and in `disable_sigint`.
+# After the call, the hook is ready for the work that the caller does in `run_after_first_call`.
 function call_hook_before_compiler(new_code::NewCode, hook::Any)
     new_code.is_editing = true
     try
-        if hook !== nothing
-            call_hook_alone(hook)
-        elseif ccall((:get_stop_delays, RUNTIME), Int, ()) == 0
-            call_hook()
+        if hook === nothing && ccall((:get_stop_delays, RUNTIME), Int, ()) == 0
+            hook = CODE_HOOK[]
+        end
+        if hook isa CodeHook && hook.is_running
+            call_hook_alone(hook.call)
+            new_code.ready_hook = hook
         end
     finally
         new_code.is_editing = false
     end
     return
+end
+
+# Do the work behind a `call_hook_before_compiler`. At its end, no hook is ready, also when the work throws.
+function run_after_first_call(work::Any, new_code::NewCode)::Any
+    try
+        return work()
+    finally
+        new_code.ready_hook = nothing
+    end
 end
 
 # A hook, or another task, can not use the compiler while it works.
@@ -183,11 +199,15 @@ function start_hook!()
     return
 end
 
-# Call the hook of the code that this task runs, when there is one.
+# Call the hook of the code that this task runs, when there is one. While the compiler works, only a hook gets a call that had its first call before this work (`call_hook_before_compiler`). Each check calls the hook here,
+# so this holds for each way into the compiler, also for those without a first call: the types of the given values, and a function that waits for its machine code.
 function call_hook()
     hook = CODE_HOOK[]
     if hook isa CodeHook && hook.is_running
-        call_hook_alone(hook.call)
+        new_code = get_new_code()
+        if !new_code.is_reading && !new_code.is_editing || new_code.ready_hook === hook
+            call_hook_alone(hook.call)
+        end
     end
     return
 end
@@ -447,11 +467,7 @@ function find_type_code!(new_code::NewCode, type::Any)::Any
     end
     place = find_value(new_code.type_places, number)
     if place == 0
-        # This read comes before the first call of the hook, so no check calls the hook of the code around this code here.
-        type_code = with(CODE_HOOK => nothing) do
-            return read_type_code!(new_code, number)
-        end
-        push!(new_code.type_codes, type_code)
+        push!(new_code.type_codes, read_type_code!(new_code, number))
         place = length(new_code.type_codes)
         set_value!(new_code.type_places, number, place)
     end
