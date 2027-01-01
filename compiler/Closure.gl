@@ -581,6 +581,9 @@ function find_scan_variable(scan::ClosureScan, name::Int)
 end
 
 function scan_node!(scan::ClosureScan, node::Node)
+    if node.kind == NODE_CALL && starts_task(node.name)
+        open_task_values!(scan.names, node)
+    end
     if node.kind == NODE_NAME
         note_use!(scan, node.name)
         if is_late_read(node)
@@ -600,6 +603,12 @@ function scan_node!(scan::ClosureScan, node::Node)
         end
         if has_written_type(node)
             scan.types[find_scan_variable(scan, node.children[1].name)] = node.children[3]
+        elseif has_typed_places(node)
+            for index in 1:length(node.children[3].children)
+                if node.children[3].children[index].kind != NODE_NONE
+                    scan.types[find_scan_variable(scan, node.children[1].children[index].name)] = node.children[3].children[index]
+                end
+            end
         end
         for place in list_given_places(node)
             if place.kind != NODE_NAME

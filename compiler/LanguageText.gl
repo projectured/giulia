@@ -706,6 +706,29 @@ const NUMBER_FUNCTIONS = """
         end
         throw(refuse_round(value))
     end
+
+    function take_digit_count(digits::Any, keyword::String)::Int
+        if digits isa Int
+            return digits
+        elseif digits isa Int32
+            return Int(digits)
+        elseif digits isa Int16
+            return Int(digits)
+        elseif digits isa Int8
+            return Int(digits)
+        elseif digits isa UInt64
+            return Int(digits)
+        elseif digits isa UInt32
+            return Int(digits)
+        elseif digits isa UInt16
+            return Int(digits)
+        elseif digits isa UInt8
+            return Int(digits)
+        elseif digits isa Bool
+            return Int(digits)
+        end
+        throw(TypeError(Symbol("keyword argument"), keyword, Union{Nothing,Integer}, digits))
+    end
     """
 
 # The text with the methods that the language has of a function, or "".

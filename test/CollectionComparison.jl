@@ -19,7 +19,7 @@ const BODY_FUNCTIONS = """
 
     function write_keys(io, names...)
         for name in names
-            print(io, name, "=", get(io, name, "none"), " ")
+            print(io, name, "=", get(io, name, "none"), haskey(io, name) ? " " : "? ")
         end
     end
 

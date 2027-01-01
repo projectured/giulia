@@ -61,6 +61,27 @@ const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defi
                 @test code == 1 && contains(answer, "the program has the compiler of another version of Giulia, so it can not run new code; `giulia merge giulia-compiler <branch> --known --with-used` brings")
             end
         end
+        # The program has only what the build looks at. It stands for a program with the whole compiler, whose text is 5 MB.
+        @testset "the build names a way that helps when a merge can not change the compiler, and looks at each compiler of a program" begin
+            with_new_server(store) do send
+                build() = send("build", "text", "start()", joinpath(store, "text"); limit = 120)
+                give(text) = @test first(send("set", "text"; input = text)) == 0
+                @test first(send("branch", "text", "main")) == 0
+                give("const COMPILER_HASH = \"another version\"\n\nfunction open_own_store()\n    return 1\nend\n\nfunction start()\n    println(open_own_store())\n    return\nend\n")
+                @test first(send("merge", "giulia-compiler", "text", "--known", "--with-used")) == 0
+                code, answer = build()
+                @test code == 1 && contains(answer, "its compiler came in as a text, so a merge can not change it. Give the branch its text without the groups that `giulia list giulia-compiler --all` names") || (println(answer); false)
+                # A second compiler beside the first one.
+                @test first(send("merge", "giulia-compiler", "text", "--only", "open_own_store", "COMPILER_HASH", "--with-used")) == 0
+                code, answer = build()
+                @test code == 1 && contains(answer, r"The other version is that of COMPILER_HASH[₀-₉]+") || (println(answer); false)
+                name = match(r"COMPILER_HASH[₀-₉]+", answer).match
+                hash = match(r"COMPILER_HASH = (?:\\\\)?\\?\"([^\"\\]+)", last(send("show", "giulia-compiler", "COMPILER_HASH")))[1]
+                give("const $name = \"$hash\"\n")
+                code, answer = build()
+                @test code == 0 || (println(answer); false)
+            end
+        end
         # Such a check comes from a newer server. Its answers do not hold in the program: here it says that each function gives a text.
         @testset "a program takes no answer from a check of another compiler" begin
             run_store_query(store, "INSERT INTO compilers VALUES (1000, 'another version', '')")

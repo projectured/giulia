@@ -67,7 +67,7 @@ run_code(code, (; rate); hook)
   because `run_code` has effects outside of the program. The work of the compiler at a first call is no part of a computation either, and the
   values that it makes do not count for a method with `declares(!makes)` or `makes(...)`. The values of a hook do not count either, but for one case: when the hook throws and the
   method catches the exception, the values that the hook made before it count for the method.
-- **The first call comes before the compiler starts,** when the process does not know the code yet. In this call, each function that the hook uses can still get its machine code. So a program that
+- **The first call comes before the compiler starts,** when the process does not know the code yet. No check calls the hook earlier, also when `run_code` needs more than 10 ms to prepare the code. In this call, each function that the hook uses can still get its machine code. So a program that
   [changed itself](program-change.md) draws its next picture with the new functions. Later, a hook that takes a new way while the compiler works can need a function that only the last change or new code brought. This
   call throws an exception, which stops the code. The next try of the same code works, when the hook calls the function first. For a code that the process knows, the compiler does not work, and there is no such call.
 - **A hook must be short.** It must not wait, change what the code reads, or use the compiler while it works. For the last case, `run_code`, `edit_program` and `change_program` throw an exception.
@@ -116,6 +116,16 @@ giulia merge giulia-compiler main --only run_code parse_code --with-used
   ```
   giulia merge giulia-compiler main --known --with-used
   ```
+
+- **A merge can not change a compiler that came into the branch as a text,** for example with the text of a program from another store. A merge compares the numbers of the things, and a text gives each thing a new number. The
+  message of `giulia build` then names another way: give the branch its text without the groups of the compiler, and bring the compiler again. `giulia list giulia-compiler --all` names these groups.
+
+  ```
+  giulia set main --whole < text-without-these-groups
+  giulia merge giulia-compiler main --only run_code parse_code --with-used
+  ```
+
+- **Each compiler in the program must be that of the server.** A program can have two, when a merge with `--only` brings one beside the other. The message names the constant with the wrong hash, such as `COMPILER_HASH₉₆₀₀`.
 
 ## The names of the compiler
 

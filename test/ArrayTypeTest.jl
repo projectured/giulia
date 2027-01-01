@@ -181,3 +181,26 @@ end
     @test (stopped.outcome, stopped.text) ==
           (Giulia.stopped, "an array without a written type, such as `Any[...]`, for values of the types Shelf{Int64, Int64} and Shelf{Float64, Int64} is not in the language yet")
 end
+
+@testset "a list from a rule with pairs of two types has a type with an open last part, which a method can take" begin
+    program = """
+        make_pairs(values::Vector{Any}) = [:a => value for value in values]
+        pick(items::Vector{Pair{Symbol}}) = "open pairs"
+        pick(items::Vector{Pair{Symbol,Int}}) = "pairs with an Int"
+        pick(items::Any) = "other"
+        find_first(items::Vector{<:Pair{A}}) where {A} = string(A)
+        find_second(items::Vector{Pair{A,B}}) where {A,B} = string(B)
+        find_second(items::Vector) = "no exact type"
+        function run_pairs(text::String)
+            items = make_pairs(Any[1, text])
+            push!(items, :c => 2.5)
+            return string(typeof(items), typeof(items) === Vector{Pair{Symbol}}, items isa Vector{Pair{Symbol}}, items isa Vector{Pair{Symbol,Any}}, items isa Vector{<:Pair}, pick(items), pick(make_pairs(Any[1, 2])), find_first(items),
+                          find_second(items), find_second(make_pairs(Any[1, 2])), items[2].second, typeof(copy(items)), items)
+        end
+        """
+    for is_direct in (false, true)
+        compiled = compile_program(ARRAY_TYPE_LIBRARY * program; is_direct, starts = RUN_FUNCTIONS)
+        @test find_differences(compiled, program, ["run_pairs" => "b"]) == []
+        free_program!(compiled.questions)
+    end
+end

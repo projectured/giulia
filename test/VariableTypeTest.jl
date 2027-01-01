@@ -66,22 +66,32 @@ const VARIABLE_FORMS = [
     (type, a, b) -> "    x::$type = $a\n    try\n        x = $b\n    catch\n        return string(\"kept \", describe(x))\n    end\n    return describe(x)\n",
 ]
 
+"The same for an argument, which has the value `b` of the call before it gets a value with the type. `change_0` gets the number of its program."
+const ARGUMENT_FORMS = [
+    (type, a, b) -> "    return change_0($b, text)\nend\nfunction change_0(x, text)\n    before = describe(x)\n    x::$type = $a\n    return string(before, \", \", describe(x))\n",
+    (type, a, b) -> "    return change_0($b, text)\nend\nfunction change_0(x, text)\n    if length(text) > 5\n        x::$type = $a\n    end\n    return describe(x)\n",
+    (type, a, b) -> "    return change_0($b, text)\nend\nfunction change_0(x, text)\n    texts = String[]\n    for index in 1:3\n        push!(texts, describe(x))\n        x::$type = index == 2 ? x : $a\n        push!(texts, describe(x))\n        x = $b\n    end\n    return join_texts([texts; describe(x)], \", \")\n",
+    (type, a, b) -> "    change = (x, y) -> begin\n        before = describe(x)\n        x::$type = $a\n        y = x\n        x = $b\n        return string(before, \", \", describe(y), \", \", describe(x))\n    end\n    return change($b, 1)\n",
+    (_, a, b) -> "    return change_0($b, text)\nend\nfunction change_0(x, text)\n    before = describe(x)\n    x::Any = $a\n    read = () -> describe(x)\n    first = read()\n    x = $b\n    return string(before, \", \", first, \", \", read())\n",
+    (type, a, b) -> "    return change_0(text; x = $b)\nend\nfunction change_0(text; x = 5)\n    before = describe(x)\n    x::$type = $a\n    return string(before, \", \", describe(x))\n",
+]
+
 "Random programs of the forms. With `is_open`, the compiler does not know the types of the values."
-function draw_variable_programs(random, count; is_open)
+function draw_variable_programs(random, count; is_open, forms = VARIABLE_FORMS)
     return map(1:count) do _
         type = rand(random, VARIABLE_TYPES)
         values = type == "Real" ? filter(!=("'c'"), VARIABLE_VALUES) : VARIABLE_VALUES
         a, b = rand(random, values), rand(random, values)
-        return is_open ? rand(random, VARIABLE_FORMS)(type, "hide($a)", "hide($b)") : rand(random, VARIABLE_FORMS)(type, a, b)
+        return is_open ? rand(random, forms)(type, "hide($a)", "hide($b)") : rand(random, forms)(type, a, b)
     end
 end
 
 "The programs whose result is not that of stock Julia, with both results, and the errors of those that the compiler refuses, each with the program."
 function find_variable_differences(bodies)
-    functions = ["run_$index" => "function run_$index(text::String)\n$(body)end\n" for (index, body) in enumerate(bodies)]
+    functions = ["run_$index" => replace("function run_$index(text::String)\n$(body)end\n", "change_0" => "change_$index") for (index, body) in enumerate(bodies)]
     errors = find_errors(ask_about(VARIABLE_LIBRARY * VARIABLE_PROGRAM * join(last.(functions))))
-    get_body(name) = bodies[parse(Int, chopprefix(name, "run_"))]
-    refused = [get_body(chopsuffix(error[1], "(String)")) => error[3] for error in errors]
+    get_body(name) = bodies[parse(Int, match(r"\d+", name).match)]
+    refused = [get_body(error[1]) => error[3] for error in errors]
     kept = [(name, text) for (name, text) in functions if get_body(name) ∉ first.(refused)]
     found = find_differences(VARIABLE_PROGRAM * join(last.(kept)), [name => "ab" for (name, _) in kept]; known_text = VARIABLE_LIBRARY, time_limit = 60.0)
     return [(get_body(call[1]), expected[2], result.text) for (call, expected, result) in found], refused
@@ -100,6 +110,15 @@ const VARIABLE_PROGRAM_COUNT = parse(Int, get(ENV, "VARIABLE_PROGRAMS", "300"))
     julia = define_in_julia(VARIABLE_PROGRAM * join("function run_$index(text::String)\n$(body)end\n" for (index, (body, _)) in enumerate(refused)))
     results = [run_in_julia(julia, "run_$index", "ab") for index in eachindex(refused)]
     @test [body for ((body, _), result) in zip(refused, results) if !(result[3] in ("MethodError", "InexactError")) && !startswith(result[2], "kept ") && !contains(body, "if length(text)")] == []
+    for is_open in (true, false)
+        different, refused = find_variable_differences(draw_variable_programs(MersenneTwister(3), VARIABLE_PROGRAM_COUNT; is_open, forms = ARGUMENT_FORMS))
+        @test different == []
+        julia = define_in_julia(VARIABLE_PROGRAM * join(replace("function run_$index(text::String)\n$(body)end\n", "change_0" => "change_$index") for (index, (body, _)) in enumerate(refused)))
+        results = [run_in_julia(julia, "run_$index", "ab") for index in eachindex(refused)]
+        # A value of a union is an error when one of its members has no `convert` to the type, as in the text `convert(Int, value)`.
+        @test [(body, message) for ((body, message), result) in zip(refused, results) if !(result[3] in ("MethodError", "InexactError")) && !contains(body, "if length(text)") && !contains(body, "find_sizes")] == []
+        @test !is_open || refused == []
+    end
 end
 
 @testset "the type of a variable can name a type parameter" begin
@@ -183,7 +202,13 @@ end
     @test find_messages(["limit::Any = 1", "limit::Any = 2", "return limit"]) == [message]
     @test find_messages(["if count > 1", "    limit::Any = 1", "else", "    limit::Any = 2", "end", "return limit"]) == [message]
     @test find_messages(["limit::Any = 1", "change = () -> begin", "    limit::Any = 2", "    return nothing", "end", "return change()"]) == [message]
-    @test find_messages(["count::Any = 2", "return count"]) == [replace(message, "limit" => "count")]
+    # An argument takes a type at its first assignment. Two types, a place in a tuple and another variable with its name are an error, and so is a closure with the argument and another type than `Any`.
+    @test find_messages(["count::Any = text", "return count"]) == find_messages(["count::Float64 = 2", "count += 1", "return count"]) == []
+    @test find_messages(["count::Any = 2", "count::Any = 3", "return count"]) == fill(replace(message, "limit" => "count"), 2)
+    for lines in (["count = 2", "count::Float64 = 2", "return count"], ["count::Float64 = 2", "count, other = 1, 2", "return count"], ["count::Float64 = 2", "let count = 1", "    count = 2", "end", "return count"],
+                  ["count::Float64 = 2", "change = () -> begin", "    count = 5", "    return nothing", "end", "change()", "return count"])
+        @test (lines, find_messages(lines)) == (lines, [replace(message, "limit" => "count")])
+    end
     # The variables of two loops and of two closures are different ones.
     @test find_messages(["for index in 1:2", "    limit::Any = 1", "end", "for index in 1:2", "    limit::Real = 1", "end", "return count"]) == []
     # A variable of the function is the one of its loops too.

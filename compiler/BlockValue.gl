@@ -31,6 +31,9 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
         child = node.children[index]
         # Most nodes are names and literals, which have no children. An empty block is the only other node without them that this function changes.
         if length(child.children) > 0 || child.kind == NODE_BLOCK
+            if child.kind == NODE_CALL && starts_task(child.name)
+                open_task_values!(names, child)
+            end
             if child.kind == NODE_LET || child.kind == NODE_LOCAL
                 child = make_plain_statement(names, child)
                 node.children[index] = child
@@ -47,7 +50,7 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
                 child = make_shape_steps(names, child)
                 count = count + 1
                 node.children[index] = child
-            elseif child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_TUPLE && has_inner_tuple(child.children[1])
+            elseif child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_TUPLE && (has_inner_tuple(child.children[1]) || has_typed_places(child))
                 child = make_place_node(child, NODE_BLOCK, 0, list_part_steps(names, child))
                 node.children[index] = child
             elseif child.kind == NODE_FOR && child.name == 0 && has_inner_tuple(child.children[3])
@@ -125,6 +128,36 @@ function has_outer_value(names::TextTable, node::Node)
     return has_one_name(value, assigned)
 end
 
+# A `$value` in a task is the value from before the task starts, as in Julia. `@async send!(link, $count)` is
+#
+#     let W = count; @async send!(link, W) end
+#
+# where `W` is a hidden variable. A task without a `$` stays as it is. The scan of the closures reads the tree of the text, so it makes the same change.
+function open_task_values!(names::TextTable, task::Node)
+    variables = Node[]
+    take_task_values!(variables, names, task.children[1])
+    if length(variables) > 0
+        inner = make_place_node(task, NODE_CALL, task.name, task.children)
+        task.kind = NODE_LET
+        task.name = 0
+        task.children = [make_place_node(task, NODE_LIST, 0, variables), make_place_node(task, NODE_BLOCK, 0, [inner])]
+    end
+end
+
+# Put a hidden variable into the place of each `$value`. A task or a macro in the task has the `$` in its own code.
+function take_task_values!(variables::Vector{Node}, names::TextTable, node::Node)
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_KEPT && child.name == NAME_DOLLAR
+            name = get_number!(names, combine_texts([HIDDEN_NAME_START, "of node ", make_number_text(child.number)]))
+            push!(variables, make_hidden_assignment(child, name, child.children[1]))
+            node.children[index] = make_place_node(child, NODE_NAME, name, Node[])
+        elseif child.kind != NODE_QUOTE && child.kind != NODE_MACRO_CALL && !(child.kind == NODE_CALL && starts_task(child.name))
+            take_task_values!(variables, names, child)
+        end
+    end
+end
+
 # The block for a `local`. Its variables belong to the scope around it, so this block is no scope.
 function make_local_block(names::TextTable, node::Node)
     steps = Node[]
@@ -142,7 +175,10 @@ function add_variable_steps!(steps::Vector{Node}, names::TextTable, variable::No
     end
     types = Node[]
     assignment = variable
-    if variable.kind == NODE_TYPED_NAME
+    if has_typed_places(variable)
+        add_typed_places!(steps, names, variable)
+        return
+    elseif variable.kind == NODE_TYPED_NAME
         push!(types, variable.children[1])
     elseif variable.kind == NODE_ASSIGNMENT && has_written_type(variable)
         push!(types, variable.children[3])
@@ -156,6 +192,19 @@ function add_variable_steps!(steps::Vector{Node}, names::TextTable, variable::No
     end
 end
 
+# The same for `local name, other::Type = value`, where each name has the type of its place.
+function add_typed_places!(steps::Vector{Node}, names::TextTable, variable::Node)
+    for index in 1:length(variable.children[3].children)
+        place = variable.children[1].children[index]
+        type = variable.children[3].children[index]
+        if !is_unused_name(names, place.name)
+            types = type.kind == NODE_NONE ? Node[] : [type]
+            push!(steps, make_place_node(variable, NODE_LOCAL, place.name, types))
+        end
+    end
+    push!(steps, make_place_node(variable, NODE_ASSIGNMENT, 0, [variable.children[1], variable.children[2]]))
+end
+
 # Add the statement that gives the value of a new variable to a hidden one, and return the new variable with the hidden one as its value.
 function keep_new_value!(steps::Vector{Node}, names::TextTable, variable::Node)
     value = variable.children[2]
@@ -164,6 +213,66 @@ function keep_new_value!(steps::Vector{Node}, names::TextTable, variable::Node)
     children = copy(variable.children)
     children[2] = make_place_node(value, NODE_NAME, hidden, Node[])
     return make_place_node(variable, NODE_ASSIGNMENT, 0, children)
+end
+
+# ------------------------------------------------------------------------------------------------------------------- the written type of an argument
+
+# An argument can get a type at an assignment, as in `size::Float64 = measure(size)`. In Julia, this type is one for each value that the method gives the argument, and the value of the call stays as it is.
+# So each assignment to it changes its value: `size = convert(Float64, measure(size))`. `Any` changes no value. The `target` 1 of the written type says that the tree has these changes.
+function convert_argument_values!(tree::Node)
+    typed = Node[]
+    collect_typed_assignments!(typed, tree.children[3])
+    if length(typed) == 0
+        return
+    end
+    for argument in tree.children[1].children
+        name = get_argument(argument).name
+        own = Node[]
+        for assignment in typed
+            if assignment.children[1].name == name
+                push!(own, assignment)
+            end
+        end
+        found = Node[]
+        # Two types for one variable are an error in Julia too. The type stands at the first assignment.
+        if length(own) == 1 && (own[1].children[3].name == NAME_ANY || collect_own_assignments!(found, tree.children[3], name) && found[1] === own[1])
+            own[1].children[3].target = 1
+            for assignment in found
+                assignment.children[2] = make_place_node(assignment, NODE_CALL, NAME_CONVERT, [copy_tree(own[1].children[3]), assignment.children[2]])
+            end
+        end
+    end
+end
+
+# Add each assignment `name::Type = value` outside of the closures. Each closure gets the change for its own arguments.
+function collect_typed_assignments!(found::Vector{Node}, node::Node)
+    for child in node.children
+        if has_written_type(child)
+            push!(found, child)
+        end
+        if child.kind == NODE_CLOSURE
+            convert_argument_values!(child)
+        elseif length(child.children) > 0 && child.kind != NODE_QUOTE && child.kind != NODE_MACRO_CALL
+            collect_typed_assignments!(found, child)
+        end
+    end
+end
+
+# Add the assignments to a variable. Return false when one is in a tuple of places or in a closure, or when a scope has another variable with this name: then the type stays an error.
+function collect_own_assignments!(found::Vector{Node}, node::Node, name::Int)::Bool
+    count = length(found)
+    for child in node.children
+        if child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_NAME && child.children[1].name == name
+            push!(found, child)
+        elseif child.name == name && (child.kind == NODE_LOCAL || child.kind == NODE_FOR || child.kind == NODE_TRY) ||
+               (child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_TUPLE || child.kind == NODE_LIST) && has_one_name(child, [name])
+            return false
+        end
+        if !collect_own_assignments!(found, child, name)
+            return false
+        end
+    end
+    return node.kind != NODE_CLOSURE || length(found) == count
 end
 
 # -------------------------------------------------------------------------------------------------------------------- a tuple in a tuple of places
@@ -196,7 +305,15 @@ end
 function list_part_steps(names::TextTable, assignment::Node)
     steps = Node[]
     places = assignment.children[1]
-    if has_inner_tuple(places)
+    if has_typed_places(assignment)
+        # Each part gets a hidden name, and each name gets its value from left to right, with the type of its place.
+        places = open_inner_tuples!(steps, names, places, true)
+        for index in 1:length(steps)
+            if assignment.children[3].children[index].kind != NODE_NONE
+                push!(steps[index].children, assignment.children[3].children[index])
+            end
+        end
+    elseif has_inner_tuple(places)
         places = open_inner_tuples!(steps, names, places, assignment.children[2].kind == NODE_TUPLE)
     end
     all_steps = [make_place_node(assignment, NODE_ASSIGNMENT, 0, [places, assignment.children[2]])]

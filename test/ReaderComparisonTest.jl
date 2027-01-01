@@ -34,6 +34,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         taken = make_texts(["@async[a...]", "@async f(a...)", "@async(f(a...))", "@async((a...,))", "@async (a...,)", "Threads.@spawn([a...])", "Threads.@spawn(:default, f(a...))"])
         @test compare_readers(refused) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
         @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        values = ["@async f(\$a, 1)", "@async \$a", "@async \$a.b", "@async \$a[1] + \$(a + 1)", "@async \$f(a)", "@async \$(f)(a)", "@async -\$a^2", "@async 1 < \$a < 3", "@async map(b -> b + \$a, \$a...)", "@async(f(\$(g(a))))", "Threads.@spawn :default f(\$a)",
+                  "@async begin\n f(\$a)\n g(@async h(\$a))\n end", "@async [\$a, b]", "@async \$a => 1", "@async f(\$(@async g(\$a)))"]
+        @test compare_readers(["function f(a)\n x = $value\n return x\nend" for value in values]) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
     end
     @testset "a guard at the end of a block that is the value of a `\$`" begin
         blocks = ["(a && g(b);)", "(a || g(b);)", "((a && g(b);))", "begin a && g(b) end", "begin\n x = a\n x && g(b)\n end", "(a && push!(b, 1);)", "if a\n a && g(b)\n else\n a || g(b)\n end"]
@@ -211,6 +214,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
                    for rest in ("", ".b", "[1]", "(c)", ".(c)", " .+ 1", " do x\n x\nend", "...", "^2", ".^2", "::Int")]
     dotted = ["function f(a, b, c)\n x = $part\n return x\nend" for part in [first_parts; second_parts; third_parts]]
     dotted = [dotted; ["function f(a, b, c)\n x = $part\n return x\nend" for sign in ("+", "-", "*", "<", "&", "^") for part in ("[a .$(sign)b]", "[a .$sign b]", "[a, .$(sign)b]", "[a.$(sign)b, c]", "(.$sign)(a, b)", "f(.$sign, a)", "f(a .$sign b, c)", "f(a .$sign b; c)", ":(a .$sign b)", "a[b .$sign c]", "b ? a .$sign b : c", "\"\$(a .$sign b)\"")]]
+    # `.+(a, b, c)` is one call with three elements, also in the text `(+).(a, b, c)`.
+    calls = (".+(a, b, c)", "(+).(a, b, c)", ".*(a, b, c, 4)", "(*).(a, b, c, 4)", "a .+ b .+ c", ".+(a .+ b, c, a)", "a .+ .*(a, b, c)", ".+(+(a, b, c), b, c)")
+    @test compare_readers("function f(a, b, c)\n return $call\nend" for call in calls) == (; accepted = length(calls), rejected = 0, stricter = 0, different = 0)
     result = compare_readers(dotted)
     @test result.different == 0 && result.accepted > 1000
     # The same for a task without parentheses, whose value ends at a space before the first comma and behind it.
@@ -293,7 +299,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     @test compare_readers("const A = ScopedValue$type($value)" for value in ["-1", "f(x)", "b", "b.c", "(1, 2)", "x -> x + 1", "\"a\$(1)\"", "Int[]", "nothing", "Inf", ":a", "Vector{Int}", "Color(1, nothing)"] for type in ("", "{Any}", "{Union{Int,Nothing}}")) ==
           (; accepted = 39, rejected = 0, stricter = 0, different = 0)
     # A constant has any expression as its value, but a set of restrictions and a value on more lines have forms of their own.
-    values = ["-1", "- 1", "f(x)", "b", "b.c", "(1, 2)", "x -> x + 1", "\"a\$(1)\"", "[1, 2][1]", "Int[]", "nothing", "Inf", "C_NULL", ":a", "Vector{Int}", "Box{Int}(1)", "Color(1, nothing)"]
+    values = ["-1", "- 1", "f(x)", "b", "b.c", "(1, 2)", "x -> x + 1", "\"a\$(1)\"", "[1, 2][1]", "Int[]", "nothing", "Inf", "C_NULL", ":a", "Vector{Int}", "Box{Int}(1)", "NTuple{2,Int}(x)", "Color(1, nothing)"]
     @test compare_readers("const A$type = $value" for value in values for type in ("", "::Any")) == (; accepted = 2 * length(values), rejected = 0, stricter = 0, different = 0)
     forms = ["const A = ScopedValue(f(1), 2)", "const A = ScopedValue(x = 1)", "const A::Int = ScopedValue(1)", "const A = restrictions(f(1))", "const (A = 1)", "const A, B = 1, 2"]
     @test compare_readers(forms) == (; accepted = 0, rejected = length(forms), stricter = 0, different = 0)
@@ -306,6 +312,12 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     types = ["Int", "Any", "Vector{Int}", "Union{Nothing,Box{T}}", "Tuple{Int,Vararg{Int}}", "typeof(a)", "Core.Int", "1", "(Int)", "Int = 2"]
     @test compare_statements("$place::$type = $value" for place in ("c", "a", "_", "a.b", "a[1]", "f(a)", "(c)", "(c, a)", "1", "Int") for type in types for value in ("1", "a -> a", "b = 1", "1, 2")).different == 0
     @test compare_statements("c::$type = $value" for type in types[1:5] for value in ("1", "(1, 2)", "f(a)", "[a]")) == (; accepted = 20, rejected = 0, stricter = 0, different = 0)
+    typed_places = ["c::$type, a = 1, 2" for type in types[1:5]]
+    append!(typed_places, ["a, c::Int = f(b)", "(c::Any, d::Int) = b", "local c, d::Int = b", "let (c::Int, d) = b, e = 1\n f(c)\nend", "(c::Int,) = b", "c::Int, _ = b", "if a\n return c, d::Int = b\nend",
+                            "x = (c, d::Int) = b", "x = c, d::Int = e::Int = b", "x = c::Int = 1", "x = (c::Int = 1)", "x = begin\n c, d::Int = b\nend"])
+    @test compare_statements(typed_places) == (; accepted = length(typed_places), rejected = 0, stricter = 0, different = 0)
+    @test compare_statements(["c::Int, d.e = b", "c[1], d::Int = b", "c::Int, (d, e) = b", "c, (d::Int, e) = b", "c, _::Int = b", "c::Int, d... = b", "c, 1::Int = b", "c, f(a)::Int = b", "for (c::Int, d) in b\nend",
+                              "f(c, d::Int = b)", "x = (c, d::Int = b)", "f((c, d::Int) = b)", "f(; x = c::Int = 1)", "f(x = (c, d::Int) = b)", "x += c::Int = 1", "x, c::Int += b", "x = a::Int", "x = (a::Int, b)"]).different == 0
     @test compare_statements(["c::Int, a = 1, 2", "a, c::Int = 1, 2", "g(() -> (c::Int = 1))", "if a\n c::Int = 1\nend", "a && (c::Int = 1)", "x = (c::Int = 1)", "return c::Int = 1", "c::Int += 1", "c :: Int = 1", "c::Int\n= 1"]).different == 0
     # The type of a function, and of `Base.Condition`, whose name has the `Base.`. Each other name with a module has no type here.
     @test compare_statements("c::$type = 1" for type in ("typeof(f)", "typeof(Base.Condition)", "Vector{typeof(Base.Condition)}", "Union{Int,typeof(Base.Condition)}")) == (; accepted = 4, rejected = 0, stricter = 0, different = 0)

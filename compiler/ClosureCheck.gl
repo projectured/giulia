@@ -412,6 +412,8 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
             find_argument_types!(checker, call)
             add_check_error!(checker, node, combine_texts(["the call of `", get_text(names, call.name), "` as a value takes no keyword in the language yet"]))
             return 0
+        elseif takes_keyword_methods(call.name) && length(call.children) == 2 && count_keywords(call) == 1
+            return keep_call_type!(call, find_repr_type!(checker, call))
         elseif is_fixed_function(call.name) && !is_fixed_count(call.name, length(call.children))
             add_check_error!(checker, node, combine_texts(["`", get_text(names, call.name), "` as a value takes no ", make_number_text(length(call.children)), " values"]))
             return 0

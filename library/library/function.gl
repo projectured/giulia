@@ -574,6 +574,31 @@ function ntuple₈₃₀₈(make::F, count::Int)::Tuple where {F}
     return (results...,)
 end
 
+# The values of `NTuple{4,UInt8}(values)`, which the call then converts to the type: the first ones of a collection, and all of a tuple, whose count must be right.
+function Base.NTuple(::Type{T}, values::V, count::Int)::Tuple where {T, V<:Union{NamedTuple,Tuple}}
+    return (values...,)
+end
+
+function Base.NTuple(::Type{T}, values::V, count::Int)::Tuple where {T, V}
+    parts = T[]
+    if count == 0
+        return ()
+    end
+    for value in values
+        push!(parts, convert(T, value))
+        if length(parts) == count
+            return (parts...,)
+        end
+    end
+    throw(ArgumentError(string("too few elements for tuple type ",
+                               name_parts(T, Val(count - length(parts))))))
+end
+
+# The text of the type of a tuple with a count of parts.
+function name_parts₅₈₉₇₈(::Type{T}, ::Val{N})::String where {T, N}
+    return string(NTuple{N,T})
+end
+
 # Remove the items whose flag is `true`.
 function deleteat!₈₂₈₅(items::Vector{T}, flags::F)::Vector{T} where {T, F<:AbstractVector{Bool}}
     if length(flags) != length(items)
@@ -620,4 +645,17 @@ end
 # A method can give a closure of its own only to a method with a written result type. So the function of `isequal(action)` has one, and it also takes a closure of the method that calls it.
 function (waiting::Fix2{typeof(isequal),F})(value::S)::Bool where {F<:Function, S}
     return isequal(value, waiting.x)
+end
+
+# The type that `promote_type` finds for the types of some values. Julia has this function in `Base` and does not export it.
+function promote_typeof₅₈₉₇₅(value)
+    return typeof(value)
+end
+
+function promote_typeof₅₈₉₇₅(first, second, others...)
+    type = promote_type(typeof(first), typeof(second))
+    for other in others
+        type = promote_type(type, typeof(other))
+    end
+    return type
 end

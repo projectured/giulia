@@ -1,7 +1,7 @@
 # Random programs that take a type from a value in many ways and call it, each as an executable, and compared with stock Julia. The builder decides which constructors the file has, so the run of a
 # test can not show that one is missing. Each program is small and makes one call, because a second one could bring the constructors that the first one needs.
 
-load_helpers("LanguageRun", "LanguageText", "NewServerUse", "TypeParameterComparison")
+load_helpers("LanguageRun", "LanguageText", "LibraryCalls", "NewServerUse", "TypeParameterComparison")
 
 # Each struct has a constructor that takes a text. So nearly each call of a type succeeds, and its result names the constructor.
 const TYPE_PROGRAM = """
@@ -173,6 +173,8 @@ function compare_called_types_in_files(random, count)
     values = different = no_form = 0
     mktempdir() do folder
         with_new_server(folder) do send
+            # `Vector{Int}(items)` is a method of the library, and each program is a branch of `main`.
+            first(send("set", "main"; input = CALL_LIBRARY)) == 0 || error("the library has an error")
             for index in 1:count
                 text = make_type_program(random)
                 branch = "type-$index"

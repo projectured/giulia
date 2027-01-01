@@ -199,7 +199,9 @@
 #   185    has_method_by_parts(table, select, methods, types, count)   gives the same as `has_method`
 # `new{typeof(a), typeof(b)}(a, b)` uses this one:
 #   187    make_computed_type(table, form, types, count)   gives the same as `make_type` for `count` type parameters
-# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 188 and 189 are empty.
+# `_unsetindex!` and `resize!` of the library use this one:
+#   188    empty_items(table, array, first, last, count, nothing)   takes the values out of the elements `first` to `last`, and the array has `count` elements then
+# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entry 189 is empty.
 #   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
 #   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot, or for the slot 0 that of `uniontypes(T)`
 # The use of a computed constant uses the next one, and the method that computes the value the two others:
@@ -334,6 +336,7 @@ const NAME_VALUES_PLACE = 183
 const SELECT_BY_PARTS_PLACE = 184
 const HAS_METHOD_BY_PARTS_PLACE = 185
 const MAKE_COMPUTED_TYPE_PLACE = 187
+const EMPTY_ITEMS_PLACE = 188
 const REFUSED_VALUE = 1
 const REFUSED_TEXT = 2
 const REFUSED_SELECTION = 3
@@ -488,7 +491,8 @@ const HELPER_START_BESIDE = 146
 const HELPER_END_BLOCK = 147
 const HELPER_SEARCH_ARENA = 148
 const HELPER_SET_SEARCH_LIMIT = 149
-const HELPER_COUNT = 149
+const HELPER_EMPTY_ITEMS = 150
+const HELPER_COUNT = 150
 # The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
 const MAKE_TYPE_PLACE = 164
 const SELECTED_TYPES_PLACE = 168
@@ -518,7 +522,7 @@ function get_helper_name(helper::Int)
              "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "@count_characters", "", "@compute_open_hash", "@select_by_parts", "@has_method_by_parts", "", "", "", "@collect_tuple", "@refuse_call",
              "@collect_list", "@collect_names", "@name_values", "@make_computed_type", "@make_val_key", "@is_same_type", "@have_same_type", "@ask_type", "@list_types",
              "@start_constant", "@keep_constant",
-             "@keep_reference", "@start_arena_block", "@start_beside_block", "@end_block", "@search_arena", "@set_search_limit"]
+             "@keep_reference", "@start_arena_block", "@start_beside_block", "@end_block", "@search_arena", "@set_search_limit", "@empty_items"]
     return names[helper]
 end
 
@@ -821,6 +825,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_MAKE_RUN_ARRAY
         return combine_texts(["define internal ptr @make_run_array(ptr %table, i64 %type, i64 %count, ptr %filler) alwaysinline #0 {\n", read_machine(MAKE_TYPE_PLACE + 2),
             "  %array = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %filler)\n  ret ptr %array\n}\n"])
+    elseif helper == HELPER_EMPTY_ITEMS
+        return combine_texts(["define internal void @empty_items(ptr %table, ptr %array, i64 %first, i64 %last, i64 %count, ptr %nothing) alwaysinline #0 {\n", read_machine(EMPTY_ITEMS_PLACE),
+            "  call void %f(ptr %table, ptr %array, i64 %first, i64 %last, i64 %count, ptr %nothing)\n  ret void\n}\n"])
     elseif helper == HELPER_COLLECT_VALUES
         return combine_texts(["define internal ptr @collect_values(ptr %table, i64 %type, ptr %values, i64 %count, ptr %types) alwaysinline #0 {\n", read_machine(MAKE_TYPE_PLACE + 3),
             "  %array = call ptr %f(ptr %table, i64 %type, ptr %values, i64 %count, ptr %types)\n  ret ptr %array\n}\n"])

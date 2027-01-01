@@ -12,10 +12,11 @@ const PROGRAMS = [
     (["eachsplit.gl", "codeunits.gl", "missing.gl"], ["SplitIterator", "SkipMissing", "Ref", "Pairs", "EachStringIndex"],
      ["AbstractVector", "AbstractUnitRange", "OrdinalRange", "StoredDict", "KeySet", "ValueIterator", "StoredSet", "Pair", "SubString", "EachStringIndex", "IterableStatePairs", "SplitIterator", "SkipMissing", "Generator", "Filter", "Take", "Drop", "Enumerate",
       "ReverseIterator", "Zip", "ProductIterator", "Flatten", "Count", "PartitionIterator", "Pairs"], ["Ref(1)", "\"ab\"", "5", "'c'", "nothing", "codeunits(\"ab\")", "(1, 2)", "(a = 1,)"]),
-    (["pattern.gl", "match.gl", "replacement.gl", "eachsplit.gl", "codeunits.gl"], ["RegexMatchIterator", "SplitIterator"], ["RegexMatch", "RegexMatchIterator", "SubstitutionString"], []),
+    (["pattern.gl", "match.gl", "replacement.gl", "eachsplit.gl", "codeunits.gl", "operator.gl", "encoding.gl", "core.gl"], ["RegexMatchIterator", "SplitIterator"],
+     ["RegexMatch", "RegexMatchIterator", "SubstitutionString", "SimpleVector"], []),
     (["fold.gl", "flags.gl", "matrix.gl", "cartesian.gl", "trigonometry.gl", "floatrange.gl"], [], ["AbstractMatrix", "CartesianIndex", "CartesianIndices", "StepRangeLen"], []),
     (["path.gl", "task.gl", "file.gl", "stream.gl", "standard.gl", "environment.gl", "channel.gl", "write.gl"], ["EachLine", "Channel"], ["EnvDict", "EachLine"], ["Channel(1)"])]
-const COLLECTION_HEAD = "using Base: IteratorSize, IteratorEltype, SizeUnknown, HasLength, HasShape, IsInfinite, HasEltype\nusing Base.Iterators: Filter, take, drop, flatten, countfrom, product, partition\nconst reverse_iterator = Iterators.reverse\n"
+const COLLECTION_HEAD = "using Core: svec\nusing Base: IteratorSize, IteratorEltype, SizeUnknown, HasLength, HasShape, IsInfinite, HasEltype\nusing Base.Iterators: Filter, take, drop, flatten, countfrom, product, partition\nconst reverse_iterator = Iterators.reverse\n"
 
 # Collections of each type with a method of `Base.iterate`. A new type needs an entry here, and it can need a method of `IteratorSize`.
 const COLLECTIONS = Dict(
@@ -23,6 +24,7 @@ const COLLECTIONS = Dict(
     "StoredDict" => ["Dict(1 => 2)"], "KeySet" => ["keys(Dict(1 => 2))"], "ValueIterator" => ["values(Dict(1 => 2))"], "StoredSet" => ["Set([1])"], "EnvDict" => ["ENV"], "Pair" => ["1 => 2"],
     "SubString" => ["SubString(\"ab\", 1, 1)"], "SubstitutionString" => ["s\"a\""], "EachStringIndex" => ["eachindex(\"ab\")"], "IterableStatePairs" => ["pairs(\"ab\")"], "SplitIterator" => ["eachsplit(\"a,b\", ',')"],
     "RegexMatch" => ["match(r\"a(b)\", \"ab\")"], "RegexMatchIterator" => ["eachmatch(r\"a\", \"aa\")"], "SkipMissing" => ["skipmissing([1, missing])"], "EachLine" => ["eachline(stdin)"],
+    "SimpleVector" => ["svec(1, \"a\")", "svec(1, 2)", "svec()"],
     "Generator" => ["(x for x in [1])", "(x for x in [1] if x > 1)"], "Filter" => ["Filter(isodd, [1])"], "Take" => ["take([1], 1)", "take(eachsplit(\"a,b\", ','), 1)"], "Drop" => ["drop([1], 1)", "drop(eachsplit(\"a,b\", ','), 1)"],
     "Enumerate" => ["enumerate([1])", "enumerate(skipmissing([1, missing]))"], "ReverseIterator" => ["reverse_iterator([1])"], "Zip" => ["zip([1], [2])", "zip([1], skipmissing([1, missing]))"], "ProductIterator" => ["product([1], [2])"],
     "Flatten" => ["flatten([[1]])"], "Count" => ["countfrom(1)"], "PartitionIterator" => ["partition([1, 2, 3], 2)", "partition(1:5, 2)", "partition(1:2:9, 2)", "partition(view([1, 2, 3], 1:3), 2)"], "Pairs" => ["pairs([1, 2])", "pairs((a = 1, b = 2))"])
@@ -65,7 +67,7 @@ const COLLECTION_FUNCTIONS = """
 
 "Compare the answers of the collections in one of the `PROGRAMS` with stock Julia. Return each difference: the question, the answer of stock Julia, and that of Giulia."
 function compare_collections((groups, sized, types, others))
-    listed = ("SplitIterator", "RegexMatchIterator", "SkipMissing", "IterableStatePairs", "PartitionIterator")
+    listed = ("SplitIterator", "RegexMatchIterator", "SkipMissing", "IterableStatePairs", "PartitionIterator", "SimpleVector")
     questions = [[("name_size", items) for items in [reduce(vcat, COLLECTIONS[type] for type in types); others]];
                  [("describe_items", items) for items in reduce(vcat, COLLECTIONS[type] for type in types if !(type in WITHOUT_ITEM_TYPE); init = String[])];
                  [("describe_list", items) for type in types if type in listed for items in COLLECTIONS[type]]]

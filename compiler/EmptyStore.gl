@@ -5,11 +5,12 @@
 mutable struct ProgramStore
     is_open::Bool
     needed_slots::NeededSlots                # the slots without a definition that the definitions need, as the last search found them
+    checked_slots::NeededSlots               # the same for those that the check of the program asks about
     reached_slots::AnswerSlots               # the slots that the function of an answer reaches, or those that a code calls
     made_slots::AnswerSlots                  # the slots without a definition that the function or the code of an answer needs
     slot_traits::Vector{UInt8}               # for each slot, what `find_slot_traits!` read in its name, or 0
 end
 
 function make_program_store()
-    return ProgramStore(false, make_needed_slots(), make_answer_slots(), make_answer_slots(), UInt8[])
+    return ProgramStore(false, make_needed_slots(), make_needed_slots(), make_answer_slots(), make_answer_slots(), UInt8[])
 end

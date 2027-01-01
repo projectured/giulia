@@ -631,13 +631,6 @@ function write_table!(process::ProcessCode, table::CodeTable, numbers::Vector{In
     return
 end
 
-function write_shown_names(shown::SlotNames)
-    for index in 1:length(shown.numbers)
-        ccall((:set_new_name, RUNTIME), Cvoid, (Int, Ptr{UInt8}, Int), shown.numbers[index], shown.texts[index], ncodeunits(shown.texts[index]))
-    end
-    return
-end
-
 # The codes that some slots of the version need that the compiler works on, before a table has them.
 struct CodeSet
     slots::Vector{Int}                       # in the memory of the compiler
@@ -779,13 +772,13 @@ function add_process_slots!(new_code::NewCode, table::CodeTable, slots::Vector{I
         end
     end
     if length(set.numbers) > 0
-        shown = make_added_names(new_code.open.bound, set.slots, set.numbers)
+        process_names = make_process_names!(new_code, table, new_code.now, set.slots, set.numbers)
         note_slot_names!(new_code, set)
         states = list_new_constants!(new_code, table, set)
         added = list_added_numbers(new_code, table, set)
         codes = list_codes(set)
         shared = list_shared_codes!(new_code, table, set.slots, set.numbers, codes)
-        disable_sigint(() -> add_table_codes!(new_code, table, set, codes, shared, shown, added))
+        disable_sigint(() -> add_table_codes!(new_code, table, set, codes, shared, process_names, added))
         for index in 1:length(states.numbers)
             set_constant_entry(table, states.numbers[index], states.entries[index])
         end
@@ -831,7 +824,7 @@ function list_added_numbers(new_code::NewCode, table::CodeTable, set::CodeSet)
 end
 
 # Give a table the codes of a set, all of them or none. `added` has the slots that a change takes away again.
-function add_table_codes!(new_code::NewCode, table::CodeTable, set::CodeSet, codes::Vector{Int}, shared::Vector{SharedCodes}, shown::SlotNames, added::Vector{Int})
+function add_table_codes!(new_code::NewCode, table::CodeTable, set::CodeSet, codes::Vector{Int}, shared::Vector{SharedCodes}, process_names::ProcessNames, added::Vector{Int})
     process = new_code.process
     for number in added
         push!(process.added, number)
@@ -839,7 +832,7 @@ function add_table_codes!(new_code::NewCode, table::CodeTable, set::CodeSet, cod
     note_types!(new_code, table.version, set.slots, set.numbers, codes)
     write_table!(process, table, set.numbers, codes)
     write_shared_codes!(process, shared)
-    write_shown_names(shown)
+    write_process_names(process_names)
     ccall((:forget_known_types, RUNTIME), Cvoid, ())
     return
 end

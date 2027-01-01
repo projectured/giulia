@@ -17,7 +17,7 @@ const CODE_LIBRARY = CALL_LIBRARY * read_groups("operator.gl", "codeunits.gl", "
     """
 
 const CODE_HEAD = """
-    using Core: svec
+    using Core: svec, SimpleVector
     get_module(name) = getfield(Main, name)
     """
 
@@ -45,6 +45,29 @@ const CODE_FUNCTIONS = """
         end
         return count
     end
+    # Code for each value, as a hook of the parser gives one.
+    function hide(value)::Any
+        return value
+    end
+    function take_two(value)::String
+        first, second = value
+        return string(first, " ", second)
+    end
+    # Code of C gives the address of a text and its size. Each other value is the text.
+    function read_code(code)
+        if code isa SimpleVector
+            (address, count) = code
+            code = String(unsafe_wrap(Array, address, count))
+        end
+        return code
+    end
+    function describe_refused_code(code)::String
+        try
+            return string(read_code(code))
+        catch exception
+            return string(exception isa MethodError)
+        end
+    end
     """
 
 const REFERENCE = "GlobalRef(get_module(:Core), :x)"
@@ -65,13 +88,26 @@ const CODE_CALLS = [["string($one == $two)" for (one, two) in CODE_PAIRS]; ["com
 "Bodies that give the texts of ten values each. So the program has fewer functions, and the test costs less."
 write_bodies(calls) = ["return join([$(join(string.("string(", part, ")"), ", "))], \"\\n\")" for part in Iterators.partition(calls, 10)]
 
-const CODE_BODIES = ["names = $(repr(String.(CODE_NAMES)))\nreturn describe_names(names)"; write_body("$LIST[0]"); write_body("$LIST[3]"); write_bodies(CODE_CALLS)]
+"Each body takes the items of a list apart. The first ones know the type of the list, and the others find it in the run."
+const TAKEN_LISTS = ["parts, place = svec(Any[:a, 1], 12)\nreturn string(parts, \" \", place)", "one, _, three = svec(1, \"b\", nothing)\nreturn string(one, three)", "list = Any[0, 0]\nlist[2], list[1] = svec(:x, :y)\nreturn string(list)",
+                     "parts = svec(1, 2)\ntotal = 0\nfor index in 1:3\none, two = parts\ntotal += one + two * index\nend\nreturn string(total)", "one, two, three = svec(1, 2)\nreturn string(one)",
+                     "parts, place = hide(svec(Any[:a, 1], 12))\nreturn string(parts, \" \", place)", "return take_two(svec(1.5, svec()))", "return take_two((1, 'b'))", "return take_two(svec(1))"]
+
+const READ_CODES = ["read_code(\"x\")", "read_code('x')", "describe_refused_code(svec(\"a\", 1))", "describe_refused_code(svec(nothing, nothing))", "describe_refused_code(svec(C_NULL, \"a\"))"]
+
+const CODE_BODIES = ["names = $(repr(String.(CODE_NAMES)))\nreturn describe_names(names)"; write_body("$LIST[0]"); write_body("$LIST[3]"); TAKEN_LISTS; write_bodies([CODE_CALLS; READ_CODES])]
 
 # The type of a list stands in the module `Core` of Julia.
 forget_module(text) = replace(text, "Core.SimpleVector" => "SimpleVector")
 
-@testset "a GlobalRef and a svec" begin
-    @test compare_bodies(CODE_LIBRARY, CODE_FUNCTIONS, CODE_BODIES; julia_head = CODE_HEAD, forget = forget_module) == []
+"Each call makes an array over the memory of C, which Giulia does not have."
+const MEMORY_BODIES = ["return read_code(svec(Ptr{UInt8}(C_NULL), 0))", ["return string(unsafe_wrap($type, Ptr{UInt8}(C_NULL), 0))" for type in ("Array", "Vector{UInt8}")]...]
+
+@testset "a GlobalRef, a svec and the code that a svec has" begin
+    # Only an array over the memory of C is different from Julia, in both ways of the compile.
+    differences = compare_bodies(CODE_LIBRARY, CODE_FUNCTIONS, [CODE_BODIES; MEMORY_BODIES]; julia_head = CODE_HEAD, forget = forget_module)
+    @test sort!(first.(differences)) == sort!(repeat(MEMORY_BODIES, 2))
+    @test filter(stop -> !startswith(last(last(stop)), "throws `unsafe_wrap` makes an array over the memory of C, which Giulia does not have"), differences) == []
 end
 
 const LARGE_LIBRARY = CALL_LIBRARY * read_groups("largenumber.gl")
@@ -94,16 +130,27 @@ const LARGE_FUNCTIONS = """
         end
         return :none
     end
+    # The type of the value is open, and most calls make no large number.
+    function widen_number(value, count::Int)
+        return count <= 22 ? value : count <= 31 ? UInt128(value) : count <= 40 ? Int128(value) : BigInt(value)
+    end
+    function describe_refused(value, count::Int)::String
+        try
+            return string(widen_number(value, count))
+        catch exception
+            return string(exception isa MethodError)
+        end
+    end
     function add_open_numbers(one::Integer, two::Signed)::Any
         return one + two * 2
     end
     """
 const LARGE_CALLS = ["parse_whole_number(\"12\")", "parse_whole_number(\"-9223372036854775808\")", "join([name_large_type(value) for value in Any[1, 0x01, 2.5, \"a\", nothing, true, 'c']])",
                      "(Int128 <: Signed, UInt128 <: Unsigned, BigInt <: Signed, Int128 <: Unsigned, BigInt <: AbstractFloat)", "(Int128, UInt128, BigInt)", "add_open_numbers(Any[0x01][1], Any[2][1])",
-                     "(isconcretetype(Int128), isbitstype(UInt128), ismutabletype(BigInt), isbitstype(BigInt))", "Int128[]", "sum([1, 2])", "Any[1][1] isa Signed"]
+                     "(isconcretetype(Int128), isbitstype(UInt128), ismutabletype(BigInt), isbitstype(BigInt))", "Int128[]", "sum([1, 2])", "widen_number(3, 4)", "widen_number(\"a\", 4)", "describe_refused(\"a\", 30)", "describe_refused(\"a\", 40)", "describe_refused(nothing, 50)", "Any[1][1] isa Signed"]
 "Each call makes a number with a type that Giulia has no numbers of."
 const LARGE_STOPS = ["parse_whole_number(\"9223372036854775808\")", "Int128(5)", "UInt128(0x05)", "BigInt(5)", "Any[BigInt][1](5)", "parse(UInt128, \"0x1ffffffffffffffff\")", "parse(BigInt, \"12\"; base = 8)",
-                     "tryparse(BigInt, \"12\")", "tryparse(Any[UInt128][1], SubString(\"12\", 1))"]
+                     "widen_number(3, 30)", "widen_number(2.0, 40)", "widen_number('a', 50)", "tryparse(BigInt, \"12\")", "tryparse(Any[UInt128][1], SubString(\"12\", 1))"]
 
 @testset "no value has a type for numbers with more than 64 bits, and a call that would make one stops" begin
     # Each other call gives what it gives in Julia, so only the calls that stop are different, in both ways of the compile.

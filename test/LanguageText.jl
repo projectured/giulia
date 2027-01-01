@@ -167,7 +167,7 @@ const TYPE_PARAMETER_PROGRAM = """
         push!(values, T[])
         name = K
         kind = Box{Vector{T}}
-        draw(Val(:dark), Val{:dark}(), Val{K}(), Val{12}(), Couple{T,Item}(name; size = 3), kind)
+        draw(Val(:dark), Val{:dark}(), Val{K}(), Val{12}(), Couple{T,Item}(name; size = 3), NTuple{2,Int}(values), NTuple{K,T}(values), kind)
         is_known = hasmethod(draw, Tuple{Box{T}, Type{Int}, Val{:dark}, Val{K}, Vector{<:T}})
         first = invoke(draw, Tuple{Val{K},Vector{<:T}}, kind, (values, name)::Tuple{Vector,Type{T}})
         return Couple{T,Item}(1) do value::Box{T}

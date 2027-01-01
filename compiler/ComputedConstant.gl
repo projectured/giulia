@@ -270,7 +270,7 @@ function add_constant_write_errors!(checker::FunctionChecker, node::Node)
 end
 
 function changes_first_argument(name::Int)
-    return name == NAME_PUSH || name == NAME_POP || name == NAME_POPFIRST || name == NAME_SETINDEX || name == NAME_SETFIELD || name == NAME_SETPROPERTY
+    return name == NAME_PUSH || name == NAME_POP || name == NAME_POPFIRST || name == NAME_SETINDEX || name == NAME_SETFIELD || name == NAME_SETPROPERTY || name == NAME_EMPTY_ITEMS
 end
 
 function add_constant_write_error!(checker::FunctionChecker, node::Node, written::Node)

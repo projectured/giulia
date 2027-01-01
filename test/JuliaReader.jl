@@ -768,7 +768,7 @@ function describe_new_variable(variable)
     check(Meta.isexpr(variable, :(=), 2))
     place = variable.args[1]
     check(!Meta.isexpr(place, (:ref, :.)))
-    Meta.isexpr(place, :tuple) && describe_part_names(place)
+    Meta.isexpr(place, :tuple) && !any(part -> Meta.isexpr(part, :(::), 2), place.args) && describe_part_names(place)
     return describe_statement(variable)
 end
 
@@ -783,6 +783,14 @@ end
 "A name with only the letter `_` stands for a part that nobody uses."
 describe_part_name(name) = Meta.isexpr(name, :tuple) ? describe_part_names(name) : is_unused_name(name) ? string(name) : describe_variable(name)
 is_unused_name(name) = all(==('_'), string(name))
+
+"The names of `name, other::Type`, and the type of each one, which is `-` for a name without a type."
+function split_typed_places(places)
+    names = [Meta.isexpr(place, :(::), 2) ? place.args[1] : place for place in places]
+    check(all(name -> name isa Symbol, names))
+    check(!any(place -> Meta.isexpr(place, :(::)) && is_unused_name(place.args[1]), places))
+    return names, [place isa Symbol ? "-" : describe_type(place.args[2]) for place in places]
+end
 
 "A place that an assignment gives a value."
 function describe_place(place)
@@ -1036,6 +1044,11 @@ function describe_statement(statement)
             check(!isempty(args[1].args))
             # A tuple in the tuple has a name in each place.
             any(place -> Meta.isexpr(place, :tuple), args[1].args) && return join_parts("=", describe_part_names(args[1]), describe_value(args[2]))
+            if any(place -> Meta.isexpr(place, :(::), 2), args[1].args)
+                # Beside a written type, each place has a name. The types stand behind the value, as that of one variable.
+                names, types = split_typed_places(args[1].args)
+                return join_parts("=", join_parts("tuple", map(describe_part_name, names)...), describe_value(args[2]), join_parts(types...))
+            end
             places = [place isa Symbol ? describe_part_name(place) : describe_place(place) for place in args[1].args]
             return join_parts("=", join_parts("tuple", places...), describe_value(args[2]))
         elseif Meta.isexpr(args[1], :(::), 2) && args[1].args[1] isa Symbol
@@ -1107,6 +1120,20 @@ is_tuple_call(args) = args == [:NamedTuple] || Meta.isexpr(args[1], :curly) && a
 
 "Whether an expression is `@label name` or `@goto name`."
 is_label_or_goto(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] in (Symbol("@label"), Symbol("@goto")) && value.args[3] isa Symbol
+
+"Whether the value of a task is described now: only such a value has a `\$`, outside of the code for a macro."
+const IS_IN_TASK = Ref(false)
+
+"The description of a task, which `describe` makes."
+function describe_in_task(describe)
+    was_in_task = IS_IN_TASK[]
+    IS_IN_TASK[] = true
+    try
+        return describe()
+    finally
+        IS_IN_TASK[] = was_in_task
+    end
+end
 
 "A form that starts a task: `@async value`, `@spawn value` or `Threads.@spawn value`."
 is_async(value) = Meta.isexpr(value, :macrocall) && (value.args[1] === Symbol("@async") || is_spawn(value.args[1]))
@@ -1386,6 +1413,9 @@ function describe_value(value)
         return describe_macro_call(value)
     elseif head === :where
         return describe_value(open_where_type(value))
+    elseif head === :$
+        check(IS_IN_TASK[])
+        return join_parts("\$", describe_value(only(args)))
     elseif head === :curly || is_named_tuple_type(value)
         return describe_value_type(value)
     elseif is_condition_type(value)
@@ -1400,6 +1430,11 @@ function describe_value(value)
             is_call = Meta.isexpr(called, :call) && !(called.args[1] in OPERATORS)
             check(place isa Symbol || Meta.isexpr(place, :ref) && length(place.args) > 1 || Meta.isexpr(place, :.) || is_call)
             return join_parts("dotted", join_parts("=", describe_value(place), describe_call_value(new_value)))
+        end
+        sign, values = args[1].args[1], args[1].args[2:end]
+        # `.+(a, b, c)` gives the three elements to one call, and `a .+ b .+ c` makes two calls.
+        if sign in (:+, :*) && length(values) > 2 && !any(value -> Meta.isexpr(value, (:kw, :parameters)), values)
+            return join_parts("dotted", join_parts(sign, map(describe_value, values)...))
         end
         return join_parts("dotted", describe_value(args[1]))
     elseif head === :.
@@ -1469,7 +1504,8 @@ function describe_value(value)
         check(length(args) == 3 || has_pool)
         pool = has_pool ? [describe_value(args[3])] : String[]
         body = args[end]
-        return join_parts(is_spawn(args[1]) ? "@spawn" : "@async", describe_closure("-", [], nothing, Meta.isexpr(body, :block) ? body : Expr(:block, body)), pool...)
+        code = describe_in_task(() -> describe_closure("-", [], nothing, Meta.isexpr(body, :block) ? body : Expr(:block, body)))
+        return join_parts(is_spawn(args[1]) ? "@spawn" : "@async", code, pool...)
     end
     check(head === :call)
     args = [get_sign_function(args[1]); args[2:end]]
@@ -1489,6 +1525,10 @@ function describe_value(value)
             return describe_call(describe_type(args[1]), args[2:end]; has_keywords = true)
         end
         family === :NamedTuple && return describe_computed_names(args)
+        if family === :NTuple && length(args[1].args) == 3 && length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters, :...))
+            # `NTuple{4,UInt8}(values)` takes the values and converts them to the type.
+            return join_parts("convert", describe_value(args[1]), join_parts("NTuple", describe_value(args[1].args[3]), describe_value(args[2]), describe_value(args[1].args[2])))
+        end
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
         value_count = sum(argument -> Meta.isexpr(argument, :parameters) ? length(argument.args) : 1, args[2:end]; init = 0)
         check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || value_count == 1) && (family !== :Val || length(args) == 1))

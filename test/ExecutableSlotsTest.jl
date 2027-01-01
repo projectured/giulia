@@ -1166,9 +1166,10 @@ const ENDS = """
                 # functions more.
                 counts = [read_number_field(answer, "functions") for answer in (without, beside, first(build_main(send, folder, "with-dictionary", make_program(LIBRARY, "$body\n    println(Dict{String,Int}())"))))]
                 @test counts[2] <= counts[1] + 25 && counts[3] >= counts[2] + 40
-                # A sort without a keyword has no call of a value that only the run knows.
-                usual, path = build_main(send, folder, "usual-sort", make_program(LIBRARY, "println(sort([3, 1, 2]), sortperm([3, 1, 2]))"))
-                @test run_file(path) == (0, "[1, 2, 3][2, 3, 1]\n", "")
+                # A sort without a keyword has no call of a value that only the run knows, and a sum without `init` has none too.
+                sums = join(map(read_library_group, ["range.gl", "iterator.gl", "generator.gl", "sum.gl", "fold.gl", "view.gl", "some.gl", "type.gl", "reference.gl"]), "\n")
+                usual, path = build_main(send, folder, "usual-sort", make_program(LIBRARY * sums, "println(sort([3, 1, 2]), sortperm([3, 1, 2]))\n    println(sum([3, 1, 2]), sum(abs, [3, 1, 2]), sum([0.5, 1.5]), sum(1:4), mapreduce(abs, +, [-3, 1]))"))
+                @test run_file(path) == (0, "[1, 2, 3][2, 3, 1]\n662.0104\n", "")
                 backward, path = build_main(send, folder, "backward-sort", make_program(LIBRARY, "println(sort([3, 1, 2]; rev = true), sortperm([3, 1, 2]))"))
                 @test run_file(path) == (0, "[3, 2, 1][2, 3, 1]\n", "")
                 @test read_number_field(usual, "functions") + 200 <= read_number_field(backward, "functions")

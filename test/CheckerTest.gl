@@ -5211,6 +5211,19 @@ function test_checker_refuses_a_field_of_an_exception_that_the_language_does_not
     return find_first_wrong_case(cases) == ""
 end
 
+# A loop takes the pairs of an output from `io.dict`. No other use of this field is in the language, because the value is no dictionary here.
+function test_only_a_loop_takes_the_pairs_of_an_output()
+    message = "the field dict of IOContext stands only behind the `in` of a loop, as in `for (key, value) in io.dict`; `get(io, :key, default)` and `haskey(io, :key)` read one key"
+    return find_first_wrong_case([
+        make_valid_case("function f(io::IOContext)\n count = 0\n for (key, value) in io.dict\n  key === :limit && (count += 1)\n end\n return count\nend"),
+        make_valid_case("function f(io::IO)\n io isa IOContext || return :none\n for pair in io.dict\n  return pair[1]\n end\n return :none\nend"),
+        make_error_case("function f(io::IOContext)\n return io.dict\nend", "f(IOContext)", 2, message),
+        make_error_case("function f(io::IOContext)\n keys = io.dict\n for (key, value) in keys\n  return key\n end\n return :none\nend", "f(IOContext)", 2, message),
+        make_error_case("function f(io::IOContext)\n return length(io.dict)\nend", "f(IOContext)", 2, message),
+        make_error_case("function f(io::IOContext)\n for byte in io.io\n  return 1\n end\n return 0\nend", "f(IOContext)", 2,
+                        "the field io of IOContext is not for a program: it holds what a print knows about the place of its value")]) == ""
+end
+
 function test_checker_takes_the_fields_of_exceptions_that_the_language_has()
     fields = [ExceptionField("BoundsError", "a"), ExceptionField("BoundsError", "i"), ExceptionField("InexactError", "func"),
               ExceptionField("InexactError", "args"), ExceptionField("MethodError", "args"), ExceptionField("StringIndexError", "index"),

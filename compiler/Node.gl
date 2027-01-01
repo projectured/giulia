@@ -109,7 +109,8 @@ const NODE_LIST_RULE = 70                    # `Item[f(x) for x in items if test
                                              # `[f(r, c) for r in rows, c in columns]`, `name` is how many loops they are, and else 0. The loops stand in the order of the text
 const NODE_ADD = 71                          # a statement: a pass of such a list adds the value that is its child; `target` is the variable of the list
 const NODE_KEPT = 72                         # a value that a short form uses two times and that runs one time, such as the `f(x)` of `low <= f(x) < high`. The first use has the
-                                             # value as its child. The second one has the same `name` and no child, and it gives the value of the first one
+                                             # value as its child. The second one has the same `name` and no child, and it gives the value of the first one.
+                                             # With the name `$`, it is a `$value` in a task, which runs before the task starts (`open_task_values!`)
 const NODE_LET = 73                          # `let count = 1, other` … `end`: its new variables as a `NODE_LIST`, and its block. A new variable is a name, a typed name without a value, an assignment, or a
                                              # local function. `name` is `if` around the test of a list (`is_own_test`), and else 0. The check works on a `NODE_BLOCK` with the name
                                              # `let` in its place (`make_let_block`).
@@ -241,6 +242,32 @@ function get_argument(node::Node)::Node
         return node.children[1]
     end
     return node
+end
+
+# The keywords of a method or of a closure: the typed names after the `;` of its tree, each with its default value as a second child or without one. `options...` has the name `...`.
+function list_keywords(tree::Node)
+    keywords = Node[]
+    if tree.kind != NODE_FUNCTION && tree.kind != NODE_CLOSURE
+        return keywords
+    end
+    for argument in tree.children[1].children
+        if argument.kind == NODE_KEYWORD && argument.name == NAME_DOTS
+            push!(keywords, make_node(NODE_TYPED_NAME, NAME_DOTS, argument.children[1].children))
+        elseif argument.kind == NODE_KEYWORD
+            push!(keywords, get_argument(argument))
+        end
+    end
+    return keywords
+end
+
+# The first keyword without a default value that a call does not give, or a `NODE_NONE`.
+function find_missing_keyword(keywords::Vector{Node}, given::Vector{Int})::Node
+    for keyword in keywords
+        if length(keyword.children) == 1 && keyword.name != NAME_DOTS && !has_number(given, keyword.name)
+            return keyword
+        end
+    end
+    return make_node(NODE_NONE, 0, Node[])
 end
 
 const CHANGED_VALUE = 1                      # the value of a `return` in a general code changes into the written type of the result
@@ -393,6 +420,29 @@ end
 # Whether a node is an assignment to a variable with a type in the text, `name::Type = value`. Its third child is this type.
 function has_written_type(node::Node)
     return node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME && length(node.children) == 3
+end
+
+# Whether an assignment to a tuple writes the type of a place, as in `name, other::Int = value`. A list after the value has the type of each place, or a `NODE_NONE`.
+function has_typed_places(node::Node)
+    return node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_TUPLE && length(node.children) == 3
+end
+
+# The place before the `=` of an assignment to a tuple as the text has it, with the written types in it.
+function make_written_places(node::Node)
+    places = node.children[1]
+    if !has_typed_places(node)
+        return places
+    end
+    parts = Node[]
+    for index in 1:length(places.children)
+        part = places.children[index]
+        type = node.children[3].children[index]
+        if type.kind != NODE_NONE
+            part = Node(NODE_TYPED_VALUE, 0, [part, type], part.first, type.last, part.line, part.number, 0, 0)
+        end
+        push!(parts, part)
+    end
+    return make_place_node(places, NODE_TUPLE, places.name, parts)
 end
 
 # The variables that an assignment gives a value, or a `try` its exception, as the checker found them.

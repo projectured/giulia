@@ -13,6 +13,14 @@ const COMPUTED_BODIES = [
     # `map` over a list, a rule, a text, a number, and over more than one list.
     "return string(map(x -> x + 1, [1, 2]), map(x -> x > 1 ? 0.5 : x, 1:2), map(length, [\"a\", \"bc\"]), map(x -> (x, 1), take(\"abc\", 2)), map(uppercase, \"aé\"), map(x -> x + 1, 4), map(x -> x + 1, (a = 1, b = 2)))",
     "return string(map((x, y) -> x * y, [1, 2], [3, 4, 5]), map((x, y, z) -> string(x, y, z), 1:3, \"ab\", (:c, 2.5)), map((x, y) -> x + y, (1, 2), (3, 4)), map((x, y, z) -> x + y + z, (1,), (2,), (3,)))",
+    # `NTuple{4,UInt8}(values)` takes the first values of a collection and converts each one. A tuple must have the right count.
+    "return string(NTuple{4,UInt8}([1, 2, 3, 4]), NTuple{2,UInt8}([1, 2, 3]), NTuple{2,UInt32}(\"ab\"), NTuple{2,UInt8}(1:5), NTuple{0,UInt8}(Int[]), NTuple{2,UInt8}((1, 2)), NTuple{2,String}(x for x in [\"a\", \"b\"]))",
+    "NTuple{1,Int}([1])\nreturn string(NTuple{2,Any}([1, 2.5]), NTuple{2,Float64}((a = 1, b = 2)), NTuple{1,Vector{Any}}([[1]]), typeof(NTuple{2,UInt8}(countfrom(1))), NTuple{2,UInt8}([1, 2])[2] + 1, NTuple{0,Int}(()))",
+    "return string(NTuple{2,UInt8}(open_value([1, 2])), typeof(NTuple{2,UInt8}(open_value((1, 2)))), take_parts(UInt8, Val(3), [1, 2, 3]), take_parts(Float64, Val(2), (1, 2)))",
+    "return string(NTuple{4,UInt8}([1]))", "return string(NTuple{2,UInt8}(Int[]))", "return string(NTuple{2,UInt8}([1, 400]))", "return string(NTuple{2,UInt8}((1, 400)))",
+    "return string(name_error(() -> NTuple{2,UInt8}((1, 2, 3))), name_error(() -> NTuple{2,UInt8}((1,))), name_error(() -> NTuple{2,UInt8}([1, \"a\"])), name_error(() -> NTuple{2,UInt8}(nothing)))",
+    # `delete` gives the tuple without one of its names.
+    "return string(delete((a = 1, b = 2.5, c = 'c'), :b), delete((a = 1, b = 2.5), :a), delete((a = 1, b = 2.5), :c), typeof(delete((a = 1,), :a)), delete((;), :a), delete(open_value((a = 1, b = \"b\")), open_value(:b)))",
     # Two tuples with the same names give a tuple with these names, and numbers give the result of one call.
     "return string(map((x, y) -> x + y, (a = 1, b = 2.5), (a = 3, b = 4)), map((x, y, z) -> string(x, y, z), (a = 1,), (a = \"b\",), (a = 'c',)), map((x, y) -> x, (;), (;)), map((x, y) -> x + y, (a = 1, b = 2), [3, 4]))",
     "return string(map((x, y) -> x + y, open_value((a = 1, b = 2)), open_value((a = 3, b = 4))), map((x, y) -> x + y, 1, 2.5), map((x, y, z) -> x + y * z, 1, 2, 0x03), map((x, y) -> x + y, open_value(1), 2), map((x, y) -> x + y, 1, [3, 4]))",
@@ -52,11 +60,21 @@ const COMPUTED_FUNCTIONS = """
     function Base.in(item, holder::OpenHolder)
         return item == holder.item ? true : nothing
     end
+    function name_error(make)
+        try
+            return string(make())
+        catch exception
+            return string(typeof(exception), " ")
+        end
+    end
+    function take_parts(::Type{T}, ::Val{N}, values) where {T, N}
+        return NTuple{N,T}(values)
+    end
     function open_value(value)::Any
         return value
     end
     """
 
 @testset "the functions for a collection whose items a loop computes" begin
-    @test compare_bodies(COMPUTED_LIBRARY, COMPUTED_FUNCTIONS, COMPUTED_BODIES; julia_head = "using Base.Iterators: take, drop, flatten, countfrom, partition\n") == []
+    @test compare_bodies(COMPUTED_LIBRARY, COMPUTED_FUNCTIONS, COMPUTED_BODIES; julia_head = "using Base: delete\nusing Base.Iterators: take, drop, flatten, countfrom, partition\n") == []
 end

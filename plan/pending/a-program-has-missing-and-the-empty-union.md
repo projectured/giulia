@@ -394,6 +394,7 @@ error in Julia too: "Tuple field type cannot be Union{}". So the result type is 
   It is the same without the keyword. A constructor without `...` takes its values, also beside such a one.
 - *`current_exceptions()` (fault 616), open:* the way and its price are in [a-program-knows-the-exceptions-of-its-catch-blocks.md](a-program-knows-the-exceptions-of-its-catch-blocks.md).
 - *`explain` and an instance stop at a value of such a type (fault 618), open:* with `wrap(value::T) where {T} = Box{T}(value)`, a program runs `wrap(Item(1).value)` in a test and in an executable. `giulia explain` of the test and `giulia evaluate` in an instance stop with *a type that no code of this run names … is not in the language yet*.
+  The half of the instance and of `giulia run` waits, as the owner decided on 2026-12-31 ([an-instance-asks-the-server-for-a-type.md](an-instance-asks-the-server-for-a-type.md)). For `explain`, the ways wait for an answer of the owner.
 - *Small gaps that the tool server showed (fault 619), repaired on 2027-01-01 for the sixth join, each was an error of the edit or a message:* `isnumeric('1')`, `Vector{UInt8}("ab")`, `write(io, 1:2)`, and `eltype(1 => 'a')`, which is `Union{Char, Int64}`. `Lines(["a"])` with `const Lines = Vector{String}` works since the fifth join.
   Two gaps beside them stay open, each with a clear error: `write(io, ['a', 'b'])`, and `collect(1 => 'a')`, which has the type `Vector{Any}` and not `Vector{Union{Char, Int64}}`.
 - *The attack of 2026-12-31 on the final code of the fourth join (8a637ea76) found no wrong value without a message:* 270 calls for 554 and 561, 261 heads of a `let` for 563, 2,111 calls for 564 (8 differ, all of them fault 567), 112 random edits with 6,022 tests, and 400 random sessions with 1,592 texts.
@@ -443,6 +444,7 @@ The runs tested a merge with `main`, and its content is equal to the content of 
 2. The fourth join: it has the whole third join since the merge of 2e6213676, so the land of the third join gives no conflict in the seed. The merge keeps the seed of bd46b0ca9, because no source of the seed changed. It took three records of the third join.
    When `main` has more than the third join, merge `main` once, under the same condition for the seed. Then write the records.
 3. The records of both joins come only at the land, with `--owner` and one reason for each group of rows. The rows of the table above need the word of the owner first, so the fourth join has the records of the third join until then.
+4. The fourth join has fault 668, because aad672ae2 is in it: a server in Giulia stops when a program has an own `Base.xor` without a value beside `xor(list...)`. The repair 882f16fab is not in this join, because it changes a source of the compiler, so the join would need a new seed and a new complete run. The fifth and the sixth join have the repair. The text for the land of the fourth join names the fault. The third join does not have it.
 
 ## 9. The sixth join on 2027-01-01
 
@@ -452,9 +454,9 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 
 | Job | Cause | Repair | The test here |
 | --- | --- | --- | --- |
-| `library`, seed 7003 | fault 668: the server stops with "the index 0 is outside" in `set program --whole --all` | open | `comparison/compare.jl library 1 --seed 7003` |
-| `language`, seed 7001 | fault 668 | open | `comparison/compare.jl language 1 --seed 7001` |
-| test files 1 of 15 | `GeneralAnswerServerTest`: fault 653, the count of the blocked functions after a load | comes with the repair of 653 | `GeneralAnswerServerTest` |
+| `library`, seed 7003 | fault 668: the server stops with "the index 0 is outside" in `set program --whole --all`. The code for `xor(list...)` (aad672ae2) needs the value of each call, and an own `Base.xor` without a result gave none | the run stops at such a list with a reason of its own | `LanguageListTest` |
+| `language`, seed 7001 | fault 668 | as for `library` | `LanguageListTest` |
+| test files 1 of 15 | `GeneralAnswerServerTest`: fault 653, the count of the blocked functions after a load | bf05ae84c, the version of the trial run of the fifth join | `GeneralAnswerServerTest` |
 | test files 2 of 15 | `LibraryOutsideTest` reads a group of the library that uses `range.gl`, and its list of groups did not have it | 42e385df6 | `LibraryOutsideTest` |
 | test files 3 of 15 | `LoadTest.gl` expected a wrong number of a program, and `CollectTest.gl` counted rows of answers without a state, which `collect` deletes since fault 573 | 937249d70 | `ServerSaveProgramTest` |
 | test files 6 of 15 | `ProcessTest`: the list of groups, as in job 2 | 42e385df6 | `ProcessTest` |
@@ -465,4 +467,48 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | test files 15 of 15 | `ParseCodeTest`: `is_same_tree` was in a file that the parser as a library does not have | e640f9f2e | `ParseCodeTest` |
 | `reader` with `program-changes` | `[a... + c]`, as in test files 9 | 8fbfad39a | `ReaderComparisonTest` |
 
-**How the list of the near files of a change is made now.** Six of these files were red because no list of near files had them. So the list has each test file that names a changed function or a changed field of an answer. It has `ParseCodeTest` for each change of a file that the parser as a library uses. For each changed test in Giulia, such as `LoadTest.gl`, it has the file that runs this test, such as `ServerSaveProgramTest`.
+**Three more faults of 2027-01-01.**
+
+| Fault | What occurs | State |
+| --- | --- | --- |
+| 671 | after a rename of a field of a struct with a type parameter, old code that still runs threw a `FieldError` for a value of an open type. The parts 051a94401 and c45f6b742 made it | b987671e7: each older version keeps the names of its fields. Test: `FieldNameChangeTest` |
+| 674 | a call of a value, such as `f(7, 2)`, ends the run when an own method of the function with the same count of arguments gives no value, also when another method takes the values. It is the rule of decision 131 | a limit in `language.md`. Nothing is built |
+| 675 | `xor(a, b, c)` was an error, and Julia computes `xor(xor(a, b), c)` | the checker joins the values when no own method takes all of them. Test: `LanguageListTest` |
+
+**The parts that came after the trial seed of the sixth join.** None of them is in this seed.
+
+| Part | Commit | State |
+| --- | --- | --- |
+| `forms-of-the-print-of-julia`: `haskey(io, key)`, `UnitRange(x)`, `printstyled`, a loop over `io.dict` | ef7ce5590 | merged, 163cc3e96 |
+| `an-element-becomes-empty`: `_unsetindex!`, a longer `resize!`, `sizeof`, `sizehint!` of a dictionary, fault 681 | 32d059994 | merged, 1b120410d. Its helper keeps the number 150, because no other branch uses it |
+| `forms-of-the-parser-of-julia`: `isgraphemebreak!`, faults 676, 678, 679 and 684 | 1542f327b | merged, 13b786b3c |
+| `forms-of-the-tool-server`: `repr` with a context, the type `Text` | be337918e | merged, 1c172b191 |
+| `editor-forms`: fault 673, `~` as a function with one value | 0c2d20a17 | merged, 95ebba98d. The parser changes, so the 42 rounds of `reader` belong to the final check |
+| `gaps-of-the-last-stops`: fault 682, `$value` in a task, a type at the first assignment of an argument, `NTuple{4,UInt8}(values)`, small functions of the library | ba1ad75d5 | merged, 94376d27d |
+| a call that leaves out a default value has the written result type of its method: fault 688 | 16081f3b6 | merged, ee3862d1d |
+| `functions-beside-the-library`: `Text` has one method of `show` | 1fe21656d | merged, 7672f9e34. be337918e made an executable beside the library 29 functions larger, and `ExecutableSlotsTest` permits 25. Now it is exactly 25, so each new type of the library with a method of `show`, `==` or `hash` needs this test |
+| the key of the prepared store has the server of the build | f3692d87e | A build keeps the numbers of its functions from the build before it. So the same files can give another compiler hash, and the tests took a store of the other one |
+| `types-with-parts-of-the-run`: fault 670 | | not ready |
+| `editor-forms`: the guide and a test for `Vector{Pair{Symbol}}` | edabdd766 | merged, f20ccc817 |
+| the comparison `program-changes` gives structs, fields and a function new names | 83ea143f8 | merged, a01fb4002 |
+| `tests-after-a-collect`, fault 665 | | not ready |
+| the last source of the fifth join, with the faults 653, 685, 668 and 597 | 3f30cb279, 7444a1c59, 4bef785ae | merged. `compiler/NeededSlots.gl` needs both sides: the rules of 653, and the walk of fault 631 that reads each answer one time. `LanguageListTest` keeps the text of the sixth join, although git shows no conflict there. 27 test files, `servers`, `store` and `program-changes` are green. An edit beside an error that stops 2,000 functions needs 0.7 % more instructions. The price in the complete editor is open |
+
+**The second trial run at GitHub,** 53148104588, tests 2f425df40 with a new trial seed (e48064f6e). 34 of 39 jobs are green. `green` is red because four other jobs are red:
+
+| Job | Cause | Repair | The test here |
+| --- | --- | --- | --- |
+| test files 5 of 17 | `CollectionSizeTest`: its table has each type of the library with a method of `Base.iterate`, and `SimpleVector` had no entry | 3ab473c13 | `CollectionSizeTest`, for each new type of the library with such a method |
+| test files 3 of 17 | `FirstCallTest`: one of its 15 checks gave no "passed" (fault 687). On a slow machine, a check called the hook of `run_code` before its first call | e569e2be2, merged as 54f7d9f08. A second commit is open: a `run_code` inside the hook started without the first call of the outer hook | `FirstCallTest` |
+| `reader`, seed 1011 | 897 of 1,000 random programs with macros were valid, and the comparison needs 900. The random programs had `@goto again` without a label, so both languages refused more of them | 0bf3eeab5: each random jump has its label. The 42 seeds have at least 922 valid programs now, and 935.6 in the mean | the 42 rounds of `reader`, for each change of `test/RandomMacro.jl` |
+| `types` | a request of `RequestTest` ends with an `UndefVarError` in Julia, and the comparison takes only requests with a value | d082f3fd7: the request stands in the list that the comparison does not run, and one with the same jump has a value | `types`, for each change of `test/RequestTest.jl` |
+
+**Two repairs of the merges after this seed:** `library/numbers` needs its lines in the order of the numbers, and a union of two versions does not keep it (35b8af15e). The reader calls `list_keywords` and `find_missing_keyword` since be337918e, so both functions are in `compiler/Node.gl`,
+which the parser as a library has (09083dcb9).
+
+Before the final seed, the `set` of one small function in the library needs a measure on the whole join. With 0aa833c10 alone it is 1.2 % slower. The small changes of all parts together must stay within 5 %.
+
+**An old store can have a method that the reader refuses now.** The library before 7c191ec4f has `Base.getindex(kind::Type)`, and since e32c4fc2a (fault 645) the reader takes only the method of the new library. A server of this join then says "a fault in the server: the source of a slot is not one definition" for each request on
+such a program. Nothing is built. The proposal is that the reader takes a stored text without this rule.
+
+**How the list of the near files of a change is made now.** Six of these files were red because no list of near files had them. So the list has each test file that names a changed function or a changed field of an answer. It has `ParseCodeTest` for each change of a file that the parser as a library uses. For each changed test in Giulia, such as `LoadTest.gl`, it has the file that runs this test, such as `ServerSaveProgramTest`. For each change of the library, it has the files that count the functions of an executable: `ExecutableSlotsTest`, `BuildTest` and `OpenFieldTest`.

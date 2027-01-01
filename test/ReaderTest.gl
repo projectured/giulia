@@ -862,7 +862,8 @@ end
 
 function test_reader_takes_names_in_names()
     lines = ["for (i, (b, c)) in xs\n a = b\nend", "for (i, (b, (c, _))) in xs, ((d,), e) in b\n a = d\nend", "a = [b for (i, (b, c)) in xs if c > i]", "a = sum(b * i for (i, (b, c)) in xs; init = 0)",
-             "a = map(((i, (b, c)),) -> b + i, xs)", "a = map(xs) do (i, (b, c))\n return b\nend", "i, (b, c) = xs", "(b, c), i = xs", "a = (i, (b, c)) = xs", "local (i, (b, c)) = xs", "let (i, (b, c)) = xs\n a = b\nend"]
+             "a = map(((i, (b, c)),) -> b + i, xs)", "a = map(xs) do (i, (b, c))\n return b\nend", "i, (b, c) = xs", "(b, c), i = xs", "a = (i, (b, c)) = xs", "local (i, (b, c)) = xs", "let (i, (b, c)) = xs\n a = b\nend",
+             "b, c::Int = xs", "(b::Int, c::Vector{Int}) = xs", "local b, c::Int = xs", "let (b::Int, c) = xs\n a = b\nend", "a = (b, c::Int) = xs", "a = b::Int = 1"]
     names_alone = "a tuple in the places before a `=` needs a name in each place"
     return are_read([combine_texts(["function f(a, xs)\n", line, "\nreturn a\nend"]) for line in lines]) &&
            are_refused([make_refused_body("$line\nreturn xs", 2, names_alone) for line in ["i, (b, xs.c) = xs", "i, (b, xs[1]) = xs", "xs[1], (b, c) = xs"]]) &&
@@ -922,7 +923,7 @@ function test_reader_refuses_a_bad_statement()
     return are_refused([
         make_refused_body("1 = b\nreturn 1", 2, "only a variable"),
         make_refused_body("b::b = 1\nreturn 1", 2, "b is a variable here"),
-        make_refused_body("x::Int, y = 1, 2\nreturn 1", 2, "each part of a tuple goes to"),
+        make_refused_body("x::Int, a.b = 1, 2\nreturn 1", 2, "a written type in the places before a `=` needs a name in each place"),
         make_refused_body("a + 1\nreturn 1", 2, "nothing uses this value"), make_refused_body("0x1f\nreturn 1", 2, "nothing uses this value"),
         make_refused_body("[b; b]\nreturn 1", 2, "nothing uses this value"), make_refused_body("Int[a...; b]\nreturn 1", 2, "nothing uses this value"),
         make_refused_body("a .+ b\nreturn 1", 2, "nothing uses this value"), make_refused_body("a .== f.(b)\nreturn 1", 2, "nothing uses this value"),
@@ -1503,6 +1504,12 @@ function test_reader_refuses_a_closure_with_a_list_after_an_operator()
     return are_refused(cases)
 end
 
+# A `~` stands before one value. Julia reads `a ~ b` as a call with two values, for which it has no method.
+function test_reader_refuses_a_tilde_with_two_values()
+    return are_refused([make_refused_return("~(a, b)", "`~` needs one value"), make_refused_return("(~)(a, b)", "`~` needs one value"), make_refused_return("~()", "`~` needs one value"),
+        make_refused_return("a ~ b", NOT_IN_LANGUAGE), make_refused_return("[a ~b]", NOT_IN_LANGUAGE)])
+end
+
 # Julia reads a text right after a name as the call of a macro.
 function test_reader_refuses_a_text_right_after_a_name()
     cases = RefusedText[]
@@ -1911,10 +1918,14 @@ end
 
 function test_reader_refuses_a_bad_place_of_a_value_that_is_taken_apart()
     part = "each part of a tuple goes to"
+    typed_place = "a written type in the places before a `=` needs a name in each place"
     dots = "write a list in a tuple with a `,`"
     cases = [
         ExpectedText("(x, 1), z = f(a)", "a tuple in the places before a `=` needs a name in each place"), ExpectedText("x, 1 = f(a)", part), ExpectedText("() = f(a)", "only a variable, a field or an element"),
-        ExpectedText("x, rest... = f(a)", "`...` before the `=` is not in the language yet"), ExpectedText("(; x, y) = f(a)", "only a variable, a field or an element"),
+        ExpectedText("x, rest... = f(a)", "`...` before the `=` is not in the language yet"), ExpectedText("x, y::Int, rest... = f(a)", "`...` before the `=` is not in the language yet"),
+        ExpectedText("x, _::Int = f(a)", "a name such as `_` keeps no value, so it has no type"), ExpectedText("x::Int, (y, z) = f(a)", typed_place), ExpectedText("a.x, y::Int = f(a)", typed_place),
+        ExpectedText("x, (y::Int, z) = f(a)", "a tuple in the places before a `=` needs a name in each place"),
+        ExpectedText("(; x, y) = f(a)", "only a variable, a field or an element"),
         ExpectedText("x = (f(a)...)", dots), ExpectedText("x = f(a)...", dots),
         ExpectedText("x = @async(f(a)...)", dots), ExpectedText("x = @async f(a)...", dots), ExpectedText("x = Threads.@spawn(f(a)...)", dots), ExpectedText("x = Threads.@spawn(:default, f(a)...)", dots),
         ExpectedText("Cint, x = f(a)", "`Cint` is a type of the language, so it can not be a variable"),

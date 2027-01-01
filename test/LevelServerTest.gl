@@ -37,7 +37,23 @@ end
 
 # The answer of a code that the instance `first` computes.
 function ask_level_instance(server::TestServer, code::String)::String
-    return ask_server(server, ["evaluate", "first", code])
+    return hide_run_time(ask_server(server, ["evaluate", "first", code]))
+end
+
+# The answer with the time 0 in place of each whole number of milliseconds, because a run does not always need the same time. An answer without such a number stays as it is, so a check finds it.
+function hide_run_time(answer::String)::String
+    time = make_number_text(read_number_field(answer, "milliseconds"))
+    return replace_text(answer, combine_texts(["\"milliseconds\": ", time]), "\"milliseconds\": 0")
+end
+
+function test_answer_hides_only_the_run_time()
+    for number in ["0", "1", "1204"]
+        check_text(hide_run_time(combine_texts(["{\"value\": \"1204\", \"milliseconds\": ", number, "}\n"])), "{\"value\": \"1204\", \"milliseconds\": 0}\n")
+    end
+    for answer in ["{\"value\": \"1\"}\n", "{\"milliseconds\": -1}\n", "{\"milliseconds\": \"1\"}\n"]
+        check_text(hide_run_time(answer), answer)
+    end
+    return true
 end
 
 # ------------------------------------------------------------------------------------------------ the exceptions of a stopped run

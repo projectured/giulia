@@ -847,6 +847,7 @@ static const char MISSING_FORM_TYPE[] = "MissingFormError";
 typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyException;
 static EmptyException full_stack_exception, interrupt_exception;
 static int64_t get_program_type(int64_t type);
+static int64_t count_few_elements(char **table, char *value);
 static int64_t get_type_place(char **table, int64_t type);
 static void check_type_value(char **table, int64_t type);
 
@@ -886,8 +887,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     }
     case FAULT_INDEX:
     case FAULT_TEXT_BOUNDS:
-        if (kind == FAULT_TEXT_BOUNDS) fault.second = ((const Text *)second)->count;
-        else fault.second = is_tuple(table, (const char *)second) ? count_shown_parts(table, (const Tuple *)second) : ((const Array *)second)->count;
+        fault.second = kind == FAULT_TEXT_BOUNDS ? ((const Text *)second)->count : count_few_elements(table, (char *)second);
         set_fault(sprintf(fault_text, "the index %" PRId64 " is outside, the number of elements is %" PRId64, first, fault.second));
         break;
     case FAULT_DIVISION: set_fault(sprintf(fault_text, "a division by zero, or the smallest number divided by -1")); break;
@@ -2812,6 +2812,8 @@ static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int
 #pragma GCC pop_options
 #endif
 
+#include "FieldNames.h"
+
 // The line `number` of the names of a block of `methods`, which start with the call and end with a zero byte.
 static const char *find_selection_name(const char *names, int64_t number, int *size) {
     const char *name = names;
@@ -4094,9 +4096,8 @@ _Noreturn static RARE void stop_search(char **table, const char *value, int64_t 
 static RARE int64_t find_used_row(char **table, int64_t slot, int64_t type, NearKey near_key) {
     const NearRow *near = find_moved_row(table, near_key);
     if (near) return near->entry;
-    const Machine *machine = get_machine(table);
-    const Text *name = machine->names[slot], *fields = machine->field_names ? machine->field_names[type] : NULL;
-    if (!name || !fields) fail("the process does not have the names of the fields");
+    const Text *name = get_slot_field(table, slot), *fields = get_field_names(table, type);
+    if (!name) fail("the process does not have the name of a field");
     int64_t *key = make_key_room(2);
     key[0] = slot;
     key[1] = (int64_t)table[type];
@@ -4123,7 +4124,7 @@ static __attribute__((noinline)) int64_t find_used_entry(char **table, int64_t s
 // The offset of the field in the value, and the type of the field after it.
 static const int64_t *find_field_part(char **table, int64_t slot, const char *value) {
     int64_t entry = find_used_entry(table, slot, value);
-    if (entry <= MORE_FIELDS) stop_search(table, value, entry, get_machine(table)->names[slot]);
+    if (entry <= MORE_FIELDS) stop_search(table, value, entry, get_slot_field(table, slot));
     return (const int64_t *)entry;
 }
 
@@ -4193,7 +4194,7 @@ static void check_field_value(char **table, const char *value, const int64_t *fi
 }
 
 static char *read_field(char **table, int64_t slot, char *value) {
-    const Text *name = get_machine(table)->names[slot];
+    const Text *name = get_slot_field(table, slot);
     int64_t entry = find_used_entry(table, slot, value);
     if (entry == NO_FIELD && is_named_tuple(table, value)) return take_named_part(table, (const Tuple *)value, name);
     if (entry <= MORE_FIELDS) stop_search(table, value, entry, name);
@@ -4341,7 +4342,7 @@ static char *write_found_field(char **table, const int64_t *field, const char *f
 }
 
 static char *write_field(char **table, int64_t slot, char *value, char *new_value, const int64_t *types) {
-    return write_found_field(table, find_field_part(table, slot, value), get_machine(table)->names[slot]->bytes, value, new_value, types);
+    return write_found_field(table, find_field_part(table, slot, value), get_slot_field(table, slot)->bytes, value, new_value, types);
 }
 
 // The functions of the language that find a field by a name, such as `getfield(x, name)`. A name that is a value has no slot of its own, so the record of a test
@@ -4351,12 +4352,6 @@ enum { LONGEST_FIELD_NAME = 1 << 12 };
 
 // The numbers of `compiler/FieldName.gl`.
 enum FieldQuestion { FIELD_QUESTION_HAS = 1, FIELD_QUESTION_DEFINED, FIELD_QUESTION_TYPE, FIELD_QUESTION_COUNT, FIELD_QUESTION_PROPERTY, FIELD_QUESTION_TYPE_AT };
-
-static const Text *get_field_names(char **table, int64_t type) {
-    Text *const *names = get_machine(table)->field_names;
-    if (!names || !names[type]) fail("the process does not have the names of the fields");
-    return names[type];
-}
 
 // Julia has other fields of a task, of a `Base.Condition` and of an output than the language. A line without a name says so. In a closure with keywords, this line is only the second
 // function, whose name no program can write, so the search finds each other field.
@@ -4378,7 +4373,7 @@ static void record_field_name(char **table, int64_t slot, int64_t type, const Te
 static RARE int64_t find_called_row(char **table, int64_t slot, int64_t type, const Text *symbol, NearKey near_key) {
     const NearRow *near = find_moved_row(table, near_key);
     if (near) return near->entry;
-    const Text *name = symbol ? symbol : get_machine(table)->names[slot], *fields = get_field_names(table, type);
+    const Text *name = symbol ? symbol : get_slot_field(table, slot), *fields = get_field_names(table, type);
     if (!name) fail("the process does not have the name of a field");
     int64_t *key = make_key_room(3);
     key[0] = slot;
@@ -4407,7 +4402,7 @@ static int64_t find_called_entry(char **table, int64_t slot, int64_t type, const
 static const int64_t *find_called_part(char **table, int64_t slot, const char *value, const Text *symbol) {
     int64_t entry = find_called_entry(table, slot, get_type(value), symbol);
     if (!symbol) entry = refuse_variable((const TypeDescription *)table[get_type(value)], entry);
-    if (entry <= MORE_FIELDS) stop_search(table, value, entry, symbol ? symbol : get_machine(table)->names[slot]);
+    if (entry <= MORE_FIELDS) stop_search(table, value, entry, symbol ? symbol : get_slot_field(table, slot));
     return (const int64_t *)entry;
 }
 
@@ -4416,10 +4411,10 @@ enum CalledField { CALLED_FIELD_VALUE, CALLED_FIELD_ADDRESS };
 
 static char *take_called_field(char **table, int64_t slot, char *value, const Text *symbol, int64_t form) {
     if (form == CALLED_FIELD_VALUE && is_named_tuple(table, value))
-        return take_named_part(table, (const Tuple *)value, symbol ? symbol : get_machine(table)->names[slot]);
+        return take_named_part(table, (const Tuple *)value, symbol ? symbol : get_slot_field(table, slot));
     const int64_t *field = find_called_part(table, slot, value, symbol);
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getfield(WeakRef, :value)");
-    check_field_value(table, value, field, symbol ? symbol : get_machine(table)->names[slot]);
+    check_field_value(table, value, field, symbol ? symbol : get_slot_field(table, slot));
     return form == CALLED_FIELD_ADDRESS ? value + field[0] : make_open_value(table, field[1], value + field[0]);
 }
 
@@ -4578,7 +4573,7 @@ static char *take_property(char **table, int64_t list_slot, char *value, char *n
     Machine *machine = get_machine(table);
     const int64_t *list = (const int64_t *)table[list_slot];
     if (name && get_type(name) != list[PROPERTY_SYMBOL]) return take_numbered_property(table, list_slot, value, name, new_value);
-    const Text *symbol = name ? *(const Text **)name : NULL, *field_name = symbol ? symbol : machine->names[list[PROPERTY_FIELD]];
+    const Text *symbol = name ? *(const Text **)name : NULL, *field_name = symbol ? symbol : get_slot_field(table, list[PROPERTY_FIELD]);
     int64_t type = get_type(value), count = new_value ? 3 : 2;
     NearKey near_key = make_near_key(new_value ? NEAR_NEW_PROPERTY : NEAR_PROPERTY, list_slot, type, (uint64_t)symbol);
     const NearRow *near = find_near_row(table, near_key);
@@ -4733,7 +4728,7 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
     int64_t type;
     if (question == FIELD_QUESTION_DEFINED || question == FIELD_QUESTION_PROPERTY) {
         if (is_named_tuple(table, asked))
-            return find_named_part(table, (const Tuple *)asked, symbol ? symbol : get_machine(table)->names[slot]) != 0;
+            return find_named_part(table, (const Tuple *)asked, symbol ? symbol : get_slot_field(table, slot)) != 0;
         if (is_tuple(table, asked)) return false;               // its parts have numbers and no names
         type = get_type(asked);
         // Julia hides the fields of an array.
@@ -4744,13 +4739,13 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
         if (lacks_fields(description)) {
             if (question == FIELD_QUESTION_HAS) return false;
             if (question == FIELD_QUESTION_COUNT) stop(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
-            stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, symbol ? symbol : get_machine(table)->names[slot]));
+            stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, symbol ? symbol : get_slot_field(table, slot)));
         }
     }
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (question == FIELD_QUESTION_COUNT) return part->kind == VALUE_TUPLE ? part->count : count_field_names(read_field_names(table, slot, type));
     int64_t entry = find_called_entry(table, slot, type, symbol);
-    const Text *name = symbol ? symbol : get_machine(table)->names[slot];
+    const Text *name = symbol ? symbol : get_slot_field(table, slot);
     if (question == FIELD_QUESTION_TYPE) return get_called_type(table, type, entry, name);
     if (entry == MORE_FIELDS) stop_field(table, "%s has more than one field %s", name_type(table, type), name->bytes);
     if (question == FIELD_QUESTION_DEFINED && entry > MORE_FIELDS) return !is_empty_field(table, asked, (const int64_t *)entry);
@@ -5205,6 +5200,17 @@ static const int64_t *complete_selected_types(char **table, const int64_t *marke
     return (const int64_t *)found->type;
 }
 
+// Whether this process read the types of its program, which it does when a run makes a type.
+bool has_known_types(void) { return known_types; }
+
+// Reads the types of a program outside of a run, so that each copy of this process has them.
+void read_known_types(Program *program) {
+    program->table[0] = (char *)&machine;
+    machine.names = program->names;
+    machine.name_count = program->slot_count;
+    make_known_types(program->table);
+}
+
 // The next use of a form reads the types of the program again, because the program changed.
 void forget_known_types(void) {
     free(known_types);
@@ -5250,6 +5256,7 @@ _Static_assert(offsetof(Machine, page_memories) == 157 * sizeof(void *) && offse
                "the check of a write and its entry read the wrong place");
 _Static_assert(offsetof(Machine, make_type) == 163 * sizeof(void *), "the code of a method with type parameters reads the wrong place");
 _Static_assert(offsetof(Machine, make_computed_type) == 186 * sizeof(void *), "the code of `new{typeof(a)}(a)` calls `make_computed_type` at the wrong place");
+_Static_assert(offsetof(Machine, empty_items) == 187 * sizeof(void *), "the code of `resize!` calls `empty_items` at the wrong place");
 _Static_assert(offsetof(Machine, take_called_field) == 158 * sizeof(void *), "the code calls `take_called_field` at the wrong place");
 _Static_assert(offsetof(Machine, ask_type) == 189 * sizeof(void *), "the code calls `ask_type` at the wrong place");
 _Static_assert(offsetof(Machine, list_types) == 190 * sizeof(void *), "the code calls `list_types` at the wrong place");
@@ -5340,6 +5347,7 @@ MAKE_ENTRY(start_constant, "");
 MAKE_ENTRY(keep_constant, "");
 MAKE_ENTRY(make_type, "");
 MAKE_ENTRY(make_computed_type, "");
+MAKE_ENTRY(empty_items, "");
 MAKE_ENTRY(make_struct, "");
 MAKE_ENTRY(make_array, "");
 MAKE_ENTRY(collect_values, "");
@@ -5403,7 +5411,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .compute_open_hash = enter_compute_open_hash, .convert_value = enter_convert_value,
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
-                     .is_subtype = enter_is_subtype, .make_type = enter_make_type, .make_computed_type = enter_make_computed_type, .make_struct = enter_make_struct, .make_array = enter_make_array,
+                     .is_subtype = enter_is_subtype, .make_type = enter_make_type, .make_computed_type = enter_make_computed_type, .empty_items = enter_empty_items, .make_struct = enter_make_struct, .make_array = enter_make_array,
                      .collect_values = enter_collect_values, .iterate_value = enter_iterate_value,
                      .parse_number = enter_parse_number,
                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers, .call_system = enter_call_system,

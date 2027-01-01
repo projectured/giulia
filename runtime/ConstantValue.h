@@ -39,7 +39,7 @@ static void change_constant_entries(ConstantValues *constants, int64_t slot, con
     }
     if (constants != &main_constant_values) return;
     for (int64_t index = 0; index < version_tables.count; index++) {
-        char **entry = get_constant_list(version_tables.items[index]) + slot;
+        char **entry = get_constant_list(version_tables.items[index].table) + slot;
         if (is_each || *entry == old) *entry = value;
     }
 }

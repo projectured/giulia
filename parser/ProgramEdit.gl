@@ -44,8 +44,8 @@ function edit_program(text::String; branch::String = "", from::Int = 0, hook::An
     if reason != ""
         throw(EditException(reason))
     end
+    call_hook_before_compiler(new_code, hook)
     return run_with_hook(hook) do
-        call_hook_before_compiler(new_code)
         return make_program_edit!(new_code, branch, from, EditCommand("set", String[], text))
     end::ProgramEdit
 end

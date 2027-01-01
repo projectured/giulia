@@ -77,7 +77,7 @@ const SWAP_FORM = "write `@atomicswap object.field = value`; an order such as `:
 const ORDER_FORM = "the order of a read is `:unordered`, `:monotonic`, `:acquire` or `:sequentially_consistent`; a write has `:release` in place of `:acquire`; an update and an `@atomicswap` take `:monotonic`, `:acquire`, `:release`, `:acquire_release` or `:sequentially_consistent`"
 const ATOMIC_FIELD_FORM = "write `@atomic name::Type` as a field of a `mutable struct`, without a default value"
 const TASK_THREAD_FORM = "write `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`; a program can call no other function of the inside of Julia"
-const DOLLAR_FORM = "a `\$` before a value is not in the language; for an `@async`, give the value a variable of its own before it"
+const DOLLAR_FORM = "a `\$` before a value is only in the language in the value of an `@async` or of a `Threads.@spawn`, and not in another macro there"
 const PLACE_FORM = "only a variable, a field or an element can get a value, as `name = value`"
 const ASSIGNMENT_FORM = "write an assignment that gives its value here as `(name = value;)`, with a `;`"
 const NUMBER_FORM = "write a number with decimal digits, such as `16` or `1.5`, or a whole number of up to 64 bits as `0x1f`, `0b101` or `0o17`"
@@ -99,6 +99,7 @@ mutable struct Parser
     kept_count::Int                          # how many values of `keep_value!` the definition has
     is_in_code::Bool                         # in the parts of a macro call or in the code of a `quote`, which can hold definitions (`Macro.gl`)
     is_in_quote::Bool                        # in the code of a `quote`
+    is_in_task::Bool                         # in the value of an `@async` or of a `@spawn`, and not in another macro there
     has_local::Bool                          # whether the text up to now has a `local`
     has_label::Bool                          # whether it has a `@label` or a `@goto`
     async_end::Int                           # the place behind the last `@async` whose value is not in parentheses
@@ -109,7 +110,7 @@ mutable struct Parser
 end
 
 function make_parser(text::String, names::TextTable, tokens::Vector{Token})
-    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, 0, false, false, false, false, 0, false, 0, 0, "")
+    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, 0, false, false, false, false, false, 0, false, 0, 0, "")
 end
 
 # What the brackets around a place mean for the tokens in them.
@@ -923,8 +924,8 @@ function make_local_function(text::String, node::Node)::Node
     end
     target = node.children[1]
     result_type = make_node(NODE_NONE, 0, Node[])
-    if target.kind == NODE_TYPED_NAME && target.name != 0
-        return make_typed_assignment(node)
+    if target.kind == NODE_TYPED_NAME || target.kind == NODE_TUPLE
+        return make_typed_value(node)
     elseif target.kind == NODE_TYPED_VALUE
         result_type = target.children[2]
         target = target.children[1]
@@ -940,12 +941,47 @@ function make_local_function(text::String, node::Node)::Node
     return Node(NODE_CLOSURE, target.name, children, node.first, node.last, node.line, 0, 0, 0)
 end
 
+# An assignment with a written type in its place, such as `name::Type = value`, in the form that the reader checks. Each other value stays as it is.
+function make_typed_value(value::Node)
+    if value.kind == NODE_ASSIGNMENT && value.children[1].kind == NODE_TYPED_NAME && value.children[1].name != 0
+        return make_typed_assignment(value)
+    elseif value.kind == NODE_ASSIGNMENT && value.children[1].kind == NODE_TUPLE
+        return make_typed_places(value)
+    end
+    return value
+end
+
 # The assignment `name::Type = value`. The name is its target, as in each other assignment, and the type stands after the value.
 function make_typed_assignment(node::Node)
     typed = node.children[1]
     type = typed.children[1]
     target = Node(NODE_NAME, typed.name, Node[], typed.first, type.first - 3, typed.line, 0, 0, 0)
     return Node(NODE_ASSIGNMENT, 0, [target, node.children[2], type], node.first, node.last, node.line, 0, 0, 0)
+end
+
+# The assignment `name, other::Type = value`. Each name is a place of its tuple, as in each other assignment, and a list after the value has the type of each place, or a `NODE_NONE`.
+function make_typed_places(node::Node)
+    tuple = node.children[1]
+    places = Node[]
+    types = Node[]
+    has_type = false
+    for place in tuple.children
+        if place.kind == NODE_TYPED_NAME && place.name != 0 && length(place.children) == 1
+            typed = make_typed_assignment(Node(NODE_ASSIGNMENT, 0, [place, place], place.first, place.last, place.line, 0, 0, 0))
+            push!(places, typed.children[1])
+            push!(types, typed.children[3])
+            has_type = true
+        else
+            push!(places, place)
+            push!(types, Node(NODE_NONE, 0, Node[], place.first, place.first - 1, place.line, 0, 0, 0))
+        end
+    end
+    if !has_type
+        return node
+    end
+    target = Node(NODE_TUPLE, tuple.name, places, tuple.first, tuple.last, tuple.line, 0, 0, 0)
+    list = Node(NODE_LIST, 0, types, tuple.first, tuple.last, tuple.line, 0, 0, 0)
+    return Node(NODE_ASSIGNMENT, 0, [target, node.children[2], list], node.first, node.last, node.line, 0, 0, 0)
 end
 
 # The block of a closure from what stands after its `->` or its `=`: a `begin` block, a statement, or a value that the closure returns, such as `x + 1` and `cell.count = x`. A `let`, and a `begin` block with
@@ -1198,11 +1234,7 @@ function parse_return!(parser::Parser)::Node
     token = get_token(parser)
     is_end = is_alone || is_sign(token, NAME_RIGHT_PARENTHESIS) || is_sign(token, NAME_RIGHT_BRACKET) || is_sign(token, NAME_RIGHT_BRACE) || is_sign(token, NAME_COMMA)
     if !is_statement_end(token) && !is_end
-        value = parse_line_value!(parser)
-        if value.kind == NODE_ASSIGNMENT && value.children[1].kind == NODE_TYPED_NAME && value.children[1].name != 0
-            value = make_typed_assignment(value)
-        end
-        push!(values, value)
+        push!(values, make_typed_value(parse_line_value!(parser)))
     end
     return finish_node(parser, start, NODE_RETURN, 0, values)
 end
@@ -1668,7 +1700,7 @@ function parse_expression!(parser::Parser, has_list::Bool)::Node
         return finish_update!(parser, start, token.name, left, value)
     end
     mark_inner_update!(value)
-    return finish_node(parser, start, NODE_ASSIGNMENT, 0, [left, value])
+    return finish_node(parser, start, NODE_ASSIGNMENT, 0, [left, make_typed_value(value)])
 end
 
 # An update that is the value of another assignment has the name of the `=`. The tree of `total += size` is that of `total = total + size`, but the places of `last = total = total + size` are a chain
@@ -1830,7 +1862,7 @@ end
 
 # Add the number of each kept value in a tree. The code of a `quote` has a count of its own.
 function collect_kept_values!(found::Vector{Int}, names::TextTable, node::Node)
-    if node.kind == NODE_KEPT && length(node.children) == 1
+    if node.kind == NODE_KEPT && length(node.children) == 1 && node.name != NAME_DOLLAR
         push!(found, get_kept_number(names, node))
     end
     for index in 1:length(node.children)
@@ -1842,7 +1874,7 @@ end
 
 # Give each kept value in a tree the number that stands at the place of its own one in `found`.
 function rename_kept_values!(names::TextTable, node::Node, found::Vector{Int}, numbers::Vector{Int})
-    if node.kind == NODE_KEPT
+    if node.kind == NODE_KEPT && node.name != NAME_DOLLAR
         node.name = make_kept_name!(names, numbers[find_number_place(found, get_kept_number(names, node))])
     end
     for index in 1:length(node.children)
@@ -2137,7 +2169,7 @@ function parse_dotted_prefix!(parser::Parser, start::Token)::Node
             parse_arguments!(parser)
         end
         return finish_other(parser, start, LETTER_SIGN_FORM)
-    elseif start.name == NAME_AND || start.name == NAME_OR || get_rank(start.name) == RANK_ASSIGNMENT
+    elseif start.name == NAME_AND || start.name == NAME_OR || get_rank(start.name) == RANK_ASSIGNMENT && start.name != NAME_TILDE
         return fail!(parser, combine_texts(["a value is missing before `.", get_text(parser.names, start.name), "`"]))
     elseif is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         place = parser.place
@@ -2563,10 +2595,11 @@ function ends_joined_part(parser::Parser, is_line_end::Bool)
 end
 
 # Whether one more value of a row of `[a b; c d]` starts here, in the line of the value before it. In brackets, a space ends a value. In an index, `end` is a value. A `...` ends a value too, so the sign in
-# `[a... - b]` starts the next one.
+# `[a... - b]` starts the next one. A `~` with a space behind it stands between two values, as in Julia: `[a... ~ b]` is one call.
 function starts_row_value(parser::Parser)
     token = get_token(parser)
-    is_row_sign = token.kind == TOKEN_SIGN && (token.name == NAME_PLUS || token.name == NAME_MINUS || token.name == NAME_TILDE) && is_sign(parser.tokens[parser.place - 1], NAME_DOTS)
+    is_prefix = token.name == NAME_PLUS || token.name == NAME_MINUS || token.name == NAME_TILDE && peek_token(parser).first == token.last + 1
+    is_row_sign = token.kind == TOKEN_SIGN && is_prefix && is_sign(parser.tokens[parser.place - 1], NAME_DOTS)
     return !is_adjacent(parser) && !is_keyword(token, NAME_FOR) && (has_other_value(parser, true) || parser.is_in_index && is_keyword(token, NAME_END) || is_row_sign)
 end
 
@@ -3130,6 +3163,8 @@ function find_module_function(names::TextTable, node::Node)
         return NAME_GET
     elseif owner == "Base" && field == "_new_struct"
         return NAME_NEW_STRUCT
+    elseif owner == "Base" && field == "_empty_items!"
+        return NAME_EMPTY_ITEMS
     elseif owner == "Random" && field == "seed!"
         return NAME_SEED
     elseif owner == "Base"
@@ -3143,7 +3178,7 @@ end
 
 # Whether a function of the language has the name of its module before its own, as `GC.gc` has.
 function has_module_name(name::Int)
-    return name == NAME_GC || name == NAME_IS_EMPTY || name == NAME_ADD_WAITER || name == NAME_SEED || name == NAME_TAKE || name == NAME_GET || name == NAME_NEW_STRUCT || is_dotted_form_name(name)
+    return name == NAME_GC || name == NAME_IS_EMPTY || name == NAME_ADD_WAITER || name == NAME_SEED || name == NAME_TAKE || name == NAME_GET || name == NAME_NEW_STRUCT || name == NAME_EMPTY_ITEMS || is_dotted_form_name(name)
 end
 
 # Whether a field is `Base.Condition`, whose type is one of the language. A program can have a struct `Condition` of its own.
@@ -3201,6 +3236,9 @@ function parse_field!(parser::Parser, start::Token, object::Node)::Node
     elseif is_sign(token, NAME_DOLLAR)
         # A `$` with a right value is a name here. The value of this one says what is wrong.
         value = parse_value!(parser)
+        if value.kind == NODE_KEPT
+            return finish_other(parser, start, DOLLAR_FORM)
+        end
         return Node(value.kind, value.name, value.children, start.first, value.last, start.line, 0, 0, 0)
     end
     return fail!(parser, "the name of a field is missing after `.`")
@@ -3446,11 +3484,13 @@ function parse_sign_value!(parser::Parser)::Node
         if parser.is_in_quote && !is_in_text && (!is_adjacent(parser) || next.kind == TOKEN_KEYWORD || next.kind == TOKEN_SIGN && get_bracket_step(next) != 1)
             return fail!(parser, VALUE_OF_QUOTE_FORM)
         elseif is_adjacent(parser) && get_token(parser).kind != TOKEN_KEYWORD
-            parse_value!(parser)
+            value = parse_value!(parser)
             if is_in_text
                 return finish_other(parser, start, VALUE_IN_TEXT_FORM)
             elseif parser.is_in_quote
                 return finish_other(parser, start, VALUE_OF_QUOTE_FORM)
+            elseif parser.is_in_task && !parser.is_in_code
+                return finish_node(parser, start, NODE_KEPT, NAME_DOLLAR, [value])
             end
             return finish_other(parser, start, DOLLAR_FORM)
         end
@@ -3458,8 +3498,17 @@ function parse_sign_value!(parser::Parser)::Node
     return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
 end
 
-# The call of a macro. Of those of Julia, only `@async`, `@spawn` and the marks are in the language.
+# The call of a macro. A `$` in it belongs to this macro, and not to a task around it, as in Julia.
 function parse_macro_call!(parser::Parser)::Node
+    was_in_task = parser.is_in_task
+    parser.is_in_task = false
+    value = parse_called_macro!(parser)
+    parser.is_in_task = was_in_task
+    return value
+end
+
+# Of the macros of Julia, only `@async`, `@spawn` and the marks are in the language.
+function parse_called_macro!(parser::Parser)::Node
     start = get_token(parser)
     name = parser.tokens[parser.place + 1]
     text = ""
@@ -3562,6 +3611,7 @@ function parse_task!(parser::Parser)::Node
         form = SPAWN_FORM
         task_name = NAME_SPAWN
     end
+    parser.is_in_task = true
     list = finish_node(parser, start, NODE_LIST, 0, Node[])
     next = parser.tokens[parser.place]
     if next.kind == TOKEN_DOTTED_SIGN && next.first == name.last + 1

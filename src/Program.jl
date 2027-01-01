@@ -174,7 +174,8 @@ What the compiler knows about a function. `result_type` is `nothing` when the fu
 stop the run, and it blocks nothing. `value_slots` holds the slots that the closures of the function call, the slot `type Typeof {f}` of each function
 `f` that it has as a value, and the tree of a comparison `f`, such as `language >=(Any, Any)`, which calls the methods of `<`. `definition` is the slot
 of the function itself, or the one of the definition that the compiler makes the slot from, and `nothing` for a slot of no definition. `has_body` says
-that the code has the body of the definition: a slot without all keywords or arguments has only the small code that computes them and calls the body.
+that the code has the body of the definition: a slot without all keywords or arguments has only the small code that computes them and calls the body. `body_slot` is the slot of the body
+for a definition with keywords. The check of the definition checks this body, also when no call reaches it, as for a keyword that each call must give.
 """
 struct FunctionCheck <: Check
     result_type::Union{String,Nothing}
@@ -185,6 +186,7 @@ struct FunctionCheck <: Check
     value_slots::Vector{String}
     definition::Union{String,Nothing}
     has_body::Bool
+    body_slot::Union{String,Nothing}
 end
 
 """
