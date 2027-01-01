@@ -214,6 +214,15 @@ function test_reader_keeps_the_function_of_a_global_before_a_method()
     return read_joined_texts(text) == combine_texts([row, "\n---\n", methods])
 end
 
+# A text above the word is about the method, as in Julia. A list of names has no text.
+function test_reader_keeps_the_text_above_a_global_before_a_method()
+    text = "struct Row\n count::Int\n \"A new row.\"\n global make(count::Int) = new(count)\n \"One row.\"\n global function make(text::String)\n  return new(1)\n end\nend"
+    row = "struct Row\n    count::Int\n\n    global function make end\nend"
+    methods = "\"A new row.\"\nRow.make(count::Int) = new(count)\n---\n\"One row.\"\nfunction Row.make(text::String)\n    return new(1)\nend"
+    return read_joined_texts(text) == combine_texts([row, "\n---\n", methods]) &&
+           is_rejected("struct Row\n count::Int\n \"a row\"\n global make\nend", 3, "a text stands only above a function")
+end
+
 # A method without `new` means the same outside of the struct. The struct keeps its `global`, because it has no default constructor.
 function test_reader_makes_a_method_without_new_a_method_as_each_other_one()
     text = "struct Row\n count::Int\n global double, triple\n double(row::Row) = 2 * row.count\n global half(row::Row) = 1\nend"
