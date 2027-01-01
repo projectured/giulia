@@ -429,8 +429,15 @@ the owner.
       names. The complete ProjecturEd has this case too: an error in `map_reference_forward(MtmContactsToWidgets, …)` hides the circle of `map_reference_forward(NavigatorToWidget, …)` in some stores.
     - **The fault 546 never made a valid program a refused one.** Of 800 random programs, each with six other orders of its types, 370 have other errors on the join without this plan, and 260 another number of
       functions with an error, such as 1 and 3. None is refused in one order only, and in each order the same functions can run. So a person sees other errors, and never another program.
-    - **The comparison `orders` compares the errors of a circle now.** It skipped them, because they differed in each branch. The test of a fault in an answer (`ServerTest`) plants its fault in a check that the server keeps,
-      because the server makes the check of each blocked function again.
+    - **The comparison `orders` changed in two directions.**
+      - *It compares more:* the errors that a person reads for each function of a circle. It skipped each error with "calls itself" before, because fault 546 gave these errors to other functions in
+        each branch. With this plan they are the same in each order, so a difference is a fault.
+      - *It compares less:* which function of a circle keeps the list of its functions, also for the value of a constant, and the order of the methods in the kept answer about what blocks a call
+        with an open value. Both follow the long numbers. The list stands one time in the store, because a circle can have thousands of functions, and `show` and the messages put the names into
+        their order. So no person sees these two differences. The comparison still sees a method that is missing in such a list.
+      - [OrderComparisonTest.jl](../../test/OrderComparisonTest.jl) keeps the planted faults: a function that names one function of its circle less, a function without its error of the circle, and a
+        kept answer with one blocking method less. The comparison must report each one.
+    - **The test of a fault in an answer (`ServerTest`) plants its fault in a check that the server keeps,** because the server makes the check of each blocked function again.
     - **The message "the selection of … for a value of the type …" stays in the compiler** (`check_tuple_selection!`), and no program is known that can give it. Each call opens its tuples before the
       selection, so this check finds only a call for which the compiler forgot it. Without the check, such a call would take a wrong method with no message. The test of its list of methods is gone,
       because its program is a valid program now.

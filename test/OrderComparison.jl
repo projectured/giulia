@@ -594,12 +594,16 @@ function compare_order_tests(counts, context, program::OrderedProgram, state)
     end
 end
 
+const ORDER_COUNTS = (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :old_callers, :edits, :refused, :compiled, :same_code, :ran, :unsure, :different)
+
+make_order_counts() = Dict(name => 0 for name in ORDER_COUNTS)
+
 """
 Fill four branches with `count` random programs in four orders, compare them, and make one more edit in each one. Then a new branch gets the text after the edit in one step. `error_in`,
 `union_order`, `list_order` and `member_order` count known differences, which come from the order of the long numbers.
 """
 function compare_orders(random, count)
-    counts = Dict(name => 0 for name in (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :old_callers, :edits, :refused, :compiled, :same_code, :ran, :unsure, :different))
+    counts = make_order_counts()
     mktempdir() do folder
         with_new_server(folder) do send
             send_edit(send, "branch", "texts", "main")
