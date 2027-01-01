@@ -138,7 +138,7 @@ edit_program("function get_step()\n    return 7\nend"; from = 415)
 | Test | What it checks |
 | --- | --- |
 | [ProgramEditTest.jl](../../../test/ProgramEditTest.jl) | the names, the conflicts, the refused edits, the modified functions, and small rounds of the comparison below |
-| [QuestionChecks.gl](../../../test/QuestionChecks.gl) | the questions: each command that is refused, a question after an edit, no write into the store, and the two cases without a right check. [ProgramQuestionTest.jl](../../../test/ProgramQuestionTest.jl) runs them |
+| [QuestionChecks.gl](../../../test/QuestionChecks.gl) | the questions: each command that is refused, a question after an edit, no write into the store, a version with an error of another agent, and the two cases without a right check. [ProgramQuestionTest.jl](../../../test/ProgramQuestionTest.jl) runs them |
 | [ReachedErrorChecks.gl](../../../test/ReachedErrorChecks.gl) | an error of another agent in the branch: the refused edit and the refused change, the repair from inside, and an error that the program does not reach. [ReachedErrorTest.jl](../../../test/ReachedErrorTest.jl) runs them |
 | [ChangeChecks.gl](../../../test/ChangeChecks.gl) | the hook, a stop at each moment of an edit, and a stop after another agent built on the edit |
 | `own-edits` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 200 random edits give the definitions and the answers of the check that `giulia set` gives, and no edit goes away while other agents edit the same branch |

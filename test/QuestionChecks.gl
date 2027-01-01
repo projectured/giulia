@@ -1,4 +1,4 @@
-# Checks of a program that asks about itself with `ask_program`. The program is `ChangingProgram.gl`, and the helpers are those of `ChangeChecks.gl`. `ProgramQuestionTest.jl` builds the program, and
+# Checks of a program that asks about itself with `ask_program`. The program is `ChangingProgram.gl`, and the helpers are those of `ChangeChecks.gl` and `ReachedErrorChecks.gl`. `ProgramQuestionTest.jl` builds the program, and
 # `run_question_checks` runs each check in a copy of the process.
 
 # An agent reads a definition, finds its callers, writes an edit and changes to the new version, only with new code. The texts of the program are those of the version from which the next edit starts.
@@ -133,6 +133,23 @@ function check_questions_write_nothing()
     return check_text(wrong, "")
 end
 
+# Another agent left an error in the branch of this process, so each edit that starts from there is refused. The questions about this version are right, and they write nothing. So an agent can read what
+# it must repair. A question without a version still is about the last edit of this process.
+function check_questions_about_broken_version()
+    edit = edit_program(OTHER_SCALE)
+    broken = set_as_other_agent("function get_scale()\n    return missing_name\nend")
+    check_problem(get_edit_problem("function get_step()\n    return 2\nend", broken), ["get_scale()", "missing_name"])
+    head = combine_texts(["{\"program\": ", string(broken), ", "])
+    check_parts(ask_program(["show", "get_scale()"]; version = broken), [head, "return missing_name\\n"])
+    check_parts(ask_program(["uses", "get_scale()"]; version = broken), [head, "describe_shape(Circle)"])
+    check_text(list_wrong_questions(list_short_questions(edit.branch), broken, is_question_answer), "")
+    check_parts(ask_program(["show", "get_scale()"]), [combine_texts(["{\"program\": ", string(edit.version), ", "]), "return 2.5\\n"])
+    repaired = edit_program("function get_scale()\n    return 3\nend"; from = broken)
+    check_parts(ask_program(["show", "get_scale()"]), [combine_texts(["{\"program\": ", string(repaired.version), ", "]), "return 3\\n"])
+    change_and_check(repaired.version)
+    return check_text(find_wrong_code(), "")
+end
+
 # One question of each command. A question fails when it opens its program, so its options have no part in it.
 @noinline function list_short_questions(branch::String)::Vector{Vector{String}}
     return [["show", "get_scale()"], ["versions", "get_scale()"], ["uses", "get_scale()"], ["list"], ["compare", branch]]
@@ -194,7 +211,7 @@ end
     end
 end
 
-const QUESTION_CHECKS = Any[check_questions, check_questions_after_edit, check_questions_write_nothing, check_refused_questions, check_questions_with_another_library, check_questions_without_a_check]
+const QUESTION_CHECKS = Any[check_questions, check_questions_after_edit, check_questions_write_nothing, check_questions_about_broken_version, check_refused_questions, check_questions_with_another_library, check_questions_without_a_check]
 
 function run_question_checks()
     run_checks(QUESTION_CHECKS)
