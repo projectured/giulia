@@ -513,12 +513,12 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
                 requests = [("main", ["set", "main"], make_good(3)), ("main", ["load", files, "main"], ""), ("other", ["merge", "newer", "other"], ""),
                             ("main", ["merge", "newer", "main"], "")]
                 for (branch, arguments, input) in requests
-                    # The answer walks to the error of a blocked function. Here the definition with the error does not exist. The states are new, and that of the
+                    # The answer names the error of `bad`. Here the list of its errors has a place without an error, so the read of it throws. The states are new, and that of the
                     # branch is the last one, so the check of a program that comes from it does not make the check of `bad` again.
                     empty!(server.branches)
                     for (; checked) in [get_branch_state!(server, name) for name in ("newer", branch)]
                         slot = only(slot for (slot, check) in checked.checks if !isempty(check.errors))
-                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], ["no slot"], [], [], slot, true)
+                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], Vector{Giulia.CodeError}(undef, 1), [], [], [], slot, true)
                     end
                     answer = @test_logs (:error, r"^a request gave a fault in the server: ") ask(arguments...; input)
                     @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)

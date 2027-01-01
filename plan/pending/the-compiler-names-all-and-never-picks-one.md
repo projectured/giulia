@@ -427,6 +427,10 @@ the owner.
     - **An edit that makes a circle gave the error to a part of it only (fault 601).** A question that compared its old record named one missing answer, and a circle did not know the functions that it
       had skipped. The comparison `circles` found 143 of 800 random programs with this fault, and it finds none of 4,000 now. On the join without this plan, 287 of 800 programs change their errors when the types get other
       names. The complete ProjecturEd has this case too: an error in `map_reference_forward(MtmContactsToWidgets, …)` hides the circle of `map_reference_forward(NavigatorToWidget, …)` in some stores.
+    - **The fault 546 never made a valid program a refused one.** Of 800 random programs, each with six other orders of its types, 370 have other errors on the join without this plan, and 260 another number of
+      functions with an error, such as 1 and 3. None is refused in one order only, and in each order the same functions can run. So a person sees other errors, and never another program.
+    - **The comparison `orders` compares the errors of a circle now.** It skipped them, because they differed in each branch. The test of a fault in an answer (`ServerTest`) plants its fault in a check that the server keeps,
+      because the server makes the check of each blocked function again.
     - **The message "the selection of … for a value of the type …" stays in the compiler** (`check_tuple_selection!`), and no program is known that can give it. Each call opens its tuples before the
       selection, so this check finds only a call for which the compiler forgot it. Without the check, such a call would take a wrong method with no message. The test of its list of methods is gone,
       because its program is a valid program now.

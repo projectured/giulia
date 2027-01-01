@@ -3858,10 +3858,13 @@ function test_question_answer_from_a_circle_is_a_text_that_its_readers_can_read(
     return length(answer.error_messages) >= 0
 end
 
-# In a circle, the summary of `f` is missing, and the one of `h` is known by chance. A computation of the circle gets no answer about `h`, but it still reads the text of `h`.
+# In a circle, the summary of `f` is missing, and the one of `h` is known by chance. A computation of the circle gets no answer about `h`, but it still reads the text of `h`. When it asks both questions
+# together, it reads both, because an edit of `h` can put `h` into the circle. A later question about the summary of `g` comes from the answers before it, so the computation does not read it.
 function test_question_circle_uses_no_answer_of_a_chain_after_the_first_missing_one()
-    program = make_program_of_text("function f(x::Int)\n return h(x)\nend\nfunction h(x::Int)\n return x + 1\nend\n")
+    program = make_program_of_text("function f(x::Int)\n return h(x)\nend\nfunction h(x::Int)\n return x + 1\nend\nfunction g(x::Int)\n return x + 2\nend\n")
     names = [get_number!(program.names, "f(Int)"), get_number!(program.names, "h(Int)")]
+    later = get_number!(program.names, "g(Int)")
+    find_answer!(program, get_question!(program, ASK_SUMMARY, later))
     missing = get_question!(program, ASK_SUMMARY, names[1])
     known = get_question!(program, ASK_SUMMARY, names[2])
     source = get_question!(program, ASK_TREE, names[2])
@@ -3871,12 +3874,13 @@ function test_question_circle_uses_no_answer_of_a_chain_after_the_first_missing_
     program.worker.is_in_circle = true
     program.worker.needed = missing
     texts = ask_each(program, ASK_SUMMARY, names)
+    push!(texts, ask(program, ASK_SUMMARY, later))
     tree = ask(program, ASK_TREE, names[2])
     program.worker.needed = 0
     program.worker.is_in_circle = false
     text = ask(program, ASK_SUMMARY, names[2])
     reads = end_computation!(program)
-    return join_texts(texts, "") == "" && tree != "" && text != "" && length(program.worker.also_needed) == 0 && length(reads) == 2 && reads[1] == source && reads[2] == known
+    return join_texts(texts, "") == "" && tree != "" && text != "" && length(program.worker.also_needed) == 0 && length(reads) == 3 && reads[1] == missing && reads[2] == known && reads[3] == source
 end
 
 # The kind and the supertype of a definition are the ones of its whole tree
