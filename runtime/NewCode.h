@@ -81,6 +81,20 @@ void set_table_entries(int64_t table, const int64_t *slots, const int64_t *addre
     machine.name_count = get_called_program()->slot_count;
 }
 
+// Runs code of the process that no method of the run calls: the compiler at a first call, or a hook. It is no part of the method that waits for it, so no declaration of this method counts for it, the
+// computation of a constant does not call it, and its values are none of this method. An exception that leaves this function needs no more for the declarations: each `catch` gives the machine the two words
+// from its own `try` (`copy_machine_words!`). The values that the code made before such an exception count for the method that catches it, as the exception does.
+static void run_beside_method(const char *code, char **table, int64_t *result) {
+    Machine *run = get_machine(table);
+    int64_t declaration = run->active_declaration, writes_declaration = run->active_writes_declaration;
+    int64_t start = count_method_memory(table);
+    run->active_declaration = run->active_writes_declaration = 0;
+    ((SignatureCode *)code)(table, table[0], result, NULL);
+    run->touched_values->beside += count_method_memory(table) - start;
+    run->active_declaration = declaration;
+    run->active_writes_declaration = writes_declaration;
+}
+
 // Makes the machine code of the function whose first call waits, and gives its address. `enter_waiting_slot` calls it, and `find_kept_block` for a block of data. The table is that of the caller,
 // which can be one of an older version. The code that answers always runs with the table of now.
 __attribute__((used)) char *fill_waiting_slot(int64_t slot, char **table) {
@@ -89,7 +103,7 @@ __attribute__((used)) char *fill_waiting_slot(int64_t slot, char **table) {
         int64_t result[2] = {0};
         new_code.asked_slot = slot;
         new_code.asked_table = (int64_t)table;
-        ((SignatureCode *)new_code.answer)(own_table, own_table[0], result, NULL);
+        run_beside_method(new_code.answer, own_table, result);
         if (is_waiting_entry(table[slot])) fail("the new code of a function is missing");
     }
     return table[slot];
@@ -223,7 +237,7 @@ static void call_hook_at_check(char **table) {
     if (get_machine(table)->stop_delays > 0 || compute_time_to_hook() > 0) return;
     int64_t result[2] = {0};
     delay_hook();
-    ((SignatureCode *)hook.answer)(table, table[0], result, NULL);
+    run_beside_method(hook.answer, table, result);
     delay_hook();    // so the code goes on for a time also after a slow hook
 }
 

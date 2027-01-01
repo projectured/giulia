@@ -1682,7 +1682,7 @@ function read_function_type!(reading::Reading, node::Node)
         add_code_error!(reading, node, combine_texts([name, " is a type parameter, and `typeof(", name, ")` as a type names a function"]))
         return 0
     end
-    return make_named_function_type(reading.names, get_sign_function(node.name))
+    return make_named_function_type(reading.names, get_c_meaning(get_sign_function(node.name)))
 end
 
 # Whether a name without braces can be a type.

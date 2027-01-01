@@ -630,6 +630,12 @@ end
 function find_method!(edit::TextEdit, owner::Int, tree::Node)
     bound = edit.bound
     slot = find_slot(bound.program.names, tree)
+    for index in bound.conflict_methods
+        method = load_thing!(bound, index)
+        if method.owner == owner && method.slot == slot && is_live(method)
+            return index
+        end
+    end
     for index in load_members!(bound, owner)
         method = load_thing!(bound, index)
         if method.slot == slot

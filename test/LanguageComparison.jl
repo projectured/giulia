@@ -29,7 +29,10 @@ const CONDITION_WITHOUT_LEVEL = r"\b(requires|provides)\(.*,\s*\)"
 const DECLARATION_WITH_SEMICOLON = r"\bdeclares\((?:[^();]|(\((?:[^()]|(?1))*\)))*(?:;|\((?:[^();]|(?1))*;)"
 
 # In a struct of a macro call, the text about a field stands in a line of its own.
-const TEXT_BEFORE_FIELD = r"\"[ \t]+(#=.*?=#[ \t]*)?[\w\"]"
+const TEXT_BEFORE_FIELD = r"\"[ \t\r]+(#=.*?=#[ \t\r]*)?[\w\"]"
+
+# The parser of Julia takes `a === :` at the end of a line only when a comment or the end of the text stands there. In the language, a value follows the `:`, or a `)`, a `]`, a `,` or a `;`.
+const COLON_BEFORE_COMMENT = r":[ \t\r]*(#|$)"
 
 # Behind `!` or `-`, Julia reads a quoted operator and the name after it as a product: `!:.size` is `(!:.) * size`. In the language, a product has its `*`, so the value ends before the name.
 # Behind `if`, `elseif` or `while`, the quoted operator is the condition in Julia, and the name starts the block, as in `if:!is_empty(x)`.
@@ -85,6 +88,8 @@ is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> o
                               any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
                               any(message -> occursin(ENCLOSED_DEFINITION, message), messages) || occursin(ENCLOSED_DEFINITION_TEXT, text) ||
                               (occursin(CONDITION_IN_VALUE, text) || occursin(OPERATOR_BEHIND_END, text)) && any(contains("is missing between two statements"), messages) ||
+                              occursin(OPERATOR_BEHIND_END, text) && any(==("`,` or `)` is missing"), messages) ||
+                              occursin(COLON_BEFORE_COMMENT, text) && any(==("a value is missing before `:`"), messages) ||
                               occursin(EMPTY_BLOCK, text) && any(contains("a value is missing before `;`"), messages) ||
                               occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages) ||
                               occursin(DECLARATION_WITH_SEMICOLON, text) && any(contains("a `declares`"), messages) ||

@@ -58,6 +58,23 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
         @test compare_readers(refused) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
     end
+    @testset "a dotted sign directly behind the name of a task" begin
+        refused = ["function f(a)\n x = $value\n return x\nend" for value in ("@async.- a", "@async.-a", "Threads.@spawn.+ a", "g(Threads.@spawn.->)", "@async.== a")]
+        taken = ["function f(a)\n x = $value\n return x\nend" for value in ("@async .- a", "@async -a", "Threads.@spawn .- a", "Threads.@spawn(a) .- a")]
+        result = compare_readers(refused)
+        @test result.accepted == 0 && result.different == 0
+        @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+    end
+    @testset "the type of a name of C, a name of Julia and a literal in a `:( … )`" begin
+        texts = ["function f()::typeof(Cint)\n return 1\nend", "function f(a::typeof(Cint), b::Vector{typeof(Csize_t)})\n return 1\nend", "const A = ScopedValue{Int}(:(1))", "const A = ScopedValue{Bool}(:(true))",
+                 "macro precompile(a)\n return a\nend"]
+        @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(["function f(where)\n return \"\$where\"\nend", "function f(where)\n return \"b \$where c\"\nend", "function f(where)\n return where\nend"]) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
+    end
+    @testset "a form where the language is stricter than the parser of Julia" begin
+        texts = ["@m struct A\n \"text\"\rvalue::Bool\nend", "@m struct A\n \"text\" value::Bool\nend", "const A = 26 === : # text", "@count(a, begin\n 1\nend ::T )"]
+        @test compare_readers(texts) == (; accepted = 0, rejected = 0, stricter = length(texts), different = 0)
+    end
     @testset "a computed type before the brackets of an empty list" begin
         texts = ["function f(a, b)\n return Vector{$part}[]\nend" for part in ("g(a)", "a <: b", "K <: Item", "Base.length", "a.b", "a && b", "Int", "<:Item", "@async a")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
