@@ -2038,15 +2038,12 @@ zip(Any, Any, Any) in7jtsh2i4
 8239(Any, Int, Int) efobpqjypr
 8239(Any, Tuple{Int,Int}) we7y3u6cn9
 8240 a4azhbgavz
-8240(Int) sn8jrfbwot
 8240(Int, Int) ut9ngwvyc7
+8240(Integer) h61jk86g74
 8240(Tuple{Int,Int}) w5slcvu39t
 8240(Type, Int, Int) nwcgebiauv
+8240(Type, Integer) krrfizfpaz
 8240(Type, Tuple{Int,Int}) r2l13fp31q
-8240(Type{Float64}, Int) v1am10jxfr
-8240(Type{Int32}, Int) wal4neod9n
-8240(Type{Int}, Int) ax5q64ohre
-8240(Type{UInt8}, Int) ce80tg0sdr
 8241 aa28cbu9n3 library/trim.gl
 8242 vlllyi6sdi
 8242(String, Int, Int) wgpxg3pur2
@@ -3001,6 +2998,7 @@ zip(Any, Any, Any) in7jtsh2i4
 8760(7141) ptqqdyoipe
 8760(Vector) lqqc6kq74r
 8761 uvpuxpy6y5
+8761(AbstractArray, Integer, AbstractArray, Integer, Integer) lrl8dsct96
 8761(Vector, Vector) c8z6xdvmx1
 8762 e2709ymy2p
 8762(AbstractVector{Int}) r2hfto6kcx
@@ -5036,6 +5034,31 @@ zip(Any, Any, Any) in7jtsh2i4
 58978(Type, Val) ta1ma1tl0n
 59000 cix25xes6y
 59000(Vector, Int) cr9eg7rjf7
+59001 d9osumog2l library/similar.gl
+59002 xn10hzugaj
+59002(AbstractArray) f0jcsqa4uc
+59002(AbstractArray, Integer) ml3wh0c51f
+59002(AbstractArray, Integer, Integer) y7tpu7kz37
+59002(AbstractArray, Tuple) nn7b2lp1cn
+59002(AbstractArray, Type) p8qpker6wc
+59002(AbstractArray, Type, Integer) q1v7vts2hl
+59002(AbstractArray, Type, Integer, Integer) d3pfx0v3rf
+59002(AbstractArray, Type, Tuple) kejkbdttuk
+59002(Type{Vector{#1}}, Integer) l21241lo7r
+59002(Union{8819,9929}, Type{Bool}, Tuple) lynhgws863
+59002(Union{8896,9920}, Type, Tuple) sdn4b6aavk
+59002(Union{8896{#1,#2<:Union{Array,8819,9929},#3},9920{#1,#2,#3}}, Type, Tuple) ur5o0o9jft
+59003 dwiwt334fm
+59003(Type, Tuple{Int,Int}) p1sqzqccxe
+59003(Type, Tuple{Int}) h59m8m8hni
+59004 uu4pvuxgha library/copying.gl
+59005 zauc1qado8
+59005(Any, AbstractArray, AbstractArray) g3yei63p7h
+59005(Any, AbstractArray, AbstractArray, AbstractArray) paqlxpvuhz
+59006 ufndcokuzj
+59006(AbstractArray, Integer, Integer, Bool) y1zhmzff9b
+59007 mrw1kkas41
+59007(AbstractArray, Int, AbstractArray, Int, Int) ogin2np93m
 59010 rq1o7dxifx
 59011 qh93yf8qsd
 59020 uynrhgwibn library/grapheme.gl

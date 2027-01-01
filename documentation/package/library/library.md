@@ -131,7 +131,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `vcat`, `typed_vcat` | [lists and other values, as in `[a; b]`](#one-list-from-many-values) |
 | | `only` | a list or a tuple with one item, or a text with one character |
 | | `append!`, `prepend!` | a `Vector`, with the items of one or more collections. A collection is each value that a `for` loop takes, also one of the program with an own `iterate`. A number and a character are a collection with one item |
-| | `empty`, `copyto!` | a `Vector`; `empty` also takes a `Dict` |
+| | `empty`, `copyto!(to, from)` | a `Vector`; `empty` also takes a `Dict` |
 | | `first(items, count)`, `last(items, count)`, `invperm` | each list |
 | | `get(items, place, default)`, `get(make, items, place)` | [the part at a place, or a default](#a-default-for-a-part-that-is-not-there) of a list, a matrix and a tuple, also of a tuple with names; [library/text.gl](../../../library/library/text.gl) has the first one for a text |
 | | `+items` | a list of numbers, which it gives back; [library/matrix.gl](../../../library/library/matrix.gl) has it for a matrix, also as `*(matrix)` |
@@ -145,6 +145,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `view(matrix, :, column)`, `view(matrix, row, :)`, `view(matrix, rows, columns)`, `view(matrix, places)` | a matrix, with a range or a list of places for each `:` |
 | | `Matrix{T}(matrix)`, `convert(Matrix{T}, matrix)` | a matrix. A field, an array and a dictionary with the type `Matrix{T}` convert a matrix with another type too. |
 | | `permute!` | each list, with a list of places. It changes the list. It stands here, because its `DimensionMismatch` does. |
+| [library/similar.gl](../../../library/library/similar.gl) | `similar` | [an array without items](#an-array-of-the-kind-of-another-one) from a list, a range, a view, a matrix or flags, with its item type and its size or with others; also `similar(Vector{T}, count)` |
+| [library/copying.gl](../../../library/library/copying.gl) | `copyto!(to, place, from, start, count)` | [some items of one array over those of another one](#writes-of-many-items), or over other ones of the same array |
+| | `map!(f, to, from)`, `map!(f, to, from, other)` | [the results of a function](#writes-of-many-items) for the items of one or two arrays |
 | [library/cartesian.gl](../../../library/library/cartesian.gl) | `CartesianIndex`, `CartesianIndices`, `checkbounds`, `map(f, matrix)`, `first(matrix)`, `last(matrix)`, `keys(matrix)` | [the places of a matrix](#the-places-of-a-matrix) |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | | `items[flags]`, `items[flags] = others`, `view(items, flags)` | a list or a matrix of `Bool` with one flag for each element, such as `items[items .> 2]`. Another count throws a `BoundsError`. |
@@ -161,7 +164,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/iteratorsize.gl](../../../library/library/iteratorsize.gl) | `IteratorSize`, `eltype` | the collections of the other groups that do not know their length: `eachsplit`, `eachmatch`, `skipmissing`, `eachline` and a `Channel`, and also a `Ref` and the `pairs` of a list |
 | [library/deepcopy.gl](../../../library/library/deepcopy.gl) | `deepcopy` | [a value with all that it holds](#a-copy-with-all-that-a-value-holds) |
 | | `fill` | a value and the number of the items |
-| | `zeros` | the number of the items, for `Float64`, or a type before it: `Float64`, `Int`, `Int32` or `UInt8` |
+| | `zeros` | the number of the items, for `Float64`, or a type before it, which is each type with a method of `zero` ([library/type.gl](../../../library/library/type.gl)) |
 | | `ones` | the same, with the type `Float64` or `Int` |
 | | `first`, `last`, `reverse` | each list, or a tuple |
 | [library/function.gl](../../../library/library/function.gl) | `x \|> f` | a value and a function that takes it |
@@ -599,7 +602,7 @@ sums = map((first, second) -> first + second, [1, 2], [3, 4, 5])      # [4, 6]
   the result of the function, and so do two or three numbers.
 - **Two or three tuples with the same names give a tuple with these names.** With other names, or in another order, the call throws the error of Julia, `Named tuple names do not match.`
 - **A set and a dictionary throw** the error of Julia, `map is not defined on sets`.
-- **What is missing:** more than three collections, `map!`, and each call that gives an array with another shape than a list in Julia: a character, two characters, a character and a number, and two or three matrices. With such a call,
+- **What is missing:** more than three collections, and each call that gives an array with another shape than a list in Julia: a character, two characters, a character and a number, and two or three matrices. With such a call,
   [the run ends](../compiler/language.md#a-form-that-giulia-does-not-have-yet). A matrix and a list give a list, as in Julia.
 
 ## Loops over another collection
@@ -839,7 +842,41 @@ end
 - **Two lists with equal items are equal** and have one hash, also when one of them is an array.
 - **The list has its exact type in the methods:** they have the form `f(items::A) where {A<:AbstractVector}`. The form `f(items::AbstractVector{T}) where {T}` gives the same results, and each call inside of it selects its method in the run.
   A pass of a loop then takes 116 to 138 ns in place of 8 ns.
-- **What is missing:** `collect` of a tuple, and `similar`, `axes` and an index with a list that is no range, as in `items[[1, 3]]`.
+- **A count has a type parameter too,** as in `zeros(count::C) where {C<:Integer}`. With `count::Integer`, the method knows the type of the count only in the run, and each call needs 121 instructions more.
+- **What is missing:** `collect` of a tuple, and `axes` and an index with a list that is no range, as in `items[[1, 3]]`.
+
+### An array of the kind of another one
+
+`similar(items)` gives a new array without items. Its size and its item type are those of `items`:
+
+```julia
+similar([1, 2, 3])                  # a `Vector{Int}` with 3 places
+similar(1:3, String)                # a `Vector{String}` with 3 places
+similar(["a", "b"], 5)              # a `Vector{String}` with 5 places
+similar(trues(3), Bool, 2, 4)       # a `BitMatrix` with 2 rows and 4 columns
+```
+
+- **The kind of the new array** is that of Julia: flags give flags for the type `Bool`, and each other array gives a `Vector` or a `Matrix`. A view gives what its whole array gives.
+- **The sizes** are numbers of each type of whole numbers, or one tuple. Two sizes give a matrix. An array with three sizes is not in the library yet.
+- **A place has no item:** a read throws an `UndefRefError`. A number is 0 there, where Julia gives any bits.
+- **An own array type** gives its own kind with one method, `similar(items::Own, ::Type{T}, size::Tuple)`. The other forms call it.
+- **The result of a view of a view** has the type `AbstractArray{T}` for the compiler, and a loop over it selects its methods in the run. So does a view of an array type of the program.
+
+### Writes of many items
+
+`copyto!` and `map!` write into an array that is there, and give this array:
+
+```julia
+items = [1, 2, 3, 4]
+copyto!(items, 2, items, 1, 3)      # `[1, 1, 2, 3]`: from the place 1 on, 3 items go to the place 2 and behind it
+map!(x -> 2x, items, items)         # `[2, 2, 4, 6]`
+map!(-, items, items, [1, 1])       # `[1, 1, 4, 6]`: the loop ends with the shortest array
+```
+
+- **Both arrays can be the same one,** or a view of it. `copyto!` writes the items from before the call, and `map!` reads each item just before it writes its result.
+- **The places and the count** of `copyto!` are numbers of each type of whole numbers. A wrong one throws the `BoundsError` or the `ArgumentError` of Julia before the first write. For two lists of flags, the error can name another place than in Julia.
+- **A view in the call** costs a new list with the items, because the view can have the items of the other array.
+- **What is missing:** `copyto!` of a place without an item, which throws an `UndefRefError` here and empties the other place in Julia, `copyto!` without the count, and `map!` with more than two arrays or with one.
 
 ## The ranges
 
@@ -1843,7 +1880,7 @@ These tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.
 [OpenNumberTextTest.jl](../../../test/OpenNumberTextTest.jl) for `parse` and `tryparse` with a type or a value that only the run knows, [NumberBaseTest.jl](../../../test/NumberBaseTest.jl) for their `base`,
 [JoinedTextTest.jl](../../../test/JoinedTextTest.jl) for the text that `error` and `Symbol` make from many values,
 [JoinedListTest.jl](../../../test/JoinedListTest.jl), [JoinedValueTest.jl](../../../test/JoinedValueTest.jl) and [JoinedPlaceTest.jl](../../../test/JoinedPlaceTest.jl) for `[a; b]`, [MatrixRowTest.jl](../../../test/MatrixRowTest.jl) for `[a b; c d]`,
-[MatrixFormTest.jl](../../../test/MatrixFormTest.jl) for `[f(r, c) for r in a, c in b]`, [CartesianIndexTest.jl](../../../test/CartesianIndexTest.jl) for the places of a matrix, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) and [MatrixItemsTest.jl](../../../test/MatrixItemsTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
+[MatrixFormTest.jl](../../../test/MatrixFormTest.jl) for `[f(r, c) for r in a, c in b]`, [CartesianIndexTest.jl](../../../test/CartesianIndexTest.jl) for the places of a matrix, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [SimilarTest.jl](../../../test/SimilarTest.jl) for `similar`, [CopyingTest.jl](../../../test/CopyingTest.jl) for `copyto!` with places, `map!` and `zeros`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) and [MatrixItemsTest.jl](../../../test/MatrixItemsTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
 [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
 [ReverseLoopTest.jl](../../../test/ReverseLoopTest.jl) for the loops from the last item and the value of a filter, [IteratorSizeTest.jl](../../../test/IteratorSizeTest.jl) for what a collection says about its items and [CollectionSizeTest.jl](../../../test/CollectionSizeTest.jl) for what each collection of the library says about them, [NumberRangeTest.jl](../../../test/NumberRangeTest.jl) for the ranges of each type of whole numbers and for the places of a list,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,
