@@ -270,9 +270,61 @@ const LIST_PROGRAM = LIST_TYPES * """
         append!(parts, [try_call(() -> get(Steps(2), isempty(text), 0)), try_call(() -> get(() -> 0, [1, 2], isempty(text)))])
         return join_texts(parts, "; ")
     end
+    # The print reads each item with the own `getindex`: with a place of another type, with a place that has no item, with an exception of its own, and without a method for a number.
+    struct Wide <: AbstractVector{Int}
+        count::Int
+    end
+    struct Hollow <: AbstractVector{Any}
+        count::Int
+    end
+    struct Broken <: AbstractVector{Int}
+        count::Int
+    end
+    struct Named <: AbstractVector{Int}
+        count::Int
+    end
+    function size(items::Wide)
+        return (items.count,)
+    end
+    function size(items::Hollow)
+        return (items.count,)
+    end
+    function size(items::Broken)
+        return (items.count,)
+    end
+    function size(items::Named)
+        return (items.count,)
+    end
+    function Base.getindex(items::Wide, place::Integer)
+        return 2 * Int(place)
+    end
+    function Base.getindex(items::Hollow, place::Int)
+        if place % 3 == 2
+            throw(BoundsError(items, place))
+        end
+        return place == 1 ? Wide(2) : string(place)
+    end
+    function Base.getindex(items::Broken, place::Int)
+        if place == 3
+            error("no third item")
+        end
+        return place
+    end
+    function Base.getindex(items::Named, name::Symbol)
+        return items.count
+    end
+    function run_prints(text::String)
+        count = length(read_numbers(text))
+        parts = String[]
+        for items in Any[Wide(count), Hollow(count), Broken(count), Named(count)]
+            push!(parts, try_call(() -> string(items)))
+            push!(parts, try_call(() -> string(Any[items, 1])))
+        end
+        return join_texts(parts, "; ")
+    end
     """
 
-const LIST_FUNCTIONS = ["run_lists", "run_comparisons", "run_open_lists", "run_changes", "run_sizes", "run_defaults"]
+const LIST_FUNCTIONS = ["run_lists", "run_comparisons", "run_open_lists", "run_changes", "run_sizes", "run_defaults", "run_prints"]
 
 "Random numbers as a text, with a space behind each one. Most of them are small, so that some are equal."
 draw_numbers(random) = join(string(rand(random, rand(random) < 0.8 ? (-9:20) : (-1000:1000)), " ") for _ in 1:rand(random, 0:rand(random, (3, 8, 24))))

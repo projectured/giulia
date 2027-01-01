@@ -600,11 +600,11 @@ const PRINT_FUNCTIONS = """
     end
 
     function count_items(value::Any)::Int
-        return length(value)
+        return length(value::AbstractVector)
     end
 
     function read_item(value::Any, index::Int)::Any
-        return value[index]
+        return (value::AbstractVector)[index]
     end
 
     function show_item(io::IO, inner::IOContext, value::Any, index::Int)
