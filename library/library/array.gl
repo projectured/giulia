@@ -225,7 +225,7 @@ function fill₈₂₃₉(item::T, count::Int)::Vector{T} where {T}
 end
 
 # An array with `count` zeros. `library/type.gl` has the method for a type, because that one calls `zero`.
-function zeros₈₂₄₀(count::Integer)::Vector{Float64}
+function zeros₈₂₄₀(count::C)::Vector{Float64} where {C<:Integer}
     return fill(0.0, Int(count))
 end
 

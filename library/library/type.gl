@@ -128,7 +128,7 @@ function zero₇₁₉₂(::Type{Unsigned})::UInt64
 end
 
 # An array with `count` times the zero of a type.
-function zeros₈₂₄₀(::Type{T}, count::Integer)::Vector{T} where {T}
+function zeros₈₂₄₀(::Type{T}, count::C)::Vector{T} where {T, C<:Integer}
     return fill(zero(T), Int(count))
 end
 
