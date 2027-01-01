@@ -45,6 +45,23 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         @test compare_readers(texts) == (; accepted = 0, rejected = length(texts), stricter = 0, different = 0)
         @test compare_readers(["function f(a)\n return ScopedValue(a...)\nend", "const A = ScopedValue{Int}(1)"]) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
     end
+    @testset "an `end` in a row of values" begin
+        make_texts(values) = ["function f(a, b)\n x = $value\n return x\nend" for value in values]
+        taken = make_texts(["a[b[end] 1]", "a[1 b[end]]", "a[b[end - 1] 1; 1 2]", "a[b[end]; 1]", "Int[b[end] 1]", "[b[end] 1]", "a[b[a[end] + end] 1]", "b[a[end 1]]", "b[a[end; 1]]", "b[[end 1]]", "a[b[end][1] 1]", "a[g(b[end]) 1]"])
+        refused = make_texts(["a[end 1]", "a[1 end - 1]", "a[end; 1]", "a[end 1; 1 2]", "a[g(end) 1]", "a[b[end] end - 1]", "a[end][end 1]", "a[b[end 1] 1]", "a[b[a[end] end] 1]"])
+        @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(refused) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+    end
+    @testset "`.->` is `.-` and the function `>`" begin
+        taken = ["function f(a)\n return g($value)\nend" for value in ("a.->", "a .->", "a .- >", "a.->, a", "a.b.->")]
+        refused = ["function f(a, b)\n return $value\nend" for value in ("a.->b", "a .-> b", "a .- > b")]
+        @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(refused) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+    end
+    @testset "a computed type before the brackets of an empty list" begin
+        texts = ["function f(a, b)\n return Vector{$part}[]\nend" for part in ("g(a)", "a <: b", "K <: Item", "Base.length", "a.b", "a && b", "Int", "<:Item", "@async a")]
+        @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+    end
     @testset "a number with a base as the last part of a guard is a call" begin
         texts = ["macro m(x)\n return quote\n a $sign $number\n b\n end\nend" for number in ("0x1f", "(0x0102)", "0xffffffffffffffff", "0b1", "c && 0x1f") for sign in ("&&", "||")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)

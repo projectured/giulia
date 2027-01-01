@@ -2952,7 +2952,7 @@ function parse_index!(parser::Parser, start::Token, object::Node)::Node
         return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [object])
     elseif is_list && length(values) == 1 && is_list_loop(values[1]) && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
         return finish_list_rule(parser, start, object, values[1])
-    elseif is_list && has_joined_parts(values) && !was_in_index && has_end_inside(values[1], 1)
+    elseif is_list && has_joined_parts(values) && !was_in_index && has_end_without_index(values[1])
         return finish_other(parser, start, LAST_INDEX_FORM)
     elseif is_list && has_joined_parts(values)
         return finish_joined_parts(parser, start, [object], values[1].children)

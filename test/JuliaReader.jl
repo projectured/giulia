@@ -32,6 +32,7 @@ function describe_definitions(text::String; has_values = false, has_run_braces =
     HAS_RUN_BRACES[] = has_run_braces
     try
         definitions = map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(mark_local_functions(text))))
+        check(!any(has_end_without_index, definitions))
         return map(definition -> number_kept_values(replace(describe_definition(definition; has_values), LOCAL_MARK => "")), mapreduce(split_struct, vcat, definitions; init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
@@ -340,6 +341,17 @@ end
 
 make_kept_value(value) = Expr(:kept, "kept $(KEPT_COUNT[] += 1)", value)
 has_end_inside(value) = value === :end || value isa Expr && value.head !== :quote && any(has_end_inside, value.args)
+
+"""
+Whether an `end` belongs to no index. The parser of Julia takes `items[end 1]` and `items[end; 1]`, because their values can stand in an index, as in `table[items[end 1]]`. There the `end` is that of
+`table`. Without an outer index, the run of Julia finds no variable `end`, so the text is not in the language.
+"""
+function has_end_without_index(value, is_in_index = false)
+    value === :end && return !is_in_index
+    value isa Expr || return false
+    value.head === :ref && return has_end_without_index(value.args[1], is_in_index) || any(part -> has_end_without_index(part, true), value.args[2:end])
+    return any(part -> has_end_without_index(part, is_in_index), value.args)
+end
 
 "The second use of a value, after the first one of `keep_value`."
 get_kept_value(value) = Meta.isexpr(value, :kept) ? Expr(:kept, value.args[1]) : Meta.isexpr(value, :...) ? Expr(:..., get_kept_value(only(value.args))) : value
@@ -1390,7 +1402,7 @@ function describe_value(value)
         return join_parts(".", describe_value(object), (head === :atomic ? [order] : head === :swapped ? [order, "@atomic"] : ["@atomic"])..., name.value)
     elseif head === :ref
         # Only the program says whether the name in `name[]` is a type or a variable.
-        length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_type(args[1]))
+        length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_value_type(args[1]))
         return join_parts("index", describe_value(args[1]), map(describe_call_value, args[2:end])...)
     elseif head === :vect
         isempty(args) && return join_parts("empty", "Any")
