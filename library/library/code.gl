@@ -1,0 +1,52 @@
+# Values that Julia has for code: a name of a module, and a list of values that does not change.
+
+# The name `name` of the module `mod`, as in `GlobalRef(Core, :x)` of Julia. The library has no type for a module, so `mod` takes each value.
+struct GlobalRef₅₈₉₄₅
+    mod₅₈₉₅₁
+    name₅₈₉₅₂::Symbol
+end
+
+function Base.:(==)(one::GlobalRef, other::GlobalRef)::Bool
+    return one.mod === other.mod && one.name === other.name
+end
+
+function Base.hash(reference::GlobalRef, seed::UInt64)::UInt64
+    return hash(reference.name, hash(reference.mod, xor(seed, 0xe19bede84d316c06)))
+end
+
+# The operators that only the syntax has, and the words of the language. A program writes a name of them as `var"="`. Each operator before `:=` can also have a `.` before it.
+const DOTTED_SYNTAX_NAMES₅₈₉₄₆ = " && || = += -= *= /= //= \\= ^= ÷= %= <<= >>= >>>= |= &= ⊻= "
+const SYNTAX_NAMES₅₈₉₄₇ = " := \$= . ... -> ' :: ? baremodule begin break catch const continue do else elseif end export finally for function global if import let local macro module public quote return struct try using while "
+
+function is_syntax_name₅₈₉₄₈(name::String)::Bool
+    words = string(' ', name, ' ')
+    return occursin(words, DOTTED_SYNTAX_NAMES) || occursin(words, SYNTAX_NAMES) ||
+           startswith(name, '.') &&
+           occursin(string(' ', chop(name; head = 1, tail = 0), ' '), DOTTED_SYNTAX_NAMES)
+end
+
+# `Core.x`, `Core.:+`, `Core.:(==)` or `Core.var"@cmd"`, as in Julia.
+function Base.print(io::IO, reference::GlobalRef)::Nothing
+    name = string(reference.name)
+    is_operator = isoperator(name)
+    is_plain = isidentifier(name)
+    print(io, reference.mod)
+    print(io, '.')
+    is_quoted = !is_plain && !startswith(name, '@')
+    is_enclosed = is_quoted && (!is_operator || name in (":", "::", ":=", "=", "==", "===", "=>"))
+    print(io, is_enclosed ? ":(" : is_quoted ? ":" : "")
+    if (is_plain || is_operator) && !is_syntax_name(name)
+        print(io, name)
+    else
+        print(io, "var\"", escape_raw_string(name), '"')
+    end
+    if is_enclosed
+        print(io, ')')
+    end
+    return nothing
+end
+
+function Base.show(io::IO, reference::GlobalRef)::Nothing
+    print(io, ":(", reference, ')')
+    return nothing
+end

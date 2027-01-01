@@ -183,6 +183,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `signed` | the same, in the type with a sign. A `Bool` gives an `Int`. |
 | [library/some.gl](../../../library/library/some.gl) | `something`, `Some` with `==`, `isequal` and `hash` | one to four values, of which `something` gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
+| [library/code.gl](../../../library/library/code.gl) | `GlobalRef` with `mod`, `name`, `==` and `hash` | [a name of a module](#a-name-of-a-module), as in `GlobalRef(Core, :x)` of Julia |
 | | `isnothing` | a value of each type |
 | [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing` | [a value that is not known](#missing), a type, one to four values, and a list |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, `length`, `firstindex`, `lastindex`, `reverse`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
@@ -1142,6 +1143,22 @@ width[] + height[]                           # what C wrote
 - **A place can take a function of the method**, as in `later[] = () -> length(text)` with `later = Ref{Any}(nothing)`. The method `setindex!` of `Ref` says its result, the `Ref` itself, so the
   compiler knows the result for such a function too.
 - **What is missing:** `Ref(values, 2)`, the `Ref` of an element of an array, `isassigned`, and `Ref` as an abstract type with structs of the program below it.
+
+## A name of a module
+
+`GlobalRef(mod, name)` holds a module and a name in it. The code that the parser of Julia makes has such a value where it calls a macro of `Core`:
+
+```julia
+reference = GlobalRef(mod, Symbol("@doc"))
+reference.name == Symbol("@doc")             # true
+reference == GlobalRef(mod, Symbol("@doc"))  # true
+string(reference)                            # Core.var"@doc"
+repr(GlobalRef(mod, :+))                     # :(Core.:+)
+```
+
+- **Two of them are equal** when their modules are the same value and their names are the same, as in Julia. Equal ones have the same hash.
+- **The print is that of Julia,** also for a name that is an operator or a word of the language, such as `Core.:(==)` and `Core.var"if"`.
+- **The field `mod` takes each value,** because the library has no type for a module. A program gives a value of its own there, and the print of this value is the text before the point.
 
 ## The tasks
 
