@@ -73,6 +73,10 @@ A function in the main loop of a program always waits. So a program that changes
 - A constant or a closure that only new code brought is another one in each version that the process prepared before this new code.
 - In rare cases, two old closures of one place and one version are not the same with `===`.
 - The process never loses a struct. So a struct that new code brought refuses a later version where it has other fields, also when no object of it is left.
+- After a rename of a struct or of a field, the process still shows the old name: in `string` and `repr`, in `typeof` and `nameof`, and in `fieldnames`. New code of `run_code` finds the field of a value only by its
+  old name, and the new name gives a `FieldError`. The functions of the new version calculate right. A file that is built from the new version has the new names.
+- A function that waits on a stack can call a function as a value, such as `step(n)` with a `step` that only the run knows. When the new version deleted the last method that fits, the next call throws an
+  `ErrorException` with "there is no code for", and not a `MethodError`.
 - A function that waits for its first call can not get its machine code while the process makes the machine code of other code. This happens in a hook, and in the work on an edit itself. The call throws an exception.
   So a program that lets new code call `edit_program` or `change_program` names these functions in its own code, and then its file has them.
 

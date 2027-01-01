@@ -1107,7 +1107,11 @@ function check_methods!(bound::BoundProgram)
         end
     end
     if length(doubles) > 0
-        refuse!(bound, combine_texts(["the function has another method ", list_exact_names(bound, doubles)[1], " already"]))
+        advice = ""
+        if bound.is_merge
+            advice = "; a new name in one branch gives two methods of the other branch the same types, so change one of the branches first"
+        end
+        refuse!(bound, combine_texts(["the function has another method ", list_exact_names(bound, doubles)[1], " already", advice]))
     end
 end
 

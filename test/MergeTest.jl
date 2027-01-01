@@ -864,9 +864,32 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             edit("d", "delete", open_method), edit("d", "set"; input = "struct Car₁\n    size::Int\nend")
             merge_with(text, removed) = merge_branch!(store, "d", "c"; resolutions = Resolutions(text, removed))
             @test [conflict.slot for conflict in describe(() -> merge_with("", []))] == ["wrap(Car)"]
-            @test_throws "the function has another method wrap₃(Car) already" merge_with("function wrap(h::Car)\n    return 3\nend", [])
+            @test_throws r"the function has another method wrap₃\(Car\) already; .*change one of the branches first" merge_with("function wrap(h::Car)\n    return 3\nend", [])
             merge_with("", ["wrap(Car)"])
             @test show(store, "c") == show(store, "d") && isempty(find_errors(store, "c"))
+        end
+    end
+
+    @testset "two methods of one branch that get the same types" begin
+        # `Engine` is an open name in the branch `b`, and the branch `a` gives this name to the struct of the other method. The merge names the edit of each method, or it is refused.
+        for changes_target in (true, false)
+            with_program("struct Car\n    size::Int\nend\nfunction wrap(x::Car)\n    return 1\nend") do store, edit
+                edit("b", "set"; input = "function wrap(h::Engine)\n    return 20\nend\nfunction wrap(h::Car)\n    return 6\nend")
+                edit("a", "rename", "Car", "Engine")
+                changes_target && edit("a", "set"; input = "function wrap(x::Engine)\n    return 4\nend")
+                merge_with(text, removed) = merge_branch!(store, "b", "a"; resolutions = Resolutions(text, removed))
+                if changes_target
+                    conflict = only(describe(() -> merge_with("", [])))
+                    @test contains(conflict.from, "return 6") && contains(conflict.into, "return 4")
+                    for text in (conflict.from, conflict.into)
+                        @test_throws r"the function has another method wrap\S*\(Engine\) already; .*change one of the branches first" merge_with(text, [])
+                    end
+                    merge_with("", [conflict.slot])
+                    @test contains(show(store, "a"), "return 20") && isempty(find_errors(store, "a"))
+                else
+                    @test_throws r"the function has another method wrap\S*\(Engine\) already; .*change one of the branches first" merge_with("", [])
+                end
+            end
         end
     end
 

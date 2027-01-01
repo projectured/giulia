@@ -191,7 +191,12 @@ function make_dotted_steps(program::Program, variables::Vector{Int}, node::Node)
     call.shape = make_dotted_name!(call)
     element = make_dotted_element!(call, node)
     if length(call.shapes) == 0
-        return element
+        # No value has elements, so the call has no loop, as `f.(1)`. Another called value than a name, and the value of a keyword, still have their statements.
+        if length(call.steps) == 0
+            return element
+        end
+        push!(call.steps, element)
+        return make_place_node(node, NODE_STEPS, 0, call.steps)
     elseif !is_dotted_operation(node)
         add_shape_step!(call.steps, call)
         push!(call.steps, make_dotted_result!(call, element))
