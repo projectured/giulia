@@ -429,13 +429,14 @@ function find_struct_change!(new_code::NewCode, set::CodeSet, kept::CodeSet, pla
     return ""
 end
 
-# Why a scoped value is another one in a version, or "". The process has one place for the value of a `with`, and an old closure takes it for a value of the type in its own version.
+# Why a scoped value is another one in a version, or "". A new scoped value is no reason. The process has one place for the value of a `with`, and an old closure takes it for a value of the type in its own
+# version. So the process never loses the type of a scoped value, and one that the version of now does not have counts too.
 function find_scoped_change!(new_code::NewCode, place::Int)::String
     now = new_code.now
     for between in list_versions_between(new_code.versions, now, place)
         for text in new_code.versions[between].scoped
             use_version!(new_code, now)
-            old_type = find_scoped_type!(new_code.open.bound, text)
+            old_type = keep_scoped_type!(new_code.process, text, find_scoped_type!(new_code.open.bound, text))
             use_version!(new_code, place)
             type = find_scoped_type!(new_code.open.bound, text)
             if old_type != "" && type != "" && type != old_type
@@ -449,7 +450,22 @@ end
 
 # The type of a scoped value as the program shows it, or "" in a version without the scoped value.
 function find_scoped_type!(bound::BoundProgram, text::String)::String
-    return show_names(bound, find_question_text!(bound.program, ASK_RESULT_TYPE, get_number!(bound.program.names, text)))
+    type = find_question_text!(bound.program, ASK_RESULT_TYPE, get_number!(bound.program.names, text))
+    return type == NO_FUNCTION ? "" : show_names(bound, type)
+end
+
+# The type of a scoped value in the process, or "" when no version that ran had it. `type` is its type in the version of now.
+function keep_scoped_type!(process::ProcessCode, text::String, type::String)::String
+    for index in 1:length(process.scoped_names)
+        if process.scoped_names[index] == text
+            return process.scoped_types[index]
+        end
+    end
+    if type != ""
+        push!(process.scoped_names, text)
+        push!(process.scoped_types, type)
+    end
+    return type
 end
 
 # Whether a struct that the process got while it runs has another description in the version that the compiler works on.

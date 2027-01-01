@@ -293,7 +293,8 @@ function is_where_operator(lexer::Lexer)
     while place > 0 && tokens[place].kind == TOKEN_NEW_LINE
         place = place - 1
     end
-    if !ends_value(tokens, place) || tokens[place].kind == TOKEN_NAME && place > 1 && tokens[place - 1].kind == TOKEN_SIGN && tokens[place - 1].name == NAME_AT
+    if !ends_value(tokens, place) || tokens[place].kind == TOKEN_NAME && place > 1 && tokens[place - 1].kind == TOKEN_SIGN && tokens[place - 1].name == NAME_AT ||
+       is_type_start(tokens, place)
         return false
     elseif place == length(tokens)
         return true
@@ -304,6 +305,16 @@ function is_where_operator(lexer::Lexer)
     end
     word = get_text_part(lexer.text, next, find_name_end(lexer.text, next))
     return peek_byte(lexer.text, next) == 123 || word != "" && word != "in" && word != "isa" && get_number!(lexer.names, word) > LAST_KEYWORD
+end
+
+# Whether the words `abstract type` or `primitive type` end at a place, so that the name of the type follows, as in `abstract type where end`. In `@abstract type where T`, the first word is
+# the name of a macro.
+function is_type_start(tokens::Vector{Token}, place::Int)
+    if place < 2 || tokens[place].kind != TOKEN_NAME || tokens[place].name != NAME_TYPE || tokens[place - 1].kind != TOKEN_NAME
+        return false
+    end
+    return (tokens[place - 1].name == NAME_ABSTRACT || tokens[place - 1].name == NAME_PRIMITIVE) &&
+           !(place > 2 && tokens[place - 2].kind == TOKEN_SIGN && tokens[place - 2].name == NAME_AT)
 end
 
 # Whether the token at a place ends a value.

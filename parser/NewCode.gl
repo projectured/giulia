@@ -56,6 +56,8 @@ struct ProcessCode
     closure_types::Vector{Int}               # the types of closures that some versions do not share
     closure_places::Vector{Int}              # and the version where each one came
     known_closures::NumberMap                # which types are in this list
+    scoped_names::Vector{String}             # the slots `first DEPTH()` of the scoped values whose type some version changed, and the type of each one in the process
+    scoped_types::Vector{String}
 end
 
 # A code that `run_code` compiled. It can wait on the stack while the program changes.
@@ -133,7 +135,7 @@ end
 
 function make_process_code()
     process = ProcessCode(make_text_table(), Int[], Int[], CodeTable[], make_number_map(), make_number_map(), make_number_map(), make_text_table(), Int[], make_number_map(),
-                          make_number_map(), Int[], make_number_map(), Int[], Int[], make_number_map())
+                          make_number_map(), Int[], make_number_map(), Int[], Int[], make_number_map(), String[], String[])
     missing_entry = ccall((:get_missing_entry, RUNTIME), Int, ())
     add_named_code!(process, "no code", missing_entry, 0)
     add_named_code!(process, "waiting", missing_entry, 0)
@@ -824,6 +826,11 @@ function note_types!(new_code::NewCode, place::Int, slots::Vector{Int}, numbers:
     names = program.names
     for index in 1:length(slots)
         number = numbers[index]
+        if has_slot_start(names, slots[index], FIRST_SLOT_START)
+            # New code can read a scoped value that nothing in its version reads.
+            text = get_text(names, slots[index])
+            keep_scoped_type!(process, text, find_scoped_type!(new_code.open.bound, text))
+        end
         if !is_type_slot(names, slots[index]) || codes[index] <= WAITING_CODE
             continue
         end

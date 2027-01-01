@@ -224,7 +224,7 @@ end
 # The elements at each place of a list, as a list.
 function Base.getindex(matrix::A, places::P)::Vector{T} where {T, A<:AbstractMatrix{T},
         P<:AbstractVector{CartesianIndex{2}}}
-    return T[matrix[place] for place in places]
+    return [matrix[place] for place in places]
 end
 
 function Base.getindex(matrix::A, places::CartesianIndices{2,R})::Matrix{T} where {T,

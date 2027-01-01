@@ -214,6 +214,15 @@ function test_reader_keeps_the_function_of_a_global_before_a_method()
     return read_joined_texts(text) == combine_texts([row, "\n---\n", methods])
 end
 
+# A text above the word is about the method, as in Julia. A list of names has no text.
+function test_reader_keeps_the_text_above_a_global_before_a_method()
+    text = "struct Row\n count::Int\n \"A new row.\"\n global make(count::Int) = new(count)\n \"One row.\"\n global function make(text::String)\n  return new(1)\n end\nend"
+    row = "struct Row\n    count::Int\n\n    global function make end\nend"
+    methods = "\"A new row.\"\nRow.make(count::Int) = new(count)\n---\n\"One row.\"\nfunction Row.make(text::String)\n    return new(1)\nend"
+    return read_joined_texts(text) == combine_texts([row, "\n---\n", methods]) &&
+           is_rejected("struct Row\n count::Int\n \"a row\"\n global make\nend", 3, "a text stands only above a function")
+end
+
 # A method without `new` means the same outside of the struct. The struct keeps its `global`, because it has no default constructor.
 function test_reader_makes_a_method_without_new_a_method_as_each_other_one()
     text = "struct Row\n count::Int\n global double, triple\n double(row::Row) = 2 * row.count\n global half(row::Row) = 1\nend"
@@ -799,7 +808,8 @@ function test_reader_takes_where_as_a_name()
              "for where in xs\n a = where\nend", "a = map(where -> where + 1, xs)", "a = map(xs) do where\n return where\nend", "(where, a) = xs", "try\n a = 1\ncatch where\n a = where\nend"]
     texts = [combine_texts(["function f(a, xs)\n", line, "\nreturn a\nend"]) for line in lines]
     definitions = ["struct Place\n where::Int\n next::Int\nend", "function where(where::T, b) where {T}\n return where\nend", "f(where) = where", "f(a::T,\n where::S) where {T,\n S} = where",
-                   "struct Place\n next\n where end", "struct Place{T}\n next::T\n where end", "function f(a, where)\n b = if a\n  a = 1\n  where else\n  2 end\n return b\nend"]
+                   "struct Place\n next\n where end", "struct Place{T}\n next::T\n where end", "abstract type where end", "abstract type where{K, V} end", "abstract type\nwhere <: Item end",
+                   "primitive type where 8 end", "primitive type where{T} 8 end", "function f(a, where)\n b = if a\n  a = 1\n  where else\n  2 end\n return b\nend"]
     unused = "`where`: nothing uses this value"
     return are_read(texts) && are_read(definitions) &&
            are_refused([RefusedText("function f(a, where)\n a = 1\n where end", 3, unused), RefusedText("function f(a, where)\n if a\n  a = 1\n  where else\n  a = 2\n end\n return a\nend", 4, unused),
