@@ -246,7 +246,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
         @test sort!(reduce(vcat, parts)) == sort(TEST_FILES)
         # Each part with one of these files makes the store.
         store_files = filter(uses_prepared_store, TEST_FILES)
-        @test issetequal(store_files, ["TestProgramTest", "ReaderProgramTest", "ProgramEditTest", "ProgramChangeTest", "ProgramBuildTest", "RunCodeTest", "RunCodeStoreTest", "ServerProgramTest", "ServerEditProgramTest", "ServerGitProgramTest", "ServerSaveProgramTest",
+        @test issetequal(store_files, ["TestProgramTest", "ReaderProgramTest", "ProgramEditTest", "ProgramChangeTest", "ReachedErrorTest", "ProgramBuildTest", "RunCodeTest", "RunCodeStoreTest", "ServerProgramTest", "ServerEditProgramTest", "ServerGitProgramTest", "ServerSaveProgramTest",
                                          "ServerStoreProgramTest", "ServerInstanceProgramTest", "ServerExecutableProgramTest"]) && count(part -> !isempty(intersect(store_files, part)), parts) == 1
         @test choose_files(["NamesTest", "TestProgramTest", "PrinterTest", "ReaderProgramTest"], "2/3") == ["TestProgramTest", "ReaderProgramTest"]
         # The part with the store has half as many of the other files as each other part, and three of them stand between two files with the store.

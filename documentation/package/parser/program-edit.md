@@ -78,12 +78,26 @@ An `EditException` has the reason as its `message`, which is the answer of `giul
 | Reason | What the caller can do |
 | --- | --- |
 | the text has an error, or gives an error in a definition that had none before | change the text; an edit of the definition and its callers together can be good |
+| the function that the file of the program starts with reaches a definition that had an error before: another agent left it, or only this edit calls the definition | repair the definition in the same edit |
 | a conflict with an edit of another agent | make the edit again with `from` |
 | the name of the branch, as above | give another name, or none |
 | the branch has the setting `tests` or `git` | delete the setting, because a program can not run the tests of a branch and can not make its commits |
 | the store has the program of another build, or has the program no more | build the program again |
 
 `giulia set` takes an edit that gives an error in another definition, because an agent repairs a program in steps. `edit_program` refuses it, because the process must be able to change to each of its versions.
+
+**An error of another agent** refuses an edit only when it comes into the version of this process, which needs `from`, and when the program reaches it. The message names the definition with its errors:
+
+```julia
+edit_program("function get_step()\n    return 7\nend"; from = 415)
+# EditException: {"error": "main() reaches length(Pebble), which has an error; an edit that also repairs it is good",
+#                 "errors": [{"slot": "length(Pebble)", "line": 1, "message": "there is no function or struct missing_name"}]}
+```
+
+- **An edit without `from` is good,** because the version of this process then has only its own edits.
+- **An edit with `from` that also has a good text of the definition is good.** `edit_program` can not delete a definition, so only the other agent can take it away.
+- **An error that the program does not reach refuses nothing,** as in `giulia build`. When an old value or a new code calls such a function, the call throws an exception with the error.
+- **A method of a function of the language is almost always reached.** A call with an open value can select each method, so an error in a `length(::Pebble)` stops each function that asks for the length of an open value.
 
 ## How it works
 
@@ -102,5 +116,6 @@ An `EditException` has the reason as its `message`, which is the answer of `giul
 | Test | What it checks |
 | --- | --- |
 | [ProgramEditTest.jl](../../../test/ProgramEditTest.jl) | the names, the conflicts, the refused edits, the modified functions, and small rounds of the comparison below |
+| [ReachedErrorChecks.gl](../../../test/ReachedErrorChecks.gl) | an error of another agent in the branch: the refused edit and the refused change, the repair from inside, and an error that the program does not reach. [ReachedErrorTest.jl](../../../test/ReachedErrorTest.jl) runs them |
 | [ChangeChecks.gl](../../../test/ChangeChecks.gl) | the hook, a stop at each moment of an edit, and a stop after another agent built on the edit |
 | `own-edits` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 200 random edits give the definitions and the answers of the check that `giulia set` gives, and no edit goes away while other agents edit the same branch |
