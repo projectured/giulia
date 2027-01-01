@@ -7735,6 +7735,8 @@ end
 - **Why now:** 219 methods of DataFrames and the 17 packages below it need only these names, and 214 of them get a text in Giulia with them. No Julia source of the owner has an own `By`, `Lt`, `Perm`, `Forward`, `Reverse`, `ord` or `lt`.
 - **The keywords of a sort go into one struct,** `KeywordOrder`, because the body of a method with keywords knows no exact type of their values. So only the calls of `by`, `lt` and an order of the program are open. A sort without `by`, `lt` and `order` gets the exact value `Forward` or
   `Reverse`. **Rejected:** the combined order as an open value. A sort then needs 3.8 times the instructions, and an executable with a sort is 174 kB larger.
+- **A sort of a `Vector` without a keyword has a method of its own,** and so has `sortperm`. The method with keywords reaches `KeywordOrder` in each call, also when the call gives no keyword. An executable with `sort([3, 1, 2])` has 424 kB with the own method, and 814 kB without it
+  (2027-01-01). The method of `sort!` with keywords takes an `AbstractVector`, as in Julia, because one signature has one method.
 - **Cost:** an executable with a sort or a search is 13 kB larger (3.3 %), because an order of the program can be each order. One with `sortperm` of a list of an open type is 4.5 % larger. The owner accepted both. The load of the library needs 1.8 % more, with the five small functions of the same branch (2026-12-30).
 - **Rejected: wait for the namespaces.** The 219 methods would wait too, and the move of a name is a small step then.
 - **Shown by:** [OrderValueTest.jl](../../test/OrderValueTest.jl) and [OrderKeywordTest.jl](../../test/OrderKeywordTest.jl).
