@@ -343,6 +343,10 @@ number of the fault in the plans, the kinds of comparison that show it, the day 
 - **What the night says:** its last job, `the known causes`, has a table with the rounds of each line. When no round of 30 days needed a line, the table says that the line must go away.
   Each job of a comparison gives its lines `known cause …` to the last job as a file, and [report-known-causes.sh](../../.github/report-known-causes.sh) counts them. The table of a night
   before comes from the log of its last job.
+- **A fault of PCRE2 that one version of Julia has:** PCRE2 10.50 finds no line start directly behind a line end when a search starts there, the flag `m` is on and the line ends are those of
+  `(*ANY)` or `(*ANYCRLF)`. Its [issue 1209](https://github.com/PCRE2Project/pcre2/issues/1209) has the fault, and Giulia has the results of the other versions. `patterns` gives a difference the cause
+  `line-start-of-pcre2-10.50` only when the Julia of the run has PCRE2 10.50 and gives the answer of Giulia for the same pattern with its line starts in another form. So another place, another group or
+  another version stays red. The line goes away together with `find_pattern_cause` of [PatternComparison.jl](../../test/PatternComparison.jl) when the Julia of the jobs at GitHub has another version of PCRE2.
 - **A difference that only an older Julia shows:** a Julia before 1.14.0-rc1 adds the error of the product to `x ^ n` when only the run knows that `n` is 2. So `numbers` can show another last digit there for a
   result near the smallest numbers, for example with the seed 202612270984. Giulia has the value of the newer Julia, which GitHub uses.
 

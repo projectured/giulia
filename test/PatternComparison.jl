@@ -263,16 +263,65 @@ function search_each_place(program_module, call)
     end
 end
 
+"The name of the cause in `known-differences.tsv` for a difference that only the line start of PCRE2 10.50 makes."
+const LINE_START_CAUSE = "line-start-of-pcre2-10.50"
+
+"The version of the PCRE2 that stock Julia uses, such as `10.49 2026-10-21`."
+function read_pcre_version()
+    bytes = zeros(UInt8, 64)
+    ccall((:pcre2_config_8, Base.PCRE.PCRE_LIB), Cint, (UInt32, Ptr{UInt8}), 11, bytes)  # 11 is `PCRE2_CONFIG_VERSION`
+    return GC.@preserve bytes unsafe_string(pointer(bytes))
+end
+
+"""
+A pattern with another form for each `^` that finds the start of a line, or `nothing` when the pattern has none or when its first word does not set the line ends to `(*ANY)` or `(*ANYCRLF)`.
+In PCRE2, `\\v` finds one character of each line end of `(*ANY)`.
+"""
+function write_line_starts(pattern, flags)
+    word = match(r"^(?:\(\*UTF8?\))?\(\*(ANY|ANYCRLF)\)", pattern)
+    word === nothing && return nothing
+    line_start = string(raw"(?:\A|(?<=\v)", word[1] == "ANY" ? "" : raw"(?<![\x0b\x0c\x85\x{2028}\x{2029}])", raw"(?!\z))")
+    text, modes, count = word.match, ['m' in flags], 0
+    # The parts of a pattern that can have a `^` which finds no line start, the parts that change the flag `m`, and each other character.
+    for part in eachmatch(r"\\Q.*?(?:\\E|$)|\\.|\[\^?\]?(?:\[:\^?\w+:\]|\\.|[^\]\\])*\]|\(\?#[^)]*\)|\(\?([a-z]*)(?:-([a-z]*))?([:)])|."s, pattern, ncodeunits(word.match) + 1)
+        if part[3] !== nothing
+            part[3] == ":" && push!(modes, modes[end])
+            modes[end] = (modes[end] || 'm' in part[1]) && !('m' in something(part[2], ""))
+        elseif startswith(part.match, '(') && !startswith(part.match, "(?#")
+            push!(modes, modes[end])
+        elseif part.match == ")"
+            length(modes) > 1 && pop!(modes)
+        end
+        is_line_start = part.match == "^" && modes[end]
+        count += is_line_start
+        text = string(text, is_line_start ? line_start : part.match)
+    end
+    return count == 0 ? nothing : text
+end
+
+"""
+The cause of a difference in the answer `own` of Giulia for the place `place` of a call, or `""`. PCRE2 10.50 finds no line start directly behind a line end when a search starts there and the line ends are those of `(*ANY)` or
+`(*ANYCRLF)` ([issue 1209](https://github.com/PCRE2Project/pcre2/issues/1209)). The difference has this cause when stock Julia gives the answer of Giulia for the same pattern with its line starts in another form.
+"""
+function find_pattern_cause(program_module, call, place, own; version = read_pcre_version())
+    pattern, flags, rest = split(call, '\1'; limit = 3)
+    other_pattern = startswith(version, "10.50") && place > 1 && isdefined(program_module, :NEEDS_EACH_PLACE) ? write_line_starts(pattern, flags) : nothing
+    other_pattern === nothing && return ""
+    outcome, text = search_each_place(program_module, join([other_pattern, flags, rest], '\1'))
+    return outcome == Giulia.passed && has_equal_results(split(text, '\2')[place], own) ? LINE_START_CAUSE : ""
+end
+
 """
 Compare the calls with stock Julia. `first_text` is the place of the first text in a call, and each text has `answers_of_text` answers. Return the number of the patterns and of the answers, where a text has one for `match` and one for `eachmatch`, of the answers with a match, of the patterns that both refuse, of those that both refuse with different texts, of those with
-a form that the library does not have, of the answers with a stop at the limit of the steps in only one of the two and of the calls that end at the limit of the time and are slow in Julia too, and of the differences. The first differences are in the output. A pattern with two faults is refused with
+a form that the library does not have, of the answers with a stop at the limit of the steps in only one of the two and of the calls that end at the limit of the time and are slow in Julia too, of the differences, and of those of them that only the line start of PCRE2 10.50 makes. The first differences are in the output. A pattern with two faults is refused with
 different texts, because the library can name the other one.
 """
 function compare_pattern_calls(program, program_module, calls; first_text = 3, answers_of_text = 2)
-    patterns, answers, found, wrong, other_texts, missing, limited, different = 0, 0, 0, 0, 0, 0, 0, 0
-    function report(call, stock, own)
+    patterns, answers, found, wrong, other_texts, missing, limited, different, line_starts = 0, 0, 0, 0, 0, 0, 0, 0, 0
+    function report(call, stock, own, cause = "")
         different += 1
-        different <= 10 && println(repr(split(call, '\1')[1:2]), "\n  stock Julia: ", replace(stock, '\3' => " | "), "\n  Giulia:      ", replace(own, '\3' => " | "))
+        line_starts += cause == LINE_START_CAUSE
+        (different <= 10 || !isempty(cause)) && println(repr(split(call, '\1')[1:2]), "\n  stock Julia: ", replace(stock, '\3' => " | "), "\n  Giulia:      ", replace(own, '\3' => " | "), isempty(cause) ? "" : "\n  the cause: $cause")
     end
     for (call, result) in zip(calls, run_calls(program, ["run_pattern" => call for call in calls]; time_limit = 60.0))
         julia_time = @elapsed (outcome, stock_text, exception) = run_in_julia(program_module, "run_pattern", call)
@@ -294,11 +343,11 @@ function compare_pattern_calls(program, program_module, calls; first_text = 3, a
                 answers += 1
                 found += contains(stock, '<')
                 stock != own && has_equal_results(stock, own) && (limited += 1; continue)
-                stock == own || report(call, string(repr(place == 1 ? parts[3:(first_text - 1)] : parts[first_text + (place - 2) ÷ answers_of_text]), " ", stock), own)
+                stock == own || report(call, string(repr(place == 1 ? parts[3:(first_text - 1)] : parts[first_text + (place - 2) ÷ answers_of_text]), " ", stock), own, find_pattern_cause(program_module, call, place, own))
             end
         end
     end
-    return (; patterns, answers, found, wrong, other_texts, missing, limited, different)
+    return (; patterns, answers, found, wrong, other_texts, missing, limited, different, line_starts)
 end
 
 const COMPILED_PATTERNS = compile_patterns()
