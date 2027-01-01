@@ -991,10 +991,11 @@ end
   of a `finally`, or a list from a rule, is an error, as for a `break`.
 - **No jump goes into a loop, a `let` or a part of a `try`.** The variables of such a scope have no value there, and Julia refuses only the `try`.
 - **A label is a statement.** It stands in no block that gives a value, such as that of `size = begin … end`. A `@goto` can leave such a block.
-- **A variable has a value behind a label when each path to the label gives it one.** This holds for the jumps before the label. A later jump from a path without one of these values is an error.
+- **A variable has a value behind a label when each path to the label gives it one,** also each jump from behind the label. Else a read there follows the rules of
+  [a variable that has a value only on some paths](#a-variable-that-has-a-value-only-on-some-paths): the edit gets a warning, and a run without a value throws an `UndefVarError`.
 - **The type of a variable behind a label is that of all these paths.** A jump back with another type counts too, as the end of a pass of a `while` does.
 - **The compiler does not know whether a jump back ends,** so a method with one does not keep `ends`, and it has no measure. A person can stop the run at each jump back.
-- **The two forms stand in no code for a macro yet,** and not at the top of [a request](../runtime/instance.md).
+- **New code can hold the two forms too:** the text of `parse_code` and `run_code`, a `quote`, and the code of [a request](../runtime/instance.md), where a jump stays in the same request.
 
 ## A list from a rule
 
@@ -3590,9 +3591,8 @@ end
 | ``no loop, no `let` and no part of a `try` starts with a jump into it; …`` | a `@goto` in front of a loop, and its `@label` in the loop |
 | ``no jump leaves a `try` or a `catch` with a `finally`; put the label into the same part`` | a `@goto` in such a `try`, and its `@label` behind the `end` |
 | ``a `finally` block has no `@label`, as in Julia; write a loop`` | a `@label` in a `finally` |
-| ``a `@label` is a statement of a function, and stands in no block that gives a value`` | `size = begin @label again; … end`, and a `@label` in a request |
-| ``size has no value on this path, and the paths before the label give it one; …`` | a jump back from a path that jumped over the first value of `size` |
-| ``write `@label name` as a statement of its own, …``, ``write `@goto name` with the name of one label …``, ``a `@label` and a `@goto` in the code of a macro are not in the language yet`` | `@label(again)`, `@goto 1`, and a jump in a `quote` |
+| ``a `@label` is a statement of a function, and stands in no block that gives a value`` | `size = begin @label again; … end` |
+| ``write `@label name` as a statement of its own, …``, ``write `@goto name` with the name of one label …`` | `@label(again)`, `@goto 1` |
 | ``the test of a `while` holds no `break` and no `continue` of its loop; …``, ``the values of a `for` hold no `break` and no `continue`; …`` | `while (a && break; b)`, `for item in (a && break; items)` |
 | ``a condition and a `declares` hold no block and no `?`; …`` | `requires((a; b))`, `provides(r -> a ? r : b)` |
 | ``the default value of an argument assigns no variable, and this one assigns count; …`` | `area(box, size = (count = 1; count))`, and `box = other` in a closure or a list of the default value |

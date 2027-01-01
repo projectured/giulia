@@ -3,20 +3,72 @@
 # As in Julia, a jump goes to a label of the same function, forward or back. It can leave loops and the parts of a `try` without a `finally`, and it can go into the branch of an `if`. It goes into no
 # loop, no `let` and no part of a `try`, because the variables of such a scope have no value there. A label is a statement, and stands in no block that gives a value.
 #
-# Behind a label, a variable has a value when it has one on each path to the label. The reader sees the jumps before the label, and it refuses a later jump from a path without one of these values.
+# Behind a label, a variable has a value when it has one on each path to the label. The reader sees only the jumps before the label. When a later jump comes from a path without one of these values, the
+# reader checks the function again (`check_body_paths!`), and the reads behind the label are late ones (`is_late_read`).
 
 const LABEL_PLACE = "a `@label` is a statement of a function, and stands in no block that gives a value"
 const LABEL_IN_FINALLY = "a `finally` block has no `@label`, as in Julia; write a loop"
 const GOTO_BEFORE_FINALLY = "no jump leaves a `try` or a `catch` with a `finally`; put the label into the same part"
 const GOTO_PLACE = "no loop, no `let` and no part of a `try` starts with a jump into it; put the label before it, or the `@goto` into the same one"
 
-# Find the labels of a function or of a closure, and check that no jump goes into a scope.
-function read_labels!(reader::PathReader, block::Node)
+# Check the paths through a function or a closure from the statement `first` of its block on. Return whether a path reaches the end of the block. The check gives some nodes another kind, so a second
+# one starts with the tree of the first one. `is_request` says that the block is the code of a request.
+function check_body_paths!(reader::PathReader, node::Node, first::Int, assigned::Vector{Bool}, is_request::Bool)::Bool
+    reading = reader.reading
     reader.labels = PathLabel[]
-    if reader.reading.can_have_label
-        collect_labels!(reader.labels, block, Node[], false)
-        check_jump_scopes!(reader, block, Node[])
+    if !reading.can_have_label || reading.is_in_code
+        return check_body_statements!(reader, node, first, assigned, is_request)
     end
+    error_count = length(reading.error_lines)
+    given = copy(reader.given)
+    first_assigned = copy(assigned)
+    while true
+        block = node.children[3]
+        read_labels!(reader, block)
+        count = count_missing_values(reader.labels)
+        if length(reader.labels) > 0
+            block = copy_tree(block)
+        end
+        continues = check_body_statements!(reader, node, first, assigned, is_request)
+        if count_missing_values(reader.labels) == count
+            return continues
+        end
+        node.children[3] = block
+        reader.given = copy(given)
+        for index in 1:length(assigned)
+            assigned[index] = first_assigned[index]
+        end
+        while length(reading.error_lines) > error_count
+            pop!(reading.error_lines)
+            pop!(reading.error_messages)
+        end
+    end
+end
+
+function check_body_statements!(reader::PathReader, node::Node, first::Int, assigned::Vector{Bool}, is_request::Bool)::Bool
+    if is_request
+        return check_request_statements!(reader, node.children[3], assigned)
+    end
+    return check_statements_from!(reader, node.children[3], first, assigned)
+end
+
+# Find the labels of a function or of a closure, and check that no jump goes into a scope. The labels of an earlier check of the same block say which values are missing.
+function read_labels!(reader::PathReader, block::Node)
+    earlier = reader.labels
+    reader.labels = PathLabel[]
+    collect_labels!(reader.labels, block, Node[], false)
+    for index in 1:length(earlier)
+        reader.labels[index].missing = earlier[index].missing
+    end
+    check_jump_scopes!(reader, block, Node[])
+end
+
+function count_missing_values(labels::Vector{PathLabel})
+    count = 0
+    for label in labels
+        count = count + length(label.missing)
+    end
+    return count
 end
 
 function find_label(reader::PathReader, name::Int)
@@ -33,7 +85,7 @@ function collect_labels!(labels::Vector{PathLabel}, node::Node, scopes::Vector{N
     for index in 1:length(node.children)
         child = node.children[index]
         if child.kind == NODE_LABEL && node.kind == NODE_BLOCK && !gives_value
-            push!(labels, PathLabel(child, copy(scopes), false, false, false, Bool[]))
+            push!(labels, PathLabel(child, copy(scopes), false, false, false, Bool[], Int[]))
         elseif has_own_jumps(child)
             count = length(scopes)
             open_jump_scopes!(scopes, node, child)
@@ -130,6 +182,9 @@ end
 
 # Check a label, behind which a path starts. `can_continue` says that the path before it comes to it.
 function check_label!(reader::PathReader, node::Node, assigned::Vector{Bool}, can_continue::Bool)
+    if reader.reading.is_in_code
+        return
+    end
     place = find_label(reader, node.name)
     if place == 0 || reader.labels[place].node !== node
         message = LABEL_PLACE
@@ -150,12 +205,18 @@ function check_label!(reader::PathReader, node::Node, assigned::Vector{Bool}, ca
     elseif !can_continue && !label.is_used
         add_code_error!(reader.reading, node, NEVER_RUNS)
     end
+    for variable in label.missing
+        assigned[variable] = false
+    end
     label.is_passed = true
     label.assigned = copy(assigned)
 end
 
 # Check a `@goto`, which ends a path.
 function check_goto!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if reader.reading.is_in_code
+        return
+    end
     place = find_label(reader, node.name)
     if place == 0
         add_code_error!(reader.reading, node, combine_texts(["the function has no label ", get_text(reader.reading.names, node.name)]))
@@ -165,10 +226,8 @@ function check_goto!(reader::PathReader, node::Node, assigned::Vector{Bool})
     count = count_shared_variables(label, assigned)
     if label.is_passed
         for index in 1:count
-            if label.assigned[index] && !assigned[index]
-                add_code_error!(reader.reading, node, combine_texts([get_text(reader.reading.names, reader.variables[index]),
-                    " has no value on this path, and the paths before the label give it one; give it a value before this jump"]))
-                return
+            if label.assigned[index] && !assigned[index] && !has_number(label.missing, index)
+                push!(label.missing, index)
             end
         end
     elseif label.has_path

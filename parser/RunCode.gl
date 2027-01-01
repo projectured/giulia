@@ -639,6 +639,12 @@ function write_kept_value!(writer::CodeWriter, variable::String, code::Any)
         write_code_value!(writer, get_signature_call(code.args[1]).args[1])
     elseif head == "for" || head == "while" || head == "local" || head == "&&" || head == "||" || is_path_end(code)
         write_kept_return!(writer, variable, code)
+    elseif is_label_code(code, "@label")
+        # A jump can come here from a place behind a value of the code.
+        write_code_form!(writer, code)
+        add_code_text!(writer, "\n")
+        write_kept_place!(writer, variable)
+        add_code_text!(writer, "nothing")
     else
         write_kept_place!(writer, variable)
         write_code_value!(writer, code)
@@ -732,7 +738,7 @@ function refuse_wrong_returns(code::Any, is_statement::Bool)
         refuse_code("`run_code` can not run a `return` in the middle of a value; write it as a statement, such as `x > 3 && return x`")
     end
     for index in 1:length(code.args)
-        if index > 1 && (head == "block" || head == "toplevel") && is_path_end(code.args[index - 1])
+        if index > 1 && (head == "block" || head == "toplevel") && is_path_end(code.args[index - 1]) && !is_label_code(code.args[index], "@label")
             refuse_code(combine_texts(["`", write_code_text(code.args[index]), "`: ", NEVER_RUNS]))
         end
         is_part = head == "block" || head == "toplevel" || head == "try" || index > 1 && (head == "if" || head == "for" || head == "while" || head == "let" || head == "&&" || head == "||")
@@ -852,7 +858,7 @@ end
 function is_path_end(code::Any)
     if code isa Code
         head = string(code.head)
-        return head == "break" || head == "continue" || head == "return"
+        return head == "break" || head == "continue" || head == "return" || is_label_code(code, "@goto")
     end
     return false
 end

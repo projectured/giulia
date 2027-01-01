@@ -862,7 +862,8 @@ end
 
 # Whether a node in the place of a value is a part of a macro call or of a `quote` that no value can be.
 function is_code_only(node::Node)
-    return has_own_lines(node) || defines_thing(node) || node.kind == NODE_ASSIGNMENT || node.kind == NODE_LOCAL || is_jump(node) || is_guard(node) || node.kind == NODE_CLOSURE && node.name != 0
+    return has_own_lines(node) || defines_thing(node) || node.kind == NODE_ASSIGNMENT || node.kind == NODE_LOCAL || is_jump(node) || node.kind == NODE_LABEL || is_guard(node) ||
+           node.kind == NODE_CLOSURE && node.name != 0
 end
 
 # Print such a part without the end of its last line.

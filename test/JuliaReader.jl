@@ -1062,7 +1062,6 @@ function describe_statement(statement)
     elseif head in (:break, :continue)
         return join_parts(head, args...)
     elseif is_label_or_goto(statement)
-        check(!IS_IN_CODE[])
         return join_parts(args[1] === Symbol("@label") ? "label" : "goto", args[3])
     elseif head === :try
         return describe_try(args)

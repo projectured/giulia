@@ -420,6 +420,15 @@ function list_part_names(names::TextTable, tuple::Node)
     return found
 end
 
+# A tree with new nodes, so that a check of it changes nothing in the old one.
+function copy_tree(node::Node)::Node
+    children = Node[]
+    for child in node.children
+        push!(children, copy_tree(child))
+    end
+    return Node(node.kind, node.name, children, node.first, node.last, node.line, node.number, node.type, node.target)
+end
+
 # Whether two trees have the same kinds and names of nodes. The places in the text, and what a check writes into a node, can differ.
 function is_same_tree(tree::Node, other::Node)::Bool
     if tree.kind != other.kind || tree.name != other.name || length(tree.children) != length(other.children)

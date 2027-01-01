@@ -500,15 +500,6 @@ function has_error(checker::FunctionChecker, node::Int, message::String)
     return false
 end
 
-# A tree with new nodes, so that its check does not change the types in the old one.
-function copy_tree(node::Node)::Node
-    children = Node[]
-    for child in node.children
-        push!(children, copy_tree(child))
-    end
-    return Node(node.kind, node.name, children, node.first, node.last, node.line, node.number, node.type, node.target)
-end
-
 # Count a call without a known type. It can be a call that never comes back.
 function count_hidden_call!(checker::FunctionChecker, node::Node)
     if node.type == 0 && node.kind != NODE_NAME

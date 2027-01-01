@@ -35,7 +35,6 @@ const MARK_FORM = "write `@inline` or `@inbounds` right before a method, a state
 const IS_DEFINED_FORM = "write `@isdefined(name)` with one name"
 const LABEL_FORM = "write `@label name` as a statement of its own, with one name in the same line"
 const GOTO_FORM = "write `@goto name` with the name of one label in the same line"
-const LABEL_IN_CODE_FORM = "a `@label` and a `@goto` in the code of a macro are not in the language yet"
 const SIMD_FORM = "`@simd` stands only right before a `for` with one name, without a `break` or a `continue` in it"
 const PROPAGATE_FORM = "write `Base.@propagate_inbounds` right before a method, in the same line"
 const NOSPECIALIZE_FORM = "write `@nospecialize` only at an argument of a method, as in `f(@nospecialize(x::Int), y) = y`"
@@ -3533,8 +3532,6 @@ function parse_label!(parser::Parser, kind::Int, form::String)::Node
     if !is_statement_end(next) && !is_sign(next, NAME_RIGHT_PARENTHESIS) && !is_sign(next, NAME_COLON)
         skip_statement!(parser)
         return finish_other(parser, start, form)
-    elseif parser.is_in_code
-        return finish_other(parser, start, LABEL_IN_CODE_FORM)
     end
     parser.has_label = true
     return finish_node(parser, start, kind, place.name, Node[])

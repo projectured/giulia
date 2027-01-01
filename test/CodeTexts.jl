@@ -38,7 +38,7 @@ make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3
 "A text with up to five statements, with comments between some of them."
 make_random_statements(random) = join(string(make_random_code_text(random), rand(random, ("\n", "\n\n", "; ", " ;\n", " # c1\n", "\n# c2\n", "\n#= c3\n c4 =#\n"))) for _ in 1:rand(random, 1:5))
 
-const STATEMENT_TEXTS = ["x = @async for a in b\n f(a)\nend", "x = Threads.@spawn for a in b\n f(a)\nend", "function f(b)\n return Threads.@spawn :interactive for a in b\n  g(a)\n end\nend", "begin\n x = @async for a in b\n  f(a)\n end\n wait(x)\nend", "function f(b)\n return @async for a in b\n  g(a)\n end\nend",
+const STATEMENT_TEXTS = ["@label a\nb && @goto a", "if a\n @goto b\nelse\n @label b\nend", "f = x -> begin\n @label a\n x > 1 && @goto a\n return @isdefined(x)\nend", "(a; @goto b)\n@label b", "x = @async for a in b\n f(a)\nend", "x = Threads.@spawn for a in b\n f(a)\nend", "function f(b)\n return Threads.@spawn :interactive for a in b\n  g(a)\n end\nend", "begin\n x = @async for a in b\n  f(a)\n end\n wait(x)\nend", "function f(b)\n return @async for a in b\n  g(a)\n end\nend",
     "a\nb", "a; b", "a; b\nc; d", ";a", "# c1\na # c2\n\n# c3\nb\n# c4", "f(x) = x\nf(1)", "const LIMIT = 1\nmacro m(a)\n return a\nend\nf(x) = @m x\nmacro n end", "a = 1\nb = () -> a\na = 2",
     "let a = 1\n b\nend\nc", "local a = 1; b", "(local a\n; b)", "(local a,\n b = c; a)", "(local a = 1 # b\n; a)", "(a; local b = c +\n 1; b)", "function f(x)\n local y = x\n let z = y\n  z\n end\nend",
     "a < f(x) < b\nmacro m(a)\n return 1 < g(a) < 2\nend\nc < h(x) < d", "begin\n a\nend\nbegin\n b\nend", "struct Point\n x::Int\nend; Point(1)", "f(x) =\n x\n\ng(y) = f(\n y)\n"]

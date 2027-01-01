@@ -361,9 +361,153 @@ const JUMP_PROGRAM = """
         end
         return string(sort_three(3, 2, 1), sort_three(2, 3, 1), sort_three(1, 2, 3), list)
     end
+
+    # A jump over the first value of a variable. A read without a value throws an `UndefVarError`.
+    function describe_fault(action, count::Int)
+        try
+            return string(action(count))
+        catch exception
+            exception isa UndefVarError || rethrow()
+            return string("no ", exception.var, " ", exception.scope)
+        end
+    end
+    function skip_value(count::Int)
+        count > 1 && @goto done
+        size = 3 * count
+        @label done
+        return size
+    end
+    function skip_written_type(count::Int)
+        count > 1 && @goto done
+        size::Union{Int,String} = "small"
+        count == 1 && (size = count)
+        @label done
+        return size
+    end
+    function skip_two(count::Int)
+        count > 1 && @goto done
+        first = second = count + 5
+        @label done
+        return @isdefined(second) ? first + second : -1
+    end
+    function skip_function(count::Int)
+        count > 1 && @goto done
+        add(number) = number + count
+        @label done
+        return add(10)
+    end
+    function skip_shared(count::Int)
+        read_size = () -> size
+        count > 1 && @goto done
+        size = count
+        count == 1 && (size = 20)
+        @label done
+        return read_size()
+    end
+    # The jump from behind the label comes without the value that the paths before the label give.
+    function come_back_without(count::Int)
+        text = "start"
+        count > 2 && @goto behind
+        size = count * 10
+        @label show
+        text = string(text, @isdefined(size) ? " size" : " none")
+        count < 3 && return string(text, size)
+        size = 7
+        count = 1
+        @label behind
+        count > 3 && return string(text, size)
+        count -= 1
+        @goto show
+    end
+    # The read stands in the text before the value.
+    function read_before(count::Int)
+        text = ""
+        @label again
+        count > 2 && return string(text, late)
+        text = string(text, @isdefined(late) ? string(late) : "none", ",")
+        count += 1
+        count == 2 && (late = count)
+        @goto again
+    end
+    function come_back_in_closure(count::Int)
+        action = function (number::Int)
+            number > 1 && @goto behind
+            size = number
+            @label show
+            number > 5 && return size
+            @label behind
+            number += 5
+            @goto show
+        end
+        return action(count)
+    end
+    function skip_in_pass(count::Int)
+        text = ""
+        for index in 1:4
+            index % count == 0 && @goto show
+            size = index
+            @label show
+            text = string(text, @isdefined(size) ? string(size) : "none", ",")
+            index == 3 && @goto done
+            size = 100
+        end
+        text = "all"
+        @label done
+        return string(text, @isdefined(text))
+    end
+    function skip_in_try(count::Int)
+        text = ""
+        try
+            count > 1 && @goto show
+            size = count
+            @label show
+            text = string("size ", size)
+        catch exception
+            exception isa UndefVarError || rethrow()
+            text = string("no ", exception.var)
+            count == 2 && @goto done
+            other = "other"
+        end
+        text = string(text, "!")
+        @label done
+        return @isdefined(other) ? text : string(text, "?")
+    end
+    # The `finally` reads a variable that a jump in its `try` left without a value.
+    function skip_before_finally(count::Int)
+        local size
+        text = ""
+        try
+            count > 1 && @goto show
+            size = count
+            @label show
+            count > 2 && return string("size ", size)
+        finally
+            text = @isdefined(size) ? "set" : "unset"
+            count == 3 && print(text)
+        end
+        return text
+    end
+    function skip_in_let(count::Int)
+        let size
+            count > 1 && @goto show
+            size = count
+            @label show
+            return size
+        end
+    end
+    const LATE_ACTIONS = Any[skip_value, skip_written_type, skip_two, skip_function, skip_shared, come_back_without, read_before, come_back_in_closure, skip_in_pass, skip_in_try, skip_before_finally, skip_in_let]
+    function run_late(text::String)
+        parts = String[]
+        for action in LATE_ACTIONS
+            for count in 1:4
+                push!(parts, describe_fault(action, count))
+            end
+        end
+        return join_texts(parts, ", ")
+    end
 """
 
-const JUMP_CALLS = ["run_branches", "run_loops", "run_nested", "run_tries", "run_types", "run_scopes", "run_closures", "run_small"]
+const JUMP_CALLS = ["run_branches", "run_loops", "run_nested", "run_tries", "run_types", "run_scopes", "run_closures", "run_small", "run_late"]
 
 @testset "a label and a jump work as in stock Julia" begin
     for is_direct in (false, true)
@@ -414,12 +558,30 @@ read_refusal(body) = find_messages("function run(text::String, count::Int)\n$bod
         "size = () -> begin\n@goto a\nend\n@label a" => ["`@goto a`: the function has no label a"],
         "return 1\n@label a\nreturn 2" => ["`@label a`: this can never run, because no path before it continues"],
         "@goto a\ncount = 3\n@label a" => ["`count = 3`: this can never run, because no path before it continues"],
-        "count > 1 && @goto a\nsize = 3\n@label a\nreturn size" => ["a path reads size before it has a value"],
-        "count > 1 && @goto b\nsize = 3\n@label a\nprint(size)\n@label b\ncount > 0 && @goto a" => ["`@goto a`: size has no value on this path, and the paths before the label give it one; give it a value before this jump"],
         "@label a b" => ["`@label a b`: write `@label name` as a statement of its own, with one name in the same line"],
         "@goto(a)" => ["`@goto(a)`: write `@goto name` with the name of one label in the same line"]]
     found = [body => read_refusal(body) for (body, _) in refusals]
     @test filter(pair -> !(pair in refusals), found) == []
+end
+
+"Whether stock Julia takes a function with these statements."
+function is_julia_function(body)
+    try
+        Core.eval(Module(), Meta.parse("function run(text, count)\n$body\nend"))
+        return true
+    catch exception
+        exception isa ErrorException && startswith(exception.msg, "syntax: ") || rethrow()
+        return false
+    end
+end
+
+@testset "stock Julia refuses these jumps too" begin
+    bodies = ["@goto a\ntry\n@label a\nprint(text)\ncatch\nend", "@goto a\ntry\nprint(text)\ncatch\n@label a\nend", "try\n@goto a\ncatch\n@label a\nend", "try\n@label a\nprint(text)\ncatch\n@goto a\nend",
+              "try\ncount > 1 && @goto a\nfinally\nprint(text)\nend\n@label a", "@label a\ntry\nprint(text)\ncatch\ncount > 1 && @goto a\nfinally\nprint(text)\nend",
+              "for index in 1:3\ntry\nindex == 2 && @goto next\nfinally\nprint(text)\nend\n@label next\nend", "try\nprint(text)\nfinally\n@label a\ncount > 1 && @goto a\nend", "@goto a", "@label a\n@label a",
+              "size = () -> begin\n@goto a\nend\n@label a"]
+    @test filter(is_julia_function, bodies) == []
+    @test filter(isempty ∘ read_refusal, bodies) == []
 end
 
 @testset "a jump back is a loop: a stop ends it, and the method has no certain end" begin
@@ -446,6 +608,7 @@ mutable struct JumpWriter
     labels::Vector{Pair{Int, Vector{Int}}}   # each label with its scopes
     jumps::Vector{Tuple{Int, Vector{Int}, Int}}  # for each jump: its line, its scopes, and how many of the first scopes its label must have
     kept_scopes::Int                         # how many scopes are around the innermost part of a `try` with a `finally`, with its own one: no jump leaves it
+    late_scopes::Vector{Vector{Int}}         # the scopes of each variable that can be without a value
 end
 
 add_line!(writer::JumpWriter, line) = push!(writer.lines, line)
@@ -476,8 +639,22 @@ const JUMP_TESTS = ["x > y", "x % 3 == 0", "y < 4", "value === nothing", "value 
 const JUMP_STEPS = ["x += 1", "y = x + 2", "x = y - 3", "x, y = y, x", "value = nothing", "value = x", "value = string(\"t\", y)", "value isa Int && (x = value + 1)", "value isa String && (y = ncodeunits(value))",
                     "push!(makers, () -> x)", "push!(makers, () -> string(value))", "push!(notes, describe(value))", "z = x * 2\npush!(makers, () -> z)", "if value isa Int\nvalue = value > 3 ? nothing : \"small\"\nend"]
 
+"A read of a variable that can be without a value."
+function add_late_read!(writer::JumpWriter, name)
+    add_line!(writer, rand(writer.random, ["push!(notes, @isdefined($name) ? describe($name) : \"none\")", "try\npush!(notes, describe($name))\ncatch\npush!(notes, \"no $name\")\nend",
+                                           "push!(makers, () -> @isdefined($name) ? describe($name) : \"none\")", "if @isdefined($name)\nvalue = $name\nend"]))
+end
+
 function write_statements!(writer::JumpWriter, depth::Int)
+    late_count = length(writer.late_scopes)
     for _ in 1:rand(writer.random, 1:4)
+        if rand(writer.random) < 0.3
+            push!(writer.late_scopes, copy(writer.scopes))
+            name = "late_$(length(writer.late_scopes))"
+            rand(writer.random) < 0.3 && add_late_read!(writer, name)
+            rand(writer.random) < 0.6 && add_jump!(writer)
+            add_line!(writer, "$name = $(rand(writer.random, ["x", "y", "value", "string(x)", "value isa Int ? value : x"]))")
+        end
         kind = rand(writer.random, depth > 0 ? (1:16) : (1:7))
         add_line!(writer, "push!(notes, string($(length(writer.lines)), \":\", x, \",\", y, describe(value)))")
         if kind <= 3
@@ -529,11 +706,14 @@ function write_statements!(writer::JumpWriter, depth::Int)
             add_line!(writer, "end")
         end
     end
+    for number in (late_count + 1):length(writer.late_scopes)
+        writer.late_scopes[number] == writer.scopes && add_late_read!(writer, "late_$number")
+    end
 end
 
 "A random function `name`. Return its text, and how many jumps it has."
 function write_random_jumps(random, name)
-    writer = JumpWriter(random, String[], Int[], 0, 0, true, Pair{Int, Vector{Int}}[], Tuple{Int, Vector{Int}, Int}[], 0)
+    writer = JumpWriter(random, String[], Int[], 0, 0, true, Pair{Int, Vector{Int}}[], Tuple{Int, Vector{Int}, Int}[], 0, Vector{Int}[])
     write_statements!(writer, 3)
     count = 0
     for (line, scopes, kept_scopes) in writer.jumps
@@ -562,9 +742,6 @@ const RANDOM_JUMP_START = """
 "Compare `count` random functions with stock Julia. Return the functions that differ, those that the compiler refuses, and the count of the jumps."
 function compare_random_jumps(random, count; is_direct = false)
     functions = [write_random_jumps(random, "run_$number") for number in 1:count]
-    # In stock Julia, a jump can come from a path without the value of a variable that the label counts on. The language refuses it.
-    filter!(((text, _),) -> !any(contains("has no value on this path"), find_messages(text)), functions)
-    foreach(index -> functions[index] = (replace(functions[index][1], r"^function run_\d+" => "function run_$index"), functions[index][2]), eachindex(functions))
     refused = Pair{Int, String}[]
     program = RANDOM_JUMP_START * join(first.(functions))
     for (_, slot, message) in find_errors(ask_about(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, program)))
@@ -583,5 +760,4 @@ end
     @test found.different == []
     @test found.refused == []
     @test found.jumps > 30
-    @test found.count > 20
 end

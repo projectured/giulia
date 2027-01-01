@@ -45,6 +45,7 @@ mutable struct PathLabel
     is_passed::Bool                          # whether the check of the paths is behind it
     has_path::Bool                           # whether a jump before it comes from a path
     assigned::Vector{Bool}                   # up to the label, the variables with a value on each such jump; behind it, those with a value at the label
+    missing::Vector{Int}                     # the places of the variables to which a jump from behind the label gives no value
 end
 
 # A variable has a value on each path to a place when it is assigned there. The variables of a closure come after those of the function around it, so
@@ -2070,7 +2071,6 @@ function check_function_definition!(reading::Reading, node::Node)
         end
     end
     add_scope_variables!(reader, assigned, block, 0)
-    read_labels!(reader, block)
     result_type = node.children[2]
     if result_type.kind != NODE_NONE
         reader.gives_value = true
@@ -2081,10 +2081,10 @@ function check_function_definition!(reading::Reading, node::Node)
     if is_maintained_condition(node)
         check_no_closure!(reader, block.children[1])
     end
-    if check_statements_from!(reader, block, first, assigned) && reader.gives_value && !reading.is_in_code
+    if check_body_paths!(reader, node, first, assigned, false) && reader.gives_value && !reading.is_in_code
         add_error!(reading, node.line, combine_texts(["a path through ", get_text(reading.names, node.name), " ends without `return`"]))
     end
-    check_last_keyword!(reading, arguments, block)
+    check_last_keyword!(reading, arguments, node.children[3])
 end
 
 # Check the uses of the last keyword in the body of a function, when it is `options...`.
@@ -3059,17 +3059,17 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool}, 
     reader.finally_loops = -1
     reader.is_in_list = is_from_rule
     reader.drops_results = false
-    read_labels!(reader, block)
+    reader.labels = PathLabel[]
     if is_from_rule
         check_expression!(reader, get_loop_value(node), inner)
-    elseif check_block!(reader, block, inner, false) && reader.gives_value && !reading.is_in_code
+    elseif check_body_paths!(reader, node, 1, inner, false) && reader.gives_value && !reading.is_in_code
         name = "the closure"
         if node.name != 0
             name = get_text(reading.names, node.name)
         end
         add_code_error!(reading, node, combine_texts(["a path through ", name, " ends without `return`"]))
     end
-    check_last_keyword!(reading, arguments, block)
+    check_last_keyword!(reading, arguments, node.children[3])
     reader.gives_value = outer.gives_value
     reader.loops = outer.loops
     reader.catches = outer.catches

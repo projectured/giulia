@@ -550,7 +550,10 @@ function write_code_macro_call!(writer::CodeWriter, code::Code)
         refuse_code(combine_texts(["`", text, "` is no name of a macro"]))
     end
     add_code_text!(writer, text)
-    if text == "@NamedTuple" && length(code.args) == 2 && code.args[2] isa Code
+    if is_label_code(code, text)
+        add_code_text!(writer, " ")
+        write_code_name!(writer, code.args[2])
+    elseif text == "@NamedTuple" && length(code.args) == 2 && code.args[2] isa Code
         add_code_text!(writer, "{")
         write_code_values!(writer, (code.args[2]::Code).args, 1)
         add_code_text!(writer, "}")
@@ -665,6 +668,11 @@ function is_statement_code(code::Code)::Bool
         end
     end
     return false
+end
+
+# Whether code is `@label again` or `@goto again`. `name` says which one.
+function is_label_code(value::Any, name::String)::Bool
+    return value isa Code && value.head == :macrocall && length(value.args) == 2 && (name == "@label" || name == "@goto") && value.args[1] == Symbol(name) && value.args[2] isa Symbol
 end
 
 # A macro gets the code as it stands in the text, so a definition or a statement needs no parentheses.
@@ -1085,7 +1093,7 @@ end
 
 # A value, or a statement that ends the path, as in `is_done && return`.
 function write_code_path!(writer::CodeWriter, value::Any)
-    if has_code_head(value, "return") || has_code_head(value, "break") || has_code_head(value, "continue")
+    if has_code_head(value, "return") || has_code_head(value, "break") || has_code_head(value, "continue") || is_label_code(value, "@goto")
         write_code_form!(writer, value)
     else
         write_code_value!(writer, value)
