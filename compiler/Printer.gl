@@ -1707,8 +1707,14 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print_list!(printer, node.children, 1, rest + 1)
         print!(printer, ")")
     elseif node.name == NAME_CONVERT && length(node.children) == 2 && node.children[2].kind == NODE_CALL && node.children[2].name == NAME_NTUPLE
-        print_value!(printer, node.children[1], false, rest)
-        print_call_values!(printer, [node.children[2].children[2]], 1, rest)
+        # The type is now `Tuple{Int,Int}`, and the inner call has the parts of `NTuple{2,Int}(values)`.
+        parts = node.children[2].children
+        print!(printer, "NTuple{")
+        print_value!(printer, parts[3], false, rest)
+        print!(printer, ",")
+        print_value!(printer, parts[1], false, rest)
+        print!(printer, "}")
+        print_call_values!(printer, [parts[2]], 1, rest)
     elseif is_vector_type(printer.names, node.name)
         print_name!(printer, node.name)
         print!(printer, "(")
