@@ -410,6 +410,14 @@ function find_question_text!(program::Program, kind::Int, name::Int)
     return ask(program, kind, name)
 end
 
+# The number of the answer to a question, for a walk outside of each computation that knows the answer already and needs no text.
+function find_answer_number!(program::Program, kind::Int, name::Int)
+    requires(length(program.worker.open_reads) == 0)
+    number = get_question!(program, kind, name)
+    find_answer!(program, number)
+    return program.questions[number].answer
+end
+
 # Find the answer to a question and to all that it needs. `open` has the questions that wait for each other, the last one for nothing. The other
 # questions that a computation named with `ask_each` get their answers one after the other, and then the question tries again. Return whether the answer is there: a search inside a
 # computation ends without it when a question outside of this search waits for it too, because all questions of a circle must be in one loop. The search then hands its open questions

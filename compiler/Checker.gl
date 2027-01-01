@@ -732,6 +732,23 @@ function read_called_texts(text::String)
     return texts
 end
 
+# The place in `program.store.reached_slots` of the slots that an answer names: those that the function reaches, those that a code calls, or those in the lines.
+function find_reached_slots!(program::Program, answer::Int, form::Int)
+    table = program.store.reached_slots
+    place = find_slots_place!(table, answer, form)
+    if place == 0
+        text = get_answer_text!(program, answer)
+        if form == CODE_SLOTS
+            place = add_answer_slots!(table, answer, form, read_code_slots(program, text))
+        elseif form == LINE_SLOTS
+            place = add_answer_slots!(table, answer, form, read_lines(program, text))
+        else
+            place = add_answer_slots!(table, answer, form, read_reached_slots(program, text))
+        end
+    end
+    return place
+end
+
 function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool, has_unknown_types::Bool, known_types::Vector{Int})
     closure_number = 0
     closure_method = slot

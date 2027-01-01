@@ -83,14 +83,18 @@ function find_needed_slots!(program::Program)
     end
     # A program without a call of a type that only the run knows needs no constructor of a type that it only has as a value.
     blocks = make_type_blocks()
+    table = program.store.made_slots
+    start_slot_walk!(table)
     while length(waiting) > 0
         slot = pop!(waiting)
-        for called in list_needed_made_slots(program, slot)
-            if find_value(needed, called) == 0 && !keep_type_block!(blocks, names, slot, called)
-                set_value!(needed, called, 1)
-                if !is_c_slot(names, called)
-                    push!(waiting, called)
-                end
+        place = find_needed_made_slots!(program, slot)
+        if place == 0
+            for called in list_open_made_slots(program, slot)
+                add_needed_slot!(needed, waiting, blocks, program, slot, called)
+            end
+        else
+            for index in place + 1:place + table.numbers[place]
+                add_needed_slot!(needed, waiting, blocks, program, slot, table.numbers[index])
             end
         end
         if length(waiting) == 0
@@ -100,27 +104,65 @@ function find_needed_slots!(program::Program)
     return needed
 end
 
-# The slots without a definition that a slot needs: those that its function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. No
-# called slot names this code when it is behind another exact code whose method has an error.
+# The slots without a definition that a slot needs, in a list of their own.
 function list_needed_made_slots(program::Program, slot::Int)
+    place = find_needed_made_slots!(program, slot)
+    if place == 0
+        return list_open_made_slots(program, slot)
+    end
+    numbers = program.store.made_slots.numbers
+    needed = Int[]
+    for index in place + 1:place + numbers[place]
+        push!(needed, numbers[index])
+    end
+    return needed
+end
+
+# The place of these slots in `program.store.made_slots`, or 0 when the slot has no text as its answer.
+function find_needed_made_slots!(program::Program, slot::Int)
+    kind = ASK_FUNCTION
+    form = FUNCTION_SLOTS
+    if (find_slot_traits!(program, slot) & HAS_MADE_CODE) != 0
+        kind = ASK_CODE
+        form = CODE_SLOTS
+    end
+    answer = find_answer_number!(program, kind, slot)
+    table = program.store.made_slots
+    place = find_slots_place!(table, answer, form)
+    if place == 0
+        text = get_answer_text!(program, answer)
+        if text != ""
+            place = add_answer_slots!(table, answer, form, read_needed_made_slots(program, text, form))
+        end
+    end
+    return place
+end
+
+# The slots that a slot without a text as its answer needs. A method with an error leaves the call `select f(T)` without a code. The call still needs the codes of its other methods, and these can
+# have errors of their own.
+function list_open_made_slots(program::Program, slot::Int)
+    needed = Int[]
+    if has_slot_start(program.names, slot, SELECT_SLOT_START)
+        for called in find_possible_codes(program, get_inner_slot(program.names, slot))
+            if is_made_slot(program.names, called)
+                push!(needed, called)
+            end
+        end
+    end
+    return needed
+end
+
+# The slots without a definition that the text of an answer needs: those that its function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. No
+# called slot names this code when it is behind another exact code whose method has an error.
+function read_needed_made_slots(program::Program, text::String, form::Int)
     names = program.names
     needed = Int[]
-    if has_made_code(names, slot)
-        text = find_question_text!(program, ASK_CODE, slot)
-        called_slots = read_code_slots(program, text)
-        if text == "" && has_slot_start(names, slot, SELECT_SLOT_START)
-            # A method with an error leaves the call without a code. The call still needs the codes of its other methods, and these can have errors of their own.
-            called_slots = find_possible_codes(program, get_inner_slot(names, slot))
-        end
-        for called in called_slots
+    if form == CODE_SLOTS
+        for called in read_code_slots(program, text)
             if is_made_slot(names, called)
                 push!(needed, called)
             end
         end
-        return needed
-    end
-    text = find_question_text!(program, ASK_FUNCTION, slot)
-    if text == ""
         return needed
     end
     answer = read_function_calls(program, text)
@@ -191,6 +233,53 @@ function release_type_blocks!(blocks::TypeBlocks, names::TextTable, reached::Num
         add_new_slots!(blocks.forms, reached, list)
     end
     return
+end
+
+# Add a slot that the slot `caller` needs to the walk, when it is a new one.
+function add_needed_slot!(needed::NumberMap, waiting::Vector{Int}, blocks::TypeBlocks, program::Program, caller::Int, called::Int)
+    if find_value(needed, called) == 0
+        traits = find_slot_traits!(program, called)
+        if (traits & CAN_BE_TYPE_BLOCK) == 0 || !keep_type_block!(blocks, program.names, caller, called)
+            set_value!(needed, called, 1)
+            if (traits & IS_C_SLOT) == 0
+                push!(waiting, called)
+            end
+        end
+    end
+end
+
+# What the name of a slot says. A walk over all functions asks this for each of their calls, and to read the name each time takes longer than the walk.
+const HAS_KNOWN_TRAITS = 1
+const HAS_MADE_CODE = 2                      # `has_made_code`
+const IS_C_SLOT = 4                          # `is_c_slot`
+const IS_CLOSURE_SLOT = 8                    # `is_closure_slot`
+const CAN_BE_TYPE_BLOCK = 16                 # `can_be_type_block`
+const BETWEEN_FUNCTIONS = 10                 # `HAS_MADE_CODE` or `IS_CLOSURE_SLOT`, as `is_between_functions` says
+
+function find_slot_traits!(program::Program, slot::Int)
+    all_traits = program.store.slot_traits
+    while length(all_traits) < slot
+        push!(all_traits, UInt8(0))
+    end
+    traits = Int(all_traits[slot])
+    if traits == 0
+        names = program.names
+        traits = HAS_KNOWN_TRAITS
+        if has_made_code(names, slot)
+            traits = traits | HAS_MADE_CODE
+        end
+        if is_c_slot(names, slot)
+            traits = traits | IS_C_SLOT
+        end
+        if is_closure_slot(names, slot)
+            traits = traits | IS_CLOSURE_SLOT
+        end
+        if can_be_type_block(names, slot)
+            traits = traits | CAN_BE_TYPE_BLOCK
+        end
+        all_traits[slot] = UInt8(traits)
+    end
+    return traits
 end
 
 function add_new_slots!(slots::Vector{Int}, reached::NumberMap, list::Vector{Int})
