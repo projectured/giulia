@@ -36,10 +36,10 @@ Each row is one run. Other work ran on the computer, so the instructions count m
 | build before LLVM | 82.7 s, 1,226 G | 56.8 s, 642 G (-48 %) | 14 and 13 |
 | build up to the last step | 181.4 s, 7,088 G | 152.2 s, 6,518 G (-8 %) | 17 and 15 |
 
-The last step is the write of the file. This text has the compiler of another server, so both servers refused it.
+The last step is the write of the file. This text has the compiler of another server, so both servers refused it. For the comparison of the bytes, each program got the hash of its server in `COMPILER_HASH`.
 
 ## The proof
 
 - [x] 23 near test files with 3,719 checks.
 - [x] The comparisons `type-parameters` (8 rounds), `executable-types` (4), `questions` (8) and `reader` (4) without a difference.
-- [ ] The bytes of the whole editor, built by both servers.
+- [x] The bytes of the whole editor, built by both servers: a file of 174.7 MB, and 159 bytes differ. They are the hash of the compiler (two times), which the program of each server must have, and at the end of the file the path of the store and the identity of the build. So all machine code is equal.
