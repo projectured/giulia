@@ -263,17 +263,18 @@ function join₁₇(items::I)::String where {I}
 end
 
 function join₁₇(items::I, separator)::String where {I}
-    return join(print_items(items), string(separator))
+    return join(print_items(items), string("", separator))
 end
 
 function join₁₇(items::I, separator, last_separator)::String where {I}
-    return join(print_items(items), string(separator), string(last_separator))
+    return join(print_items(items), string("", separator), string("", last_separator))
 end
 
+# An item has its print here, as in Julia, and not the text of an own method of `Base.string`. So each text has an empty one before the value.
 function print_items₈₃₃₆(items::I)::Vector{String} where {I}
     texts = String[]
     for item in items
-        push!(texts, string(item))
+        push!(texts, string("", item))
     end
     return texts
 end

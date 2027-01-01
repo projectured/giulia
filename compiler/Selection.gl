@@ -565,6 +565,10 @@ function add_made_methods(program::Program, name::Int, count::Int, own_methods::
             push!(methods, make_selection_slot(names, DEFAULT_SLOT_START, get_slot!(names, find_function_name(program, method), copy_first_types(types, count))))
         end
     end
+    if name == NAME_STRING_CALL && length(own_methods) == 0
+        # A text calls no method then, so the print of a value is no method beside others.
+        return methods
+    end
     for method in list_language_methods(names, name)
         if length(get_slot_types(names, method)) == count
             push!(methods, method)
