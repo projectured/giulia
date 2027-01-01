@@ -3664,10 +3664,6 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         # The reader marks each read that a path can reach without a value, and only such a read has a test in the code.
         add_sure_error!(checker, node, combine_texts(["a path reads ", get_text(program.names, node.name), " before it has a value"]))
         return 0
-    elseif node.target != 0 && !is_late_read(node) && has_number(checker.waiting_variables, node.target)
-        # The reader marks each read that a path can reach without a value, and only such a read has a test in the code.
-        add_sure_error!(checker, node, combine_texts(["a path reads ", get_text(program.names, node.name), " before it has a value"]))
-        return 0
     elseif node.target != 0
         return get_variable_type!(checker, node.target)
     elseif node.name == NAME_NOTHING
