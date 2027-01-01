@@ -389,6 +389,9 @@ limit = 1
 limit = "none"                               # limit is Int, the value gives String; write `limit::Any = …` at its first value
 ```
 
+In a loop, a value can hold the value before it, as in `n = (n, 1)`. Each value then has another type. When the type of the variable has more than 6 types inside each other and still grows,
+the variable gets a type without braces, such as `Tuple`. Julia widens earlier, at about 3 types inside each other. The run knows the type of each value, so `typeof(n)` is that of Julia.
+
 `limit::Any = 1` gives the variable a type for all its values ([decision 285](../../design/architecture-decisions.md#the-variable)):
 
 - **Each value changes into this type,** as `convert` of Julia does. After `size::Float64 = 1`, the variable has the value `1.0`. A method of `convert` of the program counts too, as at

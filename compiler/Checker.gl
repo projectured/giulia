@@ -2947,10 +2947,43 @@ function assign_variable!(checker::FunctionChecker, node::Node, name::Int, type:
     elseif join_value_types(checker, whole, found) == 0
         add_two_types_error!(checker, node, name, variable, found, part)
     else
-        checker.variable_types[variable] = join_value_types(checker, whole, found)
+        checker.variable_types[variable] = join_variable_type(checker, variable, found)
         set_now_type!(checker, variable, found)
     end
     return variable
+end
+
+# The type of the values of a variable with one more value of the type `found`, or 0 as for `join_value_types`. In a loop, a variable can get a value that holds its value before, as in
+# `n = (n, 1)`. Each pass of the check then finds a type that is one step deeper, and no pass is the last one. Julia gives such a variable a wider type (`tmerge`), and so does this function:
+# a type loses its braces when it is deeper than the one that this pass started with and has more than 6 types inside each other. The number is that of `NESTED_TYPE_LIMIT`: the layouts of
+# the compiler follow a type to this depth too, and a type that stops to grow before it stays exact, for at most 6 more passes. Julia widens earlier, at about 3 types inside each other. So
+# the type that the check knows can be another one than in Julia, but not the `typeof` of a value. The first pass starts with no type, so the text of a program can write a deeper one.
+function join_variable_type(checker::FunctionChecker, variable::Int, found::Int)
+    names = checker.program.names
+    whole = checker.variable_types[variable]
+    joined = join_value_types(checker, whole, found)
+    if joined == 0 || joined == whole || length(checker.known_types) == 0
+        return joined
+    end
+    place = find_number_place(checker.named_variables, variable)
+    depth = count_nested_types(names, joined)
+    if depth <= NESTED_TYPE_LIMIT || place == 0 || place > length(checker.known_types) || checker.known_types[place] == 0 ||
+       depth <= count_nested_types(names, checker.known_types[place])
+        return joined
+    end
+    members = Int[]
+    for member in get_member_types(names, joined)
+        if count_nested_types(names, member) > 1
+            push!(members, get_written_family(names, member))
+        else
+            push!(members, member)
+        end
+    end
+    wider = make_union_type(names, members)
+    if !is_subtype(checker.program, joined, wider)
+        return NAME_ANY
+    end
+    return wider
 end
 
 # Whether a type in the text is that of a variable which has it from the start of its scope (`add_early_variables!`).

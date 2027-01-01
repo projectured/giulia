@@ -246,7 +246,7 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
     for index in 1:length(values)
         if inner.box_scopes[argument_count + index] == GIVEN_BOX
             variable = values[index].target
-            whole = join_value_types(checker, checker.variable_types[variable], inner.variable_types[argument_count + index])
+            whole = join_variable_type(checker, variable, inner.variable_types[argument_count + index])
             if whole != 0
                 checker.variable_types[variable] = whole
             end
