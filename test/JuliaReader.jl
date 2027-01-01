@@ -1121,6 +1121,20 @@ is_tuple_call(args) = args == [:NamedTuple] || Meta.isexpr(args[1], :curly) && a
 "Whether an expression is `@label name` or `@goto name`."
 is_label_or_goto(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] in (Symbol("@label"), Symbol("@goto")) && value.args[3] isa Symbol
 
+"Whether the value of a task is described now: only such a value has a `\$`, outside of the code for a macro."
+const IS_IN_TASK = Ref(false)
+
+"The description of a task, which `describe` makes."
+function describe_in_task(describe)
+    was_in_task = IS_IN_TASK[]
+    IS_IN_TASK[] = true
+    try
+        return describe()
+    finally
+        IS_IN_TASK[] = was_in_task
+    end
+end
+
 "A form that starts a task: `@async value`, `@spawn value` or `Threads.@spawn value`."
 is_async(value) = Meta.isexpr(value, :macrocall) && (value.args[1] === Symbol("@async") || is_spawn(value.args[1]))
 is_spawn(name) = name === Symbol("@spawn") || name == Expr(:., :Threads, QuoteNode(Symbol("@spawn")))
@@ -1399,6 +1413,9 @@ function describe_value(value)
         return describe_macro_call(value)
     elseif head === :where
         return describe_value(open_where_type(value))
+    elseif head === :$
+        check(IS_IN_TASK[])
+        return join_parts("\$", describe_value(only(args)))
     elseif head === :curly || is_named_tuple_type(value)
         return describe_value_type(value)
     elseif is_condition_type(value)
@@ -1482,7 +1499,8 @@ function describe_value(value)
         check(length(args) == 3 || has_pool)
         pool = has_pool ? [describe_value(args[3])] : String[]
         body = args[end]
-        return join_parts(is_spawn(args[1]) ? "@spawn" : "@async", describe_closure("-", [], nothing, Meta.isexpr(body, :block) ? body : Expr(:block, body)), pool...)
+        code = describe_in_task(() -> describe_closure("-", [], nothing, Meta.isexpr(body, :block) ? body : Expr(:block, body)))
+        return join_parts(is_spawn(args[1]) ? "@spawn" : "@async", code, pool...)
     end
     check(head === :call)
     args = [get_sign_function(args[1]); args[2:end]]

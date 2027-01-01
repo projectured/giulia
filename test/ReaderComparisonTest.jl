@@ -34,6 +34,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         taken = make_texts(["@async[a...]", "@async f(a...)", "@async(f(a...))", "@async((a...,))", "@async (a...,)", "Threads.@spawn([a...])", "Threads.@spawn(:default, f(a...))"])
         @test compare_readers(refused) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
         @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        values = ["@async f(\$a, 1)", "@async \$a", "@async \$a.b", "@async \$a[1] + \$(a + 1)", "@async \$f(a)", "@async \$(f)(a)", "@async -\$a^2", "@async 1 < \$a < 3", "@async map(b -> b + \$a, \$a...)", "@async(f(\$(g(a))))", "Threads.@spawn :default f(\$a)",
+                  "@async begin\n f(\$a)\n g(@async h(\$a))\n end", "@async [\$a, b]", "@async \$a => 1", "@async f(\$(@async g(\$a)))"]
+        @test compare_readers(["function f(a)\n x = $value\n return x\nend" for value in values]) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
     end
     @testset "a guard at the end of a block that is the value of a `\$`" begin
         blocks = ["(a && g(b);)", "(a || g(b);)", "((a && g(b);))", "begin a && g(b) end", "begin\n x = a\n x && g(b)\n end", "(a && push!(b, 1);)", "if a\n a && g(b)\n else\n a || g(b)\n end"]

@@ -109,7 +109,8 @@ const NODE_LIST_RULE = 70                    # `Item[f(x) for x in items if test
                                              # `[f(r, c) for r in rows, c in columns]`, `name` is how many loops they are, and else 0. The loops stand in the order of the text
 const NODE_ADD = 71                          # a statement: a pass of such a list adds the value that is its child; `target` is the variable of the list
 const NODE_KEPT = 72                         # a value that a short form uses two times and that runs one time, such as the `f(x)` of `low <= f(x) < high`. The first use has the
-                                             # value as its child. The second one has the same `name` and no child, and it gives the value of the first one
+                                             # value as its child. The second one has the same `name` and no child, and it gives the value of the first one.
+                                             # With the name `$`, it is a `$value` in a task, which runs before the task starts (`open_task_values!`)
 const NODE_LET = 73                          # `let count = 1, other` … `end`: its new variables as a `NODE_LIST`, and its block. A new variable is a name, a typed name without a value, an assignment, or a
                                              # local function. `name` is `if` around the test of a list (`is_own_test`), and else 0. The check works on a `NODE_BLOCK` with the name
                                              # `let` in its place (`make_let_block`).

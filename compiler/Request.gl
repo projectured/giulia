@@ -526,6 +526,9 @@ end
 function change_request_value!(names::TextTable, block::Node)
     count = length(block.children)
     last = block.children[count]
+    if last.kind == NODE_CALL && starts_task(last.name)
+        open_task_values!(names, last)
+    end
     if !gives_path_value(last)
         return 0
     end

@@ -31,6 +31,9 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
         child = node.children[index]
         # Most nodes are names and literals, which have no children. An empty block is the only other node without them that this function changes.
         if length(child.children) > 0 || child.kind == NODE_BLOCK
+            if child.kind == NODE_CALL && starts_task(child.name)
+                open_task_values!(names, child)
+            end
             if child.kind == NODE_LET || child.kind == NODE_LOCAL
                 child = make_plain_statement(names, child)
                 node.children[index] = child
@@ -123,6 +126,36 @@ function has_outer_value(names::TextTable, node::Node)
     end
     collect_names!(assigned, names, node.children[2], SCOPE_NAMES)
     return has_one_name(value, assigned)
+end
+
+# A `$value` in a task is the value from before the task starts, as in Julia. `@async send!(link, $count)` is
+#
+#     let W = count; @async send!(link, W) end
+#
+# where `W` is a hidden variable. A task without a `$` stays as it is. The scan of the closures reads the tree of the text, so it makes the same change.
+function open_task_values!(names::TextTable, task::Node)
+    variables = Node[]
+    take_task_values!(variables, names, task.children[1])
+    if length(variables) > 0
+        inner = make_place_node(task, NODE_CALL, task.name, task.children)
+        task.kind = NODE_LET
+        task.name = 0
+        task.children = [make_place_node(task, NODE_LIST, 0, variables), make_place_node(task, NODE_BLOCK, 0, [inner])]
+    end
+end
+
+# Put a hidden variable into the place of each `$value`. A task or a macro in the task has the `$` in its own code.
+function take_task_values!(variables::Vector{Node}, names::TextTable, node::Node)
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_KEPT && child.name == NAME_DOLLAR
+            name = get_number!(names, combine_texts([HIDDEN_NAME_START, "of node ", make_number_text(child.number)]))
+            push!(variables, make_hidden_assignment(child, name, child.children[1]))
+            node.children[index] = make_place_node(child, NODE_NAME, name, Node[])
+        elseif child.kind != NODE_QUOTE && child.kind != NODE_MACRO_CALL && !(child.kind == NODE_CALL && starts_task(child.name))
+            take_task_values!(variables, names, child)
+        end
+    end
 end
 
 # The block for a `local`. Its variables belong to the scope around it, so this block is no scope.
