@@ -130,7 +130,7 @@ function change_to_version!(new_code::NewCode, place::Int, start::Int)::String
     for number in change.gone_calls
         slot = find_process_slot!(new_code, number)
         if has_called_type!(new_code, slot, number)
-            add_change!(change, slot, number, get_refused_code!(new_code.process, new_code.open.bound.program.names, slot))
+            add_change!(change, slot, number, get_refused_code!(new_code.process, new_code.open.bound.program, slot))
         elseif leaves_values
             add_change!(change, slot, number, get_table_jump!(new_code.process, number, address))
         end
