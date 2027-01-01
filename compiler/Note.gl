@@ -77,10 +77,14 @@ function take_text_comment!(reader::NoteReader, definition::Node)
     return ""
 end
 
-# The note of the text above a definition, and of those above the fields and the methods in it.
+# The note of the text above a definition, and of those above the fields and the methods in it. The text above a `global` is that of the method behind it.
 function read_description!(reader::NoteReader, node::Node)
     if has_description(reader.text, node)
-        push!(reader.notes, Note(node.number, NOTE_DESCRIPTION, get_written_text(reader.text, node.first, find_quote_end(reader.text, node.first))))
+        owner = node
+        if node.kind == NODE_GLOBAL
+            owner = node.children[1]
+        end
+        push!(reader.notes, Note(owner.number, NOTE_DESCRIPTION, get_written_text(reader.text, node.first, find_quote_end(reader.text, node.first))))
     end
     if is_struct(node)
         for child in node.children
@@ -89,8 +93,11 @@ function read_description!(reader::NoteReader, node::Node)
     end
 end
 
-# Whether a node can have a text above it: a definition, or a field of a struct.
+# Whether a node can have a text above it: a definition, or a field of a struct. In a struct, the text above a `global` with a method is about the method, and a list of names takes no text.
 function can_have_description(node::Node)
+    if node.kind == NODE_GLOBAL
+        return node.children[1].kind != NODE_NAME
+    end
     return is_written_function(node) || node.kind == NODE_FUNCTION_NAME || is_struct(node) || node.kind == NODE_ABSTRACT_TYPE || node.kind == NODE_CONSTANT ||
            node.kind == NODE_NAME || node.kind == NODE_TYPED_NAME
 end
