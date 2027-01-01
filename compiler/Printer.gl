@@ -1714,6 +1714,12 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print!(printer, "(")
         print_generator!(printer, node, rest + 1)
         print!(printer, ")")
+    elseif is_dotted(node) && is_operator_function(node.name) && !is_word_operator(node.name)
+        # An operator with one value or with three, as `(==).(a)` and `(+).(a, b, c)`. No text starts with `==.(`.
+        print!(printer, "(")
+        print_name!(printer, node.name)
+        print!(printer, ").")
+        print_call_values!(printer, node.children, 1, rest)
     else
         print_name!(printer, node.name)
         print_dot!(printer, node)
@@ -2480,7 +2486,7 @@ end
 function is_operation(node::Node)
     if node.kind == NODE_CHAIN
         return true
-    elseif node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || is_test_call(node) || is_dotted(node) && is_word_operator(node.name)
+    elseif node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || is_test_call(node) || is_dotted(node) && (is_word_operator(node.name) || node.name == NAME_COLON || length(node.children) > 2)
         return false
     end
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD

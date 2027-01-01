@@ -320,6 +320,14 @@ function change_dotted_values!(call::DottedCall, node::Node)::Node
             push!(children, change_dotted_value!(call, child))
         end
     end
+    while node.kind == NODE_CALL && is_joined_operator(node.name) && length(children) > 2
+        # The elements of `(+).(a, b, c)` come together as in `(a + b) + c`.
+        joined = [make_place_node(node, NODE_CALL, node.name, [children[1], children[2]])]
+        for index in 3:length(children)
+            push!(joined, children[index])
+        end
+        children = joined
+    end
     return Node(node.kind, node.name, children, node.first, node.last, node.line, node.number, 0, 0)
 end
 
