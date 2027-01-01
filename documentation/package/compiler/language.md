@@ -73,6 +73,11 @@ for each shorter list of values: `f(a::Int, b::Int = 2)` is also the method `f(I
 the call selects its method as in Julia, and the method with the fewest types wins. Such a method can not have the types of another method of
 the function, because Julia keeps only the later one of the two.
 
+When `f(a, b)` can select only its own method, the method `f(Int)` has the written result type of this method. So a function can give a closure of
+its own to `f(a::Int, b::Int = 2)::Int`, also when the call leaves out `b` and the closure calls the function again. When another method can fit too, as
+`f(a::Int, b::String)` beside `f(a::Int, b = 2)::Int`, the result of `f(Int)` comes from the call `f(a, b)`, as in Julia. A function that calls itself through such a
+method needs a written result type of its own.
+
 A call gives a keyword as `draw(text; size = 14)`, as `draw(text, size = 14)` or as `draw(text; size)`, which gives the variable `size`. The
 name of a keyword is no variable of the method that calls, so `draw(text, size = size)` can give the constant `size`. The
 values before the `;` select the method, and the keywords do not, as in Julia. But a call with keywords selects only among the methods that have

@@ -273,7 +273,7 @@ function compute_default_result_type(program::Program, slot::Int)
         return make_call_error([message])
     elseif has_number(list_keyword_names(names, slot), NAME_DOTS) && !has_keywords(tree)
         return NEVER_RESULT
-    elseif message != "" || has_keyword_part(names, slot)
+    elseif message != "" || has_keyword_part(names, slot) && code.children[2].kind == NODE_NONE
         answer = ask(program, ASK_BODY, slot)
         if program.worker.needed != 0 || answer == ""
             return ""
