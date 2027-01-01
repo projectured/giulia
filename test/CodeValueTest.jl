@@ -107,16 +107,27 @@ const LARGE_FUNCTIONS = """
         end
         return :none
     end
+    # The type of the value is open, and most calls make no large number.
+    function widen_number(value, count::Int)
+        return count <= 22 ? value : count <= 31 ? UInt128(value) : count <= 40 ? Int128(value) : BigInt(value)
+    end
+    function describe_refused(value, count::Int)::String
+        try
+            return string(widen_number(value, count))
+        catch exception
+            return string(exception isa MethodError)
+        end
+    end
     function add_open_numbers(one::Integer, two::Signed)::Any
         return one + two * 2
     end
     """
 const LARGE_CALLS = ["parse_whole_number(\"12\")", "parse_whole_number(\"-9223372036854775808\")", "join([name_large_type(value) for value in Any[1, 0x01, 2.5, \"a\", nothing, true, 'c']])",
                      "(Int128 <: Signed, UInt128 <: Unsigned, BigInt <: Signed, Int128 <: Unsigned, BigInt <: AbstractFloat)", "(Int128, UInt128, BigInt)", "add_open_numbers(Any[0x01][1], Any[2][1])",
-                     "(isconcretetype(Int128), isbitstype(UInt128), ismutabletype(BigInt), isbitstype(BigInt))", "Int128[]", "sum([1, 2])", "Any[1][1] isa Signed"]
+                     "(isconcretetype(Int128), isbitstype(UInt128), ismutabletype(BigInt), isbitstype(BigInt))", "Int128[]", "sum([1, 2])", "widen_number(3, 4)", "widen_number(\"a\", 4)", "describe_refused(\"a\", 30)", "describe_refused(\"a\", 40)", "describe_refused(nothing, 50)", "Any[1][1] isa Signed"]
 "Each call makes a number with a type that Giulia has no numbers of."
 const LARGE_STOPS = ["parse_whole_number(\"9223372036854775808\")", "Int128(5)", "UInt128(0x05)", "BigInt(5)", "Any[BigInt][1](5)", "parse(UInt128, \"0x1ffffffffffffffff\")", "parse(BigInt, \"12\"; base = 8)",
-                     "tryparse(BigInt, \"12\")", "tryparse(Any[UInt128][1], SubString(\"12\", 1))"]
+                     "widen_number(3, 30)", "widen_number(2.0, 40)", "widen_number('a', 50)", "tryparse(BigInt, \"12\")", "tryparse(Any[UInt128][1], SubString(\"12\", 1))"]
 
 @testset "no value has a type for numbers with more than 64 bits, and a call that would make one stops" begin
     # Each other call gives what it gives in Julia, so only the calls that stop are different, in both ways of the compile.

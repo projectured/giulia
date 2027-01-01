@@ -141,6 +141,15 @@ function Base.:(:)(start::Int, step::Int, stop::Int)::StepRange{Int,Int}
     return StepRange{Int,Int}(start, step, stop)
 end
 
+# With a step too, an `Int` and a number of a smaller type give items of the type `Int`.
+function Base.:(:)(start::Int, step::Int, stop::B)::StepRange{Int,Int} where {B<:SmallInteger}
+    return StepRange{Int,Int}(start, step, Int(stop))
+end
+
+function Base.:(:)(start::A, step::Int, stop::Int)::StepRange{Int,Int} where {A<:SmallInteger}
+    return StepRange{Int,Int}(Int(start), step, stop)
+end
+
 function Base.:(:)(start::Char, step::Int, stop::Char)::StepRange{Char,Int}
     return StepRange{Char,Int}(start, step, stop)
 end
