@@ -246,7 +246,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `mktemp` | nothing or a folder: the name of [a new file](#a-new-file-that-nobody-needs-later) and its stream; also with a function first |
 | | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `truncate`, `isreadable`, `iswritable`, `bytesavailable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
 | [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
-| | `write(stream, codeunits(text))`, `write(stream, view(bytes, 1:count))` | the bytes of a text, and a part of a list: the groups `codeunits.gl` and `view.gl` have them, for each `IO` too |
+| | `write(stream, codeunits(text))`, `write(stream, view(bytes, 1:count))`, `write(stream, 1:3)` | the bytes of a text, a part of a list, and the numbers of a range: the groups `codeunits.gl`, `view.gl` and `write.gl` have them, for each `IO` too |
 | | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
 | | `displaysize` | nothing, or an output: [the lines and the columns](#the-standard-streams) for a text |

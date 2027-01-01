@@ -61,3 +61,7 @@ function Base.write(io::T, numbers::V)::Int where {T<:IO,
     end
     return write(io, bytes)
 end
+
+function Base.write(io::IO, range::R)::Int where {R<:AbstractRange}
+    return write(io, collect(range))
+end
