@@ -67,7 +67,7 @@ make_place_program(cases) =
 function find_wrong_places(cases)
     calls = ["run_$place" => "abc" for place in eachindex(cases)]
     text = make_place_program(cases)
-    return [(cases[place][3], is_direct, found) for is_direct in (false, true) for found in find_differences(compile_program("$PLACE_LIBRARY\n$text"; is_direct), text, calls)
+    return [(cases[place][3], is_direct, found) for is_direct in (false, true) for found in find_differences(compile_program("$PLACE_LIBRARY\n$text"; is_direct, starts = RUN_FUNCTIONS), text, calls)
             for place in parse(Int, match(r"run_(\d+)", string(found)).captures[1])]
 end
 
@@ -157,10 +157,10 @@ function make_places_program(random, count)
         """ for place in 1:count)
 end
 
-"Compare `count` random assignments with stock Julia."
-function compare_random_places(random, count)
+"Compare `count` random assignments with stock Julia. `settings` are those of `compile_program`."
+function compare_random_places(random, count; settings...)
     text = make_places_program(random, count)
-    differences = find_differences(text, ["run_$place" => "" for place in 1:count]; known_text = PLACE_LIBRARY, is_interpreted = true, is_direct = rand(random, Bool))
+    differences = find_differences(text, ["run_$place" => "" for place in 1:count]; known_text = PLACE_LIBRARY, is_interpreted = true, is_direct = rand(random, Bool), settings...)
     isempty(differences) || println("These assignments differ: ", join(differences, '\n'), "\nin the program:\n$text\n")
     return (; calls = count, different = length(differences))
 end

@@ -127,5 +127,5 @@ end
             return log.text
         end
         """
-    @test find_differences(compile_program("$PLACE_LIBRARY\n$text"), text, ["run_array" => "", "run_tuple" => ""]) == []
+    @test find_differences(compile_program("$PLACE_LIBRARY\n$text"; starts = RUN_FUNCTIONS), text, ["run_array" => "", "run_tuple" => ""]) == []
 end

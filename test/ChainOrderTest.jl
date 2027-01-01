@@ -32,5 +32,5 @@ const CHAIN_CASES = [
 end
 
 @testset "random assignments and chains have the order of stock Julia" begin
-    @test sum(compare_random_places(MersenneTwister(seed), 60).different for seed in 1:2) == 0
+    @test sum(compare_random_places(MersenneTwister(seed), 60; starts = RUN_FUNCTIONS).different for seed in 1:2) == 0
 end
