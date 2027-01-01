@@ -241,6 +241,11 @@ function find_errors_of_body(definitions::String, argument::String, body::String
     return find_errors_of_slot(combine_texts([definitions, "function f(k::", argument, ")\n", body, "\nend"]), combine_texts(["f(", argument, ")"]))
 end
 
+# The body of a method `f(k::Int)` behind the definitions of `make_box_and_drop_text`, with one warning and no error.
+function make_body_warning_case(body::String, line::Int, message::String)::MessageCase
+    return make_message_warning_case(combine_texts([make_box_and_drop_text(), "function f(k::Int)\n", body, "\nend"]), "f(Int)", line, message)
+end
+
 # The first body whose method `f`, behind some definitions, has not the expected errors, with what it has, or "".
 function find_first_wrong_body(definitions::String, cases::Vector{BodyCase})::String
     for body_case in cases
@@ -313,22 +318,24 @@ function test_checker_takes_a_closure_before_the_first_value_of_its_variable()
         make_body_valid_case("Int", "for i in 1:3\n g = () -> v\n v = i\n k += g()\nend\nreturn k"),
         make_body_error_case("Int", "g = () -> v\nv = \"a\"\nreturn g() + 1", 4, "`+` needs two numbers, it gets String and Int"),
         make_body_error_case("Int", "g = () -> v\nv = 1\nv::Int = 2\nv = \"a\"\nreturn g()", 5, "v is Int, the value gives String"),
-        make_body_error_case("Int", "g = () -> v\nv = 1\nv = \"a\"\nreturn g()", 4, "v is Int, the value gives String; write `v::Any = …` at its first value"),
         make_body_valid_case("Int", "v = 0\ng = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v"),
         make_body_valid_case("Int", "if k > 1\n v = 0\nend\ng = () -> begin\n v = 1\n return v\nend\nv = g()\nreturn v"),
-        make_body_valid_case("Int", "g = () -> begin\n w = 1\n return w\nend\nv = g()\nreturn v")]) == ""
+        make_body_valid_case("Int", "g = () -> begin\n w = 1\n return w\nend\nv = g()\nreturn v")]) == "" &&
+        find_first_wrong_message_case([
+            make_body_warning_case("g = () -> v\nv = 1\nv = \"a\"\nreturn g()", 4, "v is Int, the value gives String, so its type is Any; write `v::Any = …` at its first value")]) == ""
 end
 
 # Only closures give the variable a value that can run: it has the type of their values.
 function test_checker_finds_the_type_of_a_variable_that_only_closures_give_a_value()
-    message = "v is String, k gives Int; write `v::Any = …` at its first value"
+    message = "v is String, k gives Int, so its type is Any; write `v::Any = …` at its first value"
     return find_first_wrong_body(make_box_and_drop_text(), [
         make_body_valid_case("Int", "local v\ng = () -> begin\n v = k\n return v\nend\nreturn g()"),
         make_body_valid_case("Int", "if k isa String\n v = 1\nend\ng = () -> begin\n v = k\n return v\nend\nreturn g()"),
         make_body_valid_case("Int", "local v\ng = () -> begin\n if k isa String\n  v = 1\n end\n return 2\nend\nreturn g()"),
-        make_body_error_case("Int", "local v\ng = () -> begin\n v = \"a\"\n return 1\nend\nh = () -> begin\n v = k\n return 2\nend\nreturn g() + h()", 8, message),
-        make_body_error_case("Int", "if k isa String\n v = 1\nend\ng = () -> begin\n v = \"a\"\n return 1\nend\nh = () -> begin\n v = k\n return 2\nend\nreturn g() + h()", 10, message),
-        make_body_error_case("Int", "local v\ng = () -> begin\n v = missing_name\n return 1\nend\nreturn g()", 4, "there is no variable or constant missing_name")]) == ""
+        make_body_error_case("Int", "local v\ng = () -> begin\n v = missing_name\n return 1\nend\nreturn g()", 4, "there is no variable or constant missing_name")]) == "" &&
+        find_first_wrong_message_case([
+            make_body_warning_case("local v\ng = () -> begin\n v = \"a\"\n return 1\nend\nh = () -> begin\n v = k\n return 2\nend\nreturn g() + h()", 8, message),
+            make_body_warning_case("if k isa String\n v = 1\nend\ng = () -> begin\n v = \"a\"\n return 1\nend\nh = () -> begin\n v = k\n return 2\nend\nreturn g() + h()", 10, message)]) == ""
 end
 
 # A function that gives no value, and the type of a value.
@@ -355,8 +362,9 @@ function test_checker_finds_the_errors_of_shared_variables()
                                                    " g()\n return found.size\nend\nreturn 0"])),
         make_body_valid_case("Int", "size = nothing\ng = () -> begin\n size = 1\nend\nreturn size + 1"),
         make_body_error_case("Int", "size = nothing\ng = () -> begin\n size = 1\nend\nreturn Ptr{UInt8}(size)", 6,
-                             combine_texts(["Ptr{UInt8} needs a value of an exact type, size gives Union{Nothing,Int}", shared])),
-        make_body_error_case("Int", "g = () -> begin\n k = \"a\"\nend\nreturn k", 3, "k is Int, the value gives String; give the new value another name")]) == ""
+                             combine_texts(["Ptr{UInt8} needs a value of an exact type, size gives Union{Nothing,Int}", shared]))]) == "" &&
+        find_first_wrong_message_case([
+            make_body_warning_case("g = () -> begin\n k = \"a\"\nend\nreturn k", 3, "k is Int, the value gives String, so its type is Any; give the new value another name")]) == ""
 end
 
 # A local function `g` that calls itself with a value, with a result type as it is written.
@@ -652,8 +660,13 @@ function test_checker_finds_an_error_in_the_values_of_a_method_with_type_paramet
         OwnErrorCase("function f(item::T; size::Int = 3) where {T} return size.x end", "f(Any)", "1: Int has no field x"),
         OwnErrorCase("function f(item::T) where {T} read = (size::Int) -> item; return read(\"a\") end", "f(Any)",
                      "1: the value 1 of Closure {1, f(Any)} is Int, the value gives String"),
-        OwnErrorCase("function f(item::T) where {T} read = (size::Int) -> item; return read(1, 2) end", "f(Any)", "1: Closure {1, f(Any)} takes 1 values, the call gives 2"),
-        OwnErrorCase("function f(box::Box{T}) where {T} count = 0; count = \"a\"; return count end", "f(Box)", "1: count is Int, the value gives String; write `count::Any = …` at its first value")]) == ""
+        OwnErrorCase("function f(item::T) where {T} read = (size::Int) -> item; return read(1, 2) end", "f(Any)", "1: Closure {1, f(Any)} takes 1 values, the call gives 2")]) == ""
+end
+
+function test_checker_warns_of_a_variable_of_two_types_in_a_method_with_type_parameters()
+    text = combine_texts([make_generic_definitions(), "function f(box::Box{T}) where {T} count = 0; count = \"a\"; return count end"])
+    return find_first_wrong_message_case([
+        make_message_warning_case(text, "f(Box)", 1, "count is Int, the value gives String, so its type is Any; write `count::Any = …` at its first value")]) == ""
 end
 
 # A type of `T` can make each of these right, so the exact code of a call says it.
@@ -5254,35 +5267,38 @@ function test_checker_refuses_a_value_of_an_exception_that_takes_none()
     return find_first_wrong_case(cases) == ""
 end
 
-# A variable has one type
+# A variable has one type, that of all its values
 
-function test_checker_refuses_a_second_type_of_a_variable()
-    return find_first_wrong_case([
-        make_error_case("function f()\n x = 1\n x = true\n return x\nend", "f()", 3, "x is Int, the value gives Bool; write `x::Integer = …` at its first value"),
-        make_error_case("function f(x::Int)\n x = x < 1\n return x\nend", "f(Int)", 2, "x is Int, the value gives Bool; give the new value another name"),
-        make_error_case("function f()\n v = [1]\n v = [true]\nend", "f()", 3, "v is Vector{Int}, the value gives Vector{Bool}; write `v::Vector = …` at its first value"),
-        make_error_case("function f(x::Bool)\n if x\n y = 1\n else\n y = x\n end\n return y\nend", "f(Bool)", 5, "y is Int, x gives Bool; write `y::Integer = …` at its first value")]) == ""
+function test_checker_gives_a_variable_of_two_types_a_wider_one()
+    return find_first_wrong_message_case([
+        make_message_warning_case("function f()\n x = 1\n x = true\n return x\nend", "f()", 3, "x is Int, the value gives Bool, so its type is Integer; write `x::Integer = …` at its first value"),
+        make_message_warning_case("function f(x::Int)\n x = x < 1\n return x\nend", "f(Int)", 2, "x is Int, the value gives Bool, so its type is Integer; give the new value another name"),
+        make_message_warning_case("function f(x::Int)\n x = 2.5\n return x\nend", "f(Int)", 2, "x is Int, the value gives Float64, so its type is Real; give the new value another name"),
+        make_message_warning_case("function f(p::Ptr{Int32}, q::Ptr{UInt8})\n p = q\n return p\nend", "f(Ptr{Int32}, Ptr{UInt8})", 2,
+                                  "p is Ptr{Int32}, q gives Ptr{UInt8}, so its type is Any; give the new value another name"),
+        make_message_warning_case("function f()\n v = [1]\n v = [true]\nend", "f()", 3, "v is Vector{Int}, the value gives Vector{Bool}, so its type is Vector; write `v::Vector = …` at its first value"),
+        make_message_warning_case("function f(x::Bool)\n if x\n y = 1\n else\n y = x\n end\n return y\nend", "f(Bool)", 5, "y is Int, x gives Bool, so its type is Integer; write `y::Integer = …` at its first value")]) == ""
 end
 
 # A variable that the function assigns outside its loops belongs to the function, also where a loop assigns it first, as in Julia. A variable that
 # only a loop assigns is a variable of this loop, and the variable of a `for` is a new one. A loop in a loop uses the variable of the loop around it.
 function test_checker_gives_loops_their_own_variables()
-    return find_first_wrong_case([
-        make_error_case("function f()\n for i in 1:2\n x = i\n end\n x = true\n return x\nend", "f()", 5, "x is Int, the value gives Bool; write `x::Integer = …` at its first value"),
-        make_valid_case("function f()\n for i in 1:2\n x = i\n end\n for i in 1:2\n x = true\n end\n y = false\n for y in [\"a\"]\n z = y\n end\n return y\nend"),
-        make_error_case("function f()\n for a in 1:2\n for b in 1:2\n y = b\n end\n y = true\n end\nend", "f()", 6, "y is Int, the value gives Bool; write `y::Integer = …` at its first value")]) == ""
+    return find_first_wrong_message_case([
+        make_message_warning_case("function f()\n for i in 1:2\n x = i\n end\n x = true\n return x\nend", "f()", 5, "x is Int, the value gives Bool, so its type is Integer; write `x::Integer = …` at its first value"),
+        make_silent_case("function f()\n for i in 1:2\n x = i\n end\n for i in 1:2\n x = true\n end\n y = false\n for y in [\"a\"]\n z = y\n end\n return y\nend", "f()"),
+        make_message_warning_case("function f()\n for a in 1:2\n for b in 1:2\n y = b\n end\n y = true\n end\nend", "f()", 6, "y is Int, the value gives Bool, so its type is Integer; write `y::Integer = …` at its first value")]) == ""
 end
 
 # Each block of a `try` is a scope too. A name that only two of them assign is a variable of each one. The variable of a `catch` belongs to its
 # block, or to the scope around it that assigns its name.
 function test_checker_gives_the_blocks_of_try_their_own_variables()
-    return find_first_wrong_case([
-        make_valid_case("function f()\n try\n x = 1\n catch\n x = true\n finally\n x = \"a\"\n end\nend"),
-        make_error_case("function f()\n try\n x = 1\n catch\n end\n x = true\n return x\nend", "f()", 6, "x is Int, the value gives Bool; write `x::Integer = …` at its first value"),
-        make_error_case("function f()\n for i in 1:2\n try\n x = i\n finally\n end\n x = true\n end\nend", "f()", 7, "x is Int, the value gives Bool; write `x::Integer = …` at its first value"),
-        make_error_case("function f()\n try\n for i in 1:2\n x = i\n end\n x = true\n finally\n end\nend", "f()", 6, "x is Int, the value gives Bool; write `x::Integer = …` at its first value"),
-        make_valid_case("function f()\n try\n x = 1\n catch y\n end\n try\n x = 2\n catch y\n z = y\n end\nend"),
-        make_valid_case("function f()\n try\n x = 1\n catch y\n end\n y = 2\n return y\nend")]) == ""
+    return find_first_wrong_message_case([
+        make_silent_case("function f()\n try\n x = 1\n catch\n x = true\n finally\n x = \"a\"\n end\nend", "f()"),
+        make_message_warning_case("function f()\n try\n x = 1\n catch\n end\n x = true\n return x\nend", "f()", 6, "x is Int, the value gives Bool, so its type is Integer; write `x::Integer = …` at its first value"),
+        make_message_warning_case("function f()\n for i in 1:2\n try\n x = i\n finally\n end\n x = true\n end\nend", "f()", 7, "x is Int, the value gives Bool, so its type is Integer; write `x::Integer = …` at its first value"),
+        make_message_warning_case("function f()\n try\n for i in 1:2\n x = i\n end\n x = true\n finally\n end\nend", "f()", 6, "x is Int, the value gives Bool, so its type is Integer; write `x::Integer = …` at its first value"),
+        make_silent_case("function f()\n try\n x = 1\n catch y\n end\n try\n x = 2\n catch y\n z = y\n end\nend", "f()"),
+        make_silent_case("function f()\n try\n x = 1\n catch y\n end\n y = 2\n return y\nend", "f()")]) == ""
 end
 
 # An argument has the type of the signature until it gets a value of another type.
@@ -5304,7 +5320,15 @@ function test_checker_refuses_a_value_of_another_type_than_written()
         make_error_case(combine_texts([state, "function f()\n return State(1)\nend"]), "f()", 2, "State has 2 fields, it gets 1 values"),
         CheckCase(combine_texts([state, "function f(x::State)\n return x.y + x.speed.z\nend"]),
                   [SlotError("f(State)", 2, "State has no field y"), SlotError("f(State)", 2, "Int has no field z")]),
-        make_error_case("function f(x::Bool)\n if x\n return 1\n end\n return x\nend", "f(Bool)", 5, "the result of f(Bool) is Int, x gives Bool")]) == ""
+        make_error_case("function f(x::Bool)::Int\n if x\n return 1\n end\n return \"a\"\nend", "f(Bool)", 5, "the result of f(Bool) is Int, the value gives String"),
+        make_error_case("function f()\n x::Int = 1\n x = \"a\"\nend", "f()", 3, "x is Int, the value gives String")]) == ""
+end
+
+# A method without a written result type gives the type of all its results.
+function test_checker_gives_a_method_of_two_results_a_wider_type()
+    return find_first_wrong_message_case([
+        make_message_warning_case("function f(x::Bool)\n if x\n return 1\n end\n return x\nend", "f(Bool)", 5,
+                                  "the result of f(Bool) is Int, x gives Bool, so its type is Integer; write `::Integer` behind its arguments")]) == ""
 end
 
 # A number changes into the type of a field, of an element and of a written result, and an operation takes two kinds of numbers. A variable, an argument and a
@@ -5351,7 +5375,7 @@ function test_checker_finds_the_errors_of_arrays_and_loops()
         StatementCase("y = v[true]", "an index needs Int, the value gives Bool"), StatementCase("x[1] = 2", "an index needs an array or a text, x gives Int"),
         StatementCase("push!(v, nothing)", "this array needs Int, nothing gives Nothing"),
         StatementCase("w = Float64[1, 2.5, \"a\"]", "this array needs Float64, the value gives String"),
-        StatementCase("x = 2.5", "x is Int, the value gives Float64; give the new value another name"), StatementCase("for y in x\n end", "`for` needs an array or a text, x gives Int"),
+        StatementCase("for y in x\n end", "`for` needs an array or a text, x gives Int"),
         StatementCase("for y in 1:true\n end", "`for` needs Int, the value gives Bool"), StatementCase("while x\n end", "`while` needs Bool, x gives Int")]) == ""
 end
 
@@ -5444,6 +5468,59 @@ function test_checker_finds_the_errors_of_calls_of_c()
         StatementCase("free_address!(s)", "free_address! needs a text, an array or a struct that can change, s gives State")]) == ""
 end
 
+# The value of `a && b` is a `Bool` or the value of `b`.
+function test_checker_gives_a_choice_the_type_of_both_values()
+    return find_first_wrong_message_case([
+        make_message_warning_case("function f(x::Int)\n return x > 1 && x\nend", "f(Int)", 2, "the result of f(Int) is Bool or Int, so its type is Integer; write `::Integer` behind its arguments"),
+        make_message_warning_case("function f(x::Int)\n y = x > 1 || \"a\"\n return y\nend", "f(Int)", 2, "`||` gives Bool or String, so its type is Any; write `y::Any = …` at its first value"),
+        make_message_warning_case("function f(x::Int)\n return string(x > 1 && x > 2 && x)\nend", "f(Int)", 2,
+                                  "`&&` gives Bool or Int, so its type is Integer; give a variable the value, as in `value::Integer = …`"),
+        make_silent_case("function f(x::Int)::Integer\n return x > 1 && x\nend", "f(Int)"),
+        make_silent_case("function f(x::Int)\n y::Integer = x > 1 && x\n return y\nend", "f(Int)"),
+        make_silent_case("function f(x::Int)\n g = y -> y > 1 && y\n return g(x)\nend", "f(Int)"),
+        make_silent_case("function f(x::Int)\n return x > 1 && nothing\nend", "f(Int)")]) == ""
+end
+
+function make_side_text(value::String)::String
+    return combine_texts(["function give_side(x::Int)\n return ", value, "\nend\n"])
+end
+
+# The type of a method of a program, and its warnings.
+function describe_warnings(program::Program, slot::String)::String
+    answer = read_function_answer(program, get_answer_of(program, ASK_FUNCTION, slot))
+    return combine_texts([get_name_or_none(program, answer.result_type), " ", join_texts(answer.warning_messages, "; ")])
+end
+
+# An edit of a called method can give a value another type. The caller then has the type and the warnings that it has in a new program with the same text.
+function test_checker_changes_the_warning_about_two_types_with_an_edit()
+    callers = "function pick(x::Int)\n return x > 1 ? 1 : give_side(x)\nend\nfunction keep(x::Int)\n y = 1\n y = give_side(x)\n return y\nend\nfunction test_side(x::Int)\n return x > 1 || give_side(x)\nend\n"
+    program = check_text(combine_texts([make_side_text("2"), callers])).program
+    counts = Int[]
+    for value in ["2", "2.5", "x > 2", "\"a\"", "nothing", "3"]
+        set_definition!(program, get_number!(program.names, "give_side(Int)"), make_side_text(value))
+        update_program!(program)
+        fresh = check_text(combine_texts([make_side_text(value), callers])).program
+        count = 0
+        for slot in ["pick(Int)", "keep(Int)", "test_side(Int)"]
+            found = describe_warnings(program, slot)
+            if found != describe_warnings(fresh, slot)
+                return false
+            elseif has_text_part(found, "so its type is")
+                count = count + 1
+            end
+        end
+        push!(counts, count)
+    end
+    return counts == [1, 3, 2, 3, 0, 1]
+end
+
+# A condition needs a `Bool`, so a right value that is never one is an error there.
+function test_checker_refuses_a_condition_whose_right_value_is_no_bool()
+    return find_first_wrong_statement([
+        StatementCase("if x > 1 && x\n end", "`if` needs Bool, x gives Int"), StatementCase("while x > 1 && x > 2 && \"a\"\n end", "`while` needs Bool, the value gives String"),
+        StatementCase("y = (x > 1 && x) && true", "`&&` needs Bool, x gives Int")]) == ""
+end
+
 # Addresses
 
 function make_address_rule()::String
@@ -5471,8 +5548,7 @@ function test_checker_finds_the_errors_of_the_operators_of_addresses()
         StatementCase("y = p - p", "`-` moves an address by a whole number of bytes, as in `address + 4`, it gets Ptr{Int32} and Ptr{Int32}"),
         StatementCase("y = p * 2", "`*` needs two numbers, it gets Ptr{Int32} and Int"),
         StatementCase("y = p < q", "`<` needs two numbers, it gets Ptr{Int32} and Ptr{Row}"),
-        StatementCase("y = Int32(p)", "Int32 needs a number or a character, p gives Ptr{Int32}"),
-        StatementCase("p = q", "p is Ptr{Int32}, q gives Ptr{Row}; give the new value another name")]) == ""
+        StatementCase("y = Int32(p)", "Int32 needs a number or a character, p gives Ptr{Int32}")]) == ""
 end
 
 function test_checker_finds_the_errors_of_the_types_of_addresses()

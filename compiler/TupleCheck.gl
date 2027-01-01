@@ -494,7 +494,7 @@ function add_loop_parts!(checker::FunctionChecker, loop::Node, type::Int)
     put_elements_call!(checker, loop, type, length(places))
     for index in 1:length(places)
         if !is_unused_name(checker.program.names, places[index].name)
-            places[index].target = add_given_variable!(checker, places[index].name, types[index], loop.number)
+            places[index].target = add_loop_variable!(checker, loop, places[index].name, types[index], index)
         end
     end
 end
