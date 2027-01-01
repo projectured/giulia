@@ -221,7 +221,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     signs_of_one = ("-", "+", "!", "~", ".-", ".+", ".!", ".~")
     lists = ["function f(a, b)\n return $sign $list\nend" for sign in signs_of_one for list in ("(a, b)", "(a,)", "()", "(a...)", "(; a)", "(a, b) -> a")]
     @test compare_readers(lists) == (; accepted = 0, rejected = length(lists), stricter = 0, different = 0)
-    values = ["function f(a, b)\n return $sign $value\nend" for sign in ("-", "+", "!", ".-", ".+", ".!") for value in ("(a)", "(a + b)", "((a, b))")]
+    values = ["function f(a, b)\n return $sign $value\nend" for sign in signs_of_one for value in ("(a)", "(a + b)", "((a, b))")]
     @test compare_readers(values) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
     result = compare_readers(dotted)
     @test result.different == 0 && result.accepted > 1000
@@ -287,9 +287,22 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     statements = [replace(place, "@" => operator) for place in places for operator in JuliaReader.VALUE_OPERATORS]
     @test compare_statements(statements).different == 0
     @test compare_statements(filter(!contains("(a, b)"), statements)).accepted > 150
-    statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
+    statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "~", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
                   "x = @ -> a", "x = (@) -> a", "x = (@).a", "x = (@)[1]", "x = @ + @", "x = (@) + (@)", "x = a ? @ : b", "x = \"\$(@)\"", "x = \"\$@\"", "for @ in a\n end", "x = [@ a]", "f(() -> (@ = a), b)", "f(() -> ((@, x) = a), b)")]
     @test compare_statements(statements).different == 0
+    # The `-` before a number is an operator when a `[` or a `{` is behind the number, also with a space between them.
+    places = ["x = [a -1 [b]]", "x = [a -9223372036854775808 [b]]", "x = a[b -9223372036854775808 [x]]", "x = [a -1.5 [b]]", "x = [a +1 [b]]", "x = [a -1 {b}]", "x = -1[1]", "x = [-1[1]]", "x = [a -1\n [b]]", "x = [a -1; [b]]",
+              "x = [a -1, [b]]", "x = [a -1 b]", "x = [a -2^2 [b]]", "x = [a -9223372036854775808 b]", "x = [a -1 (b)]", "x = f(-1, [b])", "x = f(-1\n[b])", "x = [f(-1) [b]]", "@m -1 [b]"]
+    @test compare_statements(places).different == 0
+    @test compare_statements(places).accepted > 8
+    # A pattern is in one line between two `"`, with flags or without them.
+    patterns = [replace("x = @", "@" => replace(place, "#" => text)) for place in ("#", "(#)", "f(#, a)", "[# a]") for text in ("r\"\"\"a\"\"\"", "r\"\"\"a\"\"\"m", "r\"\"\"a\nb\"\"\"i", "r\"a\nb\"i", "s\"\"\"a\"\"\"")]
+    @test compare_statements(patterns) == (; accepted = 0, rejected = 0, stricter = length(patterns), different = 0)
+    # A `~` stands before one value.
+    places = ["x = ~a", "x = a == ~b", "x = a * ~b + c", "x = -~a", "x = ~~a", "x = !~a", "x = ~a^2", "x = ~f(a)[1]", "x = [a, ~b]", "x = [a ~b]", "x = f(a, ~b)", "x = a ~ b", "x = a ~b", "x = a~b", "x = ~(a)", "x = ~(a, b)", "x = (~)(a)",
+              "x = ~a ? b : c", "x = ~a:b", "x = ~[a]", "~a", "x = .~a", "x = a .~ b", "x = ~a.b", "x = a && ~b", "x ~= a", "x = ~", "x = ~ a", "x = [~a ~b]", "x = [\"a\",~\"b\"]", "x = ~a::Int", "x = ~-1", "x = ~1", "return ~a", "x = ~(a...)", "x = (~)(a...)", "x = f(~a...)", "x = f(a, b... ~ c)", "x = ~(a, b...)", "x = ~(a;)", "x = ~()", "x = .~(a)", "x = (~).(a)", "x = (~).(a, b)", "x = [a ~ b]", "x = [a~b]", "x = [a .~b]", "x = [a ~b c]", "x = [(a ~b)]", "x = [f(a ~b)]", "x = [a ~b; c -~a]", "x = [a + b ~b]", "x = [a == b ~c]", "x = [a\n~b]", "x = Int[a ~b]", "x = a[b ~c]", "x = a ~ b...", "x = ~(a..., b)", "@m a ~b", "@m a ~ b", "x = @async a ~b"]
+    @test compare_statements(places).different == 0
+    @test compare_statements(places).accepted > 15
     # A `do` block stands after an operator that is called as a function, and not after one that can also stand before one value, such as `-`.
     calls = ["x = @(a) do\n g(a)\nend", "x = @(a) do y\n g(y)\nend", "x = a + @(a) do y\n g(y)\nend + b", "x = @(a) do y, z\n g(y)\nend(b)", "x = @(a) do y\n g(y)\nend.first", "x = f(@(a) do y\n g(y)\nend, b)"]
     compare_calls(operators) = compare_statements(replace(call, "@" => operator) for call in calls for operator in operators)
