@@ -49,7 +49,8 @@ a fourth file:
 
 | Part of the file | Bytes today |
 | --- | --- |
-| the hash of the file `code`, of the file `table` and of the rest of this file | 32 |
+| the check: the hash of the file `code` and of the rest of this file | 32 |
+| one hash of all texts for LLVM, without the version of LLVM. Only `CloneTest` reads it. | 32 |
 | for each code: the hash of what made it, 32 bytes | 235,104 |
 | for each code: the sizes, and the bytes behind its block in the code file | 691,476, and the sizes |
 
@@ -64,6 +65,9 @@ The seed in git grows from 7.28 to about 8.2 MB, which is 13 % more.
 
 The version of the run process is not a part of it. No C function of the run process works on a block, so a change in `runtime/` leaves each block right.
 
+**LLVM 22 makes the seed in git (found in step 2, a proposal).** This computer has the versions 20 to 23 and the server takes 23. GitHub and Ubuntu 26.04 have 22.1.2. With a seed of LLVM 23, the start at GitHub and that of most persons would compile
+each function. So the clone that writes the seed gets `GIULIA_LLVM` with the library 22, and `CloneTest` on a computer with more versions does this too.
+
 **Only a first start reads the file.** The folder `server` of a store gets no file `blocks`, because its store has the blocks. So nothing changes after the first start.
 
 **Only `write-seed` writes the file.** A new seed for git must come from LLVM and not from the seed before it. So the clone that writes it starts without the file `blocks`. [build-guide.md](../../documentation/guide/build-guide.md#a-new-seed) gets this step.
@@ -73,17 +77,20 @@ The version of the run process is not a part of it. No C function of the run pro
 - [ ] **C1.** When the text, the version of LLVM, the order of the passes, the processor, its features or the safety level differs, LLVM compiles. A test shows it for each of them.
 - [ ] **C2.** A damaged block, or a hash that does not fit its text, never runs: the start compiles. A test shows it.
 - [ ] **C3.** The test still proves that the compiler of the seed gives the same text for each function. The guide says what a clone proves, and what it does not prove any more.
-- [ ] **C4.** Decisions 81 and 82 describe the new start.
+- [x] **C4.** Decisions 81 and 82 describe the new start.
 - [ ] **C5.** The first start is measured before and after, with 4 and with 32 processors, and `CloneTest` in percent of its limit.
 
 **What a clone does not prove any more:** that LLVM gives the same bytes on this computer. It gives them again when the seed does not have the text, and when the version of LLVM is another one. So a computer with another LLVM gains nothing.
 
 ## 4. The steps
 
-- [ ] **Step 1: the file.** `write-seed` writes `blocks`, and a second `write-seed` gives the same bytes. *Done when* the file of a small server has each block of its store.
-- [ ] **Step 2: the start.** `make_blocks` takes the blocks of the seed for the general processor. *Done when* a clone with a seed that fits calls LLVM for no function, and its store has the bytes of a store that LLVM filled.
-- [ ] **Step 3: the tests** for C1, C2 and C3, each one red without its rule.
-- [ ] **Step 4: the documents:** decisions 81, 82 and 391, [seed.md](../../documentation/package/server/seed.md), build-guide.md and testing-guide.md.
+- [x] **Step 1: the file.** `write-seed` writes `blocks`, and a second `write-seed` gives the same bytes. *Done when* the file of a small server has each block of its store.
+  **Done on 2027-01-01:** [SeedBlocks.gl](../../server/SeedBlocks.gl). The file also has the version of LLVM and one hash of all texts.
+- [ ] **Step 2: the start.** `make_blocks` takes the blocks of the seed for the general processor. **Built:** the store of the process has the blocks (`seed_blocks`), and only the first round fills this field. The start writes a line with the count of the
+  blocks and the versions of LLVM, and [make-seed.sh](../../server/make-seed.sh) makes the seed with LLVM 22 (two conditions of the coordinator). Open: the new seed. *Done when* a clone with a seed that fits calls LLVM for no function, and its store has the bytes of a store that LLVM filled.
+- [ ] **Step 3: the tests** for C1, C2 and C3, each one red without its rule. **Built:** [SeedBlocksTest.gl](../../test/SeedBlocksTest.gl) and [SeedBlocksTest.jl](../../test/SeedBlocksTest.jl), both green, 8 % of the limit. The first one checks the processor and its features,
+  because no setting changes the general processor. Open: the proof that each one is red without its rule.
+- [x] **Step 4: the documents:** decisions 81, 82 and 391, [seed.md](../../documentation/package/server/seed.md), build-guide.md and testing-guide.md.
 - [ ] **Step 5: the measures** of C5, and one `exact`. The row "the seed in git" passes its step of 5 % with the agreement of the user.
 
 ## 5. What can go wrong

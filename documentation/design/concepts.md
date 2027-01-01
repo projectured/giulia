@@ -164,7 +164,7 @@ This is the glossary of Giulia. The words stand by their subject: the program, t
 | server | the process that opens a store and answers the commands | [server.md](../package/server/server.md), [julia-package.md](../package/julia/julia-package.md) |
 | holder | a process of the server in the language that keeps the newest program of a branch in memory | [server.md](../package/server/server.md#a-holder) |
 | keeper | a process of the server in the language that holds the store open | [server.md](../package/server/server.md#the-keeper) |
-| seed | the machine code of a server in three files, from which a clone starts without Julia | [seed.md](../package/server/seed.md) |
+| seed | the machine code of a server in four files, from which a clone starts without Julia | [seed.md](../package/server/seed.md) |
 | clone | a copy of the git repository of Giulia on a machine, from which a person starts a server | [setup-guide.md](../guide/setup-guide.md) |
 | first start, round | the first start of a server on a new store, which compiles the server from the source of the clone. It does this in two or three rounds. | [seed.md](../package/server/seed.md#the-first-start-of-a-clone) |
 | library | the program in the folder `library/` with functions of Julia that the language itself does not have. A library of C is another thing: a file such as `libc.so.6`, which a `ccall` names. | [library.md](../package/library/library.md) |

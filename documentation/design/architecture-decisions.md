@@ -1304,17 +1304,18 @@ request can know whether another one still calls a block.
 
 ## 81. A seed is the code of a server with the slots of the store that wrote it
 
-**Built in [Seed.gl](../../server/Seed.gl). A proposal** in [step 3 of the plan](../../plan/pending/the-system-needs-no-julia.md#11-the-design-of-step-3). A seed is three
+**Built in [Seed.gl](../../server/Seed.gl). A proposal** in [step 3 of the plan](../../plan/pending/the-system-needs-no-julia.md#11-the-design-of-step-3). A server runs from three
 files: `code` with a block for each function that `make_state()` and `advance` reach, in the order of their slots; `table` with the header and the slot and
 place of each block; and `source`, a text with the hash of the program, of the compiler and machine that made the code, and of the code that makes a block, and
-then a line for each function of the compiler.
+then a line for each function of the compiler. The seed in git has a fourth file `blocks`, which only the first start of a clone reads
+([decision 391](#391-a-first-start-takes-a-block-of-the-seed-when-the-same-text-made-it)).
 
 - **Why:** a block holds the numbers of the slots that it calls, so a seed must keep the numbers of the store that made the blocks. The server of the seed
   has a program table of its own, so these numbers do not meet those of another store.
 - **The functions of the compiler** are those of the groups whose names start with `compiler/`. A line has the name as `show` writes it and the hash of
   the text for LLVM with the numbers of the slots, so two stores give one program the same lines and the same bytes.
 - **Rejected:** a line with the name of the slot and the answer `ASK_CODE`. Both have the long numbers of things, which each store draws in another way.
-- **Rejected:** the files `parts` and `block-source` beside the other two. The plan asks for three files, and the text of `source` holds both.
+- **Rejected:** the files `parts` and `block-source` beside the other two. The text of `source` holds both.
 - **Shown by:** "the seed in git starts a clone of this commit" in [CloneTest.jl](../../test/CloneTest.jl), where `write-seed` writes the three files of the store.
 
 ## 82. A clone compiles its server until the compiler gives its own code
@@ -1326,6 +1327,8 @@ has `server/groups`, a copy of the server gives the branch `server` the files th
 compiles the branch again. When the result has the same bytes, the server is ready. Else it starts one more time, and the third result must have the bytes of
 the second one.
 
+- **A first start compiles the source of the clone to a text for LLVM for each function.** LLVM compiles only the texts that made no block of the seed
+  ([decision 391](#391-a-first-start-takes-a-block-of-the-seed-when-the-same-text-made-it)).
 - **Why:** the seed is older than the source, and an old compiler can make other code than a new one, also when both are correct. A compiler that is equal
   to the one that made its code gives the same code again, so the hash of the maker saves this compile.
 - **A store with the branch `server`** reads nothing from the clone after its first start. Step 7 of the plan of the compiler gives this branch its updates.
@@ -8593,3 +8596,29 @@ normalize("é"; stripmark = true)              # e
 - **Rejected: a call of the library of C that Julia uses.** Each executable would need this library.
 - **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
 - **Shown by:** [GraphemeTest.jl](../../test/GraphemeTest.jl), which compares with stock Julia: each character of Unicode with a mark behind it, each pair of parts, and 10,000 random texts.
+
+## 391. A first start takes a block of the seed when the same text made it
+
+**Built** in [SeedBlocks.gl](../../server/SeedBlocks.gl) and [Seed.gl](../../server/Seed.gl) on the branch `seed-gives-its-code`. **The user** decided it on 2027-01-01. Before it, LLVM compiled each function of the server at the first start of a
+clone, although the seed has the machine code of the same functions. This was 71 % of the work of the start.
+
+```
+the text for LLVM of a function + LLVM 22.1.2 + the code that makes a block + x86-64     → a hash
+the file `blocks` of the seed has this hash                                              → its block goes into the store
+it does not have it, or the file is damaged                                              → LLVM compiles the text
+```
+
+- **The hash covers everything that changes the machine code:** the text, the version of LLVM, the order of its passes, the processor with its features, and the safety level. The text has the safety level and the numbers of the slots. The hash of
+  the source of `Llvm.gl`, `CodeBlock.gl`, `CallTable.gl` and `FrameSizes.gl` has the order of the passes. So a difference can only cost time.
+- **A damaged file gives no block at all.** One hash covers the files `blocks` and `code`, and the start checks it before it takes a block.
+- **The first start still compiles the source of the clone to the text of each function.** So it shows that the seed can compile the source, and the second round still shows that the new compiler gives the same texts. `write-seed` writes one hash of
+  all texts, which does not depend on LLVM, and [CloneTest.jl](../../test/CloneTest.jl) compares it with that of the seed in git when both have the same source.
+- **A first start does not show any more that LLVM of this computer gives the blocks of the seed.** A person who wants this deletes the file `seed/blocks` before the first start ([seed.md](../package/server/seed.md#the-machine-code-that-a-first-start-takes-from-the-seed)).
+- **LLVM 22 makes the seed in git,** because Ubuntu 26.04 and the computers of GitHub have this version. With another version, the first start compiles each function. [make-seed.sh](../../server/make-seed.sh) makes the seed with this version, and
+  `CloneTest` fails when the seed in git has another one. `write-seed` takes each version, because the tests and the profiles write seeds too.
+- **The first start writes a line** with the number of the blocks that the seed gave, and the versions of LLVM.
+- **Only the first round takes blocks from the seed.** The store has all blocks after it. An edit of the branch `server` and `write-seed` use the blocks of the store.
+- **Rejected: a first start that compiles nothing when the program of the seed is that of the clone.** The start would then not show that the seed can compile the source, and a clone with one other function would gain nothing.
+- **Rejected: one hash for the seed and not for each function.** After one changed function, LLVM would compile all of them again.
+- **Shown by:** [SeedBlocksTest.gl](../../test/SeedBlocksTest.gl), where each of these things alone gives another hash and a change of each byte of the file gives no block, and [SeedBlocksTest.jl](../../test/SeedBlocksTest.jl), which starts clones with a seed
+  whose blocks have a mark: the mark runs only when nothing differs.

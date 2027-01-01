@@ -10,8 +10,8 @@ first start does with it, what it holds, and when git needs a new one.
 The server is a program of Giulia. So a machine needs a compiler of Giulia before it can make the server, and this compiler is a part of the server. The seed breaks this
 circle. A clone has it from git, so a person who starts a server needs no Julia and no older Giulia.
 
-The seed only makes the first server of a store. This server compiles the source of the clone, and the store then runs the code that came from this source. So the seed can be
-older than the source: it only must be able to compile it.
+The seed only makes the first server of a store. This server compiles the source of the clone to a text for LLVM for each function, and the store then runs the code that belongs to these texts. So the
+seed can be older than the source: it only must be able to compile it.
 
 ## The first start of a clone
 
@@ -51,6 +51,32 @@ has a new seed. On 2026-12-27, a change with four new functions did this: a firs
 - **An empty branch `server`** can be in a store, for example when the first start of an older server ended early. The server does not start with an empty program, so no command can
   delete the branch. The start then gives the branch the files of the clone, and writes a line that says so.
 
+## The machine code that a first start takes from the seed
+
+LLVM needs most of the time of a first start, and the seed has the result of this work. So the first round compiles each function of the source to its text for LLVM, and then looks for a block that the same
+text made ([decision 391](../../design/architecture-decisions.md#391-a-first-start-takes-a-block-of-the-seed-when-the-same-text-made-it), [SeedBlocks.gl](../../../server/SeedBlocks.gl)):
+
+```
+ the source of the clone ──▶ the text for LLVM of a function ──▶ its hash, with all that makes a block
+                                                                     │
+                                        the file `blocks` has this hash         it does not
+                                                     ▼                               ▼
+                                       the block of the seed goes              LLVM compiles
+                                       into the store                          the text
+```
+
+- **The hash covers everything that changes the machine code:** the text, which has the checks of the safety level and the numbers of the slots, the version of LLVM, the code of the server that makes a block
+  with the order of the passes of LLVM, and the name and the features of the processor. When one of them differs, LLVM compiles the text.
+- **A damaged file gives no block.** The file `blocks` starts with a hash of itself and of the file `code`. When it does not fit, or when the file is missing, LLVM compiles each function.
+- **What a first start shows:** the compiler of the seed can compile the source, and the compiler of the result gives the same texts again.
+- **What it does not show:** that LLVM of this computer makes the blocks of the seed from these texts. A store of a computer with the same version of LLVM runs the blocks that the writer of the seed made. To make
+  each block on this computer, delete the file `seed/blocks` before the first start.
+- **LLVM 22 makes the seed in git,** because Ubuntu 26.04 and GitHub have this version. The first start on a computer with another version compiles each function, as without the file. The number behind the first dot and
+  the one behind the second dot count too, so a seed of 22.1.2 gives nothing to 22.1.3.
+- **The blocks of a seed are for each x86-64 processor** ([decision 83](../../design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). The code for the processor of this computer, which the tests and the runs
+  use, always comes from LLVM.
+- **The first start says what it did,** in one line of its error output: `The seed gave 7347 of 7347 blocks of machine code. LLVM 22.1.2 made the seed.` With another version, the line ends with the version that compiled the other blocks.
+
 ## The program `giulia` of a store
 
 The code of a server calls functions of the program `giulia`, and it reads the requests that the client in `giulia` sends. So it needs the `giulia` of its own version. A store keeps this file, and
@@ -66,15 +92,16 @@ The code of a server calls functions of the program `giulia`, and it reads the r
 ## What a seed holds
 
 The program of the server is a loop of two functions: `make_state()` prepares the server, and each call of `advance` waits for one event. A seed has the code of each function that these
-two reach, in three files ([decision 81](../../design/architecture-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)):
+two reach, in four files ([decision 81](../../design/architecture-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)):
 
 | File | What it holds |
 | --- | --- |
 | `code` | a [block](../compiler/machine-code.md), which is the machine code of one function, for each of these functions, in the order of their slots |
 | `table` | the header, the slot and the place of each block, and the names of the types and of the methods |
 | `source` | the hash of the program, of the compiler and machine that made the code, and of the code that makes a block. Then a line for each function of the compiler: its name as `show` writes it, and the hash of its text for LLVM. |
+| `blocks` | for each block of `code` the hash of what made it, and what a store keeps behind a block: the sizes of its frames and the table of its calls. The folder `server` of a store and the seed of the tests do not have this file. |
 
-With `--profile`, `write-seed` also puts the table of its calls behind each block, and writes a fourth file `slots` with the name of each function in the store. This server can take samples of itself ([profile.md](../runtime/profile.md#the-profile-of-the-server)).
+With `--profile`, `write-seed` also puts the table of its calls behind each block, and writes a file `slots` in place of `blocks`, with the name of each function in the store. This server can take samples of itself ([profile.md](../runtime/profile.md#the-profile-of-the-server)).
 
 A slot is the number of a function in a store. A block holds the slots that it calls, so a seed keeps the numbers of the store that wrote it, and its server has a program table of its own.
 
@@ -113,6 +140,8 @@ folder `build/` has no `server/groups`, so a store of a test has no branch `serv
 | File | What it does |
 | --- | --- |
 | [Seed.gl](../../../server/Seed.gl) | writes a seed, and does the rounds of the first start |
+| [SeedBlocks.gl](../../../server/SeedBlocks.gl) | the file `blocks`: writes it, checks it, and finds the block for a text |
+| [make-seed.sh](../../../server/make-seed.sh) | makes a new seed for git with LLVM 22 |
 | [Server.c](../../../runtime/Server.c) | loads the code from the folder `server` of the store, or from the seed beside the program |
 | [ServerBuild.jl](../../../src/ServerBuild.jl), [build.jl](../../../server/build.jl) | the build of the server with the Julia package, for the tests |
 | [seed/](../../../seed/) | the seed in git |

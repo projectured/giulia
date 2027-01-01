@@ -1,0 +1,105 @@
+# The file `blocks` of a seed: a text for LLVM gets the block of the seed only when each thing that makes the block is the same, and a file with another byte gives no block.
+
+const SEED_TEXT = "define i64 @function(i64 %x) nounwind {\n %y = add i64 %x, 7\n ret i64 %y\n}"
+const OTHER_SEED_TEXT = "define i64 @function(i64 %x) nounwind {\n %y = mul i64 %x, 9\n ret i64 %y\n}"
+
+# The code of two blocks as the file `code` of a seed has it, and the file `blocks` for them.
+struct TestSeed
+    code::String
+    file::String
+    blocks::Vector{Vector{UInt8}}
+end
+
+# A seed with the blocks of two texts that LLVM made for the general processor. A third function has the first text again.
+function make_test_seed(version::String, block_source::String)
+    open_llvm()
+    processor = make_general_processor()
+    machine = make_code_machine(processor)
+    blocks = [compile_block(SEED_TEXT, machine), compile_block(OTHER_SEED_TEXT, machine)]
+    code = UInt8[1, 2, 3]
+    hashes = SeedHashes(String[], String[])
+    offsets = Int[]
+    for index in [1, 2, 1]
+        push!(offsets, length(code))
+        for place in 1:read_number(blocks[index], 0, 4)
+            push!(code, blocks[index][BLOCK_START_SIZE + place])
+        end
+        add_hashes!(hashes, describe_block_maker(version, block_source, processor), [SEED_TEXT, OTHER_SEED_TEXT][index])
+    end
+    text = make_text(code)
+    return TestSeed(text, write_seed_blocks(hashes, offsets, [blocks[1], blocks[2], blocks[1]], text, version), blocks)
+end
+
+# Whether a seed gives no block for the first text.
+function has_no_block(seed::SeedBlocks, processor::Processor)
+    return length(find_seed_block(seed, SEED_TEXT, processor)) == 0
+end
+
+# Two seeds of the same texts have one hash of them, also with two versions of LLVM.
+function test_hash_of_the_texts()
+    declares(outside_effect)
+    first = make_test_seed("22.1.3", "source")
+    second = make_test_seed("23.0.0", "source")
+    return first.file != second.file && read_hash(first.file, HASH_SIZE) == read_hash(second.file, HASH_SIZE) &&
+           read_hash(first.file, HASH_SIZE) == compute_text_sha256(combine_texts([compute_text_sha256(SEED_TEXT), compute_text_sha256(OTHER_SEED_TEXT), compute_text_sha256(SEED_TEXT)]))
+end
+
+# The block of the seed has the same bytes as one that LLVM makes, with the sizes of its frames and the table of its calls.
+function test_seed_gives_the_block_of_llvm()
+    declares(outside_effect)
+    made = make_test_seed("22.1.3", "source")
+    seed = read_seed_blocks("22.1.3", "source", made.code, made.file)
+    general = make_general_processor()
+    return length(seed.rests) == 2 && make_text(find_seed_block(seed, SEED_TEXT, general)) == make_text(made.blocks[1]) &&
+           make_text(find_seed_block(seed, OTHER_SEED_TEXT, general)) == make_text(made.blocks[2])
+end
+
+# Each thing that changes the machine code changes the hash: the text for LLVM, which has the safety level, the version of LLVM, the code that makes a block with the order of the passes, and the
+# processor with its features.
+function test_seed_gives_no_block_of_another_maker()
+    declares(outside_effect)
+    made = make_test_seed("22.1.3", "source")
+    seed = read_seed_blocks("22.1.3", "source", made.code, made.file)
+    general = make_general_processor()
+    return !has_no_block(seed, general) && length(find_seed_block(seed, combine_texts([SEED_TEXT, "\n"]), general)) == 0 &&
+           has_no_block(read_seed_blocks("22.1.4", "source", made.code, made.file), general) && has_no_block(read_seed_blocks("22.1.3", "other source", made.code, made.file), general) &&
+           has_no_block(seed, Processor("x86-64-v3", "")) && has_no_block(seed, Processor("x86-64", "+avx2")) && has_no_block(make_no_seed_blocks(), general)
+end
+
+# The line of a start says how many blocks the seed gave, and which LLVM made the others.
+function test_line_about_the_seed()
+    declares(outside_effect)
+    made = make_test_seed("22.1.3", "source")
+    seed = read_seed_blocks("22.1.3", "source", made.code, made.file)
+    general = make_general_processor()
+    find_seed_block(seed, SEED_TEXT, general)
+    find_seed_block(seed, OTHER_SEED_TEXT, general)
+    check_text(describe_seed_use(seed, "22.1.3"), "The seed gave 2 of 2 blocks of machine code. LLVM 22.1.3 made the seed.\n")
+    other = read_seed_blocks("23.0.0", "source", made.code, made.file)
+    find_seed_block(other, SEED_TEXT, general)
+    check_text(describe_seed_use(other, "23.0.0"), "The seed gave 0 of 1 blocks of machine code. LLVM 22.1.3 made the seed, and LLVM 23.0.0 compiled the other blocks.\n")
+    damaged = read_seed_blocks("23.0.0", "source", "other code", made.file)
+    return check_text(describe_seed_use(damaged, "23.0.0"), "The file `blocks` of the seed is damaged or belongs to another seed. So LLVM 23.0.0 compiled the whole server.\n")
+end
+
+# A file with one other byte at any place, a file with a missing end, and another file `code` give no block at all.
+function test_damaged_seed_gives_no_block()
+    declares(outside_effect)
+    made = make_test_seed("22.1.3", "source")
+    bytes = UInt8[]
+    append_text!(bytes, made.file)
+    for place in 1:length(bytes)
+        byte = bytes[place]
+        bytes[place] = xor(byte, UInt8(1))
+        if length(read_seed_blocks("22.1.3", "source", made.code, make_text(bytes)).rests) != 0
+            error(combine_texts(["the seed has blocks after a change of the byte ", make_number_text(place)]))
+        end
+        bytes[place] = byte
+    end
+    for size in [0, 31, 88, length(bytes) - 1]
+        if length(read_seed_blocks("22.1.3", "source", made.code, get_text_part(made.file, 1, size)).rests) != 0
+            error(combine_texts(["the seed has blocks with ", make_number_text(size), " bytes"]))
+        end
+    end
+    return length(read_seed_blocks("22.1.3", "source", combine_texts([made.code, "x"]), made.file).rests) == 0 && length(read_seed_blocks("22.1.3", "source", made.code, make_text(bytes)).rests) == 2
+end
