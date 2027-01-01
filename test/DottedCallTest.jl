@@ -2,7 +2,7 @@
 # the shape of the result (`library/dotted.gl`). Each result is compared with the one of stock Julia: its type, its items and their types.
 
 using Random: MersenneTwister
-load_helpers("CallComparison", "InstanceUse", "DottedCalls")
+load_helpers("CallComparison", "InstanceRequest", "InstanceUse", "DottedCalls")
 
 # The values of the calls: lists, tuples, matrices and numbers whose shapes fit in most pairs.
 const DOTTED_VALUES = ["[1, 2, 3]", "[2.5, 1.0, -3.0]", "Int[]", "[7]", "Any[1, 2.5, 3]", "[true, false, true]", "(1, 2, 3)", "(4.5, 2, 1)", "(6,)", "5", "2.5", "true", "collect(1:3)", "Ref(3)", "make_grid(3, 2)", "make_grid(1, 2)",
@@ -56,8 +56,34 @@ function find_dotted_differences(random; is_open)
     return [(calls[parse(Int, chopprefix(call[1], "run_"))], expected[2], result.text) for (call, expected, result) in found]
 end
 
+# The calls that end a request. The request keeps the value of its last statement, and a call with a dot is a row of steps with values of their own: some have the layout of the result, and some another one.
+const DOTTED_REQUESTS = ["UInt8.((1, 2))", "UInt8.([1, 2])", "(1, 2) .+ 1", "string.((1, 2))", "twice.([1.5, 2.5])", ".-[1, 2]", "twice.(3)", "UInt8.((1, 300))", "abs.((-1, 2))", "sqrt.((4.0, -1.0))", "abs.((-1, 2)) .+ 1",
+                         "root = sqrt.((4.0, -1.0))", "items = [1, 2]\nitems .= items .+ 5", "abs.((-1, 2)) .+ (1, 2, 3)", "items"]
+
+"The requests whose value is another one in stock Julia, with both. A request whose last step throws leaves no value of an earlier step behind, and no variable."
+function find_request_differences()
+    compiled = compile_program(DOTTED_LIBRARY * DOTTED_PROGRAM; starts = RUN_FUNCTIONS)
+    program_module = define_in_julia(DOTTED_PROGRAM)
+    instance = start_instance(compiled)
+    found = []
+    for request in DOTTED_REQUESTS
+        expected = try
+            (Giulia.passed, repr(Core.eval(program_module, Meta.parseall(request))))
+        catch exception
+            (Giulia.stopped, String[])
+        end
+        answer = evaluate!(instance, request)
+        result = answer isa InstanceAnswer ? (answer.outcome, answer.outcome == Giulia.stopped ? answer.changed : answer.text) : answer
+        result == expected || push!(found, (request, expected, result))
+    end
+    stop_instance(instance)
+    free_program!(compiled.questions)
+    return found
+end
+
 @testset "a call with a dot of values with known types is that of stock Julia" begin
     @test find_dotted_differences(MersenneTwister(1); is_open = false) == []
+    @test find_request_differences() == []
 end
 
 @testset "a call with a dot of values whose types only the run knows is that of stock Julia" begin

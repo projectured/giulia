@@ -63,7 +63,7 @@ mutable struct FunctionChecker
     field_names::Vector{Int}
     is_request::Bool                         # the function is the code of a request, and its result type is the type of its value
     value_variable::Int                      # in a request, the variable without a name that keeps the value of the last statement, or 0
-    value_node::Int                          # the number of this statement
+    value_node::Node                         # this statement; the steps of a call with a dot have its number too
     question_size::Int                       # the most types and values of a `hasmethod` that the run process answers, or 0
     text_size::Int                           # the most parts of a text that the run process joins from values or prints, at least 1 for a number from a text, or 0
     warning_nodes::Vector{Int}               # the warnings: a call that can stop the run, which blocks nothing
@@ -803,7 +803,7 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
         closure_method = make_exact_slot(program.names, slot, [get_hidden_type(program.names)])
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Bool[], Int[], Int[], Layout[], Int[], Int[],
-                           String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], Bool[], Bool[], Bool[], Node[], 0,
+                           String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, tree, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], Bool[], Bool[], Bool[], Node[], 0,
                            CheckedClosure[], Int[], has_unknown_types, has_unknown_types, Int[], Int[], 0, Node[], false, StructStep[], Node[], Int[], true, Int[], CheckedLabel[], OpenLabel[])
 end
 
