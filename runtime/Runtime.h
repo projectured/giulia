@@ -509,6 +509,7 @@ typedef struct {
     int64_t last_number;                // that of the last new entry; no other entry gets it, also when its entry goes out of the list
     int64_t uncounted;                  // what `count_memory` leaves out: the bytes of the exceptions that ended a check before a call, which no method threw, and
                                         // those of a move that only a traced run makes, less the bytes that an array did not take because it grew in its place
+    int64_t beside;                     // the bytes of the code that `run_beside_method` runs, which no method with `makes` made
 } TouchedValues;
 // Takes the text of one `print` of a program.
 typedef void TakeOutput(const char *bytes, int64_t size);
@@ -741,6 +742,7 @@ typedef struct Machine {
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
     // The code of a method that declares `!makes` or `makes` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that
     // the run took for its values until now. A search for free memory does not change the number, and an array that grows in its place counts as one that moves.
+    // It leaves out the bytes of the code that `run_beside_method` runs.
     int64_t (*count_memory)(char **table);
     // `unsafe_string` uses this one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
     Text *(*copy_c_text)(char **table, const char *address, bool has_count, int64_t count, int64_t type);
@@ -1396,6 +1398,7 @@ void give_back_free_memory(void);
 void delay_searches(int64_t reserve, int64_t percent);
 void end_search_delay(void);
 void watch_free_memory(int64_t size, int64_t reserve);
+int64_t count_memory(char **table);
 int64_t count_memory_kills(void);
 const Fault *get_fault(void);
 // The reason of the last fault for a process that has no names of the program: a broken condition names the slot of its method and the place

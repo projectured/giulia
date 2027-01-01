@@ -83,7 +83,7 @@ static char *allocate_in_pages(char **table, int64_t size);
 static void (*follow_taken_bytes)(char **table);
 // In a run for the list of the values that stay alive, `look_at_live_values`; else NULL. It comes after each search of all memories that did not give up, whose marks are still there.
 static void (*follow_search)(char **table);
-static int64_t count_memory(char **table);
+static int64_t count_method_memory(char **table);
 static void start_arena_block(char **table, int64_t limit);
 static void start_beside_block(char **table, const char *owner);
 static void end_block(char **table, char *data, int64_t type);
@@ -5254,7 +5254,7 @@ MAKE_ENTRY(refuse_call, "");
 MAKE_ENTRY(throw_refused_call, "");
 MAKE_ENTRY(call_list_entry, "");
 MAKE_ENTRY(allocate_in_pages, "");
-MAKE_ENTRY(count_memory, "");
+MAKE_ENTRY(count_method_memory, "");
 MAKE_ENTRY(touch_value, "");
 MAKE_ENTRY(is_given, "");
 MAKE_ENTRY(is_subtype, "");
@@ -5324,7 +5324,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_undefined_array = enter_make_undefined_array,
                      .compute_float_rest = enter_compute_float_rest,
                      .take_named_part = enter_take_named_part,
-                     .count_memory = enter_count_memory,
+                     .count_memory = enter_count_method_memory,
                      .copy_c_text = enter_copy_c_text,
                      .make_task = enter_make_task, .get_current_task = enter_get_current_task, .schedule_task = enter_schedule_task, .yield_task = enter_yield_task,
                      .wait_for_task = enter_wait_for_task, .wait_for_notice = enter_wait_for_notice, .notify_tasks = enter_notify_tasks,
@@ -6909,12 +6909,15 @@ static char *allocate_in_pages(char **table, int64_t size) {
 }
 
 // The bytes that the run took for its values until now, also those that a search gave back.
-static int64_t count_memory(char **table) {
+int64_t count_memory(char **table) {
     const Machine *run = get_machine(table);
     const int64_t uncounted = run->touched_values->uncounted;
     if (!has_pages(run)) return run->next - run->region - uncounted;
     return memory.taken + (run->next ? run->next - get_page_start(memory.room_page) - memory.pages[memory.room_page].used : 0) - uncounted;
 }
+
+// The same for a method, which did not make the values of the code that ran beside it.
+static int64_t count_method_memory(char **table) { return count_memory(table) - get_machine(table)->touched_values->beside; }
 
 #include "ArenaValue.h"
 
