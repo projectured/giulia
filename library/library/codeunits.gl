@@ -37,3 +37,7 @@ end
 function Base.Vector{UInt8}(text::S)::Vector{UInt8} where {S<:AbstractString}
     return collect(codeunits(String(text)))
 end
+
+function Base.String(units::CodeUnits{UInt8,S})::String where {S}
+    return String(units.s)
+end

@@ -195,6 +195,8 @@ Base.tryparse(Type{UInt64}, AbstractString) tn995sh1uh
 Base.tryparse(Type{UInt8}, AbstractString) pzuuaic2zf
 IOBuffer(7195{String}) k8j26beg5h
 String(7195{String}) cn5pnsaz0k
+String(8781{UInt8}) jl6skmwaj4
+String(8896{UInt8}) yknwnmzozu
 String(8912) ba2r5ohehr
 String(Symbol) ns73tzhb80
 String(Vector{Char}) rdpdyh5dg5
@@ -1709,6 +1711,8 @@ zip(Any, Any, Any) in7jtsh2i4
 7168(7070, Int) rpqh6oodol
 7168(7077, Int) holierw5hk
 7168(7139, Int) ips1v2y245
+7168(AbstractVector, Integer) u0398u6jpp
+7168(Vector, Integer) lpojgoaxu7
 7169 yvqsn83shr
 7169(Char) gsdeeo4qsy
 7170 svrfwqhl28
@@ -4988,3 +4992,10 @@ zip(Any, Any, Any) in7jtsh2i4
 58960(Any, Any) fqp9n7vyvo
 58960(Typeof {*}, Char) qyq3m8gri1
 58960(Typeof {+}, Bool) p2ghc0jxcl
+58975 urtfjm1url
+58975(Any) odbej7xrj8
+58975(Any, Any, Vararg{Any}) fugxyyb5ow
+58976 l5rw79omsn
+58976(IO, Ptr{UInt8}, Integer) ce5c23tyyn
+58977 nvdzir544u
+58977(NamedTuple, Symbol) s0tk80p2js

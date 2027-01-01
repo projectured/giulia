@@ -766,3 +766,15 @@ function share_file!₈₃₅₁(stream::IOStream)::Int
     end
     return stream.file
 end
+
+# Read `count` bytes into the memory of C. When the stream has fewer, they are in the memory too, as in Julia.
+function unsafe_read₅₈₉₇₆(io::IO, place::Ptr{UInt8}, count::Integer)::Nothing
+    bytes = read(io, Int(count))
+    for index in 1:length(bytes)
+        unsafe_store!(place, bytes[index], index)
+    end
+    if length(bytes) < count
+        throw(EOFError())
+    end
+    return nothing
+end

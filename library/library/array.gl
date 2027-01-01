@@ -695,3 +695,13 @@ function Base.getindex(kind::Type, values...)
     end
     return list
 end
+
+# A list grows by itself, so the count of the next items changes nothing.
+function sizehint!₇₁₆₈(items::Vector{T}, count::Integer; first::Bool = false,
+                       shrink::Bool = true)::Vector{T} where {T}
+    return items
+end
+
+function sizehint!₇₁₆₈(items::A, count::Integer)::A where {A<:AbstractVector}
+    return items
+end

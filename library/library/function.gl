@@ -621,3 +621,16 @@ end
 function (waiting::Fix2{typeof(isequal),F})(value::S)::Bool where {F<:Function, S}
     return isequal(value, waiting.x)
 end
+
+# The type that `promote_type` finds for the types of some values. Julia has this function in `Base` and does not export it.
+function promote_typeof₅₈₉₇₅(value)
+    return typeof(value)
+end
+
+function promote_typeof₅₈₉₇₅(first, second, others...)
+    type = promote_type(typeof(first), typeof(second))
+    for other in others
+        type = promote_type(type, typeof(other))
+    end
+    return type
+end

@@ -72,5 +72,8 @@ const CHANGE_CALLS = [
 
 @testset "a list gets other items in the place of some" begin
     calls = [CHANGE_CALLS; "copymutable(2:4)"; "copymutable(items) === items"; "ifelse(items[1] > 1, nothing, items)"]
-    @test compare_bodies(CALL_LIBRARY, "", ["items = [1, 2, 3]\nresult = $call\nreturn string(result, \" \", typeof(result), items)" for call in calls]; julia_head = "using Base: copymutable\n") == []
+    # The functions of Julia that change nothing in a list, or that answer about types and names.
+    append!(calls, ["sizehint!(items, 20) === items", "sizehint!(items, 0x14; shrink = false)", "sizehint!(items, 20; first = true)", "sizehint!(Any[items][1], 20) === items", "sizehint!(view(items, 1:2), 20) == [1, 2]", "sizehint!(1:3, 20)",
+                    "promote_typeof(items)", "promote_typeof(1, 2.5)", "promote_typeof(0x01, 'a', items)", "promote_typeof(0x01, 2, 1.5f0)", "promote_typeof(Any[1][1], 0x01)", "promote_typeof(1, nothing, 2, :a)"])
+    @test compare_bodies(CALL_LIBRARY, "", ["items = [1, 2, 3]\nresult = $call\nreturn string(result, \" \", typeof(result), items)" for call in calls]; julia_head = "using Base: copymutable, promote_typeof\n") == []
 end
