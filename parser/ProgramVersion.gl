@@ -117,8 +117,12 @@ function compare_version!(new_code::NewCode, place::Int)
                     note_closure_type!(new_code.process, number, place)
                 end
             end
-            if find_slot_code!(bound.program, slot) == ""
+            text = find_slot_code!(bound.program, slot)
+            if text == "" && !is_stopped_slot(bound, slot)
                 add_code!(set, slot, number, NO_CODE)
+            elseif text == ""
+                # The start of the program does not reach this function. An old value can still call it.
+                add_code!(set, slot, number, WAITING_CODE)
             else
                 set_value!(is_wanted, slot, 1)
                 push!(changed, slot)
@@ -144,6 +148,32 @@ function find_slot_code!(program::Program, slot::Int)::String
         return ""
     end
     return find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)
+end
+
+# Whether a program has a slot, and an error stops it. A slot that an edit took away has no error.
+function is_stopped_slot(bound::BoundProgram, slot::Int)::Bool
+    if !has_slot_things!(bound.program, slot) || lacks_constructor!(bound.program, slot)
+        return false
+    end
+    definition = find_error_slot(bound, slot)
+    errors = ask_errors(bound, definition, find_function_name(bound.program, definition) != 0)
+    return length(errors.nodes) > 0 || errors.obstacle != 0
+end
+
+# The errors that stop a run of this process in a program, from the function that its file starts with. A program without this function gives no reason: nothing of it says what the process can still call.
+function find_stop_of_process(bound::BoundProgram)::StopOfFunction
+    if length(list_error_faults(bound)) > 0
+        file = open_file(OWN_FILE, OPEN_READ)
+        if file >= 0
+            number = read_executable(file).start_slot
+            close_file(file)
+            start = find_slot_of_number(bound.program, number)
+            if start != 0
+                return find_stop_of_function(bound, start)
+            end
+        end
+    end
+    return StopOfFunction("", ShownError[])
 end
 
 # Whether a slot is the entry for the call of a type, such as `called Label(Any)`, and the list of the calls of the type does not have it.
