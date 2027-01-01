@@ -40,3 +40,12 @@ In Julia, the edit is good, and only a call of the broken method throws an excep
 [the marks of an edit](the-marks-of-an-edit-stay-in-the-store.md), which also lets new code run before the program has no error.
 
 ## 5. The proof
+
+- **Five checks** ([ReachedErrorChecks.gl](../../test/ReachedErrorChecks.gl)) fail with the source of before and pass now. Another agent breaks a definition of the branch; the edit and `change_program` are refused with the error; the
+  program still draws, repairs the definition with its own edit, and changes to the new version.
+- **Own methods of 13 functions of the language** have an error, one after the other. In this program, 8 of them are refused, because its start reaches a call with an open value: `length`, `==`, `show`, `print`, `iterate`, `getindex`,
+  `hash` and `getproperty`. The other 5 are accepted, and the program works with the version: `isequal`, `ncodeunits`, `push!`, `+` and `isless`.
+- **An edit that changes nothing** and has a `from` also brings the edits of the others into the version, so it has the same look at the errors.
+- **The near files:** 18 files with 2,257 checks.
+
+What is left: the seed of the join that takes this, and the two scripts of the session that found the fault.
