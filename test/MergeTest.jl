@@ -910,6 +910,32 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "two conflicts with one name" begin
+        # The source changed both methods, and the target deleted both. `Engine` is an open name of the second one, and the target gave this name to `Car`.
+        with_program("struct Car\n    size::Int\nend\nfunction wrap(x::Car)\n    return 1\nend\nfunction wrap(h::Engine)\n    return 2\nend") do store, edit
+            edit("b", "set"; input = "function wrap(x::Car)\n    return 5\nend\nfunction wrap(h::Engine)\n    return 6\nend")
+            edit("a", "delete", "wrap(Car)"), edit("a", "delete", "wrap(Engine)"), edit("a", "rename", "Car", "Engine")
+            merge_with(text, removed, name = "a") = merge_branch!(store, "b", name; resolutions = Resolutions(text, removed))
+            slot = "wrap(Engine)"
+            conflicts = describe(() -> merge_with("", []))
+            @test [conflict.slot for conflict in conflicts] == [slot, slot] && all(conflict -> conflict.into === nothing, conflicts)
+            @test sort([only(match(r"return (\d)", conflict.from)) for conflict in conflicts]) == ["5", "6"]
+            note = "2 conflicts have the slot $slot; write $slot in the command once for each one that must go away"
+            @test Giulia.describe_shared_slots(try merge_with("", []) catch exception; exception.conflicts end) == (; note)
+            @test Giulia.describe_shared_slots(try merge_with("", [slot]) catch exception; exception.conflicts end) == (;)
+            # A decision about one of the two leaves the other one.
+            text = "function wrap(x::Engine)\n    return 7\nend"
+            @test length(describe(() -> merge_with("", [slot]))) == 1 && length(describe(() -> merge_with(text, []))) == 1
+            # A function has only one method with these types, so two texts for it are refused.
+            @test_throws r"the text defines wrap\(Engine\) two times" merge_with(join([conflict.from for conflict in conflicts], "\n\n"), [])
+            @test_throws r"the command removes wrap\(Engine\) more often than there are conflicts about it" merge_with("", [slot, slot, slot])
+            create_branch!(store, "without", "a"), create_branch!(store, "with-text", "a")
+            merge_with("", [slot, slot], "without"), merge_with(text, [slot], "with-text")
+            @test !contains(show(store, "without"), "function wrap(")
+            @test count("function wrap(", show(store, "with-text")) == 1 && contains(show(store, "with-text"), "return 7")
+        end
+    end
+
     @testset "two methods of one branch that get the same types" begin
         # `Engine` is an open name in the branch `b`, and the branch `a` gives this name to the struct of the other method. The merge names the edit of each method, or it is refused.
         for changes_target in (true, false)
