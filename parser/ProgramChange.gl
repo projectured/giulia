@@ -48,6 +48,13 @@ function change_program(program::Int)
     return
 end
 
+# The version that the process runs now, as the number of a program of the store: that of its file before the first change. An edit alone gives no other number. A later `change_program` with this number goes
+# back to the version.
+function get_program_version()::Int
+    new_code = get_new_code()
+    return new_code.versions[new_code.now].program
+end
+
 function change_to_program!(new_code::NewCode, program::Int, start::Int)::String
     reason = find_foreign_program!(new_code, program)
     if reason != ""

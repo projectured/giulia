@@ -600,7 +600,7 @@ end
 # Whether a text is the name of an operator that is a sign or a word of the language.
 function is_operator_name(text::String)
     for operator in ["isa", "in", "+", "-", "*", "/", "^", "%", "!", "~", "&", "|", "==", "!=", "<", ">", "<=", ">=", "===", "!==", "<:", "<<", ">>", ">>>", ":", "=>", "÷", "⊻", "≡", "≢", "|>",
-                     "//", "∘", "√", "∈", "∉"]
+                     "//", "∘", "√", "⊼", "⊽", "≈", "∈", "∉"]
         if text == operator
             return true
         end

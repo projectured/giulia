@@ -293,7 +293,8 @@ end
 
 # Put the types of a general code into the tree of its method. The arguments and the result have open types. A keyword keeps its type with unknown types, because the code tests the
 # value of the keyword (`make_small_code_tree`). In the body, a type parameter is an unknown type, and the
-# check refuses each use of it there.
+# check refuses each use of it there. The run process does not know the target of an address, so it stops before a call of a method with `Ptr{T}` (`is_address` of
+# `runtime/TypeMatch.h`), and no code runs the body.
 function put_open_types!(program::Program, tree::Node, parameters::Vector{Node})
     names = program.names
     put_value_parts!(program, tree, parameters)
@@ -301,12 +302,33 @@ function put_open_types!(program::Program, tree::Node, parameters::Vector{Node})
         if argument.kind != NODE_KEYWORD
             type = argument.children[1]
             type.name = open_parameter_type(names, type.name, parameters)
+            if leaves_address_open(names, type.name)
+                type.name = NAME_ANY
+                body = tree.children[3]
+                text = make_inner_node(body, NODE_TEXT, get_number!(names, "the target of an address is not known in the run"), Node[])
+                body.children = [make_inner_node(body, NODE_CALL, NAME_ERROR, [text])]
+            end
         end
     end
     if tree.children[2].kind != NODE_NONE
         tree.children[2].name = open_result_type(names, tree.children[2].name, parameters)
     end
     replace_tree_parameters!(names, tree, parameters, list_unknown_types(names, parameters))
+end
+
+# Whether an open type has an address with an open target in it, such as `Ptr{<:Integer}`, or `Ptr` for each target. This is no type of the language.
+function leaves_address_open(names::TextTable, type::Int)::Bool
+    if is_limit(names, type)
+        return leaves_address_open(names, get_limit_type(names, type))
+    elseif has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            if leaves_address_open(names, part)
+                return true
+            end
+        end
+    end
+    text = get_text(names, type)
+    return text == "Ptr" || starts_with(text, "Ptr{<:")
 end
 
 # The type of a place of a method for each type that its type parameters can be: `Vector{<:Item}` for `Vector{T}`, and `Item` for `T` with the limit `Item`.

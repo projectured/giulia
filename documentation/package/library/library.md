@@ -55,6 +55,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `ismalformed`, `isoverlong` | a `Char`: whether its bytes are no form of UTF-8, and whether they are more than its code point needs |
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
 | [library/grapheme.gl](../../../library/library/grapheme.gl) | `isgraphemebreak!` | a state and two characters that stand behind each other: [whether a new letter starts](#where-a-new-letter-starts) between them. Julia has it in `Base.Unicode` and does not export it. |
+| [library/normalform.gl](../../../library/library/normalform.gl) | `normalize` | a text and `:NFC` or `:NFD`, or a text with the keywords `compose`, `decompose`, `stable` and `stripmark`: [the normal form of a text](#the-normal-form-of-a-text). Julia has it as `Unicode.normalize`. |
 | [library/operator.gl](../../../library/library/operator.gl) | `isoperator` | a `Symbol` or a text: whether it is an operator of the parser of Julia. Julia does not export this name and the next one. |
 | | `operator_precedence` | a `Symbol`: 1 to 17 for an operator between two values, from `=` to `.`, and 0 for each other name |
 | [library/version.gl](../../../library/library/version.gl) | `VersionNumber` | [the version of a program or of a package](#the-versions) from one, two or three numbers, from three numbers and the parts of a pre-release and of a build, from a tuple with these values, or from a text |
@@ -67,10 +68,11 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `fld`, `cld`, `mod1`, `fld1`, `prevpow`, `divrem`, `ndigits` | `Int` |
 | | `+x`, `*(x)`, `\|(x)`, `(&)(x)`, `xor(x)` | a number or `missing`, which each one gives back; the last three take only a whole number. `+` of a `Bool` gives an `Int`. |
 | | `~x` | a whole number, whose bits all change, a `Bool` or `missing` |
+| | `nand`, `nor` | two whole numbers, a `Bool` or `missing`: `~(a & b)` and `~(a \| b)`, whose signs are [`⊼` and `⊽`](../compiler/language.md#the-short-forms) |
 | | `isodd`, `iseven` | each type of a whole number, also `Bool`. Julia also takes a float. |
 | | `bswap` | each whole number and a `Bool` |
 | | `isnan`, `isinf`, `isfinite`, `isinteger`, `iszero`, `isone` | each number |
-| | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both are an `Int`, with the keyword `atol`, and with a float also `rtol` and `nans` |
+| | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both have one type, also as `a ≈ b`, with the keyword `atol`, and with a float also `rtol` and `nans` |
 | | `eps` | a `Float64` |
 | | `mul_with_overflow` | two values of the type `Int`: their product, and whether it is too large for an `Int` |
 | | `digits` | a whole number, alone or [with a type before it](#the-digits-and-the-next-float), with the keywords `base` and `pad` |
@@ -131,7 +133,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `vcat`, `typed_vcat` | [lists and other values, as in `[a; b]`](#one-list-from-many-values) |
 | | `only` | a list or a tuple with one item, or a text with one character |
 | | `append!`, `prepend!` | a `Vector`, with the items of one or more collections. A collection is each value that a `for` loop takes, also one of the program with an own `iterate`. A number and a character are a collection with one item |
-| | `empty`, `copyto!` | a `Vector`; `empty` also takes a `Dict` |
+| | `empty`, `copyto!(to, from)` | a `Vector`; `empty` also takes a `Dict` |
 | | `first(items, count)`, `last(items, count)`, `invperm` | each list |
 | | `get(items, place, default)`, `get(make, items, place)` | [the part at a place, or a default](#a-default-for-a-part-that-is-not-there) of a list, a matrix and a tuple, also of a tuple with names; [library/text.gl](../../../library/library/text.gl) has the first one for a text |
 | | `+items` | a list of numbers, which it gives back; [library/matrix.gl](../../../library/library/matrix.gl) has it for a matrix, also as `*(matrix)` |
@@ -145,6 +147,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `view(matrix, :, column)`, `view(matrix, row, :)`, `view(matrix, rows, columns)`, `view(matrix, places)` | a matrix, with a range or a list of places for each `:` |
 | | `Matrix{T}(matrix)`, `convert(Matrix{T}, matrix)` | a matrix. A field, an array and a dictionary with the type `Matrix{T}` convert a matrix with another type too. |
 | | `permute!` | each list, with a list of places. It changes the list. It stands here, because its `DimensionMismatch` does. |
+| [library/similar.gl](../../../library/library/similar.gl) | `similar` | [an array without items](#an-array-of-the-kind-of-another-one) from a list, a range, a view, a matrix or flags, with its item type and its size or with others; also `similar(Vector{T}, count)` |
+| [library/copying.gl](../../../library/library/copying.gl) | `copyto!(to, place, from, start, count)` | [some items of one array over those of another one](#writes-of-many-items), or over other ones of the same array |
+| | `map!(f, to, from)`, `map!(f, to, from, other)` | [the results of a function](#writes-of-many-items) for the items of one or two arrays |
 | [library/cartesian.gl](../../../library/library/cartesian.gl) | `CartesianIndex`, `CartesianIndices`, `checkbounds`, `map(f, matrix)`, `first(matrix)`, `last(matrix)`, `keys(matrix)` | [the places of a matrix](#the-places-of-a-matrix) |
 | [library/flags.gl](../../../library/library/flags.gl) | `falses`, `trues` | a count. They give a [`BitVector`](#a-list-of-true-and-false), which `push!`, `fill!`, `copy` and `flags[place] = flag` take too. |
 | | `items[flags]`, `items[flags] = others`, `view(items, flags)` | a list or a matrix of `Bool` with one flag for each element, such as `items[items .> 2]`. Another count throws a `BoundsError`. |
@@ -161,7 +166,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/iteratorsize.gl](../../../library/library/iteratorsize.gl) | `IteratorSize`, `eltype` | the collections of the other groups that do not know their length: `eachsplit`, `eachmatch`, `skipmissing`, `eachline` and a `Channel`, and also a `Ref` and the `pairs` of a list |
 | [library/deepcopy.gl](../../../library/library/deepcopy.gl) | `deepcopy` | [a value with all that it holds](#a-copy-with-all-that-a-value-holds) |
 | | `fill` | a value and the number of the items |
-| | `zeros` | the number of the items, for `Float64`, or a type before it: `Float64`, `Int`, `Int32` or `UInt8` |
+| | `zeros` | the number of the items, for `Float64`, or a type before it, which is each type with a method of `zero` ([library/type.gl](../../../library/library/type.gl)) |
 | | `ones` | the same, with the type `Float64` or `Int` |
 | | `first`, `last`, `reverse` | each list, or a tuple |
 | [library/function.gl](../../../library/library/function.gl) | `x \|> f` | a value and a function that takes it |
@@ -232,6 +237,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `now()`, `now(UTC)`, `unix2datetime`, `datetime2unix` | the time of the machine, and the seconds since the start of the year 1970 |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
 | | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
+| | `Lockable(value)`, `Lockable(value, owned)` | the `Base.Lockable` of Julia: [a value with its lock](#a-value-with-its-lock), with `lock`, `unlock`, `trylock` and `lockable[]` |
 | | `LockedCondition()`, `LockedCondition(owned)` | the `Threads.Condition` of Julia, with the functions of a lock, `wait` and `notify` |
 | | `Event()`, `Event(autoreset)`, `reset` | the `Base.Event` of Julia, with `wait` and `notify` |
 | | `Semaphore(limit)`, `acquire`, `release` | the `Base.Semaphore` of Julia; `acquire(action, semaphore)` calls a function while the task has [a permit](#permits) |
@@ -465,6 +471,25 @@ isgraphemebreak!(state, '\u0301', 'a')       # true
 - **The comparison:** the results and the states are those of stock Julia for each code point behind a letter, and for 3,000,000 random series of seven characters.
 - **What is missing:** `graphemes(text)` and `isgraphemebreak(one, other)`.
 
+## The normal form of a text
+
+Unicode can write one letter in two ways: `é` is one character, or an `e` with an accent behind it. Both look the same, but `==` says that they are two texts. `normalize` gives both the same characters, as
+`Unicode.normalize` of Julia does:
+
+```julia
+normalize("e\u0301", :NFC) == "é"             # true: the short way
+normalize("é", :NFD) == "e\u0301"             # true: the long way
+normalize("é"; stripmark = true)              # e
+```
+
+- **The keywords are those of Julia.** `compose = true` is the default and gives `:NFC`, `decompose = true` gives `:NFD`, and `stripmark = true` takes the accents and the other marks away. `stable` changes nothing, as in Julia.
+- **A text with only ASCII** comes back at once. Bytes that are no UTF-8 throw the `ErrorException` of Julia.
+- **The tables** have 42.3 KB: the parts of 2,081 characters, the 961 characters that two parts give, and the classes of the marks. They come from [the script of the other tables](#the-tables-of-characters). An
+  executable has them only when it calls the function. The parts of a Korean syllable come from its number.
+- **The comparison:** the results are those of stock Julia for each character of Unicode with a mark behind it, for each pair of parts, and for 10,000 random texts with marks in a wrong order.
+- **What is missing:** `:NFKC`, `:NFKD`, `compat = true` and `casefold = true` throw an `ArgumentError` that names the form, because they need more tables. The other keywords of Julia, such as `stripcc` and
+  `newline2lf`, are not there.
+
 ## The versions
 
 `VersionNumber` is the type of Julia for a version such as `1.7.0`:
@@ -598,7 +623,7 @@ sums = map((first, second) -> first + second, [1, 2], [3, 4, 5])      # [4, 6]
   the result of the function, and so do two or three numbers.
 - **Two or three tuples with the same names give a tuple with these names.** With other names, or in another order, the call throws the error of Julia, `Named tuple names do not match.`
 - **A set and a dictionary throw** the error of Julia, `map is not defined on sets`.
-- **What is missing:** more than three collections, `map!`, and each call that gives an array with another shape than a list in Julia: a character, two characters, a character and a number, and two or three matrices. With such a call,
+- **What is missing:** more than three collections, and each call that gives an array with another shape than a list in Julia: a character, two characters, a character and a number, and two or three matrices. With such a call,
   [the run ends](../compiler/language.md#a-form-that-giulia-does-not-have-yet). A matrix and a list give a list, as in Julia.
 
 ## Loops over another collection
@@ -838,7 +863,41 @@ end
 - **Two lists with equal items are equal** and have one hash, also when one of them is an array.
 - **The list has its exact type in the methods:** they have the form `f(items::A) where {A<:AbstractVector}`. The form `f(items::AbstractVector{T}) where {T}` gives the same results, and each call inside of it selects its method in the run.
   A pass of a loop then takes 116 to 138 ns in place of 8 ns.
-- **What is missing:** `collect` of a tuple, and `similar`, `axes` and an index with a list that is no range, as in `items[[1, 3]]`.
+- **A count has a type parameter too,** as in `zeros(count::C) where {C<:Integer}`. With `count::Integer`, the method knows the type of the count only in the run, and each call needs 121 instructions more.
+- **What is missing:** `collect` of a tuple, and `axes` and an index with a list that is no range, as in `items[[1, 3]]`.
+
+### An array of the kind of another one
+
+`similar(items)` gives a new array without items. Its size and its item type are those of `items`:
+
+```julia
+similar([1, 2, 3])                  # a `Vector{Int}` with 3 places
+similar(1:3, String)                # a `Vector{String}` with 3 places
+similar(["a", "b"], 5)              # a `Vector{String}` with 5 places
+similar(trues(3), Bool, 2, 4)       # a `BitMatrix` with 2 rows and 4 columns
+```
+
+- **The kind of the new array** is that of Julia: flags give flags for the type `Bool`, and each other array gives a `Vector` or a `Matrix`. A view gives what its whole array gives.
+- **The sizes** are numbers of each type of whole numbers, or one tuple. Two sizes give a matrix. An array with three sizes is not in the library yet.
+- **A place has no item:** a read throws an `UndefRefError`. A number is 0 there, where Julia gives any bits.
+- **An own array type** gives its own kind with one method, `similar(items::Own, ::Type{T}, size::Tuple)`. The other forms call it.
+- **The result of a view of a view** has the type `AbstractArray{T}` for the compiler, and a loop over it selects its methods in the run. So does a view of an array type of the program.
+
+### Writes of many items
+
+`copyto!` and `map!` write into an array that is there, and give this array:
+
+```julia
+items = [1, 2, 3, 4]
+copyto!(items, 2, items, 1, 3)      # `[1, 1, 2, 3]`: from the place 1 on, 3 items go to the place 2 and behind it
+map!(x -> 2x, items, items)         # `[2, 2, 4, 6]`
+map!(-, items, items, [1, 1])       # `[1, 1, 4, 6]`: the loop ends with the shortest array
+```
+
+- **Both arrays can be the same one,** or a view of it. `copyto!` writes the items from before the call, and `map!` reads each item just before it writes its result.
+- **The places and the count** of `copyto!` are numbers of each type of whole numbers. A wrong one throws the `BoundsError` or the `ArgumentError` of Julia before the first write. For two lists of flags, the error can name another place than in Julia.
+- **A view in the call** costs a new list with the items, because the view can have the items of the other array.
+- **What is missing:** `copyto!` of a place without an item, which throws an `UndefRefError` here and empties the other place in Julia, `copyto!` without the count, and `map!` with more than two arrays or with one.
 
 ## The ranges
 
@@ -1031,7 +1090,7 @@ end
   stay in the array, and an item of a tuple that does not fit changes nothing. Both are as in Julia.
 - **`filter!`, `append!` and `pushfirst!` change the array while they read it** in the order of Julia, so a test that throws, `append!(items, items)` and a loop that reads the array give what Julia gives.
 - **`==(x)` gives a `Fix2`,** as in Julia: a struct with the function `f` and the second value `x`, and `test isa Function` is `true` for it. A call needs 1 ns. The five other comparisons and `isequal` do the same.
-  `in(items)` is such a function too, as in `any(in(names), words)`. It also takes [a rule without brackets](#the-rules-without-brackets), as in `filter(in(2x for x in sizes), widths)`, and `isequal(action)` takes a closure of the method that calls it.
+  `in(items)` is such a function too, as in `any(in(names), words)`, and so is `∉(items)`. It also takes [a rule without brackets](#the-rules-without-brackets), as in `filter(in(2x for x in sizes), widths)`, and `isequal(action)` takes a closure of the method that calls it.
   `Fix1(f, x)` holds the first value of the call. A program writes both names without `Base`, and `test isa Fix2` asks for the type.
 - **`prevpow` counts with whole numbers.** Julia uses a logarithm for each base but 2, so `prevpow(8, typemax(Int))` is negative there. The one of the library gives the right power, 8^20.
 - **Two `Some` are equal** when their values are equal, by `==` or by `isequal`. So `Some([1])` and `Some([1.0])` are equal, and are one key of a dictionary.
@@ -1274,7 +1333,7 @@ end
 
 - **The order is that of Julia with one thread.** A task that wants a lock first lets the other tasks run 40 times, and then it waits in the list. So the task that gets the lock is the same one as in Julia, and a
   comparison of random programs shows it.
-- **Some names differ,** because a definition has no module: `LockedCondition` is `Threads.Condition`, `Event` is `Base.Event`, and `Semaphore`, `acquire` and `release` are those of `Base`. A program that has a struct `Event` of its own keeps it beside the one of the library.
+- **Some names differ,** because a definition has no module: `LockedCondition` is `Threads.Condition`, `Event` is `Base.Event`, and `Lockable`, `Semaphore`, `acquire` and `release` are those of `Base`. A program that has a struct `Event` of its own keeps it beside the one of the library.
 - **An exception from outside** (`schedule(task, exception; error = true)`) ends the wait for a lock, for an event or for a timer. A task that waits for a condition takes its lock again before it gets the exception.
   A stop by a person does the same, and a lock that `lock(owned) do` took always goes back.
 - **A timer has a task of its own,** which starts at its first time. The time counts from the moment when the program makes the timer, so late timers call their functions in the order of their times, as in Julia. So a run with an open timer is no run in which each task waits. `close(timer)` ends the waits for it with an `EOFError`, and lets the other tasks run, as in Julia.
@@ -1283,6 +1342,25 @@ end
   only where they wait.
 - **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`
   and `empty!` of a channel.
+
+### A value with its lock
+
+A `Lockable` keeps a value together with the lock that protects it:
+
+```julia
+function count_word!(counts::Lockable{Dict{String,Int},ReentrantLock}, word::String)
+    lock(counts) do items                        # `items` is the dictionary
+        items[word] = get(items, word, 0) + 1
+    end
+end
+
+counts = Lockable(Dict{String,Int}())            # with a new lock
+```
+
+- **`lock(action, counts)`** gives the value to the function and returns its result. The lock goes back also after an exception.
+- **`counts[]`** is the value for the task that has the lock, as between `lock(counts)` and `unlock(counts)`. In each other task, it throws a `ConcurrencyViolationError`.
+- **A constant can not hold a value that changes,** also not with a lock ([constants](../compiler/language.md#constants)), and `NAME[]` of a constant is an empty list. So give the `Lockable` to the functions that need it.
+- **What is missing:** a lock of another type than `ReentrantLock`. Write `lock(counts) do items` for `@lock counts …`.
 
 ### Permits
 
@@ -1823,7 +1901,7 @@ These tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.
 [OpenNumberTextTest.jl](../../../test/OpenNumberTextTest.jl) for `parse` and `tryparse` with a type or a value that only the run knows, [NumberBaseTest.jl](../../../test/NumberBaseTest.jl) for their `base`,
 [JoinedTextTest.jl](../../../test/JoinedTextTest.jl) for the text that `error` and `Symbol` make from many values,
 [JoinedListTest.jl](../../../test/JoinedListTest.jl), [JoinedValueTest.jl](../../../test/JoinedValueTest.jl) and [JoinedPlaceTest.jl](../../../test/JoinedPlaceTest.jl) for `[a; b]`, [MatrixRowTest.jl](../../../test/MatrixRowTest.jl) for `[a b; c d]`,
-[MatrixFormTest.jl](../../../test/MatrixFormTest.jl) for `[f(r, c) for r in a, c in b]`, [CartesianIndexTest.jl](../../../test/CartesianIndexTest.jl) for the places of a matrix, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) and [MatrixItemsTest.jl](../../../test/MatrixItemsTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
+[MatrixFormTest.jl](../../../test/MatrixFormTest.jl) for `[f(r, c) for r in a, c in b]`, [CartesianIndexTest.jl](../../../test/CartesianIndexTest.jl) for the places of a matrix, [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!` and `copyto!`, [FlagListTest.jl](../../../test/FlagListTest.jl) for the lists of `true` and `false`, [SimilarTest.jl](../../../test/SimilarTest.jl) for `similar`, [CopyingTest.jl](../../../test/CopyingTest.jl) for `copyto!` with places, `map!` and `zeros`, [MatrixLibraryTest.jl](../../../test/MatrixLibraryTest.jl) for the matrices, [MatrixPlaceTest.jl](../../../test/MatrixPlaceTest.jl) and [MatrixItemsTest.jl](../../../test/MatrixItemsTest.jl) for the reads and the writes of many places of a matrix, [MatrixRandomTest.jl](../../../test/MatrixRandomTest.jl) for 2,000 random reads and writes of matrices,
 [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
 [ReverseLoopTest.jl](../../../test/ReverseLoopTest.jl) for the loops from the last item and the value of a filter, [IteratorSizeTest.jl](../../../test/IteratorSizeTest.jl) for what a collection says about its items and [CollectionSizeTest.jl](../../../test/CollectionSizeTest.jl) for what each collection of the library says about them, [NumberRangeTest.jl](../../../test/NumberRangeTest.jl) for the ranges of each type of whole numbers and for the places of a list,
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,

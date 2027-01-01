@@ -208,6 +208,11 @@ end
     @test only(errors_of("a = round(y; digits = y)")) == "the keyword `digits` of `round` needs Int, y gives Float64"
     @test only(errors_of("a = round(text; digits = 1)")) == "`round` needs a number, text gives String"
     @test only(errors_of("a = round(y; sigdigits = y)")) == "the keyword `sigdigits` of `round` needs Int, y gives Float64"
+    # A keyword with an error has no type, so the call gives no error of its own.
+    for call in ("round(y; digits = COUNT)", "round(y; sigdigits = COUNT)", "round(z; digits = COUNT)", "round(COUNT; digits = COUNT)", "string(x; base = COUNT)", "string(x; base = 16, pad = COUNT)"),
+        value in ("missing_name", "missing_name & 31", "missing_function(x)")
+        @test (call, unique(errors_of("a = $(replace(call, "COUNT" => value))"))) == (call, errors_of("a = $value"))
+    end
     for values in ("Int, y; digits = 1", "Int, y; sigdigits = 1", "y; base = 2", "y; digits = 1, sigdigits = 1", "; digits = 1", "; base = 2")
         @test only(errors_of("a = round($values)")) == "`round` takes only the keyword `digits` or `sigdigits` with one number, as in `round(x; digits = 2)`"
     end

@@ -201,10 +201,12 @@ function compute_method_result_type(program::Program, slot::Int, tree::Node)
     return ""
 end
 
-# The type that each method of a function gives, or 0 when a method can give each type. `hash` gives a `UInt64` and `isequal` a `Bool`, so a call has its type before the
+# The type that each method of a function gives, or 0 when a method can give each type. `hash` gives a `UInt64`, `isequal` a `Bool` and `string` a `String`, so a call has its type before the
 # check of the method. A method of a struct can then call the function for a value of an open type or for an array of such structs, which can select the method itself.
 function get_needed_result(tree::Node)
-    if tree.name != NAME_HASH && tree.name != NAME_ISEQUAL
+    if tree.name == NAME_STRING_CALL
+        return NAME_STRING
+    elseif tree.name != NAME_HASH && tree.name != NAME_ISEQUAL
         return 0
     end
     count = 0
@@ -5838,15 +5840,43 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
 end
 
 # The type of `"$a: $b"` and of `string(a, b)`.
-function find_joined_text_type!(checker::FunctionChecker, node::Node)
-    check_text_parts!(checker, node.children, find_argument_types!(checker, node))
+function find_joined_text_type!(checker::FunctionChecker, node::Node)::Int
+    types = find_argument_types!(checker, node)
+    put_own_text!(checker, node.children, types, find_only_value(checker.program.names, node))
+    check_text_parts!(checker, node.children, types)
     return NAME_STRING
+end
+
+# The place of the only value of a text, or 0. The tree of `"$x"` has an empty text on each side of the value.
+function find_only_value(names::TextTable, node::Node)
+    values = node.children
+    if node.kind != NODE_JOINED_TEXT
+        return length(values) == 1 ? 1 : 0
+    end
+    return length(values) == 3 && get_text(names, values[1].name) == "" && get_text(names, values[3].name) == "" ? 2 : 0
+end
+
+# Put the call of a method of `Base.string` in the place of the only value of a text, when a method of the program can take the value. As in Julia, `"$x"` and `string(x)` call this method, and a text with
+# more values prints each one.
+function put_own_text!(checker::FunctionChecker, values::Vector{Node}, types::Vector{Int}, place::Int)::Nothing
+    program = checker.program
+    if place == 0 || types[place] == 0 || is_text_part(types[place]) || !can_have_method(program, types[place]) ||
+       length(list_own_prints(program, get_slot!(program.names, NAME_STRING_CALL, [types[place]]))) == 0
+        return nothing
+    end
+    text = make_inner_node(values[place], NODE_CALL, NAME_STRING_CALL, [values[place]])
+    find_selected_type!(checker, text, [types[place]])
+    text.type = NAME_STRING
+    values[place] = text
+    types[place] = NAME_STRING
+    return nothing
 end
 
 # Put one text in the place of the values of a call, as `string` makes it from them: `error("no row ", index)` becomes `error(string("no row ", index))`, as in Julia. `types` are the types of
 # the values.
 function join_call_values!(checker::FunctionChecker, node::Node, types::Vector{Int})
     text = make_inner_node(node, NODE_CALL, NAME_STRING_CALL, node.children)
+    put_own_text!(checker, text.children, types, find_only_value(checker.program.names, text))
     check_text_parts!(checker, text.children, types)
     text.type = NAME_STRING
     node.children = [text]
@@ -6083,8 +6113,8 @@ function find_rounded_type!(checker::FunctionChecker, node::Node, types::Vector{
     digits = get_argument(node.children[2])
     type = types[1]
     digits_type = types[2]
-    if is_open_type(program, digits_type) || digits_type != NAME_INT && is_integer_type(digits_type)
-        # As in Julia, each whole number can be the count of the digits.
+    if digits_type != 0 && (is_open_type(program, digits_type) || digits_type != NAME_INT && is_integer_type(digits_type))
+        # As in Julia, each whole number can be the count of the digits. A count with an error, such as a missing name, has no type.
         word = make_inner_node(node, NODE_TEXT, get_number!(names, keyword), Node[])
         word.type = NAME_STRING
         digits = make_inner_node(node, NODE_CALL, get_number!(names, "%take_digit_count"), [digits, word])

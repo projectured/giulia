@@ -207,6 +207,19 @@ function test_binder_keeps_the_brackets_of_a_joined_list()
     return find_part(kept.content, "return ([a; b], Int[a; b], [a; lists...], [a;], vcat(a, b), ", 1) > 0
 end
 
+# The functions of `≈`, `⊼`, `⊽` and `∉` have no number either, because the sign has no place for it.
+function test_binder_keeps_a_letter_for_a_function()
+    bound = make_bound_program(make_program())
+    line = "return (a ⊼ 1, a ⊽ 1, nand(a, 1), b ≈ 1.0 < 3.0, isapprox(b, 1.0), a ∉ [1], a .⊼ 1)"
+    texts = ["function Base.isapprox(a::Float64, b::Float64)\n    return a == b\nend", "function Base.nand(a::Int, b::Int)\n    return ~(a & b)\nend", "function Base.nor(a::Int, b::Int)\n    return ~(a | b)\nend",
+             "function Base.:(∉)(a::X, items::I) where {X, I}\n    return false\nend", combine_texts(["function f(a::Int, b::Float64)\n    ", line, "\nend"])]
+    if edit_text!(bound, join_texts(texts, "\n\n"), false) != ""
+        return false
+    end
+    kept = load_thing!(bound, load_thing!(bound, find_things(bound, "f")[1]).members[1])
+    return find_part(kept.content, line, 1) > 0
+end
+
 function test_binder_keeps_the_brackets_of_a_matrix()
     bound = make_bound_program(make_program())
     text = "function f(a::Int, b::Int)\n    return ([a b; b a], Int[a b], [x + y for x in 1:a, y in 1:b])\nend"

@@ -423,8 +423,9 @@ function has_written_type(node::Node)
 end
 
 # Whether an assignment to a tuple writes the type of a place, as in `name, other::Int = value`. A list after the value has the type of each place, or a `NODE_NONE`.
+# The check puts the call of `LIST_ELEMENTS` into the same place when the value has an open type.
 function has_typed_places(node::Node)
-    return node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_TUPLE && length(node.children) == 3
+    return node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_TUPLE && length(node.children) == 3 && node.children[3].kind == NODE_LIST
 end
 
 # The place before the `=` of an assignment to a tuple as the text has it, with the written types in it.
@@ -838,7 +839,7 @@ end
 
 # Whether the call of a function is only a value and no statement, because its name is an operator. `x |> f` calls `f`, so it can be a statement as `f(x)`.
 function is_value_operator(name::Int)
-    return name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_PIPE
+    return name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_PIPE || name == NAME_ELEMENT_SIGN
 end
 
 # Whether a checked node is the empty list `kind[]` of a type that is a value, such as `typeof(item)[]`. The first child is this value, and in each other empty list it is a type.

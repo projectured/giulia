@@ -39,8 +39,9 @@ const NUMBER_FUNCTIONS = """
     end
     """
 
-"Signs of a zero and of the smallest number of a type, sums that pass the limit of the type of their numbers, sums of a mix of types, sums of no numbers, and sums of a range, which Julia takes from the ends of the range."
-const LIMIT_CALLS = ["abs(typemin(Int8))", "abs(-0.0f0)", "sign(-0.0f0)", "signbit(-0.0f0)", "copysign(0.0f0, -0.0)", "flipsign(typemin(Int16), -1)", "sum((-5, UInt8(3)))", "sum(Int16[30000, 30000])", "sum(UInt16[60000, 60000])", "sum(Int8[100, 100])", "sum((UInt8(200), Int32(3)))", "sum(Int8[-3, 5]; init = UInt8(0))", "sum(Int8[100, 100]; init = Int8(0))",
+"The bits that two whole numbers do not have, signs of a zero and of the smallest number of a type, sums that pass the limit of the type of their numbers, sums of a mix of types, sums of no numbers, and sums of a range, which Julia takes from the ends of the range."
+const LIMIT_CALLS = ["nand(0x0f, Int8(-3))", "nor(true, false)", "0x0f ⊼ 0x35", "true ⊽ 5", "typemin(Int) ⊼ -1", "Int32(7) ⊽ 0x0003", "nand(true, true)", "map(x -> x ⊼ 0x03, Any[0x0f, true, 9])[1]", "map(⊽, [1, 2], [4, 8])[2]",
+                     "abs(typemin(Int8))", "abs(-0.0f0)", "sign(-0.0f0)", "signbit(-0.0f0)", "copysign(0.0f0, -0.0)", "flipsign(typemin(Int16), -1)", "sum((-5, UInt8(3)))", "sum(Int16[30000, 30000])", "sum(UInt16[60000, 60000])", "sum(Int8[100, 100])", "sum((UInt8(200), Int32(3)))", "sum(Int8[-3, 5]; init = UInt8(0))", "sum(Int8[100, 100]; init = Int8(0))",
                      "sum(UInt8[200, 100]; init = Int8(-1))", "sum(Int8[])", "sum(UInt16[])", "sum(Float32[])",
                      "sum(0x64:0xff)", "sum(0x04:0x02)", "sum(0x07:0x07)", "sum(Int32(2147483646):Int32(2147483647))", "sum(x -> x, 0x02:0x04)", "sum(1:100)", "sum(-7:9)", "sum(4:2)", "sum(1:typemax(Int))", "sum(typemin(Int):(typemin(Int) + 7))", "sum((typemax(Int) - 4):typemax(Int))",
                      "sum(Int32(-9):Int32(40))", "sum(eachindex([5, 6, 7]))", "sum(1:3; init = 0.7)", "sum(x for x in 1:typemax(Int))", "sum((x for x in 1:3); init = 0.7)", "sum(x for x in Int32(4):Int32(2))", "sum(0x02:0x04; init = 0x01)", "sum(0x02:0x04; init = 1.5)", "sum(Any[0x02:0x04][1])", "sum(x for x in 0x02:0x04)",

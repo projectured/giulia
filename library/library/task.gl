@@ -422,3 +422,35 @@ function start_sleeper₅₇₉₀(timer::Timer, seconds::Float64)
     Base._wait2(seconds, sleeper)
     return nothing
 end
+
+# A value with a lock. Julia calls it `Base.Lockable`. `lockable[]` gives the value only to the task that has the lock.
+struct Lockable₅₉₀₂₈{T, L<:ReentrantLock}
+    value₅₉₀₂₉::T
+    lock₅₉₀₃₀::L
+end
+
+function Lockable₅₉₀₂₈(value::T)::Lockable{T,ReentrantLock} where {T}
+    return Lockable{T,ReentrantLock}(value, ReentrantLock())
+end
+
+function Base.getindex(lockable::Lockable{T,L})::T where {T, L}
+    check_lock(lockable.lock)
+    return lockable.value
+end
+
+function trylock₆₅(lockable::Lockable{T,L})::Bool where {T, L}
+    return trylock(lockable.lock)
+end
+
+function lock₆₆(lockable::Lockable{T,L}) where {T, L}
+    return lock(lockable.lock)
+end
+
+# The function gets the value.
+function lock₆₆(action::Function, lockable::Lockable{T,L}) where {T, L}
+    return lock(() -> action(lockable.value), lockable.lock)
+end
+
+function unlock₆₈(lockable::Lockable{T,L}) where {T, L}
+    return unlock(lockable.lock)
+end

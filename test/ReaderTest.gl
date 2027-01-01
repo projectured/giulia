@@ -691,16 +691,20 @@ end
 function test_reader_refuses_a_print_method_without_a_type_of_the_program()
     show_part = "the second argument of a method of `Base.show`"
     print_part = "the second argument of a method of `Base.print`"
+    text_part = "the argument of a method of `Base.string` needs a struct or an abstract type of the program, so that each value of the language has one print"
     return are_refused([
         make_refused_signature("Base.show(io::IO, x::Function)", combine_texts([show_part, " needs a struct or an abstract type of the program"])),
         make_refused_signature("Base.show(io::Row, x::Int)", show_part), make_refused_signature("Base.show(io::IO, x::Int)", show_part),
-        make_refused_signature("Base.print(io::IO, x::Union{Row,Function})", print_part)])
+        make_refused_signature("Base.print(io::IO, x::Union{Row,Function})", print_part),
+        make_refused_signature("Base.string(x::Int)", text_part), make_refused_signature("Base.string(x)", text_part), make_refused_signature("Base.string(x::T) where {T}", text_part)])
 end
 
 function test_reader_refuses_a_print_method_with_a_wrong_count_of_arguments()
     return are_refused([
         make_refused_signature("Base.print(x::Row)", "a method of `Base.print` has two arguments, as in `Base.print(io::IO, label::Label)`"),
-        make_refused_signature("Base.show(io::IO, x::Row; y::Int = 1)", "has two arguments, as in")])
+        make_refused_signature("Base.show(io::IO, x::Row; y::Int = 1)", "has two arguments, as in"),
+        make_refused_signature("Base.string(x::Row, y::Row)", "a method of `Base.string` has one argument, as in `Base.string(label::Label)::String`"),
+        make_refused_signature("Base.string()", "has one argument, as in"), make_refused_signature("Base.string(x::Row; pad::Int = 1)", "has one argument, as in")])
 end
 
 # A type with braces belongs to the program when the name before them does, and a type parameter when its limit does.

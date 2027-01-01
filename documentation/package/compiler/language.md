@@ -213,6 +213,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
   places where these types do not fit. Such a place is no error: the run stops there with the exception of Julia, and each definition that leads to it gets a warning.
   With a tuple as the value, `value[3]` and `a, b = value` throw a `BoundsError` when the tuple has too few parts, and `value + 1` throws a `MethodError`. Before the exception, `a` gets its part, as in Julia.
   The default value of a keyword can be such a place. The call then computes each default value, and stops with a `MethodError`, as in Julia.
+  When two parts of a value have such a place, the run stops at the one that Julia computes first, also when this place is in a closure that the part calls.
   The default value of an argument of a closure can be such a place too. Only a call that leaves out the argument stops there. When the value does not fit the written type of the argument, the call stops with a `MethodError`.
 - **An own method of an operation** can have type parameters. The argument that makes it a method of the program is then a type such as `Box{T}`, or a type parameter with a limit such as
   `T<:Item`. `function Base.length(x::T) where {T}` is an error, because it takes each value.
@@ -798,6 +799,8 @@ unsafe_store!(rows, Row(row.count + Cint(1), row.next), 2)
 - **No check.** A read of a wrong address ends the run with the outcome `crashed`, as a fault in a C function does. Only `unsafe_string` of the null address is
   an exception, the `ArgumentError` of Julia. The address can be at each byte.
 - **The result is a value of the program.** A text and a struct are copies, and they keep no memory of C alive.
+- **A method can take each address,** with a type parameter as in `read_first(address::Ptr{T}) where {T}`. The check must know the type of the address. A call that selects such a method by an
+  address in the place of an open type ends the run, because the process does not know the `T`. A plain `Ptr` is no type.
 - **The result of a test that reached one of the three functions can be old,** as that of one that reached a C function without the pure declaration
   ([decision 147](../../design/architecture-decisions.md#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
 - **The facts.** A read changes nothing and is no effect outside. `unsafe_store!` changes the memory of C, where a value of the program can be too. So a method
@@ -847,13 +850,18 @@ from one form to the other compiles nothing and runs no test ([decision 241](../
 | `for i in 1:3, j in 1:2` … `end` | a loop in a loop, where a `break` ends both |
 | `for i = 1:3` | `for i in 1:3` |
 | `a ≤ b`, `a ≥ b`, `a ≠ b` | `a <= b`, `a >= b`, `a != b` |
+| `a ⊻ b`, `a ⊼ b`, `a ⊽ b` | `xor(a, b)`, `nand(a, b)`, `nor(a, b)` |
+| `a ≈ b`, `a ∈ b`, `a ∉ b` | `isapprox(a, b)`, `a in b`, `!(a in b)` |
 | `2x`, `2(x + 1)` | `2 * x`, `2 * (x + 1)` |
 | `0x1f`, `0b101`, `0o17` | `UInt8(31)`, `UInt8(5)`, `UInt8(15)` |
 | `@inbounds items[1]`, `@inline f(x)` | `items[1]`, `f(x)` |
 
 - **A short method** gives the value after its `=`. An assignment or a call of a function without a value gives none, as in `reset!(box) = (box.count = 0)`, and a use of the result is then an error. A `where` behind a result type belongs to this type in Julia, so `f(x)::Int where {T} = x`
   is an error; write this method with `function`.
-- **A chain** can have each comparison: `<`, `<=`, `>`, `>=`, `==`, `!=`, `===`, `!==`, `<:`, `in`, `isa`, and the three signs. A comparison after a wrong one does not run.
+- **A letter for a function** has the rank of Julia: `⊻` and `⊽` bind as `+`, `⊼` as `*`, and `≈`, `∈` and `∉` are comparisons. Each one can have a dot, as in `bytes .⊻ 0x36`, and `total ⊻= x` is `total = total ⊻ x`.
+  Only between two values does the text keep the letter: the store shows `reduce(⊻, items)` as `reduce(xor, items)`. An own method has the name of the function, as in `function Base.xor(a::Mark, b::Mark)`. `∉` is the name of its function.
+  The library has the functions `Base.isapprox`, `Base.nand`, `Base.nor` and `∉`. Their names have no number, as that of `Base.vcat`, because the letter has no place for one.
+- **A chain** can have each comparison: `<`, `<=`, `>`, `>=`, `==`, `!=`, `===`, `!==`, `<:`, `in`, `isa`, `≈`, `∈`, `∉`, and the three signs. A comparison after a wrong one does not run.
 - **A loop with more variables** goes through the last list for each value of the first one. A `break` ends the whole loop, and a `continue` goes to the next value of the last variable. No statement and no `catch` can
   give the variable of a list before the last one a new value, because Julia gives it its value again in each pass.
 
@@ -1381,6 +1389,8 @@ end
 
 - **An own `show` counts in each place:** in an array, in a tuple, in the field of another struct, in `"$label"` and in a value of the type `Any`. An own `print` counts only where a program prints the value itself, as in Julia.
 - **A method has two arguments,** and the second one takes only structs and abstract types of the program. So a value of the language has one print in each program.
+- **An own `string` is the text of one value,** as in `Base.string(label::Label) = label.name`. It has one argument and gives a `String`. `string(label)`, `"$label"`, `error(label)` and `map(string, labels)` call it. Each text
+  with more values, such as `string(label, 1)` and `"the $label"`, has the print of each value, and so have `print(io, label)` and `join(labels)`. The rule is that of Julia.
 - **An own `show`, `print` or `showerror` gives no value.** Each `return` in it computes its value, and the value goes away, as in `Base.show(io::IO, pair::Pair) = (print(io, "<"); show(io, pair.left))` and
   `return isempty(label.name) || print(io, label.name)`. So a `show` can call the `show` of its parts without a written result type. In Julia, no caller reads the value.
 - **An own `show` can have type parameters,** as in `Base.show(io::IO, box::Box{T}) where {T}`. It takes the values that it takes in Julia, also a value of an open type, such as `Any`,
@@ -2013,7 +2023,7 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
 
 ### A function of the language as a value
 
-These functions take no method of a program, and each of them is a value, as in Julia:
+Each of these functions is a value, as in Julia. Only `string` takes [methods of a program](#the-print-of-a-value):
 
 | Functions | The values of a call |
 | --- | --- |
@@ -3791,6 +3801,7 @@ end
 | ``the state of `iterate` needs Int, the value gives String`` | `iterate([1], "a")` |
 | ``there is no method ∘(Turn, Int); `f ∘ g` needs a method of the program, …``, and the same for `\|>`, `=>`, `in`, `:`, `lastindex` and `eachindex` | one of these signs or functions, without a method of the program for its values |
 | ``there is no method !(Function); the opposite of a function needs a method of the program, …`` | `!` of a function, without a method of the program for it |
+| ``a method of `Base.string` has one argument, as in `Base.string(label::Label)::String`; …`` | an own method of `string` with another number of arguments, or with a keyword |
 | ``a method of `Base.setindex!` has the object, the new value and then the parts of the index`` | an own method of `setindex!` with fewer than two arguments |
 | ``a method of `Base.getproperty` has a struct or an abstract type of the program and then the type Symbol, …`` | an own method of `getproperty` or `setproperty!` with other arguments |
 | ``Label has no field depth, and its `getproperty` always throws for this name`` | the use of a name for which the own method gives no value |
@@ -4231,7 +4242,7 @@ end
   [code for a macro](#macros).
 - `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, and a comment in `$(…)` are refused, and
   Julia reads them. A program writes `"$(a)é"`.
-- A program can write no method of `string`, `repr` or `println`. In Julia, a method of `print` is the way to all of them.
+- A program can write no method of `repr` or `println`, and one of `string` takes one value and no keyword. In Julia, a method of `print` is the way to all of them.
 - `x = println(a)` is refused, where Julia gives `nothing`.
 - `print(a, b)` and `println(a, b)` without an output write all texts in one piece. So when an own `show` throws, nothing of the call goes out, and when it prints a line itself, this line comes before the
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.
@@ -4251,6 +4262,7 @@ end
 - A method inside a struct that does not call `new` is a method of the struct as one outside of it, so a struct without a line `global` keeps its default constructor.
   Julia gives such a struct no default constructor, so only a call that stops in Julia gives another result.
 - A program can not have a function with the name `new`, because `new` is a function of the language. Julia allows it outside of a struct.
+- A program can not have an own `vcat`, `which` or `Missing`, or another definition with a name of the language. Julia allows it, and the own definition hides the one of `Base`. A method such as `Base.vcat(first::A) where {A}` is allowed ([decision 376](../../design/architecture-decisions.md#376-load-refuses-a-definition-with-a-name-of-the-language-and-later-an-own-definition-hides-it)).
 - A `struct` that can not change has [no empty field](#a-field-without-a-value) that is or holds an address. Julia allows it.
 - A `mutable struct` has no field with its own type: `next::Node` in `Node` gives the error `Node holds itself`. In Julia, `new()` can leave such a field empty and fill it later. `next::Union{Nothing,Node}` is possible.
 - A call with values of open types calls the run process each time, also when its table has the row. Part 6 of

@@ -49,10 +49,10 @@ ask_program(["list", "color"])                 # the definitions with this text
 
 | The first edit | Its branch |
 | --- | --- |
-| without a name | the branch of the file |
-| without a name, and the branch of the file is gone, or has another program than the file, or is `main`, or has the setting `tests` or `git` | a new branch, whose name is that of the file and a number: `editor-1`, or `editor-2` when there is an `editor-1` |
+| without a name | the branch of the file, also `main` |
+| without a name, and the branch of the file is gone, or has another program than the file, or has the setting `tests` or `git` | a new branch, whose name is that of the file and a number: `editor-1`, or `editor-2` when there is an `editor-1` |
 | with a name that no branch has | a new branch with this name |
-| with the name of the branch of the file | this branch, also `main`. It is refused when the branch has another program than the file. |
+| with the name of the branch of the file | this branch. It is refused when the branch has another program than the file. |
 | with the name of another branch | none, because the edit is refused |
 
 - **A new branch starts from the program of the file.** The edits of others stay in their branches.

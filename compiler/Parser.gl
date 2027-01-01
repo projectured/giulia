@@ -931,7 +931,7 @@ function make_local_function(text::String, node::Node)::Node
         result_type = target.children[2]
         target = target.children[1]
     end
-    if !is_named_call(target) || target.name >= FIRST_SIGN && target.name <= LAST_SIGN || has_module_name(target.name)
+    if !is_named_call(target) || target.name >= FIRST_SIGN && target.name <= LAST_SIGN || is_letter_operator(target.name) || has_module_name(target.name)
         return node
     elseif is_semicolon_list(text, target)
         # The parser makes a call from `[a; b]` and from `items[a;]`, and no text there names a function.
@@ -2059,7 +2059,7 @@ function parse_prefix!(parser::Parser)::Node
     end
     take_token!(parser)
     next = get_token(parser)
-    if get_letter_sign(parser.text, start.first) != 0
+    if has_comparison_letter(parser, start, 0)
         if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
             parse_arguments!(parser)
         end
@@ -2185,7 +2185,7 @@ function parse_dotted_prefix!(parser::Parser, start::Token)::Node
     next = get_token(parser)
     if is_value_end(next)
         return finish_other(parser, start, DOTTED_VALUE_FORM)
-    elseif get_letter_sign(parser.text, start.first + 1) != 0
+    elseif has_comparison_letter(parser, start, 1)
         if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
             parse_arguments!(parser)
         end
@@ -2221,7 +2221,7 @@ end
 
 # Whether a sign starts a value by itself, and is not an operator before a value.
 function is_bracket_or_other_start(name::Int)
-    return name >= NAME_QUOTE_SIGN && name != NAME_WHERE || name == NAME_COLON || name == NAME_DOT || name == NAME_DOTS || name == NAME_ARROW
+    return name >= NAME_QUOTE_SIGN && name < NAME_WHERE || name == NAME_COLON || name == NAME_DOT || name == NAME_DOTS || name == NAME_ARROW
 end
 
 function is_prefix_operator(name::Int)
@@ -3827,12 +3827,17 @@ end
 
 # Whether a sign is one that `:` makes a symbol of, as in Julia: an operator such as `+` or `in`, or another sign such as `=`, `.`, `->` or `...`.
 function is_symbol_sign(name::Int)
-    return name >= FIRST_SIGN && name <= NAME_NOT && name != NAME_OR_ASSIGN && name != NAME_AND_ASSIGN && name != NAME_QUESTION
+    return name >= FIRST_SIGN && name <= NAME_NOT && name != NAME_OR_ASSIGN && name != NAME_AND_ASSIGN && name != NAME_QUESTION || name >= NAME_XOR_ASSIGN && name <= NAME_NOT_ELEMENT
+end
+
+# Whether the text of a token has `≤`, `≥` or `≠`, behind a dot for the distance 1. Its name is that of `<=`, `>=` or `!=`.
+function has_comparison_letter(parser::Parser, token::Token, distance::Int)
+    return token.name <= LAST_SIGN && get_letter_sign(parser.text, token.first + distance) != 0
 end
 
 # Whether a token is such a sign. `≤` is another symbol than `<=`.
 function is_symbol_token(parser::Parser, token::Token)
-    return token.kind == TOKEN_SIGN && is_symbol_sign(token.name) && get_letter_sign(parser.text, token.first) == 0
+    return token.kind == TOKEN_SIGN && is_symbol_sign(token.name) && !has_comparison_letter(parser, token, 0)
 end
 
 # Whether a name is a keyword or a sign, so it can be a symbol and not the name of a field.
@@ -5264,7 +5269,7 @@ end
 
 # The function of the name or of the operator after a `:`, or 0 for another token.
 function get_symbol_name(parser::Parser, token::Token)
-    if get_letter_sign(parser.text, token.first) != 0
+    if has_comparison_letter(parser, token, 0)
         return 0
     elseif token.kind == TOKEN_NAME || token.kind == TOKEN_SIGN && (is_operator(token.name) || token.name == NAME_NOT)
         return get_sign_function(token.name)

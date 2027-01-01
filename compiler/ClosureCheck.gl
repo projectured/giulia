@@ -432,7 +432,7 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
                 return keep_call_type!(call, find_run_struct_type!(checker, call, call.name))
             end
             return keep_call_type!(call, find_method_call_type!(checker, call))
-        elseif !is_operator_function(call.name)
+        elseif !is_operator_function(call.name) || call.name == NAME_NOT_ELEMENT
             return keep_call_type!(call, find_call_type!(checker, call))
         elseif is_fixed_operator(call.name) && is_operator_count(call.name, length(call.children))
             return keep_call_type!(call, find_operation_type!(checker, call))

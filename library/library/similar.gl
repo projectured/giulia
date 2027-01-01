@@ -1,0 +1,66 @@
+# An array of the kind of another array, without items.
+
+# An array of the type `T`, or of the item type of `items`, with the size of `items` or another size. A place has no item yet, so a read of it throws an `UndefRefError`. A number is 0 there, where Julia gives any bits. Each size has a type parameter, because a value of the type `Integer` or `Tuple` alone has its type only in the run.
+# A program gives its own array type a method for `(items, type, size)`, as in Julia, because each other method calls that one.
+function similar₅₉₀₀₂(items::A) where {T, A<:AbstractArray{T}}
+    return similar(items, T, size(items))
+end
+
+function similar₅₉₀₀₂(items::A, ::Type{T}) where {A<:AbstractArray, T}
+    return similar(items, T, size(items))
+end
+
+function similar₅₉₀₀₂(items::A, size::S) where {T, A<:AbstractArray{T}, S<:Tuple}
+    return similar(items, T, size)
+end
+
+function similar₅₉₀₀₂(items::A, count::C) where {T, A<:AbstractArray{T}, C<:Integer}
+    return similar(items, T, (Int(count),))
+end
+
+function similar₅₉₀₀₂(items::A, height::H, width::W) where {T, A<:AbstractArray{T}, H<:Integer,
+        W<:Integer}
+    return similar(items, T, (Int(height), Int(width)))
+end
+
+function similar₅₉₀₀₂(items::A, ::Type{T}, count::C) where {A<:AbstractArray, T, C<:Integer}
+    return similar(items, T, (Int(count),))
+end
+
+function similar₅₉₀₀₂(items::A, ::Type{T}, height::H, width::W) where {A<:AbstractArray, T,
+        H<:Integer, W<:Integer}
+    return similar(items, T, (Int(height), Int(width)))
+end
+
+function similar₅₉₀₀₂(items::A, ::Type{T}, size::S) where {A<:AbstractArray, T, S<:Tuple}
+    return make_empty_array(T, size)
+end
+
+# The same with the type of the new array in place of an array.
+function similar₅₉₀₀₂(::Type{Vector{T}}, count::C) where {T, C<:Integer}
+    return Vector{T}(undef, Int(count))
+end
+
+# Flags give flags, and a part of an array gives what the whole array gives. The array of a part can be a part too. So the last method must write its result type, and the one before it gives the exact type.
+function similar₅₉₀₀₂(flags::F, ::Type{Bool}, size::S) where {F<:Union{BitMatrix,BitVector},
+        S<:Tuple}
+    return falses(size...)
+end
+
+function similar₅₉₀₀₂(part::Union{SubArray{E,P,I},SubMatrix{E,P,I,J}}, ::Type{T}, size::S) where {E,
+        P<:Union{Array,BitMatrix,BitVector}, I, J, T, S<:Tuple}
+    return similar(part.parent, T, size)
+end
+
+function similar₅₉₀₀₂(part::P, ::Type{T},
+                      size::S)::AbstractArray{T} where {P<:Union{SubArray,SubMatrix}, T, S<:Tuple}
+    return similar(part.parent, T, size)
+end
+
+function make_empty_array₅₉₀₀₃(::Type{T}, size::Tuple{Int})::Vector{T} where {T}
+    return Vector{T}(undef, size[1])
+end
+
+function make_empty_array₅₉₀₀₃(::Type{T}, size::Tuple{Int,Int})::Matrix{T} where {T}
+    return Matrix{T}(undef, size)
+end

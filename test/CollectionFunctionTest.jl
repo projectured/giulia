@@ -118,6 +118,8 @@ const COLLECTION_PROGRAM = """
                      () -> isapprox(a, b; atol = 0), () -> isapprox(a, b; rtol = 1), () -> isapprox(number, b), () -> isapprox(a, number; atol = limit), () -> isapprox(number, Float64(number)), () -> isapprox(Float64(number), other),
                      () -> isapprox(Float32(a), b), () -> isapprox(a, Float32(b)), () -> isapprox(Float32(a), a), () -> isapprox(Float32(a), b; atol = limit), () -> isapprox(a, Float32(b); rtol = limit, nans = true),
                      () -> isapprox(number, other), () -> isapprox(number, other; atol = 3), () -> isapprox(number, other; atol = other), () -> isapprox(open_value(a), open_value(b)), () -> isapprox(open_value(number), open_value(b); atol = open_value(limit)),
+                     () -> isapprox(Float32(a), Float32(b)), () -> isapprox(Float32(a), Float32(b); atol = limit), () -> isapprox(Float32(a), Float32(b); rtol = limit), () -> isapprox(Float32(a), Float32(b); rtol = Float32(limit), nans = true),
+                     () -> a ≈ b, () -> Float32(a) ≈ Float32(b), () -> open_value(a) ≈ open_value(b), () -> open_value(Float32(a)) ≈ open_value(Float32(b)), () -> Float32(a) ≈ a <= b, () -> !(number ≈ b),
                      () -> isinteger(a), () -> isinteger(limit), () -> isinteger(number), () -> isinteger(open_value(a)), () -> isinteger(Float64(number)), () -> isinteger(Float32(number) / 2), () -> isinteger(open_value(Float32(b)))]
             push!(texts, try_call(call))
         end

@@ -2,7 +2,7 @@
 # of `FIXED_NAMES`: the keywords, the types, the floats with a name, the functions of the language, the names
 # with a role in one place, and the operators by their rank. A test compares each constant `NAME_…` with the list.
 
-const FIXED_NAMES = "baremodule begin break catch const continue do else elseif end export false finally for function global if import let local macro module quote return struct true try using while Int UInt8 Int32 UInt32 UInt64 Int8 Int16 UInt16 Float64 Float32 Char Symbol Bool String Ptr{UInt8} Nothing DataType UnionAll Union Core.TypeofBottom Any Vector Ptr Tuple NTuple Type Val nothing Cvoid Cint Cuint Cshort Cushort Clong Culong Clonglong Culonglong Cchar Cuchar Csize_t Cssize_t Cfloat Cdouble UInt Colon Number Real Integer Signed Unsigned AbstractFloat AbstractString AbstractChar Core.AnyType AbstractArray AbstractVector AbstractMatrix Array Matrix Function NamedTuple WeakRef Missing Exception ErrorException BoundsError StringIndexError DivideError InexactError DomainError ArgumentError MethodError UndefKeywordError Base.CodePointError{UInt32} Base.InvalidCharError{Char} StackOverflowError FieldError ConditionError TypeError UndefRefError OverflowError InterruptException TaskFailedException MissingFormError UndefVarError Base.Backtrace Task Base.Condition IO IOBuffer IOContext Inf NaN Inf32 NaN32 C_NULL length push! pop! popfirst! copy codeunit ncodeunits div rem xor typeof error fix_address! free_address! GC.gc objectid ismutable isbits eachindex enumerate zip hasmethod invoke getfield setfield! isdefined hasfield fieldtype fieldnames fieldcount getproperty setproperty! hasproperty propertynames nameof supertype get_type_without_braces promote_type isabstracttype isconcretetype isstructtype ismutabletype isbitstype subtypes list_argument_types uniontypes stop_at_missing_form reinterpret sqrt round getindex setindex! isless isequal hash iterate lastindex convert Base._new_struct Base.Generator Base.Filter Base.Flatten new ccall throw rethrow catch_backtrace with ScopedValue string unsafe_load unsafe_store! unsafe_string wait fetch notify schedule yield current_task @async disable_sigint sleep time time_ns Base.isempty Base._wait2 errormonitor print println parse tryparse rand Random.seed! call_system write Base.take! Base.get %append_text %drop show repr showerror %shown %text %type_name %call_name %end_text %ask %part %part_name %part_type cmd_gen r_str s_str %change %needed_type %short %braces applicable %applicable %has_method %signature which %placed %converted run_in_arena make_beside place_beside search_arena set_search_limit! @spawn %jl_set_task_tid %type_parameters Base._empty_items! GC.@preserve mutable abstract primitive type requires provides declares noinline keeps restrictions maintains precompile vcat typed_vcat Base._find_rule_shape Base._shape_rule_items Base._find_zip_places Base._join_rows Base._join_typed_rows Base.parse Base.tryparse Base.broadcastable Base._get_dotted_item Base._get_dotted_shape Base._find_dotted_range Base._finish_dotted_call Base._assign_dotted! Base.dotview Base._take_dotted_value Base._find_stored_shape = += -= *= /= //= \\= ^= %= ÷= |= &= \$= <<= >>= >>>= ||= &&= := ~ => ? --> <-- <--> || && < > <= >= == != === !== <: >: in isa <| |> : .. + - | ++ * / % ÷ ∘ & \\ // << >> >>> ^ :: -> ... . ! ' \$ @ ( ) [ ] { } , ; -- ** where"
+const FIXED_NAMES = "baremodule begin break catch const continue do else elseif end export false finally for function global if import let local macro module quote return struct true try using while Int UInt8 Int32 UInt32 UInt64 Int8 Int16 UInt16 Float64 Float32 Char Symbol Bool String Ptr{UInt8} Nothing DataType UnionAll Union Core.TypeofBottom Any Vector Ptr Tuple NTuple Type Val nothing Cvoid Cint Cuint Cshort Cushort Clong Culong Clonglong Culonglong Cchar Cuchar Csize_t Cssize_t Cfloat Cdouble UInt Colon Number Real Integer Signed Unsigned AbstractFloat AbstractString AbstractChar Core.AnyType AbstractArray AbstractVector AbstractMatrix Array Matrix Function NamedTuple WeakRef Missing Exception ErrorException BoundsError StringIndexError DivideError InexactError DomainError ArgumentError MethodError UndefKeywordError Base.CodePointError{UInt32} Base.InvalidCharError{Char} StackOverflowError FieldError ConditionError TypeError UndefRefError OverflowError InterruptException TaskFailedException MissingFormError UndefVarError Base.Backtrace Task Base.Condition IO IOBuffer IOContext Inf NaN Inf32 NaN32 C_NULL length push! pop! popfirst! copy codeunit ncodeunits div rem xor typeof error fix_address! free_address! GC.gc objectid ismutable isbits eachindex enumerate zip hasmethod invoke getfield setfield! isdefined hasfield fieldtype fieldnames fieldcount getproperty setproperty! hasproperty propertynames nameof supertype get_type_without_braces promote_type isabstracttype isconcretetype isstructtype ismutabletype isbitstype subtypes list_argument_types uniontypes stop_at_missing_form reinterpret sqrt round getindex setindex! isless isequal hash iterate lastindex convert Base._new_struct Base.Generator Base.Filter Base.Flatten new ccall throw rethrow catch_backtrace with ScopedValue string unsafe_load unsafe_store! unsafe_string wait fetch notify schedule yield current_task @async disable_sigint sleep time time_ns Base.isempty Base._wait2 errormonitor print println parse tryparse rand Random.seed! call_system write Base.take! Base.get %append_text %drop show repr showerror %shown %text %type_name %call_name %end_text %ask %part %part_name %part_type cmd_gen r_str s_str %change %needed_type %short %braces applicable %applicable %has_method %signature which %placed %converted run_in_arena make_beside place_beside search_arena set_search_limit! @spawn %jl_set_task_tid %type_parameters Base._empty_items! GC.@preserve mutable abstract primitive type requires provides declares noinline keeps restrictions maintains precompile vcat typed_vcat Base._find_rule_shape Base._shape_rule_items Base._find_zip_places Base._join_rows Base._join_typed_rows Base.parse Base.tryparse Base.broadcastable Base._get_dotted_item Base._get_dotted_shape Base._find_dotted_range Base._finish_dotted_call Base._assign_dotted! Base.dotview Base._take_dotted_value Base._find_stored_shape = += -= *= /= //= \\= ^= %= ÷= |= &= \$= <<= >>= >>>= ||= &&= := ~ => ? --> <-- <--> || && < > <= >= == != === !== <: >: in isa <| |> : .. + - | ++ * / % ÷ ∘ & \\ // << >> >>> ^ :: -> ... . ! ' \$ @ ( ) [ ] { } , ; -- ** where ⊻= ⊻ ⊼ ⊽ ≈ ∈ ∉ nand nor isapprox"
 
 const NAME_BAREMODULE = 1
 const NAME_BEGIN = 2
@@ -361,6 +361,16 @@ const NAME_COMMA = 364
 const NAME_SEMICOLON = 365
 const NAME_WHERE = 368                      # the operator behind a value, and at each other place a name of the program, such as `where = 3` (`is_where_operator`)
 const LAST_SIGN = 367
+const NAME_XOR_ASSIGN = 369
+const NAME_XOR_SIGN = 370                   # `a ⊻ b` is `xor(a, b)`. The signs from here to `NAME_NOT_ELEMENT` are letters of three bytes
+const NAME_NAND_SIGN = 371                  # `a ⊼ b` is `nand(a, b)`
+const NAME_NOR_SIGN = 372                   # `a ⊽ b` is `nor(a, b)`
+const NAME_NEAR_SIGN = 373                  # `a ≈ b` is `isapprox(a, b)`
+const NAME_ELEMENT_SIGN = 374               # `a ∈ b` is `a in b`
+const NAME_NOT_ELEMENT = 375                # `a ∉ b` is `!(a in b)`. The function has the name of the sign, as in Julia. The library has the methods of it and of the next three
+const NAME_NAND = 376                       # the functions of the signs from `NAME_NAND_SIGN` on, in their order
+const NAME_NOR = 377
+const NAME_IS_APPROXIMATE = 378
 
 const NAME_TILDE = 310
 const NAME_IN = 328
@@ -394,22 +404,35 @@ function make_names()
     return names
 end
 
-# The function that a sign calls: `div` for `÷`, `rem` for `%`, and for each other name the name itself.
+# The function that a sign calls: `div` for `÷`, `rem` for `%`, `xor` for `⊻`, and for each other name the name itself.
 function get_sign_function(name::Int)
     if name == NAME_QUOTIENT_SIGN
         return NAME_DIV
     elseif name == NAME_REST_SIGN
         return NAME_REM
+    elseif name == NAME_XOR_SIGN
+        return NAME_XOR
+    elseif name == NAME_ELEMENT_SIGN
+        return NAME_IN
+    elseif is_letter_operator(name) && name != NAME_NOT_ELEMENT
+        return name - NAME_NAND_SIGN + NAME_NAND
     end
     return name
 end
 
-# The sign that stands between the two values of a call: `÷` for `div`, `%` for `rem`, and for each operator the operator itself.
+# Whether a name is a sign that the lexer reads as a letter and the reader as a function. The text of a program can have the sign or the name of the function, and the printer keeps it.
+function is_letter_operator(name::Int)
+    return name >= NAME_XOR_SIGN && name <= NAME_NOT_ELEMENT
+end
+
+# The sign that stands between the two values of a call: `÷` for `div`, `%` for `rem`, and for each operator the operator itself. The `xor` of `a ⊻= b` has the sign `⊻`.
 function get_function_sign(name::Int)
     if name == NAME_DIV
         return NAME_QUOTIENT_SIGN
     elseif name == NAME_REM
         return NAME_REST_SIGN
+    elseif name == NAME_XOR
+        return NAME_XOR_SIGN
     end
     return name
 end
@@ -418,6 +441,14 @@ end
 function get_rank(name::Int)
     if name == NAME_DIV || name == NAME_REM
         return RANK_PRODUCT
+    elseif name == NAME_XOR_SIGN || name == NAME_NOR_SIGN
+        return RANK_SUM
+    elseif name == NAME_NAND_SIGN
+        return RANK_PRODUCT
+    elseif is_letter_operator(name)
+        return RANK_COMPARISON
+    elseif name == NAME_XOR_ASSIGN
+        return RANK_ASSIGNMENT
     elseif name < FIRST_SIGN || name > NAME_POWER
         return 0
     elseif name <= LAST_ASSIGNMENT
