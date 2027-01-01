@@ -495,7 +495,7 @@ sizes .* 2 .+ 1                      # one loop, which makes one list
 - **The shapes must fit.** A list with one element gives it for each place, and so does a matrix with one row or one column. Else the call throws a `DimensionMismatch`.
 - **The result** is a new list, a tuple when each value is a tuple or a single value, a matrix when one is a matrix, and one value when no value has elements. When each element is a `Bool`, it is a `BitVector` or a `BitMatrix`. The type of the elements is
   the one of a [list from a rule](#a-list-from-a-rule).
-- **Ranges stay ranges** for `.+` and `.-` with an `Int`, as `(1:3) .+ 1`, which is `2:4`. Some other operations with a range and a number, as `(1:3) .* 2` and `(1:3) .+ 0.5`, give a range in Julia that the language has not yet. There the run stops with this
+- **Ranges stay ranges** for `.+` and `.-` with an `Int`, as `(1:3) .+ 1`, which is `2:4`. A range with the step 1 and a number can also have other types of whole numbers: `(0x01:0x02) .+ 0x03` is `0x04:0x05`. Some other operations with a range and a number, as `(1:3) .* 2` and `(1:3) .+ 0.5`, give a range in Julia that the language has not yet. There the run stops with this
   reason; write `collect(1:3) .* 2`. When a variable or another value is the operator, as in `operation.(1:2, 4)` with `operation = +`, the result is the list `[5, 6]`, and Julia gives the range `5:6`. The elements are
   the same, and `==` says so.
 - **An operator can have another count of values,** in parentheses: `(+).(a, b, c)` adds the elements of three lists, as `a .+ b .+ c`, but for a range it gives a list, as in Julia. `(==).(names)` gives the function `==(name)` for each name.

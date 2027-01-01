@@ -105,14 +105,17 @@ Base._find_dotted_range(Typeof {*}, 7205, Number) vj2sm3pn10
 Base._find_dotted_range(Typeof {*}, Number, 7205) xxxr1b94e8
 Base._find_dotted_range(Typeof {+}, 7205, 7205) quwpu9k1j1
 Base._find_dotted_range(Typeof {+}, 7205, Number) ucxzjz61vm
+Base._find_dotted_range(Typeof {+}, 7207{<:Union{Bool,Int,20936}}, Union{Bool,Int,20936}) lo8a1b28e1
 Base._find_dotted_range(Typeof {+}, 7207{Int}, Int) miqnco3ps1
 Base._find_dotted_range(Typeof {+}, 7209{Int,Int}, Int) ksan8ilei7
 Base._find_dotted_range(Typeof {+}, Int, 7207{Int}) poo6sy0ioi
 Base._find_dotted_range(Typeof {+}, Int, 7209{Int,Int}) u7yvurk9jo
 Base._find_dotted_range(Typeof {+}, Number, 7205) kakv1rih41
+Base._find_dotted_range(Typeof {+}, Union{Bool,Int,20936}, 7207{<:Union{Bool,Int,20936}}) ht7zvd4zp4
 Base._find_dotted_range(Typeof {-}, 7205, 7205) jgwdt8i0b8
 Base._find_dotted_range(Typeof {-}, 7205, Number) mstq6uexua
 Base._find_dotted_range(Typeof {-}, 7206{Int,Int}) usl8xa3yip
+Base._find_dotted_range(Typeof {-}, 7207{<:Union{Bool,Int,20936}}, Union{Bool,Int,20936}) tiprwyy4dj
 Base._find_dotted_range(Typeof {-}, 7207{Int}, Int) n0bl20yf1y
 Base._find_dotted_range(Typeof {-}, 7209{Int,Int}, Int) lz1z51tlds
 Base._find_dotted_range(Typeof {-}, Int, 7206{Int,Int}) hwkpv97nw8
