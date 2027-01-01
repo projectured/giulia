@@ -99,9 +99,24 @@ function show_names(checked::CheckedProgram, value, before::Program = checked.pr
     replace_texts(text -> (push!(texts, text); text), value)
     isempty(texts) && return value
     shown = @lock COMPILER_LOCK Compiler.write_names(use_questions!(checked).bound, join(texts, '\0'))
-    shown = replace(shown, r"~[a-z][a-z0-9]{9}" => number -> get(before.names, number, number))
     names = Iterators.Stateful(eachsplit(shown, '\0'))
-    return replace_texts(_ -> String(popfirst!(names)), value)
+    return replace_texts(_ -> add_old_names(String(popfirst!(names)), before), value)
+end
+
+"Put the names of a program into the places of the long numbers that are left in a text, as `write_stored_names` of the server in the language. The types of a union get the order of a print."
+function add_old_names(text::String, before::Program)
+    contains(text, '~') || return text
+    writer, place = Compiler.make_name_writer(), 1
+    add_bytes!(last) = foreach(index -> Compiler.add_shown_byte!(writer, codeunit(text, index)), place:last)
+    for found in eachmatch(r"~[a-z][a-z0-9]{9}", text)
+        name = get(before.names, found.match, nothing)
+        name === nothing && continue
+        add_bytes!(found.offset - 1)
+        Compiler.add_shown_name!(writer, name)
+        place = found.offset + ncodeunits(found.match)
+    end
+    add_bytes!(ncodeunits(text))
+    return String(writer.bytes)
 end
 
 "Sort slots by the names that a person sees, because the long numbers of things have no order that means something."
