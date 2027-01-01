@@ -1,4 +1,4 @@
-load_helpers("Example", "MachineCode", "NamedProgram", "OutputProgram", "StoreUse")
+load_helpers("Workers", "Example", "MachineCode", "NamedProgram", "OutputProgram", "StoreUse")
 
 "Compile and run tests of the branch `main` after an edit, or all of them. Return the results by test, with names."
 function run_branch_tests(store, text; tests = nothing, runtime_path = get_runtime_path(), options...)
@@ -17,6 +17,13 @@ function make_changed_runtime(folder, commands)
     write(path, "#!/bin/bash\n$commands\nexec $(get_runtime_path()) \"\$@\"\n")
     chmod(path, 0o700)
     return path
+end
+
+"The instructions of this process and of those that `action` starts and waits for, or `nothing` on a machine that can not count."
+function count_work(action)
+    counter = open_instruction_counter(getpid())
+    action()
+    return read_instruction_count!(counter)
 end
 
 get_outcomes(results) = Dict(test => result.outcome for (test, result) in results)
@@ -189,6 +196,33 @@ end
         @test length(results) == 300
         @test all(i -> results["test_$i()"].outcome == (i % 7 == 0 ? Giulia.failed : Giulia.passed), 1:300)
         @test all(i -> results["test_$i()"].used_slots == Set(["test_$i()"]), 1:300)
+    end
+
+    # A run that makes a type reads all types of the program first, and each test runs in a copy of the run process. The copies after the first such test have the types already.
+    @testset "many tests that make a type read the types of the program one time" begin
+        structs = join("struct Point$i\n    x::Int\nend\n" for i in 1:600)
+        lists = join("function make_list_$k()::Vector{Any}\n    return Any[$(join(("Point$i($i)" for i in 100k-99:100k), ", "))]\nend\n" for k in 1:6)
+        uses = "function count_points()\n    return $(join(("length(make_list_$k())" for k in 1:6), " + "))\nend\n"
+        functions = "struct Wrap{T}\n    value::T\nend\nfunction wrap(value::T)::Any where {T}\n    return Wrap{T}(value)\nend\n@noinline function hide(value)::Any\n    return value\nend\n"
+        make_tests(name, check) = join("function test_$(name)_$i()\n    hide($i) == 0 && count_points() == 0 && return false\n    return $check\nend\n" for i in 1:100)
+        text = string(structs, lists, uses, functions, make_tests("wrap", "wrap(hide(1)) isa Wrap"), make_tests("hide", "hide(1) isa Int"))
+        mktempdir() do folder
+            with_store() do store
+                request = joinpath(folder, "request")
+                runtime_path = make_changed_runtime(folder, "cat > $request\nexec < $request")
+                "The work of the run process for the first tests with a name."
+                function count_tests(name, count)
+                    results = run_branch_tests(store, text; tests = ["test_$(name)_$i()" for i in 1:count], runtime_path, copy_count = 1)
+                    @test length(results) == count && all(result -> result.outcome == Giulia.passed, values(results))
+                    command = pipeline(`$(get_runtime_path()) run-tests $(store.code_path) $folder`; stdin = request, stdout = devnull)
+                    counts = [count_work(() -> run(command)) for _ in 1:3]
+                    return nothing in counts ? nothing : minimum(counts)
+                end
+                one, many, one_other, many_others = [count_tests(name, count) for name in ("wrap", "hide") for count in (1, 100)]
+                # A machine that can not count checks only the outcomes.
+                @test one === nothing || many - many_others < 30 * (one - one_other)
+            end
+        end
     end
 
     @testset "the standard files of a test are empty, and what it writes there is not in the answer" begin
