@@ -56,6 +56,21 @@ function check_change_of_function()
     return check_text(draw_picture(), "circle 6, SQUARE of 16, red, green, work 11")
 end
 
+# The version of now is that of the last change, and not that of the last edit or of a change that was refused.
+function check_program_version()
+    first = get_first_version()
+    versions = [get_program_version()]
+    second = make_version(OTHER_SQUARE)
+    push!(versions, get_program_version())
+    change_and_check(second)
+    push!(versions, get_program_version())
+    get_refusal(0)
+    push!(versions, get_program_version())
+    change_and_check(first)
+    push!(versions, get_program_version())
+    return check_text(string(versions == [first, first, second, second, first]), "true")
+end
+
 # `find_wrong_code` sees a function that keeps the code of another version.
 function check_comparison_of_codes()
     change_to_text(OTHER_SQUARE)
@@ -755,7 +770,7 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the run of the checks
 
-const CHANGE_CHECKS = Any[check_change_of_function, check_comparison_of_codes,
+const CHANGE_CHECKS = Any[check_change_of_function, check_program_version, check_comparison_of_codes,
                           check_change_of_copied_function, check_change_of_constant, check_change_of_struct, check_change_to_same_version, check_closure_of_version,
                           check_constant_of_old_closure, check_same_closure, check_scoped_value, check_deleted_function, check_counts_of_function, check_call_of_type, check_task_that_starts_later,
                           check_first_call_after_change, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,
