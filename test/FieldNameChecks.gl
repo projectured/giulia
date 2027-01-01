@@ -1,0 +1,231 @@
+# Checks of the names by which code finds a field, in a program that changes itself. A rename gives a field another name in the new version, and a closure of an older version goes on with its own name. The
+# program is `ChangingProgram.gl`, and the helpers are those of `ChangeChecks.gl`. `FieldNameChangeTest.jl` builds the program, and `run_field_name_checks` runs each check in a copy of the process.
+
+struct Span{T}
+    from_place::T
+    to_place::T
+end
+
+mutable struct Stop{T}
+    from_place::T
+    to_place::T
+end
+
+struct Edge
+    from_place::Float64
+    to_place::Float64
+end
+
+# No value of this struct is there before the first change.
+struct Late{T}
+    from_place::T
+    to_place::T
+end
+
+@noinline function hide_part(value)::Any
+    return value
+end
+
+@noinline function make_span(first::T, second::T) where {T}
+    return Span{T}(first, second)
+end
+
+@noinline function make_stop(first::T, second::T) where {T}
+    return Stop{T}(first, second)
+end
+
+@noinline function make_late(first::T, second::T) where {T}
+    return Late{T}(first, second)
+end
+
+@noinline function make_items()
+    return Any[make_span(hide_part(1.5), hide_part(2.5)), make_span(hide_part(1), hide_part(2)), make_stop(hide_part(1.5), hide_part(2.5)), Edge(1.5, 2.5)]
+end
+
+const ITEM_STRUCTS = ["Span", "Stop", "Edge"]
+const ITEM_TEXTS = ["Span{Float64}(1.5, 2.5)", "Span{Int64}(1, 2)", "Stop{Float64}(1.5, 2.5)", "Edge(1.5, 2.5)"]
+
+# These functions find a field by its name. The texts of `make_reading_text` and `make_writing_text` take their places.
+@noinline function read_fields(value::Any, name::Symbol)::String
+    kind = typeof(value)
+    return string(value.to_place, " ", getproperty(value, name), " ", getfield(value, name), " ", hasproperty(value, :to_place), hasfield(kind, name), " ", fieldnames(kind), " ", fieldnames(kind)[2], " ", value)
+end
+
+@noinline function make_field_cell(items::Vector{Any})
+    return Cell(() -> string("to_place", [string("; ", read_fields(item, :to_place)) for item in items]...))
+end
+
+@noinline function make_late_cell(value::Any)
+    return Cell(() -> string("to_place ", read_fields(make_late(value, value), :to_place)))
+end
+
+@noinline function write_fields!(value::Any, name::Symbol)::String
+    value.to_place = 3.5
+    first = string(value)
+    setproperty!(value, name, 4.5)
+    second = string(value)
+    setfield!(value, name, 5.5)
+    return string(first, second, value, isdefined(value, name))
+end
+
+@noinline function make_writing_cell(value::Any)
+    return Cell(() -> string("to_place ", write_fields!(value, :to_place)))
+end
+
+# The type of `value` says which struct it is, so the use keeps the number of the field.
+@noinline function read_known(value::Union{Nothing,Edge})::Any
+    return value.to_place
+end
+
+@noinline function make_known_cell(value::Any)
+    return Cell(() -> string("to_place ", read_known(value)))
+end
+
+# A closure with another `word` has another code, so that of an older version stays old.
+@noinline function make_reading_text(name::String, word::String)::String
+    return combine_texts(["@noinline function read_fields(value::Any, name::Symbol)::String\n    kind = typeof(value)\n    return string(value.", name, ", \" \", getproperty(value, name), \" \", getfield(value, name), \" \", hasproperty(value, :",
+                          name, "), hasfield(kind, name), \" \", fieldnames(kind), \" \", fieldnames(kind)[2], \" \", value)\nend\n\n@noinline function make_field_cell(items::Vector{Any})\n    return Cell(() -> string(\"", word,
+                          "\", [string(\"; \", read_fields(item, :", name, ")) for item in items]...))\nend\n\n@noinline function make_late_cell(value::Any)\n    return Cell(() -> string(\"", word, " \", read_fields(make_late(value, value), :",
+                          name, ")))\nend"])
+end
+
+@noinline function make_writing_text(name::String)::String
+    return combine_texts(["@noinline function write_fields!(value::Any, name::Symbol)::String\n    value.", name, " = 3.5\n    first = string(value)\n    setproperty!(value, name, 4.5)\n    second = string(value)\n    setfield!(value, name, 5.5)\n",
+                          "    return string(first, second, value, isdefined(value, name))\nend\n\n@noinline function make_writing_cell(value::Any)\n    return Cell(() -> string(\"", name, " \", write_fields!(value, :", name, ")))\nend"])
+end
+
+# What a cell of `make_field_cell` gives for the items.
+@noinline function make_expected_text(name::String, word::String, count::Int)::String
+    parts = [word]
+    for index in 1:count
+        item = ITEM_TEXTS[(index - 1) % length(ITEM_TEXTS) + 1]
+        value = index % length(ITEM_TEXTS) == 2 ? "2" : "2.5"
+        push!(parts, combine_texts(["; ", value, " ", value, " ", value, " truetrue (:from_place, :", name, ") ", name, " ", item]))
+    end
+    return join_texts(parts, "")
+end
+
+@noinline function rename_field(structs::Vector{String}, old_name::String, new_name::String)
+    for name in structs
+        make_program_edit!(get_new_code(), "", 0, EditCommand("rename", [combine_texts([name, ".", old_name]), new_name], ""))
+    end
+    return
+end
+
+# Each cell finds the fields of all items by the names of its own version, whichever version is that of now.
+@noinline function check_field_cells(cells::Vector{Cell}, names::Vector{String}, count::Int)
+    for index in length(cells):-1:1
+        check_text(call_cell(cells[index]), make_expected_text(names[index], names[index], count))
+    end
+    return
+end
+
+@noinline function check_renamed_fields(is_called::Bool)
+    items = make_items()
+    names = ["to_place", "last_place", "third_place"]
+    versions = [get_first_version()]
+    cells = [make_field_cell(items)]
+    if is_called
+        check_field_cells(cells, names, length(items))
+    end
+    for index in 2:length(names)
+        rename_field(ITEM_STRUCTS, names[index - 1], names[index])
+        push!(versions, change_to_text(make_reading_text(names[index], names[index])))
+        push!(cells, make_field_cell(items))
+        for item in make_items()
+            push!(items, item)
+        end
+        check_field_cells(cells, names, length(items))
+        check_text(string(fetch(schedule(Task(() -> call_cell(cells[1]))))), make_expected_text(names[1], names[1], length(items)))
+    end
+    for version in [versions[1], versions[3], versions[2], versions[1], versions[2]]
+        change_and_check(version)
+        check_field_cells(cells, names, length(items))
+    end
+    return true
+end
+
+function check_renamed_fields_of_new_closure()
+    return check_renamed_fields(false)
+end
+
+function check_renamed_fields_of_called_closure()
+    return check_renamed_fields(true)
+end
+
+# Two fields exchange their names. The text of the function that reads them stays, and its two codes find other fields.
+function check_exchanged_field_names()
+    change_to_text(make_reading_text("to_place", "old"))
+    items = Any[make_span(hide_part(1.5), hide_part(2.5)), Edge(1.5, 2.5)]
+    cells = [make_field_cell(items)]
+    rename_field(["Span", "Edge"], "to_place", "other_place")
+    rename_field(["Span", "Edge"], "from_place", "to_place")
+    rename_field(["Span", "Edge"], "other_place", "from_place")
+    change_to_text(make_reading_text("to_place", "new"))
+    push!(cells, make_field_cell(items))
+    check_text(call_cell(cells[1]), "old; 2.5 2.5 2.5 truetrue (:from_place, :to_place) to_place Span{Float64}(1.5, 2.5); 2.5 2.5 2.5 truetrue (:from_place, :to_place) to_place Edge(1.5, 2.5)")
+    return check_text(call_cell(cells[2]), "new; 1.5 1.5 1.5 truetrue (:to_place, :from_place) from_place Span{Float64}(1.5, 2.5); 1.5 1.5 1.5 truetrue (:to_place, :from_place) from_place Edge(1.5, 2.5)")
+end
+
+# The process gets the struct only after the rename: first for the code of one version, and then for that of the other one.
+@noinline function check_field_of_late_struct(is_old_first::Bool)
+    cells = [make_late_cell(hide_part(2.5))]
+    rename_field(["Late"], "to_place", "last_place")
+    change_to_text(make_reading_text("last_place", "last_place"))
+    push!(cells, make_late_cell(hide_part(2.5)))
+    texts = [combine_texts([name, " 2.5 2.5 2.5 truetrue (:from_place, :", name, ") ", name, " Late{Float64}(2.5, 2.5)"]) for name in ["to_place", "last_place"]]
+    order = is_old_first ? [1, 2, 1] : [2, 1, 2]
+    for index in order
+        check_text(call_cell(cells[index]), texts[index])
+    end
+    return true
+end
+
+function check_field_of_late_struct_in_old_code()
+    return check_field_of_late_struct(true)
+end
+
+function check_field_of_late_struct_in_new_code()
+    return check_field_of_late_struct(false)
+end
+
+function check_write_into_renamed_field()
+    stop = make_stop(hide_part(1.5), hide_part(2.5))
+    cells = [make_writing_cell(stop)]
+    rename_field(["Stop"], "to_place", "last_place")
+    change_to_text(make_writing_text("last_place"))
+    push!(cells, make_writing_cell(stop))
+    for index in [1, 2, 1]
+        check_text(call_cell(cells[index]), combine_texts([index == 1 ? "to_place" : "last_place", " Stop{Float64}(1.5, 3.5)Stop{Float64}(1.5, 4.5)Stop{Float64}(1.5, 5.5)true"]))
+    end
+    return true
+end
+
+# The rename also changes the text of `read_known`. The code of both versions has the number of the field.
+function check_renamed_field_with_number()
+    edge = Edge(1.5, 2.5)
+    cells = [make_known_cell(edge), make_known_cell(nothing)]
+    rename_field(["Edge"], "to_place", "last_place")
+    change_to_text("@noinline function make_known_cell(value::Any)\n    return Cell(() -> string(\"last_place \", read_known(value)))\nend")
+    push!(cells, make_known_cell(edge))
+    push!(cells, make_known_cell(nothing))
+    return check_text(join_texts([call_cell(cell) for cell in cells], ", "), "to_place 2.5, another exception, last_place 2.5, another exception")
+end
+
+# The new version has a method for the properties of the struct. The code of the older version has none and reads the field.
+function check_own_property_of_new_version()
+    items = Any[make_span(hide_part(1.5), hide_part(2.5))]
+    cells = [make_field_cell(items)]
+    rename_field(["Span"], "to_place", "last_place")
+    change_to_text(combine_texts([make_reading_text("last_place", "new"), "\n\nfunction Base.getproperty(span::Span, name::Symbol)\n    return name === :last_place ? \"own\" : getfield(span, name)\nend"]))
+    push!(cells, make_field_cell(items))
+    check_text(call_cell(cells[2]), "new; own own 2.5 truetrue (:from_place, :last_place) last_place Span{Float64}(1.5, 2.5)")
+    return check_text(call_cell(cells[1]), "to_place; 2.5 2.5 2.5 truetrue (:from_place, :to_place) to_place Span{Float64}(1.5, 2.5)")
+end
+
+const FIELD_NAME_CHECKS = Any[check_renamed_fields_of_new_closure, check_renamed_fields_of_called_closure, check_exchanged_field_names, check_field_of_late_struct_in_old_code, check_field_of_late_struct_in_new_code,
+                              check_write_into_renamed_field, check_renamed_field_with_number, check_own_property_of_new_version]
+
+function run_field_name_checks()
+    run_checks(FIELD_NAME_CHECKS)
+end

@@ -428,6 +428,9 @@ rule of [program-change.md](../../documentation/package/parser/program-change.md
   the block of the caller. The list `add_type_calls` for a made type can take this away, in about 40 lines (a guess).
 - **Fault 660, repaired 2027-01-01:** after an edit took away the last method of a function, a call of its value still went on with the last version, but `applicable` and `hasmethod` said `false` or threw an
   `ErrorException`. Each question now goes to the version that its call goes to.
+- **Fault 671, repaired 2027-01-01:** after a rename of a field, old code that did not know the struct threw a `FieldError`, because the process had one list of the names of fields for all versions. The repair of
+  fault 644 had put the new names there. Now the table of an older version keeps the names in which it differs. So a read by name, `fieldnames` and `hasproperty` agree in each version, as they do in code that knows the
+  type. `string`, `typeof` and `nameof` give the names of now in old code too, because a person reads them.
 - **The limits that stay** are in [program-change.md](../../documentation/package/parser/program-change.md#limits-of-today).
 
 ### 6.4 Open work after the land of step 2

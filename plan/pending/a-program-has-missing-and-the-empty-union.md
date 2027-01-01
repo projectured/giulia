@@ -394,6 +394,7 @@ error in Julia too: "Tuple field type cannot be Union{}". So the result type is 
   It is the same without the keyword. A constructor without `...` takes its values, also beside such a one.
 - *`current_exceptions()` (fault 616), open:* the way and its price are in [a-program-knows-the-exceptions-of-its-catch-blocks.md](a-program-knows-the-exceptions-of-its-catch-blocks.md).
 - *`explain` and an instance stop at a value of such a type (fault 618), open:* with `wrap(value::T) where {T} = Box{T}(value)`, a program runs `wrap(Item(1).value)` in a test and in an executable. `giulia explain` of the test and `giulia evaluate` in an instance stop with *a type that no code of this run names … is not in the language yet*.
+  The half of the instance and of `giulia run` waits, as the owner decided on 2026-12-31 ([an-instance-asks-the-server-for-a-type.md](an-instance-asks-the-server-for-a-type.md)). For `explain`, the ways wait for an answer of the owner.
 - *Small gaps that the tool server showed (fault 619), repaired on 2027-01-01 for the sixth join, each was an error of the edit or a message:* `isnumeric('1')`, `Vector{UInt8}("ab")`, `write(io, 1:2)`, and `eltype(1 => 'a')`, which is `Union{Char, Int64}`. `Lines(["a"])` with `const Lines = Vector{String}` works since the fifth join.
   Two gaps beside them stay open, each with a clear error: `write(io, ['a', 'b'])`, and `collect(1 => 'a')`, which has the type `Vector{Any}` and not `Vector{Union{Char, Int64}}`.
 - *The attack of 2026-12-31 on the final code of the fourth join (8a637ea76) found no wrong value without a message:* 270 calls for 554 and 561, 261 heads of a `let` for 563, 2,111 calls for 564 (8 differ, all of them fault 567), 112 random edits with 6,022 tests, and 400 random sessions with 1,592 texts.
@@ -470,7 +471,7 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 
 | Fault | What occurs | State |
 | --- | --- | --- |
-| 671 | after a rename of a field of a struct with a type parameter, old code that still runs throws a `FieldError` for a value of an open type. The parts 051a94401 and c45f6b742 made it | open. The final seed of the sixth join waits for its repair |
+| 671 | after a rename of a field of a struct with a type parameter, old code that still runs threw a `FieldError` for a value of an open type. The parts 051a94401 and c45f6b742 made it | b987671e7: each older version keeps the names of its fields. Test: `FieldNameChangeTest` |
 | 674 | a call of a value, such as `f(7, 2)`, ends the run when an own method of the function with the same count of arguments gives no value, also when another method takes the values. It is the rule of decision 131 | a limit in `language.md`. Nothing is built |
 | 675 | `xor(a, b, c)` was an error, and Julia computes `xor(xor(a, b), c)` | the checker joins the values when no own method takes all of them. Test: `LanguageListTest` |
 
