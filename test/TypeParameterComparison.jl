@@ -1,7 +1,7 @@
 # Compares the rules of the type parameters with stock Julia, for random types and methods: which type is below which one, which method a call selects and
 # with which types, which methods accept the same calls, and which method or default constructor makes a value of a type in braces.
 
-load_helpers("CallComparison", "LanguageRun", "NumberParameterComparison")
+load_helpers("CallComparison", "LanguageRun", "LibraryCalls", "NumberParameterComparison")
 
 using Random: Xoshiro
 
@@ -1437,6 +1437,61 @@ function make_run_struct(random, name)
     return definitions, field_count, hide_types.(types), is_filled
 end
 
+# ------------------------------------------------------------------------------------------------------------------------ a type with parts that only the run knows
+
+const RUN_PART_LIBRARY = CALL_LIBRARY * read_groups("matrix.gl", "cartesian.gl", "flags.gl", "generator.gl", "fold.gl", "iterator.gl")
+
+const RUN_PART_TYPES = """
+    struct Filled{T}
+        value::T
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    """
+
+# The inner parts: most of them are types that only the run knows, beside the same type in the text.
+const RUN_PARTS = ["typeof(hide(1))" => "Int", "typeof(hide(\"a\"))" => "String", "typeof(hide(nothing))" => "Nothing", "eltype(hide([2.5]))" => "Float64", "typeof(hide(Filled('a')))" => "Filled{Char}", "Int" => "Int", "Any" => "Any"]
+
+const RUN_PART_VALUES = ["nothing", "1", "(1,)", "(1, \"a\")", "(\"a\", nothing)", "()", "[1]", "Any[1]", "Filled(1)", "Filled('a')"]
+
+"The text of a random type with parts that only the run knows, and the type with each part in the text."
+function make_type_with_run_parts(random, depth)
+    (depth == 0 || rand(random, 1:4) == 1) && return rand(random, RUN_PARTS)
+    parts = [make_type_with_run_parts(random, depth - 1) for _ in 1:rand(random, 1:3)]
+    write_type(name, take, parts) = string(name, "{", join(map(take, parts), ","), "}")
+    form = rand(random, 1:7)
+    form == 1 && return write_type("Vector", first, parts[1:1]) => write_type("Vector", last, parts[1:1])
+    form == 2 && return write_type("Filled", first, parts[1:1]) => write_type("Filled", last, parts[1:1])
+    if form <= 4
+        # Only the first member can be a tuple type, because the text of a union can not have a member below another one.
+        parts = [parts[1]; rand(random, RUN_PARTS, length(parts) - 1)]
+        return write_type("Union", first, parts) => write_type("Union", last, parts)
+    end
+    if form == 5
+        parts[end] = "Vararg{$(first(parts[end]))}" => "Vararg{$(last(parts[end]))}"
+    end
+    return write_type("Tuple", first, parts) => write_type("Tuple", last, parts)
+end
+
+"""
+The random types with parts that only the run knows that are another type than the one with each part in the text, or that take other values than in stock Julia. The text of a type is no part of the
+comparison, because Julia prints the members of a union in an order of its own. The other value has the counts of the types, and of those where the run ends with a message.
+"""
+function compare_types_with_run_parts(random, count)
+    bodies = map(1:count) do _
+        made, written = make_type_with_run_parts(random, 3)
+        """
+        made = $made
+        list = Vector{$made}()
+        room = Vector{$made}(undef, 2)
+        return string(made === $written, " ", made == $written, " ", typeof(list) === Vector{$written}, " ", length(list), " ", typeof(room) === typeof(list), " ", $(join(("hide($value) isa made" for value in RUN_PART_VALUES), ", \" \", ")))"""
+    end
+    found = compare_compiled_bodies(RUN_PART_LIBRARY, RUN_PART_TYPES, bodies, true, "", identity)
+    is_stop((_, (_, outcome, text))) = outcome == Giulia.stopped && contains(text, "is not in the language yet")
+    return map(string, filter(!is_stop, found)), Dict("a type" => count, "a stop" => Base.count(is_stop, found))
+end
+
 """
 The random calls of a type that only the run knows that give another value than in stock Julia. A variable or a type parameter holds the type, and the values stand in the text or in a list. The
 other value has the counts of the calls, of those where the run finds no winner, of those with a value for a field that Giulia does not change for the call by the name either, and of those whose constructor makes a type outside of a limit,
@@ -1610,14 +1665,16 @@ function compare_type_parameters(random, count)
     open_tuple_differences, open_tuple_counts = compare_open_tuple_selections(random, count ÷ 3)
     lost_tuple_differences, _ = compare_sure_losses(random, count ÷ 3; make_head = make_tuple_head)
     called_differences, called_counts = compare_called_types(random, count ÷ 3)
+    # Only this part compiles the library, which takes longer than most of the other parts. So one of four rounds has it.
+    part_differences, part_counts = rand(random, 1:4) == 1 ? compare_types_with_run_parts(random, count ÷ 3) : (String[], Dict("a type" => 0, "a stop" => 0))
     differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; value_differences; run_value_differences;
                           run_type_differences; empty_differences; sure_differences; apart_differences; val_differences; function_differences;
-                          number_differences; tuple_differences; open_tuple_differences; lost_tuple_differences; called_differences])
+                          number_differences; tuple_differences; open_tuple_differences; lost_tuple_differences; called_differences; part_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"], without_julia = made["no answer of Julia"], selected_in_run = run_selections["a call"],
             types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count, apart = apart_count, calls_with_val = val_counts["a call"],
             calls_with_function = function_counts["a call"], calls_with_number = number_counts["calls"], calls_with_tuple = tuple_counts["a call"] - tuple_counts["refused"],
-            calls_with_open_tuple = open_tuple_counts["a call"], calls_of_types = called_counts["a call"])
+            calls_with_open_tuple = open_tuple_counts["a call"], calls_of_types = called_counts["a call"], types_with_run_parts = part_counts["a type"] - part_counts["a stop"])
 end

@@ -1008,6 +1008,8 @@ const TYPE_SOURCES = [
     ("a type with its braces", "println(make_item(Box{Float64}, 1), make_item(Box, 1))", "Box{Float64}(1.0)Box{Int64}(1)\n"),
     ("a type that the run makes", "println(make_item(typeof(Box(open_value(Small(1)))), Small(2)))", "Box{Small}(<2>)\n"),
     ("types in braces for a type that only the run knows", "kinds = Any[Box, Pocket]\n    println(make_filled(kinds[1], Small(1)), make_filled(kinds[2], 2.5))", "Box{Small}(<1>)Pocket{Float64}(2.5)\n"),
+    ("a tuple type and a union with a part that only the run knows", "small = open_value(Small(1))\n    println(Tuple{Int,typeof(small)}, \" \", Tuple{Vararg{typeof(small)}}, \" \", Union{Nothing,typeof(small)}, \" \", open_value((1, small)) isa Tuple{Int,typeof(small)}, " *
+        "make_item(Tuple{Int,typeof(small)}.parameters[2], 5))", "Tuple{Int64, Small} Tuple{Vararg{Small}} Union{Nothing, Small} true<5>\n"),
     ("a type parameter", "println(convert_one(open_value(Small), open_value(3)), convert_one(open_value(Twice), 3))", "<3>Twice(6)\n"),
     ("a type with keywords", "println(make_marked(Mark; count = 2), make_marked(Mark; small = Small(3)))", "Mark(<0>, 2)Mark(<3>, 0)\n"),
     ("a type with a list", "println(make_from(Mark, Any[Small(1), 2]), make_from(Small, [4]))", "Mark(<1>, 2)<4>\n"),

@@ -3536,7 +3536,7 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
     elseif node.kind == NODE_FIELD
         type = find_field_type!(checker, node)
     elseif node.kind == NODE_PARAMETERS
-        make_braces_call!(node)
+        make_braces_call!(checker.program.names, node)
         type = find_call_type!(checker, node)
     elseif node.kind == NODE_INDEX
         type = find_index_type!(checker, node)

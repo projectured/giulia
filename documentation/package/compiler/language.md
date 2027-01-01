@@ -561,8 +561,9 @@ sizes = [sum(matrix[row, :]) for row in axes(matrix, 1)]
   `Base.Array{T,2}(rows::Rows)` is another text for the first method, and the program shows it as `Base.Matrix{T}`. `Base.Array(rows::Rows)` and `Base.Array{T}(rows::Rows)` are methods of their own.
 - **A call such as `Vector{Any}(items)` selects a method too.** `Base.Vector{T}(row::Row) where {T}` is the method of a program for `Vector{Int}(row)`, and `Base.Vector(row::Row)` the one for `Vector(row)`. The program shows
   `Base.Array{T,1}(row::Row)` as `Base.Vector{T}`. [The library](../library/library.md#the-functions-for-arrays) has the methods for a list, for no value, and for `nothing` or `missing` with a count.
-- **An array type is a value that a program can call:** `map(Vector{Any}, lists)`, and `make(::Type{V}, items) where {V} = V(items)`. A type that the program makes in the run, as `Vector{typeof(value)}` in place of a name in the text, can not be called yet.
-- **`undef` is a value of the library.** `Vector{T}(undef, count)` is a form of the language and needs no library.
+- **An array type is a value that a program can call:** `map(Vector{Any}, lists)`, and `make(::Type{V}, items) where {V} = V(items)`. A type that the program makes in the run, such as `Vector{typeof(value)}`, is one too.
+- **`undef` is a value of the library.** `Vector{T}(undef, count)` with a type in the text or a type parameter is a form of the language and needs no library. `Vector{typeof(value)}(undef, count)`, and `Vector{kind}(undef, count)` with a variable `kind`, call the
+  method of the library.
 - **A list with two arrays** follows the rule of two vectors: a list with a `Vector{Int}` and a `Matrix{Int}` is a `Vector{Array{Int}}`. For a `Matrix{Int}` and a `Matrix{Float64}`, Julia changes the first one, and the language refuses the list, as it does for two vectors.
 - **A list from a rule over a matrix** is a matrix in Julia, and the language does not have it yet. So `[x + 1 for x in matrix]` is an error, and it ends the run when only the run knows that the values are a matrix. `collect(x + 1 for x in matrix)` of the library gives the matrix.
   A rule with an `if` or with a second `for` gives a list, as in Julia. [A `,` between two loops](#a-list-from-a-rule) gives a matrix.
@@ -2059,6 +2060,8 @@ wrap(Box, 1)                                        # Box{Int64}(1)
 - **`kind{V}` is a type whose parts only the run knows.** Before the braces stands a variable, a type parameter or a type of the program. In them stand types, variables and other expressions, such as `typeof(value)`. It is a value, so
   `kind{V}(value)`, `value isa kind{V}` and `type = kind{V}` work. The braces can leave out the last types, as in `Grid{typeof(value)}(value)` for a `Grid{T,C}`, but not when the limit of a type that they leave out names one of
   those in them, as in `struct Row{S,T<:Vector{S}}`.
+- **A tuple type, a union and a list type can have such parts too,** as in `Tuple{Int,keytype(items)}`, `Tuple{Vararg{typeof(value)}}`, `Union{Nothing,typeof(value)}` and `Vector{Tuple{Int,kind}}()`. The type is the same one as with the types in the text. `Matrix{…}`, `Array{…,1}` and
+  `Type{…}` have only types of the text and type parameters in their braces.
 - **`Box{T}(value; size = 1)` calls the type as a value** in a call whose `T` only the run knows. The run selects the same constructor as in Julia, and a call that none takes throws the same `MethodError`. The compiler does not know the result, so it has
   the type `Any`, and each read of a field of it is a read of [a value of an open type](#a-field-of-a-value-of-an-open-type). Write `Box{T}(value; size = 1)::Box{T}` to give it the type. In the code for the types of a call that the compiler knows, and
   without a keyword, the result has the type without this.
@@ -2072,7 +2075,7 @@ wrap(Box, 1)                                        # Box{Int64}(1)
 - **A program can not write a method of its own in this place,** such as `Base.getindex(kind::Type{Item}, values...)`, `Base.getindex(kind::Type, a, b)`, or the one of the library with another body. In Julia, `Item[a, b]` calls such a method, and here it would not. So the edit
   gives the error ``the method of `Base.getindex` needs an argument that takes only structs and abstract types of the program, …``.
 - **Not in the language yet:** a list from a rule with a variable before the `[`, such as `kind[f(x) for x in items]` (``kind is a variable here``), or with a call there, such as `typeof(a)[f(x) for x in items]`
-  (``only a type can stand before the `[` of a list from a rule``); a list with the elements of another one, such as `kind[values...]`; the call of a union and of a tuple type, such as `type((1, 2))` with `type = Tuple{Int,Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;
+  (``only a type can stand before the `[` of a list from a rule``); a list with the elements of another one, such as `kind[values...]`; the call of a union and of a tuple type, such as `type((1, 2))` with `type = Tuple{Int,Int}`; `NamedTuple` and `Val` in the variable `kind` of `kind{V}`; a number or a `Bool` in the braces of `Tuple`, which only the run knows, as in `Tuple{Int,size}`; a part `Union{}` of a tuple type, for which Julia throws an `ErrorException`;
   a constructor of `kind{V}` with an argument such as `rest...`, when no text of the program names this type; and each constructor that the call by the
   name does not have, such as `Bool(2)`. The run stops there with a message.
 - **`Symbol`, `Set`, `Dict` and other types of the library take more values in Julia,** such as `Symbol("a", 1)`, `Set("aba")`, `Dict(1 => 2, "a" => 4.5)`, `UnitRange(1, 2.5)` and `BoundsError([1])`. The run ends there too, and no `catch` takes the end.
@@ -3573,7 +3576,6 @@ end
 | `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Char`, a variable or a value as the first value of `parse` or `tryparse` in a program without the group `library/parse.gl` |
 | ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'` or `'\ud800'` |
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
-| ``a value in the braces of a new array is not in the language yet; write a function such as …`` | `Vector{typeof(a)}(undef, count)`, and `Vector{type}(undef, count)` with a variable `type` |
 | `` `end` is the last index of the array or of the text right before the `[`, and …`` | an `end` in a closure in an index, or in `T[…]` |
 | ``this array needs Int, "a" gives String`` | a value in `T[…]` that no number change and no [method of `convert`](#an-own-method-of-convert) brings to `T` |
 | ``there is no method convert(Type{Label}, Int); the language changes only numbers, characters and values that have the type, …`` | a written call of `convert` that no method takes |

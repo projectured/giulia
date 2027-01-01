@@ -11,7 +11,6 @@ mutable struct Definition
 end
 
 const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{T}`, `Nothing`, `DataType`, `Any`, `Vector{T}`, `AbstractVector{T}`, `Tuple{A,B}`, `NTuple{4,T}`, `Tuple{Vararg{T}}`, `Tuple`, `@NamedTuple{a::A}`, `NamedTuple`, `Union{A,B}`, `Type{T}`, `Val{:name}`, `typeof(f)` with the name of a function, or the name of a struct or of an abstract type, which can have types in braces, such as `Box{Int}` and `Box{<:Item}`"
-const RUN_ARRAY_FORM = "a value in the braces of a new array is not in the language yet; write a function such as `make(::Type{T}, count::Int) where {T} = Vector{T}(undef, count)`"
 
 # The result of `read_definitions`. The definitions hold only when there is no error.
 mutable struct Reading
@@ -3639,11 +3638,6 @@ end
 function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     type = node.children[1]
     if type.kind != NODE_PARAMETERS || has_run_parts(reader, type)
-        if type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && makes_undefined_array(reader.reading.names, copy_nodes(node.children, 2, length(node.children)))
-            # Only the code makes an array without values, and it needs the type of the elements.
-            add_code_error!(reader.reading, node, RUN_ARRAY_FORM)
-            return
-        end
         read_call_keywords!(reader.reading, node)
         for child in node.children
             if child.kind != NODE_KEYWORD || child.name != 0
