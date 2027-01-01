@@ -152,8 +152,6 @@ const WAY_ROWS = [
     (make_way_function("return length(rand([1], 2 * (hide(item).own_size + 1)))"), "$COUNT_ERROR, *(Int, Any) gives Any; write the type of each value of an open type in it with `::`",
      "hide(item).own_size" => "hide(item).own_size::Int", WAY_CALLS, "8"),
     (make_way_function("size = item.own_size\nreturn length(rand([1], size))"), "$COUNT_ERROR, size gives Any; test it with `isa` first", "return" => "return !(size isa Int) ? 0 :", WAY_CALLS, "3"),
-    (make_way_function("total = 0\nfor (a, b) in zip([1, 2], item.own_items)\n total += a * b::Int\nend\nreturn total"), "`zip` needs a value of an exact type, the value gives Any; write its type behind it with `::`",
-     "item.own_items" => "item.own_items::Vector{Any}", WAY_CALLS, "14"),
     (make_way_function("return reinterpret(UInt64, item.own_rate * 16)"), "reinterpret needs a value of an exact type, *(Any, Int) gives Any; write the type of `item.own_rate` behind it with `::`",
      "item.own_rate" => "item.own_rate::Float64", WAY_CALLS, "4607182418800017408"),
     (make_way_function("return reinterpret(UInt64, item.own_flag ? item.own_rate : 2.0)"), "reinterpret needs a value of an exact type, the value gives Any; put it into parentheses, and write its type behind them with `::`",

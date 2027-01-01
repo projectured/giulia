@@ -1865,8 +1865,8 @@ end
 
 - **The loop is a plain loop with a hidden count,** also in its time and in its facts. It makes no value in the memory for a pass. `for pair in enumerate(items)` gives the tuple itself.
 - **`enumerate` takes each value that a `for` takes:** an array, a text, a tuple, a range, `eachindex(items)`, a value of an open type, and a struct with an [`iterate`](#a-loop-over-a-value-of-the-program-iterate).
-- **`zip` takes two lists or more, and the shortest one ends the loop.** The first list is each value that a `for` takes. A range there is a value of the library. Each other list is an array or a tuple, and the compiler must know this. Julia also takes
-  a text and a struct there.
+- **`zip` takes two lists or more, and the shortest one ends the loop.** The first list is each value that a `for` takes. A range there is a value of the library. Each other list is an array, a tuple or a value of an open type. For an open type, the loop
+  calls `iterate` in the run, so each list of Julia is right there, such as a text or a struct. A later list whose type the compiler knows, and which is a text or a struct, is an error of the check, and Julia takes it.
 - **Both are values at each other place,** as in `map(f, enumerate(items))` and `pairs = zip(items, others)`: an `Enumerate` and a `Zip` of the [library](../library/library.md#loops-over-another-collection). A `for` over `enumerate(items)` or
   `zip(items, others)` never makes this value.
 - **The value of a `zip` holds two or three collections,** and each one can be a text or a struct with an `iterate`. So `pairs = zip(items, "ab")` is right, and a `for` over `pairs` then has the elements of both.
@@ -2888,7 +2888,8 @@ end
   and in a method with `declares(!makes)`, write a type for the argument, as in `item::Item`. The type of the result, as in `item.size::Int`, helps less, because the read still makes a box.
 - **A condition can not compute with such a field.** `requires(item.size * 2 < 10)` is an error when the type of `item` is not known, as for each other open value: the run selects the method of `*`, and this method can change something. The same holds for
   `provides(…)` and for a method with `keeps(!writes)`, `keeps(!outside_effect)` or `keeps(same_result)`. Write `item::Item`, `item.size::Int`, or `item isa Item &&` before the use.
-- **A place that needs a type that the compiler knows takes no such field.** Examples are the count of `rand`, the text of `parse`, a later list of a `zip`, a value for C, and the result of a test, of the start function of an executable and of `make_state()`. The error says what to write: `item.size::Int` for a value, and `::Bool` or `::Int` behind the arguments for a result.
+- **A place that needs a type that the compiler knows takes no such field.** Examples are the text of `parse`, the count of `rand`, a value for C, and the result of a test, of the start function of an executable and of `make_state()`. The run
+  tests the value at each other place: the count in `Vector{Int}(undef, item.size)`, a later list of a `zip`, the time of a `sleep`, the task of an `errormonitor`, and a default value with a written type as in `count::Int = item.size`. The error says what to write: `item.size::Int` for a value, and `::Bool` or `::Int` behind the arguments for a result.
 - **For each other type of the value,** such as an abstract type `Item` of the program or `Union{Label,Point}`, the result has the type that the fields with this name have, in the structs that the value can be. When these fields have
   two types, it is the same type as for a call that selects one of two methods with these results.
 - **When no struct of the program has the field,** a use whose value can have each type gets a warning, because a tuple with names can have the name

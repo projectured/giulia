@@ -206,3 +206,93 @@ const COUNT_CALLS = ["length(make_sizes(hide(3)))", "length(make_sizes(3))", "le
 @testset "the count of a new array and the value of a function of the tasks can have an open type" begin
     @test find_place_differences(COUNT_METHODS, COUNT_CALLS) == []
 end
+
+# ---------------------------------------------------------------------------------------------------------------------------------- a later list of a `zip`
+
+const ZIP_METHODS = """
+    struct Steps
+        count::Int
+    end
+    function Base.iterate(steps::Steps, state::Int = 1)
+        return state > steps.count ? nothing : (10 * state, state + 1)
+    end
+    function Base.length(steps::Steps)
+        return steps.count
+    end
+    struct Endless
+    end
+    function Base.iterate(list::Endless, state::Int = 1)
+        return (state, state + 1)
+    end
+    # Each step writes the name of its list into the list `seen`.
+    struct Seen
+        name::String
+        count::Int
+        seen::Vector{Any}
+    end
+    function Base.iterate(list::Seen, state::Int = 1)
+        push!(list.seen, list.name)
+        return state > list.count ? nothing : (state, state + 1)
+    end
+    function see_steps(first_count, second_count, third_count)
+        seen = Any[]
+        for (first, second, third) in zip(Seen("a", first_count, seen), hide(Seen("b", second_count, seen)), hide(Seen("c", third_count, seen)))
+            push!(seen, first + second + third)
+        end
+        return join(seen, " ")
+    end
+    function join_items(firsts, seconds)
+        text = ""
+        for (first, second) in zip(firsts, seconds)
+            text = string(text, first, "-", second, " ")
+        end
+        return text
+    end
+    function join_three(firsts, seconds, thirds)
+        text = ""
+        for (first, second, third) in zip(firsts, seconds, thirds)
+            second == 20 && continue
+            text = string(text, first, "-", second, "-", third, " ")
+        end
+        return text
+    end
+    function join_pairs(firsts::Vector{Int}, seconds)
+        text = ""
+        for pair in zip(firsts, seconds)
+            text = string(text, pair, length(pair))
+        end
+        return text
+    end
+    function list_items(firsts, seconds)
+        return [second for (first, second) in zip(firsts, seconds)]
+    end
+    function list_long(firsts, seconds)
+        return String[string(first, second) for (first, second) in zip(firsts, seconds) if first != 1]
+    end
+    function add_all(firsts, seconds)
+        total = 0
+        for (first, second) in zip(firsts, seconds)
+            total += first * second
+        end
+        return total
+    end
+    function add_inside(firsts, seconds)
+        total = 0
+        for first in firsts, (one, other) in zip(seconds, firsts)
+            total += first * one + other
+        end
+        return total
+    end
+    """
+
+const ZIP_LISTS = ["[1, 2, 3]", "(4, 5)", "Any[]", "\"xyőz\"", "7", "nothing", "Steps(2)", "Endless()", "(a = 1, b = 2)", "1:2", "Dict(1 => 2)", "3 => 4", ":name", "(x for x in [5, 6])", "Any[1, \"b\", nothing]"]
+
+const ZIP_CALLS = [["join_items([1, 2, 3], $list)" for list in ZIP_LISTS]; ["join_items(hide([1, 2, 3]), hide($list))" for list in ZIP_LISTS]; ["join_items(hide(Steps(3)), hide($list))" for list in ZIP_LISTS];
+    "join_items((), hide(nothing))"; "join_items(hide(\"ab\"), hide(\"cd\"))"; ["join_three([1, 2, 3], $list, hide(Steps(3)))" for list in ZIP_LISTS]; "join_three(hide([1, 2]), [3, 4], hide(\"ab\"))";
+    ["join_pairs([1, 2], $list)" for list in ZIP_LISTS]; "list_items([1, 2], hide([3, 4]))"; "list_items([1, 2], hide(Steps(2)))"; "list_long([1, 2], hide(\"xy\"))"; "add_all([1, 2], (3, 4))"; "add_all([1, 2], [1.5, 2])";
+    "add_all(hide([1, 2]), hide([\"a\"]))"; "add_inside([1, 2], [3, 4])"; "add_inside(hide([1, 2]), hide((3, 4)))";
+    "see_steps(2, 1, 3)"; "see_steps(1, 2, 3)"; "see_steps(3, 2, 1)"; "see_steps(0, 1, 1)"; "see_steps(1, 0, 1)"; "see_steps(1, 1, 0)"]
+
+@testset "a later list of a `zip` can have an open type" begin
+    @test find_place_differences(ZIP_METHODS, ZIP_CALLS) == []
+end
