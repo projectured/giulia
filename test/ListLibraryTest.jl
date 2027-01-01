@@ -341,7 +341,7 @@ end
         struct Named <: AbstractVector{Int}
             count::Int
         end
-        function Base.size(items::Named)
+        function size(items::Named)
             return (items.count,)
         end
         function Base.getindex(items::Named, name::Symbol)
@@ -352,7 +352,7 @@ end
             return string(items[1])
         end
         """
-    results = run_calls(compile_program(program), ["run_print" => text for text in ("", "ab")])
+    results = run_calls(compile_program(string(LIST_LIBRARY, "\n", program)), ["run_print" => text for text in ("", "ab")])
     @test [result.text for result in results] == ["Int64[]", "Giulia has no `getindex` of `Named` and `Int64` yet, and Julia has one"]
 end
 
