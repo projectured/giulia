@@ -48,7 +48,7 @@ typedef struct {
     int64_t slot;
     char *marks;
     int64_t *selections, *inputs;
-    struct { bool has_record, has_failed; int64_t unmade_slot, validity, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
+    struct { bool has_record, has_failed, read_types; int64_t unmade_slot, validity, kind, first, second, size; WaitingCalls calls; WaitingTasks tasks; char bytes[FAULT_TEXT_LIMIT]; } *fault;
 } TestCopy;
 
 // How long the outcome of a test holds: until a name of its record changes, or the same for a run that used something outside of the program or whose search for free
@@ -130,6 +130,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     copy->fault->validity = was_stack_full() ? RESULT_OF_FULL_STACK : has_long_names() ? RESULT_OF_LONG_NAMES : has_unnamed_need() ? RESULT_OF_UNNAMED_TYPE :
                             was_reference_emptied() || was_outside_used() ? RESULT_CAN_BE_OLD : RESULT_STAYS;
     copy->fault->has_record = !has_long_names() && !has_unnamed_need();
+    copy->fault->read_types = has_known_types();
     _exit(outcome == COMPLETE && !result ? FAILED : outcome);
 }
 
@@ -231,5 +232,7 @@ void run_tests(const char *code_path, const char *agent_folder, int exchange_fil
         write_answer(copy, status, answer);
         copy->process = 0;
         ended++;
+        // Most requests have no test that makes a type. After the first such test, the next copies get the types of the program from here.
+        if (copy->fault->read_types && started < header.test_count && !has_known_types()) read_known_types(&program);
     }
 }

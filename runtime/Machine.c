@@ -5205,6 +5205,17 @@ static const int64_t *complete_selected_types(char **table, const int64_t *marke
     return (const int64_t *)found->type;
 }
 
+// Whether this process read the types of its program, which it does when a run makes a type.
+bool has_known_types(void) { return known_types; }
+
+// Reads the types of a program outside of a run, so that each copy of this process has them.
+void read_known_types(Program *program) {
+    program->table[0] = (char *)&machine;
+    machine.names = program->names;
+    machine.name_count = program->slot_count;
+    make_known_types(program->table);
+}
+
 // The next use of a form reads the types of the program again, because the program changed.
 void forget_known_types(void) {
     free(known_types);
