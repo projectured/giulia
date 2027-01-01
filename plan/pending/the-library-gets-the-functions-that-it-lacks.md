@@ -259,7 +259,7 @@ lacks, with the number of methods that wait for each name, gave the order. These
 - **`skipmissing` and `nonmissingtype`** wait for the branch with `missing`.
 - **`escape_string` with an output and with its keywords, `isoverlong`, `'a' in "plan"`, `log2` and `sprint` with three values** stand on the next branch, in the section below. All together needed 1.41 % more for the load, which was too much for one branch.
 - **`showable`, `HTML`, `display`, `RoundUp` and `BitSet`** need a decision, or each one is a larger part of its own.
-- **`Unicode.normalize`** is built on the branch `normal-forms`, and its land waits for the word of the user: [The normal form of a text](#the-normal-form-of-a-text).
+- **`Unicode.normalize`** is built on the branch `normal-forms` ([decision 380](../../documentation/design/architecture-decisions.md#380-normalize-is-a-function-of-the-library-and-the-names-of-a-program-keep-their-characters)): [The normal form of a text](#the-normal-form-of-a-text).
 
 **The cost:** the load of the whole library into a new store needs 15,200 million instructions, where `main` needs 15,055 million: 0.97 % more. Of six small executables, five keep their size, and the one
 with `reduce(+, items)` gets 384 bytes larger.

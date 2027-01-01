@@ -23,23 +23,30 @@ function is_literal_word(text::String)
     return text == "r" || text == "s"
 end
 
+# Whether the text of a literal is in one line between two `"`.
+function is_pattern_line(text::String, token::Token)
+    for place in token.first:token.last
+        byte = get_byte(text, place)
+        if byte == 0 || byte == 10 || byte == 13
+            return false
+        end
+    end
+    return !is_long_text(text, token.first, token.last)
+end
+
 # The literal whose name is the token `start`. The next token is the text.
 function parse_pattern!(parser::Parser, start::Token)::Node
     token = take_token!(parser)
-    if is_long_text(parser.text, token.first, token.last)
-        return finish_other(parser, start, PATTERN_FORM)
-    end
-    for place in token.first:token.last
-        byte = get_byte(parser.text, place)
-        if byte == 0 || byte == 10 || byte == 13
-            return finish_other(parser, start, PATTERN_FORM)
-        end
-    end
     last = token.last
     flags = get_token(parser)
-    if is_adjacent(parser) && (flags.kind == TOKEN_NAME || flags.kind == TOKEN_KEYWORD || flags.kind == TOKEN_INTEGER || flags.kind == TOKEN_OTHER_NUMBER || is_sign(flags, NAME_IN) ||
-                               is_sign(flags, NAME_ISA) || is_sign(flags, NAME_WHERE))
+    has_flags = is_adjacent(parser) && (flags.kind == TOKEN_NAME || flags.kind == TOKEN_KEYWORD || flags.kind == TOKEN_INTEGER || flags.kind == TOKEN_OTHER_NUMBER ||
+                                        is_sign(flags, NAME_IN) || is_sign(flags, NAME_ISA) || is_sign(flags, NAME_WHERE))
+    if has_flags
         take_token!(parser)
+    end
+    if !is_pattern_line(parser.text, token)
+        return finish_other(parser, start, PATTERN_FORM)
+    elseif has_flags
         if get_byte(parser.text, start.first) == 115
             return finish_other(parser, start, CHANGE_FLAGS_FORM)
         end

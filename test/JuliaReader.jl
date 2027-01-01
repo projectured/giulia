@@ -1142,7 +1142,7 @@ is_spawn(name) = name === Symbol("@spawn") || name == Expr(:., :Threads, QuoteNo
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
 
-const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>, :>>>, :∘, :|>, :in, :(=>), :(:)]
+const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>, :>>>, :∘, :|>, :in, :(=>), :(:), :~]
 
 "The operators that are a value of the language, as in `reduce(+, items)`."
 const VALUE_OPERATORS = [filter(!=(:(:)), OPERATORS); :(<:)]
@@ -1431,6 +1431,11 @@ function describe_value(value)
             check(place isa Symbol || Meta.isexpr(place, :ref) && length(place.args) > 1 || Meta.isexpr(place, :.) || is_call)
             return join_parts("dotted", join_parts("=", describe_value(place), describe_call_value(new_value)))
         end
+        sign, values = args[1].args[1], args[1].args[2:end]
+        # `.+(a, b, c)` gives the three elements to one call, and `a .+ b .+ c` makes two calls.
+        if sign in (:+, :*) && length(values) > 2 && !any(value -> Meta.isexpr(value, (:kw, :parameters)), values)
+            return join_parts("dotted", join_parts(sign, map(describe_value, values)...))
+        end
         return join_parts("dotted", describe_value(args[1]))
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && is_name(args[2].value))
@@ -1541,6 +1546,8 @@ function describe_value(value)
     args[1] === :disable_sigint && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     args[1] === :invoke && return describe_invoke(args)
     args[1] === :rand && return describe_random(args)
+    # Julia reads `a ~ b` as a call with two values, for which it has no method. The elements of a list can be one value, as in `~(items...)`.
+    check(args[1] !== :~ || length(args) == 2 || any(is_list, args))
     any(argument -> Meta.isexpr(argument, :...), args) && return describe_list_call(args)
     args[1] === :which && length(args) != 2 && return describe_signature_question(args)
     args[1] === :run_in_arena && check(is_arena_call(args[2:end]))

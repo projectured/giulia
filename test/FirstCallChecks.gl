@@ -213,6 +213,130 @@ function check_first_call_behind_long_work()
     return check_text(messages[1], "a hook can not run new code while the compiler works")
 end
 
+# The process knows the outer code, so its hook has no first call before the code. The code that it runs without a hook of its own is new, or it is an edit, or its given values are types. Then the compiler
+# works, and the outer hook calls a function that only the last change brought. It does so only while the compiler works or in the call before it, because a check in the outer code can come earlier.
+@noinline function run_inner_code(number::Int)::Int
+    return run_code(make_long_code(number), (;))::Int
+end
+
+@noinline function run_inner_edit(number::Int)::Int
+    return edit_program(combine_texts(["@noinline function get_inner_number()\n    return ", string(number), "\nend"])).version
+end
+
+@noinline function run_inner_types(number::Int, types::Vector{Any})::Int
+    if number == 0
+        return 0
+    end
+    names = Symbol[]
+    words = ["Any["]
+    for index in 1:length(types)
+        push!(names, Symbol(string("type", index)))
+        push!(words, string("type", index, index == length(types) ? "]" : ", "))
+    end
+    return length(run_code(parse_code(combine_texts(words)), names, types)::Vector{Any})
+end
+
+# The definition of a constant with types of 200 parts, so that the read of these types takes longer than the time between two calls of the hook.
+function write_inner_types()
+    names = ["Int8", "Int16", "Int32", "UInt8", "UInt16", "UInt32", "Float32"]
+    parts = String[]
+    for index in 1:33
+        push!(parts, ",Int8,Int16,Int32,Bool,Char,Int")
+    end
+    texts = ["const INNER_TYPES = Any[Int"]
+    for first in names
+        for second in names
+            push!(texts, combine_texts([", Tuple{", first, ",", second, combine_texts(parts), "}"]))
+        end
+    end
+    push!(texts, "]\n\n")
+    return combine_texts(texts)
+end
+
+@noinline function draw_around(text::String, number::Int, draw::Any)::String
+    texts = String[]
+    problem = get_problem(() -> run_code(parse_code(text), (; number); hook = () -> draw_with_compiler(texts, draw)))
+    return string(problem, "; ", length(texts) == 0 ? "no call" : texts[1])
+end
+
+@noinline function draw_with_compiler(texts::Vector{String}, draw::Any)
+    new_code = get_new_code()
+    if new_code.is_reading || new_code.is_editing
+        push!(texts, string(draw()))
+    end
+    return
+end
+
+function check_outer_hook(text::String, first::Int, next::Int, definitions::String = "")
+    change_to_text(combine_texts([definitions, "@noinline function describe_late", string(next), "(count::Any)\n    return string(\"late \", measure_hidden(count).fifth)\nend\n\n@noinline function draw_late()\n    return describe_late",
+                                  string(next), "(3)\nend"]))
+    # A change lets the process forget each code that it knows, so this run comes after it.
+    run_code(parse_code(text), (; number = first))
+    return check_text(run_text(combine_texts(["draw_around(\"", text, "\", ", string(next), ", draw_late)"]), Cell[], 0), "no exception; late 15")
+end
+
+function check_outer_hook_of_new_code()
+    return check_outer_hook("run_inner_code(number)", 31, 32)
+end
+
+function check_outer_hook_of_edit()
+    return check_outer_hook("run_inner_edit(number)", 41, 42)
+end
+
+function check_outer_hook_of_types()
+    return check_outer_hook("run_inner_types(number, INNER_TYPES)", 0, 52, write_inner_types())
+end
+
+@noinline function run_in_finally(number::Int)::Int
+    result = 0
+    try
+        result = number
+    finally
+        result = run_inner_code(number)
+    end
+    return result
+end
+
+@noinline function run_in_disabled(number::Int)::Int
+    return disable_sigint(() -> run_inner_code(number))::Int
+end
+
+# In a `finally` and in `disable_sigint`, no check calls the outer hook, and the new code there makes no first call with it.
+function check_outer_hook_of_finally()
+    for text in ["run_in_finally(number)", "run_in_disabled(number)"]
+        run_code(parse_code(text), (; number = 61))
+        check_text(draw_around(text, 62, () -> "a call"), "no exception; no call")
+    end
+    return true
+end
+
+@noinline function start_late_code(number::Int, tasks::Vector{Task})::Int
+    push!(tasks, @async begin
+        sleep(0.2)
+        return run_inner_code(number)
+    end)
+    return 1
+end
+
+# Run code whose task runs new code after the end of the outer code, and return how often the hook of the outer code ran after this end. `other_hook` is that of another code, which waits for the task.
+function count_late_calls(number::Int, other_hook::Any)::Int
+    tasks = Task[]
+    calls = HookCalls(0, 0, false, 0, String[])
+    run_code(parse_code("start_late_code(number, tasks)"), (; number, tasks); hook = () -> note_file_state(calls))
+    calls.count = 0
+    run_code(parse_code("wait(task)"), (; task = tasks[1]); hook = other_hook)
+    return calls.count
+end
+
+function check_outer_hook_after_end()
+    return check_text(string(count_late_calls(71, nothing)), "0")
+end
+
+# The checks call hooks here, because the other code has one.
+function check_outer_hook_beside_another()
+    return check_text(string(count_late_calls(72, () -> nothing)), "0")
+end
+
 # `count` is the count of the calls that run now, and `limit` the largest one.
 @noinline function run_with_busy_hook(calls::HookCalls, measure::Any)::Any
     return run_code(make_long_code(4), (;); hook = () -> use_compiler(calls, measure)) == 8 ? 3 : 0
@@ -285,8 +409,9 @@ end
 
 const FIRST_CALL_CHECKS = Any[check_first_call_in_constant, check_first_open_call_in_constant, check_first_call_in_changed_function, check_first_call_behind_other_reads,
                               check_first_call_with_a_declaration, check_first_call_in_new_code, check_first_call_with_an_error, check_hook_in_constant, check_effects_in_constant,
-                              check_new_function_in_hook, check_hook_of_known_code, check_hook_that_needs_compiler, check_first_call_behind_long_work, check_stop_at_first_call,
-                              check_new_way_of_hook, check_first_call_in_new_hook]
+                              check_new_function_in_hook, check_hook_of_known_code, check_hook_that_needs_compiler, check_first_call_behind_long_work,
+                              check_outer_hook_of_new_code, check_outer_hook_of_edit, check_outer_hook_of_types, check_outer_hook_of_finally, check_outer_hook_after_end, check_outer_hook_beside_another,
+                              check_stop_at_first_call, check_new_way_of_hook, check_first_call_in_new_hook]
 
 function run_first_call_checks()
     run_checks(FIRST_CALL_CHECKS)

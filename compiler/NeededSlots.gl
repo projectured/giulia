@@ -33,54 +33,19 @@ end
 # Whether a definition names a slot in its answer, directly or through other slots with a tree. Each step is one of `find_needed_slots!`. A function that only read the result type of a code does not count: after
 # such a read, the check of `row.items` drops the call in `name == :big ? count_down(1) : getfield(row, name)`. A program can also need a slot without such a way, for example through a value.
 function is_named_by_definition(reached::ReachedLists, slot::Int)
-    return find_way_to_definition!([slot], reached, false)
-end
-
-# Whether the check of a definition of now leads to a code. The check of a slot of a method with keywords also checks its body when no call reaches this body: the small code of `draw(text; size::Int = missing_name)`
-# ends before its call of the body, and no call reaches the body of `draw(text; size::Int)` without the keyword. The calls in such a body are calls of the text all the same. A new store with the same
-# program has the same codes, and not those that only an edit left in the store.
-function is_checked_code(reached::ReachedLists, slot::Int)
-    codes = [slot]
-    if !is_made_slot(reached.program.names, slot) || find_way_to_definition!(codes, reached, true)
-        return true
-    end
-    for code in codes
-        if is_needed_code(reached, code)
-            return true
-        end
-    end
-    return false
-end
-
-# Go back from the one slot in `slots` to the slots that name it, and add them to `slots`. The walk ends at the first definition. Return whether there is one. With `has_bodies`, each step is a call in the text that
-# the check of a slot had, and the slot without the keywords leads to the body of a method with keywords. Else the code of a slot must name the next one.
-function find_way_to_definition!(slots::Vector{Int}, reached::ReachedLists, has_bodies::Bool)
     program = reached.program
+    slots = [slot]
     place = 1
     while place <= length(slots)
-        slot = slots[place]
-        callers = list_callers!(reached, slot)
-        if has_bodies
-            owner = get_positional_slot(program.names, slot)
-            if owner != slot && find_question_text!(program, ASK_TREE, owner) != "" && has_body_code(program.names, slot, ask_tree(program, owner))
-                push!(callers, owner)
+        for caller in list_naming_slots!(reached, slots[place])
+            if !is_made_slot(program.names, caller)
+                return true
             end
-            if is_call_error(find_question_text!(program, ASK_RESULT_TYPE, slot))
-                # A call that does not give a keyword which it must give has the error itself, so the answer of the caller does not name the slot.
-                add_checked_readers!(callers, program, slot)
-            end
+            add_number!(slots, caller)
         end
-        for caller in callers
-            if !has_number(slots, caller) && (has_bodies || has_number(list_needed_made_slots(program, caller), slot))
-                if !is_made_slot(program.names, caller)
-                    return true
-                end
-                push!(slots, caller)
-            end
-        end
-        for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slot))
+        for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slots[place]))
             selection = program.questions[reader].name
-            if has_slot_start(program.names, selection, SELECT_SLOT_START) && !has_number(slots, selection) && leads_to_slot(program, selection, slot)
+            if has_slot_start(program.names, selection, SELECT_SLOT_START) && !has_number(slots, selection) && leads_to_slot(program, selection, slots[place])
                 push!(slots, selection)
             end
         end
@@ -89,14 +54,31 @@ function find_way_to_definition!(slots::Vector{Int}, reached::ReachedLists, has_
     return false
 end
 
-# Add the slots of the functions whose check read the result type of a slot.
-function add_checked_readers!(readers::Vector{Int}, program::Program, slot::Int)
-    for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slot))
-        name = program.questions[reader].name
-        if is_checked_body(program, reader) && is_program_function(program.names, name)
-            add_number!(readers, name)
+# The slots of the functions that call a slot and name it in their answer, so that the check of the program asks about it.
+function list_naming_slots!(reached::ReachedLists, slot::Int)
+    callers = Int[]
+    for caller in list_callers!(reached, slot)
+        if has_number(list_needed_made_slots(reached.program, caller), slot)
+            push!(callers, caller)
         end
     end
+    return callers
+end
+
+# Whether the check of a definition of now leads to a code, so that a new store with the same program has the code too. An edit can leave other codes in the store. The check asks for more codes than the program needs:
+# it also checks the body behind a call that has an error. So the search takes the steps of the check, and it goes forward over the program. It starts only for a code that no definition names on a short way.
+function is_checked_code(reached::ReachedLists, slot::Int)
+    program = reached.program
+    if !is_made_slot(program.names, slot) || is_named_by_definition(reached, slot)
+        return true
+    end
+    checked = program.store.checked_slots
+    if checked.change_count != program.change_count
+        checked.slots = find_checked_slots!(program)
+        # The search can answer questions too, but it changes no answer that it read.
+        checked.change_count = program.change_count
+    end
+    return find_value(checked.slots, slot) != 0
 end
 
 # Whether a call that selects its method in the run can come to a slot: the code `select f(T)` names other code without a tree, such as `methods f(T)` and `boxed f(T)`, and one of them names the slot. The blocks of
@@ -119,6 +101,15 @@ function leads_to_slot(program::Program, selection::Int, slot::Int)
 end
 
 function find_needed_slots!(program::Program)
+    return find_made_slots!(program, false)
+end
+
+# The slots without a definition that the check of the program asks about: also those that only a read of a result type leads to. An error can end a function before its answer names such a slot.
+function find_checked_slots!(program::Program)
+    return find_made_slots!(program, true)
+end
+
+function find_made_slots!(program::Program, has_reads::Bool)
     names = program.names
     needed = make_number_map()
     waiting = Int[]
@@ -145,11 +136,71 @@ function find_needed_slots!(program::Program)
                 add_needed_slot!(needed, waiting, blocks, program, slot, table.numbers[index])
             end
         end
+        if has_reads
+            for called in list_read_made_slots(program, slot)
+                add_needed_slot!(needed, waiting, blocks, program, slot, called)
+            end
+        end
         if length(waiting) == 0
             release_type_blocks!(blocks, names, needed, waiting)
         end
     end
     return needed
+end
+
+# The other slots without a definition that the check of the program asks about because of a slot. They are those whose result type or body an answer about the slot read, and those that the body calls: the search for the
+# cycles follows each call, also in a function with an error (`compute_calls`). They are also the types of the functions and of the closures that the slot has as values, and the type of its result. The description of such a
+# type names the codes for the calls of its values (`answer_made_slots!`).
+function list_read_made_slots(program::Program, slot::Int)
+    names = program.names
+    found = Int[]
+    if has_made_code(names, slot)
+        add_read_made_slots!(found, program, get_question!(program, ASK_CODE, slot))
+        add_read_made_slots!(found, program, get_question!(program, ASK_RESULT_TYPE, slot))
+        return found
+    end
+    for kind in [ASK_RESULT_TYPE, ASK_FUNCTION, ASK_BODY, ASK_PROPERTY_BODY]
+        number = get_question!(program, kind, slot)
+        add_read_made_slots!(found, program, number)
+        if is_checked_body(program, number)
+            add_made_slots!(found, names, read_reached_slots(program, get_answer_text!(program, program.questions[number].answer)))
+        end
+    end
+    text = find_question_text!(program, ASK_FUNCTION, slot)
+    if text != ""
+        answer = read_function_calls(program, text)
+        add_made_slots!(found, names, answer.value_slots)
+        result = answer.result_type
+        if result != 0 && result != NAME_NOTHING && !names_unknown_type(names, result)
+            add_number!(found, get_type_slot(names, result))
+        end
+    end
+    return found
+end
+
+# Add the slots without a definition whose result type or body the answer of a question read.
+function add_read_made_slots!(slots::Vector{Int}, program::Program, number::Int)
+    if get_question_state(program, number) != STATE_VALID
+        return
+    end
+    load_reads!(program, number)
+    reads = program.questions[number].reads
+    index = 1
+    while index < length(reads)
+        read = program.questions[reads[index]]
+        if (read.kind == ASK_RESULT_TYPE || is_body_kind(read.kind)) && is_made_slot(program.names, read.name)
+            add_number!(slots, read.name)
+        end
+        index = index + 2
+    end
+end
+
+function add_made_slots!(slots::Vector{Int}, names::TextTable, others::Vector{Int})
+    for slot in others
+        if is_made_slot(names, slot)
+            add_number!(slots, slot)
+        end
+    end
 end
 
 # The slots without a definition that a slot needs, in a list of their own.

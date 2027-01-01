@@ -525,8 +525,6 @@ pop!(7140, Any) i8hz2823kb
 pop!(7140, Any, Any) i3lsqnptrh
 print(IO, 20983) ylbso8t7xr
 print(IO, 58945) hjb6kril5q
-print(IO, 59010) cnmor5lb6b
-print(IO, 59010{<:Function}) qq9nji708s
 print(IO, 7195{String}) zpwil5fuhw
 print(IO, 8912) gq867xjroh
 print(IO, 9073) qu09ih4r36
