@@ -295,9 +295,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
               "x = [a -1, [b]]", "x = [a -1 b]", "x = [a -2^2 [b]]", "x = [a -9223372036854775808 b]", "x = [a -1 (b)]", "x = f(-1, [b])", "x = f(-1\n[b])", "x = [f(-1) [b]]", "@m -1 [b]"]
     @test compare_statements(places).different == 0
     @test compare_statements(places).accepted > 8
-    # A pattern is in one line between two `"`, with flags or without them.
-    patterns = [replace("x = @", "@" => replace(place, "#" => text)) for place in ("#", "(#)", "f(#, a)", "[# a]") for text in ("r\"\"\"a\"\"\"", "r\"\"\"a\"\"\"m", "r\"\"\"a\nb\"\"\"i", "r\"a\nb\"i", "s\"\"\"a\"\"\"")]
-    @test compare_statements(patterns) == (; accepted = 0, rejected = 0, stricter = length(patterns), different = 0)
+    # A pattern is in one line between two `"`, with flags or without them. Julia takes three `"`, and both readers refuse a new line in it.
+    patterns = [replace("x = @", "@" => replace(place, "#" => text)) for place in ("#", "(#)", "f(#, a)", "[# a]") for text in ("r\"\"\"a\"\"\"", "r\"\"\"a\"\"\"m", "s\"\"\"a\"\"\"", "r\"\"\"a\nb\"\"\"i", "r\"a\nb\"i")]
+    @test compare_statements(patterns) == (; accepted = 0, rejected = 8, stricter = 12, different = 0)
     # A `~` stands before one value.
     places = ["x = ~a", "x = a == ~b", "x = a * ~b + c", "x = -~a", "x = ~~a", "x = !~a", "x = ~a^2", "x = ~f(a)[1]", "x = [a, ~b]", "x = [a ~b]", "x = f(a, ~b)", "x = a ~ b", "x = a ~b", "x = a~b", "x = ~(a)", "x = ~(a, b)", "x = (~)(a)",
               "x = ~a ? b : c", "x = ~a:b", "x = ~[a]", "~a", "x = .~a", "x = a .~ b", "x = ~a.b", "x = a && ~b", "x ~= a", "x = ~", "x = ~ a", "x = [~a ~b]", "x = [\"a\",~\"b\"]", "x = ~a::Int", "x = ~-1", "x = ~1", "return ~a", "x = ~(a...)", "x = (~)(a...)", "x = f(~a...)", "x = f(a, b... ~ c)", "x = ~(a, b...)", "x = ~(a;)", "x = ~()", "x = .~(a)", "x = (~).(a)", "x = (~).(a, b)", "x = [a ~ b]", "x = [a~b]", "x = [a .~b]", "x = [a ~b c]", "x = [(a ~b)]", "x = [f(a ~b)]", "x = [a ~b; c -~a]", "x = [a + b ~b]", "x = [a == b ~c]", "x = [a\n~b]", "x = Int[a ~b]", "x = a[b ~c]", "x = a ~ b...", "x = ~(a..., b)", "@m a ~b", "@m a ~ b", "x = @async a ~b"]
@@ -404,8 +404,8 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     # A constant with a type also needs a name.
     typed = ["const ::Int = 1", "const (::Int) = 1", "const ::Int = add(1, 2)", "const (LIMIT::Int) = 1"]
     @test compare_readers(typed) == (; accepted = 1, rejected = 3, stricter = 0, different = 0)
-    # Only Julia reads the index of a number with a `-`, and an operator as the name of a field.
-    @test compare_readers(["function f(x)\n return x == -1[1, 2]\nend", "struct  Box ~\n value::Int\nend"]) == (; accepted = 0, rejected = 0, stricter = 2, different = 0)
+    # The `-` before a number with an index stands before the whole value, as in `-(1[1, 2])`. Only Julia reads an operator as the name of a field.
+    @test compare_readers(["function f(x)\n return x == -1[1, 2]\nend", "struct  Box ~\n value::Int\nend"]) == (; accepted = 1, rejected = 0, stricter = 1, different = 0)
     # Julia reads a text directly after `in` and after the name of a macro without its values, and the reader refuses each such text.
     write_task(gap) = "function f(x)\n return @async$gap\"a\$x\"\nend"
     @test compare_readers(map(write_task, ("", " "))) == (; accepted = 1, rejected = 0, stricter = 1, different = 0)
