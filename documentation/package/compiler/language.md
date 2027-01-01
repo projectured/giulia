@@ -179,7 +179,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | `Box`, `Box{<:Item}`, `Vector`, `Vector{<:Item}`, `AbstractVector{T}` | an open type: each value of a type below it |
 | `Box{Int}(3)`, `T(value)`, `T[]`, `x isa Box{T}` | a type with braces, and a type parameter, in the body of a method |
 | `Box(3)` | a call without braces. The values give the types of the type parameters, so it makes a `Box{Int}`. |
-| `kind{V}`, `Box{typeof(value)}`, `type(value)`, `type[]` | a type with a part that only the run knows, a type in a variable as a function, and an empty list of such a type ([below](#a-type-as-a-function)) |
+| `kind{V}`, `Box{typeof(value)}`, `type(value)`, `type[]`, `type[a, b]` | a type with a part that only the run knows, a type in a variable as a function, and a list with elements of such a type ([below](#a-type-as-a-function)) |
 | `new{T}(value)` | the call that makes the object in an inner method of a struct with type parameters |
 | `new{typeof(a), T}(a, b)` | the same with the type of a variable. For a variable of an open type, such as `a::Any`, the run finds the type, and the value has an open type such as `Pair2` for the checker. |
 | `function Box{T}(size::Int) where {T}` … `end` | a method of a type in braces. `Box{Int}(3)` can call it, and `Box(3)` can not. `new(value)` means `new{T}(value)` there. |
@@ -1006,7 +1006,8 @@ Any[x for x in items if x !== nothing]          # the written type of the elemen
 - **A tuple with names needs its type in a text of the program,** as at `typeof(value)`. Without it, the run ends with the message of the limit.
 - **An empty list of an open type has the type that the compiler knows for the element** ([decision 288](../../design/architecture-decisions.md#288-an-empty-list-from-a-rule-has-the-type-that-the-compiler-knows)). Julia takes the type that its own
   compiler finds, and the two can be different: for an empty `numbers::Vector{Any}`, `[x + 0.5 for x in numbers]` is an `Any[]` in Julia and a `Float64[]` here. Write the type before the `[` when it is important.
-- **`T[f(x) for x in items]` with a `T` that only the run knows ends the run,** as each use of `T` that the language does not have yet. This is a method `where {T}` that a call selects in the run. `T[]` and `push!` make the list there.
+- **`T[f(x) for x in items]` can have a `T` that only the run knows,** in a method `where {T}` that a call selects in the run. The code there is that of a `T[]` with a `push!` for each pass, so it changes each element into the type `T` and
+  throws the exceptions of Julia. Before the `[` stands a type of the program or a type parameter, and not a variable ([below](#a-type-as-a-function)).
 - **A test with `isa` behind the `if` says the type of the element,** as in each other `if`: `[x for x in items if x isa Int]` is a `Vector{Int}`, also when it is empty. Julia gives the same type for a list with one loop, and an `Any[]` for an
   empty list with two loops.
 - **Do not change the length of the values while the list reads them.** In `[pop!(items) for item in items]`, Julia makes the array of the result before the first pass, with the length that `items` has there. The loop here reads the
@@ -2011,8 +2012,13 @@ wrap(Box, 1)                                        # Box{Int64}(1)
   `kind{V}(value)`, `value isa kind{V}` and `type = kind{V}` work. The braces can leave out the last types, as in `Grid{typeof(value)}(value)` for a `Grid{T,C}`, but not when the limit of a type that they leave out names one of
   those in them, as in `struct Row{S,T<:Vector{S}}`.
 - **`type[]` is an empty list with elements of the type,** as in `typeof(node)[]` and `Box{V}[]`. The list is a `Vector` for the compiler, and `push!` changes each new element into the type. For a `value::Any` before the brackets, a
-  method of the library makes the list, `Base.getindex(kind::Type)`.
-- **Not in the language yet:** a list with elements, such as `type[a, b]` or `type[f(x) for x in items]`; the call of a union and of a tuple type, such as `type((1, 2))` with `type = Tuple{Int,Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;
+  method of the library makes the list, `Base.getindex(kind::Type, values...)`.
+- **`type[a, b]` is a list with these elements,** as in `typeof(node)[node, other]` and `kind[a, b]`. The same method of the library makes it: it takes the empty list and adds each value with `push!`, which changes the
+  value into the type. A list with a type in the text, such as `Int[a, b]`, calls no method: the language computes it.
+- **A program can not write a method of its own in this place,** such as `Base.getindex(kind::Type{Item}, values...)`, or the one of the library with another body. In Julia, `Item[a, b]` calls such a method, and here it would not. So the edit
+  gives the error ``the method of `Base.getindex` needs an argument that takes only structs and abstract types of the program, …``.
+- **Not in the language yet:** a list from a rule with a variable before the `[`, such as `kind[f(x) for x in items]` (``kind is a variable here``), or with a call there, such as `typeof(a)[f(x) for x in items]`
+  (``only a type can stand before the `[` of a list from a rule``); a list with the elements of another one, such as `kind[values...]`; the call of a union and of a tuple type, such as `type((1, 2))` with `type = Tuple{Int,Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;
   a list `values...` with more than 12 values in the call of a type or a function that only the run knows; a constructor of `kind{V}` with a keyword or
   with an argument such as `rest...`, when no text of the program names this type; and each constructor that the call by the
   name does not have, such as `Bool(2)`. The run stops there with a message.

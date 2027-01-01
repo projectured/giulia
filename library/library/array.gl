@@ -648,7 +648,12 @@ function Base.Vector()
     return Any[]
 end
 
-# `kind[]` is an empty list, as `Int[]`, also when only the run knows that the value before the brackets is a type.
-function Base.getindex(kind::Type)
-    return kind[]
+# `kind[a, b]` is a list with these elements, as `Int[a, b]`, also when only the run knows that the value before the brackets is a type. `push!` changes each element into this type.
+# The reader takes this method only with this body, because `Int[a, b]` calls no method.
+function Base.getindex(kind::Type, values...)
+    list = kind[]
+    for value in values
+        push!(list, value)
+    end
+    return list
 end

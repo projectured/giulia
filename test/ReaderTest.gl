@@ -603,6 +603,48 @@ function test_reader_refuses_a_method_of_the_language_for_a_call_with_a_meaning(
     return are_refused(cases)
 end
 
+# The method of the library for `kind[a, b]` with a type that only the run knows. `head` is the head behind `Base.getindex`, and `body` has the three steps.
+function make_list_method(head::String, body::String)
+    return combine_texts(["struct Row\n x::Int\nend\nfunction Base.getindex", head, "\n", body, "\nend"])
+end
+
+const LIST_METHOD_BODY = "list = kind[]\nfor value in values\npush!(list, value)\nend\nreturn list"
+
+# No value with an index of the language, such as a list, a string or a tuple, is a type.
+function test_reader_takes_the_method_of_a_list_with_a_type_of_the_run()
+    return are_read([make_list_method("(kind::Type, values...)", LIST_METHOD_BODY), make_list_method("(kind::Type, values::Any...)", LIST_METHOD_BODY),
+                     make_list_method("(type::Type, items...)", "# Each element.\nall = type[]\nfor item in items # one\n    push!(all, item)\nend\n\nreturn all")])
+end
+
+# The language computes `Int[1, 2]` without a call, so a method with another body would make another list only for some types.
+function test_reader_refuses_a_method_of_a_list_with_a_type_of_the_run_and_another_body()
+    cases = RefusedText[]
+    for body in ["return 1", "return kind[]", "list = kind[]\nreturn list", "list = kind[]\nfor value in values\npush!(list, value)\nend\nreturn values", "list = kind[]\nfor value in values\npush!(list, list)\nend\nreturn list",
+                 "list = kind[]\nfor value in values\npushfirst!(list, value)\nend\nreturn list", "list = Any[]\nfor value in values\npush!(list, value)\nend\nreturn list", "values = kind[]\nfor value in values\npush!(values, value)\nend\nreturn values",
+                 "list = kind[]\nfor list in values\npush!(list, list)\nend\nreturn list", "list = kind[]\nfor push! in values\npush!(list, push!)\nend\nreturn list", "push! = kind[]\nfor value in values\npush!(push!, value)\nend\nreturn push!",
+                 "list = kind[]\nfor value in values\npush!(list, value)\npush!(list, value)\nend\nreturn list", "print(1)\nlist = kind[]\nfor value in values\npush!(list, value)\nend\nreturn list",
+                 "list = kind[]\nfor value in values\npush!(list, value)\nend\nreturn copy(list)", "list = kind[]\nfor (value, other) in values\npush!(list, value)\nend\nreturn list", "list::Any = kind[]\nfor value in values\npush!(list, value)\nend\nreturn list"]
+        push!(cases, RefusedText(make_list_method("(kind::Type, values...)", body), 4, "needs an argument that takes only structs"))
+    end
+    for head in ["(kind::Type, values...)::Vector", "(kind::Type{Int}, values...)", "(kind::Type{Row}, values...)", "(kind::Type{T}, values...) where {T}", "(kind::T, values...) where {T<:Type}", "(kind, values...)", "(kind::Any, values...)", "(kind::DataType, values...)",
+                 "(kind::Union{Type,Vector{Int}}, values...)", "(kind::Type, values::Int...)", "(kind::Type, values::T...) where {T}", "(kind::Type, first, values...)", "(kind::Type = Int, values...)", "(kind::Type, values...; size = 1)"]
+        push!(cases, RefusedText(make_list_method(head, LIST_METHOD_BODY), 4, "needs an argument that takes only structs"))
+    end
+    return are_refused(cases)
+end
+
+# Each other method with a list of values can take an index of the language, such as `items[1]`.
+function test_reader_refuses_each_other_method_of_an_index_with_a_list_of_values()
+    cases = RefusedText[]
+    for signature in ["Base.getindex(values...)", "Base.getindex(items, places...)", "Base.getindex(items::Any, places...)", "Base.getindex(items::Any, places::Int...)", "Base.getindex(items::Vector, places...)",
+                      "Base.getindex(items::Vector{Int}, places::Int...)", "Base.getindex(items::Vector{T}, places...) where {T}", "Base.getindex(text::String, places...)", "Base.getindex(items::Tuple, places...)",
+                      "Base.getindex(items::T, places...) where {T}", "Base.getindex(items::Union{Row,String}, places...)", "Base.getindex(items::NamedTuple, places...)",
+                      "Base.push!(kind::Type, values...)", "Base.length(kind::Type, values...)"]
+        push!(cases, make_refused_signature(signature, "needs an argument that takes only structs"))
+    end
+    return are_refused(cases)
+end
+
 # A `for` over `enumerate(items)` calls no method, so the only method is one for each value, as the library has it.
 function test_reader_takes_only_a_method_of_enumerate_for_each_value()
     part = "a method of `Base.enumerate` has one argument for each value"
