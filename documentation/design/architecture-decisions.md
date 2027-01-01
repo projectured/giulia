@@ -7575,6 +7575,10 @@ each method. Now it goes over them once for each name, and writes down two lists
   The largest memory is 9,865 MB in place of 9,688 MB. It comes at the end of the request, when five more processes work, and not in the search.
 - **The search in the program before the edit does the same** (`OldReachedLists`). It reads the readers from the store, so an edit that gives many methods another result type also needs one statement for each name, and not one for each method.
 - **The lists live as long as the search,** as the answers in `ReachedLists` do. Nothing new goes into the store.
+- **A code of a method counts as a caller only when a definition of now needs it** (`is_needed_code`, the rule of [decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them) for errors). With `flip(x::C)` and
+  `g(x::P) where {P<:C} = flip(x)`, the call `g(C(1))` makes the code `g(C)`, and this code calls `flip`. The code stays in the store after a delete of the call. A new store with the same program does not have it, so
+  `show flip(C)` must not name `g(C)`: an answer depends on the program, and not on the edits before it. For the program before the edit no list of the needed codes exists. There a code counts when a definition
+  called it, directly or through other codes.
 - **The order of the callers stays,** because the lists have the order of the readers.
 - **The warnings of an exact code need no readers of a name** (`ExactCallers` in [ExactMessage.gl](../../compiler/ExactMessage.gl)). Each edit lists these warnings again with their callers, also when it changed something else. With one such warning for a method of `getindex`, the search over all uses of
   `getindex` in the library cost each edit 7 million instructions. A function that calls an exact code reads its result type, so it is a reader of this one question. Only a function that an error stops can have a call that it did not ask for, and the answer of the edit has the list of these

@@ -232,7 +232,11 @@ function note_old_caller!(callers::MethodCallers, program::Program, caller::Int)
     if definition == 0 && has_made_tree(names, caller)
         add_number!(callers.slots, caller)
     elseif definition != 0 && (definition != callers.method || get_general_slot(names, call) == definition && has_body_code(names, caller, read_old_tree(program, call)))
-        add_number!(callers.definitions, definition)
+        if caller == definition
+            add_number!(callers.definitions, definition)
+        else
+            push!(callers.codes, caller)
+        end
     end
 end
 
@@ -248,8 +252,9 @@ function list_stored_readers(program::Program, read::Int)
     return take_numbers!(statement)
 end
 
-# The definitions that called the method in a slot before the edit, as `find_method_callers!` gives those of now.
-function list_old_calling_definitions!(old::OldReachedLists, slot::Int)
+# The definitions that called the method in a slot before the edit, as `find_method_callers!` gives those after it from `reached`. No list says which codes the program before the edit needed. So a
+# code counts when a definition called it, directly or through other codes, or when the program needs it now.
+function list_old_calling_definitions!(old::OldReachedLists, slot::Int, reached::ReachedLists)
     callers = make_method_callers!(old.reached, slot)
     add_old_code_slots!(callers.slots, old, slot)
     place = 1
@@ -259,7 +264,29 @@ function list_old_calling_definitions!(old::OldReachedLists, slot::Int)
         end
         place = place + 1
     end
+    for code in callers.codes
+        definition = find_old_made_method(old.reached.program, code)
+        if !has_number(callers.definitions, definition) &&
+           (had_calling_definition!(old, code) || is_needed_code(reached, get_number!(reached.program.names, get_text(old.reached.program.names, code))))
+            push!(callers.definitions, definition)
+        end
+    end
     return callers.definitions
+end
+
+function had_calling_definition!(old::OldReachedLists, code::Int)
+    slots = [code]
+    place = 1
+    while place <= length(slots)
+        for caller in list_old_callers!(old, slots[place])
+            if !is_made_slot(old.reached.program.names, caller)
+                return true
+            end
+            add_number!(slots, caller)
+        end
+        place = place + 1
+    end
+    return false
 end
 
 # The number of the answer about a body before the edit, for a reader with a number of the store, or 0 for each other question and for the body of a closure.

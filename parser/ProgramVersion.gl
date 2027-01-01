@@ -29,21 +29,20 @@ function copy_number_map(map::NumberMap)
     return NumberMap(copy(map.keys), copy(map.values), map.count)
 end
 
-# The code of a slot in a version, as in a `CodeTable`.
-function find_version_code(versions::Vector{ProgramVersion}, place::Int, number::Int)
+# The code of a slot in a version. A version knows the slots of the file and those that it was compared about. `UNKNOWN_CODE` is the answer for a slot that new code or a first call of another version brought.
+function find_version_code(new_code::NewCode, place::Int, number::Int)::Int
     while place != 0
-        code = find_value(versions[place].codes, number)
+        code = find_value(new_code.versions[place].codes, number)
         if code != CODE_OF_FILE
             return code
         end
-        place = versions[place].base
+        place = new_code.versions[place].base
     end
-    return CODE_OF_FILE
+    return has_file_slot(new_code.process, number) ? CODE_OF_FILE : UNKNOWN_CODE
 end
 
 function has_version_slot(new_code::NewCode, place::Int, number::Int)
-    code = find_version_code(new_code.versions, place, number)
-    return code >= WAITING_CODE || code == CODE_OF_FILE && has_file_slot(new_code.process, number)
+    return is_known_code(find_version_code(new_code, place, number))
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- a version gets its code
@@ -299,7 +298,7 @@ function list_modified_functions(new_code::NewCode, place::Int)
         slot = find_process_slot!(new_code, number)
         text = get_text(names, slot)
         old_number = get_version_number!(new_code, new_code.now, slot)
-        is_other = old_number != number || find_version_code(new_code.versions, place, number) != find_version_code(new_code.versions, new_code.now, number)
+        is_other = old_number != number || find_version_code(new_code, place, number) != find_version_code(new_code, new_code.now, number)
         if is_shown_function(names, slot, text) && is_other && get_process_number!(new_code, slot) == number && has_version_slot(new_code, place, number) && has_version_slot(new_code, new_code.now, old_number)
             push!(shown, show_names(bound, text))
         end

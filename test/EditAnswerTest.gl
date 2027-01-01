@@ -629,6 +629,36 @@ function test_warning_of_exact_code_stands_at_each_caller()
     return true
 end
 
+# An edit takes the only call of a method with a type parameter away, and the exact code of this method stays in the store. Then the method is a caller as in a new store with the same program, where
+# nobody asks for this code. An edit that takes the call away in the same step still names it as a caller from before.
+function test_code_that_nothing_calls_gives_no_caller()
+    declares(outside_effect)
+    server = make_test_server()
+    set_main(server, """
+        struct Pebble
+            size::Int
+        end
+        function measure(pebble::Pebble)
+            return pebble.size
+        end
+        function weigh(pebble::P) where {P<:Pebble}
+            return measure(pebble)
+        end
+        function use()
+            return weigh(Pebble(1))
+        end
+        """)
+    ask_good(server, ["branch", "other", "main"], "")
+    check_parts(ask_server(server, ["show", "main", "measure(Pebble)"]), ["\"callers\": [\"weigh(Pebble)\"]"])
+    change_main(server, "delete", ["use()"], "")
+    check_parts(ask_server(server, ["show", "main", "measure(Pebble)"]), ["\"callers\": []"])
+    new_measure = "function measure(pebble::Pebble)\n    return \"a\"\nend\n"
+    check_parts(change_main(server, "set", String[], new_measure), ["\"new\": \"String\"}, \"callers\": []"])
+    both = change_branch(server, "other", "set", String[], combine_texts([new_measure, "function use()\n    return 1\nend\n"])).text
+    end_test_server(server)
+    return check_parts(both, ["\"new\": \"String\"}, \"callers\": [\"weigh(Pebble)\"]"])
+end
+
 # ------------------------------------------------------------------------------------------------ the limit of an answer
 
 const LONG_NAME_COUNT = 40
