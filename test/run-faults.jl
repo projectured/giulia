@@ -134,6 +134,7 @@ const COMPILER_PARTS = [
     "the scoped values" => (["ScopedValue", "ComputedConstant"], ["TestProgramTest", "ScopedValueTest", "ComputedConstantTest"]),
     "the values of blocks" => (["BlockValue"], ["TestProgramTest", "BlockValueTest"]),
     "the calls with a dot" => (["DottedCall"], ["TestProgramTest", "DottedCallTest", "DottedUseTest"]),
+    "the labels and the jumps" => (["Jump"], ["TestProgramTest", "JumpTest"]),
     "the values of places" => (["PlacedValue"], ["TestProgramTest", "ConvertTest", "ConvertPlaceTest"]),
     "the open arenas" => (["Arena"], ["TestProgramTest", "ArenaTest", "ArenaReportTest", "ArenaInstanceTest"]),
     "the commands" => (["Command"], ["TestProgramTest", "CommandTest"]),

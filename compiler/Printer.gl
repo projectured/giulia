@@ -623,6 +623,12 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         print!(printer, "break")
     elseif node.kind == NODE_CONTINUE
         print!(printer, "continue")
+    elseif node.kind == NODE_LABEL
+        print!(printer, "@label ")
+        print_name!(printer, node.name)
+    elseif node.kind == NODE_GOTO
+        print!(printer, "@goto ")
+        print_name!(printer, node.name)
     elseif node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
         print_condition!(printer, node)
     elseif is_maintained_condition(node)

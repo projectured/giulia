@@ -672,6 +672,7 @@ end
 | a loop | `for name in first:last`, `for name in first:step:last`, `for name in eachindex(values)` ([below](#the-places-of-an-array)), `for (index, name) in enumerate(values)` and `for (name, other) in zip(values, others)` ([below](#the-count-and-the-element-and-two-lists-together)), `for name in values`, `for character in text`, `while condition`. [`for _ in 1:3`](#a-name-for-a-value-that-nobody-reads) needs no name. `for name in object` with a struct of the program calls its [`iterate`](#a-loop-over-a-value-of-the-program-iterate). |
 | the measure of a `while` | `declares(ends(measure = high - low))` as the first statement of its body: an expression of the variables that have a value there, which gives an `Int` and follows the rule of a condition. The method then ends by this measure, as far as this loop goes. A `while` in a closure takes a measure too. At the safety level 2, the run ends when the measure at the start of a pass is not smaller than at the start of the pass before, with the reason ``… declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before``, and when it is below 0, with ``… is less than 0``. The statement is a part of the content of the method. A request has no facts, so its run does not check the measure of a loop in its own text ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). |
 | the end of a pass or of a loop | `continue`, `break` |
+| a jump to another place of the function | `@label name` and `@goto name` ([below](#a-label-and-a-jump)) |
 | the end of a function | `return value`, or a plain `return` in a function that gives no value. `return print(…)` and `return println(…)` are the print and then a plain `return`. |
 | an exception | `try` … `catch exception` … `finally` … `end`, with `catch` or `finally` or both. The name after `catch` is optional, and its type is `Any`. A statement in the line of a `catch` without a name needs a `;` before it. In the place of a value, it gives [the value of its path](#a-block-with-a-value). |
 | a throw | `throw(value)` with a value of each type, `rethrow()` in a `catch`, `error(text)`, and `error("no row ", index)` with [the text of all values](#a-text-from-values). The call of a function that never comes back, because each of its paths throws, can stand in the place of a value too, as in `length(values) == 0 ? fail("empty") : values[1]` ([decision 330](../../design/architecture-decisions.md#330-a-call-that-never-comes-back-can-stand-in-the-place-of-a-value)). The compiler does not see it when the language makes the method for the call from such a method, and it then says that the call gives no value: `first != second` and `first >= second` with an own `==` or `isless` that only throws, `==` of two tuples with such a value, and `value = push!(item, 1)` for an `item` of an open type. |
@@ -967,6 +968,33 @@ end
 - **A variable that belongs to a pass of a loop** has no value at the start of each pass, also when the last pass gave it one.
 - **A read in a condition or in a `declares`** needs a variable that has a value on each path, and `@isdefined` does not stand there.
 - **The value of a `local` can not read its own variable,** as in `local size = size`. Julia throws an `UndefVarError` at each run of it, and Giulia refuses the text.
+
+## A label and a jump
+
+`@label name` gives a place of a function a name, and `@goto name` continues the run there, as in Julia. A jump back is a loop, and a jump can go into another branch of an `if`:
+
+```julia
+function read_kind(kind::Int, leads::Bool)
+    if kind == 1
+        leads && @goto is_operator
+        return "name"
+    elseif kind == 2
+        @label is_operator
+        return string("operator ", kind)
+    end
+    return "none"
+end
+```
+
+- **The label stands in the same function,** and a function has a name of a label one time. A closure has labels of its own, and no jump leaves it.
+- **A jump leaves loops, `let` blocks and the parts of a `try` without a `finally`.** As in Julia, no jump leaves the `try` or the `catch` when a `finally` stands behind them, and no `@label` stands in the `finally`. A jump that leaves the block
+  of a `finally`, or a list from a rule, is an error, as for a `break`.
+- **No jump goes into a loop, a `let` or a part of a `try`.** The variables of such a scope have no value there, and Julia refuses only the `try`.
+- **A label is a statement.** It stands in no block that gives a value, such as that of `size = begin … end`. A `@goto` can leave such a block.
+- **A variable has a value behind a label when each path to the label gives it one.** This holds for the jumps before the label. A later jump from a path without one of these values is an error.
+- **The type of a variable behind a label is that of all these paths.** A jump back with another type counts too, as the end of a pass of a `while` does.
+- **The compiler does not know whether a jump back ends,** so a method with one does not keep `ends`, and it has no measure. A person can stop the run at each jump back.
+- **The two forms stand in no code for a macro yet,** and not at the top of [a request](../runtime/instance.md).
 
 ## A list from a rule
 
@@ -2707,7 +2735,7 @@ end
   `throw`, a `break` or a `continue` needs none. The `catch` and the `finally` see only the values of before the `try`, because the `try` can stop at each place. In Julia, such a read is an error of the
   run only when the variable has no value there ([decision 325](../../design/architecture-decisions.md#325-a-variable-gets-its-first-value-in-each-part-of-a-try)).
 - A throw that leaves a method skips the check of its `provides` and of what it declares to change, because the method gives no result.
-- A `return`, `break` or `continue` that leaves the block of a `finally` is an error, because it hides the exception that the `finally`
+- A `return`, `break`, `continue` or `@goto` that leaves the block of a `finally` is an error, because it hides the exception that the `finally`
   throws again. Julia permits it.
 - `/` of two whole numbers gives a `Float64`. So does `x ^ -2` of a whole number `x`, where the exponent is a written negative number, as
   `literal_pow` of Julia does. A negative exponent in a variable ends the run, but for the base 1 or -1.
@@ -3557,7 +3585,14 @@ end
 | ``one path gives Int, the other one gives String; …`` | `size = many ? 1 : "a"` |
 | ``nothing uses this value; write `return` before it, or give it to a variable`` | `a + 1` in a line of its own, and `items[1]` there when it calls no method of the program |
 | ``no path comes to the end of this block, so it gives no value`` | `x = begin … return 1 end`: the assignment never gets a value |
-| ``this can never run, because no path before it continues`` | a statement behind a `return`, a `break` or a throw, also in a block with a value |
+| ``this can never run, because no path before it continues`` | a statement behind a `return`, a `break`, a `@goto` or a throw, also in a block with a value; behind a `@label` with a jump, a path starts again |
+| ``the function has no label again``, ``the function has another label again`` | a `@goto` without its `@label`, and two labels with one name |
+| ``no loop, no `let` and no part of a `try` starts with a jump into it; …`` | a `@goto` in front of a loop, and its `@label` in the loop |
+| ``no jump leaves a `try` or a `catch` with a `finally`; put the label into the same part`` | a `@goto` in such a `try`, and its `@label` behind the `end` |
+| ``a `finally` block has no `@label`, as in Julia; write a loop`` | a `@label` in a `finally` |
+| ``a `@label` is a statement of a function, and stands in no block that gives a value`` | `size = begin @label again; … end`, and a `@label` in a request |
+| ``size has no value on this path, and the paths before the label give it one; …`` | a jump back from a path that jumped over the first value of `size` |
+| ``write `@label name` as a statement of its own, …``, ``write `@goto name` with the name of one label …``, ``a `@label` and a `@goto` in the code of a macro are not in the language yet`` | `@label(again)`, `@goto 1`, and a jump in a `quote` |
 | ``the test of a `while` holds no `break` and no `continue` of its loop; …``, ``the values of a `for` hold no `break` and no `continue`; …`` | `while (a && break; b)`, `for item in (a && break; items)` |
 | ``a condition and a `declares` hold no block and no `?`; …`` | `requires((a; b))`, `provides(r -> a ? r : b)` |
 | ``the default value of an argument assigns no variable, and this one assigns count; …`` | `area(box, size = (count = 1; count))`, and `box = other` in a closure or a list of the default value |
@@ -3659,7 +3694,7 @@ end
 | ``there is no function first; no type sees an argument, and `first::T, second::T` with `where {T}` takes two values of one type`` | `f(first, second::typeof(first))` |
 | ``a `try` needs a `catch` or a `finally` `` | a `try` with neither, which Julia does not read either |
 | ``an `else` of a `try` is not in the language`` | `try` … `catch` … `else` … `end` |
-| ``a `finally` block runs to its end, so that it does not hide an exception`` | a `return`, `break` or `continue` that leaves the block of a `finally` |
+| ``a `finally` block runs to its end, so that it does not hide an exception`` | a `return`, `break`, `continue` or `@goto` that leaves the block of a `finally` |
 | ``a list from a rule holds no `return`, and no `break` and no `continue` of a loop around it; …`` | `[(x == 2 && return 5; x) for x in items]` |
 | ``` `rethrow()` is only in a `catch` block``` | `rethrow()` outside of a `catch` |
 | ``` `rethrow` takes no value; write `throw(exception)` for a new exception``` | `rethrow(value)` |

@@ -3236,6 +3236,25 @@ new type too, without a rule of its own. Only these parts know the difference:
 - **JuliaSyntax also writes forms that are not part of this step.** `Base.string(x::Kind)` is refused, because `string` takes
   no method of a program. `reinterpret.(Kind, range)` stands in its tokenizer. `sizeof` knows no type of a program, neither a struct nor a primitive type.
 
+### A label and a jump: `@label again` and `@goto again`
+
+**Status on 2026-12-31:** built on the branch `jump-to-a-label`, on top of `joined-language-4`, and in no join yet. The function `parse_atom` of JuliaSyntax has one label and jumps back to it, and the whole parser needs this function.
+
+- [x] The kinds `NODE_LABEL` (78) and `NODE_GOTO` (79), the parser, the printer and the rules of the paths ([Jump.gl](../../compiler/Jump.gl)).
+- [x] The types behind a label, the facts of a method, and the machine code.
+- [x] [JumpTest.jl](../../test/JumpTest.jl) with random functions beside stock Julia.
+- [ ] The other near tests.
+
+**The choices of this step, each one a proposal:**
+
+- **The general form, and not only a jump to the start of a loop.** The rule is that of Julia: a jump stays in its function, and it goes into no loop, no `let` and no part of a `try`. It can go into the branch of an `if`.
+- **The rules for a `finally` are those of stock Julia.** No jump leaves a `try` or a `catch` with a `finally`, and no `@label` stands in a `finally`: stock Julia gives an error for both.
+- **No jump goes into a loop or a `let`.** Stock Julia permits it. The variables of such a scope then have no value, so it belongs to the question about the variables without a value.
+- **A label stands in no block that gives a value.** Julia takes such a label. No code that we convert has one.
+- **A jump back has no measure.** A method with one does not end for certain, its depth and its bytes have no limit, and each jump back can stop the run as a pass of a `while` does.
+- **A path without the first value of a variable is refused.** In Julia, a read of the variable then throws an `UndefVarError`. The language has no variable without a value, and the user decides about this error for the whole language.
+- **A label in the code of a macro is refused.** Julia gives such a label a new name in each call of the macro.
+
 **The fourth join, `joined-language-4`.** It stands on `joined-language-3` and lands after it, with one save of the library and one seed. On 2026-12-31 at 08:00 the join takes what is green, and after that only repairs. The other parts wait for the next join.
 
 **The memory of IteratorSizeTest (2026-12-31).** The test compiles one program with 93 calls and the library, two times. One run of a probe on 1d739fb70 gave these numbers for the first time: the process has

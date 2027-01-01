@@ -474,6 +474,7 @@ end
 - **The loops.** A loop runs in blocks of 1,024 passes, and it checks after each block. A `for` loop knows its last pass, so it checks only when
   more passes follow. The passes of a block hold no call, so LLVM keeps what the loop reads in registers, and it can use vector instructions in a
   loop over an array. A `while` loop, a loop over a text and a loop that calls `iterate` count the passes that their block has left in a value at their head.
+  A `@goto` to a label before it checks at each jump.
 - **The number.** It is read and written with atomic forms, so LLVM does not keep it in a register, and a 0 that the run process writes reaches
   the next check. The run process gives it 2^62, so the code does not reach 0 by itself. With the setting `GIULIA_SEARCH_EACH_CHECKS` of the tests,
   `arrive_at_check` starts a search ([memory.md](../runtime/memory.md#the-settings-of-the-tests)).
