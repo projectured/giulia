@@ -216,6 +216,8 @@ const MATRIX_CALLS = split_calls("""
 
 "Bodies with more than one statement."
 const MATRIX_STEPS = [
+    # A matrix with one `Bool` or one `Char`: `+` makes an `Int`, and `*` makes a `String`.
+    "one = fill(true, 1, 1)\nreturn string(mapreduce(x -> x, +, one), typeof(reduce(+, one)), typeof(foldl(+, one)), typeof(reduce(*, one)), typeof(sum(one)))",
     # A sum of floats has the bits of a sum of the list of the elements. Stock Julia does not give the same bits in each process for so many floats.
     "matrix = zeros(50, 41)\nfor place in 1:length(matrix)\n    matrix[place] = place / 3\nend\nreturn string(sum(matrix) === sum([matrix[place] for place in 1:length(matrix)]), \" \", sum(matrix; init = 0.1), \" \", sum(zeros(0, 2); init = 2))",
     # The joins of a matrix without elements have a result for the type of the elements.

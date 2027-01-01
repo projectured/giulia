@@ -261,12 +261,14 @@ function prod₉₄₄₆(items::Tuple)::Any
     return total
 end
 
-# The product of one number: a small number gets more bits.
+# The product of one item, as in Julia: a small number gets more bits, and a `Char` becomes a `String`.
 function widen_factor₉₄₄₇(number::N) where {N}
     if number isa Union{Int16,Int32,Int8}
         return Int(number)
     elseif number isa Union{UInt16,UInt32,UInt8}
         return UInt64(number)
+    elseif number isa Char
+        return string(number)
     end
     return number
 end
@@ -302,4 +304,17 @@ function sum₈₂₆₅(change::F, items::Vector{T})::Any where {F, T}
         return sum_no_items(change, items)
     end
     return add_part(change, items, 1, length(items))
+end
+
+# The value of the first item in a fold, as in Julia: `+` makes an `Int` of a `Bool`, and `*` makes a `String` of a `Char`. So a collection with only one item has a result of the type that more items give.
+function reduce_first₅₅₄₁₂(join::F, item::T) where {F, T}
+    return item
+end
+
+function reduce_first₅₅₄₁₂(join::typeof(+), item::Bool)::Int
+    return Int(item)
+end
+
+function reduce_first₅₅₄₁₂(join::typeof(*), item::Char)::String
+    return string(item)
 end

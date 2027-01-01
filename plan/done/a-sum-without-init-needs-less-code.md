@@ -1,6 +1,6 @@
 # A sum without `init` needs less code
 
-> **Status (2027-01-01):** complete on the branch `plain-sum-of-a-vector` (fault 662), for the sixth join. Nothing landed. The choices are the assistant's.
+> **Status (2027-01-01):** complete on the branch `plain-sum-of-a-vector` (faults 662 and 666), for the sixth join. Nothing landed. The choices are the assistant's.
 
 ## The problem
 
@@ -29,4 +29,13 @@ Only the library. A call without `init` selects a method without this keyword, a
 - `sum` with `init`, and `sort` with `by` or `rev`, stay at 813 kB. They wait for the exact type of a keyword value.
 - A sum of a generator stays larger than on `main`, because the closure has no exact code (fault 568).
 - A program can not write `Base.zero(::Type{Weight})` for its own struct (664). So a sum of an empty list of such a struct throws, also when the program has a 0 for it in Julia.
-- `mapreduce(x -> x, +, Bool[true])` gives `true`, and Julia gives `1`. The method with `init` has the same difference, so it is older than this change. The test leaves out a list with one `Bool`.
+- `reduce`, `foldl` and `mapreduce(identity, …)` with `+` or `*` of a generator without items throw. Julia gives the 0 or the 1 of the type when the generator changes no item, as in `reduce(+, (x for x in Int[]))`. `sum` of such a generator is right.
+- `prod` takes only a list of whole numbers and a tuple. In Julia it takes each collection, such as a generator, a set, a matrix, or a list of `Float32`.
+- `sum(['a']; init = 'b')` throws a `TypeError`, and Julia a `MethodError`, because `init` of `sum` takes only a number here.
+
+## A fold of one item (fault 666)
+
+Julia makes the first value of a fold from the first item: `+` makes an `Int` of a `Bool`, and `*` makes a `String` of a `Char`. The folds took the item as it is, so a collection with exactly one such item kept its type: `mapreduce(x -> x, +, [true])` gave `true`, and Julia gives `1`. `main` has this fault too.
+
+- [x] `reduce_first` of `library/sum.gl` makes the first value, with the name that Julia has. `foldl`, `foldr`, `reduce` and `mapreduce` call it for a list, a tuple, a set, a generator and a matrix. `prod` of a tuple with one `Char` gives a `String`.
+- [x] FoldTest has 12 folds of 53 collections beside stock Julia: one item of each small type, no item, and a range. MatrixLibraryTest has a matrix with one `Bool`. Both were red before.

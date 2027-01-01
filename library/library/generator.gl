@@ -183,7 +183,7 @@ function fold_rule₉₄₅₈(join::F, measure::G, rule::R, init)::Any where {F
         if next === nothing
             throw(ArgumentError(NO_ITEMS))
         end
-        return fold_later_items(join, measure, rule, next[2], measure(next[1]))
+        return fold_later_items(join, measure, rule, next[2], reduce_first(join, measure(next[1])))
     end
     total = init
     for item in rule
