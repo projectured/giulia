@@ -1,6 +1,6 @@
 # Keywords from a value: `(; width = 3, options...)`, `draw(text; options...)` and `function draw(text; options...)`. Each run is compared with stock Julia.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("LanguageRun", "LanguageText", "CallComparison", "LibraryCalls")
 
 const KEYWORDS_START = TEXT_FUNCTIONS * """
     # The same value, for a caller that does not know its type.
@@ -196,6 +196,54 @@ const COUNTED_KEYWORD_CALLS = [
     "by_count(Any[1, \"b\"]...; b = 2)", "by_count(Any[1, 2, 3]...; b = 2)", "by_count(Any[1, 2, 3]...; c = 3)", "by_count(Any[1, 2, 3]...; c = hide(\"x\"))", "by_count(Any[1, \"b\"]...)", "by_count(Any[1]...)",
     "by_count(Any[1, 2]...)", "by_count(Any[\"a\", 2, 3, 4]...)", "by_count(Any[\"a\", 2, 3, 4]...; O...)", "by_count(Any[1]...; O...)", "by_count(Any[1, 2, 3]...; O...)",
     "by_count(Any[]...; a = 2)", "by_count(Int[1, 2, 3]...; a = 2)", "by_count(Int[1]...; a = 2)", "by_count(Int[1, 2]...; c = 4)"]
+
+# The method for one count needs a keyword, and the call gives none. Only a list with this count throws for it, also when a method for each count can fit.
+const NEEDED_KEYWORD_METHODS = """
+    struct Color{T}
+        red::T
+        green::T
+    end
+    function Color{Int}(red, green = 1)
+        return Color(red, green)
+    end
+    function Color{Int}(args...; options...)
+        return Color(args...; options...)
+    end
+    function Color(; red, green = 1)
+        return Color(red, green)
+    end
+    function Color{Int}(; red, green = 1)
+        return Color(red, green)
+    end
+    function make_color(values)
+        color = Color{Int}(values...)
+        return (color.red, color.green)
+    end
+    function pick_count(red, green = 1)
+        return (red, green)
+    end
+    function pick_count(; red, green = 1)
+        return ("keywords", red, green)
+    end
+    function pick_rest(red, green; size)
+        return ("two", red, green, size)
+    end
+    function pick_rest(items...)
+        return ("all", items)
+    end
+    """
+
+const NEEDED_KEYWORD_CALLS = [
+    "make_color([1, 2])", "make_color([3])", "make_color(Int[])", "make_color([1, 2, 3])", "make_color(Any[1, 2])", "make_color(Any[])", "pick_count([1, 2]...)", "pick_count([1]...)", "pick_count(Int[]...)",
+    "pick_count([1, 2, 3]...)", "pick_count(Any[1, \"b\"]...)", "pick_count(Any[]...)", "pick_count(Any[1, 2, 3]...)", "pick_count(Any[]...; red = 5)", "pick_rest([1, 2]...)", "pick_rest([1]...)",
+    "pick_rest(Int[]...)", "pick_rest(Any[1, 2, 3]...)", "pick_rest(Any[1, 2]...)", "pick_rest(Any[1, 2]...; size = 3)"]
+
+@testset "a call with a list whose method needs a keyword for one count" begin
+    @test find_value_differences(NEEDED_KEYWORD_METHODS, NEEDED_KEYWORD_CALLS) == []
+    methods = replace(NEEDED_KEYWORD_METHODS, "values..." => "(2 * value for value in values)...")
+    values = ["string(make_color($list))" for list in ("[1, 2]", "[3]", "Int[]", "[1, 2, 3]", "Any[1, 2]", "Any[]")]
+    @test find_call_differences(methods, values; library = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl")) == []
+end
 
 @testset "a call whose methods have other keywords for each count" begin
     @test find_value_differences(COUNTED_METHODS, [COUNTED_KEYWORD_CALLS; hide_lists([filter(contains("O..."), COUNTED_KEYWORD_CALLS); "by_count(Any[1]...; O..., b = 2)"])]) == []

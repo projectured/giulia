@@ -2414,7 +2414,8 @@ end
   keyword without a value and without a default value throws an `UndefKeywordError`. An empty list is a call without keywords, which can select a method that has none, also through a
   default value: `pick(text; options...)` with `pick(text::String, size::Real = 5; scale::Int = 1)` is then `pick(text, 5)`, where a method `pick(::String, ::Int)` wins.
 - **For a list of values whose count only the run knows,** as in `draw(items...; size = 3)`, the methods of the counts can have other keywords. The call is an error only when each method that can fit throws for its keywords. Else the
-  run throws when the method that fits does not have the keyword.
+  run throws when the method that fits does not have the keyword, or when it needs one that the call does not give: with the methods `draw(; size)`
+  and `draw(items::Cell...)`, the call `draw(cells...)` throws only for an empty list.
 - **In the body, `options...` can only stand behind a `;`, and `length(options)` counts the keywords.** In Julia, `options` is a `Base.Pairs`, and a loop over it gives pairs of a name and a value. Here, each other use
   is an error; write `pairs((; options...))` for these pairs. `(; options...)` gives the tuple with names.
 - **A list of pairs behind the `;`** gives the keywords, as `merge(NamedTuple(), items)` of Julia does: an array, a tuple, a `Dict`, a [rule](#a-rule-without-brackets) or another value with an `iterate`, whose elements are pairs or tuples of a symbol and a value.

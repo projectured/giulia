@@ -5811,7 +5811,8 @@ the work. The points about the made slots and about the order of the methods are
   tuple longer, and the code throws a `MethodError`. So the names of the keywords stay in the method, and a new keyword compiles no caller.
 - **An empty list is a call without keywords,** which can select a method that has none. The caller tests the length only when such a method can fit, or when a default value of a method that can fit can select one.
 - **A list of values whose count only the run knows can have a method for one count that does not take the keywords.** This is no error of the call when a method for another count takes them. The made tree then gives this one method its keywords as
-  a list, and the small code of the method throws as for a list whose names only the run knows.
+  a list, and the small code of the method throws as for a list whose names only the run knows. The same holds for a method that needs a keyword which the call does not give. When the types of a count
+  select one method, the keywords of the others mean nothing for this count.
 - **`options` in a body can only go behind a `;`, and `length(options)` counts it.** In Julia it is a `Base.Pairs`, whose loop gives pairs. A tuple with names would give another result without a message, so each other use is an error.
 - **Rejected:** a search for each keyword by its name in the small code. It needs one search for each keyword and one more for the names that the method does not have. The mark needs one walk for all of them.
 - **Rejected:** a code for each list of names, as Julia makes. A call with lists of random names then compiles without an end.
