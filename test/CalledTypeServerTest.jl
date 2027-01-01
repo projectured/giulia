@@ -404,10 +404,11 @@ end
     @test sort(list_codes("states")) == sort(changed)
     # An edit that the branch refuses because of its tests leaves records too. The same edit again finds them, and `collect` deletes them.
     with_new_server(folder) do send
+        @test first(send("set", "main"; input = "struct Other{T}\n    part::T\nend\n")) == 0
         @test first(send("branch-settings", "main", "tests=no-worse")) == 0 && first(send("collect")) == 0
         count_records() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM records")))
         function refuse_edit()
-            code, answer = send("set", "main"; input = "struct Other{T}\n    part::T\nend\nfunction test_item()\n    type::Any = Other\n    return make_item(type, 1) isa Label\nend\n")
+            code, answer = send("set", "main"; input = "function test_item()\n    type::Any = Other\n    return make_item(type, 1) isa Label\nend\n")
             return code == 1 && contains(answer, "\"refused\"")
         end
         kept = count_records()
