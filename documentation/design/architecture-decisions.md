@@ -7591,6 +7591,8 @@ each method. Now it goes over them once for each name, and writes down two lists
 - **What it gives:** one `set --whole --all` of the whole editor into a new store needs 247 s in place of 478 s, and both answers are the same 9,759,226 bytes, with 38,434 callers. The part with the search needs about 5 s in place of about 240 s. This is one run of each server with 4 processors.
   The largest memory is 9,865 MB in place of 9,688 MB. It comes at the end of the request, when five more processes work, and not in the search.
 - **The search in the program before the edit does the same** (`OldReachedLists`). It reads the readers from the store, so an edit that gives many methods another result type also needs one statement for each name, and not one for each method.
+- **`uses` makes one search for all methods that a name means** (`UseSearch` in [Query.gl](../../compiler/Query.gl)). The search has the lists and the order of the groups of the program, and each method uses them. `uses Base.getproperty`
+  means 689 methods in the editor. It needs 2.0 s in place of 132 s, and both answers are the same 115,621 bytes. This is one run of each server with 4 processors.
 - **The lists live as long as the search,** as the answers in `ReachedLists` do. Nothing new goes into the store.
 - **A code of a method counts as a caller only when a definition of now needs it** (`is_needed_code`, the rule of [decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them) for errors). With `flip(x::C)` and
   `g(x::P) where {P<:C} = flip(x)`, the call `g(C(1))` makes the code `g(C)`, and this code calls `flip`. The code stays in the store after a delete of the call. A new store with the same program does not have it, so

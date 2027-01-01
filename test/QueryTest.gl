@@ -229,6 +229,55 @@ function test_uses_follows_an_invoke_through_a_rename()
     return true
 end
 
+# The slots of the definitions that one search finds for a method, with a new line between two of them.
+function find_search_users(bound::BoundProgram, method::String, search::UseSearch)::String
+    slots = String[]
+    for text in find_uses(bound, find_things(bound, method)[1], search)
+        push!(slots, show_slot(bound, text.thing))
+    end
+    return join_texts(slots, "\n")
+end
+
+# A name can mean many methods. Each of them has its own uses, and the search for all of them reads the questions about the name one time.
+function test_uses_of_many_methods_read_the_questions_of_the_name_one_time()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query(server, "main", "set", String[], """
+        function Base.length(order::Order)
+            return order.count
+        end
+
+        function Base.length(shop::Shop)
+            return length(shop.orders)
+        end
+
+        function measure_order(order::Order)
+            return length(order)
+        end
+
+        function measure_shop(shop::Shop)
+            return length(shop)
+        end
+        """)
+    store = open_test_store(server)
+    holder = make_holder()
+    bound = open_read_program(store, holder, "main", get_read_program(store, holder, "main"))
+    search = make_use_search(bound, make_group_part(Int[]), 10000)
+    check_text(find_search_users(bound, "length(Order)", search), "measure_order(Order)")
+    name_count = search.reached.known_names.count
+    list_count = length(search.reached.lists)
+    if name_count != 1 || list_count == 0
+        error(combine_texts(["the search knows ", make_number_text(name_count), " names and ", make_number_text(list_count), " lists"]))
+    end
+    check_text(find_search_users(bound, "length(Shop)", search), "measure_shop(Shop)")
+    if search.reached.known_names.count != name_count || length(search.reached.lists) != list_count
+        error("the second method read the questions about the name again")
+    end
+    disconnect_store!(store)
+    end_test_server(server)
+    return true
+end
+
 # A line `precompile` calls the method for its types, as `show` says, also for a function of the language.
 function test_uses_counts_a_precompile_line()
     declares(outside_effect)
@@ -743,8 +792,8 @@ function test_the_compiler_makes_no_more_lines_than_fit()
     check_query_texts(find_definitions(bound, "ÿ", all_groups, definition_size), QUERY_WORK_COUNT, 21)
     wrap = find_things(bound, "wrap(Int)")[1]
     use_size = 20 * (28 + ncodeunits("return wrap(LIMIT)"))
-    check_query_texts(find_uses(bound, wrap, all_groups, use_size - 1), QUERY_WORK_COUNT, 20)
-    check_query_texts(find_uses(bound, wrap, all_groups, use_size), QUERY_WORK_COUNT, 21)
+    check_query_texts(find_uses(bound, wrap, make_use_search(bound, all_groups, use_size - 1)), QUERY_WORK_COUNT, 20)
+    check_query_texts(find_uses(bound, wrap, make_use_search(bound, all_groups, use_size)), QUERY_WORK_COUNT, 21)
     box_size = find_field_references(bound, "Box.size")[1]
     field_size = 20 * (28 + ncodeunits("return wrap(Box()) + guess().size"))
     check_query_texts(find_open_field_uses(bound, box_size, all_groups, field_size - 1).unbound, div(QUERY_MEASURE_COUNT, 2), 20)
