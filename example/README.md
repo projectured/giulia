@@ -32,7 +32,7 @@ Install [what Giulia needs](../documentation/guide/setup-guide.md#what-the-machi
 sh start-store.sh ~/store
 ```
 
-The first start compiles the server, which takes up to half a minute. Later starts take about 0.1 seconds. The server keeps running in the background; the script prints the
+The first start compiles the server, which takes about half a minute. Later starts take about 0.1 seconds. The server keeps running in the background; the script prints the
 command that stops it.
 
 **2. Build an example and run it:**
@@ -193,7 +193,7 @@ sh build.sh ~/store change-itself.gl ~/change-itself
 ~/change-itself
 ```
 
-The merge takes about 12 seconds, and the first build 4 to 8 seconds. The other examples still build in less than a second afterwards. A run takes about 0.6 seconds. The executable is about 7 MB, because the compiler is in it.
+The merge takes about 12 seconds, and the first build up to 20 seconds, because it compiles the whole compiler. Later builds of this and the other examples take less than a second. A run takes about 0.6 seconds. The executable is about 7 MB, because the compiler is in it.
 
 A run uses four functions:
 
