@@ -7534,11 +7534,16 @@ each method. Now it goes over them once for each name, and writes down two lists
   `g(x::P) where {P<:C} = flip(x)`, the call `g(C(1))` makes the code `g(C)`, and this code calls `flip`. The code stays in the store after a delete of the call. A new store with the same program does not have it, so
   `show flip(C)` must not name `g(C)`: an answer depends on the program, and not on the edits before it. For the program before the edit no list of the needed codes exists. There a code counts when a definition
   called it, directly or through other codes.
-- **The calls in a body that no call reaches count too** (`is_checked_code`). `use(value::Int; size::Int = pass(3))` has the small code `use(Int)`, which computes the default value, and the body `use(Int; size::Int)`. When `pass` has an
-  error, the small code ends before its call of the body, and no call reaches the body of `use(value::Int; size::Int)` without the keyword. But the check of the slot without keywords checks the body in each store. So the search goes from a
-  body to this slot, and `show pass(Int)` names `use(Int)`. The same holds for the code of exact types, such as `use(C) where {C}`, and for all that the body calls. A call that does not give a keyword which it must give has the error
-  itself, so its answer names no code. Here the read of the result type is the step back to the caller. The text alone is no rule: `g(x::P) where {P<:C} = flip(x)` has the call of `flip` too, and without a call of `g` the compiler does not
-  know the method of `flip`. The rule for errors stays that of `is_needed_slot`.
+- **A code counts as a caller when a new store with the same program has it** (`is_checked_code`). An edit can leave codes in the store that the program of now does not have. The check of a program asks for more codes than
+  the program needs. It asks about each slot that an answer calls or has as a value, about the type of each result, and about each slot whose result type an answer read (`answer_made_slots!`). The search for the cycles
+  follows each call of a body, also in a function with an error (`compute_calls`). So `find_checked_slots!` takes these same steps from each definition, and it keeps its result until the program changes. It has no rule for
+  keywords, default values or errors. For example, in `use(value::P, other = 1; size::Int = missing_size) where {P} = pass(value)`, the code for `use(1)` ends at the error of the default value, and no answer names the
+  body. But the check of `use(1)` read the check of this body. The search looks at the whole program, so it starts only when no definition names the code on a short way (`is_named_by_definition`).
+- **The text alone is no rule:** `g(x::P) where {P<:C} = flip(x)` has the call of `flip` too, and without a call of `g` the compiler does not know the method of `flip`. The rule for errors stays that of `is_needed_slot`.
+- **For the program before an edit there is no such search,** because its answers are only in the store. There the search goes back from the code over the calls, over the code without the keywords, and over the functions that read
+  an error of a call (`had_calling_definition!`). The answer of an edit can lack a caller when the same edit takes away the last way to its code, and this way is none of these three.
+- **Rejected: a search from a code back over each answer that read it.** The question about the cycles reads the calls of each code, and nearly each other question reads the one about the cycles, so this search says yes for codes
+  that no definition leads to. It also misses the codes of a function that the program only has as a value, because no answer about such a code leads back to the value.
 - **The order of the callers stays,** because the lists have the order of the readers.
 - **Rejected: one table for all names,** as the search for the functions that can not run has it (`CallerSearch`). It gives the callers in another order. For the source of the compiler it needs 75 ms in place of 35 ms, because it asks for each caller again if it read the name.
 - **Rejected: an option that leaves the list out of the answer.** The converter sends `--all` to get each error, and does not read the callers. But the search is now 2 % of the time of this request, so the option would give almost nothing.
