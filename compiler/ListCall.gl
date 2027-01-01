@@ -35,7 +35,8 @@ const SPREAD_SLOT_START = "spread "
 const SPREAD_NAME = "list call"
 const CERTAIN_SPREAD_NAME = "certain list call"
 
-# The most values of a list whose count only the run knows, in the call of a value such as `f(values...)`. Its code has a branch for each count.
+# The most values of a list whose count only the run knows for which the call of a value, such as `f(values...)`, has a branch of its own. A longer list goes to the entry of the value for
+# each count (`make_counted_call`), and each function with a method for so many values has this entry.
 const OPEN_LIST_LIMIT = 12
 
 function find_list_call_type!(checker::FunctionChecker, node::Node)
@@ -455,7 +456,8 @@ function make_named_call(names::TextTable, name::Int, values::Vector{Node})
     return make_node(NODE_CALL, name, values)
 end
 
-# The tree of the call of a value that can be a function or a type, with a count that only the run knows: `if length(t) == 2 return t[1](t[2]) end` for each count up to a limit.
+# The tree of the call of a value that can be a function or a type, with a count that only the run knows: `if length(t) == 2 return t[1](t[2]) end` for each count up to a limit, and then the
+# call for each larger count.
 function make_open_value_tree(program::Program, call::Int, tuple_type::Int, first::Int)
     names = program.names
     statements = Node[]
@@ -465,10 +467,17 @@ function make_open_value_tree(program::Program, call::Int, tuple_type::Int, firs
     for count in first:first + OPEN_LIST_LIMIT
         push!(statements, make_count_branch(program, call, count))
     end
-    stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the call of a value with a list of more than ", make_number_text(OPEN_LIST_LIMIT), " values is not in the language yet"])), Node[])
-    stop.target = STOP_NOT_YET
-    push!(statements, stop)
+    push!(statements, make_node(NODE_RETURN, NAME_NOTHING, [make_counted_call(names, call)]))
     return make_function_tree(get_number!(names, SPREAD_NAME), make_spread_arguments(names, call, tuple_type), statements)
+end
+
+# The call of the first part of a made tuple with all other parts, in one piece of code for each count. Its second child is the list `Any[t...]...` with all parts, also the called one. The code
+# gives the address of these values and their count to the entry of the called value for each count (`write_counted_call!`).
+function make_counted_call(names::TextTable, call::Int)
+    list = make_node(NODE_LIST_ARRAY, NAME_ANY, [make_node(NODE_SPLAT, 0, [make_tuple_name(names)])])
+    values = join_nodes(make_part_values(names, 1), [make_node(NODE_SPLAT, 0, [list])])
+    add_given_keywords!(names, values, call)
+    return make_node(NODE_VALUE_CALL, 0, values)
 end
 
 # The tree of the call of a value that is a known function: `return f((t[2:end]...,)...)`, the call with the list by the name. A function of the language, such as `===`, has the calls of its counts.

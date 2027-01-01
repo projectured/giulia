@@ -122,9 +122,8 @@ __attribute__((used)) static char *refuse_gone_call(int64_t count, char **table,
     const char *const *values = (const char *const *)called;
     if (count == CALL_WITH_NAMES) refuse_keywords(table, values, value_count, keywords);
     // The 1 says that the list of calls has only this refusal.
-    if (count != CALL_WITH_EACH_COUNT) return refuse_call(table, REFUSED_VALUE, called, count, 1);
-    if (write_call_reason(table, (int64_t)values[0], value_count - 1, true) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
-    refuse_values(table, 0, value_count - 1, values + 1);
+    if (count != CALL_WITH_EACH_COUNT && count != CALL_WITH_MANY) return refuse_call(table, REFUSED_VALUE, called, count, 1);
+    refuse_listed_values(table, values, value_count);
 }
 
 // Such an entry keeps the arguments of the call, which are in registers or on the stack, asks a function for the machine code, and jumps to it. The register r11 has the number of the entry. When
@@ -353,7 +352,9 @@ static int64_t add_waiting_functions(int64_t *numbers, int64_t count, int64_t ro
     while ((const char *)stack < end) {
         int64_t slot = 0;
         const char *block;
-        int64_t distance = find_process_frame(*stack++ - 1, &slot, &block);
+        const char *instruction = *stack++ - 1;
+        if (!has_gap) leave_list_frame(&instruction, &stack);
+        int64_t distance = find_process_frame(instruction, &slot, &block);
         if (distance == -2) {
             has_gap = true;
             continue;

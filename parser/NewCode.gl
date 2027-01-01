@@ -952,7 +952,7 @@ function find_missing_call!(new_code::NewCode, table::CodeTable, slot::Int, numb
     slot = get_number!(program.names, text)
     code = WAITING_CODE
     if find_slot_code!(program, slot) == ""
-        code = get_refused_code!(process, program.names, slot)
+        code = get_refused_code!(process, program, slot)
     end
     use_version!(new_code, place)
     return code
@@ -994,11 +994,12 @@ function get_called_type_slot(program::Program, slot::Int)
 end
 
 # The place of the code that refuses the call of a value with the count of values of a slot such as `called f(Any)`. For `asks typeof(f)`, it is a block without an entry.
-function get_refused_code!(process::ProcessCode, names::TextTable, slot::Int)
+function get_refused_code!(process::ProcessCode, program::Program, slot::Int)
+    names = program.names
     if is_question_block(names, slot)
         return get_word_block!(process, "refused questions", 0, 0)
     end
-    count = count_entry_values(names, get_inner_slot(names, slot))
+    count = count_entry_values(program, get_inner_slot(names, slot))
     name = combine_texts(["refused ", make_number_text(count)])
     place = find_number(process.names, name)
     if place != 0

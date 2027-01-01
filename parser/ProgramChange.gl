@@ -143,7 +143,7 @@ function change_to_version!(new_code::NewCode, place::Int, start::Int)::String
             # The file has no such block, and the version has the type.
             add_change!(change, slot, number, WAITING_CODE)
         elseif has_called_type!(new_code, slot, number)
-            add_change!(change, slot, number, get_refused_code!(new_code.process, new_code.open.bound.program.names, slot))
+            add_change!(change, slot, number, get_refused_code!(new_code.process, new_code.open.bound.program, slot))
         elseif leaves_values
             add_change!(change, slot, number, get_table_jump!(new_code.process, new_code.open.bound.program.names, slot, number, address))
         end

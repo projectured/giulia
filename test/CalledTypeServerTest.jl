@@ -320,6 +320,101 @@ end
     end
 end
 
+# The call with a list of more than 12 values goes to the entry of the type for each count of values.
+const WIDE_PROGRAM = """
+    struct Wide
+        a1::Int
+        a2::Int
+        a3::Int
+        a4::Int
+        a5::Int
+        a6::Int
+        a7::Int
+        a8::Int
+        a9::Int
+        a10::Int
+        a11::Int
+        a12::Int
+        a13::Int
+        a14::String
+    end
+    function make_all(type, values)
+        return type(values...)
+    end
+    function make_values(last)
+        return Any[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, last]
+    end
+    """
+
+@testset "a running instance calls a constructor for more than 12 values with a list, before and after its edit" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            ask(command...; input = "") = read_json_answer(send(command...; input))
+            @test ask("set", "main"; input = WIDE_PROGRAM)["code"] == 0
+            @test ask("start", "main", "a")["code"] == 0
+            show_value(code) = (answer = ask("evaluate", "a", code); (answer["code"], get(answer, "value", get(answer, "reason", ""))))
+            set_text(text) = (ask("set", "main"; input = text)["code"], ask("update", "a")["code"])
+            @test show_value("make_all(Wide, make_values(\"b\")).a14") == (0, "\"b\"")
+            @test show_value("make_all(Wide, make_values(14))") == (1, "no method changes a value of Int64 into String")
+            @test show_value("make_all(Wide, Any[make_values(1)..., 2])") == (1, "no method fits the call Wide($(join(fill("::Int64", 15), ", ")))")
+            @test set_text("function Wide(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14::Int)\n    return Wide(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, string(\"number \", a14))\nend\n") == (0, 0)
+            @test show_value("make_all(Wide, make_values(14)).a14") == (0, "\"number 14\"")
+            # The edit gives a function its first method for so many values.
+            @test show_value("make_all(make_values, make_values(1))") == (1, "no method fits the call of typeof(make_values) with 14 values")
+            @test set_text("function make_values(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14)\n    return a1 + a14\nend\n") == (0, 0)
+            @test show_value("make_all(make_values, make_values(1))") == (0, "2")
+            @test ask("stop", "a")["code"] == 0
+        end
+    end
+end
+
+# No program can call the type of the box of a variable that a closure shares, so neither a test nor the code of a request needs a constructor of it. The type of this box, `Vector{<:Vertex}`, is
+# no value, and the own conversion needs it as one.
+const SHARED_PROGRAM = """
+    struct Plain
+        size::Int
+    end
+    struct Vertex{A}
+        first::A
+    end
+    struct Listed
+        items::Vector{Any}
+    end
+    function Base.convert(type::Type{V}, list::Listed)::Any where {V<:AbstractVector}
+        return [item for item in list.items]
+    end
+    function open_value(value)::Any
+        return value
+    end
+    function copy_plain(item)
+        return typeof(item)(item.size + 1)
+    end
+    function pass_list(list::Vector{<:Vertex})
+        return list
+    end
+    function share_list(items)
+        found = pass_list(items)
+        read(place) = found[place].first.size
+        found = pass_list([Vertex(copy_plain(item.first)) for item in items])
+        return open_value(read)(1)
+    end
+    function test_shared()
+        return share_list([Vertex(Plain(5))]) == 6
+    end
+    """
+
+@testset "a test and a request run a closure that shares a variable whose type is no value" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            ask(command...; input = "") = read_json_answer(send(command...; input))
+            @test contains(last(send("set", "main"; input = SHARED_PROGRAM)), "\"passed\": 1")
+            @test ask("start", "main", "a")["code"] == 0
+            @test ask("evaluate", "a", "test_shared()")["value"] == "true"
+            @test ask("stop", "a")["code"] == 0
+        end
+    end
+end
+
 # An answer about a constructor that nothing calls costs time in each edit, and it can name a caller that the program does not have.
 @testset "the store has no answer about the constructors of a type as a value until the program calls such a type" begin
     folder = mktempdir()

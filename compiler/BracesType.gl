@@ -850,3 +850,8 @@ function get_method_types(program::Program, method::Int)::Vector{Int}
     end
     return types
 end
+
+# The types that a method takes before the `;`, with the meaning of each name for a type. A value has never such a name as its type, so each comparison with the type of a value needs them.
+function get_taken_types(program::Program, method::Int)
+    return get_method_types(program, get_positional_slot(program.names, method))
+end

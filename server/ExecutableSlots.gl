@@ -333,7 +333,7 @@ function add_type_blocks!(program::Program, lists::ExecutableLists)
     waiting = lists.waiting_counts
     lists.waiting_counts = Int[]
     for entry in waiting
-        if find_value(lists.kept_reasons, get_counted_mark(names, count_entry_values(names, get_inner_slot(names, entry)))) != 0
+        if find_value(lists.kept_reasons, get_counted_mark(names, count_entry_values(program, get_inner_slot(names, entry)))) != 0
             add_kept!(lists, entry)
         else
             push!(lists.waiting_counts, entry)
@@ -452,7 +452,7 @@ function add_direct_methods!(program::Program, needs::SlotNeeds, call::Int, resu
                 named_result = NAME_NOTHING_TYPE
             end
         end
-        taken = get_method_types(program, get_positional_slot(names, methods[index]))
+        taken = get_taken_types(program, methods[index])
         compared = get_selecting_types(names, calls[index])
         for place in 1:length(types)
             # The code compares the type of the value with this exact type.
@@ -959,7 +959,7 @@ function read_kept_slot!(program::Program, lists::ExecutableLists, slot::Int)
             push!(lists.waiting_forms, kept)
         elseif is_type_call_block(program.names, slot) && has_keyword_part(program.names, get_inner_slot(program.names, kept))
             push!(lists.waiting_entries, kept)
-        elseif is_type_call_block(program.names, slot) && count_entry_values(program.names, get_inner_slot(program.names, kept)) >= 0
+        elseif is_type_call_block(program.names, slot) && count_entry_values(program, get_inner_slot(program.names, kept)) >= 0
             push!(lists.waiting_counts, kept)
         else
             add_kept!(lists, kept)

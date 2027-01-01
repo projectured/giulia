@@ -150,7 +150,7 @@ static struct {
 static struct {
     char *(*entry)(char **table, const char *const *values, int64_t count);
     int64_t count;
-} listed_call;
+} listed_call __attribute__((used));
 static void refuse_range(char **table, int64_t count, const char *const *values, const int64_t *types);
 
 static void note_refused_call(int64_t type, int64_t count) {
@@ -720,6 +720,14 @@ static char *find_marked_entry(char **table, const char *called, int64_t count) 
         stop_at_list_constructor(table);
     }
     return NULL;
+}
+
+// Whether a value has an entry of its own for a count of values. An executable can have left out the code of this entry.
+static bool takes_count(char **table, const char *called, int64_t count) {
+    const int64_t *calls = find_call_list(table, called);
+    for (int64_t index = 0; calls && index < calls[0]; index++)
+        if (calls[1 + 2 * index] == count) return true;
+    return false;
 }
 
 // Writes the reason of the call of a value that takes no such values, or not this count of them, and returns the kind of the fault.
@@ -2993,20 +3001,56 @@ _Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const
     refuse_values(table, 0, count, values);
 }
 
-// Calls the entry for each other count of values (`called f(Vararg{Any})`). The code of the call calls this function in place of the entry, so the values of the
-// call are its arguments. The frame has them, so a search for free memory finds them.
-static char *call_list_entry(char **table, const char *called, ...) {
-    va_list rest;
-    va_start(rest, called);
-    int64_t count = listed_call.count + 1;
-    const char *values[count];
-    values[0] = called;
-    for (int64_t index = 1; index < count; index++) values[index] = va_arg(rest, const char *);
-    va_end(rest);
-    return listed_call.entry(table, values, count);
-}
-
+// Calls the entry for each other count of values (`called f(Vararg{Any})`). The code of the call calls this function in place of the entry, with the values of the call as its arguments: the
+// first four in registers, and the others behind the return address. The function puts all of them into its frame, behind the called value, so a search for free memory finds them:
+//
+//   the stack pointer at the call:   | the words of this frame | called | the values | 0, when the count is even | the place behind the call in the code |
+//
+// The first word is the size of the frame, so a walk of the calls that wait goes over it (`leave_list_frame`). The stack pointer is a multiple of 16 at the call.
+__attribute__((visibility("hidden"))) extern char *call_list_entry(char **table, const char *called, ...);
 __attribute__((visibility("hidden"))) extern __typeof__(call_list_entry) enter_call_list_entry;
+__asm__(".pushsection .text\n"
+        ".type call_list_entry, @function\n"
+        ".globl call_list_entry\n"
+        ".hidden call_list_entry\n"
+        "call_list_entry:\n"
+        "\tmovq %rsp, %r10\n"
+        "\tmovq listed_call+8(%rip), %rax\n"
+        "\ttestb $1, %al\n"
+        "\tjne 5f\n"
+        "\tpushq $0\n"
+        "5:\tcmpq $4, %rax\n"
+        "\tjbe 6f\n"
+        "\tpushq -32(%r10,%rax,8)\n"
+        "\tdecq %rax\n"
+        "\tjmp 5b\n"
+        "6:\tje 4f\n"
+        "\tcmpq $2, %rax\n"
+        "\tja 3f\n"
+        "\tje 2f\n"
+        "\ttestq %rax, %rax\n"
+        "\tjne 1f\n"
+        "\tjmp 0f\n"
+        "4:\tpushq %r9\n"
+        "3:\tpushq %r8\n"
+        "2:\tpushq %rcx\n"
+        "1:\tpushq %rdx\n"
+        "0:\tpushq %rsi\n"
+        "\tmovq %rsp, %rsi\n"
+        "\tmovq listed_call+8(%rip), %rdx\n"
+        "\tincq %rdx\n"
+        "\tsubq %rsp, %r10\n"
+        "\tshrq $3, %r10\n"
+        "\tincq %r10\n"
+        "\tpushq %r10\n"
+        "\tcall *listed_call(%rip)\n"
+        ".globl list_entry_return\n"
+        ".hidden list_entry_return\n"
+        "list_entry_return:\n"
+        "\tpopq %rcx\n"
+        "\tleaq -8(%rsp,%rcx,8), %rsp\n"
+        "\tret\n"
+        ".popsection\n");
 
 // Whether a value has an entry for each other count of values, which the next call of `call_list_entry` then calls.
 static bool find_list_entry(char **table, const char *called, int64_t count) {
@@ -3033,6 +3077,12 @@ _Noreturn static RARE void refuse_keywords(char **table, const char *const *valu
     refuse_values(table, 0, count - 1, values + 1);
 }
 
+// Throws the `MethodError` of a call with a list, whose called value takes no such count of values. `values` starts with the called one.
+_Noreturn static RARE void refuse_listed_values(char **table, const char *const *values, int64_t count) {
+    if (write_call_reason(table, (int64_t)values[0], count - 1, true) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    refuse_values(table, 0, count - 1, values + 1);
+}
+
 // Whether each value of the call of a block has the type `Any` there, as in `nameof(Any)`. Such a call stands in a text of the language, and Julia names the types of its values.
 static RARE bool has_open_values(const char *call) {
     call = strchr(call, '(') + 1;
@@ -3047,6 +3097,13 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
         if (count < 0) stop_at_list_constructor(table);
         char *entry = kind == CALL_WITH_KEYWORDS ? find_marked_entry(table, values[0], CALL_WITH_NAMES) : NULL;
         if (!entry) refuse_keywords(table, values, count, (const Tuple *)called);
+        return entry;
+    }
+    if (kind == CALL_WITH_LIST) {
+        const char *const *values = (const char *const *)first;
+        char *entry = find_marked_entry(table, values[0], CALL_WITH_EACH_COUNT);
+        if (!entry && takes_count(table, values[0], count - 1)) entry = find_marked_entry(table, values[0], CALL_WITH_MANY);
+        if (!entry) refuse_listed_values(table, values, count);
         return entry;
     }
     bool fits_count = count >= 0;
@@ -5264,7 +5321,7 @@ MAKE_ENTRY(collect_names, "");
 MAKE_ENTRY(name_values, "");
 MAKE_ENTRY(refuse_call, "");
 MAKE_ENTRY(throw_refused_call, "");
-MAKE_ENTRY(call_list_entry, "");
+MAKE_OPEN_ENTRY(call_list_entry, "");
 MAKE_ENTRY(allocate_in_pages, "");
 MAKE_ENTRY(count_method_memory, "");
 MAKE_ENTRY(touch_value, "");

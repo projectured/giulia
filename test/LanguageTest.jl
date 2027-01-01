@@ -571,6 +571,75 @@ end
     @test all(tested["group($type)"] == tested["group($other)"] for (type, other) in (("Circle", "Dot"), ("Oval", "Square")))
 end
 
+# A method can name its types by a constant. No value has this name as its type, so direct code tests the types that the name means.
+@testset "direct code tests the types that a name for a type means" begin
+    program = ask_about("""
+        struct Left
+            size::Int
+        end
+
+        struct Right
+            size::Int
+        end
+
+        struct Floor
+            size::Int
+        end
+
+        const Side = Union{Left, Right}
+        struct Box{T}
+            item::T
+        end
+
+        const Ground = Floor
+        const Bottom = Ground
+        const Part = Union{Side, Bottom}
+        const Table = Box{Int}
+
+        function name_part(part)::Int
+            return 1
+        end
+
+        function name_part(part::Side)::Int
+            return 2
+        end
+
+        function name_part(part::Ground)::Int
+            return 3
+        end
+
+        function name_bottom(part)::Int
+            return 1
+        end
+
+        function name_bottom(part::Union{Nothing, Bottom})::Int
+            return 2
+        end
+
+        function name_bottom(part::Table)::Int
+            return 3
+        end
+
+        function join_parts(first::Part, second)::Int
+            return 1
+        end
+
+        function join_parts(first::Part, second::Side)::Int
+            return 2
+        end
+        """)
+    get_text(number) = number == 0 ? "" : program.names.texts[number]
+    function describe_calls(slot)
+        direct = Compiler.find_direct_calls(program, Compiler.get_number!(program.names, slot))
+        return sort!([get_text(tested) => get_text(method) for (tested, method) in zip(direct.slots, direct.methods)]), get_text(direct.last_method)
+    end
+    @test describe_calls("name_part(Any)") == (["name_part(Floor)" => "name_part(Ground)", "name_part(Left)" => "name_part(Side)", "name_part(Right)" => "name_part(Side)"], "name_part(Any)")
+    @test describe_calls("name_bottom(Any)") ==
+          (["name_bottom(Box{Int})" => "name_bottom(Table)", "name_bottom(Floor)" => "name_bottom(Union{Nothing,Bottom})", "name_bottom(Nothing)" => "name_bottom(Union{Nothing,Bottom})"], "name_bottom(Any)")
+    @test describe_calls("join_parts(Union{Left,Right}, Any)") ==
+          (["join_parts(Union{Left,Right}, Left)" => "join_parts(Part, Side)", "join_parts(Union{Left,Right}, Right)" => "join_parts(Part, Side)"], "join_parts(Part, Any)")
+end
+
 @testset "a broken condition ends the run, as in stock Julia" begin
     text = """
     function get_share(part::Int, whole::Int)

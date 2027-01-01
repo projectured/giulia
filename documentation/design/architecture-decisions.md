@@ -779,6 +779,8 @@ full stack. Full memory ends the process. A throw has the list of the calls that
 - **The list of the calls finds the frames in a table behind each block, a proposal:** LLVM writes how far the stack pointer is from the end of the frame at each place, and
   the server keeps it with the number of each call ([machine-code.md](../package/compiler/machine-code.md#the-table-of-the-calls)). The answers of `test`, `explain` and `evaluate`
   have the list in the field `calls` ([runtime.md](../package/runtime/runtime.md#the-calls-that-waited)).
+- **One function of the run process can stand between two calls of the list.** A value with `...` that gets a count of values without an entry of its own goes through `call_list_entry`. The first word of its frame
+  is the size of the frame, so each walk goes over it: the list of an error, a sample of a profile, the search for the values that stay alive, and the functions that wait in a running program.
 - **A form that Giulia does not have yet ends a test and is an exception in an executable** ([decision 317](#317-a-missing-form-is-an-exception-in-an-executable)).
 - **The value of `catch_backtrace()` is closed: the owner, 2026-12-22.** A program can keep it, pass it on and print it, and the call stands only in the text of a `catch`. It holds the function
   and the call of each entry, and no address, so each run gives the same value. The text comes later, with `showerror` in the library.
@@ -985,6 +987,7 @@ are equal in a comparison with Julia, and a `NaN` with other bits shows in a cou
   each machine. On a processor with AVX2, Julia has rows of 4 floats, and the result differs from Julia in the last bits.
 - **The owner, 2026-12-22:** `sum(f, items)` adds one item after the other, in halves of at most 1,024 items, for each function `f`. Julia has no rule for it, because LLVM decides for each `f`
   whether it adds in rows. This order is that of Julia for a field of a mutable struct, as in the documents of the editor. For an `f` such as `abs`, the result can differ from Julia in the last bits.
+  Stock Julia itself gives `sum(x -> x * 1.5, floats)` of 1,000 floats two results on one processor, with and without `--check-bounds=yes`.
   [library-of-arrays-times.jl](../../probe/library-of-arrays-times.jl) counts the orders. **Rejected:** rows of 8 for each `f`. For a field of a mutable struct, no list had the sum of only that order.
 - **The C code joins no two operations either.** The run process is compiled with `-ffp-contract=off`, and it has its own exact `fma` and remainder, because
   the executable of `giulia build` loads only `libc`. [float-arithmetic.c](../../probe/float-arithmetic.c) compares them with the processor for
@@ -4030,6 +4033,7 @@ name(shape::Shape) = …                        #   a Tag → call its method; e
   When one method surely wins for all values that the tests leave, the code calls it at the end. Else it asks the run process, which also finds the faults.
 - **A keyword and a written type of an `invoke` get no test,** because their values select no method. The code gives a keyword to the method that wins, and a method must take each value
   of the written type to win.
+- **A name for a type counts as the type that it means.** For `name(shape::Round) = …` with `const Round = Union{Circle, Oval}`, the code tests `Circle` and `Oval`, because no value has the type `Round`.
 - **The tests keep the call of the run process.** The record of a test names the method for each list of types
   ([decision 107](#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)), so a new method runs again only the tests whose selection it changes. Direct
   code records nothing. So the edits and the tests of an agent cost what they cost before.
@@ -6971,6 +6975,10 @@ Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes
   ([decision 281](#281-a-place-calls-a-method-of-convert-for-a-value-that-does-not-fit)). Only one of two arrays or one of two pairs can need this, so each other array has no code for it.
 - **The checker gets a type above each type of the run.** Two values of the type `Box{<:Shape}` give an array whose elements have the type `Box`, and not `Box{<:Shape}`, because Julia joins no parts in braces.
 - **`Pair` comes from the method of `=>`.** The run process makes the type `Pair{Symbol,Any}` from the forms of the name `Pair`, and the code gives it this name. A program without the library has no pairs, so its code names none.
+- **Two structs with one equal part have a type with one open part:** `Node{<:Any,Nothing}` for a `Node{Int,Nothing}` and a `Node{String,Nothing}`. An open part has the limit of its type parameter, as in Julia. The run process takes this
+  type from the block `forms Node` when the program has it. Else it takes the types above it from those of the two values, and a part there is open when the parts of the values are type parameters. So no program needs a new block. A type
+  above with a type around the parameter, such as `Holder{Vector{A}}`, needs the block, and the run ends without it. **Rejected:** the block in each program with such an array. The code of the array knows no name, so the program would
+  need the blocks of all its structs.
 - **A type that the language does not have is an error.** Julia gives `NamedTuple{(:a,)}` for two tuples with the same names. The error names the form `Any[...]`.
 - **Rejected: a union of the types of the values,** such as `Union{Circle,Square}`. A `push!` of a third shape works in Julia and would fail here.
 - **Shown by:** [ArrayTypeTest.jl](../../test/ArrayTypeTest.jl). Random groups of two and three values, with known and with open types, have the type and the elements of stock Julia. A call with the array selects the method of Julia, so the
@@ -7869,8 +7877,10 @@ make_item(Label, "a")
   takes the type of a value that only the run knows, such as `typeof(x)`, or asks a question such as `supertype(T)`. An executable then has the constructors of the types of its values, and of each type that the descriptions of these name: the types of the fields, the parts and the types
   above. **Rejected:** each type with a description in the file, because a call such as `print(x)` names the type of each of its methods. `sum([3, 1, 2])` then has 4,433 functions in place of 1,067 (2027-01-01).
 - **The result has the type `Any`,** because a constructor of Julia can give each value. `type(value)::Item` makes it exact again. **Rejected:** a result from all constructors of all types below `Item`, because each new type below `Item` would check each such call again.
-- **A list, `type(values...)`, has a branch for each count of values up to 12.** The call of a function in a variable has the same branches. A longer list ends the run. **Rejected:** one entry that takes a list of each length. Each function that is a value would then need a second code
-  of its call, and no program of ours gives such a call more than 12 values.
+- **A list, `type(values...)`, has a branch for each count of values up to 12.** The call of a function in a variable has the same branches. A longer list goes to one more entry of the called value, `called Label(Vararg{Any})`, which gets the address of the values and their count. A
+  function with `...` has this entry for each count. A function or a type without `...` has it only when it has a method for more than 12 values, and the run process gives it only for the counts of these methods, so each other count throws the `MethodError` of the call.
+  This is a choice of the assistant too. Its reason: Julia has no limit, and by a count of the text, 215 of the 3,844 structs of the converted ProjecturEd have more than 12 fields. **Rejected:** a branch for each count up to a larger limit. The code of one such call has 7.8 kB with 12
+  branches, 67 kB with 40 and 162 kB with 64, because each branch reads all its values. **Rejected:** this entry for each function and type. Most of them have no method for so many values, and each one would then need a second code of its call.
 - **`kind{V}` with a type in the variable `kind` is a question to the run process,** as `typeof(x)` and `supertype(T)` are. The answer is a type, so `kind{V}(value)` and `value isa kind{V}` need no form of their own.
 - **A type that gives only its first types in braces is a function too,** such as `Grid{Int}` of a `Grid{T,C}`. It has the constructors that the call by the name can select, such as `Grid{T}(values) where {T}`. A type with a limit in its braces, such as `Grid{<:Item}`, still ends
   the run at its call.
@@ -7879,7 +7889,7 @@ make_item(Label, "a")
 - **`type[]` is an empty list of such a type,** as in `typeof(node)[]` and `Node{T}[]`. The reader makes an index without a part from it, because it does not know what the value is. The checker makes the list when the value before the brackets has the type of a type, and the
   run process gives the type of the list. For the compiler, the list is a `Vector`. A `value::Any` before the brackets stays an index, and the method `Base.getindex(kind::Type)` of the library takes a type there. **Left out:** a list with elements, such as `type[a, b]`.
 - **Rejected: a function with one branch for each type, which the converter writes.** It is the text of the program that changes, and a new type changes this function too.
-- **Shown by:** `test/PartialTypeCallTest.jl` for the types with only their first types in braces, `test/NamedTypeTest.gl` for the empty lists of a known type of types, `LIST_CALLS` of `test/PartialTypeCallTest.jl` for those of an open value, `test/CalledTypeTest.jl`, whose calls have the results and the exceptions of stock Julia, `test/CalledTypeServerTest.jl` for the edit of a constructor, the programs with a called type in `test/ExecutableSlotsTest.jl`, and the random calls of `compare_called_types`.
+- **Shown by:** `test/PartialTypeCallTest.jl` for the types with only their first types in braces, `test/NamedTypeTest.gl` for the empty lists of a known type of types, `LIST_CALLS` of `test/PartialTypeCallTest.jl` for those of an open value, `test/LongListCallTest.jl` for the lists with more than 12 values, `test/CalledTypeTest.jl`, whose calls have the results and the exceptions of stock Julia, `test/CalledTypeServerTest.jl` for the edit of a constructor, the programs with a called type in `test/ExecutableSlotsTest.jl`, and the random calls of `compare_called_types`.
 
 ## 336. A read of a field gives `Any` when a tuple can be the value
 

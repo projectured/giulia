@@ -447,21 +447,34 @@ function find_largest₈₃₀₇(measure::F, items::A, first::Int, start)::Any 
     return largest
 end
 
-# The items of each other value that a `for` loop takes, such as a set, the values of a dictionary, or a value of the program with its own `iterate`.
+# The items of each other value that a `for` loop takes, such as a set, the values of a dictionary, a text, or a value of the program with its own `iterate`. The value of a keyword has an open
+# type here. So a call without `init` names `use_first_item` itself, and the code for its items knows each type.
 function maximum₈₃₀₆(measure::F, items::I; init = use_first_item)::Any where {F, I}
+    if init === use_first_item
+        return choose_item(max, measure, items, use_first_item)
+    end
     return choose_item(max, measure, items, init)
 end
 
-function maximum₈₃₀₆(items::I)::Any where {I}
-    return choose_item(max, items)
+function maximum₈₃₀₆(items::I; init = use_first_item)::Any where {I}
+    if init === use_first_item
+        return choose_item(max, items, use_first_item)
+    end
+    return choose_item(max, items, init)
 end
 
-function minimum₇₂₀₁(measure::F, items::I)::Any where {F, I}
-    return choose_item(min, measure, items, use_first_item)
+function minimum₇₂₀₁(measure::F, items::I; init = use_first_item)::Any where {F, I}
+    if init === use_first_item
+        return choose_item(min, measure, items, use_first_item)
+    end
+    return choose_item(min, measure, items, init)
 end
 
-function minimum₇₂₀₁(items::I)::Any where {I}
-    return choose_item(min, items)
+function minimum₇₂₀₁(items::I; init = use_first_item)::Any where {I}
+    if init === use_first_item
+        return choose_item(min, items, use_first_item)
+    end
+    return choose_item(min, items, init)
 end
 
 # The result that `choose`, which is `max` or `min`, takes from the results of a function for the items.
@@ -482,9 +495,9 @@ function choose_item₉₆₃₂(choose::C, measure::F, items::I, init)::Any whe
     return chosen
 end
 
-function choose_item₉₆₃₂(choose::C, items::I)::Any where {C, I}
-    chosen::Any = nothing
-    is_empty = true
+function choose_item₉₆₃₂(choose::C, items::I, init)::Any where {C, I}
+    chosen::Any = init
+    is_empty = init === use_first_item
     for item in items
         if is_empty
             chosen = item
@@ -524,7 +537,11 @@ function extrema₉₆₃₃(measure::F, items::A)::Tuple{Any,Any} where {F,
     return (least, largest)
 end
 
-function extrema₉₆₃₃(measure::F, items::I)::Tuple{Any,Any} where {F, I}
+# `init` has the first value of both results, such as `(0, 0)`.
+function extrema₉₆₃₃(measure::F, items::I; init = use_first_item)::Any where {F, I}
+    if init !== use_first_item
+        return widen_extrema(measure, items, init)
+    end
     results = Any[]
     for item in items
         push!(results, measure(item))
@@ -532,8 +549,17 @@ function extrema₉₆₃₃(measure::F, items::I)::Tuple{Any,Any} where {F, I}
     return extrema(results)
 end
 
-function extrema₉₆₃₃(items::I)::Tuple{Any,Any} where {I}
-    return extrema(identity, items)
+function extrema₉₆₃₃(items::I; init = use_first_item)::Any where {I}
+    return extrema(identity, items; init)
+end
+
+function widen_extrema₅₇₃₆₃(measure::F, items::I, init)::Any where {F, I}
+    found = init
+    for item in items
+        value = measure(item)
+        found = (min(found[1], value), max(found[2], value))
+    end
+    return found
 end
 
 # A tuple with the results of a function for the numbers from 1 to a count.

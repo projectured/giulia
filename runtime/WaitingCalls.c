@@ -122,6 +122,7 @@ void add_waiting_calls(WaitingCalls *list, const char *instruction, bool is_wait
         stack += frame->distance;
         if ((const char *)stack >= end) return;
         instruction = *stack++ - 1;     // the last byte of the call, because the place after it can lie behind the end of a function that never returns
+        leave_list_frame(&instruction, &stack);
         is_waiting = true;
     }
 }
@@ -279,6 +280,7 @@ bool list_sampled_calls(SampledCalls *list, const char *instruction, bool is_wai
         stack += frame->distance;
         if ((const char *)stack >= call_stack->end) return false;
         instruction = *stack++ - 1;
+        leave_list_frame(&instruction, &stack);
         is_waiting = true;
         // The machine calls the function of a task, and the code that starts the run calls that of the first one.
         if (main_tasks.current != &main_tasks.first_record && !is_program_code(run.program, instruction)) break;

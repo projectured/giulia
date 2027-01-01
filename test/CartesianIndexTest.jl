@@ -53,7 +53,11 @@ const PLACE_BODIES = [
     "checkbounds(make_grid(2, 3), 3, 1)\nreturn \"no error\"", "return string(sort([CartesianIndex(2, 1), CartesianIndex(1, 2), CartesianIndex(1, 1)]), Dict(CartesianIndex(1, 2) => 3)[CartesianIndex(1, 2)], CartesianIndex(1, 2) in Set([CartesianIndex(1, 2)]))",
     "place = hide(CartesianIndex(1, 2))\nreturn string(hide(make_grid(2, 3))[place], place + place, [hide(place)[1] for place in hide(CartesianIndices((2, 2)))  if true], typeof([place for place in hide(CartesianIndices((2, 2))) if place[1] == 1]))",
     "grid = hide(make_grid(2, 3))\npart = grid[hide([CartesianIndex(1, 2), CartesianIndex(2, 1)])]\nempty = grid[hide(CartesianIndex{2}[])]\nreturn string(part, typeof(part), empty, typeof(empty))",
-    "return string(map(x -> x + 1, make_grid(2, 2)), map(x -> string(x), make_grid(1, 2)), map(x -> x > 11 ? 0.5 : x, make_grid(1, 2)), first(make_grid(2, 2)), last(make_grid(2, 2)))"]
+    "return string(map(x -> x + 1, make_grid(2, 2)), map(x -> string(x), make_grid(1, 2)), map(x -> x > 11 ? 0.5 : x, make_grid(1, 2)), first(make_grid(2, 2)), last(make_grid(2, 2)))",
+    # An element of an array, or a default value.
+    "grid = make_grid(2, 3)\nlist = [5, 6]\nreturn string(get(list, 2, 9), get(list, 3, 9), get(list, 0, nothing), get(grid, 6, 9), get(grid, 7, 9), get(2:4, 3, 9), get(2:4, 4, 9), get(list, 0x02, 9), get(Int[], 1, \"none\"))",
+    "return string([get(hide(items), hide(place), 9) for items in Any[[5, 6], make_grid(2, 1), 2:4, [\"a\"]] for place in Any[0, 1, 0x02, 3, 5]])",
+    "return string([get(make, hide(items), place) for make in Any[() -> \"made\", Vector{Int}, hide(() -> 7)] for items in Any[[5, 6], make_grid(2, 1), 2:4] for place in Any[0, 2, 5]])"]
 
 @testset "the places of a matrix" begin
     @test compare_form_bodies(PLACE_BODIES, PLACE_FUNCTIONS) == []

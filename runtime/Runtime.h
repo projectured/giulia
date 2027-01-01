@@ -1006,15 +1006,16 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 // `REFUSED_KEYWORDS` is for the call of a value with keywords. `first` is the address of the list of the values, the called one first, `count` is their count, and `called` is the address
 // of the tuple with the keywords, or 0 for a call without keywords that a closure with an argument such as `rest...` refuses. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry
 // of the called value for such a call, so only a value without this entry refuses it. A `count` below 0 says that a constructor with keywords and any number of values can take the
-// call, which the language does not have yet for a type that only the run makes.
+// call, which the language does not have yet for a type that only the run makes. `CALL_WITH_LIST` asks in the same way for the entry for this count of values, for a call without keywords.
 //
 // `REFUSED_LIST_WITH_NAMES` is `REFUSED_LIST` for a call with keywords whose names only the run knows: `count` is the address of the tuple with them. The high 32 bits
 // of `first` are the slot of the called type when the names of the block have only the numbers of its type parameters, and 0 else.
-enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST, REFUSED_KEYWORDS, CALL_WITH_KEYWORDS, REFUSED_LIST_WITH_NAMES };
+enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST, REFUSED_KEYWORDS, CALL_WITH_KEYWORDS, REFUSED_LIST_WITH_NAMES, CALL_WITH_LIST };
 
-// The marks in the place of the count in a list of calls: the entry for each count without an entry of its own, and the entry for each call with keywords. The last one has no entry:
-// Julia has more constructors for the type than the library.
-enum CallMark { CALL_WITH_EACH_COUNT = -1, CALL_WITH_NAMES = -2, CALL_WITH_FEWER = -3 };
+// The marks in the place of the count in a list of calls: the entry for each count without an entry of its own, and the entry for each call with keywords. `CALL_WITH_FEWER` has no entry:
+// Julia has more constructors for the type than the library. `CALL_WITH_MANY` is the entry of a function without `...` that has a method for so many values that a call with a list has no branch
+// for their count. It takes only the counts of its methods.
+enum CallMark { CALL_WITH_EACH_COUNT = -1, CALL_WITH_NAMES = -2, CALL_WITH_FEWER = -3, CALL_WITH_MANY = -4 };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -1345,6 +1346,16 @@ void prepare_value_samples(int64_t step, uint64_t random, void (*take)(int64_t b
 void start_value_samples(char **table);
 void end_value_samples(char **table);
 AddWaitingCalls add_waiting_calls;
+
+// The place behind the call in `call_list_entry` of `Machine.c`, whose frame starts with its size in words.
+extern __attribute__((visibility("hidden"))) const char list_entry_return[];
+
+// Goes over the frame of this function to the call in the code that waits for it, when `instruction` is the last byte of the call in the function. `stack` is the stack pointer there.
+static inline void leave_list_frame(const char **instruction, const char *const **stack) {
+    if (*instruction + 1 != list_entry_return) return;
+    *stack += (int64_t)**stack;
+    *instruction = *(*stack)++ - 1;
+}
 
 // What `LiveValue.h` gives about the runs of a function: the most bytes that lived after a search, and the bytes that the run took until then. Then the list of the second run: the calls that waited at
 // this moment, and the words that `write_live_groups` writes, or none.

@@ -21,7 +21,7 @@ The branch `types-and-invoke` has the call of a value with a list ([decision 335
 - `func` is a function, a struct with a method for its call, a type or a closure with keywords;
 - `args` is a tuple or an array, and `kwargs` is a tuple with names, a tuple, an array or a `Dict` of pairs, or an empty tuple. `Test` gives a tuple of pairs.
 
-What stays refused: more than 12 values, and a function of the language with its keywords.
+A list can have more than 12 values too. What stays refused: a function of the language with its keywords.
 
 A variable with a function that the compiler knows, as in `draw = make_row; draw(items...)`, is the call `make_row(items...)`. So its count has no limit, and its keywords work.
 

@@ -122,7 +122,7 @@ function sum₈₂₆₅(items::Vector{Float64}; init::Union{Nothing,Number} = n
     elseif length(items) < 16
         return add_part(identity, items, 1, length(items))
     end
-    return add_floats(items, 1, length(items))
+    return join_floats(+, -0.0, items, 1, length(items))
 end
 
 # The first number of a tuple or of a loop, and the only one of a list. A small whole number becomes an `Int` or a `UInt64`, and then the sum with each later number has this size too.
@@ -152,6 +152,16 @@ function find_zero₉₄₅₂(::Type{T})::Any where {T}
         return 0
     end
     return find_exact_zero(T)
+end
+
+# The product of no items with the type `T`. The product of no characters is an empty text, as in Julia.
+function find_one₅₇₃₆₇(::Type{T})::Any where {T}
+    if T === Union{}
+        check_not_empty(0)
+    elseif T === Char
+        return ""
+    end
+    return widen_factor(one(T))
 end
 
 # The sum of the first two numbers, which can be small: those of a list, or the `init` of the program and the first item.
@@ -193,52 +203,60 @@ function add_part₈₂₆₈(change::F, items::A, first::Int, last::Int)::Any w
     return total
 end
 
-function add_floats₈₂₆₉(items::Vector{Float64}, first::Int, last::Int)::Float64
+# Join the floats of a list with `+` or `*`. `neutral` is the float that changes no other one: `-0.0` for a sum, and `1.0` for a product.
+function join_floats₅₇₃₆₉(join::F, neutral::Float64, items::Vector{Float64}, first::Int,
+                          last::Int)::Float64 where {F}
     if last - first < 1024
-        return add_rows(items, first, last)
+        return join_rows(join, neutral, items, first, last)
     end
     middle = first + (last - first) ÷ 2
-    return add_floats(items, first, middle) + add_floats(items, middle + 1, last)
+    return join(join_floats(join, neutral, items, first, middle),
+                join_floats(join, neutral, items, middle + 1, last))
 end
 
-# Four rows of 8 floats, then one row of 4 floats, then one float after the other. At its end, a row becomes one float by the sum of its two halves.
-function add_rows₈₂₇₀(items::Vector{Float64}, first::Int, last::Int)::Float64
-    total = items[first] + items[first + 1]
+# Four rows of 8 floats, then one row of 4 floats, then one float after the other. At its end, a row becomes one float when its two halves join.
+function join_rows₅₇₃₇₀(join::F, neutral::Float64, items::Vector{Float64}, first::Int,
+                        last::Int)::Float64 where {F}
+    total = join(items[first], items[first + 1])
     place = first + 2
     if last - place + 1 >= 32
-        rows = fill(-0.0, 32)
+        rows = fill(neutral, 32)
         rows[1] = total
         while place + 31 <= last
             for lane in 1:32
-                rows[lane] = rows[lane] + items[place + lane - 1]
+                rows[lane] = join(rows[lane], items[place + lane - 1])
             end
             place = place + 32
         end
         for lane in 1:8
-            rows[lane] = rows[lane + 24] + (rows[lane + 16] + (rows[lane + 8] + rows[lane]))
+            rows[lane] = join(rows[lane + 24],
+                              join(rows[lane + 16], join(rows[lane + 8], rows[lane])))
         end
-        total = rows[1] + rows[5] + (rows[3] + rows[7]) + (rows[2] + rows[6] + (rows[4] + rows[8]))
+        total = join(join(join(rows[1], rows[5]), join(rows[3], rows[7])),
+                     join(join(rows[2], rows[6]), join(rows[4], rows[8])))
     end
     if last - place + 1 >= 4
         a = total
-        b = -0.0
-        c = -0.0
-        d = -0.0
+        b = neutral
+        c = neutral
+        d = neutral
         while place + 3 <= last
-            a = a + items[place]
-            b = b + items[place + 1]
-            c = c + items[place + 2]
-            d = d + items[place + 3]
+            a = join(a, items[place])
+            b = join(b, items[place + 1])
+            c = join(c, items[place + 2])
+            d = join(d, items[place + 3])
             place = place + 4
         end
-        total = a + c + (b + d)
+        total = join(join(a, c), join(b, d))
     end
     while place <= last
-        total = total + items[place]
+        total = join(total, items[place])
         place = place + 1
     end
     return total
 end
+
+function prod₉₄₄₆ end
 
 # The product of whole numbers. A product of small whole numbers is an `Int` or a `UInt64`, and one of the type `Bool` stays a `Bool`, as in Julia. A list without items gives 1, but not a `Union{}[]`.
 function prod₉₄₄₆(items::A)::Any where {N<:Integer, A<:AbstractVector{N}}

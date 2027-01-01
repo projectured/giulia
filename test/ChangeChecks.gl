@@ -489,6 +489,24 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------------- refused changes
 
+# The run process puts its function `call_list_entry` between the call of a value with `...` and the code. It knows the frame of this function, so each function behind it waits for sure.
+const WAIT_COUNTERS = Any[is_each_wait_sure]
+
+@noinline function is_each_wait_sure(items...)::Bool
+    waiting = list_waiting_calls()
+    count = div(length(waiting), WAITING_NUMBER_COUNT)
+    for index in 1:count
+        if get_waiting_part(waiting, index, 4) == 0
+            return false
+        end
+    end
+    return count > length(items)
+end
+
+function check_function_behind_list_call()
+    return WAIT_COUNTERS[1](1, 2)::Bool
+end
+
 function check_function_that_waits()
     version = make_version("@noinline function change_inside(version::Int)::String\n    return string(\"other: \", get_refusal(version))\nend")
     check_text(change_inside(version), "inside: the function change_inside(Int) waits in the task 1")
@@ -844,7 +862,7 @@ const CHANGE_CHECKS = Any[check_change_of_function, check_comparison_of_codes,
                           check_change_of_copied_function, check_change_of_constant, check_change_of_struct, check_change_to_same_version, check_closure_of_version,
                           check_constant_of_old_closure, check_same_closure, check_scoped_value, check_new_scoped_value, check_scoped_value_made_again, check_scoped_value_without_reader, check_scoped_value_of_new_code, check_scoped_value_of_with, check_deleted_function, check_counts_of_function, check_call_of_type, check_task_that_starts_later,
                           check_first_call_after_change, check_texts_of_exceptions, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,
-                          check_large_result_of_new_code, check_struct_of_new_code, check_function_that_waits, check_tasks_that_wait, check_struct_that_changed, check_version_of_other_branch,
+                          check_large_result_of_new_code, check_struct_of_new_code, check_function_that_waits, check_function_behind_list_call, check_tasks_that_wait, check_struct_that_changed, check_version_of_other_branch,
                           check_hook_of_edit, check_first_call_in_hook, check_stop_of_edit, check_stop_after_store, check_branch_of_file, check_version_of_other_agent, check_stop_after_edit_of_agent]
 
 function run_change_checks()

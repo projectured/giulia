@@ -157,6 +157,31 @@ const SOURCES = [
             return Any[value]
         end
         """, "values = Any[1, \"b\"]\n    println(name_kind(wrap(values[1])[1]), name_kind(wrap(values[2])[1]))", "smallanother\n"),
+    ("a constructor and a function that take more than 12 values, only from a list", """
+        struct Wide
+            a1::Int
+            a2::Int
+            a3::Int
+            a4::Int
+            a5::Int
+            a6::Int
+            a7::Int
+            a8::Int
+            a9::Int
+            a10::Int
+            a11::Int
+            a12::Int
+            a13::Int
+            last::Any
+        end
+        function name_wide(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14)
+            return name_kind(a14)
+        end
+        function call_list(call, values)
+            return call(values...)
+        end
+        """, "values = Any[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, Small(14)]\n    println(name_kind(call_list(Any[Wide, 1][1], values).last))\n    println(call_list(Any[name_wide, 1][1], values))\n    " *
+             "try\n        call_list(Any[Wide, 1][1], Any[values..., 15])\n    catch exception\n        println(exception isa MethodError)\n    end", "small\nsmall\ntrue\n"),
     ("the result of a closure", "", "makers = Any[number::Int -> Small(number)]\n    println(name_kind(makers[1](1)))", "small\n"),
     ("a value that a closure keeps", "", "kept = Small(1)\n    makers = Any[() -> kept, 2]\n    println(name_kind(makers[1]()))", "small\n"),
     ("the result of a function that is a value", """
@@ -1311,6 +1336,110 @@ const ENDS = """
                 @test first(send("set", "with-methods"; input = broken)) == 0
                 code, answer = send("build", "with-methods", "main(Vector{String})", path)
                 @test code == 1 && contains(answer, "main(Vector{String}) reaches errors")
+            end
+        end
+    end
+
+    @testset "an executable calls a method whose argument has a name for a type, and it has each such method for the values that its program makes" begin
+        definitions = """
+            struct Never
+                text::String
+            end
+
+            struct Box{T}
+                item::T
+            end
+
+            const Kinds = Union{Small, Other, Never}
+            const Single = Small
+            const Same = Single
+            const Mixed = Union{Same, Int}
+            const Table = Box{Int}
+
+            @noinline function choose_kind(number::Int)::Union{Small, Other}
+                return number == 1 ? Small(number) : Other("b")
+            end
+
+            @noinline function name_group(value)::String
+                return "no group"
+            end
+
+            @noinline function name_group(value::Kinds)::String
+                return "a group"
+            end
+
+            @noinline function name_single(value)::String
+                return "another"
+            end
+
+            @noinline function name_single(value::Single)::String
+                return "single"
+            end
+
+            @noinline function name_others(value)::String
+                return "another"
+            end
+
+            @noinline function name_others(value::Same)::String
+                return "the same"
+            end
+
+            @noinline function name_others(value::Table)::String
+                return string("a table of ", value.item)
+            end
+
+            @noinline function name_mixed(value)::String
+                return "not mixed"
+            end
+
+            @noinline function name_mixed(value::Mixed)::String
+                return "mixed"
+            end
+
+            @noinline function name_mixed(value::Union{Nothing, Table})::String
+                return "a table or nothing"
+            end
+
+            @noinline function name_pair(first::Kinds, second)::String
+                return string("a pair with ", second)
+            end
+
+            @noinline function name_pair(first::Kinds, second::Single)::String
+                return string("two kinds and ", second.number)
+            end
+            """
+        body = """
+            for value in Any[Small(1), Other("a"), 2, nothing, Box{Int}(3), Box{String}("b")]
+                    println(name_group(value), ", ", name_single(value), ", ", name_others(value), ", ", name_mixed(value))
+                end
+                for value in Any[Small(1), Other("a"), 2]
+                    println(name_pair(choose_kind(1), value), ", ", name_pair(choose_kind(2), value))
+                end
+                println(Any[Kinds][1] === Union{Never, Other, Small})"""
+        output = """
+            a group, single, the same, mixed
+            a group, another, another, not mixed
+            no group, another, another, mixed
+            no group, another, another, a table or nothing
+            no group, another, a table of 3, a table or nothing
+            no group, another, another, not mixed
+            two kinds and 1, two kinds and 1
+            a pair with Other("a"), a pair with Other("a")
+            a pair with 2, a pair with 2
+            true
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                _, path = build_main(send, folder, "named-types", make_program(definitions, strip(body)))
+                @test run_file(path) == (0, output, "")
+                # The next build takes the code of the store, and the text of no method changed.
+                for (edit, change) in (("const Kinds = Union{Small, Other, Never, Table}", "no group, another, a table of 3" => "a group, another, a table of 3"),
+                                       ("const Table = Box{String}", "no group, another, a table of 3, a table or nothing\nno group, another, another, not mixed" => "no group, another, another, not mixed\na group, another, a table of b, a table or nothing"))
+                    code, answer = send("set", "named-types"; input = edit)
+                    @test code == 0 && contains(answer, "\"errors\": []")
+                    @test first(send("build", "named-types", "main(Vector{String})", path)) == 0
+                    @test run_file(path) == (0, replace(output, change, "true\n" => "false\n"), "")
+                end
             end
         end
     end
