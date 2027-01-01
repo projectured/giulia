@@ -104,7 +104,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `nextind`, `prevind` | each list or a matrix, and a place, which the list does not need to have |
 | | `lastindex` | a tuple |
 | [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char`, and `first:last` and `UnitRange` also of each other type of whole numbers |
-| | `convert(UnitRange{T}, range)` | a range with the step 1 and items of a type of whole numbers |
+| | `UnitRange(range)`, `UnitRange{T}(range)`, `convert(UnitRange{T}, range)` | a range with the step 1 and items of a type of whole numbers, also one of an own type. The first form keeps the type of the items. |
 | [library/floatrange.gl](../../../library/library/floatrange.gl) | `first:last`, `first:step:last`, `StepRangeLen` | [a first value or a step of the type `Float64`](#the-ranges-of-float64), and the other values a `Float64` or an `Int` |
 | | `range` | the start, the stop, the step and the length, each an `Int` or a `Float64`. The start and the stop can be other small whole numbers |
 | [library/range.gl](../../../library/library/range.gl) | `eachindex(items)` | each list and each tuple, and a text or a part of a text |

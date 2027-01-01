@@ -1924,10 +1924,12 @@ zip(Any, Any, Any) in7jtsh2i4
 7207 om2sg34gro
 7208 f0jvebdnbg
 7208(20937, Int) rou4y3nzm6
+7208(7207{<:Integer}) l40z2x09k8
 7208(Int, 20937) ywlh6l9wjm
 7208(Int, Int) kxagmoe5b3
 7208(Union{Bool,20936}, Union{Bool,20936}) fq6llw1bf4
 7208{#1<:Integer}(#1, #1) hjgzjqraiq
+7208{#1<:Integer}(7207) htxw23gglo
 7208{#1<:Integer}(Integer, Integer) o58uze1ngv
 7209 jtq34z12iy
 7209(#1<:Union{Char,Int}, Int, #1) jnixgeek44
