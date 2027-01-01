@@ -126,6 +126,29 @@ end
     return calls.count
 end
 
+# Run new code with a hook that does some work only while the compiler reads the store, and return how often it did so.
+@noinline function count_work_in_compiler(work::Any)::Int
+    calls = HookCalls(0, 0, false, 0, String[])
+    run_code(make_long_code(), (;); hook = () -> do_in_compiler(calls, work))
+    return calls.count
+end
+
+@noinline function do_in_compiler(calls::HookCalls, work::Any)
+    if get_new_code().is_reading
+        calls.count = calls.count + 1
+        work()
+    end
+    return
+end
+
+# A function of a change waits for its first call. When a hook makes this call while the compiler works, the function can not get its machine code, and the call throws. A function of the program has it.
+function check_first_call_in_new_hook()
+    check_text(string(count_work_in_compiler(() -> describe_hidden(8)) > 0), "true")
+    change_to_text("function count_new_work()\n    return count_work_in_compiler(() -> describe_hidden(12))\nend")
+    check_problem(run_text("count_new_work()", Cell[], 0), ["a function needs its machine code while the compiler works"])
+    return true
+end
+
 @noinline function note_file_state(calls::HookCalls)
     calls.count = calls.count + 1
     push!(calls.messages, string(has_file(get_own_store_path(get_new_code().own))))
@@ -133,7 +156,7 @@ end
 end
 
 const FIRST_CALL_CHECKS = Any[check_first_call_in_constant, check_first_open_call_in_constant, check_first_call_in_changed_function, check_first_call_behind_other_reads,
-                              check_first_call_with_a_declaration, check_first_call_in_new_code, check_first_call_with_an_error, check_hook_in_constant, check_effects_in_constant]
+                              check_first_call_with_a_declaration, check_first_call_in_new_code, check_first_call_with_an_error, check_hook_in_constant, check_effects_in_constant, check_first_call_in_new_hook]
 
 function run_first_call_checks()
     run_checks(FIRST_CALL_CHECKS)
