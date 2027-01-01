@@ -77,17 +77,18 @@ name where it has no thing yet.
 """
 find_uses(entries::AnswerEntries, checked::CheckedProgram, query::QueryParameters) = use_things(checked) do bound
     part = make_group_part(bound, find_groups(bound, query))
+    search = Compiler.make_use_search(bound, part, query.limit)
     uses, open_uses, unbound = NamedTuple[], NamedTuple[], NamedTuple[]
     for reference in query.references
         things = find_sorted_things(bound, reference)
         fields = sort!(collect(Compiler.find_field_references(bound, reference)); by = field -> Compiler.show_field_reference(bound, field))
         field_uses = [Compiler.find_open_field_uses(bound, field, part, query.limit) for field in fields]
-        unbound_uses = Compiler.find_unbound_uses(bound, reference, part, query.limit)
+        unbound_uses = Compiler.find_unbound_uses(bound, reference, search)
         isempty(things) && isempty(unbound_uses) && all(found -> isempty(found.open) && isempty(found.unbound), field_uses) &&
             throw(EditException("the program has no $reference"))
         for thing in things
             bound.things[thing].kind == Compiler.KIND_GROUP && throw(EditException("$reference is a group, and no definition uses a group"))
-            found = Compiler.find_uses(bound, thing, part, query.limit)
+            found = Compiler.find_uses(bound, thing, search)
             push!(uses, (; thing = Compiler.show_slot(bound, thing), definitions = describe_found_texts!(entries, bound, found)))
         end
         isempty(unbound_uses) || push!(unbound, (; name = reference, definitions = describe_found_texts!(entries, bound, unbound_uses)))
