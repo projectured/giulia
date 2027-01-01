@@ -399,6 +399,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `DateComparison.jl` | the days and the moments of the library against the package `Dates` of stock Julia: random days, moments, periods, formats and texts, many of them on the last day of a month, on the 29th of February or before 1970 |
 | `MatrixComparison.jl` | the matrices of the library against stock Julia: random sizes and items, reads, writes and views with a place, a range, a list of places or `:`, and the texts of the exceptions |
 | `RandomListCall.jl` | the methods of `RandomLanguageProgram.jl` that take each number of values, and their calls with lists |
+| `PlaceOrder.jl` | programs that show the order of the value and of the places of an assignment, also random ones and chains such as `x = left.count = value` |
 | `RandomShortForm.jl` | the short forms of `RandomLanguageProgram.jl`, such as `items[f(x)] += 1`, with a log of the steps that ran |
 | `RandomConstant.jl` | the constants of `RandomLanguageProgram.jl` whose values a run computes, and the run that reads them |
 | `RandomOpenTuple.jl` | the tuples of `RandomLanguageProgram.jl` whose count of parts only the run knows: their types, a list in a tuple, their reads, and the fields of an exception |

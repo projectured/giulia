@@ -14,6 +14,7 @@ load_test_definitions("LanguageRun", "find_thrown_types", "can_throw", "run_in_j
 load_test_definitions("ExecutableComparison", "find_file_reason")
 load_test_definitions("KeptObjects"; except = ("describe_body_slot", "read_definition", "list_result_objects"))
 load_test_definitions("CallDepths")
+load_test_definitions("PlaceOrder")
 load_test_definitions("LanguageComparison", "TEXT_MODULE", "CHECKED_TEXT_MODULE", "compare_language_programs", "divide_differences", "is_type_refusal",
                       "is_missing_operation", "compare_selections", "find_julia_selection", "write_julia_signature", "write_slot_type", "normalize_signature")
 
@@ -166,6 +167,12 @@ function compare_summaries()
     @test counts.exact >= 20 && counts.refused >= 5
     # The check finds a depth that is too small.
     @test compare_call_depths(MersenneTwister(1), 2; change = depth -> max(depth - 1, 0)).different > 0
+end
+
+"One round: random programs of the language, and then random assignments, which show the order of their parts."
+function compare_language_round(random)
+    programs, places = compare_language_programs(random, 20), compare_random_places(random, 60)
+    return merge(programs, (; different = programs.different + places.different, assignments = places.calls))
 end
 
 function compare_chosen_programs()

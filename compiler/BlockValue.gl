@@ -6,6 +6,7 @@
 #     size = count > 9 ? "many" : "few"          # size = STEPS[if count > 9; V = "many" else V = "few" end, V]
 #     price = begin base = cost(item); base - 1 end    # price = STEPS[base = cost(item), base - 1]
 #     while (line = read_line!(source)) !== nothing    # while STEPS[line = KEPT(read_line!(source)), KEPT] !== nothing
+#     last = item.count = next!(source)                # V = next!(source); item.count = V; last = V
 #
 # A list from a rule with a `,` between two loops also gets such steps (`make_shape_steps`).
 #
@@ -34,7 +35,11 @@ function change_block_values!(names::TextTable, node::Node, count::Int)::Int
                 child = make_plain_statement(names, child)
                 node.children[index] = child
             end
-            if (child.kind == NODE_ASSIGNMENT || has_paths(child)) && takes_value(node, index)
+            if child.kind == NODE_ASSIGNMENT && has_object_places(child)
+                count = count + 1
+                child = make_chain(names, child, count, takes_value(node, index))
+                node.children[index] = child
+            elseif (child.kind == NODE_ASSIGNMENT || has_paths(child)) && takes_value(node, index)
                 count = count + 1
                 child = make_steps(names, child, count)
                 node.children[index] = child
@@ -314,6 +319,10 @@ function give_last_value!(names::TextTable, block::Node, name::Int)
     elseif !ends_path(last) && name == 0
         steps[count] = make_place_node(last, NODE_RETURN, 0, [last])
     elseif !ends_path(last)
+        if last.kind == NODE_ASSIGNMENT
+            # The hidden variable is no place of the text, so it makes no chain with this assignment.
+            last = make_place_node(last, NODE_BLOCK, 0, [last])
+        end
         steps[count] = make_place_node(last, NODE_ASSIGNMENT, 0, [make_place_node(last, NODE_NAME, name, Node[]), last])
     end
     block.children = steps
@@ -329,6 +338,82 @@ function make_assignment_steps(names::TextTable, node::Node, number::Int)
         again = make_place_node(value, NODE_KEPT, name, Node[])
     end
     return make_place_node(node, NODE_STEPS, 0, [node, again])
+end
+
+# Whether an assignment is a chain such as `a = item.count = value` with a field or an element among its places. Julia computes the value of a chain before the object of each place. In a single
+# assignment, the object of a field comes first. When each place is a variable, nothing can show the order.
+function has_object_places(assignment::Node)
+    if !is_assignment_chain(assignment)
+        return false
+    end
+    node = assignment
+    while is_assignment_chain(node)
+        if has_object_place(node.children[1])
+            return true
+        end
+        node = get_chained_value(node)
+    end
+    return has_object_place(node.children[1])
+end
+
+# Whether the value of an assignment is an assignment too, also in parentheses. An `@atomic` and an update such as `count += 1` are no part of a chain. The parser gives such an update a name (`mark_inner_update!`).
+function is_assignment_chain(node::Node)
+    return is_chain_link(node) && is_chain_link(get_chained_value(node))
+end
+
+function is_chain_link(node::Node)
+    return node.kind == NODE_ASSIGNMENT && node.name == 0 && !is_atomic(node)
+end
+
+function get_chained_value(assignment::Node)::Node
+    value = assignment.children[2]
+    if is_enclosed_assignment(value)
+        return value.children[1]
+    end
+    return value
+end
+
+function has_object_place(place::Node)::Bool
+    if place.kind != NODE_TUPLE
+        return place.kind != NODE_NAME
+    end
+    for part in place.children
+        if has_object_place(part)
+            return true
+        end
+    end
+    return false
+end
+
+# The statements for such a chain, and then its value when the place of the chain takes one. As in Julia, the value comes first, and then the places from the last one to the first:
+# `last = item.count = next!(source)` is
+#
+#     V = next!(source); item.count = V; last = V
+#
+# `V` is a hidden variable. A literal stands in each place.
+function make_chain(names::TextTable, assignment::Node, number::Int, gives_value::Bool)
+    links = [assignment]
+    while is_assignment_chain(links[length(links)])
+        push!(links, get_chained_value(links[length(links)]))
+    end
+    value = links[length(links)].children[2]
+    steps = Node[]
+    if !is_literal(value)
+        name = get_hidden_name(names, number)
+        push!(steps, make_hidden_assignment(value, name, value))
+        value = make_place_node(value, NODE_NAME, name, Node[])
+    end
+    for index in length(links):-1:1
+        link = links[index]
+        children = copy(link.children)
+        children[2] = make_place_node(value, value.kind, value.name, Node[])
+        push!(steps, make_place_node(link, NODE_ASSIGNMENT, 0, children))
+    end
+    if !gives_value
+        return make_place_node(assignment, NODE_BLOCK, 0, steps)
+    end
+    push!(steps, value)
+    return make_place_node(assignment, NODE_STEPS, 0, steps)
 end
 
 # --------------------------------------------------------------------------------------------------------- a list from a rule with two loops
