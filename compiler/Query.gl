@@ -1122,16 +1122,17 @@ end
 
 # The same with the groups of the program in their order.
 function sort_by_groups(bound::BoundProgram, groups::Vector{Int}, things::Vector{Int}, part::SearchedPart)
+    members = make_slot_lists()              # for each group, its things
+    for index in things
+        group = load_thing!(bound, index).group
+        if group != 0 && is_thing_chosen(part, index)
+            add_to_slot_list!(members, group, index)
+        end
+    end
     sorted = Int[]
     for group in groups
-        if is_group_chosen(part, group)
-            members = Int[]
-            for index in things
-                if load_thing!(bound, index).group == group && is_thing_chosen(part, index)
-                    push!(members, index)
-                end
-            end
-            for index in sort_things(bound, members)
+        if find_value(members.places, group) != 0 && is_group_chosen(part, group)
+            for index in sort_things(bound, get_slot_list(members, group))
                 push!(sorted, index)
             end
         end

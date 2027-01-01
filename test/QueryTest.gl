@@ -278,6 +278,40 @@ function test_uses_of_many_methods_read_the_questions_of_the_name_one_time()
     return true
 end
 
+# A name can be that of a field and of a function. The name alone stands for the function, so the answer has no read of the field.
+function test_uses_of_a_field_and_a_function_with_one_name()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query(server, "main", "set", String[], """
+        struct Crate
+            weight::Int
+        end
+
+        function weight(crate::Crate)
+            return crate.weight + 1
+        end
+
+        function weight(count::Int)
+            return count
+        end
+
+        function measure_crate(crate::Crate)
+            return weight(crate)
+        end
+
+        function read_crate(crate::Crate)
+            return crate.weight
+        end
+
+        function guess_crate(list)
+            return list[1].weight
+        end
+        """)
+    check_text(ask_uses(server, "weight"), "{\"uses\": [{\"thing\": \"weight\", \"definitions\": [{\"slot\": \"measure_crate(Crate)\", \"lines\": [\"return weight(crate)\"]}]}]}")
+    end_test_server(server)
+    return true
+end
+
 # A line `precompile` calls the method for its types, as `show` says, also for a function of the language.
 function test_uses_counts_a_precompile_line()
     declares(outside_effect)
