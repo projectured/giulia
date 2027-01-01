@@ -8553,3 +8553,21 @@ the next edit means the type of the language and not this struct.
   know the definitions of the program. Option B needs the other order: the word in the text of a program is bound to the definition of this program first, and only a word without one means the thing of the language.
 - **Rejected for now: option B with the fixed numbers.** Each place that selects by such a number needs an own question if the program hides the name.
 - **Shown by:** `test_load_names_of_the_language`, `test_load_name_of_a_called_function_of_the_language` and `test_load_names_beside_the_language` in [LoadTest.gl](../../test/LoadTest.gl).
+
+## 380. `normalize` is a function of the library, and the reader of Giulia does not use it
+
+**Built** in [library/normalform.gl](../../library/library/normalform.gl) on the branch `normal-forms`. **The user** decided it on 2027-01-01 with the words "yes, as in Julia".
+
+```julia
+normalize("e\u0301", :NFC) == "é"
+normalize("é"; stripmark = true)              # e
+```
+
+- **The library has the forms `:NFC` and `:NFD` and the keywords `compose`, `decompose`, `stable` and `stripmark`,** with the results and the errors of `Unicode.normalize` of Julia. 78 source files of ProjecturEd reach this function.
+- **The tables come from stock Julia,** by [make-character-tables.jl](../../test/make-character-tables.jl). They have 42,310 bytes. A rule gives the parts of a Korean syllable, and a text with only ASCII reads no table.
+- **`:NFKC`, `:NFKD`, `compat = true` and `casefold = true` throw an `ArgumentError` that names the form.** Their tables need 68 kB for the first three and 20 kB for the last one.
+- **The reader of Giulia does not use it.** Julia gives each name of a program its form NFC, so `é` in both ways is one name there. A name of Giulia holds only the letters `a` to `z` and `A` to `Z`, digits, `_` and `!`, so no name has two
+  ways. When a later version takes other letters in a name, this question comes again. A text in quotes keeps its characters, as in Julia.
+- **Rejected: a call of the library of C that Julia uses.** Each executable would need this library.
+- **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
+- **Shown by:** [GraphemeTest.jl](../../test/GraphemeTest.jl), which compares with stock Julia: each character of Unicode with a mark behind it, each pair of parts, and 10,000 random texts.
