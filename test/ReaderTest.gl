@@ -338,7 +338,7 @@ function test_reader_takes_a_mark_before_a_statement_or_a_value()
         "@inbounds a[1] = 2; @inbounds a[1] += 2; @inline f(a, b); @inbounds return a[1]", "@inbounds for i in a\n @inbounds i == 1 && continue\n @inline break\nend",
         "@simd for i in a\n f(i, b)\nend\n@inbounds @simd ivdep for i = 1:2 a[i] = 1 end\n@simd for i in a\n for j in b\n end\nend", "@inbounds while a[1] > 2\n a[1] -= 1\nend\n@inbounds if a[1] == 1\nend",
         "x = @inbounds a[1] + 1, 2; x = @inbounds(a[1]) + 1; x = (@inbounds a[1]) + 1", "x = f(@inbounds(a[1]), @inbounds a[1]); x = a[@inline f(a, b)]", "x = @inbounds a[1] == 1; @async @inbounds a[1] = 2",
-        "a[1] == 1 && @inbounds a[1] = 2; a[1] == 1 || @inbounds return 1; return 2", "g(x) = @inbounds x[1]; @inline h(x) = x; map(x -> @inbounds(x[1]), a)",
+        "a[1] == 1 && @inbounds a[1] = 2; a[1] == 1 || @inbounds return 1; return 2", "g(x) = @inbounds x[1]; @inline h(x) = x; map(x -> @inbounds(x[1]), a)", "@inbounds(a[1] = 2); @inbounds(x = a[1]); a[1] == 1 && @inbounds(a[1] += 2)",
         "@inbounds begin\n a[1] = 2\nend\nx = @inbounds begin\n a[1]\nend", "x = @inline (f(a, b); 1)\ng = x -> @inbounds begin\n f(x, a)\n return x[1]\nend\nreturn g(a)", "@inline (f(a, b); f(b, a))", "x = @async @inbounds begin\n f(a, b)\nend",
         "g(x) = @inbounds begin\n f(x, a)\n return x[1]\nend\nreturn g(a)"]))
 end

@@ -867,7 +867,7 @@ A mark says something to the compiler of Julia. Giulia keeps it in the text and 
 
 | Mark | Place |
 | --- | --- |
-| `@inline`, `@inbounds` | right before a statement or a value, in the same line, as in `@inbounds return items[1]`, `total + @inbounds(items[1])` and `@inbounds begin` … `end` |
+| `@inline`, `@inbounds` | right before a statement or a value, in the same line, as in `@inbounds return items[1]`, `total + @inbounds(items[1])`, `@inbounds(items[1] = 2)` and `@inbounds begin` … `end` |
 | `@inline`, `Base.@propagate_inbounds` | right before a method |
 | `@simd`, `@simd ivdep` | right before a `for` with one name and without a `break` or a `continue`, also after `@inbounds` |
 | `@nospecialize(x::Type)`, `@nospecialize x` | an argument of a method |

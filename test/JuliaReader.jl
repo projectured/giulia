@@ -211,19 +211,19 @@ function write_long_form(expression::Expr)
     is_atomic_use(expression) && return write_atomic_form(expression)
     head in (:(=), keys(UPDATES)...) && check(!is_marked_value(args[1]) && !is_atomic_use(args[1]))
     (head in (:->, :function) || is_short_method(expression)) && check(!has_marked_argument(args[1]))
-    # Behind a mark, `x = 1` is an assignment, and no value of a call or of a tuple.
+    # Behind a mark, `x = 1` is an assignment, and no value of a call or of a tuple. An update in the parentheses of a mark is a value there.
     # An atomic one can be a part of an operation, because a call of an operator by its name is seldom.
     is_operation = head === :call && args[1] isa Symbol && Base.isoperator(args[1])
-    head in (:call, :tuple, :parameters) && check(!any(part -> (is_marked_value(part) || !is_operation && is_atomic_use(part)) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...)), args))
+    head in (:call, :tuple, :parameters) && check(!any(part -> is_marked_value(part) && Meta.isexpr(last(part.args), :(=)) || !is_operation && is_atomic_use(part) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...)), args))
     head === :comparison && return write_long_chain(args)
     # `let x += 1` and `local x += 1` make no variable.
     head in (:let, :local) && check(!any(part -> Meta.isexpr(part, keys(UPDATES)), Meta.isexpr(args[1], :block) ? args[1].args : args))
     head === :for && Meta.isexpr(args[1], :block) && return write_long_loop(args[1].args, args[2])
     head === :call && length(args) == 3 && haskey(LETTER_SIGNS, args[1]) && return Expr(:call, LETTER_SIGNS[args[1]], map(write_long_form, args[2:3])...)
     head === :quote && return write_long_quote(expression)
-    # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` is a value.
-    is_call = head in (:call, :tuple, :parameters)
-    is_value(part) = Meta.isexpr(part, keys(UPDATES)) || is_atomic_use(part) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...))
+    # In a call, a tuple or a matrix, `x = 1` gives a name to a value, and `x += 1` is a value.
+    is_call = head in (:call, :tuple, :parameters, :hcat, :vcat, :row, :typed_hcat, :typed_vcat)
+    is_value(part) = Meta.isexpr(part, keys(UPDATES)) || is_marked_value(part) && Meta.isexpr(last(part.args), keys(UPDATES)) || is_atomic_use(part) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...))
     changed = map_parts(part -> is_call && is_value(part) ? Expr(:enclosed, write_long_form(part)) : write_long_form(part), expression)
     haskey(UPDATES, head) || return changed
     place, value = changed.args

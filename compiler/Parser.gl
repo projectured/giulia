@@ -683,11 +683,18 @@ function parse_marked_value!(parser::Parser)::Node
     name = take_token!(parser)
     next = parser.tokens[parser.place]
     if is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+        place = parser.place
+        kept_count = parser.kept_count
         arguments = parse_arguments!(parser)
         if length(arguments) != 1
             return finish_other(parser, start, MARK_FORM)
         end
         value = arguments[1]
+        if !parser.has_fault && (value.kind == NODE_ASSIGNMENT || value.kind == NODE_KEYWORD || value.kind == NODE_OTHER && get_text(parser.names, value.name) == ASSIGNMENT_FORM)
+            # `@inbounds(items[1] = 2)` is `@inbounds (items[1] = 2)`, because the parentheses of a macro hold an expression and no keyword.
+            go_back!(parser, place, kept_count)
+            value = parse_parentheses!(parser)
+        end
     elseif next.first == name.last + 1
         skip_statement!(parser)
         return finish_other(parser, start, MARK_FORM)
@@ -696,7 +703,7 @@ function parse_marked_value!(parser::Parser)::Node
     end
     if value.kind == NODE_OTHER
         return value
-    elseif !can_follow_mark(parser.text, value) || value.kind == NODE_ASSIGNMENT && is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+    elseif !can_follow_mark(parser.text, value)
         return finish_other(parser, start, MARK_FORM)
     end
     value.first = start.first
