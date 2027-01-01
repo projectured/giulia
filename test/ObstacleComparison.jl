@@ -72,7 +72,7 @@ function compare_obstacles(random, step_count)
     slots_before, blocked_before = nothing, String[]
     mktempdir() do folder
         for steps in Iterators.partition(1:step_count, STEPS_BEFORE_NEW_SERVER)
-            with_new_server(folder) do send
+            with_new_server(folder; seed = draw_server_seed(random)) do send
                 if first(steps) == 1
                     send("branch", "empty", "main")
                     code, answer = send("set", "main", "--whole"; input = make_obstacle_program(random))

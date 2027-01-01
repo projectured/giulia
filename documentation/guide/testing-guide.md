@@ -698,6 +698,10 @@ after at most 5 rounds. The exit code is 1 when a round found a difference, or d
 process ends in a round, this round has a fault, and another process does the rounds after it. A kind that uses the server builds it one time before its rounds, in a process of its own, and the line
 `the server:` has the time of this build. The build needs almost 4 GB, also when no function changed, so such a kind needs a job with 5 GB.
 
+A round with the same seed has the same random work each time, and its server gives the new things of a program the same long numbers. The rounds of three kinds can differ with the same seed.
+`git-moves` stops its server and its clients at random times, `agents` lets many agents work at the same time, and the server of `tasks` takes its long numbers from the system. So for these
+three kinds, a round without a difference does not prove that a fault is gone.
+
 A random edit can miss what the kind compares: an edit that breaks the start function gives no file, so `builds` compares nothing there. So the
 table of the kinds in [run-comparisons.jl](../../test/run-comparisons.jl) can name a count and its least mean for a round, and the comparison does not pass with a smaller mean.
 
