@@ -484,19 +484,22 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | `forms-of-the-parser-of-julia`: `isgraphemebreak!`, faults 676, 678, 679 and 684 | 1542f327b | merged, 13b786b3c |
 | `forms-of-the-tool-server`: `repr` with a context, the type `Text` | be337918e | merged, 1c172b191 |
 | `editor-forms`: fault 673, `~` as a function with one value | 0c2d20a17 | merged, 95ebba98d. The parser changes, so the 42 rounds of `reader` belong to the final check |
-| `gaps-of-the-last-stops`: fault 682, small functions of the library | | not ready |
+| `gaps-of-the-last-stops`: fault 682, `$value` in a task, a type at the first assignment of an argument, `NTuple{4,UInt8}(values)`, small functions of the library | ba1ad75d5 | merged, 94376d27d |
+| a call that leaves out a default value has the written result type of its method: fault 688 | 16081f3b6 | merged, ee3862d1d |
+| `functions-beside-the-library`: `Text` has one method of `show` | 1fe21656d | merged, 7672f9e34. be337918e made an executable beside the library 29 functions larger, and `ExecutableSlotsTest` permits 25. Now it is exactly 25, so each new type of the library with a method of `show`, `==` or `hash` needs this test |
+| the key of the prepared store has the server of the build | f3692d87e | A build keeps the numbers of its functions from the build before it. So the same files can give another compiler hash, and the tests took a store of the other one |
 | `types-with-parts-of-the-run`: fault 670 | | not ready |
 | `editor-forms`: the guide and a test for `Vector{Pair{Symbol}}` | edabdd766 | merged, f20ccc817 |
 | the comparison `program-changes` gives structs, fields and a function new names | 83ea143f8 | merged, a01fb4002 |
 | `tests-after-a-collect`, fault 665 | | not ready |
-| the last repair of the faults 653 and 685, with the fifth join | 3f30cb279 | prepared as 23043f591 on the local branch `joined-language-6-fifth`. `compiler/NeededSlots.gl` needs both sides: the rules of 653, and the walk of fault 631 that reads each answer one time. Its tests and its price come before it goes into the join |
+| the last source of the fifth join, with the faults 653, 685, 668 and 597 | 3f30cb279, 7444a1c59, 4bef785ae | merged. `compiler/NeededSlots.gl` needs both sides: the rules of 653, and the walk of fault 631 that reads each answer one time. `LanguageListTest` keeps the text of the sixth join, although git shows no conflict there. 27 test files, `servers`, `store` and `program-changes` are green. An edit beside an error that stops 2,000 functions needs 0.7 % more instructions. The price in the complete editor is open |
 
 **The second trial run at GitHub,** 53148104588, tests 2f425df40 with a new trial seed (e48064f6e). 34 of 39 jobs are green. `green` is red because four other jobs are red:
 
 | Job | Cause | Repair | The test here |
 | --- | --- | --- | --- |
 | test files 5 of 17 | `CollectionSizeTest`: its table has each type of the library with a method of `Base.iterate`, and `SimpleVector` had no entry | 3ab473c13 | `CollectionSizeTest`, for each new type of the library with such a method |
-| test files 3 of 17 | `FirstCallTest`: one of its 15 checks gave no "passed" (fault 687). The file passes on this computer | open, in another session | `FirstCallTest` |
+| test files 3 of 17 | `FirstCallTest`: one of its 15 checks gave no "passed" (fault 687). On a slow machine, a check called the hook of `run_code` before its first call | e569e2be2, merged as 54f7d9f08. A second commit is open: a `run_code` inside the hook started without the first call of the outer hook | `FirstCallTest` |
 | `reader`, seed 1011 | 897 of 1,000 random programs with macros were valid, and the comparison needs 900. The random programs had `@goto again` without a label, so both languages refused more of them | 0bf3eeab5: each random jump has its label. The 42 seeds have at least 922 valid programs now, and 935.6 in the mean | the 42 rounds of `reader`, for each change of `test/RandomMacro.jl` |
 | `types` | a request of `RequestTest` ends with an `UndefVarError` in Julia, and the comparison takes only requests with a value | d082f3fd7: the request stands in the list that the comparison does not run, and one with the same jump has a value | `types`, for each change of `test/RequestTest.jl` |
 
@@ -505,4 +508,7 @@ which the parser as a library has (09083dcb9).
 
 Before the final seed, the `set` of one small function in the library needs a measure on the whole join. With 0aa833c10 alone it is 1.2 % slower. The small changes of all parts together must stay within 5 %.
 
-**How the list of the near files of a change is made now.** Six of these files were red because no list of near files had them. So the list has each test file that names a changed function or a changed field of an answer. It has `ParseCodeTest` for each change of a file that the parser as a library uses. For each changed test in Giulia, such as `LoadTest.gl`, it has the file that runs this test, such as `ServerSaveProgramTest`.
+**An old store can have a method that the reader refuses now.** The library before 7c191ec4f has `Base.getindex(kind::Type)`, and since e32c4fc2a (fault 645) the reader takes only the method of the new library. A server of this join then says "a fault in the server: the source of a slot is not one definition" for each request on
+such a program. Nothing is built. The proposal is that the reader takes a stored text without this rule.
+
+**How the list of the near files of a change is made now.** Six of these files were red because no list of near files had them. So the list has each test file that names a changed function or a changed field of an answer. It has `ParseCodeTest` for each change of a file that the parser as a library uses. For each changed test in Giulia, such as `LoadTest.gl`, it has the file that runs this test, such as `ServerSaveProgramTest`. For each change of the library, it has the files that count the functions of an executable: `ExecutableSlotsTest`, `BuildTest` and `OpenFieldTest`.

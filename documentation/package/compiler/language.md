@@ -3901,7 +3901,7 @@ end
 | ``only a tuple, a pair or an array gives its parts, value gives Int`` | `a, b = value` with another value, and `for (a, b) in values` with other elements |
 | ``!= is no value here: ==(Any, Any) gives no value; …`` | a comparison as a value, when its call would be an error, here an own `==` without a `return` |
 | ``the parts of a tuple can not change; …`` | `pair[1] = 5` |
-| ``no space stands between an operator and the values of its call, …`` | `- (a, b)`, which Julia does not read either |
+| ``no space stands between an operator and the values of its call, …`` | `- (a, b)` and `.- (a, b)`, which Julia does not read either |
 | ``write a call of C as `ccall((:name, LIBRARY), …)`, …`` | another form of `ccall` |
 | ``write `hasmethod(f, Tuple{T...})` with a function, and with types …`` | another form of `hasmethod`, such as one with `Tuple{<:Item}` |
 | ``write `applicable(f, values...)` with a function and its values, and without a keyword`` | `applicable()` |
