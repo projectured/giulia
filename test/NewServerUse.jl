@@ -70,6 +70,17 @@ function run_store_query(folder, query, values...)
 end
 
 """
+The reads without a row in `readers`, for each record that a state names: the number of the question, and that of the answer that read it. An edit finds an answer only through these rows, so
+a store with a missing row can keep the old answer after an edit. The versions of the compiler, of the kinds 3 and 8, and the possible slots of a call, of the kind 52, have no rows.
+"""
+function list_missing_readers(folder)
+    rows = Set((read, reader) for (read, reader) in run_store_query(folder, "SELECT question, reader FROM readers"))
+    records = run_store_query(folder, "SELECT DISTINCT question, reads FROM records WHERE number IN (SELECT abs(record) FROM states)")
+    reads = ((Int(read), reader) for (reader, bytes) in records for read in reinterpret(Int32, Vector{UInt8}(bytes))[1:2:end] if !(read % 64 in (3, 8, 52)))
+    return filter!(!in(rows), unique!(collect(reads)))
+end
+
+"""
 The parts that things got with a program: the long number of the thing, the part, and its version, or `nothing` when the thing lost it. The first program of a line can
 also have rows with the versions of its parent, which are not here. The number of the version of a definition is no part of its text, and `VersionModel.jl` reads it.
 """

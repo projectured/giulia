@@ -364,6 +364,20 @@ function make_step_function(result::String, value::String)::String
     return combine_texts(["function g(n::Int)", result, "\n if n > 1\n return g(", value, ")\n end\n return 1\nend\nreturn g(k)"])
 end
 
+# A closure `h` and a local function `g` below it that use each other. The function also calls itself.
+function make_circle_body(first::String)::String
+    return combine_texts([first, "\nh = x -> g(x)\nfunction g(n::Int)::Int\n if n > 100\n return g(n - 100)\n elseif n > 10\n return h(n - 10)\n end\n return n + size\nend\nreturn g(k)"])
+end
+
+# The own name of a local function has a meaning in its block also while the check does not know the type of the function. So an error of another place is the only one.
+function test_checker_gives_a_local_function_its_name_before_its_type()
+    return find_first_wrong_body(make_box_and_drop_text(), [
+        make_body_valid_case("Int", make_circle_body("size = k")),
+        make_body_error_case("Int", make_circle_body("size = k + missing_size"), 2, "there is no variable or constant missing_size"),
+        make_body_error_case("Int", combine_texts(["size = missing_size\n", make_step_function("::Int", "n - size")]), 2,
+                             "there is no variable or constant missing_size")]) == ""
+end
+
 # A local function that calls itself has a written result type. Its errors are at their lines in the method.
 function test_checker_finds_the_errors_of_local_functions()
     return find_first_wrong_body(make_box_and_drop_text(), [
