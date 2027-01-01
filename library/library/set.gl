@@ -416,12 +416,12 @@ function in!₉₆₅₀(key::S, set::U)::Bool where {S, U<:AbstractSet}
 end
 
 # The program expects `count` keys. Each list of a set grows by two times when it is full, so the hint changes nothing.
-function sizehint!₇₁₆₈(set::U, count::Int)::U where {U<:AbstractSet}
+function sizehint!₇₁₆₈(set::U, count)::U where {U<:AbstractSet}
     return set
 end
 
 # In Julia, the hint of an `IdSet` has no value.
-function sizehint!₇₁₆₈(set::IdSet{T}, count::Int)::Nothing where {T}
+function sizehint!₇₁₆₈(set::IdSet{T}, count::Integer)::Nothing where {T}
     return nothing
 end
 

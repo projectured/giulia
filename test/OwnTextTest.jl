@@ -83,3 +83,40 @@ const OWN_TEXT_BODIES = [
 @testset "string and a text with one value call an own method, and each other print does not" begin
     @test compare_bodies(CALL_LIBRARY, OWN_TEXT_TYPES, OWN_TEXT_BODIES) == []
 end
+
+"The code of the function in a slot for LLVM, and the slots whose numbers it has."
+function make_text_code(text::String, slot::String)
+    program = ask_about(text)
+    @test find_errors(program) == []
+    code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
+    return code.text, program.names.texts[code.slots]
+end
+
+const TEXT_MAKERS = """
+    struct Plain
+        size::Int
+    end
+    struct Other
+        size::Int
+    end
+    function make_plain_text(plain::Plain)::String
+        return string(plain)
+    end
+    function make_number_text(number::Int)::String
+        return "\$number"
+    end
+    function make_open_text(value)::String
+        return string(value)
+    end
+    """
+
+@testset "the code of a text selects a method only when the program has one that can take the value" begin
+    own = "function Base.string(other::Other)::String\n    return \"other\"\nend\n"
+    for (slot, can_be_other) in ("make_plain_text(Plain)" => false, "make_number_text(Int)" => false, "make_open_text(Any)" => true)
+        plain_code, plain_slots = make_text_code(TEXT_MAKERS, slot)
+        own_code, own_slots = make_text_code(TEXT_MAKERS * own, slot)
+        @test !any(startswith("select "), plain_slots)
+        @test ("select string(Any)" in own_slots) == can_be_other
+        @test (plain_code == own_code) == !can_be_other
+    end
+end

@@ -217,11 +217,13 @@ The process keeps a table of the types that its code names and of those that it 
 [Description.gl](../../../compiler/Description.gl) writes, so the search, the print, `===` and the selection work with such a type as with each other one. For a struct, the block `forms Box` says how each type
 with the name `Box` looks: the calls of its values, the limits of the type parameters, the types above it, and the types of the fields.
 
-- **`kind{V}` takes the same way** when only the run knows the type in `kind`. The question `%braces` of [TypeQuestion.h](../../../runtime/TypeQuestion.h) gets the type and an array with the values of the braces (`fill_braces`). The search in the table of the known
+- **`kind{V}` takes the same way** when only the run knows the type in `kind`. The question `%braces` of [TypeQuestion.h](../../../runtime/TypeQuestion.h) gets the type and an array with the values of the braces (`fill_braces`, and `fill_joined_braces` for a tuple type and a union). The search in the table of the known
   types comes first, and then the block `forms Box`, which the block `calls Box` names.
 - **`make_type` keeps the last types that it gave,** by the address of the form and the address of the list, because equal lists have one address. A loop that makes the same types again reads no form, which takes about half of the
   instructions away. The list has 256 places with two types each, and the older one of the two goes away first. The place follows from an address, which is another one in each run. So two types of one loop can
   get the same place, and with one type in each place they push each other out at each turn. An update of an instance empties this list and the table of the known types, so the next use finds the types of the new program.
+- **The first new type of a run reads all types of the program** into a table, because the program can have the same type already. Each test runs in a copy of the run process. When a copy read the types, the run process reads them too, and
+  each copy after that has them from its start (`read_known_types`). A request whose tests make no type reads no types.
 - **An element of a new array and a field that a `new` leaves out** are 0, or `nothing` when the type is a union with `Nothing` and no type of the union is or holds an address in Julia. Only the run knows the type, so
   `has_no_address` asks the descriptions, as the function with this name in [Checker.gl](../../../compiler/Checker.gl) asks the types.
 - **`TypeMatch.h`, `MadeType.h`, `JoinedType.h` and `PromotedType.h` are compiled for a small size,** because each executable has them, also one that never needs them. A selection and a made type are kept, so this code
@@ -296,7 +298,8 @@ and asks the entry again with the result ([machine-code.md](../compiler/machine-
 The code of `item.size` for a value of an open type calls `find_field`, `read_field` or `write_field` in [Machine.c](../../../runtime/Machine.c). The process keeps two kinds of names
 beside its table: for the slot `field size` the name of the field, and for the slot of each type the names of the fields of this type, in the order of its description. A request
 gives the second kind with the negative number of the slot. Only a request whose code has a slot `field X` has these names. They are the names of now, so a new name of a field
-changes no code ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)).
+changes no code ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). In a program that changed while it runs, the code of an older version finds a field by the
+name of its own version ([FieldNames.h](../../../runtime/FieldNames.h), [program-change.md](../parser/program-change.md#how-it-works)).
 
 The first use of a name with a type compares the names, and puts the place and the type of the field into the table of selections. The key of this row is the address of the names of the
 fields of the type, the slot of the use, and the description of the type. New names empty the table.
@@ -621,6 +624,7 @@ instance had 220 kB alone with the marks, and 240 kB without them. `TestRunTest`
 | [OpenOperation.h](../../../runtime/OpenOperation.h) | the operations of the language for values of open types, and `convert` for a place with a type |
 | [ConstantValue.h](../../../runtime/ConstantValue.h) | the values of the computed constants: the copy into read-only memory, and the report of a write into it ([memory.md](memory.md#the-values-of-the-constants)) |
 | [MadeType.h](../../../runtime/MadeType.h) | the types that only the run makes, with their descriptions and names, and the arrays and the structs of these types |
+| [FieldNames.h](../../../runtime/FieldNames.h) | a part of `Machine.c`: the names by which code finds a field, with those of the older versions of a program that changed while it runs |
 | [Random.c](../../../runtime/Random.c) | the random numbers: the generator, the ranges, the seeds and the state of a new task, with the rules of Julia ([tasks.md](tasks.md#the-line)) |
 | [File.c](../../../runtime/File.c) | `call_system`: the functions of Linux for files and folders, with one place for each path and each answer ([language.md](../compiler/language.md#a-call-of-the-system)) |
 | [Command.c](../../../runtime/Command.c) | what a run of the server adds for the programs that a program starts: where their output goes, and the end of those that a test leaves behind ([below](#the-programs-that-a-program-starts)) |

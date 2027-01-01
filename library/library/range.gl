@@ -722,3 +722,12 @@ function Base.iterate(range::R,
     next = item + step(range)::Int
     return (next, next)
 end
+
+# The items of another range with the step 1, such as the places of a list.
+function UnitRange₇₂₀₈(range::R)::UnitRange{T} where {T<:Integer, R<:AbstractUnitRange{T}}
+    return UnitRange{T}(first(range), last(range))
+end
+
+function UnitRange₇₂₀₈{T}(range::R)::UnitRange{T} where {T<:Integer, R<:AbstractUnitRange}
+    return UnitRange{T}(first(range), last(range))
+end

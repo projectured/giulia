@@ -56,7 +56,8 @@
 #   lost-types 25 edits that take structs with type parameters away, give them back, change the number of their type parameters, or make them abstract types or
 #              constants, while the program still has the questions about the exact codes for them: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
-#   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
+#   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say. Two branches also each add a struct of one name, and give the types of
+#              two methods the same name
 #   loads      200 edits: the files for git give the same program again, whatever program was there before
 #   queries    100 edits: `uses`, `list` and `compare` give what a plain walk over the texts gives,
 #              and the open uses of a field have a method with a type parameter that an open call and an exact call reach
@@ -98,7 +99,8 @@
 #   own-edits  200 edits of a program that edits itself with `edit_program`: each version has the definitions and the answers of the check of `giulia set` with the same text, and a refused text
 #              has an error there too; and while the program and other agents edit one branch, no edit goes away
 #   program-changes 300 changes of a program that runs, to versions that it makes with `edit_program`, and back: the picture is that of stock Julia for the text of the version, a closure whose code
-#              changed gives the value of its own version, and the table has the code of the compiler for the version
+#              changed gives the value of its own version, and the table has the code of the compiler for the version. The edits also add and delete calls of values, delete a struct that comes back
+#              with its fields in another order, and give structs, fields and a function new names, as `giulia rename` does
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
 #   git-moves  40 steps in the server in the language: moves of a branch that a git branch follows, commits of other writers, and kills of git, of the clients and of
 #              the server: git has one commit for each move, in their order, with the files of the program and its text, and the setting `tests` lets each of these moves
@@ -107,7 +109,7 @@
 #   harmless   a change without an effect in a quarter of the functions of the compiler whose text starts with `function`: the report of a broken test names none of them.
 #              The seed says which quarter, so four rounds in a row are all the rounds that this kind has
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
-#   executable-types 60 programs as executables that take a type from a value and call it: each file writes what stock Julia gives
+#   executable-types 60 programs as executables that take a type from a value and call it: each file writes what stock Julia gives, and 60 types with parts that only the run knows
 #   executable-tasks 8 programs with tasks and 30 lists of calls for files as executables: each file writes what stock Julia gives
 #   builds     15 edits: a build with the kept code gives the answer and the bytes of a build after all code went away, and after an edit that breaks the
 #              start function the program from before the edit gives its file again; and most edits lead to a file. Then 15 edits and builds with
@@ -190,7 +192,7 @@ const COMPARISONS = Dict(
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
     "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, takes_seed = true, compare = seed -> check_harmless_change(seed)),
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
-    "executable-types" => (; helper = "ExecutableTypeComparison", short = 4, night = 100, least = "values" => 20, compare = random -> compare_called_types_in_files(random, 60)),
+    "executable-types" => (; helper = "ExecutableTypeComparison", short = 4, night = 100, least = "values" => 20, compare = random -> compare_run_types(random, 60)),
     "executable-tasks" => (; helper = "ExecutableTaskComparison", short = 8, night = 300, compare = random -> compare_executable_parts(random, 8, 15)),
     "builds" => (; helper = "ExecutableComparison", short = 20, night = 1000, least = "built" => 10,
                  compare = random -> map(+, compare_kept_builds(random, 15), compare_after_starts(random, 15))),

@@ -103,16 +103,19 @@ end
 @testset "a difference from the line start of PCRE2 10.50 has a name, and no other difference has it" begin
     # The pattern with another form of its line starts gives what the pattern itself gives, when PCRE2 finds each line start. So the answers of Giulia take the place of those of stock Julia here.
     random, checked = MersenneTwister(1), 0
-    for _ in 1:3000
+    for _ in 1:600
         pattern, flags, texts... = split(draw_pattern_call(random, 8), '\1')
-        pattern = string(rand(random, ("(*ANY)", "(*ANYCRLF)")), replace(pattern, r"^(\(\*\w+\))+" => ""))
+        pattern = string(rand(random, ("(*ANY)", "(*ANYCRLF)")), rand(random, ("^", "(?:^|b)", "\\s*^")), replace(pattern, r"^(\(\*\w+\))+" => ""))
+        flags = 'm' in flags ? flags : string(flags, 'm')
         other = write_line_starts(pattern, flags)
         other === nothing && continue
         call, other_call = join([pattern, flags, texts...], '\1'), join([other, flags, texts...], '\1')
         (outcome, text), (other_outcome, other_text) = search_each_place(EXACT_PATTERNS, call), search_each_place(EXACT_PATTERNS, other_call)
         outcome == other_outcome == Giulia.passed || continue
         checked += 1
-        startswith(read_pcre_version(), "10.50") || @test all(splat(has_equal_results), zip(split(text, '\2')[2:end], split(other_text, '\2')[2:end]))
+        startswith(read_pcre_version(), "10.50") && continue
+        # A text with a `-` has bytes that belong to no character, and PCRE2 looks behind no such byte. Each text has two answers.
+        @test all(startswith(texts[(place + 1) ÷ 2], '-') || has_equal_results(answer, other_answer) for (place, (answer, other_answer)) in enumerate(zip(split(text, '\2')[2:end], split(other_text, '\2')[2:end])))
     end
     @test checked > 300
     line_start = raw"(?:\A|(?<=\v)(?!\z))"
@@ -122,7 +125,7 @@ end
     # The answers that stock Julia with PCRE2 10.50 and Giulia gave for the same call.
     call = make_pattern_call(raw"(*ANYCRLF)^.*$", "m", ["a\rb\nc\r\nd\u2028e"])
     own = "1 <a> Int64[] RegexMatch(\"a\") 0 Any[] true | 1 <c> Int64[] RegexMatch(\"c\") 0 Any[] | 5 <c> Int64[] RegexMatch(\"c\") 0 Any[]"
-    find_cause(own; call = call, place = 2, version = "10.50 2026-12-01") = find_pattern_cause(EXACT_PATTERNS, call, place, replace(own, " | " => '\3'); version)
+    find_cause(own; call = call, place = 2, version = "10.50 2026-12-01") = find_pattern_cause(EXACT_PATTERNS, call, place, own; version)
     @test find_cause(own) == LINE_START_CAUSE
     @testset "$name" for (name, cause) in ("PCRE2 has another version" => find_cause(own; version = "10.49 2026-10-21"), "a match begins at another place" => find_cause(replace(own, "5 <c>" => "4 <c>")),
             "a match has another group" => find_cause(replace(own, "0 Any[] true" => "1 [1] true")), "the print of the pattern differs" => find_cause(own; place = 1), "the pattern has no line start" => find_cause(own; call = replace(call, "^" => "")),

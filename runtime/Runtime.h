@@ -879,11 +879,13 @@ typedef struct Machine {
     // the values stand behind the types.
     char *(*select_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
     bool (*has_method_by_parts)(char **table, int64_t select, int64_t methods, const int64_t *types, int64_t count);
-    // `set_search_limit!` uses this one. It gets the bytes that the run takes between two searches of the common memory, or 0. The entries 188 and 189 are empty.
+    // `set_search_limit!` uses this one. It gets the bytes that the run takes between two searches of the common memory, or 0. The entry 189 is empty.
     void (*set_search_limit)(char **table, int64_t size);
     // `new{typeof(a), typeof(b)}(a, b)` uses this one: `make_type` for `count` type parameters.
     int64_t (*make_computed_type)(char **table, const int64_t *form, const int64_t *types, int64_t count);
-    void *empty_entries_before_questions[2];
+    // `Base._empty_items!` of the library uses this one. The elements of the array from `first` to `last` get no value, and the array has `count` elements then.
+    void (*empty_items)(char **table, char *items, int64_t first, int64_t last, int64_t count, char *nothing);
+    void *empty_entry_before_questions;
     // The questions about a type that only the run knows, such as `supertype(T)`, use the next one. `runtime/TypeQuestion.h` describes it.
     int64_t (*ask_type)(char **table, int64_t question, const char *asked, const char *other);
     // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`, or that of `uniontypes(T)` for the slot 0.
@@ -1084,6 +1086,8 @@ void prepare_calls(size_t memory_size);
 void allow_made_types(void);
 void refuse_made_types(const char *reason);
 void forget_known_types(void);
+bool has_known_types(void);
+void read_known_types(Program *program);
 void record_made_types(void);
 bool has_unnamed_need(void);
 bool has_long_names(void);

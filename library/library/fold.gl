@@ -8,7 +8,7 @@ function foldl₈₃₁₄(join::F, items::A; init = use_first_item)::Any where 
     elseif length(items) == 0
         return fold_empty(join, items)
     end
-    return fold_part(join, items, 2, length(items), items[1])
+    return fold_part(join, items, 2, length(items), reduce_first(join, items[1]))
 end
 
 # Join the items of a part of a list to a value, one after the other.
@@ -29,7 +29,7 @@ function foldr₈₃₁₆(join::F, items::A; init = use_first_item)::Any where 
     elseif length(items) == 0
         return fold_empty(join, items)
     end
-    return fold_back(join, items, length(items) - 1, items[length(items)])
+    return fold_back(join, items, length(items) - 1, reduce_first(join, items[length(items)]))
 end
 
 function fold_back₈₃₁₇(join::F, items::A, last::Int, start)::Any where {F,
@@ -63,7 +63,7 @@ function fold_halves₈₃₁₉(join::F, items::A, first::Int, last::Int)::Any 
         return join(fold_halves(join, items, first, middle),
                     fold_halves(join, items, middle + 1, last))
     end
-    return fold_part(join, items, first + 1, last, items[first])
+    return fold_part(join, items, first + 1, last, reduce_first(join, items[first]))
 end
 
 # Join the results of a function for the items, in the order of `reduce`.
@@ -93,7 +93,8 @@ function fold_changed_halves₉₆₃₈(change::C, join::F, items::A, first::In
         return join(fold_changed_halves(change, join, items, first, middle),
                     fold_changed_halves(change, join, items, middle + 1, last))
     end
-    return fold_changed(change, join, items, first + 1, last, change(items[first]))
+    return fold_changed(change, join, items, first + 1, last,
+                        reduce_first(join, change(items[first])))
 end
 
 # The items of each other value that a `for` loop takes, from the first one to the last one.
@@ -102,7 +103,7 @@ function mapreduce₉₆₃₆(change::C, join::F, items::I; init = use_first_it
     is_empty = init === use_first_item
     for item in items
         if is_empty
-            total = change(item)
+            total = reduce_first(join, change(item))
             is_empty = false
         else
             total = join(total, change(item))
@@ -128,7 +129,7 @@ function fold_loop₉₆₃₉(join::F, items::I, init)::Any where {F, I}
     is_empty = init === use_first_item
     for item in items
         if is_empty
-            total = item
+            total = reduce_first(join, item)
             is_empty = false
         else
             total = join(total, item)
@@ -340,4 +341,12 @@ end
 
 function prod₉₄₄₆(items::I; init = use_first_item)::Any where {I}
     return prod(identity, items; init)
+end
+
+# A plain list without `init`, as `sum` has it: no value here has an open type that only `init` brings.
+function mapreduce₉₆₃₆(change::C, join::F, items::Vector{T})::Any where {C, F, T}
+    if length(items) == 0
+        return fold_no_items(change, join, items)
+    end
+    return fold_changed_halves(change, join, items, 1, length(items))
 end

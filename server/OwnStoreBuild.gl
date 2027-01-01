@@ -24,10 +24,14 @@ function compute_build_number(bytes::Vector{UInt8})
     return Int(xor(hash, hash >>> 32) >>> 1) | 1
 end
 
-# Whether a program opens the store that built it. `reached` has the slots of its functions.
+# Whether a program opens the store that built it. `reached` has the slots of its functions. A program with two compilers has two functions that open it.
 function opens_own_store(bound::BoundProgram, reached::Vector{Int})
-    opener = find_entry_slot(bound, OWN_STORE_OPENER)
-    return opener > 0 && has_number(reached, opener)
+    for index in find_things(bound, OWN_STORE_OPENER)
+        if has_number(reached, load_thing!(bound, index).slot)
+            return true
+        end
+    end
+    return false
 end
 
 const NO_LIBRARY_FOLDER = "/giulia/no-lib"   # where `giulia` looks for its libraries before the system, as `runtime/compile.sh` writes it

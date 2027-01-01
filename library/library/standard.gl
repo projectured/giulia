@@ -284,3 +284,8 @@ function exit₉₀₆₆(code::I = 0) where {I<:Integer}
     call_system(:exit, Int(Int32(code)))
     error("the program did not end")
 end
+
+# The same for the output of the process.
+function printstyled₅₈₉₇₀(values...; options...)::Nothing
+    return printstyled(stdout, values...; options...)
+end

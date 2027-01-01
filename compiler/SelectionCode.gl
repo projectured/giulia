@@ -932,9 +932,9 @@ function compute_called_list_code(program::Program, slot::Int, call::Int, is_tra
     spread = make_selection_slot(names, SPREAD_SLOT_START, copy_keywords(names, call, listed))
     lacks_keyword = false                    # whether each method needs a keyword, and the call gives none
     reason = ""
-    if is_language_name(name) && has_keyword && name != NAME_DECLARE
+    if is_language_name(name) && has_keyword && name != NAME_DECLARE && !takes_keyword_methods(name)
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with a keyword is not in the language yet"])
-    elseif is_language_name(name) && name != NAME_ITERATE && name != NAME_DECLARE && !writes_values(name) && !joins_values(name)
+    elseif is_language_name(name) && !has_keyword && name != NAME_ITERATE && name != NAME_DECLARE && !writes_values(name) && !joins_values(name)
         reason = combine_texts(["the call of `", get_text(names, name), "` as a value with this count of values is not in the language yet"])
     else
         answer = ask(program, ASK_RESULT_TYPE, spread)

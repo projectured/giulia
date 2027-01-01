@@ -14,12 +14,7 @@ end
 
 # The sum of a range comes from its start and its length, as in Julia. So a range of `UInt8` gives an `Int`, and not the `UInt64` of an array with these items. Half of the even one of
 # `count` and `count - 1` keeps the result exact when a product passes the limits of `Int`.
-function sum₈₂₆₅(range::R;
-                 init::Union{Nothing,Number} = nothing)::Any where {T<:Union{Int,Int32,UInt8},
-        R<:AbstractUnitRange{T}}
-    if init !== nothing
-        return add_to(identity, range, init)
-    end
+function sum₈₂₆₅(range::R)::Any where {T<:Union{Int,Int32,UInt8}, R<:AbstractUnitRange{T}}
     count = length(range)
     start = Int(first(range))
     if iseven(count)
@@ -114,10 +109,8 @@ function sum₈₂₆₅(items::Tuple)::Any
 end
 
 # A list of floats has the order of the additions of Julia on a processor with rows of 8 floats, so a sum has the same bits on each processor.
-function sum₈₂₆₅(items::Vector{Float64}; init::Union{Nothing,Number} = nothing)::Any
-    if init !== nothing
-        return add_to(identity, items, init)
-    elseif length(items) == 0
+function sum₈₂₆₅(items::Vector{Float64})::Any
+    if length(items) == 0
         return 0.0
     elseif length(items) < 16
         return add_part(identity, items, 1, length(items))
@@ -286,12 +279,14 @@ function prod₉₄₄₆(items::Tuple)::Any
     return total
 end
 
-# The product of one number: a small number gets more bits.
+# The product of one item, as in Julia: a small number gets more bits, and a `Char` becomes a `String`.
 function widen_factor₉₄₄₇(number::N) where {N}
     if number isa Union{Int16,Int32,Int8}
         return Int(number)
     elseif number isa Union{UInt16,UInt32,UInt8}
         return UInt64(number)
+    elseif number isa Char
+        return string(number)
     end
     return number
 end
@@ -311,4 +306,33 @@ function sum_no_items₉₆₃₄(change::C,
                           items::A)::Any where {C<:Union{typeof(abs2),typeof(abs),typeof(identity)},
                                                 T, A<:Union{AbstractMatrix{T},AbstractVector{T}}}
     return find_zero(T)
+end
+
+# A call without `init` for a plain list. The method with `init` does not know the type of that value, so an executable with it has the constructors of each type that a value can have. This one needs none.
+function sum₈₂₆₅(items::Vector{T})::Any where {T}
+    if length(items) == 0
+        return find_zero(T)
+    end
+    return add_part(identity, items, 1, length(items))
+end
+
+# The sum of the results of a function for a plain list, without `init`.
+function sum₈₂₆₅(change::F, items::Vector{T})::Any where {F, T}
+    if length(items) == 0
+        return sum_no_items(change, items)
+    end
+    return add_part(change, items, 1, length(items))
+end
+
+# The value of the first item in a fold, as in Julia: `+` makes an `Int` of a `Bool`, and `*` makes a `String` of a `Char`. So a collection with only one item has a result of the type that more items give.
+function reduce_first₅₈₉₆₀(join::F, item::T) where {F, T}
+    return item
+end
+
+function reduce_first₅₈₉₆₀(join::typeof(+), item::Bool)::Int
+    return Int(item)
+end
+
+function reduce_first₅₈₉₆₀(join::typeof(*), item::Char)::String
+    return string(item)
 end

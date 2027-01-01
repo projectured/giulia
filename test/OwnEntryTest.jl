@@ -59,3 +59,20 @@ close_brackets(call) = call * ")"^(count(==('('), call) - count(==(')'), call))
 @testset "the keys, the values and the entries of a dictionary and of a set of the program are those of stock Julia" begin
     @test compare_bodies(CALL_LIBRARY * read_groups("iterator.gl", "joinedset.gl"), OWN_TYPES * PLAIN_TABLE, write_body.(close_brackets.(READ_CALLS)); julia_head = "import Base: get\n") == []
 end
+
+const HINT_TYPES = """
+    function sizehint!(table::OwnTable, count::Integer)
+        return string("a table for ", count)
+    end
+    function sizehint!(set::OwnSet, count::Integer)
+        return string("a set for ", count)
+    end
+    """
+const HINT_BODIES = ["table = make_table(:a => 1)\nreturn string(sizehint!(table, 3), sizehint!(make_open(table), 3), sizehint!(table, 0x03))",
+                     "set = make_set(1)\nreturn string(sizehint!(set, 3), sizehint!(make_open(set), 3), sizehint!(set, 0x03))",
+                     "table = Dict(1 => 2)\nset = Set([1])\nreturn string(sizehint!(table, 0x03) === table, sizehint!(set, 0x03) === set, sizehint!(IdDict{Any,Any}(1 => 2), 0x03), sizehint!(IdSet{Int}(), 0x03))"]
+
+# A package writes `Integer` for the count, as Julia does. A narrower type in the library leaves no method for such a call, because each of the two fits better in one place.
+@testset "an own method of `sizehint!` goes before that of the library" begin
+    @test compare_bodies(CALL_LIBRARY, OWN_TYPES * HINT_TYPES, HINT_BODIES; julia_head = "import Base: get, sizehint!\nusing Base: IdSet\n") == []
+end

@@ -73,6 +73,7 @@ end
 function test_operator_as_a_part_of_a_line_has_parentheses()
     return find_wrong_form([
         ExpectedText("@m (!) (a..., 1) b.c", "@m (!) (a..., 1) b.c\n"), ExpectedText("@m(!, a)", "@m (!) a\n"), ExpectedText("@m a (!)", "@m a (!)\n"),
+        ExpectedText("@m(a * -1, [b], -1, [a])", "@m (a * -1) [b] (-1) [a]\n"), ExpectedText("@m(a * -1, b)", "@m a * -1 b\n"),
         ExpectedText("@m(+, a, <)", "@m (+) a (<)\n"), ExpectedText("@m !a !(b) !f(a, 1)", "@m !a !b !f(a, 1)\n")], "", "", "", "") == ""
 end
 

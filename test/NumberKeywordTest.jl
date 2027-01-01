@@ -2,7 +2,7 @@
 
 using Random
 
-load_helpers("Example", "InstanceUse", "LanguageRun", "LanguageText", "NewServerUse")
+load_helpers("CallComparison", "DottedCalls", "Example", "InstanceUse", "LanguageRun", "LanguageText", "NewServerUse")
 
 const WHOLE_TYPES = ["Int", "Int32", "Int16", "Int8", "UInt64", "UInt32", "UInt16", "UInt8", "Bool"]
 
@@ -225,6 +225,30 @@ end
         """
     program = own * "function run(argument::String)\n return string(round(Angle(1.25); digits = 1), round(1.25; digits = 1))\nend"
     @test find_differences(program, ["run" => ""]) == []
+    # The count of the digits has an open type, or another type of whole numbers than Int. A value that is no whole number throws the error of Julia.
+    text = """
+        round_digits(size, count) = round(size; digits = count)
+        round_first(size, count) = round(size; sigdigits = count)
+        round_all(sizes, count) = round.(sizes; digits = count)
+        round_small(size::Float64, count::Int8)::Float64 = round(size; digits = count)
+        function run_digits(argument::String)
+            lines = string(round_small(2.567, Int8(1)), " ", round_all([1.256, 2.345], length(argument)))
+            for count in Any[1, -2, Int8(1), Int16(2), Int32(0), 0x02, UInt16(1), UInt32(3), UInt64(4), true, 1.0, "a"], size in Any[1234.5678, 2.5f0, 1234]
+                for is_first in (false, true)
+                    line = try
+                        string(is_first ? round_first(size, count) : round_digits(size, count))
+                    catch exception
+                        sprint(showerror, exception)
+                    end
+                    lines = string(lines, "\\n", line)
+                end
+            end
+            return lines
+        end
+        """
+    program = compile_program(DOTTED_LIBRARY * DOTTED_PROGRAM * text; starts = RUN_FUNCTIONS)
+    @test find_differences(program, DOTTED_PROGRAM * text, ["run_digits" => "ab"]) == []
+    free_program!(program.questions)
     message = only(find_errors(ask_about(own * "function run(angle::Any)\n return round(angle; digits = 1)\nend")))[3]
     @test startswith(message, "the program has a method of `round`, so `round(x; digits = 2)` needs a value whose type the compiler knows, angle gives Any")
     # Behind an error in `make_angle`, the type of the value is not known. So the call can be one of the own method, with other keywords and other types of them than those of the language.

@@ -117,7 +117,7 @@ end
 
 # A part of a node, with its mark. The mark of an argument and the one of a jump are no part of a value. In code for a macro, a jump can be such a part.
 function make_written_value(printer::Printer, node::Node)::Node
-    if node.kind == NODE_KEPT && length(node.children) == 1
+    if node.kind == NODE_KEPT && length(node.children) == 1 && node.name != NAME_DOLLAR
         return make_written_value(printer, node.children[1])
     elseif is_own_test(node)
         return make_written_value(printer, get_written_test(node))
@@ -1440,6 +1440,10 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         end
     elseif node.kind == NODE_DIGITS
         print!(printer, find_note(printer, node, NOTE_DIGITS))
+    elseif node.kind == NODE_KEPT
+        # A `$value` in a task. Julia reads `$f(x)` as `($f)(x)`.
+        print!(printer, "\$")
+        print_value!(printer, node.children[1], node.children[1].kind != NODE_NAME, rest)
     elseif node.kind == NODE_FLOAT
         print!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_CHARACTER
@@ -1691,9 +1695,9 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
-    elseif node.name == NAME_NOT
+    elseif stands_before_value(node)
         print_dot!(printer, node)
-        print!(printer, "!")
+        print_name!(printer, node.name)
         value = node.children[1]
         print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
     elseif starts_task(node.name)
@@ -1702,6 +1706,15 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print!(printer, "ccall(:jl_set_task_tid, Cint, (Any, Cint), ")
         print_list!(printer, node.children, 1, rest + 1)
         print!(printer, ")")
+    elseif node.name == NAME_CONVERT && length(node.children) == 2 && node.children[2].kind == NODE_CALL && node.children[2].name == NAME_NTUPLE
+        # The type is now `Tuple{Int,Int}`, and the inner call has the parts of `NTuple{2,Int}(values)`.
+        parts = node.children[2].children
+        print!(printer, "NTuple{")
+        print_value!(printer, parts[3], false, rest)
+        print!(printer, ",")
+        print_value!(printer, parts[1], false, rest)
+        print!(printer, "}")
+        print_call_values!(printer, [parts[2]], 1, rest)
     elseif is_vector_type(printer.names, node.name)
         print_name!(printer, node.name)
         print!(printer, "(")
@@ -1782,7 +1795,7 @@ function print_row!(printer::Printer, values::Vector{Node}, rest::Int)
         if index < length(values)
             size = 1
         end
-        print_value!(printer, values[index], ends_with_async(printer, values[index]) || is_operator_value(values[index]), size)
+        print_value!(printer, values[index], ends_with_async(printer, values[index]) || is_operator_value(values[index]) || meets_bracket(printer, values, index), size)
     end
 end
 
@@ -2489,11 +2502,16 @@ function find_escape_letter(byte::Int)
     return 0
 end
 
+# Whether a node is a `!` or a `~` before a value, which takes only this value.
+function stands_before_value(node::Node)
+    return node.kind == NODE_CALL && (node.name == NAME_NOT || node.name == NAME_TILDE && length(node.children) == 1)
+end
+
 # Whether a node has an operator between two values, or a `-` before one. A chain has the rank of its first operator. A call of `div` or `rem` has its sign only between two values.
 function is_operation(node::Node)
     if node.kind == NODE_CHAIN
         return true
-    elseif node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || is_test_call(node) || is_dotted(node) && (is_word_operator(node.name) || node.name == NAME_COLON || length(node.children) > 2)
+    elseif node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || node.name == NAME_TILDE || is_test_call(node) || is_dotted(node) && (is_word_operator(node.name) || node.name == NAME_COLON || length(node.children) > 2)
         return false
     end
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD
@@ -2552,8 +2570,8 @@ end
 function can_have_suffix(node::Node)
     return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
            node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_LIST_CALL || node.kind == NODE_LIST_RULE || node.kind == NODE_PARAMETERS ||
-           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_MACRO_CALL || node.kind == NODE_CALL && !takes_rest(node) && node.name != NAME_NOT ||
-           node.kind == NODE_BLOCK && node.name != 0
+           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_MACRO_CALL || node.kind == NODE_CALL && !takes_rest(node) && !stands_before_value(node) ||
+           node.kind == NODE_BLOCK && node.name != 0 || node.kind == NODE_KEPT
 end
 
 # Whether a value of an operation is in parentheses. The operators of bits always need them beside another operator, because
@@ -2576,19 +2594,52 @@ function needs_parentheses(node::Node, value::Node, is_left::Bool)
 end
 
 # Whether the value before an operator is in parentheses. Julia reads `-2 ^ 2` as `-(2 ^ 2)` and `!a ^ 2` as `!(a ^ 2)`, so a number with a sign and a
-# value with a `!` are in them before `^`.
+# value with a `!` or a `~` are in them before `^`.
 function needs_left_parentheses(printer::Printer, node::Node, value::Node)
     if needs_parentheses(node, value, true)
         return true
     elseif node.name != NAME_POWER
         return false
-    elseif value.kind == NODE_CALL && value.name == NAME_NOT
+    elseif stands_before_value(value)
         return true
-    elseif value.kind == NODE_INTEGER
-        digits = find_note(printer, value, NOTE_DIGITS)
-        return value.name < 0 || digits != "" && get_byte(digits, 1) == 43
     end
-    return value.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, value.name), 1), "+-")
+    return is_number_with_sign(printer, value)
+end
+
+function is_number_with_sign(printer::Printer, node::Node)
+    if node.kind == NODE_INTEGER
+        digits = find_note(printer, node, NOTE_DIGITS)
+        return node.name < 0 || digits != "" && get_byte(digits, 1) == 43
+    end
+    return node.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, node.name), 1), "+-")
+end
+
+# Whether the text of a value ends with a number and its sign, as `-1` and `a * -1`. A `-` before such a number has it in parentheses.
+function ends_with_signed_number(printer::Printer, node::Node)
+    last = get_last_part(printer, node)
+    while is_operation(last) && length(last.children) > 1
+        last = get_last_part(printer, last.children[length(last.children)])
+    end
+    return is_number_with_sign(printer, last)
+end
+
+# Whether a value needs parentheses because the next value behind a space starts with a `[`. In `[-1 [b]]`, as in Julia, the `-` is an operator before `1`, and not a part of the number.
+function meets_bracket(printer::Printer, values::Vector{Node}, index::Int)
+    if index == length(values) || !ends_with_signed_number(printer, values[index])
+        return false
+    end
+    count = length(printer.bytes)
+    line_start = printer.line_start
+    was_flat = printer.is_flat
+    first_place = printer.first_place
+    printer.is_flat = true
+    print_value!(printer, values[index + 1], false, 0)
+    is_bracket = printer.bytes[count + 1] == 91
+    remove_bytes!(printer, count)
+    printer.line_start = line_start
+    printer.is_flat = was_flat
+    printer.first_place = first_place
+    return is_bracket
 end
 
 function is_bit_operator(name::Int)

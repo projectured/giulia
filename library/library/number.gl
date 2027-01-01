@@ -695,3 +695,13 @@ end
 function Base.xor(x::T)::T where {T<:Union{Missing,Integer}}
     return x
 end
+
+# `~x` changes each bit of a whole number. `~true` is `false`, and `~missing` is `missing`, as in Julia.
+function Base.:(~)(x::T)::T where {T<:Union{Missing,Integer}}
+    if x isa Bool
+        return !x
+    elseif x isa Missing
+        return x
+    end
+    return -x - convert(T, 1)
+end

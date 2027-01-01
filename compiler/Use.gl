@@ -608,7 +608,7 @@ end
 
 # Whether an argument of the methods of a function can have a type such as `Type{Label}`: of a function whose methods are all of the program, of the call of a struct, and of `convert`.
 function has_program_methods(name::Int)
-    return !is_language_name(name) || name == NAME_DECLARE || name == NAME_CONVERT || name == NAME_PLACED || name == NAME_CONVERTED
+    return !is_language_name(name) || name == NAME_NTUPLE || name == NAME_DECLARE || name == NAME_CONVERT || name == NAME_PLACED || name == NAME_CONVERTED
 end
 
 # The name of a use. In a type such as `Vector{State}`, it is that of the thing.

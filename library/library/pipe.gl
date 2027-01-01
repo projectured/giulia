@@ -553,7 +553,9 @@ function closewrite₈₄₂₉(pipe::Pipe)::Nothing
     return nothing
 end
 
-function link_pipe!₈₄₃₈(pipe::Pipe)::Pipe
+# The two keywords are those of Julia. Each end of a pipe here lets other tasks run while a task waits, so they change nothing.
+function link_pipe!₈₄₃₈(pipe::Pipe; reader_supports_async::Bool = false,
+                        writer_supports_async::Bool = false)::Pipe
     files = make_pipe_files(READER_IS_OURS + WRITER_IS_OURS)
     open_stream!(pipe.out.state, files[1], true, false)
     open_stream!(pipe.in.state, files[2], false, true)

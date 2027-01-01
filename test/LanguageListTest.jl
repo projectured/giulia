@@ -142,10 +142,33 @@ const LANGUAGE_LIST_ERRORS = [
     @test find_differences(program, text, ["run_$name" => "ab" for (name, _) in [LANGUAGE_LISTS; LANGUAGE_LIST_ERRORS]]) == []
 end
 
+@testset "`xor` of more than two values puts the operator between them, and an own method takes its values" begin
+    hide = "@noinline function hide(value)\n    return value\nend\n"
+    values = "string(xor(7, size, 8), xor(1, 2, 4, size), xor(hide(7), hide(size), hide(8)), xor(true, size == 2, true), xor(0x01, size, Int32(4)))"
+    flags = """
+        struct Flags
+            bits::Int
+        end
+        Base.xor(one::Flags, other::Flags) = Flags(xor(one.bits, other.bits))
+        Base.xor(one::Flags, other::Flags, more::Int) = Flags(one.bits + other.bits + more)
+        """
+    own_values = "string(xor(7, size, 8), xor(Flags(1), Flags(size), 4).bits, xor(Flags(1), Flags(size), Flags(4)).bits, xor(Flags(1), Flags(size), Flags(4), Flags(8)).bits, xor(hide(Flags(1)), Flags(size), 4).bits)"
+    for (head, value) in (hide => values, hide * flags => own_values)
+        @test compare_bodies(CALL_LIBRARY, head, ["size = length(\"ab\")\nreturn $value"]) == []
+    end
+end
+
 @testset "the values that an operator with a list does not take yet" begin
     program = compile_program(CALL_LIBRARY * "\n" * LANGUAGE_LIST_HEAD * "function use(text::String)\n    return string(join_plus(Flags(1)))\nend\n")
     result = only(run_calls(program, ["use" => "ab"]))
     @test result.outcome == Giulia.stopped && contains(result.text, "with a list of one value that is no number is not in the language yet")
+    # In Julia, the own method is not called here, and each run gives a number. The call of a value of an open type with two values has the same limit.
+    own_method = "struct Mark\n    bits::Int\nend\nfunction Base.xor(mark::Mark, flag::Bool)\n    mark.bits == 99 && println(\"no\")\nend\n"
+    uses = ["typed" => "join_xors(1, 2, 8)", "values" => "xor(Any[7, 2, 8]...)", "value" => "hide(xor)(7, 2, 8)"]
+    program = compile_program(CALL_LIBRARY * "\n" * LANGUAGE_LIST_HEAD * own_method * join("function use_$name(text::String)\n    return string($use)\nend\n" for (name, use) in uses))
+    for result in run_calls(program, ["use_$name" => "ab" for (name, _) in uses])
+        @test result.outcome == Giulia.stopped && contains(result.text, "`xor` with a list is not in the language yet when a method that can fit has no `return` with a value")
+    end
     find_messages(statement) = last.(find_errors(ask_about("function use(values::Int...)\n    return $statement\nend\n")))
     @test find_messages("-(values...)") == ["the call of `-` with a list whose count only the run knows is not in the language yet"]
 end

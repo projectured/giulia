@@ -1008,6 +1008,8 @@ const TYPE_SOURCES = [
     ("a type with its braces", "println(make_item(Box{Float64}, 1), make_item(Box, 1))", "Box{Float64}(1.0)Box{Int64}(1)\n"),
     ("a type that the run makes", "println(make_item(typeof(Box(open_value(Small(1)))), Small(2)))", "Box{Small}(<2>)\n"),
     ("types in braces for a type that only the run knows", "kinds = Any[Box, Pocket]\n    println(make_filled(kinds[1], Small(1)), make_filled(kinds[2], 2.5))", "Box{Small}(<1>)Pocket{Float64}(2.5)\n"),
+    ("a tuple type and a union with a part that only the run knows", "small = open_value(Small(1))\n    println(Tuple{Int,typeof(small)}, \" \", Tuple{Vararg{typeof(small)}}, \" \", Union{Nothing,typeof(small)}, \" \", open_value((1, small)) isa Tuple{Int,typeof(small)}, " *
+        "make_item(Tuple{Int,typeof(small)}.parameters[2], 5))", "Tuple{Int64, Small} Tuple{Vararg{Small}} Union{Nothing, Small} true<5>\n"),
     ("a type parameter", "println(convert_one(open_value(Small), open_value(3)), convert_one(open_value(Twice), 3))", "<3>Twice(6)\n"),
     ("a type with keywords", "println(make_marked(Mark; count = 2), make_marked(Mark; small = Small(3)))", "Mark(<0>, 2)Mark(<3>, 0)\n"),
     ("a type with a list", "println(make_from(Mark, Any[Small(1), 2]), make_from(Small, [4]))", "Mark(<1>, 2)<4>\n"),
@@ -1164,9 +1166,10 @@ const ENDS = """
                 # functions more.
                 counts = [read_number_field(answer, "functions") for answer in (without, beside, first(build_main(send, folder, "with-dictionary", make_program(LIBRARY, "$body\n    println(Dict{String,Int}())"))))]
                 @test counts[2] <= counts[1] + 25 && counts[3] >= counts[2] + 40
-                # A sort without a keyword has no call of a value that only the run knows.
-                usual, path = build_main(send, folder, "usual-sort", make_program(LIBRARY, "println(sort([3, 1, 2]), sortperm([3, 1, 2]))"))
-                @test run_file(path) == (0, "[1, 2, 3][2, 3, 1]\n", "")
+                # A sort without a keyword has no call of a value that only the run knows, and a sum without `init` has none too.
+                sums = join(map(read_library_group, ["range.gl", "iterator.gl", "generator.gl", "sum.gl", "fold.gl", "view.gl", "some.gl", "type.gl", "reference.gl"]), "\n")
+                usual, path = build_main(send, folder, "usual-sort", make_program(LIBRARY * sums, "println(sort([3, 1, 2]), sortperm([3, 1, 2]))\n    println(sum([3, 1, 2]), sum(abs, [3, 1, 2]), sum([0.5, 1.5]), sum(1:4), mapreduce(abs, +, [-3, 1]))"))
+                @test run_file(path) == (0, "[1, 2, 3][2, 3, 1]\n662.0104\n", "")
                 backward, path = build_main(send, folder, "backward-sort", make_program(LIBRARY, "println(sort([3, 1, 2]; rev = true), sortperm([3, 1, 2]))"))
                 @test run_file(path) == (0, "[3, 2, 1][2, 3, 1]\n", "")
                 @test read_number_field(usual, "functions") + 200 <= read_number_field(backward, "functions")

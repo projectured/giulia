@@ -637,7 +637,8 @@ end
 # The tree of the method in a slot `default f(Int)`: the first arguments of its method, an assignment of each other one with its default value in the
 # order of the definition, and the call with all values. The slot `default f(Int; k::Int)` also takes the keywords that a call gives, and gives them to
 # the call. As in Julia, this call selects its method, which can be another one, and the selected method computes the default values of its other
-# keywords, tests the values of those that the call gives, and throws for a keyword that it does not have. As for the method itself, only a slot with a type for each type parameter has
+# keywords, tests the values of those that the call gives, and throws for a keyword that it does not have. When the call can select only the method of the
+# slot, the tree has the written result type of this method. As for the method itself, only a slot with a type for each type parameter has
 # a code. An edit of the type parameters leaves the older slots in the store, and an error in one of them would block each call that can select the method.
 function make_default_tree(program::Program, slot::Int)
     names = program.names
@@ -677,10 +678,17 @@ function make_default_tree(program::Program, slot::Int)
         # A method without keywords takes none of a list, also when the call with all values selects another method.
         return make_function_tree(tree.name, arguments, [make_unknown_keyword_throw(names, get_inner_slot(names, slot), copy_nodes(values, 1, count), find_made_type(names, tree))])
     end
+    made_call = make_node(NODE_CALL, find_call_name(names, tree), values)
     if is_value_method(tree)
-        return make_made_function(tree, arguments, statements, make_node(NODE_VALUE_CALL, 0, values))
+        made_call = make_node(NODE_VALUE_CALL, 0, values)
     end
-    return make_made_function(tree, arguments, statements, make_node(NODE_CALL, find_call_name(names, tree), values))
+    made = make_made_function(tree, arguments, statements, made_call)
+    # With the written type, a call needs no check of this tree. The check needs the variables of a closure among the values, and so the method that makes the closure.
+    selected = list_methods_of_default_values(program, slot)
+    if length(selected) == 1 && selected[1] == method
+        made.children[2] = tree.children[2]
+    end
+    return made
 end
 
 # The tree in a slot `rest f(Int, Vararg{Cell,2})`: its arguments, and the call of the slot of the method with the values of `cells::Cell...` in one tuple. The slot

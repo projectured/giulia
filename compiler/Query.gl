@@ -107,6 +107,10 @@ end
 # These questions without the result type of a slot: they are the same for each slot of a function. A caller reads the methods of the name itself, by the list of those that can fit its
 # call, or by a selection. The list for a call with keywords comes from the list for the call without them.
 function list_name_questions!(program::Program, name::Int)
+    if name != 0 && has_slot_start(program.names, name, CONSTANT_SLOT_START)
+        # A function with an obstacle before the constant did not ask for the type of its value, but it read the definition.
+        return [get_question!(program, ASK_TREE, get_inner_slot(program.names, name))]
+    end
     lists = [get_question!(program, ASK_METHODS, get_list_name(program.names, name))]
     selections = Int[]
     known = make_number_map()
@@ -332,10 +336,10 @@ function find_method_callers!(reached::ReachedLists, method::Int)
         end
         place = place + 1
     end
-    # An edit can leave a code in the store that no definition of now needs. Such a code does not count, because a new store with the same program does not have it.
+    # An edit can leave a code in the store that the check of no definition of now leads to. Such a code does not count, because a new store with the same program does not have it.
     for code in callers.codes
         definition = find_made_method(reached.program, code)
-        if !has_number(callers.definitions, definition) && is_needed_code(reached, code)
+        if !has_number(callers.definitions, definition) && is_checked_code(reached, code)
             push!(callers.definitions, definition)
         end
     end
