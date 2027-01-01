@@ -321,7 +321,7 @@ getindex(AbstractVector) qks5m9ra14
 getindex(AbstractVector, 21026{1}) his0w378d8
 getindex(AbstractVector, 7205{Int}) x935rsiepu
 getindex(AbstractVector, 7207{<:20936}) tiq2p0e0to
-getindex(AbstractVector, AbstractVector{Int}) rsiywc4mxk
+getindex(AbstractVector, AbstractVector{<:Union{Int,20936}}) rsiywc4mxk
 getindex(AbstractVector, Typeof {:}) hc8j7883z7
 getindex(Matrix, Int) xnrhr5svgx
 getindex(Matrix, Int, Int) cm7ejhcp7k
@@ -2014,7 +2014,7 @@ zip(Any, Any, Any) in7jtsh2i4
 7217(AbstractVector) rpadf2aquw
 7217(Int) u5scqbfic3
 7218 avkhn58465
-7218(AbstractVector, AbstractVector{Int}) tdb078qmgf
+7218(AbstractVector, AbstractVector{<:Union{Int,20936}}) tdb078qmgf
 7219 nqujjerj3v
 7219(Any, Int, Int) k7ictbow7z
 7220 eu3r7yqahh
@@ -2307,12 +2307,12 @@ zip(Any, Any, Any) in7jtsh2i4
 8328 oyk7zx1l0h
 8328(AbstractMatrix, Int, Int) lfliqqoh1m
 8328(AbstractMatrix, Union{Int,21026{2}}) zqaqdtb93p
-8328(AbstractVector, AbstractVector{Int}) cxtdanrn6d
+8328(AbstractVector, AbstractVector{<:Union{Int,20936}}) cxtdanrn6d
 8328(AbstractVector, Int) k8zj68m490
 8328(Type{Bool}, AbstractMatrix, 21026{2}) ymqlz082se
 8328(Type{Bool}, AbstractMatrix, Int) thozla1vcz
 8328(Type{Bool}, AbstractMatrix, Int, Int) p1pwlqz7ra
-8328(Type{Bool}, AbstractVector, AbstractVector{Int}) fff24x4zxf
+8328(Type{Bool}, AbstractVector, AbstractVector{<:Union{Int,20936}}) fff24x4zxf
 8328(Type{Bool}, AbstractVector, Int) i2pkiykyy6
 8329 t717bh470h
 8329(Number) zzupsgvqyq

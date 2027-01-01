@@ -100,11 +100,16 @@ const PLACE_CALLS = [
     "return string(thisind(\"aé\", u(3)), nextind(\"aé\", u(2)), prevind(\"aé\", u(3)), has_text_before(\"éa\", u(2)), has_text_before(SubString(\"aéa\", 2), u(3)), thisind(\"aé\", hide(u(3))))";
     "return string(nextind(UInt8[1, 2, 3], 2), nextind([1, 2], 9), nextind([1, 2], u(1)), prevind([1, 2], 2), prevind([1, 2], u(0)), nextind(1:3, 2), nextind(view([1, 2], 1:1), 1), nextind(hide([1]), hide(1)))"]
 
+# The places of a list can be a list of numbers too. A number that is no `Int`, such as the largest `UInt64`, is a place outside of the list.
+const LIST_CALLS = [
+    ["return string([10, 20, 30][$T[3, 1, 1]], [10, 20][$T[]], (4:9)[$T[2, 1]], [\"a\", \"b\"][hide($T[2])], hide([1.5, 2.5])[hide($T[2, 2])], checkbounds(Bool, [1, 2], $T[2, 3]))" for T in NUMBER_TYPES];
+    ["return string($call)" for call in ("[10, 20][UInt32[1, 3]]", "[10, 20][0x00:0x01]", "[10, 20][UInt8[0]]", "[10][Int8[-1]]", "[10][[0xffffffffffffffff]]", "hide([10])[hide(UInt16[2])]")]]
+
 # An operator with a dot gives a range too, with items of the type of the sum.
 const DOTTED_CALLS = ["r = $call\nreturn string(r, typeof(r), length(r))" for call in
                       ("(u(1):u(2)) .+ u(3)", "(u(1):u(2)) .+ 3", "(1:2) .+ u(3)", "u(3) .+ (1:2)", "3 .+ (0x01:0x03)", "(0x01:0x03) .- 5", "(0xfa:0xfc) .+ 0x05", "(Int8(1):Int8(3)) .- 0x02", "(true:true) .+ 1", "(1:3) .+ true",
                        "(false:true) .+ true", "(UInt64(1):UInt64(2)) .+ 1", "(u(1):u(0)) .+ u(3)", "(u(1):u(0)) .- u(1)", "hide(u(1):u(2)) .+ hide(0x03)", "hide(1) .+ hide(Int16(1):Int16(2))", "hide(0x04:0x05) .- hide(true)")]
 
 @testset "a range of each type of whole numbers" begin
-    @test compare_bodies(RANGE_LIBRARY, RANGE_FUNCTIONS, [RANGE_VALUES; STEP_VALUES; PLACE_CALLS; DOTTED_CALLS]) == []
+    @test compare_bodies(RANGE_LIBRARY, RANGE_FUNCTIONS, [RANGE_VALUES; STEP_VALUES; PLACE_CALLS; LIST_CALLS; DOTTED_CALLS]) == []
 end
