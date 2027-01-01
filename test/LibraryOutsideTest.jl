@@ -4,7 +4,7 @@ load_helpers("NewServerUse", "StreamComparison")
 
 # Each group has its name, because the first comment of a text for a server belongs to a group.
 const OUTSIDE_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "file.gl", "stream.gl", "output.gl", "array.gl", "set.gl", "standard.gl", "write.gl", "environment.gl", "substring.gl", "pair.gl", "dictionary.gl",
-                        "reference.gl", "order.gl", "list.gl", "function.gl")
+                        "reference.gl", "order.gl", "list.gl", "function.gl", "range.gl")
 const OUTSIDE_LIBRARY = join((["# group library/$name\n" * read_library_file(name) for name in OUTSIDE_GROUPS]..., "# group use.gl\n\nstruct EOFError <: Exception end"), "\n")
 
 const FAILURE_TEXT = """
@@ -90,7 +90,8 @@ const INPUT_TEXT = FAILURE_TEXT * """
             if line == "later"
                 @async begin
                     sleep(0.01)
-                    println(stdout, "now")
+                    # `stdout` has no key `:color`, so the line has no codes.
+                    printstyled("now\\n"; color = :red, bold = true)
                     flush(stdout)
                 end
             else

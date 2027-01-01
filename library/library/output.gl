@@ -102,3 +102,111 @@ end
 function haskey₇₁₄₃(io::IO, key::Symbol)::Bool
     return Base.get(io, key, io) !== io
 end
+
+# Print values with a color and with styles, as `printstyled(io, "wrong"; color = :red, bold = true)`. Only an output whose key `:color` is `true` gets the codes of a terminal.
+function printstyled₅₈₉₇₀(io::IO, values...; bold::Bool = false, italic::Bool = false,
+                          underline::Bool = false, blink::Bool = false, reverse::Bool = false,
+                          hidden::Bool = false, color::Union{Int,Symbol} = :normal)::Nothing
+    has_color = Base.get(io, :color, false)::Bool
+    buffer = IOBuffer()
+    try
+        print(IOContext(buffer, io), values...)
+    finally
+        text = String(Base.take!(buffer))
+        if has_color
+            start, stop = make_style_codes(color, bold, italic, underline, blink, reverse, hidden)
+            write_styled_lines(io, text, start, stop)
+        else
+            print(io, text)
+        end
+    end
+    return nothing
+end
+
+# The codes before and behind a text. Those of the color stand around those of the styles. A style that is also the color starts one time.
+function make_style_codes₅₈₉₇₁(color::Union{Int,Symbol}, bold::Bool, italic::Bool, underline::Bool,
+                               blink::Bool, reverse::Bool, hidden::Bool)::Tuple{String,String}
+    start = ""
+    for (is_chosen, number) in ((bold, 1), (italic, 3), (underline, 4), (blink, 5), (reverse, 7),
+                                (hidden, 8))
+        if is_chosen
+            start = string(start, "\x1b[", number, "m")
+        end
+    end
+    stop = ""
+    for (is_chosen, number) in ((hidden, 28), (reverse, 27), (blink, 25), (underline, 24),
+                                (bold, 22), (italic, 23))
+        if is_chosen
+            stop = string(stop, "\x1b[", number, "m")
+        end
+    end
+    is_style = color === :bold && bold || color === :italic && italic ||
+               color === :underline && underline || color === :blink && blink ||
+               color === :reverse && reverse || color === :hidden && hidden
+    if is_style
+        return (start, stop)
+    end
+    return (string(find_color_start(color), start), string(stop, find_color_stop(color)))
+end
+
+# The code that starts a color: one of the 256 numbers of a terminal, or a name. Each other value is the default color, and `:nothing` has no code.
+function find_color_start₅₈₉₇₂(color::Int)::String
+    if 0 <= color <= 255
+        return string("\x1b[38;5;", color, "m")
+    end
+    return "\x1b[39m"
+end
+
+function find_color_start₅₈₉₇₂(color::Symbol)::String
+    if color === :nothing
+        return ""
+    end
+    number = 39
+    for (name, code) in ((:black, 30), (:red, 31), (:green, 32), (:yellow, 33), (:blue, 34),
+                         (:magenta, 35), (:cyan, 36), (:white, 37), (:light_black, 90),
+                         (:light_red, 91), (:light_green, 92), (:light_yellow, 93),
+                         (:light_blue, 94), (:light_magenta, 95), (:light_cyan, 96),
+                         (:light_white, 97), (:normal, 0), (:bold, 1), (:italic, 3),
+                         (:underline, 4), (:blink, 5), (:reverse, 7), (:hidden, 8))
+        if name === color
+            number = code
+        end
+    end
+    return string("\x1b[", number, "m")
+end
+
+# The code that ends a color.
+function find_color_stop₅₈₉₇₃(color::Union{Int,Symbol})::String
+    if color === :normal || color === :default || color === :nothing
+        return ""
+    end
+    number = 39
+    for (name, code) in ((:bold, 22), (:italic, 23), (:underline, 24), (:blink, 25), (:reverse, 27),
+                         (:hidden, 28))
+        if name === color
+            number = code
+        end
+    end
+    return string("\x1b[", number, "m")
+end
+
+# Each line has its own codes, and an empty line has none.
+function write_styled_lines₅₈₉₇₄(io::IO, text::String, start::String, stop::String)::Nothing
+    buffer = IOBuffer()
+    is_open = false
+    for character in text
+        if character == '\n' && is_open
+            print(buffer, stop)
+            is_open = false
+        elseif character != '\n' && !is_open
+            print(buffer, start)
+            is_open = true
+        end
+        print(buffer, character)
+    end
+    if is_open
+        print(buffer, stop)
+    end
+    print(io, String(Base.take!(buffer)))
+    return nothing
+end

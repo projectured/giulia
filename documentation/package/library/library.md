@@ -96,6 +96,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
 | | `get` | an output, a key and the value for an output without the key |
 | | `haskey` | an output and a key |
+| | `printstyled` | an output and values, or only values for `stdout`, with the keywords `color`, `bold`, `italic`, `underline`, `blink`, `reverse` and `hidden`. Only [an output with the key `:color`](#texts-with-a-color) gets the codes of a terminal. |
 | | `sprint` | a function that takes an output and no value more, or one, two or three, with the keywords `context` and `sizehint`. `context` is an output with keys, a pair such as `:limit => true`, a tuple of such pairs, or `nothing`. |
 | | `summary` | [a value](#texts-from-other-values), alone or with an output before it. The groups of the sets and of the dictionaries have the methods for them. |
 | [library/list.gl](../../../library/library/list.gl) | `size`, `length`, `firstindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash` | [each list](#the-functions-for-each-list): a `Vector`, and an own type below `AbstractVector` |
@@ -393,6 +394,25 @@ summary([1, 2])                                      # "2-element Vector{Int64}"
 - **`split(text)` splits at each space of `isspace`** and leaves out the empty parts. `split(text, "")` gives the characters. A text as the separator is found by its bytes, from the start to the end.
 - **`summary(value)` is the type for most values,** and for a list, a set, a dictionary and a text also their size. A program writes its own `summary(io::IO, value::Step)`, and `summary(value)` calls it.
 - **`summary` of a function throws an `ArgumentError`,** because Julia writes how many methods the function has, and a program can not ask for that. `summary` of a tuple needs a type that the compiler knows.
+
+## Texts with a color
+
+`printstyled(io, values...; color = :red, bold = true)` prints the values with the codes that a terminal knows:
+
+```julia
+function show_problem(io::IO, count::Int)
+    printstyled(io, count, " problems\n"; color = :red, bold = true)
+end
+
+function describe_problem()::String
+    return sprint(show_problem, 3; context = :color => true)        # "\x1b[31m\x1b[1m3 problems\x1b[22m\x1b[39m\n"
+end
+```
+
+- **Only an output whose key `:color` is `true` gets the codes,** as in Julia. Each other output gets the same text as from `print`. `stdout` has no keys, so `printstyled("text"; color = :red)` prints a plain text.
+- **`color`** is a name such as `:red`, `:light_blue`, `:normal` or `:default`, the name of a style, or a number from 0 to 255. `:nothing` has no code, and each other value is the default color.
+- **Each line has its own codes,** and an empty line has none. So no color goes on behind the end of a line.
+- **The values see the keys of the output,** such as `:compact`. When the print of a value throws, the output gets the text before it.
 
 ## The tables of characters
 

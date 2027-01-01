@@ -94,12 +94,41 @@ const KEY_CALLS = ["list_keys($io)" for io in ("IOBuffer()", "OwnOutput(UInt8[])
                                                 "IOContext(IOContext(IOBuffer(), :color => true), :compact => true)", "IOContext(IOBuffer(), IOContext(IOBuffer(), :limit => false))",
                                                 "hold_output(IOBuffer())", "hold_output(OwnOutput(UInt8[]))", "hold_output(IOContext(IOBuffer(), :color => nothing))")]
 
+# `printstyled` with each color, each style and the other values that Julia permits, and with an output that has no colors.
+const STYLE_TEXT = """
+    struct Torn
+        size::Int
+    end
+    function Base.show(io::IO, torn::Torn)
+        print(io, "a\\n")
+        error("torn")
+    end
+    function style_values(write_values::Function, context)::String
+        buffer = IOBuffer()
+        try
+            write_values(IOContext(buffer, :color => context))
+        catch exception
+            print(buffer, "; ", typeof(exception))
+        end
+        return String(take!(buffer))
+    end
+    """
+const STYLE_COLORS = [":black", ":red", ":green", ":yellow", ":blue", ":magenta", ":cyan", ":white", ":light_black", ":light_red", ":light_green", ":light_yellow", ":light_blue", ":light_magenta", ":light_cyan", ":light_white",
+                      ":normal", ":default", ":nothing", ":bold", ":italic", ":underline", ":blink", ":reverse", ":hidden", ":other", "0", "7", "255", "256", "-1", "open_value(:red)", "open_value(12)"]
+const STYLE_OPTIONS = ["bold = true", "italic = true, bold = true", "underline = true, blink = true", "reverse = true, hidden = true", "bold = true, italic = true, underline = true, blink = true, reverse = true, hidden = true"]
+const STYLE_CALLS = [["style_values(io -> printstyled(io, \"ab\", 1; color = $color), true)" for color in STYLE_COLORS];
+                     ["style_values(io -> printstyled(io, \"ab\"; $options), true)" for options in STYLE_OPTIONS];
+                     ["style_values(io -> printstyled(io, \"ab\"; color = $color, $options), true)" for color in (":bold", ":italic", ":hidden", ":red", ":nothing") for options in STYLE_OPTIONS];
+                     ["style_values(io -> printstyled(io, $values; color = :red, bold = true), $context)" for context in ("true", "false", "1", "nothing")
+                      for values in ("\"\"", "\"\\n\"", "\"a\\n\\nb\\n\"", "'\\n', 1.5, :a", "[1, 2], nothing", "String(UInt8[0x61, 0xff, 0x0a, 0xc3])", "Torn(1)", "open_value(\"é\")")];
+                     ["style_values(io -> printstyled(io), true)", "sprint(io -> printstyled(io, 1.23456789; color = :red); context = :compact => true)", "string(printstyled(IOBuffer(), 1))"]]
+
 @testset "the bytes, the lines and the parts of a text" begin
     bodies = [[write_text_body(call, texts) for call in TEXT_CALLS for texts in TEXT_LISTS]; write_body.([BYTE_CALLS; CHARACTER_CALLS]); COUNT_BODIES; PLACE_BODIES]
     @test compare_bodies(CALL_LIBRARY * read_groups("codeunits.gl", "eachsplit.gl"), "function open_count(count::Integer)::Integer\n    return count\nend\n", bodies; julia_head = "using Base: ismalformed, isoverlong\n", forget = forget_differences) == []
 end
 
-@testset "the search with a function that waits for its text, the places of a text, and the keys of an output" begin
-    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; INDEX_BODY; PRINT_BODY; write_body.(KEY_CALLS)]
-    @test compare_bodies(CALL_LIBRARY, OUTPUT_TEXT, bodies) == []
+@testset "the search with a function that waits for its text, the places of a text, and the keys and the styles of an output" begin
+    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; INDEX_BODY; PRINT_BODY; write_body.([KEY_CALLS; STYLE_CALLS])]
+    @test compare_bodies(CALL_LIBRARY, OUTPUT_TEXT * STYLE_TEXT, bodies) == []
 end
