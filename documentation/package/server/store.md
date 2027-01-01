@@ -121,7 +121,7 @@ or removes one.
 | `places` | the key that a thing had in a group in any program |
 | `checks` | what a compiler knows about a program; `parent` is the check that it was made from |
 | `states` | the record and the answer of a question from a check on |
-| `records` | all known answers: what a question read, with the answers, and what it gives. An answer that only a build needs has a record and no state ([decision 292](../../design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)). |
+| `records` | all known answers: what a question read, with the answers, and what it gives. An answer that only a build needs has a record and no state ([decision 292](../../design/architecture-decisions.md#292-a-build-keeps-its-answers-as-records)). An answer that the plan of the tests needs has the same until the next edit in the same server gives it a state (`keep_results!`). |
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
 | `build_readers` | the same for the answers without a state that the file of a program with the compiler needs. An edit inside of such a program finds the code that it changes with it, and no edit in the server reads it ([decision 347](../../design/architecture-decisions.md#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read)). |
 | `lists` | what a request must find without a name, in any program: the groups, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |

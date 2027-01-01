@@ -65,7 +65,7 @@ end
 # Write which closures the codes of a file hold, and which codes its constants can reach.
 function write_code_rows!(program::Program, build::KeptBuild)
     store = program.store.store
-    write = make_record_write()
+    write = make_record_write(true)
     known = make_closure_names()
     reached = make_reached_codes()
     for index in 1:length(build.slots)

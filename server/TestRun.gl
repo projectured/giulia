@@ -1170,7 +1170,7 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
         end
     end
     if keeps_answers && !store.is_second_used && program.store.safety_level < 0
-        write_records!(program, false)
+        write_records!(program, false, false)
     end
     end_shared_writing!(store)
 end

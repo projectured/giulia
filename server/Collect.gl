@@ -377,7 +377,7 @@ end
 # Make the table `readers` again from the records of the states that stay: a question read each stored question in the list of its record. The table `build_readers` gets the pairs of the builds.
 function collect_readers!(store::Store, pairs::Vector{ReaderPair})
     run_commands!(store.database, "DELETE FROM build_readers")
-    write_pairs!(StateWrite(0, 0, false, make_number_map(), pairs, ReaderPair[], length(pairs)), store)
+    write_pairs!(StateWrite(0, 0, false, make_number_map(), pairs, ReaderPair[], length(pairs), true), store)
     statement = prepare_query!(store, QUERY_ALL_RECORDS, combine_texts(["SELECT question, reads FROM records WHERE number NOT IN (SELECT number FROM kept_records) OR number IN (", STATE_RECORDS, ")"]))
     questions = Int[]
     lists = Vector{Int}[]

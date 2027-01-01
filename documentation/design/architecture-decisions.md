@@ -1611,6 +1611,13 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   from before a `collect`, so no later request uses it.
   For the same reason the request asks which own methods for properties the types have that the run can make: the process of the tests writes the names of their fields for the run. In a JSON
   editor whose tests reach 21,000 functions, each edit computed 148 such answers again, 0.15 s of its 0.5 to 0.6 s.
+- **The process of the tests stores the answers of the plan** as records without a state, as a build does ([decision 292](#292-a-build-keeps-its-answers-as-records)), in the transaction of the
+  results (`keep_results!`). The plan comes after the write of the edit, so without these records a server that stops before the next edit loses its answers. A new test that calls a type which only
+  the run knows needs the constructors of each type: with the library, the first such test after a start took 5.9 G instructions, and takes 2.5 G with the records. The first one of all takes 0.6 % more.
+  When another request wrote into the store since the edit, the process of the tests writes only the results, and the next edit in the same server writes the answers. **Rejected: a question about each code
+  before the write of the edit.** The plan needs the kept results, so the edit would make the plan two times, or it would leave out each test that it reaches only through a function.
+  **Rejected: the walk over the whole program in the first edit of a branch,** which also gave these answers. It costs 477 of 2,075 ms. Shown by "a server that starts after an edit takes the codes that the
+  tests of the edit needed from the store" in [CalledTypeServerTest.jl](../../test/CalledTypeServerTest.jl).
 - **A new branch gets a copy of the holder of its source.** The owner approved it on 2026-12-26. The server gives `branch` to the holder of the source, and the copy that made the
   branch makes its first holder, as the copy of an edit makes the next one. An agent makes a branch for its work, so its first edits are the ones that wait for a new holder. That holder reads the
   whole program, and does not have the answers for the plan of the tests, which only the memory of the source has. In a JSON editor whose tests reach 21,000 functions, the first edit of a new

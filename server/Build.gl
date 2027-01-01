@@ -131,7 +131,7 @@ function keep_build_answers!(bound::BoundProgram, build::KeptBuild, lists_reader
         cancel_writing!(store)
         return false
     end
-    write_records!(program, lists_readers)
+    write_records!(program, true, lists_readers)
     if lists_readers
         write_code_rows!(program, build)
     end
