@@ -215,6 +215,66 @@ function keep_new_value!(steps::Vector{Node}, names::TextTable, variable::Node)
     return make_place_node(variable, NODE_ASSIGNMENT, 0, children)
 end
 
+# ------------------------------------------------------------------------------------------------------------------- the written type of an argument
+
+# An argument can get a type at an assignment, as in `size::Float64 = measure(size)`. In Julia, this type is one for each value that the method gives the argument, and the value of the call stays as it is.
+# So each assignment to it changes its value: `size = convert(Float64, measure(size))`. `Any` changes no value. The `target` 1 of the written type says that the tree has these changes.
+function convert_argument_values!(tree::Node)
+    typed = Node[]
+    collect_typed_assignments!(typed, tree.children[3])
+    if length(typed) == 0
+        return
+    end
+    for argument in tree.children[1].children
+        name = get_argument(argument).name
+        own = Node[]
+        for assignment in typed
+            if assignment.children[1].name == name
+                push!(own, assignment)
+            end
+        end
+        found = Node[]
+        # Two types for one variable are an error in Julia too. The type stands at the first assignment.
+        if length(own) == 1 && (own[1].children[3].name == NAME_ANY || collect_own_assignments!(found, tree.children[3], name) && found[1] === own[1])
+            own[1].children[3].target = 1
+            for assignment in found
+                assignment.children[2] = make_place_node(assignment, NODE_CALL, NAME_CONVERT, [copy_tree(own[1].children[3]), assignment.children[2]])
+            end
+        end
+    end
+end
+
+# Add each assignment `name::Type = value` outside of the closures. Each closure gets the change for its own arguments.
+function collect_typed_assignments!(found::Vector{Node}, node::Node)
+    for child in node.children
+        if has_written_type(child)
+            push!(found, child)
+        end
+        if child.kind == NODE_CLOSURE
+            convert_argument_values!(child)
+        elseif length(child.children) > 0 && child.kind != NODE_QUOTE && child.kind != NODE_MACRO_CALL
+            collect_typed_assignments!(found, child)
+        end
+    end
+end
+
+# Add the assignments to a variable. Return false when one is in a tuple of places or in a closure, or when a scope has another variable with this name: then the type stays an error.
+function collect_own_assignments!(found::Vector{Node}, node::Node, name::Int)::Bool
+    count = length(found)
+    for child in node.children
+        if child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_NAME && child.children[1].name == name
+            push!(found, child)
+        elseif child.name == name && (child.kind == NODE_LOCAL || child.kind == NODE_FOR || child.kind == NODE_TRY) ||
+               (child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_TUPLE || child.kind == NODE_LIST) && has_one_name(child, [name])
+            return false
+        end
+        if !collect_own_assignments!(found, child, name)
+            return false
+        end
+    end
+    return node.kind != NODE_CLOSURE || length(found) == count
+end
+
 # -------------------------------------------------------------------------------------------------------------------- a tuple in a tuple of places
 
 # A tuple in the names of a loop, of an assignment or of an argument of a closure. Its part gets a hidden name, and a statement of its own takes the part apart:

@@ -397,7 +397,10 @@ the variable gets a type without braces, such as `Tuple`. Julia widens earlier, 
 
 - **Each value changes into this type,** as `convert` of Julia does. After `size::Float64 = 1`, the variable has the value `1.0`. A method of `convert` of the program counts too, as at
   [each other place](#an-own-method-of-convert). A value that can not change is an error, or it throws when only the run knows its type.
-- **The type stands at the first value of the variable** in the text. A second type for the same variable is an error, as in Julia. An argument and the variable of a `for` have their first value already.
+- **The type stands at the first value of the variable** in the text. A second type for the same variable is an error, as in Julia. The variable of a `for` has its first value already.
+- **An argument can get a type at its first assignment,** as in `value::Any = unwrap(value)`, also in a loop. Before it, the argument has the value of the call, in its own type. Each value that the method gives it then changes into
+  the type. With another type than `Any`, no closure can use an argument that changes, no place of a tuple such as `value, rest = pair` can be the argument, and no scope can have another variable with its name.
+  A new value of a union needs a `convert` for each member, as in the text `convert(Int, value)`.
 - **The type can name a type parameter,** as in `best::Union{Nothing,T} = nothing`.
 - **The checker still knows the type of the value that the variable has now.** So `limit + 1` right after `limit::Any = 1` is the sum of two values of the type `Int`.
 - **A closure that changes the variable** changes its value into the type too.

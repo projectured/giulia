@@ -828,6 +828,9 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
     if change_dotted_calls!(program, tree, is_request)
         can_have_steps = true
     end
+    if !is_request
+        convert_argument_values!(tree)
+    end
     checker = make_checker(program, slot, tree, is_request, has_unknown_types, Int[])
     checker.can_have_steps = can_have_steps
     if !is_request && is_general_code(program.names, slot)
@@ -3063,10 +3066,17 @@ end
 
 # A variable with the type of `name::Type = value` has this type for all its values, so the type stands at the first one. A general code knows only a type above one that names a
 # type parameter. Each request can give a variable of the instance another type, so it has no written one.
+#
+# An argument has the value of the call before this place, in its own type. So its variable takes both types, and the tree has the change of each new value (`convert_argument_values!`).
 function set_written_type!(checker::FunctionChecker, node::Node, variable::Int, is_new::Bool)
     type = find_type!(checker, node.children[3].name, node.children[3])
     if is_kept_variable(checker, variable)
         add_check_error!(checker, node, "a variable of the instance has the type of its last value, so write no type here")
+    elseif !is_new && node.children[3].target == 1 && (type == NAME_ANY || !is_shared(checker, variable))
+        if type != 0
+            joined = join_value_types(checker, checker.variable_types[variable], open_code_type(checker, type))
+            checker.variable_types[variable] = joined == 0 ? NAME_ANY : joined
+        end
     elseif !is_new
         add_check_error!(checker, node, combine_texts([get_text(checker.program.names, node.children[1].name), " has a value before this place; write its type at its first value"]))
     elseif type != 0
