@@ -158,7 +158,9 @@ function make_check(questions::Questions, slot::String)
     called_slots = [program.names.texts[name] for name in answer.called_slots]
     warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
     value_slots = [program.names.texts[name] for name in answer.value_slots]
-    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots, slot, isempty(definition.keywords))
+    has_body = isempty(definition.keywords)
+    body_slot = has_body ? nothing : program.names.texts[Compiler.get_body_slot(program.names, number, Compiler.list_keywords(Compiler.ask_tree(program, number)))]
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots, slot, has_body, body_slot)
 end
 
 function read_answer(questions::Questions, slot::String)
@@ -342,11 +344,11 @@ function walk_made_slots(find_check, slots)
 end
 
 """
-The slots without a definition that a function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. This code can be
+The slots without a definition that a function calls, the trees of the comparisons that it has as values, the body of a definition with keywords, and the exact code that blocks it. This code can be
 behind another exact code whose method has an error, and then no called slot names it. A computed constant needs the slot of its value.
 """
 get_needed_made_slots(check::FunctionCheck) = [filter(is_made_slot, check.called_slots); filter(has_made_tree, check.value_slots);
-                                               filter(is_exact_slot, [something(check.blocked_by, "")])]
+                                               filter(is_exact_slot, [something(check.blocked_by, "")]); something(check.body_slot, String[])]
 get_needed_made_slots(check::StructCheck) = check.value_slot === nothing ? String[] : [check.value_slot]
 
 """
@@ -382,7 +384,7 @@ function make_made_check(questions::Questions, slot::String)
     end
     definition = find_name(questions, Compiler.find_made_method(program, number))
     obstacle = isempty(errors) ? find_made_obstacle(questions, slot) : nothing
-    return FunctionCheck(result_type, filter(!=(slot), called_slots), errors, obstacle, warnings, value_slots, definition, code_definition != 0)
+    return FunctionCheck(result_type, filter(!=(slot), called_slots), errors, obstacle, warnings, value_slots, definition, code_definition != 0, nothing)
 end
 
 """
