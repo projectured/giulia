@@ -228,11 +228,12 @@ function find_number_ancestors(origins, number)
 end
 
 """
-Three edits for two branches whose merge has to compare the types of two methods, or `nothing`. The first edit comes before the second branch starts, and then each branch gets one of the others. They use
-the name of a struct that the program does not have.
+Edits for two branches whose merge has to compare the types of two methods, or `nothing`: one edit before the second branch starts, then the edits of the source, and those of the target. They use the
+name of a struct that the program does not have.
 
-- `:twins`: one branch changes a method for a struct, and gets a second one for the open name. The other branch gives the struct this name. So the two methods get the same types.
-- `:same_names`: a method has the open name as its type, and each branch gets a struct of its own with this name. So the method has other types in each branch.
+- `:twins`: both branches change a method for a struct. The source also gets a second method, for the open name, and the target gives the struct this name. So the two methods of the source get the same
+  types.
+- `:same_names`: a method has the open name as its type. Each branch gets a struct of its own with this name, and changes the method. So the method has other types in each branch.
 """
 function make_branch_edits(random, kind, checked)
     open_names = [name for name in [RANDOM_NAMES["struct"]; "D"; "E"; "F"] if isempty(get_live_things(checked.program, name))]
@@ -242,10 +243,10 @@ function make_branch_edits(random, kind, checked)
     make_method(type) = "function $name(value::$type)\n    return $(rand(random, 0:9))\nend\n"
     if kind == :twins
         type = rand(random, structs)
-        return (["set"], make_method(type)), (["set"], make_method(type) * make_method(open_name)), (["rename", type, open_name], "")
+        return (["set"], make_method(type)), [(["set"], make_method(type) * make_method(open_name))], [(["rename", type, open_name], ""), (["set"], make_method(open_name))]
     end
     make_struct() = "struct $open_name\n    $(rand(random, RANDOM_NAMES["field"]))::Int\nend\n"
-    return (["set"], make_method(open_name)), (["set"], make_struct() * make_method(open_name)), (["set"], make_struct() * make_method(open_name))
+    return (["set"], make_method(open_name)), [(["set"], make_struct() * make_method(open_name))], [(["set"], make_struct() * make_method(open_name))]
 end
 
 """
@@ -279,23 +280,30 @@ function compare_merges(random, step_count)
             return nothing, exception.conflicts
         end
     end
+    next_merge = nothing
     for _ in 1:step_count
         branch, choice = rand(random, 1:3), rand(random)
+        source_branch = rand(random, setdiff(1:3, branch))
+        if next_merge !== nothing
+            (source_branch, branch), choice, next_merge = next_merge, 1.0, nothing
+        end
         number = branches[branch]
         target, ancestors = programs[number], find_number_ancestors(origins, number)
-        if rand(random) < 0.04
-            source_branch = rand(random, setdiff(1:3, branch))
+        if choice < 1 && rand(random) < 0.02
             kind = rand(random, (:twins, :same_names))
             edits = make_branch_edits(random, kind, programs[branches[source_branch]])
             edits === nothing && continue
-            edited = try_edit(programs[branches[source_branch]], first(edits)...)
+            common_edit, source_edits, target_edits = edits
+            edited = try_edit(programs[branches[source_branch]], common_edit...)
             edited === nothing && continue
             add_program!(source_branch, edited, branches[source_branch])
-            # The other branch starts again from this program.
+            # The other branch starts again from this program, and the next step merges the two branches.
             branches[branch] = branches[source_branch]
-            edited = [try_edit(programs[branches[branch]], edit...) for edit in edits[2:3]]
-            any(isnothing, edited) && continue
-            foreach((place, one) -> add_program!(place, one, branches[place]), (source_branch, branch), edited)
+            next_merge = source_branch, branch
+            for (place, edits) in ((source_branch, source_edits), (branch, target_edits)), edit in edits
+                edited = try_edit(programs[branches[place]], edit...)
+                edited === nothing || add_program!(place, edited, branches[place])
+            end
             counts[kind] += 1
         elseif choice < 0.4
             edited = try_edit(target, choose_random_edit(random, target)...)
@@ -332,7 +340,6 @@ function compare_merges(random, step_count)
             add_program!(branch, merged, number)
             counts[:requests] += 1
         else
-            source_branch = rand(random, setdiff(1:3, branch))
             source_number = branches[source_branch]
             source, source_ancestors = programs[source_number].program, find_number_ancestors(origins, source_number)
             haskey(ancestors, source_number) && continue
