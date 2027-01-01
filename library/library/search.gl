@@ -26,6 +26,23 @@ function findnext₈₂₅₂(test::F, text::S, place::Int)::Union{Nothing,Int} 
     return nothing
 end
 
+# The search for one character compares the bytes of the text, and it copies no part.
+function findnext₈₂₅₂(test::Fix2{F,Char}, text::S,
+                      place::Int)::Union{Nothing,Int} where {F<:Union{typeof(==),typeof(isequal)},
+        S<:Union{String,SubString{String}}}
+    part = SubString(text)
+    if place < 1 || place > part.ncodeunits || !isvalid(part, place)
+        check_search_place(String(text), place)
+        return nothing
+    end
+    found = find_character_place(part.string, test.x, part.offset + place,
+                                 part.offset + part.ncodeunits)
+    if found == 0
+        return nothing
+    end
+    return found - part.offset
+end
+
 function findnext₈₂₅₂(character::Char, text::S,
                       place::Int)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
     return findnext(==(character), text, place)
