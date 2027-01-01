@@ -442,6 +442,8 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("Int[a; b; a]", "Int[a; b; a]"),
         PrintedText("Vector{Int}[a;]", "Vector{Int}[a;]"),
         PrintedText("[a...; b]", "[a...; b]"),
+        PrintedText("[a... - b]", "[a... -b]"),
+        PrintedText("[a... + b c]", "[a... +b c]"),
         PrintedText("[[a; b]; [a, b]]", "[[a; b]; [a, b]]"),
         PrintedText("[a - b; -b]", "[a - b; -b]"),
         PrintedText("vcat(a, b)", "vcat(a, b)"),
