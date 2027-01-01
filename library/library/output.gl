@@ -102,3 +102,31 @@ function summary₈₃₃₈(io::IO, text::S)::Nothing where {S<:AbstractString}
     end
     return nothing
 end
+
+# A value whose print is its content, `Docs.Text` of Julia. A function as the content gets the output and writes to it.
+mutable struct Text₅₉₀₁₀{T}
+    content₅₉₀₁₁::T
+end
+
+function Base.print(io::IO, text::Text{T})::Nothing where {T}
+    print(io, text.content)
+    return nothing
+end
+
+function Base.print(io::IO, text::Text{F})::Nothing where {F<:Function}
+    text.content(io)
+    return nothing
+end
+
+function Base.show(io::IO, text::Text{T})::Nothing where {T}
+    print(io, text)
+    return nothing
+end
+
+function Base.:(==)(one::Text{T}, other::Text{T})::Bool where {T}
+    return one.content == other.content
+end
+
+function Base.hash(text::Text{T}, seed::UInt64)::UInt64 where {T}
+    return hash(Text{T}, hash(text.content, seed))
+end

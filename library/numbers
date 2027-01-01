@@ -54,6 +54,7 @@
 <(Tuple, Tuple) ohjsyjvkdy
 <=(Any) rso91k4qhq
 ==(20983, 20983) ceima2vdzf
+==(59010{#1}, 59010{#1}) c6rqa48orl
 ==(7070, 7070) f1p2ylj0zk
 ==(7083, 7083) rt20nlokl9
 ==(7089, 7089) ww8yov81ra
@@ -313,6 +314,7 @@ getindex(Tuple, 7205{Int}) bhk5rjwc7n
 getindex(Type, Vararg{Any}) yg3yfple5k
 getindex(Vector, 7209{Int,Int}) p8aj7ubqtc
 hash(20983, UInt64) jgun62arq1
+hash(59010, UInt64) s58i8mm3dd
 hash(7070, UInt64) jl0911yb9t
 hash(7083, UInt64) m58jilbxrh
 hash(7089, UInt64) nhm4aprx6d
@@ -505,6 +507,8 @@ pop!(7140) wk18r8gze1
 pop!(7140, Any) i8hz2823kb
 pop!(7140, Any, Any) i3lsqnptrh
 print(IO, 20983) ylbso8t7xr
+print(IO, 59010) cnmor5lb6b
+print(IO, 59010{<:Function}) qq9nji708s
 print(IO, 7195{String}) zpwil5fuhw
 print(IO, 8912) gq867xjroh
 print(IO, 9073) qu09ih4r36
@@ -552,6 +556,7 @@ show(IO, 21026) e9f0b7sox7
 show(IO, 21028{1}) z6i48vtpzz
 show(IO, 21028{2}) kxmudu8xyw
 show(IO, 21057) pm5hebajon
+show(IO, 59010) vo8j1ee8uk
 show(IO, 7027) mjx4udqnne
 show(IO, 7077) ween9xd30z
 show(IO, 7083) tfz0mnxwj1
@@ -4940,3 +4945,5 @@ zip(Any, Any, Any) in7jtsh2i4
 58941(Real, Real) cypna9v3ko
 58943 r0kbkqaeop
 58943(Real, Bool) ix9ts8trmy
+59010 rq1o7dxifx
+59011 qh93yf8qsd
