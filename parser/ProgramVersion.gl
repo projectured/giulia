@@ -21,12 +21,13 @@ mutable struct ProgramVersion
     renamed::Vector{String}                  # the long numbers of the things with another name than in `base`, such as a struct or a field
     table::Int                               # the place of the table that the version left behind, or 0
     last_use::Int                            # the number of changes of the program when the last change to the version was complete, or `NEVER_USED`. The version of the file starts with 0
+    is_compared::Bool                        # false when a struct of the file has other fields: then the version has only its `structs`, because the program can not change to it
 end
 
 const NEVER_USED = 0 - 1
 
 function make_program_version(program::Int, base::Int)
-    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), String[], String[], String[], 0, base == 0 ? 0 : NEVER_USED)
+    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), String[], String[], String[], 0, base == 0 ? 0 : NEVER_USED, base == 0)
 end
 
 function copy_number_map(map::NumberMap)
@@ -75,17 +76,27 @@ function prepare_version!(new_code::NewCode, program::Int)::Int
     return length(new_code.versions)
 end
 
-# Find the differences between the version of now and the newest one.
+# Find the differences between the version of now and the newest one. A struct with other fields refuses the version, and its readers can be much of the program. So the structs come first, and nothing else
+# is compared after a refusal.
 function compare_version!(new_code::NewCode, place::Int)
     version = new_code.versions[place]
     base = version.base
     version.states = copy_states(new_code, base)
-    use_version!(new_code, place)
-    use_version!(new_code, base)
-    old_bound = new_code.open.bound
-    use_version!(new_code, place)
+    old_bound = open_compared_version!(new_code, place)
     bound = new_code.open.bound
-    walk = walk_changed_answers!(old_bound, bound, list_changed_states(new_code.written, old_bound, bound), new_code.readers)
+    questions = list_changed_states(new_code.written, old_bound, bound)
+    for type in list_edited_structs(old_bound, bound, questions, new_code.readers)
+        push!(version.structs, get_text(bound.program.names, type))
+    end
+    if find_field_change!(new_code, place) != ""
+        return
+    end
+    # The search for a refusal can open other versions, and then the compiler forgets these two.
+    old_bound = open_compared_version!(new_code, place)
+    bound = new_code.open.bound
+    version.is_compared = true
+    version.structs = String[]
+    walk = walk_changed_answers!(old_bound, bound, questions, new_code.readers)
     for slot in walk.scoped
         push!(version.scoped, get_text(bound.program.names, slot))
     end
@@ -153,6 +164,15 @@ function compare_version!(new_code::NewCode, place::Int)
     end
     version.numbers = set.numbers
     version.codes = set.codes
+end
+
+# Let the compiler work on a version, and return the program of the version that it was compared with.
+function open_compared_version!(new_code::NewCode, place::Int)
+    use_version!(new_code, place)
+    use_version!(new_code, new_code.versions[place].base)
+    old_bound = new_code.open.bound
+    use_version!(new_code, place)
+    return old_bound
 end
 
 # The code of a slot in a program, or "" when the program does not have the slot. The compiler can have an answer about a slot that names a struct or a function that an edit took away, and about the

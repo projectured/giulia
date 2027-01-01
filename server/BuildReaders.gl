@@ -347,6 +347,19 @@ function walk_changed_answers!(old_bound::BoundProgram, bound::BoundProgram, que
     return walk
 end
 
+# The structs that an edit changed, among the same questions. A struct with another text comes before the types that only hold its values in place, such as `Vector{Point}`.
+function list_edited_structs(old_bound::BoundProgram, bound::BoundProgram, questions::Vector{Int}, own::OwnReaders)
+    walk = CodeWalk(old_bound.program, bound.program, own, make_number_map(), Int[], Int[], Int[], Int[], Int[], Int[])
+    for kind in [ASK_SOURCE, ASK_LAYOUT]
+        for question in questions
+            if rem(question, KIND_ROOM) == kind
+                compare_answers!(walk, make_memory_question(kind, load_name!(walk.new, div(question, KIND_ROOM))))
+            end
+        end
+    end
+    return walk.structs
+end
+
 function compare_answers!(walk::CodeWalk, question::Int)
     if find_value(walk.seen, question) != 0
         return

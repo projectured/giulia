@@ -28,7 +28,7 @@ What the time of `edit_program` has:
 
 - [x] **1. The process keeps the states that its own edits wrote.** An index in the store would also repair the search, but each load and each edit would write it, and the file of the store would grow. A version
   of another agent still needs the search.
-- [ ] **2. A struct with other fields refuses the version first.** The comparison starts with the structs of the edit, and it ends there when the program can not have the version. The message names the struct that the
+- [x] **2. A struct with other fields refuses the version first.** The comparison starts with the structs of the edit, and it ends there when the program can not have the version. The message names the struct that the
   edit changed. Before, it named a type that has the struct in place, such as `Vector`.
 - [ ] **3. The assistant of the tab can do it.** It gets a text that says how to change the editor, and a test with an agent without a model plays the requests. This part is in ProjecturEd.
 - [ ] **4. The picture:** find which parts of the window a change makes again without need.
