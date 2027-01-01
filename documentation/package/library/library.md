@@ -27,7 +27,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `chomp` | a text or a part of a text; it gives the text without one end of a line |
 | [library/codeunits.gl](../../../library/library/codeunits.gl) | `codeunits` | a text or a part of a text, as [a list of its bytes](#the-bytes-of-a-text) |
 | | `sizeof(units)` | the value of `codeunits` |
-| | `unsafe_wrap(Vector{UInt8}, text)` | a `String`: an array with [a copy of its bytes](#the-bytes-of-a-text) |
+| | `unsafe_wrap(Vector{UInt8}, text)` | a `String`: an array with [a copy of its bytes](#the-bytes-of-a-text). With an address of C, each call stops. |
 | [library/eachsplit.gl](../../../library/library/eachsplit.gl) | `eachsplit` | the same values and keywords as `split`. The loop finds each part when it needs it. The value also goes into `first`, `collect` and [each fold](#one-list-from-many-values). |
 | | `pairs(text)` | the places and the characters of a text, for a loop. `pairs` of a list and of a tuple stands [below](#the-items-of-a-list-as-entries). |
 | [library/encoding.gl](../../../library/library/encoding.gl) | `bytes2hex`, `base64encode` | a list of bytes, for `base64encode` also a text. Julia has `base64encode` in the package `Base64`. |
@@ -469,7 +469,8 @@ end
 into the list is an error. Two such lists are `===` when their texts are. Julia writes the name of its type with the module, as `Base.CodeUnits{UInt8, String}`.
 
 `unsafe_wrap(Vector{UInt8}, text)` gives an array with the bytes, for a function that takes only a `Vector{UInt8}`. *A write into this array does not change the text.* In Julia, the array has the memory of the text, and the manual
-of Julia says that nobody can write into it. The method for an address, `unsafe_wrap(Vector{UInt8}, pointer, count)`, is missing.
+of Julia says that nobody can write into it. `unsafe_wrap(Array, address, count)` with a `Ptr{UInt8}` stops the run, because Giulia has no array over the memory of C. `unsafe_load(address, place)` reads a value there, and
+`unsafe_string(address, size)` makes a text.
 
 ## A part of a list without a copy
 

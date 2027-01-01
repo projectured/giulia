@@ -37,3 +37,14 @@ end
 function Base.Vector{UInt8}(text::S)::Vector{UInt8} where {S<:AbstractString}
     return collect(codeunits(String(text)))
 end
+
+# An array over the memory of C. Giulia has no array with such memory, and a copy does not take the writes of C, so the call stops with a reason.
+function unsafe_wrap₁₀₀₇₅(::Type{Array}, address::Ptr{UInt8},
+                          count::I)::Vector{UInt8} where {I<:Integer}
+    error("`unsafe_wrap` makes an array over the memory of C, which Giulia does not have; `unsafe_load(address, place)` reads a value there")
+end
+
+function unsafe_wrap₁₀₀₇₅(::Type{Vector{UInt8}}, address::Ptr{UInt8},
+                          count::I)::Vector{UInt8} where {I<:Integer}
+    return unsafe_wrap(Array, address, count)
+end

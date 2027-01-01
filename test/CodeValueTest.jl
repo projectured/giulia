@@ -17,7 +17,7 @@ const CODE_LIBRARY = CALL_LIBRARY * read_groups("operator.gl", "codeunits.gl", "
     """
 
 const CODE_HEAD = """
-    using Core: svec
+    using Core: svec, SimpleVector
     get_module(name) = getfield(Main, name)
     """
 
@@ -53,6 +53,21 @@ const CODE_FUNCTIONS = """
         first, second = value
         return string(first, " ", second)
     end
+    # Code of C gives the address of a text and its size. Each other value is the text.
+    function read_code(code)
+        if code isa SimpleVector
+            (address, count) = code
+            code = String(unsafe_wrap(Array, address, count))
+        end
+        return code
+    end
+    function describe_refused_code(code)::String
+        try
+            return string(read_code(code))
+        catch exception
+            return string(exception isa MethodError)
+        end
+    end
     """
 
 const REFERENCE = "GlobalRef(get_module(:Core), :x)"
@@ -78,13 +93,21 @@ const TAKEN_LISTS = ["parts, place = svec(Any[:a, 1], 12)\nreturn string(parts, 
                      "parts = svec(1, 2)\ntotal = 0\nfor index in 1:3\none, two = parts\ntotal += one + two * index\nend\nreturn string(total)", "one, two, three = svec(1, 2)\nreturn string(one)",
                      "parts, place = hide(svec(Any[:a, 1], 12))\nreturn string(parts, \" \", place)", "return take_two(svec(1.5, svec()))", "return take_two((1, 'b'))", "return take_two(svec(1))"]
 
-const CODE_BODIES = ["names = $(repr(String.(CODE_NAMES)))\nreturn describe_names(names)"; write_body("$LIST[0]"); write_body("$LIST[3]"); TAKEN_LISTS; write_bodies(CODE_CALLS)]
+const READ_CODES = ["read_code(\"x\")", "read_code('x')", "describe_refused_code(svec(\"a\", 1))", "describe_refused_code(svec(nothing, nothing))", "describe_refused_code(svec(C_NULL, \"a\"))"]
+
+const CODE_BODIES = ["names = $(repr(String.(CODE_NAMES)))\nreturn describe_names(names)"; write_body("$LIST[0]"); write_body("$LIST[3]"); TAKEN_LISTS; write_bodies([CODE_CALLS; READ_CODES])]
 
 # The type of a list stands in the module `Core` of Julia.
 forget_module(text) = replace(text, "Core.SimpleVector" => "SimpleVector")
 
-@testset "a GlobalRef and a svec" begin
-    @test compare_bodies(CODE_LIBRARY, CODE_FUNCTIONS, CODE_BODIES; julia_head = CODE_HEAD, forget = forget_module) == []
+"Each call makes an array over the memory of C, which Giulia does not have."
+const MEMORY_BODIES = ["return read_code(svec(Ptr{UInt8}(C_NULL), 0))", ["return string(unsafe_wrap($type, Ptr{UInt8}(C_NULL), 0))" for type in ("Array", "Vector{UInt8}")]...]
+
+@testset "a GlobalRef, a svec and the code that a svec has" begin
+    # Only an array over the memory of C is different from Julia, in both ways of the compile.
+    differences = compare_bodies(CODE_LIBRARY, CODE_FUNCTIONS, [CODE_BODIES; MEMORY_BODIES]; julia_head = CODE_HEAD, forget = forget_module)
+    @test sort!(first.(differences)) == sort!(repeat(MEMORY_BODIES, 2))
+    @test filter(stop -> !startswith(last(last(stop)), "throws `unsafe_wrap` makes an array over the memory of C, which Giulia does not have"), differences) == []
 end
 
 const LARGE_LIBRARY = CALL_LIBRARY * read_groups("largenumber.gl")

@@ -4438,6 +4438,8 @@ zip(Any, Any, Any) in7jtsh2i4
 10074 qsrr5cy7di
 10074(Char) eyglm67kvc
 10075 zlwsdn4gci
+10075(Type{Array}, Ptr{UInt8}, Integer) ic2nwpe90s
+10075(Type{Vector{UInt8}}, Ptr{UInt8}, Integer) xh6i7nv49q
 10075(Type{Vector{UInt8}}, String) zzvjnzshhu
 10076 z6pfq3al8r
 10077 r4ogqyjp5o
