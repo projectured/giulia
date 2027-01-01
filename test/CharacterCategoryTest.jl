@@ -42,7 +42,8 @@ const NAMES_OF_JULIA = "const category_code, is_id_start_char, is_id_char, iside
     # The bytes of these characters give no code point, or are too many for it.
     broken = ["return describe_character(\"$text\"[1])" for text in ("\\xff", "\\xc3", "\\x80", "\\xed\\xa0\\x80", "\\xc0\\x80", "\\xf4\\x90\\x80\\x80", "\\xe2\\x82", "\\xc1\\xbf", "\\xe0\\x80\\x80", "a", "\\x7f", "é", "\\xed\\x9f\\xbf", "\\xf4\\x8f\\xbf\\xbf")]
     codes = ["return try_call(() -> category_code($code))" for code in ("0x110000", "typemax(Int)", "-1", "0x10ffff", "Int8(-3)", "UInt8(65)", "open_value(65)", "open_value(1.5)", "true")]
-    bytes = ["return string(sum_bytes(unsafe_wrap(Vector{UInt8}, $text)), unsafe_wrap(Vector{UInt8}, $text), typeof(unsafe_wrap(Vector{UInt8}, open_value($text))))" for text in ("\"\"", "\"abc\"", "\"é€\"", "\"\\xff\"")]
+    bytes = ["return string(sum_bytes(unsafe_wrap(Vector{UInt8}, $text)), unsafe_wrap(Vector{UInt8}, $text), typeof(unsafe_wrap(Vector{UInt8}, open_value($text))), Vector{UInt8}($text), typeof(Vector{UInt8}(open_value($text))))" for text in ("\"\"", "\"abc\"", "\"é€\"", "\"\\xff\"")]
+    push!(bytes, "return string(Vector{UInt8}(SubString(\"aébc\", 2, 4)), Vector{UInt8}(open_value(SubString(\"abc\", 2))))")
     push!(bytes, "return try_call(() -> unsafe_wrap(Vector{UInt8}, open_value(SubString(\"abc\", 2))))")
     @test compare_bodies(CALL_LIBRARY * "\n" * read_groups("codeunits.gl"), CATEGORIES_OF_CHARACTERS, [ranges; broken; codes; bytes]; julia_head = NAMES_OF_JULIA) == []
 end

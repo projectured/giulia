@@ -88,6 +88,7 @@ Array{#1}(AbstractMatrix) vkx1djtj5i
 Array{#1}(AbstractVector) td4iipql0f
 Array{#1}(Union{Missing,Nothing}, Int) dv4iq4qc37
 Array{#1}(Vector{#1}) rg3y7curpu
+Array{UInt8}(AbstractString) kpqnh7gt3d
 Base.Filter(Any, Any) iyarogdu69
 Base.Flatten(Any) vhxm70694n
 Base.Generator(Any, Any) c4mblkjwi0

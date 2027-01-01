@@ -32,3 +32,8 @@ end
 function Base.write(io::IO, units::CodeUnits)::Int
     return write(io, units.s)
 end
+
+# The bytes of a text in a new array.
+function Base.Vector{UInt8}(text::S)::Vector{UInt8} where {S<:AbstractString}
+    return collect(codeunits(String(text)))
+end
