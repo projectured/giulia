@@ -716,6 +716,24 @@ const RULE_SOURCE = ("a rule without brackets", "values = Any[Small(3), 2, \"a\"
         "    rules = Any[(Small(x + y) for x in 1:2 for y in 1:x), Dict(string(x) => Small(x) for x in 1:2)]\n    for value in rules[1]\n        print(name_kind(value), value, \" \")\n    end\n    println(name_kind(rules[2]), rules[2][\"2\"])",
      "small another 14 [2]\nsmall<2> small<3> small<4> dictionary<2>\n")
 
+# A type from a function or from a constant of the library that the program calls. No code makes a value of the type before.
+const TYPE_LIBRARY = string(RULE_LIBRARY, "\n", read_library_group("missing.gl"), """
+
+    struct Listed
+        count::Int
+    end
+
+    const KIND_TABLE = Dict{String,Any}("small" => Small, "listed" => Listed)
+
+    function make_item(type, value)::Any
+        return type(value)
+    end
+    """)
+const LIBRARY_TYPES = [
+    ("a type in a constant dictionary", "values = Any[Small(1), 2]\n    println(make_item(KIND_TABLE[\"small\"], 5), make_item(KIND_TABLE[\"listed\"], 6), make_item(typeof(values[2]), 2.0))", "<5>Listed(6)2\n"),
+    ("the types of an empty array and of an empty dictionary", "values = Any[Union{Missing,Listed}[], Dict{Int,Small}(), 2]\n" *
+        "    println(make_item(nonmissingtype(eltype(values[1])), 5), make_item(valtype(values[2]), 6), make_item(keytype(values[2]), 2.0))", "Listed(5)<6>2\n")]
+
 # Calls of `getindex`, `length` and the other functions that the language computes itself for an array, with values of the language for which it computes nothing. A method of the program or of
 # the library takes such a call. The code of an open call copies a very small method, so these methods are not inlined.
 const LANGUAGE_VALUES = [
@@ -806,6 +824,73 @@ const CALLED_TYPES = """
         end
     end
 
+    abstract type Shape
+    end
+
+    function Shape(count)
+        return Ring(count)
+    end
+
+    struct Ring <: Shape
+        count::Int
+    end
+
+    struct Square <: Shape
+        count::Int
+    end
+
+    struct Kind{T}
+    end
+
+    struct KindHolder
+        kind::Any
+        other::Type
+    end
+
+    const KINDS = (Twice, Small)
+    const KIND_LIST = Any[Ring, Square]
+    const KIND_HOLDER = KindHolder(Twice, Mark)
+
+    function make_default(value; kind = Twice)::Any
+        return kind(value)
+    end
+
+    function make_other(value, kind = Ring)::Any
+        return kind(value)
+    end
+
+    function make_like(items::Vector{T}, value)::Any where {T}
+        return T(value)
+    end
+
+    function make_first(kind::Kind{Tuple{A,B}}, value)::Any where {A, B}
+        return A(value)
+    end
+
+    function take_element(items::Vector{T})::Any where {T}
+        return T
+    end
+
+    function take_part(kind::Kind{T})::Any where {T}
+        return T
+    end
+
+    function read_mark(mark::Mark)::Int
+        return mark.count
+    end
+
+    function name_ring(value)::String
+        return value isa Ring ? "ring" : value isa Mark ? "mark" : value isa Square ? "square" : "another"
+    end
+
+    function catch_failure(action)::Any
+        try
+            return action()
+        catch failure
+            return failure
+        end
+    end
+
     function name_missing(action)::String
         try
             return string(action())
@@ -829,6 +914,28 @@ const TYPE_SOURCES = [
     ("a type with a keyword that needs a value", "println(make_marked(Leaf; small = Small(1)), name_missing(() -> make_marked(Leaf)), \" \", name_missing(() -> make_marked(Leaf; count = 1)))\n" *
         "    println(name_missing(() -> make_item(Leaf, 1)), \" \", name_missing(() -> make_item(Leaf, \"a\")), \" \", name_missing(() -> open_value(Leaf)()), make_from(Leaf, Any[Small(2), 3]))",
      "Leaf(<1>, 0)no small no small\nno small MethodError no smallLeaf(<2>, 3)\n"),
+    # No code of these programs makes a value of the type before the call of the type.
+    ("the type of a field of a type", "println(make_item(fieldtype(open_value(Outer), :small), 5), make_item(typeof(open_value(1)), 2.0))", "<5>2\n"),
+    ("the type of a field of a field", "println(make_item(fieldtype(fieldtype(typeof(open_value(Kind{Mark}())).parameters[1], :small), :number), 5.0))", "5\n"),
+    ("the element type of an empty array", "println(make_item(take_element(Small[]), 5))", "<5>\n"),
+    ("a type parameter of a value", "println(make_item(take_part(Kind{Twice}()), 5), make_item(typeof(open_value(Kind{Small}())).parameters[1], 5))", "Twice(10)<5>\n"),
+    ("a type in a union", "for type in uniontypes(open_value(Union{Small,Twice}))\n        print(make_item(type, 5), \" \")\n    end\n    println(make_item(typeof(open_value(1)), 2.0))", "<5> Twice(10) 2\n"),
+    ("a type in the union of a field", "for type in uniontypes(take_element(Union{Small,Twice}[]))\n        print(make_item(type, 5), \" \")\n    end\n    println(make_item(typeof(open_value(1)), 2.0))", "<5> Twice(10) 2\n"),
+    ("a type below a type", "for type in subtypes(open_value(Shape)::DataType)\n        print(make_item(type, 5), \" \")\n    end", "Ring(5) Square(5) "),
+    ("the type above a type", "println(make_item(supertype(typeof(open_value(Ring(1)))), 5))", "Ring(5)\n"),
+    ("a type beside the type of a value", "for type in subtypes(supertype(typeof(open_value(Ring(1)))))\n        print(make_item(type, 5), \" \")\n    end", "Ring(5) Square(5) "),
+    ("a type in a constant", "for type in KINDS\n        print(make_item(type, 5), \" \")\n    end\n    println(make_item(typeof(open_value(1)), 2.0))", "Twice(10) <5> 2\n"),
+    ("a type in a constant list", "println(make_item(KIND_LIST[1], 5), make_item(KIND_LIST[2], 5))", "Ring(5)Square(5)\n"),
+    ("a type in a field of a constant", "println(make_item(KIND_HOLDER.kind, 5), make_from(KIND_HOLDER.other, Any[Small(5), 1]))", "Twice(10)Mark(<5>, 1)\n"),
+    ("a type in a field of a constant beside the type of a value", "println(make_item(KIND_HOLDER.kind, 5), make_item(typeof(open_value(1)), 2.0), make_from(KIND_HOLDER.other, Any[Small(5), 1]))", "Twice(10)2Mark(<5>, 1)\n"),
+    ("a type that a default value gives", "println(make_default(5), make_other(5), make_item(typeof(open_value(1)), 2.0))", "Twice(10)Ring(5)2\n"),
+    ("the type parameter of an empty array", "println(make_like(Twice[], 5), make_like(open_value(Small[]), 5))", "Twice(10)<5>\n"),
+    ("the type of a part of a tuple", "println(make_first(Kind{Tuple{Twice,Small}}(), 5), make_item(fieldtype(take_part(Kind{Tuple{Mark,Small}}()), 2), 5), make_item(typeof(open_value(1)), 2.0))", "Twice(10)<5>2\n"),
+    ("the type that two types have in common", "println(make_item(promote_type(typeof(open_value(Ring(1))), typeof(open_value(Square(1)))), 5))", "Ring(5)\n"),
+    ("the type that two types in variables have in common", "println(make_item(promote_type(open_value(Ring), open_value(Square)), 5), make_item(typeof(open_value(1)), 2.0))", "Ring(5)2\n"),
+    ("the type of an argument of a method", "println(make_from(list_argument_types(read_mark, 1)[1], Any[Small(5), 1]))", "Mark(<5>, 1)\n"),
+    ("the type of an exception of the run", "println(make_marked(typeof(catch_failure(() -> div(1, open_value(0)::Int)))))", "DivideError()\n"),
+    ("a type that a test compares with", "println(name_ring(open_value(1)), make_item(typeof(open_value(Small(1))), 5), name_ring(make_item(typeof(open_value(Ring(1))), 5)))", "another<5>ring\n"),
     ("a type in braces with a keyword that needs a value", "println(make_marked(Pot{Float64}; value = 1), name_missing(() -> open_value(Pot{Float64})()), \" \", name_missing(() -> make_item(Pot{Float64}, 1)))",
      "Pot{Float64}(1.0)no value MethodError\n")]
 
@@ -931,6 +1038,12 @@ const ENDS = """
                         @test run_file(path) == (0, output, "")
                     end
                 end
+                for (index, (name, body, output)) in enumerate(LIBRARY_TYPES)
+                    @testset "$name" begin
+                        _, path = build_main(send, folder, "library-type-$index", make_program(TYPE_LIBRARY, body))
+                        @test run_file(path) == (0, output, "")
+                    end
+                end
                 name, body, output = RULE_SOURCE
                 @testset "$name" begin
                     _, path = build_main(send, folder, "library-rule", make_program(RULE_LIBRARY, body))
@@ -995,6 +1108,14 @@ const ENDS = """
                         return Wide(compute_first(first) + compute_second(second) + compute_third(second))
                     end
 
+                    @noinline function name_count(value)::Int
+                        return 0
+                    end
+
+                    @noinline function name_count(value::Slow)::Int
+                        return 1
+                    end
+
                     function make_two(type, first, second)::Any
                         return type(first, second)
                     end
@@ -1017,6 +1138,16 @@ const ENDS = """
                 with_call, result = count_functions("type-with-call", "println(make_item(Slow, 1), make_item(Small, 1))")
                 @test result == (0, "Slow(63)<1>\n", "")
                 @test with_call >= other_type + 4 && with_call >= without_call + 4
+                # A code that takes the type of a value brings the constructors of the types that a value can have. The call `name_count(value)` names the type `Slow`, and it makes no value of it.
+                call = "println(make_item(typeof(open_value(Small(1))), 1))"
+                without_method, result = count_functions("type-of-a-value", call)
+                @test result == (0, "<1>\n", "")
+                with_method, result = count_functions("type-of-a-method", "$call\n    println(name_count(open_value(2)))")
+                @test result == (0, "<1>\n0\n", "")
+                @test with_method <= without_method + 4
+                with_value, result = count_functions("type-of-each-value", "println(make_item(typeof(open_value(Small(1))), 1), make_item(typeof(open_value(Slow(0))), 1))\n    println(name_count(open_value(2)))")
+                @test result == (0, "<1>Slow(63)\n0\n", "")
+                @test with_value >= with_method + 8
                 # The constructor with two values is in the file only with a call with two values.
                 one_value, result = count_functions("type-with-one-value", "println(make_item(Wide, 1))")
                 @test result == (0, "Wide(1)\n", "")

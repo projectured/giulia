@@ -326,17 +326,53 @@ function add_type_blocks!(program::Program, lists::ExecutableLists)
         lists.waiting_forms = Int[]
     end
     if find_value(lists.kept_reasons, get_number!(names, EACH_TYPE_SLOT)) != 0
-        for named in lists.named
-            if is_type_slot(names, named)
-                for block in list_direct_names!(program, lists, named)
-                    if is_type_call_block(names, block)
-                        add_kept!(lists, block)
-                    end
-                end
-            end
-        end
+        add_each_type!(program, lists)
     end
     return
+end
+
+# Add the blocks of the calls of each type that a code can take when only the run knows the type. It is the type of a value, a type that the program has as a value, a type from a list of types, or
+# a type that the description of one of these names, such as the type of a field. A file has many more descriptions: a call such as `print(value)` names the type that each of its methods takes, and
+# the program makes no value of most of them.
+function add_each_type!(program::Program, lists::ExecutableLists)
+    names = program.names
+    asks_methods = find_value(lists.kept_reasons, get_number!(names, QUESTION_SLOT)) != 0
+    reached = Int[]
+    places = make_number_map()
+    for named in lists.named
+        if asks_methods || can_be_type_value(program, lists, named)
+            add_new_slots!([named], places, reached)
+        end
+    end
+    index = 1
+    while index <= length(reached)
+        for slot in list_direct_names!(program, lists, reached[index])
+            if is_type_slot(names, slot) || is_type_list_slot(names, slot)
+                add_new_slots!([slot], places, reached)
+            elseif is_type_call_block(names, slot)
+                add_kept!(lists, slot)
+            end
+        end
+        index = index + 1
+    end
+    return
+end
+
+# Whether the program can have the type of a description as a value, or the list has such types. A code with a type as a value also names the block of its calls. A type without this block, such as
+# `Union{Label,Mark}`, shows no difference, so it counts as a value.
+function can_be_type_value(program::Program, lists::ExecutableLists, named::Int)
+    names = program.names
+    if !is_type_slot(names, named)
+        return is_type_list_slot(names, named)
+    elseif find_value(lists.outer_reasons, get_slot_type(names, named)) != 0
+        return true
+    end
+    for slot in list_direct_names!(program, lists, named)
+        if is_type_call_block(names, slot)
+            return find_value(lists.kept_reasons, slot) != 0
+        end
+    end
+    return true
 end
 
 # Move the blocks of the questions about methods into the lists when a kept code asks for the methods of a value. Each function whose description is in the file can be this value.
