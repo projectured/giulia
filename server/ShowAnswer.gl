@@ -252,6 +252,13 @@ function list_stored_readers(program::Program, read::Int)
     return take_numbers!(statement)
 end
 
+# Whether the answer of a question with the number `reader` in the store read the question `read` before the edit.
+function had_read(program::Program, reader::Int, read::Int)
+    link = program.store
+    record = read_state(link, reader).record
+    return record != 0 && has_read(read_record(link.store, record), link.questions[read].number)
+end
+
 # The definitions that called the method in a slot before the edit, as `find_method_callers!` gives those after it from `reached`. No list says which codes the program before the edit needed. So a
 # code counts when a definition called it, directly or through other codes, or when the check of a definition leads to it now.
 function list_old_calling_definitions!(old::OldReachedLists, slot::Int, reached::ReachedLists)
@@ -274,7 +281,7 @@ function list_old_calling_definitions!(old::OldReachedLists, slot::Int, reached:
     return callers.definitions
 end
 
-# The same walk as that of `is_checked_code`, so a body that no call reached counts too.
+# The walk goes back from a code to the definitions that called it. A body that no call reached counts too: the code without the keywords leads to it.
 function had_calling_definition!(old::OldReachedLists, code::Int)
     program = old.reached.program
     slots = [code]
@@ -286,8 +293,9 @@ function had_calling_definition!(old::OldReachedLists, code::Int)
             push!(callers, owner)
         end
         if is_call_error(read_old_answer(program, ASK_RESULT_TYPE, slots[place]))
-            for reader in list_stored_readers(program, get_question!(program, ASK_RESULT_TYPE, slots[place]))
-                if find_old_body_answer!(program, reader) != 0
+            read = get_question!(program, ASK_RESULT_TYPE, slots[place])
+            for reader in list_stored_readers(program, read)
+                if find_old_body_answer!(program, reader) != 0 && had_read(program, reader, read)
                     push!(callers, load_name!(program, div(reader, KIND_ROOM)))
                 end
             end
