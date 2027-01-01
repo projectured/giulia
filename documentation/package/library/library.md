@@ -841,6 +841,7 @@ end
 - **Two lists with equal items are equal** and have one hash, also when one of them is an array.
 - **The list has its exact type in the methods:** they have the form `f(items::A) where {A<:AbstractVector}`. The form `f(items::AbstractVector{T}) where {T}` gives the same results, and each call inside of it selects its method in the run.
   A pass of a loop then takes 116 to 138 ns in place of 8 ns.
+- **A count has a type parameter too,** as in `zeros(count::C) where {C<:Integer}`. With `count::Integer`, the method knows the type of the count only in the run, and each call needs 121 instructions more.
 - **What is missing:** `collect` of a tuple, and `axes` and an index with a list that is no range, as in `items[[1, 3]]`.
 
 ### An array of the kind of another one
