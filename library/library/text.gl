@@ -677,3 +677,8 @@ end
 function Base.:(*)(text::S)::String where {S<:Union{AbstractChar,AbstractString}}
     return string(text)
 end
+
+# The character of a text at a place, or `default` when the text has no such place.
+function get₅₇₉₃(text::S, place::I, default) where {S<:AbstractString, I<:Integer}
+    return 1 <= place <= ncodeunits(text) ? text[Int(place)] : default
+end

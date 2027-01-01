@@ -122,6 +122,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `append!`, `prepend!` | a `Vector`, with the items of one or more collections. A collection is each value that a `for` loop takes, also one of the program with an own `iterate`. A number and a character are a collection with one item |
 | | `empty`, `copyto!` | a `Vector`; `empty` also takes a `Dict` |
 | | `first(items, count)`, `last(items, count)`, `invperm` | each list |
+| | `get(items, place, default)`, `get(make, items, place)` | [the part at a place, or a default](#a-default-for-a-part-that-is-not-there) of a list, a matrix and a tuple, also of a tuple with names; [library/text.gl](../../../library/library/text.gl) has the first one for a text |
 | | `+items` | a list of numbers, which it gives back; [library/matrix.gl](../../../library/library/matrix.gl) has it for a matrix, also as `*(matrix)` |
 | [library/view.gl](../../../library/library/view.gl) | `view` | [a list and a list of places](#a-part-of-a-list-without-a-copy) of the type `Int` |
 | [library/matrix.gl](../../../library/library/matrix.gl) | `Matrix{T}(undef, height, width)`, `fill`, `zeros`, `ones`, `hcat`, `reduce(hcat, lists)`, `falses`, `trues` | [a new matrix](#the-matrices), with two numbers or with a tuple of them |
@@ -442,6 +443,21 @@ of Julia says that nobody can write into it. The method for an address, `unsafe_
 - **The type** has three parameters, `SubArray{T,P,I}`: the type of an item, of the list and of the places. In Julia it has five, so the text of `typeof(view(…))` differs. A `BoundsError` of a view names this type, and Julia writes
   `3-element view(::Vector{Int64}, 2:4) with eltype Int64` there.
 - **What is missing:** a view of a text, and a view with one place.
+
+## A default for a part that is not there
+
+`get(items, place, default)` gives the part at a place, or `default` when there is no such place, as in Julia. It takes a list, a matrix, a tuple, a text and a tuple with names:
+
+```julia
+get(["a", "b"], 3, "c")                 # "c"
+get((width = 3,), :height, 0)           # 0
+get("abc", 2, 'x')                      # 'b'
+get(() -> read_name(), names, 3)        # calls the function only when the list has no third item
+```
+
+- **The place** is a whole number of each type. A tuple with names takes a name, or a place of the type `Int`.
+- **A text has a place for each byte.** A place inside a character throws a `StringIndexError`, as `text[place]` does. As in Julia, a text has no method with a function before it.
+- **The place `true` of a list** throws an `ArgumentError`, as in Julia, and `false` gives the default.
 
 ## The matrices
 
