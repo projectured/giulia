@@ -155,8 +155,9 @@ end
 # Add the nodes from a node to the first one with a number inside of it. Return whether there is one.
 function find_path!(node::Node, number::Int, path::Vector{Node})::Bool
     push!(path, node)
-    if node.number == number && !is_around_value(node)
-        return true
+    if node.number == number
+        inner = get_inner_node(node)
+        return inner === node || find_path!(inner, number, path)
     end
     for child in node.children
         if find_path!(child, number, path)
@@ -167,13 +168,25 @@ function find_path!(node::Node, number::Int, path::Vector{Node})::Bool
     return false
 end
 
-# Whether an error with the number of a node is that of the value in it: the check put the node around the value, so both have one number. A value with an error has no type.
-function is_around_value(node::Node)
+# The node in a node that an error with its number is about, or the node itself. The check put the outer one around the other, so both have one number, and so has the hidden variable of `V = value`. A
+# value with an error has no type. The steps of an assignment that is a value have no error of their own.
+function get_inner_node(node::Node)
     count = length(node.children)
-    if count == 0 || node.children[count].number != node.number
-        return false
+    if count == 0
+        return node
     end
-    return node.kind == NODE_KEPT || (node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN) && node.children[count].type == 0
+    first = node.children[1]
+    last = node.children[count]
+    if (node.kind == NODE_BLOCK || node.kind == NODE_STEPS) && first.number == node.number && (is_step_list(first) || first.kind == NODE_ASSIGNMENT)
+        return first
+    elseif last.number == node.number && (node.kind == NODE_KEPT || (node.kind == NODE_ASSIGNMENT || node.kind == NODE_RETURN) && (last.type == 0 || is_step_list(last)))
+        return last
+    end
+    return node
+end
+
+function is_step_list(node::Node)
+    return node.kind == NODE_BLOCK || node.kind == NODE_STEPS
 end
 
 # Whether an error is in a statement that has no code here, or in a stop that an earlier check placed.
