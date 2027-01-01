@@ -121,7 +121,8 @@ __attribute__((used)) static char *fill_called_slot(int64_t slot, char **first, 
 __attribute__((used)) static char *refuse_gone_call(int64_t count, char **table, int64_t called, int64_t value_count, const Tuple *keywords) {
     const char *const *values = (const char *const *)called;
     if (count == CALL_WITH_NAMES) refuse_keywords(table, values, value_count, keywords);
-    if (count != CALL_WITH_EACH_COUNT) return refuse_call(table, REFUSED_VALUE, called, count, 0);
+    // The 1 says that the list of calls has only this refusal.
+    if (count != CALL_WITH_EACH_COUNT) return refuse_call(table, REFUSED_VALUE, called, count, 1);
     if (write_call_reason(table, (int64_t)values[0], value_count - 1, true) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     refuse_values(table, 0, value_count - 1, values + 1);
 }
@@ -190,8 +191,11 @@ void set_new_name(int64_t place, const char *bytes, int64_t size) {
     name->count = size;
     memcpy(name->bytes, bytes, size);
     name->bytes[size] = 0;
-    set_name(get_called_program(), place, name);
-    machine.field_names = get_called_program()->field_names;
+    Program *program = get_called_program();
+    bool is_known = place < 0 && program->field_names && program->field_names[-place];
+    set_name(program, place, name);
+    machine.field_names = program->field_names;
+    if (is_known) change_made_types(program, -place);
 }
 
 // Runs the code of a request on the stack of its caller, with the given values as its arguments. The search for free memory reads the words of this frame too.
@@ -418,7 +422,7 @@ int64_t add_type_calls(TypeDescription *first, const TypeDescription *other) {
     if (!other->calls_place) return 1;
     const int64_t *added = (const int64_t *)((const char *)other + other->calls_place);
     const int64_t *calls = first->calls_place ? (const int64_t *)((const char *)first + first->calls_place) : NULL;
-    int64_t count = calls ? calls[0] : 0, words[1 + 2 * (count + added[0])];
+    int64_t count = calls ? calls[0] : 0, words[2 + 2 * (count + added[0])];
     if (calls) memcpy(words, calls, (1 + 2 * count) * sizeof *words);
     words[0] = count;
     for (int64_t index = 0; index < added[0]; index++) {
@@ -427,8 +431,10 @@ int64_t add_type_calls(TypeDescription *first, const TypeDescription *other) {
         if (place < count) continue;
         memcpy(words + 1 + 2 * words[0]++, added + 1 + 2 * index, 2 * sizeof *words);
     }
-    if (words[0] == count) return 1;
-    const char *list = add_code_bytes((const char *)words, (1 + 2 * words[0]) * sizeof *words, 0);
+    // Behind the calls stands the slot of the questions about them.
+    words[1 + 2 * words[0]] = added[1 + 2 * added[0]];
+    if (words[0] == count && words[1 + 2 * count] == calls[1 + 2 * count]) return 1;
+    const char *list = add_code_bytes((const char *)words, (2 + 2 * words[0]) * sizeof *words, 0);
     int64_t distance = list - (const char *)first;
     if (!list || distance < 0 || distance > INT32_MAX) return 0;
     if (is_program_code(get_called_program(), (const char *)first)) {

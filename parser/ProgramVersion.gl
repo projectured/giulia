@@ -183,7 +183,7 @@ function lacks_constructor!(program::Program, slot::Int)::Bool
         return false
     end
     call = get_inner_slot(names, slot)
-    if count_called_values(names, call) > 0 || !calls_type(program, call)
+    if count_called_values(names, call) > 0 || !calls_type(program, call) && !calls_made_type(program, call)
         return false
     end
     return !has_number(read_code_slots(program, find_question_text!(program, ASK_CODE, get_type_call_block(names, find_function_name(program, call)))), slot)
