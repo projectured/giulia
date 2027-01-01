@@ -810,6 +810,10 @@ gives it to the entry `find_symbol` of the machine at each evaluation. The code 
 no section that the code can write. `Symbol(text)` calls the same function. A text with the byte 0 ends the run. `objectid` of a symbol
 is the hash of its text, so it is the same in each process.
 
+**A comparison with a symbol in the text asks for no symbol** ([LlvmOperation.gl](../../../compiler/LlvmOperation.gl), `write_name_comparison!`). For `name === :size`, the code reads the first 8 bytes of the text of `name`, and it
+compares them with a number that has the bytes of `size` and 4 bytes of 0. A symbol has 8 bytes of 0 behind its text, so the read is always inside of the record, and the bytes decide a name with up to 7 bytes. For a name with 8 bytes, the code also
+compares the size. For a longer name, it calls `make_symbol` only when the size and the first 8 bytes agree. So a method with many such tests, such as an own `getproperty`, costs some instructions for each test.
+
 ## A text from values
 
 The code of `"$name: $count"` and of `string(name, ": ", count)` is the same. It puts a row of parts into the frame of the function. A part has two words: the kind of the value, and
