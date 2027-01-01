@@ -30,7 +30,7 @@ end
 # Check the text of new and changed definitions, and write it as a new version of this program. An edit that gives an error in any definition writes nothing and throws an `EditException`. `branch` is
 # the name of a new branch, or that of the branch of this program. The other names of branches are refused. `from` is the number of the program in which the caller read the text, or 0 for the version of this process.
 #
-# The program calls `hook()` about each 10 ms until the end, as during `run_code`. An exception of the hook stops the edit, and it takes the edit back.
+# The program calls `hook()` before the edit starts and then about each 10 ms until the end, as during `run_code`. An exception of the hook stops the edit, and it takes the edit back.
 function edit_program(text::String; branch::String = "", from::Int = 0, hook::Any = nothing)::ProgramEdit
     new_code = get_new_code()
     refuse_in_hook(new_code, "edit the program")
@@ -44,7 +44,10 @@ function edit_program(text::String; branch::String = "", from::Int = 0, hook::An
     if reason != ""
         throw(EditException(reason))
     end
-    return run_with_hook(() -> make_program_edit!(new_code, branch, from, EditCommand("set", String[], text)), hook)::ProgramEdit
+    return run_with_hook(hook) do
+        call_hook_before_compiler(new_code)
+        return make_program_edit!(new_code, branch, from, EditCommand("set", String[], text))
+    end::ProgramEdit
 end
 
 function make_program_edit!(new_code::NewCode, branch::String, from::Int, command::EditCommand)::ProgramEdit

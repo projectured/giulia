@@ -82,7 +82,8 @@ A function in the main loop of a program always waits. So a program that changes
 - The process never loses a struct. So a struct that new code brought refuses a later version where it has other fields, also when no object of it is left.
 - A function that waits on a stack can call a function as a value, such as `step(n)` with a `step` that only the run knows. When the new version deleted the last method that fits, the next call throws an
   `ErrorException` with "there is no code for", and not a `MethodError`.
-- A function that waits for its first call can not get its machine code while the process makes the machine code of other code. This happens in a hook, and in the work on an edit itself. The call throws an exception.
+- A function that waits for its first call can not get its machine code while the process makes the machine code of other code. This happens in the work on an edit itself. It also happens in a hook, but not in
+  its [first call](run-code.md). The call throws an exception.
   So a program that lets new code call `edit_program` or `change_program` also calls these functions in its own code, and then its file has them ([run-code.md](run-code.md#how-a-program-gets-it)).
 
 ## The tests

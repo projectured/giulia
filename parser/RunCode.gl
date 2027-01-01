@@ -18,8 +18,8 @@ const GIVEN_TYPE_LIMIT = 2000                   # the most bytes of the name of 
 # Run the code of an expression or of a statement, and give its value. A loop has the value `nothing`. The code gets the given values under their names. The compiler checks all of the code
 # before the first part runs. A name that means nothing throws an `UndefVarError`, and each other error of the compiler throws a `CodeException`.
 #
-# The program calls `hook()` about each 10 ms until the code ends, also while the compiler works. An exception of the hook stops the code, and each `finally` runs. A hook must not run new code
-# and must not wait.
+# The program calls `hook()` about each 10 ms until the code ends, also while the compiler works. When the process does not know the code yet, the first call comes before the compiler starts. An exception of the
+# hook stops the code, and each `finally` runs. A hook must not run new code and must not wait.
 function run_code(code::Any, names::NamedTuple; hook::Any = nothing)::Any
     given_names = Symbol[]
     values = Any[]
@@ -85,6 +85,7 @@ function run_given_code(given_code::Any, names::Vector{Symbol}, values::Vector{A
     key = make_known_key(used_names, types, text)
     number = find_number(new_code.known_codes, key)
     if number == 0
+        call_hook_before_compiler(new_code)
         add_given_code!(new_code, key, variable, used_names, types, text)
         number = find_number(new_code.known_codes, key)
     end
@@ -129,6 +130,18 @@ function run_with_hook(work::Any, hook::Any)::Any
     finally
         ccall((:end_code_hook, RUNTIME), Cvoid, ())
     end
+end
+
+# Call the hook of this task, when it has one, before the compiler starts. What the hook calls for the first time gets its machine code here, because a function can not get it while the compiler works. The
+# hook can not use the compiler in this call either.
+function call_hook_before_compiler(new_code::NewCode)
+    new_code.is_editing = true
+    try
+        call_hook()
+    finally
+        new_code.is_editing = false
+    end
+    return
 end
 
 # A hook, or another task, can not use the compiler while it works.
