@@ -207,7 +207,7 @@ Example:
 
 == set
 usage: giulia set <branch> --from <program> [<group>] [--whole] [--all]
-                  [--message <text>]
+                  [--numbers-of <name>] [--message <text>]
 
 Read definitions from standard input, store them in a branch, and run the tests
 that the change affects. The answer lists the changes, the errors and the tests
@@ -233,6 +233,11 @@ the group of the definitions below it.
   --whole           the input is the whole program, or the whole group:
                     definitions that are not in it are deleted. In a whole
                     program, every group starts with its '# group' line.
+  --numbers-of <name>
+                    with --whole: take the long number of each new definition
+                    from this name and the name of the definition, not by
+                    chance. Two empty stores then get the same numbers from the
+                    same text. This is for a program that makes the text.
   --all             print every entry of the answer
   --message <text>  the commit message, if git follows the branch
 

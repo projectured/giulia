@@ -14,6 +14,7 @@ const PROCESS_LEVEL = -1                     # a request without `--safety` runs
 const WRONG_LEVEL = -2
 const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
 const OLD_AGAIN_OPTION = "--again-outside"   # `test` runs the tests whose kept result can be old
+const NUMBERS_OPTION = "--numbers-of"        # `set --whole` takes the long numbers of new things from the name that comes after it
 const MESSAGE_OPTION = "--message"           # the text for the commit of git comes after it
 
 # Answer one request. A request that fails changes nothing.
@@ -174,8 +175,10 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
             command = "set --whole"
             words = remove_text(words, "--whole")
         end
-        if is_edit_command(command, length(words))
-            return answer_edit(store, holder, parameters[1], parameters[3], EditCommand(command, words, input), limit)
+        numbers = take_option(words, NUMBERS_OPTION)
+        is_valid = numbers.is_whole && length(numbers.values) <= 1 && (length(numbers.values) == 0 || command == "set --whole" && numbers.values[1] != "")
+        if is_valid && is_edit_command(command, length(numbers.parameters))
+            return answer_edit(store, holder, parameters[1], parameters[3], EditCommand(command, numbers.parameters, input, get_parameter(numbers.values, 1, "")), limit)
         end
     end
     return Answer(false, write_usage(get_parameter(arguments, 1, "")))

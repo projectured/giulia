@@ -8616,3 +8616,21 @@ make_shape(is_round) = is_round ? Circle(1.0) : Square(2.0)      # the result ha
 - **Rejected: a union of the two types,** as the compiler of Julia has it for a few types. A third value would change the type of each caller, and the code of a union is that of an open type here.
 - **Rejected: an error that names the form.** This was the rule before. Each package of Julia needs then another text, and the converter needs a round to find each place.
 - **Shown by:** [JoinedTypeTest.gl](../../test/JoinedTypeTest.gl), [VariableTypeTest.jl](../../test/VariableTypeTest.jl), and the random programs of the comparisons `types` and `language`, which compare the types and the values with stock Julia.
+
+## 388. A program that makes the text of another one names its numbers
+
+**Built** (`--numbers-of` in [Command.gl](../../server/Command.gl), `make_named_number!` in [Thing.gl](../../compiler/Thing.gl)). **The user** decided the goal on 2027-01-01 with the word "agreed": the store that the converter fills becomes the
+store of the editor, so no second store reads the program again. The question had another way, a table with the long number of each slot. The option with a name is a proposal of the assistant.
+
+```
+giulia set trial --from 12 --whole --numbers-of editor < all.txt
+```
+
+- **The long number of each new thing comes from a name,** and from the kind, the owner and the name of the thing. The branches `giulia-parser` and `giulia-compiler` get their numbers in this way too, so this is no new rule.
+- **Two empty stores get the same numbers from the same text.** So the converter does not write the files of the program, put its own numbers into them, and load them into a second store.
+- **A store with a history can have other numbers than an empty one.** A thing that exists keeps its number, also after a rename. Git and a merge find a thing by its number, so the program of a repository goes into a store with
+  `giulia load` first, and the text comes behind it.
+- **A number that another thing has is not taken.** The next one from the same name comes in its place, so each store takes the same one.
+- **Rejected: the table "slot, long number".** A slot of a method has the types that the compiler finds, so a program that makes a text does not know it before the compiler read this text.
+- **Rejected: no option.** A thing whose name stays keeps its number in any case. But two empty stores then get different numbers, and a merge between them finds no common thing.
+- **Shown by:** [LoadTest.gl](../../test/LoadTest.gl), the tests `test_load_numbers_of_a_name…`: equal files in two stores, the way through git into a third one, a text with one more definition, and a number that is in use.
