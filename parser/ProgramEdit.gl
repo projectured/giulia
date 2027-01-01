@@ -251,6 +251,9 @@ function store_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, 
             move_branch!(store, state, newest)
             made = numbers[1]
             disable_sigint(() -> end_own_edit!(new_code, store, before, state, made, newest))
+            for index in 1:length(numbers)
+                keep_written_states!(new_code.written, sources[index].program.store, numbers[index])
+            end
             if newest == made
                 return ProgramEdit(made, 0, branch, taken, String[])
             end
