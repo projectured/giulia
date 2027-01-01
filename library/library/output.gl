@@ -42,6 +42,11 @@ function sprint₅₇₉₄(write_values::Function, value, other, third; context
     return String(Base.take!(buffer))
 end
 
+# The language computes `repr(value)`, and `repr(value; context = io)` with the keys of an `IO`. This method takes the contexts that `sprint` takes too.
+function Base.repr(value; context)::String
+    return sprint(show, value; context)
+end
+
 function add_context₅₇₉₅(output::IO, context::Nothing)::IO
     return output
 end
