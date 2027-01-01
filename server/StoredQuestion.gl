@@ -175,24 +175,61 @@ end
 # mark too many costs only a comparison. An answer from a circle can not be compared, so its question comes into the memory now, and `answer_layer!` finds its answer again.
 function mark_stored_readers!(program::Program, question::Int, layer::Int, waiting::Vector{Int})
     link = program.store
-    statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
-    bind_number!(statement, 1, question)
-    for reader in take_numbers!(statement)
-        if get_layer(rem(reader, KIND_ROOM)) == layer && find_value(link.marks, reader) == 0
+    readers = list_stored_readers!(program, question)
+    for index in 1:length(readers)
+        reader = readers[index]
+        if reader < 0
+            reader = 0 - reader
+        end
+        if reader != 0 && get_layer(rem(reader, KIND_ROOM)) == layer && find_value(link.marks, reader) == 0
             number = find_loaded_question(program, reader)
             if number != 0
                 mark_layer!(program, [number], layer)
             else
-                state = read_state(link, reader)
-                if state.record < 0
+                if readers[index] > 0
+                    readers[index] = find_reader_mark(link, reader)
+                end
+                if readers[index] > 0
                     mark_layer!(program, [load_stored_question!(program, reader)], layer)
-                elseif state.record > 0 && link.is_checked
+                elseif readers[index] < 0 && link.is_checked
                     set_value!(link.marks, reader, 1)
                     push!(waiting, reader)
                 end
             end
         end
     end
+end
+
+# The readers of a question that the store has, by their numbers there. The memory keeps the list for the next edits, because a reader that comes later reads the question in the memory.
+# `mark_stored_readers!` writes what it knows about a reader that is not in the memory into the list.
+function list_stored_readers!(program::Program, question::Int)::Vector{Int}
+    link = program.store
+    place = find_value(link.reader_places, question)
+    if place == 0
+        statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
+        bind_number!(statement, 1, question)
+        found = take_numbers!(statement)
+        readers = place_beside(link, Vector{Int}(undef, length(found)))
+        for index in 1:length(found)
+            readers[index] = found[index]
+        end
+        push!(link.reader_lists, readers)
+        place = length(link.reader_lists)
+        set_value!(link.reader_places, question, place)
+    end
+    return link.reader_lists[place]
+end
+
+# What the list of `list_stored_readers!` says about a reader that is not in the memory: less its number when it has a record to compare, its number when its answer is from a circle, and 0 when
+# it has no record in this check. This stays true until the reader comes into the memory.
+function find_reader_mark(link::ProgramStore, reader::Int)
+    record = read_state(link, reader).record
+    if record == 0
+        return 0
+    elseif record < 0
+        return reader
+    end
+    return 0 - reader
 end
 
 # The place in the memory of a question with a number in the store, or 0 when no computation asked for it yet.

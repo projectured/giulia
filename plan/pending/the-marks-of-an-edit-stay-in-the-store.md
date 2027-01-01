@@ -20,6 +20,9 @@ the questions which an edit can reach: it loads each of them from the store, and
 
 - `ProgramStore.marks` has the numbers of the marked questions that were not in the memory. `mark_readers!` in `server/StoredQuestion.gl` walks over the table `readers`, and `load_question!` gives the mark
   to a question when it comes into the memory. `Program.marked` has the marked questions in the memory. Both are empty at the end of each layer.
+- The memory keeps the readers that the store has of each marked question, as a list of numbers (`list_stored_readers!`), and also what the walk knows about each reader that is not in the memory. So the
+  first edit of a process asks the store, and the next ones do not. The list stays right, because a reader that comes later reads the question in the memory and stands in `Question.readers`. Without these
+  lists, each edit asked the store again: `set --whole` with 10,000 functions did 1,338 M instructions in place of 1,120 M, and a new own `getproperty` beside 1000 open uses 83.6 M in place of 70.2 M.
 - The walk reads the state of each question that it reaches. A state says whether this check has the question, and whether its answer is from a circle. Such an answer has no record to compare, so its question
   comes into the memory at once, and `answer_layer!` finds its answer again.
 - The table of the readers can have a question that does not read the other one any more. The walk does not look at the record, because a mark too many costs only a comparison.
