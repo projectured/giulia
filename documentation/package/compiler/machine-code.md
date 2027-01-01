@@ -215,6 +215,8 @@ A method with type parameters has more than one code. The slot of each code is t
 - **An exact code** holds for one list of types: `describe(Vector) where {Int}` for `describe([1, 2])`. The compiler checks and writes it as a method without type parameters.
 - **The code of an own `getproperty` for one name** is such a code too: `getproperty(Document, Symbol) where {.~k3f9a2m7qd of JsonObject}` for `object.entries`. The last entry has the number of the field and the struct. A name that the struct does
   not have stands there itself. The name is a constant in this code, so the call passes no value for it. A caller also copies the small functions that such a code calls.
+  The own check of a method `f(box::Box{T}) where {T}` asks such a slot for the type of `box.size` when `T` is not known: `.size of Box{#T {Any}}`. This slot gets the check with unknown types, and it has no machine code
+  (`has_unknown_struct`).
 - **The general code** has the slot `describe(Vector) where {*}`, with one `*` for each type parameter. A call that selects its method when the program runs reaches this code, for each list of types. Each place of the method has its
   open type there: `Vector` for `Vector{T}`, `Vector{<:Item}` for `Vector{T}` with `T<:Item`, and the limit of `T` for `T`. So each of these values is one pointer, and the operations with it are those of
   each value of an open type.
