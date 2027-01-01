@@ -37,9 +37,21 @@ const COMPUTED_BODIES = [
     "items = Dict(zip(Any[1, 2], [\"a\", 5]))\nitems[\"x\"] = 1\nreturn string(length(items), typeof(items))",
     "return string(typeof(Dict(enumerate(Any[1, \"a\"]))), typeof(Dict(zip(1:2, (1, \"a\")))), typeof(Dict(zip(zip([1], [2]), [3]))), typeof(Dict(open_value(zip(Any[1], [2])))), length(Dict(zip([1, 1, 2], \"abc\"))))",
     "return string(typeof(Set(zip(Any[1], [2]))), typeof(Set(enumerate([1, 2]))), typeof(unique(zip(Any[1, 1], [2, 2]))), typeof(Set(open_value(zip(Any[1], [2])))), length(unique(zip(Any[1, 1], [2, 2]))))",
-    "return string(typeof(Dict(x => 1 for x in Any[1, 2])), typeof(Dict(x => 2 for x in Any[1, 2.5])), typeof(Dict((x, 2) for x in Int[])), typeof(Dict(x for x in zip(Any[1], [2]))), typeof(Set(x for x in Any[1, 2] if x > 0)))"]
+    "return string(typeof(Dict(x => 1 for x in Any[1, 2])), typeof(Dict(x => 2 for x in Any[1, 2.5])), typeof(Dict((x, 2) for x in Int[])), typeof(Dict(x for x in zip(Any[1], [2]))), typeof(Set(x for x in Any[1, 2] if x > 0)))",
+    # A function that waits for a value can hold a rule or a closure of the method that calls it.
+    "items = [1, 2]\ntest = in(x * 2 for x in items)\nreturn string(test(2), test(\"a\"), test(4.0), any(test, 3:4), [test(x) for x in 1:4], count(!in(x + 1 for x in items if x > 1), 1:3), filter(test, [4, 5]))",
+    "add = x -> x + 1\ntest = isequal(add)\nreturn string(test(add), test(2), findfirst(test, Any[1, add]))",
+    "add = x -> x + 1\nreturn string(any(==(add), Any[1, add]), count(!=(add), Any[1, add, 2]), findfirst(==(add), Any[1, add]))",
+    # An own method of `in` can give another value than a `Bool`, also through the function that waits.
+    "test = in(OpenHolder(2))\nreturn string(test(2), 3 in OpenHolder(2), test(3))"]
 
 const COMPUTED_FUNCTIONS = """
+    struct OpenHolder
+        item::Int
+    end
+    function Base.in(item, holder::OpenHolder)
+        return item == holder.item ? true : nothing
+    end
     function open_value(value)::Any
         return value
     end
