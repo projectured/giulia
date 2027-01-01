@@ -870,6 +870,46 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a decision can have the types of the source" begin
+        # `Engine` is an open name, and each branch adds its own struct for it. So the method has other types in each branch.
+        small, large = "struct Engine\n    size::Int\nend", "struct Engine\n    size::Int\n    width::Int\nend"
+        for arguments in ("x::Engine", "x::Engine, y::Engine", "x::Vector{Engine}"), body in ("1", "size(Engine)")
+            with_program("function wrap($arguments)::Any\n    return $body\nend") do store, edit
+                edit("b", "set"; input = small), edit("a", "set"; input = large)
+                merge_with(text, removed, name = "a") = merge_branch!(store, "b", name; resolutions = Resolutions(text, removed))
+                conflict = only(describe(() -> merge_with("", [])))
+                @test conflict.from != conflict.into
+                for (name, text) in ("with-source" => conflict.from, "with-target" => conflict.into)
+                    create_branch!(store, name, "a")
+                    merge_with(text, [], name)
+                    @test count("function wrap(", show(store, name)) == 1 && contains(show(store, name), text)
+                end
+                # Both structs have the plain name.
+                @test_throws r"more than one thing has the name Engine" merge_with("function wrap($arguments)::Any\n    return $body\nend", [])
+                # A text with other types is another method, and no decision.
+                @test only(describe(() -> merge_with("function wrap(x::Int)::Any\n    return 1\nend", []))).slot == conflict.slot
+                merge_with("", [conflict.slot])
+                @test !contains(show(store, "a"), "function wrap(")
+            end
+        end
+    end
+
+    @testset "a decision with the types of the source means the method that has them here" begin
+        # In the source, the second method has the types of the first one, because `Car` is `Engine` there. The target changed the first one, and it has another `Engine`.
+        with_program("struct Car\n    size::Int\nend\nfunction wrap(x::Car)\n    return 1\nend\nfunction wrap(h::Engine)\n    return 2\nend") do store, edit
+            edit("b", "delete", "wrap(Car)"), edit("b", "rename", "Car", "Engine")
+            edit("a", "set"; input = "struct Engine\n    width::Int\nend"), edit("a", "set"; input = "function wrap(x::Car)\n    return 5\nend")
+            merge_with(text, removed) = merge_branch!(store, "b", "a"; resolutions = Resolutions(text, removed))
+            conflicts = describe(() -> merge_with("", []))
+            @test sort([(conflict.from === nothing, contains(conflict.into, "return 5")) for conflict in conflicts]) == [(false, false), (true, true)]
+            first_method, second_method = sort(conflicts; by = conflict -> conflict.from !== nothing)
+            left = only(describe(() -> merge_with(replace(first_method.into, "return 5" => "return 6"), [])))
+            @test left.slot == second_method.slot
+            merge_with(replace(first_method.into, "return 5" => "return 6") * "\n\n" * second_method.into, [])
+            @test contains(show(store, "a"), "return 6") && contains(show(store, "a"), "return 2") && count("function wrap(", show(store, "a")) == 2
+        end
+    end
+
     @testset "two methods of one branch that get the same types" begin
         # `Engine` is an open name in the branch `b`, and the branch `a` gives this name to the struct of the other method. The merge names the edit of each method, or it is refused.
         for changes_target in (true, false)
