@@ -212,6 +212,25 @@ const DOTTED_USES = """
         push!(parts, describe(items))
         return join_texts(parts, "; ")
     end
+    function make_step(size::Int)
+        return value -> value + size
+    end
+    function pick(value; by = nothing)
+        return by === nothing ? value : by(value)
+    end
+    function run_single_values(text::String)
+        items = [0, 0]
+        parts = [describe((x -> x + 1).(3)), describe(make_step(2).(3)), describe(make_step(1).(make_step(2).(3))), describe(make_step(2).([3, 4])), describe(pick.(3; by = make_step(2))), describe(hide(make_step(2)).(3))]
+        others = [describe(items .= make_step(2).(3)), describe(make_step(2).(3) .+ [1, 2]), describe_try(() -> hide(text).(==)), describe_try(() -> hide(items).(1, 2)), describe_try(() -> hide(text).())]
+        return string(join_texts(parts, "; "), "; ", join_texts(others, "; "))
+    end
+    function run_signs(text::String)
+        items = [7, 8, -9]
+        count = length(text)
+        parts = [describe(items .÷ 2), describe(items .% [2, 3, 4]), describe(20 .÷ (3, 4)), describe(make_grid(2, 2) .÷ 3), describe([2.5, -7.5] .% 2), describe_try(() -> items.÷count), describe_try(() -> items.%count)]
+        others = [describe(items .|> twice), describe([[1, 2], [3]] .|> length), describe(5 .|> [twice, half]), describe(([twice] .∘ [half])[1](9)), describe(items .÷= 2), describe(items .%= 3)]
+        return string(join_texts(parts, "; "), "; ", join_texts(others, "; "))
+    end
     function run_errors(text::String)
         parts = String[]
         for call in (() -> [1, 2] .+ [1, 2, 3], () -> [1, 2] .+ (1, 2, 3), () -> make_grid(2, 2) .+ [1, 2, 3], () -> string.(Dict(1 => 2)), () -> string.((a = 1,)))
@@ -226,12 +245,20 @@ const DOTTED_USES = """
     """
 
 @testset "a call with a dot stands in each place of a value, and an own type has its method of broadcastable" begin
-    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_errors", "run_writes", "run_shared", "run_elements", "run_flags", "run_element_errors", "run_empty_writes", "run_unfinished_write") for text in ("abc", "xbyz")]
+    calls = [name => text for name in ("run_order", "run_points", "run_texts", "run_places", "run_ranges", "run_single_values", "run_signs", "run_errors", "run_writes", "run_shared", "run_elements", "run_flags", "run_element_errors", "run_empty_writes", "run_unfinished_write") for text in ("abc", "xbyz")]
     for is_direct in (false, true)
         program = compile_program(DOTTED_LIBRARY * DOTTED_PROGRAM * DOTTED_USES; is_direct, starts = RUN_FUNCTIONS)
         @test find_differences(program, DOTTED_PROGRAM * DOTTED_USES, calls) == []
         free_program!(program.questions)
     end
+end
+
+@testset "a call with a dot and no list needs no library, and a wrong called value is an error" begin
+    head = "struct State\n    position::Int\nend\nfunction make_state()\n    return State(1)\nend\n"
+    for (call, type) in ("make_state().( == )" => "State", "make_state().(+, 1)" => "State", "make_state().()" => "State", "\"a\".(==)" => "String", "[1, 2].(1)" => "Vector{Int}")
+        @test [message for (_, _, message) in find_errors(ask_about("$(head)function f()\n    return $call\nend\n"))] == ["a call needs a function, this value gives $type"]
+    end
+    @test find_errors(ask_about("$(head)function f()\n    return (x -> x + 1).(3)\nend\n")) == []
 end
 
 @testset "the compiler knows the type of the result" begin

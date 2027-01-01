@@ -98,9 +98,14 @@ end
 
 @testset "each call of the example of the language has an expression and a frame" begin
     program = ask_about(LANGUAGE_PROGRAM)
+    # The methods with type parameters, also those inside of a struct. They have no code, because a call runs the code for its exact types.
+    definitions = Compiler.read_definitions(LANGUAGE_PROGRAM, program.names).definitions
+    open_slots = Set(program.names.texts[definition.slot] for definition in definitions if Compiler.has_type_parameters(definition.tree))
     slots = filter(endswith(')'), get_slots(program))
     for slot in slots
         code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
+        @test isempty(code.text) == (slot in open_slots)
+        isempty(code.text) && continue
         nodes = get_call_nodes(program, slot)
         # The code of a definition with keywords or with default values can be a small code, whose tree the compiler makes.
         @test isempty(nodes) || length(nodes) == count_calls(code.text)
