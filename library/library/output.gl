@@ -97,3 +97,8 @@ function summary₈₃₃₈(io::IO, text::S)::Nothing where {S<:AbstractString}
     end
     return nothing
 end
+
+# Whether an `IOContext` around an output has a key. Each other output has none. No key of an output has this output as its value, so the output itself stands for a key that is missing.
+function haskey₇₁₄₃(io::IO, key::Symbol)::Bool
+    return Base.get(io, key, io) !== io
+end

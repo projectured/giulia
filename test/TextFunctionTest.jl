@@ -70,14 +70,36 @@ const INDEX_BODY = """
     end
     return result"""
 
+# Whether an output has a key. An output that is no `IOContext` has none.
+const OUTPUT_TEXT = """
+    struct OwnOutput <: IO
+        bytes::Vector{UInt8}
+    end
+    function Base.write(output::OwnOutput, byte::UInt8)::Int
+        push!(output.bytes, byte)
+        return 1
+    end
+    function open_value(value)::Any
+        return value
+    end
+    # The value of the key is the output that the new one writes to.
+    function hold_output(io::IO)::IO
+        return IOContext(io, :limit => io)
+    end
+    function list_keys(io::IO)::String
+        return string(haskey(io, :compact), haskey(io, :limit), haskey(io, :color), haskey(io, open_value(:compact)), haskey(open_value(io), :limit))
+    end
+    """
+const KEY_CALLS = ["list_keys($io)" for io in ("IOBuffer()", "OwnOutput(UInt8[])", "IOContext(IOBuffer())", "IOContext(OwnOutput(UInt8[]), :limit => 1)", "IOContext(IOBuffer(), :compact => false)", "IOContext(IOBuffer(), :compact => nothing, :limit => true)",
+                                                "IOContext(IOContext(IOBuffer(), :color => true), :compact => true)", "IOContext(IOBuffer(), IOContext(IOBuffer(), :limit => false))",
+                                                "hold_output(IOBuffer())", "hold_output(OwnOutput(UInt8[]))", "hold_output(IOContext(IOBuffer(), :color => nothing))")]
+
 @testset "the bytes, the lines and the parts of a text" begin
     bodies = [[write_text_body(call, texts) for call in TEXT_CALLS for texts in TEXT_LISTS]; write_body.([BYTE_CALLS; CHARACTER_CALLS]); COUNT_BODIES; PLACE_BODIES]
     @test compare_bodies(CALL_LIBRARY * read_groups("codeunits.gl", "eachsplit.gl"), "function open_count(count::Integer)::Integer\n    return count\nend\n", bodies; julia_head = "using Base: ismalformed, isoverlong\n", forget = forget_differences) == []
 end
 
-@testset "the search with a function that waits for its text, and the places of a text" begin
-    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; INDEX_BODY]
-    @test compare_bodies(CALL_LIBRARY, "", bodies) == []
-    different = compare_bodies(CALL_LIBRARY, "", [PRINT_BODY])
-    @test length(different) == 0
+@testset "the search with a function that waits for its text, the places of a text, and the keys of an output" begin
+    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; INDEX_BODY; PRINT_BODY; write_body.(KEY_CALLS)]
+    @test compare_bodies(CALL_LIBRARY, OUTPUT_TEXT, bodies) == []
 end

@@ -1368,7 +1368,7 @@ end
 - **With `:compact => true`, a float has at most 6 digits,** as in Julia: `1.23456789` prints as `1.23457`, `1234567.0` as `1.23457e6`, and `1.0e10` stays as it is. `show` of a `Float32` then has no `f0`, so `1.5f0` shows as `1.5`.
   Each array, tuple, struct, dictionary, set and pair gives the key to its parts, and none sets it. A pair shows as `1=>2`. A text with `$`, `string(…)` and `repr(value)` have no output, so their floats always have all their digits.
   An own `show` can read the key, as each other key.
-- **`get`, `take!` and `sprint` without the `Base.`** are functions of the [library](../library/library.md#what-it-has).
+- **`get`, `take!` and `sprint` without the `Base.`** are functions of the [library](../library/library.md#what-it-has). So is `haskey(io, :compact)`, which is `false` for each output without the key, as in Julia.
 
 ## The text of an exception
 
