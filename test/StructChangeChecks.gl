@@ -255,6 +255,40 @@ function check_field_name_of_made_type_of_new_code()
     return check_field_names(list_new_versions(), "New", "Lone", OTHER_LONE)
 end
 
+# A rename keeps a field. Then an edit takes the new name away, and the next one writes it again.
+@noinline function check_renamed_field(name::String, type::String, parameters::String, open::String, other::Any)
+    change_to_text(combine_texts(["struct ", name, parameters, "\n    item::", type, "\nend\n\n@noinline function make_cup(value::Any)::Any\n    return value == 3 ? ", name, "(3) : ", name, "(hide_value(value))\nend\n\n@noinline function show_item(value::", name, open, "\n    return string(value.item)\nend"]))
+    cells = Cell[]
+    shown = string(3, other, 3)
+    read = "string([show_item(cell.compute) for cell in cells]..., show_item(make_cup(3)))"
+    check_text(run_text(combine_texts(["begin\n    push!(cells, Cell(make_cup(3)))\n    push!(cells, Cell(make_cup(", string(other), ")))\n    length(cells)\nend"]), cells, 0), "2")
+    renamed = make_program_edit!(get_new_code(), "", 0, EditCommand("rename", [combine_texts([name, ".item"]), "thing"], "")).version
+    versions = [get_new_code().versions[get_new_code().now].program, renamed]
+    change_and_check(renamed)
+    check_text(run_text(read, cells, 0), shown)
+    for field in ["other", "thing", "item"]
+        version = make_version(combine_texts(["struct ", name, parameters, "\n    ", field, "::", type, "\nend\n\n@noinline function show_item(value::", name, open, "\n    return string(value.", field, ")\nend"]))
+        check_text(get_refusal(version), field == "other" ? combine_texts(["the struct ", name, " has other fields"]) : "")
+        if field != "other"
+            push!(versions, version)
+        end
+        check_text(run_text(read, cells, 0), shown)
+    end
+    for version in join_numbers(versions, versions)
+        change_and_check(version)
+        check_text(run_text(read, cells, 0), shown)
+    end
+    return true
+end
+
+function check_renamed_field_of_struct()
+    return check_renamed_field("Hold", "Int", "", ")", 4)
+end
+
+function check_renamed_field_of_made_type()
+    return check_renamed_field("Hold", "T", "{T}", "{T}) where {T}", 2.5)
+end
+
 # An edit deletes a call of a made type, and another method for the same count of values stays.
 function check_deleted_call_of_file()
     first = get_first_version()
@@ -354,11 +388,14 @@ function check_questions_about_gone_things()
     return true
 end
 
+# A struct that only new code has, and the two functions of the program that make a value of it. The code names one type of the struct.
+const LATE_CUP = "struct Late{T}\n    count::Int\n    value::T\nend\n\n@noinline function (late::Late)(number::Int)\n    return number\nend\n\n@noinline function (late::Late)(value::Any)\n    return \"open\"\nend\n\n@noinline function make_cup(value::Any)::Any\n    return make_late(value)\nend\n\n@noinline function make_late(value::Any)::Any\n    return value isa Float64 ? Late(8, value) : Late(8, value)\nend"
+
 # The program changes to a version with a struct before it changes to the one without it that the edit started from. So that version knows the calls of the struct as gone, and the version with the struct does
 # not know them. The way back gives the values each call again.
 function check_calls_after_way_back()
     first = make_version(OTHER_SCALE)
-    second = make_version("struct Late{T}\n    count::Int\n    value::T\nend\n\n@noinline function (late::Late)(number::Int)\n    return number\nend\n\n@noinline function (late::Late)(value::Any)\n    return \"open\"\nend\n\n@noinline function make_cup(value::Any)::Any\n    return make_late(value)\nend\n\n@noinline function make_late(value::Any)::Any\n    return value isa Float64 ? Late(8, value) : Late(8, value)\nend")
+    second = make_version(LATE_CUP)
     cells = Cell[]
     ask = "begin\n    push!(cells, Cell(make_cup(hide_value(2.5))))\n    value = cells[length(cells)].compute\n    string(can_call(value), value(hide_value(3)))\nend"
     change_and_check(second)
@@ -377,6 +414,22 @@ function check_calls_after_way_back()
         check_text(string(can_call(cells[index].compute), run_text("string(cells[length(cells)].compute(hide_value('a')))", cells, 0)), "trueopen")
     end
     return true
+end
+
+# Between the two visits of the version with the struct lies another version with it, and then one without it. Nothing looks at the table before the calls.
+function check_calls_after_other_versions()
+    older = make_version(OTHER_SCALE)
+    middle = make_version(OTHER_MARKS)
+    second = make_version(LATE_CUP)
+    cells = Cell[]
+    change_and_check(second)
+    check_text(run_text("string(make_cup(hide_value('a'))(hide_value(3)))", cells, 0), "3")
+    change_and_check(older)
+    for version in [delete_definition("(::Cup)(Int, Int, Int)"), middle, second]
+        change_program(version)
+    end
+    check_text(run_text("string(make_cup(hide_value(2.5))(hide_value(3)), make_cup(hide_value(2.5))(hide_value('a')))", cells, 0), "3open")
+    return check_text(find_wrong_code(), "")
 end
 
 # The same when nothing asked before the structs went away, and when the code of the file makes the values. Before, an edit can give the values one more call.
@@ -444,7 +497,7 @@ function check_added_call_of_kept_function()
 end
 
 const STRUCT_CHECKS = Any[check_orders_of_file, check_orders_of_new_code, check_field_name_of_file, check_field_name_of_new_code, check_field_name_of_made_type_of_file,
-                          check_field_name_of_made_type_of_new_code, check_deleted_call_of_file, check_deleted_call_alone, check_deleted_call_of_named_type, check_deleted_writer, check_closure_after_way_back, check_questions_about_gone_things, check_calls_after_way_back, check_deleted_structs_with_calls, check_deleted_structs_with_more_calls, check_added_call_of_kept_function,
+                          check_field_name_of_made_type_of_new_code, check_renamed_field_of_struct, check_renamed_field_of_made_type, check_deleted_call_of_file, check_deleted_call_alone, check_deleted_call_of_named_type, check_deleted_writer, check_closure_after_way_back, check_questions_about_gone_things, check_calls_after_way_back, check_calls_after_other_versions, check_deleted_structs_with_calls, check_deleted_structs_with_more_calls, check_added_call_of_kept_function,
                           check_struct_that_comes_back]
 
 # The file reaches each struct and each function, so the process has them from the start.
