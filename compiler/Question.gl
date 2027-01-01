@@ -613,10 +613,12 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
                 program.order_marks[number] = UInt8(MARK_CONFIRMED)
             end
             program.change_count = program.change_count + 1
+            if get_record_solution(program, question.reads) != 0
+                write_round_answers!(program, question.reads[1])
+            end
             return 0
-        end
-        if outcome == ROUND_DIFFERS
-            write_round_answer!(program, number, question.reads[1])
+        elseif outcome == ROUND_DIFFERS
+            write_round_answers!(program, question.reads[1])
             return 0
         end
         set_question_state!(program, number, STATE_NEW)
@@ -638,9 +640,12 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
             if record.number != 0 && program.order_marks[number] == MARK_ANSWERED
                 program.order_marks[number] = UInt8(MARK_RECORDED)
             end
+            if get_record_solution(program, record.reads) != 0
+                write_round_answers!(program, record.reads[1])
+            end
             return 0
         elseif outcome == ROUND_DIFFERS
-            write_round_answer!(program, number, record.reads[1])
+            write_round_answers!(program, record.reads[1])
             return 0
         end
         start_record!(open, open.record - 1)
@@ -685,7 +690,7 @@ function compare_reads!(program::Program, open::OpenQuestion, reads::Vector{Int}
             end
         end
     end
-    is_circle_answer = last >= 3 && program.questions[reads[1]].kind == ASK_BODY && has_slot_start(program.names, program.questions[reads[1]].name, SOLUTION_START)
+    is_circle_answer = last >= 3 && get_record_solution(program, reads) != 0
     if is_circle_answer
         # The solution and the answer of the last round say all.
         last = 3
@@ -886,6 +891,7 @@ end
 function answer_circle!(program::Program, place::Int)
     worker = program.worker
     if compute_compared_questions!(program, place)
+        worker.open[place].solution = 0
         return
     end
     numbers = Int[]

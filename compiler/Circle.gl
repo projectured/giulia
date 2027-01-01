@@ -551,6 +551,14 @@ function finish_circle!(program::Program, place::Int)
     members = find_solved_members!(program, solution)
     reads = list_member_reads!(program, members, round)
     closed = find_closed_members(reads)
+    for member in closed
+        if worker.open_places[get_question!(program, members.kinds[member], members.names[member])] < place
+            # One of them got its answer alone while the others waited for the solution.
+            worker.open[place].solution = 0
+            worker.open[place].has_news = true
+            return
+        end
+    end
     if is_closed_circle(members, closed, numbers)
         for number in numbers
             write_circle_answer!(program, number, solution, members, round)
@@ -705,9 +713,25 @@ function list_reached_members(lists::Vector{Vector{Int}}, first::Int)
     return found
 end
 
-# The circle of a question has the same solution as before, and the last round gives the question another answer.
-function write_round_answer!(program::Program, number::Int, solution::Int)
-    write_circle_answer!(program, number, solution, find_solved_members!(program, solution), read_last_round!(program, solution))
+# The circle of a question has the same solution as before. Give each other question of the circle its answer too, and the question itself when the last round gives it another one. All of them get their
+# answers together: a function with an error has another answer in its circle than behind the answers of the others.
+function write_round_answers!(program::Program, solution::Int)
+    members = find_solved_members!(program, solution)
+    round = read_last_round!(program, solution)
+    for member in 1:length(members.names)
+        number = get_question!(program, members.kinds[member], members.names[member])
+        if get_question_state(program, number) != STATE_VALID
+            write_circle_answer!(program, number, solution, members, round)
+        end
+    end
+end
+
+# The question about the solution that the record of an answer names first, or 0 when the answer comes from no circle.
+function get_record_solution(program::Program, reads::Vector{Int})
+    if length(reads) < 4 || program.questions[reads[1]].kind != ASK_BODY || !has_slot_start(program.names, program.questions[reads[1]].name, SOLUTION_START)
+        return 0
+    end
+    return reads[1]
 end
 
 # Give a question of a circle its answer from the last round. Its record has the solution and this answer of the round, which a comparison reads (`compare_reads!`), and then
