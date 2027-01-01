@@ -424,10 +424,20 @@ function check_hook_around_edits()
     return check_text(string(counts[1] > 1, " ", counts[2] > 1), "true true")
 end
 
-# The code changes to a version of another agent. The process must compare and compile it first, and the hook of the code draws during this work.
+# The definitions of some functions that no other function calls.
+function write_many_functions(count::Int)
+    texts = String[]
+    for number in 1:count
+        push!(texts, string("function add_late", number, "(value::Int)\n    return value + ", number, "\nend"))
+    end
+    return join_texts(texts, "\n\n")
+end
+
+# The code changes to a version of another agent. The process must compare it first, and the hook of the code draws during this work. The time of the comparison grows with the count of the definitions that the
+# other agent wrote. With one definition, it is shorter than the time between two calls of the hook.
 function check_hook_around_other_change()
     change_to_text(join_texts([write_late_picture(1), write_long_function("measure_late1"), "@noinline function draw_late()\n    return describe_late(3)\nend"], "\n\n"))
-    program = set_as_other_agent(join_texts([write_long_function("measure_late2"), write_late_picture(2)], "\n\n"))
+    program = set_as_other_agent(join_texts([write_long_function("measure_late2"), write_late_picture(2), write_many_functions(1000)], "\n\n"))
     calls = HookCalls(0, 0, false, 0, String[])
     steps = Any[count -> change_program(program), count -> wait_for_picture(calls)]
     return check_text(draw_around_steps(steps, calls, find_function("draw_late")), "no exception; late 15 false; true 1")
