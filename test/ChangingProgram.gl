@@ -152,18 +152,50 @@ end
     return Cell(() -> string(describe_pack(pack), ", ", call_value(pack, 3), ", ", call_value(pack, "word")))
 end
 
-# Only later versions have the struct `Late{T}`, which an edit can delete and write again. It is another struct then, so the functions of a version take only the values of its own struct.
-@noinline function make_late(item::Any)::Any
+# Only later versions have the struct `Guest{T}`, which an edit can delete and write again. It is another struct then, so the functions of a version take only the values of its own struct.
+@noinline function make_guest(item::Any)::Any
     return nothing
 end
 
-@noinline function describe_late(late::Any)::String
+@noinline function describe_guest(guest::Any)::String
     return "no value of this version"
 end
 
-@noinline function make_late_cell(index::Int)
-    late = make_late(Any[7, 2.5, "text"][index])
-    return Cell(() -> describe_late(late))
+@noinline function make_guest_cell(index::Int)
+    guest = make_guest(Any[7, 2.5, "text"][index])
+    return Cell(() -> describe_guest(guest))
+end
+
+# Versions give the two structs, their fields and the function `read_end` other names, as another agent does with `giulia rename`. A value shows its struct with the name of now, and code of an older version keeps the names of the fields.
+struct Stretch{T}
+    from_place::T
+    to_place::T
+end
+
+mutable struct Pause
+    pause_place::Int
+end
+
+@noinline function make_stretch(index::Int)::Any
+    if index == 1
+        return Pause(9)
+    end
+    item = Any[7, 2.5][index - 1]
+    return item isa Float64 ? Stretch(item, item) : Stretch(item, item)
+end
+
+@noinline function read_end(stretch::Any)::Any
+    return stretch isa Pause ? stretch.pause_place : stretch.to_place
+end
+
+@noinline function describe_names(stretch::Any)::String
+    kind = typeof(stretch)
+    return string(stretch, " ", kind, " ", nameof(kind), " ", fieldnames(kind), " ", nameof(read_end), " ", read_end(stretch), " ", stretch isa Pause ? 0 : stretch.from_place)
+end
+
+@noinline function make_stretch_cell(index::Int)
+    stretch = make_stretch(index)
+    return Cell(() -> describe_names(stretch))
 end
 
 # A task that starts later.
@@ -274,6 +306,11 @@ end
 # Delete a definition as `giulia delete` does, and return the number of the new version.
 @noinline function delete_definition(name::String)::Int
     return make_program_edit!(get_new_code(), "", 0, EditCommand("delete", [name], "")).version
+end
+
+# Give a definition or a field another name as `giulia rename` does, and return the number of the new version.
+@noinline function rename_definition(name::String, new_name::String)::Int
+    return make_program_edit!(get_new_code(), "", 0, EditCommand("rename", [name, new_name], "")).version
 end
 
 # Why the program can not change to a version now, or "" after the change.
@@ -518,8 +555,12 @@ end
         return string(have_same_value(state.cells[parse(Int, words[2])], state.cells[parse(Int, words[3])]))
     elseif words[1] == "pack"
         return call_cell(make_pack_cell(parse(Int, words[2])))
-    elseif words[1] == "late"
-        return call_cell(make_late_cell(parse(Int, words[2])))
+    elseif words[1] == "guest"
+        return call_cell(make_guest_cell(parse(Int, words[2])))
+    elseif words[1] == "stretch"
+        return call_cell(make_stretch_cell(parse(Int, words[2])))
+    elseif words[1] == "rename"
+        return string(rename_definition(words[2], words[3]))
     elseif words[1] == "show"
         state.board.shape = make_shapes()[parse(Int, words[2])]::Shape
         return ""
@@ -537,8 +578,10 @@ end
         push!(state.cells, make_board_cell(state.board))
     elseif words[2] == "pack"
         push!(state.cells, make_pack_cell(parse(Int, words[3])))
-    elseif words[2] == "late"
-        push!(state.cells, make_late_cell(parse(Int, words[3])))
+    elseif words[2] == "guest"
+        push!(state.cells, make_guest_cell(parse(Int, words[3])))
+    elseif words[2] == "stretch"
+        push!(state.cells, make_stretch_cell(parse(Int, words[3])))
     elseif words[2] == "outer"
         push!(state.cells, make_outer_cell(state.cells[parse(Int, words[3])]))
     else
