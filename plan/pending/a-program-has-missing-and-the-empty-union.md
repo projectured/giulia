@@ -475,4 +475,17 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | 674 | a call of a value, such as `f(7, 2)`, ends the run when an own method of the function with the same count of arguments gives no value, also when another method takes the values. It is the rule of decision 131 | a limit in `language.md`. Nothing is built |
 | 675 | `xor(a, b, c)` was an error, and Julia computes `xor(xor(a, b), c)` | the checker joins the values when no own method takes all of them. Test: `LanguageListTest` |
 
+**The parts that wait for the next seed of the sixth join,** in this order. None of them is in the trial seed.
+
+| Part | Commit | What the merge needs |
+| --- | --- | --- |
+| `forms-of-the-print-of-julia` | ef7ce5590 | conflicts only in `library/hash` and `library/numbers` |
+| `an-element-becomes-empty` | 0aa833c10 | conflicts in `library/hash`, `library/numbers` and `test/TestFiles.jl`. Its helper has the number 150, which the join uses already, so it gets 151. It also has the repair of fault 681 |
+| `editor-forms` | 53646d598 has fault 673 | one more commit comes |
+| `gaps-of-the-last-stops` | not ready | fault 682 and small functions of the library |
+| `forms-of-the-parser-of-julia` | not ready | `isgraphemebreak!`, faults 678 and 679 |
+| the comparison `program-changes` with a rename | not ready | only files of the tests |
+
+Before the final seed, the `set` of one small function in the library needs a measure on the whole join. With 0aa833c10 alone it is 1.2 % slower. The small changes of all parts together must stay within 5 %.
+
 **How the list of the near files of a change is made now.** Six of these files were red because no list of near files had them. So the list has each test file that names a changed function or a changed field of an answer. It has `ParseCodeTest` for each change of a file that the parser as a library uses. For each changed test in Giulia, such as `LoadTest.gl`, it has the file that runs this test, such as `ServerSaveProgramTest`.
