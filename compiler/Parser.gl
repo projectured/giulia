@@ -3522,7 +3522,11 @@ function parse_task!(parser::Parser)::Node
     end
     list = finish_node(parser, start, NODE_LIST, 0, Node[])
     next = parser.tokens[parser.place]
-    if is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+    if next.kind == TOKEN_DOTTED_SIGN && next.first == name.last + 1
+        # Julia reads `@async.- x` as `async .- x`.
+        skip_statement!(parser)
+        return finish_other(parser, start, form)
+    elseif is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
         arguments = parse_arguments!(parser)
         count = length(arguments)
         has_pool = count == 2 && task_name == NAME_SPAWN && is_pool(parser.names, arguments[1])
