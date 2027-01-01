@@ -503,6 +503,53 @@ end
     @test find_call_differences(SUPERTYPE_PROGRAM * "function fetch_exact(a::T) where {T}\n    return fetch(a)\nend\n", calls) == []
 end
 
+# The check of a closure finds only after the stops in its block that it never comes back. So a call of it can stand before the stop of another error.
+@testset "a closure that never comes back stands before the stop of another error" begin
+    definitions = STOP_PROGRAM * """
+        function count_all(value::Int)
+            return value
+        end
+        function give_pair(value::T) where {T}
+            return ((() -> count_all(value))() + 1, show_number(value))
+        end
+        function give_named(value::T) where {T}
+            count() = count_all(value)
+            return (1, count() + 1, show_number(value), 3)
+        end
+        function give_part(value::T) where {T}
+            return [1, 2][end - 1, (() -> count_all(value))() + 1, show_number(value)]
+        end
+        function give_part_before(value::T) where {T}
+            return [1, 2][end - (() -> count_all(value))()::Int, show_number(value)]
+        end
+        function give_first(value::T) where {T}
+            for part in ((() -> count_all(value))() + 1, show_number(value))
+                return part
+            end
+            return "no part"
+        end
+        function give_log(value::T) where {T}
+            log = String[]
+            try
+                push!(log, string((note(log, "first"), (() -> count_all(value))() + 1, note(log, "second"), show_number(value))))
+            catch exception
+                push!(log, string(exception isa MethodError))
+            end
+            return string(log)
+        end
+        """
+    calls = ["string($name($value))" for name in ("give_pair", "give_named", "give_part", "give_part_before", "give_first", "give_log") for value in ("1.5", "\"a\"", "1")]
+    # An array has one index in the language, so a code without another error stops at the second index before it computes a part.
+    has_one_index(call) = startswith(call, "string(give_part") && !endswith(call, "(1.5))")
+    text, runs = make_call_program(definitions, filter(!has_one_index, calls))
+    # The code of a server, and that of an executable.
+    for is_direct in (false, true)
+        @test find_differences(compile_program(text; is_direct), text, runs) == []
+    end
+    messages = find_errors(ask_about("function give_both(value::T) where {T}\n    return ((() -> missing_first)() + 1, missing_second)\nend\nfunction use_both()\n    return give_both(3)\nend\n"))
+    @test messages == [("give_both(Any)", 2, "there is no variable or constant missing_$name") for name in ("first", "second")]
+end
+
 # A method can call itself with a type around the type of its value. Each call has an exact code of its own, up to 8 types inside each other.
 @testset "the exact codes of a method that calls itself have an end" begin
     text = STOP_PROGRAM * """
