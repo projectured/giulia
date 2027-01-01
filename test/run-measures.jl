@@ -715,7 +715,28 @@ has these answers from the test before it, so the server computes only what the 
 """
 function measure_test_after_start()
     test(name) = "function test_$name()\n    type::Any = Item1\n    return make_item(type, 1) isa Item1\nend\n"
-    program = join("struct Item$index\n    value::Int\n    text$index::String\n    function Item$index(value)\n        return new(value, \"$index\")\n    end\nend\n" for index in 1:CALLED_TYPE_COUNT) *
+    # A constructor with loops: to compute the answers about it costs more than to read them.
+    make_loop(index, step) = """
+                for place in 1:value
+                    if place % $step == 0
+                        total = total + place * $index
+                    elseif total > $index && place > $step
+                        total = total - $step
+                    else
+                        total = total + $index
+                    end
+                end
+        """
+    make_type(index) = """
+        struct Item$index
+            value::Int
+            function Item$index(value::Int)
+                total = 0
+        $(join(make_loop(index, step) for step in 2:7))        return new(total)
+            end
+        end
+        """
+    program = join(make_type(index) for index in 1:CALLED_TYPE_COUNT) *
               "function make_item(type, value)\n    return type(value)\nend\n" * test("before")
     samples = RequestSamples()
     for _ in 1:(IS_EXACT ? 1 : 5)

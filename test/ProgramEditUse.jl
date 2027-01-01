@@ -147,7 +147,7 @@ read_new_versions(folder, program) = Set(run_store_query(folder, "SELECT texts.t
 
 """
 Send random edits to a program that edits itself, and the same texts to a copy of its store with `giulia set`. Each version must have the same definitions with the same versions, and its check must write the same answers.
-A text that the program refuses must give an error in a third store, which has the same edits. Return the counts and the times of the edits.
+A text that the program refuses must give an error in a third store, which has the same edits. At the end, `readers` must have each read of a state. Return the counts and the times of the edits.
 """
 function compare_program_edits(random, count, path, stores; base = "main", seed = rand(random, 1:1_000_000), show_fault = println)
     counts = Dict(name => 0 for name in ("versions", "refused", "same", "different"))
@@ -194,6 +194,10 @@ function compare_program_edits(random, count, path, stores; base = "main", seed 
             end
             stop_editing(editing) == 0 || report("the program ended with a fault")
         end
+    end
+    for store in stores[1:2]
+        missed = list_missing_readers(store)
+        isempty(missed) || report("$(length(missed)) reads of states have no row in `readers` of the store $(basename(store))")
     end
     return counts, seconds
 end
