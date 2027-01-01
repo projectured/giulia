@@ -1613,8 +1613,9 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   editor whose tests reach 21,000 functions, each edit computed 148 such answers again, 0.15 s of its 0.5 to 0.6 s.
 - **The process of the tests stores the answers of the plan** as records without a state, as a build does ([decision 292](#292-a-build-keeps-its-answers-as-records)), in the transaction of the
   results (`keep_results!`). The plan comes after the write of the edit, so without these records a server that stops before the next edit loses its answers. A new test that calls a type which only
-  the run knows needs the constructors of each type: with the library, the first such test after a start took 5.9 G instructions, and takes 2.5 G with the records. The first one of all takes 0.6 % more.
-  When another request wrote into the store since the edit, the process of the tests writes only the results, and the next edit in the same server writes the answers. **Rejected: a question about each code
+  the run knows needs the constructors of each type that it has as a value: with the library, the first such test after a start took 5.9 G instructions, and takes 2.5 G with the records. The first one of all takes 0.6 % more.
+  When another request wrote into the store since the edit, the process of the tests writes only the results, and the next edit in the same server writes the answers. An edit that the branch refuses
+  because of its tests leaves these records too, as it leaves its program. `collect` deletes them, because no state names them. **Rejected: a question about each code
   before the write of the edit.** The plan needs the kept results, so the edit would make the plan two times, or it would leave out each test that it reaches only through a function.
   **Rejected: the walk over the whole program in the first edit of a branch,** which also gave these answers. It costs 477 of 2,075 ms. Shown by "a server that starts after an edit takes the codes that the
   tests of the edit needed from the store" in [CalledTypeServerTest.jl](../../test/CalledTypeServerTest.jl).
