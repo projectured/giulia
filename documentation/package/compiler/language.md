@@ -869,10 +869,11 @@ A mark says something to the compiler of Julia. Giulia keeps it in the text and 
 | --- | --- |
 | `@inline`, `@inbounds` | right before a statement or a value, in the same line, as in `@inbounds return items[1]`, `total + @inbounds(items[1])`, `@inbounds(items[1] = 2)` and `@inbounds begin` … `end` |
 | `@inline`, `Base.@propagate_inbounds` | right before a method |
+| `@noinline` | right before a local function with a name, as in `@noinline stop(text) = error(text)` inside a method |
 | `@simd`, `@simd ivdep` | right before a `for` with one name and without a `break` or a `continue`, also after `@inbounds` |
 | `@nospecialize(x::Type)`, `@nospecialize x` | an argument of a method |
 
-`@noinline` is no such mark: it [says that no caller copies the method](#what-a-program-holds). A mark stands before no other mark, and before no `requires`, `provides`, `declares` or `keeps`.
+Before a method of the program, `@noinline` is no such mark: it [says that no caller copies the method](#what-a-program-holds). A mark stands before no other mark, and before no `requires`, `provides`, `declares` or `keeps`.
 
 ### A text above a definition
 
@@ -3929,7 +3930,7 @@ end
 | ``the `Tuple` of `invoke` has 2 types, and the call has another number of values: 1`` | an `invoke` with more or fewer values than types |
 | ``the `invoke` needs Box here, shape gives Circle`` | a value of an `invoke` whose type never fits the written type |
 | ``the value for `typeof(x)` of a value of an open type is `x` itself in an `invoke` `` | `invoke(f, Tuple{typeof(x)}, y)`, where `x` has an open type |
-| ``write `@noinline` right before the `function` of a method, in the same line`` | `@noinline` at another place: before a struct, a `function name end`, a call, a closure or a new line |
+| ``write `@noinline` right before the `function` of a method, in the same line`` | `@noinline` at another place: before a struct, a `function name end`, a call, a closure without a name or a new line |
 | ``write a function as `function name(argument::Type)`, …`` | a function without a name, or a name with another module than `Base` |
 | ``write each argument as `name` or as `name::Type` `` | another value in the place of an argument |
 | ``an argument with `...` takes each other value of a call, …`` | `function f(items..., last)` and `(items..., last) -> last` |
@@ -4252,7 +4253,7 @@ end
 - `WeakRef(value)` needs a value. Julia also has `WeakRef()`, which is empty from the start: `WeakRef(nothing)` is the same.
 - `==`, `isequal` and `hash` of a `WeakRef` need a value whose type the compiler knows. For a value of an open type, the run ends.
 - `isequal` of a closure and `hash` of it are an error in the function that makes the closure, as `==` is, when that function has no written result type.
-- The mark `@noinline` stands only before the `function` of a method. Julia also takes it before a call.
+- The mark `@noinline` stands only before a method and before a local function with a name. Julia also takes it before a call. Before a local function, it changes nothing.
 - In `function (limit::AtLeast)(value::Int)`, new lines and comments can stand before the first `)`. The parser of Julia 1.12 reads a function without a name there from the third new line on, also when a comment
   stands in the line. The printer writes no new line there.
 - `unsafe_store!` gives no value and needs a value of the exact type. Julia gives the address back and converts the value. `unsafe_load` of a `Ptr{Cvoid}`

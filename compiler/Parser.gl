@@ -607,7 +607,7 @@ function starts_with_macro(parser::Parser, node::Node)
 end
 
 # Whether the next tokens are a mark and a statement that starts with a keyword, as in `@inbounds return items[1]`, or `@simd`. A mark before each other statement
-# is that of a value, whose spaces count.
+# is that of a value, whose spaces count. A `@noinline` stands here only before a local function with a name.
 function is_marked_statement(parser::Parser)
     if !is_sign(get_token(parser), NAME_AT)
         return false
@@ -615,12 +615,20 @@ function is_marked_statement(parser::Parser)
     word = get_macro_word_at(parser, parser.place)
     if word == "simd"
         return true
+    elseif word == "noinline"
+        return !parser.is_in_quote && is_named_function_start(parser, parser.place + 2)
     elseif word != "inbounds" && word != "inline"
         return false
     end
     next = parser.tokens[parser.place + 2]
     return get_macro_word_at(parser, parser.place + 2) == "simd" || is_keyword(next, NAME_FOR) || is_keyword(next, NAME_WHILE) || is_keyword(next, NAME_IF) || is_keyword(next, NAME_TRY) ||
            is_keyword(next, NAME_RETURN) || is_keyword(next, NAME_BREAK) || is_keyword(next, NAME_CONTINUE)
+end
+
+# Whether the tokens from a place on are a local function with a name, such as `function add(x)` or `add(x) = x + 1`.
+function is_named_function_start(parser::Parser, place::Int)
+    next = parser.tokens[place]
+    return is_keyword(next, NAME_FUNCTION) && parser.tokens[place + 1].kind == TOKEN_NAME || next.kind == TOKEN_NAME && is_short_method_start(parser, place)
 end
 
 # A statement with a mark before it. The node starts at the mark, and a note keeps the mark. `@simd` can have the word `ivdep` and an `@inbounds` before it.

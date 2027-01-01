@@ -345,6 +345,12 @@ using Random: MersenneTwister
     described = ["\"\"\"Gives the \\`value\\`\"\"\"\nstruct A\n value::Int\nend", "\"Gives the \\`value\\`\"\nf(x) = x", "struct A\n \"the \\`value\\`\"\n value::Int\nend"]
     @test compare_readers(described) == (; accepted = length(described), rejected = 0, stricter = 0, different = 0)
     @test compare_printed([described; ["function f(a)\n $place\n return x\nend" for place in places]]) == (; accepted = length(described) + length(places), different = 0)
+    # A local function with a name can have a `@noinline`.
+    locals = ["@noinline function g(b)\n  error(b)\n end", "@noinline g(b) = error(b)", "@noinline g(b::Int)::Int = 1", "if a\n  @noinline g(b) = b\n end", "@noinline function g()\n  @noinline h() = 1\n  return h()\n end"]
+    @test compare_statements(locals) == (; accepted = length(locals), rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $statement\n return x\nend" for statement in locals) == (; accepted = length(locals), different = 0)
+    wrong = ["@noinline function (b)\n  return b\n end", "@noinline\ng(b) = b", "x = @noinline g(b) = b", "@noinline b -> b", "@noinline g(1)"]
+    @test compare_statements(wrong).accepted == compare_statements(wrong).different == 0
     # Behind a name in a text, a sign such as `→` ends the name. Julia refuses other signs there, such as `—`, and each letter that a name can have.
     texts = [replace(place, "#" => letter) for letter in ("→", "…", "·", "«", "±", "≤", "∈", "\u300c") for place in ("x = \"\$a#\"", "x = \"#\$a# \$(a)#\$b\"", "x = \"\"\"\n    \$a#\n    \"\"\"", "x = `ls \$a#`")]
     @test compare_statements(texts).different == 0

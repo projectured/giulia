@@ -1034,6 +1034,8 @@ function describe_statement(statement)
     # In code for a macro, a statement can be a value that nothing uses.
     IS_IN_CODE[] && !is_statement(statement) && return describe_value(statement)
     check(statement isa Expr)
+    # A `@noinline` before a local function is a mark.
+    IS_IN_CODE[] || find_noinline_method(statement) === nothing || return describe_statement(find_noinline_method(statement))
     (; head, args) = statement
     if head === :(=) && is_call_definition(args[1])
         return describe_local_function(args[1], args[2])

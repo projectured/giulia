@@ -142,10 +142,12 @@ end
 
 # Whether a value or a statement starts with a mark. The first value of an operation can start at the same place as the operation, and the mark is then that of the value. A value that
 # runs one time has its mark in the place where it runs. The facts of a computed constant have the place of its value (`make_constant_parts`), and no mark.
+# The `@noinline` of a method is a part of its tree, and the one of a local function is a mark.
 function has_mark(text::String, node::Node)
     if node.first == 0 || peek_byte(text, node.first) != 64
         return false
-    elseif !is_word_at(text, node.first, "@inbounds") && !is_word_at(text, node.first, "@inline") && !is_word_at(text, node.first, "@simd")
+    elseif !is_word_at(text, node.first, "@inbounds") && !is_word_at(text, node.first, "@inline") && !is_word_at(text, node.first, "@simd") &&
+           !(is_word_at(text, node.first, "@noinline") && node.kind != NODE_FUNCTION)
         return false
     end
     for child in node.children
