@@ -1636,7 +1636,7 @@ In Julia, `|(x)`, `+x`, `*(x)`, `(&)(x)` and `xor(x)` give `x` itself. `+true` i
 
 - **Each one is a call of a method with one argument,** as `==(x)` is. The library has the methods for the values that Julia takes, and a program can write one for its own type.
 - **With more than two values,** the operator stands between them from left to right: `|(a, b, c)` is `(a | b) | c`. This also holds when the function is a value, as in `map(+, first, second, third)`.
-- **The text `xor(a, b, c)`** is not in the language yet.
+- **`xor(a, b, c)`** is `xor(xor(a, b), c)`. An own method of `xor` with three arguments takes the call when the values fit.
 
 ### A key: `isequal` and `hash`
 
@@ -4074,6 +4074,16 @@ Each of them has a plan:
   - `fieldtype(Box{T}, :value)` with the symbol in the text, and `invoke(f, Tuple{T}, value)`.
 
   In a call whose types the compiler knows, each of them has its value.
+- In a call of a value such as `f(7, 2)`, only the run knows the function. When an own method of this function with the same count of arguments gives no value, the call gives none, also when
+  another method takes the values. A use of the result then ends the run. Julia takes the value of the method that fits, which is 5 here:
+
+  ```julia
+  function Base.xor(mark::Mark, flag::Bool)     # no `return` with a value
+      mark.bits == 99 && println("no")
+  end
+  compute_first(f) = f(7, 2)                    # with `xor` for `f`, as a value of an open type
+  ```
+
 - The value of a keyword gives a type parameter no type. In Julia it does.
 - When a limit leaves only `Union{}` for a type parameter, the parameter has no type, and its use is an error. Julia gives `Union{}`, for example for the `T` of `f(::Type{Union{Missing,T}}) where {T<:Item}` in the call `f(Missing)`.
 - The types of an exact code have at most 8 types inside each other. A call above this limit stops the run. Without the limit, a method that calls itself with `Box(x)` needs codes without end.

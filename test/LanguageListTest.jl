@@ -12,6 +12,8 @@ const LANGUAGE_LIST_HEAD = """
     end
     Base.:(|)(one::Flags, other::Flags) = Flags(one.bits | other.bits)
     Base.:(+)(one::Flags, other::Int) = Flags(one.bits + other)
+    Base.xor(one::Flags, other::Flags) = Flags(xor(one.bits, other.bits))
+    Base.xor(one::Flags, other::Flags, more::Int) = Flags(one.bits + other.bits + more)
     abstract type Length end
     struct Meter <: Length
         count::Int
@@ -116,6 +118,7 @@ const LANGUAGE_LISTS = [
     "selected_methods" => "return string(repr(add_lengths(Meter(1), Meter(size), Meter(3))), repr(add_lengths(Meter(1), Mile(size), Meter(3))), repr(add_lengths(Meter(1), Meter(size))))",
     "written_values" => "return string(add_behind(Flags(size), [1, 2, 3]).bits, add_behind(Flags(size), [1]).bits, +(1, (hide([1, 2]))...), *(size, 2, [3, 4]...))",
     "known_counts" => "return string(|((1, 2, 4)...), (&)((7, 6, size)...), xor((1, size, 8)...), +((size,)...), +((true,)...), *((text,)...), |(((1, 2)..., size)...), *(2, (3, size)..., 5))",
+    "three_values" => "return string(xor(7, size, 8), xor(1, 2, 4, size), xor(hide(7), hide(size), hide(8)), xor(true, size == 2, true), xor(0x01, size, Int32(4)), xor(Flags(1), Flags(size), 4).bits, xor(Flags(1), Flags(size), Flags(4)).bits)",
     "first_value" => "return string(add_flag(0x0001), add_flag(0x0001, 0x0002, 0x0010), *(text, hide([text, \"b\"])...), |(size, [8, 16]...))",
     "string" => "return string(write_all(1, 'a', text, 2.5, nothing, :b, [size]), write_all(), write_all(text), write_words(), write_words(text, text), write_lengths(Meter(1), Mile(size)))",
     "prints" => "return print_to_text((1, 'a', text, 2.5, nothing, Mile(size))) * print_to_text(()) * print_to_text([size])",

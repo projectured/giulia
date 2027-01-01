@@ -443,6 +443,7 @@ The runs tested a merge with `main`, and its content is equal to the content of 
 2. The fourth join: it has the whole third join since the merge of 2e6213676, so the land of the third join gives no conflict in the seed. The merge keeps the seed of bd46b0ca9, because no source of the seed changed. It took three records of the third join.
    When `main` has more than the third join, merge `main` once, under the same condition for the seed. Then write the records.
 3. The records of both joins come only at the land, with `--owner` and one reason for each group of rows. The rows of the table above need the word of the owner first, so the fourth join has the records of the third join until then.
+4. The fourth join has fault 668, because aad672ae2 is in it: a server in Giulia stops when a program has an own `Base.xor` without a value beside `xor(list...)`. The repair 882f16fab is not in this join, because it changes a source of the compiler, so the join would need a new seed and a new complete run. The fifth and the sixth join have the repair. The text for the land of the fourth join names the fault. The third join does not have it.
 
 ## 9. The sixth join on 2027-01-01
 
@@ -464,5 +465,13 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | test files 14 of 15 | `StopTest`: `fetch` of a value that is no task gives the value since 086099fc0, and the test had it as an example of a stop | ac7961e7d | `StopTest` |
 | test files 15 of 15 | `ParseCodeTest`: `is_same_tree` was in a file that the parser as a library does not have | e640f9f2e | `ParseCodeTest` |
 | `reader` with `program-changes` | `[a... + c]`, as in test files 9 | 8fbfad39a | `ReaderComparisonTest` |
+
+**Three more faults of 2027-01-01.**
+
+| Fault | What occurs | State |
+| --- | --- | --- |
+| 671 | after a rename of a field of a struct with a type parameter, old code that still runs throws a `FieldError` for a value of an open type. The parts 051a94401 and c45f6b742 made it | open. The final seed of the sixth join waits for its repair |
+| 674 | a call of a value, such as `f(7, 2)`, ends the run when an own method of the function with the same count of arguments gives no value, also when another method takes the values. It is the rule of decision 131 | a limit in `language.md`. Nothing is built |
+| 675 | `xor(a, b, c)` was an error, and Julia computes `xor(xor(a, b), c)` | the checker joins the values when no own method takes all of them. Test: `LanguageListTest` |
 
 **How the list of the near files of a change is made now.** Six of these files were red because no list of near files had them. So the list has each test file that names a changed function or a changed field of an answer. It has `ParseCodeTest` for each change of a file that the parser as a library uses. For each changed test in Giulia, such as `LoadTest.gl`, it has the file that runs this test, such as `ServerSaveProgramTest`.

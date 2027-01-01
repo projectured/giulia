@@ -5636,6 +5636,13 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
             add_check_error!(checker, node, "`round` needs 1 or 2 values, as in `round(x)` and `round(Int, x)`")
             return 0
         end
+    elseif joins_values(node.name) && length(types) > 2
+        # No method takes all the values, so `xor(a, b, c)` is `xor(xor(a, b), c)`.
+        while length(node.children) > 2
+            join_first_values!(node)
+            node.children[1].number = node.number
+        end
+        return find_language_method_type!(checker, node)
     elseif count != length(types)
         needed = " values"
         if count == 1
