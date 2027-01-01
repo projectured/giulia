@@ -68,6 +68,15 @@ function show_sorted_names(bound::BoundProgram, names::Vector{Int})
     return sort_shown_texts(texts)
 end
 
+# Texts with the long numbers of things, as a person reads them, in the order of these names.
+function show_sorted_texts(bound::BoundProgram, texts::Vector{String})
+    shown = String[]
+    for text in texts
+        push!(shown, show_names(bound, text))
+    end
+    return sort_shown_texts(shown)
+end
+
 # How an answer names a thing, before it gets its names: a method as `wrap(Int)`, and a field as `State.speed`. The line of a function has the name of the
 # function, also when it has a set and so a slot of its own.
 function get_thing_slot(bound::BoundProgram, index::Int)
