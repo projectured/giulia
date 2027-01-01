@@ -159,7 +159,7 @@ function compare_histories(random, count)
     state, before = draw_state(random, first(ITEM_NAMES)), String[]
     mktempdir() do folder
         for steps in Iterators.partition(1:count, STEPS_OF_A_SERVER)
-            with_new_server(folder) do send
+            with_new_server(folder; seed = draw_server_seed(random)) do send
                 first(steps) == 1 && send("branch", "empty", "main")
                 answer = set_state(send, "main", state)
                 for step in steps

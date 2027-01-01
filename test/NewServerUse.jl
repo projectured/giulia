@@ -39,6 +39,12 @@ function start_new_server(folder; seed = 0, settings = get(ENV, "GIULIA_SETTINGS
     return process
 end
 
+"""
+The seed of a server for a round of a random comparison. The new things of the round then have the same long numbers each time. It comes from a copy of `random`, so it changes no other random
+part of the round.
+"""
+draw_server_seed(random) = rand(copy(random), 1:1_000_000)
+
 "The numbers of the processors that this process can use."
 function list_processors()
     words = split(only(filter(startswith("Cpus_allowed_list:"), readlines("/proc/self/status"))))[2]

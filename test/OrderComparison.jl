@@ -608,7 +608,7 @@ numbers come from `random` too, so a round has the same differences each time.
 function compare_orders(random, count)
     counts = Dict(name => 0 for name in (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :member_order, :examples, :error_in, :circles, :old_fields, :old_callers, :edits, :refused, :compiled, :same_code, :ran, :unsure, :different))
     mktempdir() do folder
-        with_new_server(folder; seed = rand(copy(random), 1:1_000_000)) do send
+        with_new_server(folder; seed = draw_server_seed(random)) do send
             send_edit(send, "branch", "texts", "main")
             send_edit(send, "set", "texts"; input = ORDER_GROUP * TEXT_FUNCTIONS)
             for index in 1:count

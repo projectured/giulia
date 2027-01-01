@@ -173,7 +173,7 @@ function compare_executables(random, count)
     folder_of_files = get(ENV, "GIULIA_EXECUTABLES", "")
     round = rand(random, UInt32)
     mktempdir() do folder
-        with_new_server(folder) do send
+        with_new_server(folder; seed = draw_server_seed(random)) do send
             for index in 1:count
                 program_text = add_text_functions(first(make_language_program(random)))
                 text = program_text * START_RUN
@@ -277,7 +277,7 @@ function compare_kept_builds(random, edit_count)
     programs = [make_started_program(random) for _ in 1:8]
     definitions = [read_definition_texts(program.text) for program in programs]
     mktempdir() do folder
-        with_new_server(folder) do send
+        with_new_server(folder; seed = draw_server_seed(random)) do send
             path = joinpath(folder, "file")
             set_program(text) = send("set", "main", "--whole"; input = text)
             function build()
@@ -365,10 +365,10 @@ function compare_after_starts(random, step_count)
     end
     mktempdir() do folder
         text = first(programs).text * tests
-        with_new_server(send -> is_good(send("set", "main"; input = text)) || error("the first program has an error:\n$text"), folder)
+        with_new_server(send -> is_good(send("set", "main"; input = text)) || error("the first program has an error:\n$text"), folder; seed = draw_server_seed(random))
         # Each start has up to three steps, so an edit can find in the store what the build of an earlier start left there.
         while step_count > 0
-            with_new_server(folder) do send
+            with_new_server(folder; seed = draw_server_seed(random)) do send
                 for _ in 1:rand(random, 1:3)
                     step_count -= 1
                     if rand(random) < 0.3
@@ -390,7 +390,7 @@ function compare_after_starts(random, step_count)
         end
         mktempdir() do new_folder
             is_built = with_new_server(send -> build(send, folder), folder)
-            is_new_built = with_new_server(send -> is_good(send("set", "main", "--whole"; input = text)) && build(send, new_folder), new_folder)
+            is_new_built = with_new_server(send -> is_good(send("set", "main", "--whole"; input = text)) && build(send, new_folder), new_folder; seed = draw_server_seed(random))
             calls = [(string(run), argument) for run in 1:3 for argument in CALL_ARGUMENTS]
             run_calls_of(path) = [run_executable(joinpath(path, "file"), call...)[1:2] for call in calls]
             is_built == is_new_built && (!is_built || run_calls_of(folder) == run_calls_of(new_folder)) || report("The file differs from that of a new store.", folder)
@@ -533,7 +533,7 @@ function compare_build_texts(random, edit_count)
     end
     write_program() = "# group main.gl\n" * join(replace(first(piece.forms), r"\bN\b" => "2") for piece in TEXT_PIECES if piece.slots != ["add_one(Int)"]) * write_start()
     mktempdir() do folder
-        with_new_server(folder) do send
+        with_new_server(folder; seed = draw_server_seed(random)) do send
             path = joinpath(folder, "file")
             function build(branch, level)
                 code, answer = send("build", branch, TEXT_START, path, "--safety", level)

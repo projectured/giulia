@@ -10,7 +10,7 @@ how many of them the functions reach, each one counted for each function.
 """
 function compare_reached_parts(random, count)
     counts = Dict(name => 0 for name in (:calls, :different, :definitions, :reached))
-    with_new_server(mktempdir()) do send
+    with_new_server(mktempdir(); seed = draw_server_seed(random)) do send
         for _ in 1:count
             text, runs = make_language_program(random)
             text = TEXT_FUNCTIONS * text
@@ -64,7 +64,7 @@ many edits were made, and how many results of tests moved, with those that an er
 """
 function compare_reached_edits(random, edit_count)
     counts = Dict(name => 0 for name in (:edits, :refused, :kept, :moved, :blocked, :different))
-    with_new_server(mktempdir()) do send
+    with_new_server(mktempdir(); seed = draw_server_seed(random)) do send
         text = make_tested_program(random; condition_chance = 0.2, operation_chance = 0.3, parameter_chance = 0.5)
         code, answer = send("set", "main"; input = text)
         code == 0 || error("the server does not take the program: $answer\n$text")
