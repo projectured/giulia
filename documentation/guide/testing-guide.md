@@ -75,7 +75,7 @@ store before the files, in a process of its own ([prepare-store.jl](../../test/p
 
 - The store has the branch `server` with all files of `server/groups`. It also has the helpers of `test/server-groups` and the first file with tests there, whose run makes the machine code of the server.
 - Each program of tests is a branch that starts with `server`. The program of the compiler takes the place of the server in one edit, and the functions that both have keep their machine code.
-- The store stays in `build/store`. Its key has the texts of these files, the run process, LLVM, the processor and the settings. So only the first run after a change of one of them makes the store again.
+- The store stays in `build/store`. Its key has the texts of these files, the run process, LLVM, the processor, the settings and the server of the build. So only the first run after a change of one of them makes the store again. A build keeps the numbers of the functions of the build before it, so a build of another commit in between also makes the store again.
 - The line `the store with the server: 1.4 s, made with 562 G instructions, 80 % of the limit` shows what the store cost when it was made. The limit is 700 G (`STORE_INSTRUCTION_LIMIT`), and a run with a store over it does not pass.
 - With `--part`, all these files are in one part, because each machine makes a store of its own. This part gets half as many of the other files as each other part. Three other files stand between two
   files with the store, because each server runs its tests in as many processes as the machine has processors.

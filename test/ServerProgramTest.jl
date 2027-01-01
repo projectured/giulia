@@ -27,6 +27,10 @@ check_branch(SERVER_BRANCH, read_server_problems())
     key = compute_store_key()
     @test key == compute_store_key() && key == read_prepared("key")
     @test key != withenv(compute_store_key, "GIULIA_SETTINGS" => "copy limit=1")
+    mktempdir() do folder
+        write(joinpath(mkdir(joinpath(folder, "seed")), "source"), "a server with other numbers\n")
+        @test key != compute_store_key(folder)
+    end
     @test last(list_prepared_tests()) == "test/WholeServerTest.gl"
 end
 
