@@ -36,7 +36,8 @@ Each other closure goes on with the version of now. The same holds for a task th
 - **A small function belongs to the code of its caller,** because the compiler copies it. So a closure that calls a small function changes with it.
 - **An old closure gives an exception for a value of a new struct,** when its version has no method for it.
 - **Two closures of one place with other code are not the same** (`===`).
-- **A function as a value** goes on with the version of now, and with its last version when it is deleted.
+- **A function as a value** goes on with the version of now, and with its last version when its last method is deleted. `applicable` and `hasmethod` say the same about such a call. A function that still has a
+  method for other values gives a `MethodError`.
 
 ## When the program can not change
 
@@ -47,7 +48,7 @@ A `ChangeException` has the reason as its `message`. Nothing changed then. [The 
 | a function that waits on a stack has other code in the new version. The message names the function and the task. | try again when the function returned, for example in the next frame |
 | the program of the number does not have a function that waits. It belongs to another branch. | give the number of a version of this program |
 | the function that the file of the program starts with reaches an error in the new version, which another agent left there. The message names the definition and its errors. | repair the definition with an edit, and change to its version |
-| a struct has other fields, or other types above it. Fields in another order are other fields, and so is a field with another name, unless `giulia rename` gave it this name. A field that an edit took away and another edit wrote again is the same field. This holds for each name that the field had in a version that ran. This is also so for a struct with type parameters such as `Wrap{T}`, when only the run made its types | give the new struct another name, because the process has objects of the old one |
+| a struct has other fields, or other types above it. Fields in another order are other fields, and so is a field with another name, unless `giulia rename` gave it this name. A field that an edit took away and another edit wrote again is the same field. This holds for each name that the field had in a version that ran. This is also so for a struct with type parameters such as `Wrap{T}`, when only the run made its types | the message names a version with the struct as the objects have it. Write the struct as in this version again in the next edit, or give the new struct another name. Without this, each later version is refused too, because an edit comes on top of the one before |
 | a scoped value has another type than in a version that ran, also when a version between them did not have it | give the new constant another name, because `with` can hold a value of the old type. A definition that was deleted and written again is a new scoped value |
 | the build has no list of what its code read | build the program again |
 | a hook of new code or of an edit runs | wait for the end of this work |

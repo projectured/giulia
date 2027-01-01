@@ -266,6 +266,15 @@ end
     return ""
 end
 
+# The refusal of a version where a struct is another one. `reason` starts it, such as "the struct Square has other fields", and the values that live have the fields of `version`.
+@noinline function name_struct_refusal(reason::String, version::Int)::String
+    return combine_texts([reason, " than in version ", string(version), "; write it as in that version again in the next edit, or give the new struct another name"])
+end
+
+@noinline function get_version_of_now()::Int
+    return get_new_code().versions[get_new_code().now].program
+end
+
 @noinline function describe_exception(exception::Any)::String
     if exception isa MethodError
         return "no method"

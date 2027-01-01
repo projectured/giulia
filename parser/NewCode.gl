@@ -775,7 +775,7 @@ function add_process_slots!(new_code::NewCode, table::CodeTable, slots::Vector{I
     for slot in set.types
         reason = find_type_change!(new_code, table.version, get_process_number!(new_code, slot), slot)
         if reason != ""
-            error(combine_texts([reason, " than in the version of now"]))
+            error(reason)
         end
     end
     if length(set.numbers) > 0

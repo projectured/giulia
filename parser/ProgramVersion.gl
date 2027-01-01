@@ -317,13 +317,14 @@ function list_modified_functions(new_code::NewCode, place::Int)
     return sort_shown_texts(shown)
 end
 
-# Whether a slot has the code of a method or of a closure. The compiler makes the others, whose names start with a word, such as `select f(Any)`.
+# Whether a slot has the code of a method or of a closure. The compiler makes the others, whose names start with a word, such as `select f(Any)` and `calls Box`.
 function is_shown_function(names::TextTable, slot::Int, text::String)
     if starts_with(text, CLOSURE_TYPE_START)
         return is_closure_slot(names, slot)
     end
     space = find_byte(text, 32)
-    return is_called_slot(names, slot) && (space == 0 || space > find_byte(text, 40))
+    parenthesis = find_byte(text, 40)
+    return is_called_slot(names, slot) && parenthesis != 0 && (space == 0 || space > parenthesis)
 end
 
 # -------------------------------------------------------------------------------------------------------------- the states that a version does not share

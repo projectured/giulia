@@ -483,7 +483,7 @@ function check_struct_of_new_code()
         end
         """)
     check_text(run_text("string(make_hidden(3))", cells, 0), "Hidden(\"one\", 3)")
-    check_text(get_refusal(first), "the struct Hidden has other fields")
+    check_text(get_refusal(first), name_struct_refusal("the struct Hidden has other fields", get_version_of_now()))
     return check_text(run_text("string(make_hidden(3))", cells, 0), "Hidden(\"one\", 3)")
 end
 
@@ -563,10 +563,10 @@ function check_struct_that_changed()
     for text in ["struct Square <: Shape\n    side::Int\n    name::String\nend\n\n@noinline function make_shapes()\n    return Any[Circle(3), Square(4, \"s\")]\nend",
                  "struct Square <: Shape\n    side::Float64\nend\n\n@noinline function make_shapes()\n    return Any[Circle(3), Square(4.0)]\nend",
                  "mutable struct Square <: Shape\n    side::Int\nend\n\n@noinline function make_shapes()\n    return Any[Circle(3), Square(4)]\nend"]
-        check_text(get_refusal(make_version(text)), "the struct Square has other fields")
+        check_text(get_refusal(make_version(text)), name_struct_refusal("the struct Square has other fields", get_first_version()))
         check_text(draw_picture(), FIRST_PICTURE)
     end
-    check_text(get_refusal(make_version("abstract type Corner <: Shape end\n\nstruct Square <: Corner\n    side::Int\nend")), "the type Square has other types above it")
+    check_text(get_refusal(make_version("abstract type Corner <: Shape end\n\nstruct Square <: Corner\n    side::Int\nend")), name_struct_refusal("the type Square has other types above it", get_first_version()))
     check_text(find_wrong_code(), "")
     return check_text(draw_picture(), FIRST_PICTURE)
 end
