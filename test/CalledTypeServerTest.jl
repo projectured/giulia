@@ -138,7 +138,7 @@ end
         @test first(send("delete", "main", "getindex(Type, Vararg{Any})", "--all")) == 0
         @test list_failed(run_tests()) == ["test_pair()", "test_type()"]
         # A program can not write another method in its place, because `Int[1, 2]` would not call it.
-        for (head, body) in ("kind::Type, values..." => "return Any[1]", "kind::Type{Int}, values..." => "return [1]", "items::Vector{Int}, places..." => "return 1", "items, places..." => "return 1")
+        for (head, body) in ("kind::Type, values..." => "return Any[1]", "kind::Type{Int}, values..." => "return [1]", "kind::Type, a, b" => "return [1]", "kind::Type" => "return [1]", "items::Vector{Int}, places..." => "return 1", "items, places..." => "return 1")
             code, answer = send("set", "main", "--all"; input = "function Base.getindex($head)\n    $body\nend\n")
             @test code != 0 && contains(answer, "the method of `Base.getindex` needs an argument that takes only structs and abstract types of the program")
         end

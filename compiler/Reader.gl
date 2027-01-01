@@ -729,9 +729,13 @@ function check_language_method!(reading::Reading, node::Node)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && takes_language_call(names, node, parameters)
+    makes_list = node.name == NAME_GETINDEX && takes_type_first(node, parameters)
+    if makes_list && !makes_list_of_type(node, parameters) ||
+       !has_own_place && !makes_list && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && takes_language_call(names, node, parameters)
         advice = ""
-        if node.name == NAME_STRING
+        if makes_list
+            advice = "; the language makes the list `Item[a, b]` with a type in the text and calls no method"
+        elseif node.name == NAME_STRING
             advice = "; a method of `String` can also take a symbol, a number, a character, or an array of them that is no array of bytes"
         elseif node.name == NAME_POWER
             advice = "; a method of `Base.:(^)` can also take two numbers, of which the second one is a `Float64` or a `Float32`"
@@ -1012,7 +1016,7 @@ end
 #         return list
 #     end
 #
-# The language computes `Item[a, b]` with a type in the text and calls no method there. So each other method with a type and `values...` is refused, also one with another body: the two lists would be different.
+# The language computes `Item[a, b]` with a type in the text and calls no method there. So each other method that takes a type first is refused, also one with another body: the two lists would be different.
 function makes_list_of_type(node::Node, parameters::Vector{Node})
     arguments = node.children[1].children
     if node.name != NAME_GETINDEX || length(parameters) > 0 || length(arguments) != 2 || arguments[1].kind != NODE_TYPED_NAME || arguments[2].kind != NODE_SPLAT
@@ -1022,6 +1026,37 @@ function makes_list_of_type(node::Node, parameters::Vector{Node})
     values = arguments[2].children[1]
     return length(kind.children) == 1 && is_plain_name(kind.children[1], NAME_TYPE_TYPE) && (values.kind == NODE_NAME || values.kind == NODE_TYPED_NAME && is_plain_name(values.children[1], NAME_ANY)) &&
            length(node.children) == 3 && node.children[2].kind == NODE_NONE && only_lists_values(node.children[3], kind.name, values.name)
+end
+
+# Whether the first argument of a method takes types as values, as `kind::Type`. An argument that takes each value does not count.
+function takes_type_first(node::Node, parameters::Vector{Node})
+    arguments = node.children[1].children
+    if length(arguments) == 0
+        return false
+    end
+    first = read_argument(arguments[1])
+    return first.kind == NODE_TYPED_NAME && takes_types(first.children[1], parameters)
+end
+
+# Whether a written type is one of types as values, such as `Type`, `Type{Int}` and `DataType`, or a union or a type parameter with such a type.
+function takes_types(type::Node, parameters::Vector{Node})::Bool
+    if type.kind == NODE_NAME
+        for parameter in parameters
+            if parameter.name == type.name
+                return takes_types(parameter.children[1], parameters)
+            end
+        end
+    elseif type.kind != NODE_PARAMETERS
+        return false
+    elseif type.name == NAME_UNION
+        for member in type.children
+            if takes_types(member, parameters)
+                return true
+            end
+        end
+        return false
+    end
+    return type.name == NAME_TYPE_TYPE || is_type_of_types(type.name)
 end
 
 function is_plain_name(node::Node, name::Int)
@@ -1067,7 +1102,7 @@ function takes_language_call(names::TextTable, node::Node, parameters::Vector{No
             if node.name == NAME_WRITE
                 return length(accepted) < 2 || length(accepted) == 2 && can_have_meaning(names, NAME_WRITE, accepted, 2)
             end
-            return !makes_list_of_type(node, parameters) && (!needs_program_method(node.name, 2) || node.name == NAME_EACHINDEX)
+            return !needs_program_method(node.name, 2) || node.name == NAME_EACHINDEX
         end
         types = Int[]
         if argument.kind == NODE_NAME

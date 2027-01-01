@@ -2015,7 +2015,7 @@ wrap(Box, 1)                                        # Box{Int64}(1)
   method of the library makes the list, `Base.getindex(kind::Type, values...)`.
 - **`type[a, b]` is a list with these elements,** as in `typeof(node)[node, other]` and `kind[a, b]`. The same method of the library makes it: it takes the empty list and adds each value with `push!`, which changes the
   value into the type. A list with a type in the text, such as `Int[a, b]`, calls no method: the language computes it.
-- **A program can not write a method of its own in this place,** such as `Base.getindex(kind::Type{Item}, values...)`, or the one of the library with another body. In Julia, `Item[a, b]` calls such a method, and here it would not. So the edit
+- **A program can not write a method of its own in this place,** such as `Base.getindex(kind::Type{Item}, values...)`, `Base.getindex(kind::Type, a, b)`, or the one of the library with another body. In Julia, `Item[a, b]` calls such a method, and here it would not. So the edit
   gives the error ``the method of `Base.getindex` needs an argument that takes only structs and abstract types of the program, …``.
 - **Not in the language yet:** a list from a rule with a variable before the `[`, such as `kind[f(x) for x in items]` (``kind is a variable here``), or with a call there, such as `typeof(a)[f(x) for x in items]`
   (``only a type can stand before the `[` of a list from a rule``); a list with the elements of another one, such as `kind[values...]`; the call of a union and of a tuple type, such as `type((1, 2))` with `type = Tuple{Int,Int}`; `Tuple`, `Union`, `NamedTuple` and `Val` in the variable `kind` of `kind{V}`;

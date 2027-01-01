@@ -616,8 +616,8 @@ function test_reader_takes_the_method_of_a_list_with_a_type_of_the_run()
                      make_list_method("(type::Type, items...)", "# Each element.\nall = type[]\nfor item in items # one\n    push!(all, item)\nend\n\nreturn all")])
 end
 
-# The language computes `Int[1, 2]` without a call, so a method with another body would make another list only for some types.
-function test_reader_refuses_a_method_of_a_list_with_a_type_of_the_run_and_another_body()
+# The language computes `Int[1, 2]` and `Int[]` without a call, so another method would make another list only for a type that the run finds.
+function test_reader_refuses_each_other_method_of_a_list_with_a_type()
     cases = RefusedText[]
     for body in ["return 1", "return kind[]", "list = kind[]\nreturn list", "list = kind[]\nfor value in values\npush!(list, value)\nend\nreturn values", "list = kind[]\nfor value in values\npush!(list, list)\nend\nreturn list",
                  "list = kind[]\nfor value in values\npushfirst!(list, value)\nend\nreturn list", "list = Any[]\nfor value in values\npush!(list, value)\nend\nreturn list", "values = kind[]\nfor value in values\npush!(values, value)\nend\nreturn values",
@@ -627,7 +627,8 @@ function test_reader_refuses_a_method_of_a_list_with_a_type_of_the_run_and_anoth
         push!(cases, RefusedText(make_list_method("(kind::Type, values...)", body), 4, "needs an argument that takes only structs"))
     end
     for head in ["(kind::Type, values...)::Vector", "(kind::Type{Int}, values...)", "(kind::Type{Row}, values...)", "(kind::Type{T}, values...) where {T}", "(kind::T, values...) where {T<:Type}", "(kind, values...)", "(kind::Any, values...)", "(kind::DataType, values...)",
-                 "(kind::Union{Type,Vector{Int}}, values...)", "(kind::Type, values::Int...)", "(kind::Type, values::T...) where {T}", "(kind::Type, first, values...)", "(kind::Type = Int, values...)", "(kind::Type, values...; size = 1)"]
+                 "(kind::Type)", "(kind::Type, a)", "(kind::Type, a, b)", "(kind::Type, a::Int, b::Int)", "(kind::DataType, a, b)", "(kind::Union{Type,Row}, a, b)", "(kind::Type, a::Row)", "(::Type{Row}, a, b)", "(::Type{T}, a) where {T}",
+                 "(kind::S, a) where {T<:Type, S<:T}", "(kind::Type, a::Row, values...)", "(kind::Union{Type,Vector{Int}}, values...)", "(kind::Type, values::Int...)", "(kind::Type, values::T...) where {T}", "(kind::Type, first, values...)", "(kind::Type = Int, values...)", "(kind::Type, values...; size = 1)"]
         push!(cases, RefusedText(make_list_method(head, LIST_METHOD_BODY), 4, "needs an argument that takes only structs"))
     end
     return are_refused(cases)
