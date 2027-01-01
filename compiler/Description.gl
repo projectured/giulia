@@ -422,25 +422,39 @@ function get_list_call!(names::TextTable, name::Int, first::Vector{Int})
     return get_slot!(names, name, types)
 end
 
-# Whether a function has a method with a keyword whose first arguments can have the types `first`.
+# Whether a function has a method with a keyword whose first arguments can get values of the types `first`.
 function takes_keywords(program::Program, name::Int, first::Vector{Int})
     for method in ask_methods(program, name)
         types = find_widest_types(program, method)
-        if has_keywords(ask_tree(program, method)) && length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
+        if has_keywords(ask_tree(program, method)) && can_start_with(program, types, first)
             return true
         end
     end
     return false
 end
 
-# Whether a function has a method with `...`, or takes each count as `string` does, whose first arguments can have the types `first`.
+# Whether some values of the types `first` can be the first arguments of a method with the types `types`. The type `Wrap` of a struct stands for each type that the run makes with this name, so a method for
+# `Wrap{Float64}` takes some of these values, and the run selects with the type of the value.
+function can_start_with(program::Program, types::Vector{Int}, first::Vector{Int})
+    if length(types) < length(first)
+        return false
+    end
+    for index in 1:length(first)
+        if !can_meet(program, first[index], types[index])
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a function has a method with `...`, or takes each count as `string` does, whose first arguments can get values of the types `first`.
 function takes_each_count(program::Program, name::Int, first::Vector{Int})
     if writes_values(name) || name == NAME_PROMOTE_TYPE
         return true
     end
     for method in ask_methods(program, name)
         types = find_widest_types(program, method)
-        if find_repeated_place(program.names, types) > length(first) && fits_types(program, first, copy_first_types(types, length(first)))
+        if find_repeated_place(program.names, types) > length(first) && can_start_with(program, types, first)
             return true
         end
     end
@@ -501,7 +515,7 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
     for method in ask_methods(program, name)
         # The type of the called value does not say whether a method such as `(box::Box{T})(other::T)` takes the values, so its count is always there.
         types = find_widest_types(program, method)
-        if length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
+        if can_start_with(program, types, first)
             for count in count_required_arguments(program.names, ask_tree(program, method)):count_fixed_arguments(program.names, types)
                 add_call_count!(counts, count)
             end

@@ -232,6 +232,8 @@ with the name `Box` looks: the calls of its values, the limits of the type param
 - **A type parameter outside of its limit** stops the run with "not in the language yet", where Julia throws a `TypeError`.
 - **A made type stays** until the process ends. Only a run whose program never changes can make one: that of a test, of a call, of a profile and of an executable. The run of a program with `giulia run`
   and a request of an instance end there with "not in the language yet", and the request changes no variable.
+- **A version of a program with [new code](../parser/run-code.md#how-it-works) can name a type that the run made before,** for example in a new method `(wrap::Wrap{Float64})(size)`. The type keeps its number and its first description, and
+  a call of its values always takes the list of calls from the block `forms Box` of the version of the caller (`find_made_calls`).
 - **The run for an explanation** makes no such type, because it holds two programs, and a type can have another layout in each one. The report of `explain` then has a `note` that says this.
 - **The record of a test has a row for each made type,** which says what the type is, because the next process gives the number to another type. So the server can name the type in the rows of the selections.
 - **A test has no record when the names of its made types have more than 256 KB together** (`KEPT_NAME_LIMIT`). The server describes each type of the record again when it asks whether a result still holds, and

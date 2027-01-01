@@ -171,6 +171,26 @@ function check_calls_of_made_type()
     return check_text(run_text(call, cells, 0), "no method")
 end
 
+# The same with a method for one of the types that the run made.
+function check_calls_of_one_made_type()
+    first = change_to_text(CALLED_WRAP)
+    cells = [make_level_cell()]
+    call = "call_value(cells[1].compute(), 3)"
+    other = "call_value(wrap(hide_any('a')), 3)"
+    check_text(run_text(call, cells, 0), "no method")
+    for name in ["one", "two"]
+        change_to_text(combine_texts(["function (wrap::Wrap{Float64})(number::Int)\n    return string(\"", name, " \", number, \" \", wrap.value)\nend"]))
+        check_text(run_text(call, cells, 0), combine_texts([name, " 3 2.5"]))
+        check_text(run_text(other, cells, 0), "no method")
+    end
+    check_text(run_text("string(applicable(cells[1].compute(), hide_any(3)), applicable(cells[1].compute(), hide_any('a')), applicable(wrap(hide_any('a')), hide_any(3)))", cells, 0), "truefalsefalse")
+    change_to_text("function (wrap::Wrap{Char})(number::Int)\n    return string(number, wrap.value)\nend")
+    check_text(run_text(other, cells, 0), "3a")
+    change_and_check(first)
+    check_text(run_text(other, cells, 0), "no method")
+    return check_text(run_text(call, cells, 0), "no method")
+end
+
 # Only new code makes the value and the call, in the second version. After a way back and forth, the call is there again.
 function check_calls_of_new_code()
     first = change_to_text(CALLED_WRAP)
@@ -217,7 +237,7 @@ end
 
 const MADE_TYPE_CHECKS = Any[check_added_field_of_made_type, check_struct_alone_of_made_type, check_removed_field_of_made_type, check_field_type_of_made_type, check_good_edits_of_made_type,
                              check_renamed_made_type, check_form_after_way_back, check_fields_of_made_type, check_type_of_old_closure, check_types_around_made_type,
-                             check_made_type_of_new_code, check_calls_of_made_type, check_calls_of_new_code, check_question_about_new_call, check_constructor_of_made_type]
+                             check_made_type_of_new_code, check_calls_of_made_type, check_calls_of_one_made_type, check_calls_of_new_code, check_question_about_new_call, check_constructor_of_made_type]
 
 function run_made_type_checks()
     run_checks(MADE_TYPE_CHECKS)

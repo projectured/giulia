@@ -216,6 +216,61 @@ const SOURCES = [
             return "held"
         end
         """, "values = Any[Small(1), 2]\n    println(name_kind(hold(values[1])), name_kind(hold(values[2])))", "heldanother\n"),
+    ("a struct with a call for one type, whose type the run makes", """
+        struct Held{T}
+            value::T
+        end
+
+        @noinline function hold(value::Any)::Any
+            return Held(value)
+        end
+
+        @noinline function (held::Held{Small})(text::Any)
+            return string("held ", text)
+        end
+        """, "values = Any[Small(1), 2]\n    print(hold(values[1])(values[2]), applicable(hold(values[1]), 3), applicable(hold(values[2]), 3), \"\\n\")", "held 2truefalse\n"),
+    ("a struct with a call for one type and a call for each type, whose type the run makes", """
+        struct Held{T}
+            value::T
+        end
+
+        @noinline function hold(value::Any)::Any
+            return Held(value)
+        end
+
+        @noinline function (held::Held{Float64})(number::Int)
+            return string("held ", held.value, number)
+        end
+
+        @noinline function (held::Held)(text::String)
+            return text
+        end
+        """, "values = Any[2.5, 2]\n    println(hold(values[1])(values[2]))", "held 2.52\n"),
+    ("a struct with a call for each type, and another function with a method for one type, whose type the run makes", """
+        struct Held{T}
+            value::T
+        end
+
+        @noinline function hold(value::Any)::Any
+            return Held(value)
+        end
+
+        @noinline function (held::Held)(number::Int)
+            return string("number ", number)
+        end
+
+        @noinline function (held::Held)(text::String)
+            return text
+        end
+
+        @noinline function name_kind(held::Held{Float64})
+            return "real"
+        end
+
+        @noinline function name_kind(held::Held)
+            return "another"
+        end
+        """, "values = Any[2.5, 2]\n    println(name_kind(hold(values[1])), name_kind(hold(values[2])), hold(values[1])(values[2]))", "realanothernumber 2\n"),
     ("an array whose type the run makes", """
         function name_kind(value::Vector{Small})::String
             return "list"

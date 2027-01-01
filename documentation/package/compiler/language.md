@@ -2044,6 +2044,8 @@ end
 - **The name before the type is the value itself.** It is an argument that stands before the others. `(::AtLeast)(value)` has no name for it.
 - **The type is one struct or one abstract type of the program,** also with braces. `(shape::Shape)(factor)` holds for each struct below `Shape`. `Any`, `Function`, `Vector{Int}`
   and a union are refused.
+- **A method for one type with braces** also takes a value whose type only the run made. With `(wrap::Wrap{Float64})(size::Int)`, the call `make_wrap(2.5)(3)` runs this method, also when `make_wrap(value::Any)` only
+  gives `Wrap(value)`. `make_wrap('a')(3)` throws a `MethodError`, as in Julia.
 - **The rest is a method as each other one:** default values, keywords, conditions, `declares`, `@noinline`, the selection of the method with the fewest types, and an error for two methods without a winner.
 - **`struct AtLeast <: Function`** is allowed. Only such a struct fits an argument `test::Function`. Each struct with a method of its call fits an argument without a type.
 - **The result.** When the compiler knows that the value is a struct, or a value of an abstract type of the program, the result has the type of the methods, and the check refuses a call that no method can take. A
