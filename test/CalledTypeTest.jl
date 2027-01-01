@@ -371,6 +371,55 @@ const TYPE_LIST_CALLS = [
     "make_with(Marked, (); level = 3)", "make_with(draw, [\"a\", 2]; color = :blue)", "make_with(draw, [\"a\", 2])", "make_with(draw, [\"a\"])", "make_with(Two, (1, 2))", "make_from(Watch([1, 2]), ())",
     "convert_list(open_value(Two), Any[1, 2.0])", "convert_list(Two, Any[1, 2.0])", "call_statement(keep_nothing, [1])", "make_from(Item, [1])", "make_from(Watch(Int[]), (1, 2, 3))"]
 
+# A variable that a closure shares lies in a box. No program can call the type of the box, so the change of an open value into the type of the variable is never a part of the program. For a
+# `Vector{<:Vertex}`, it is an error, because the own conversion needs this type as a value.
+const SHARED_TYPES = TYPE_CALLERS * """
+    abstract type Part end
+    abstract type Cell end
+    struct Plain <: Cell
+        size::Int
+    end
+    struct Vertex{A<:Cell,B<:Cell} <: Part
+        first::A
+        second::B
+    end
+    struct Listed
+        items::Vector{Any}
+    end
+    function Base.convert(type::Type{V}, list::Listed)::Any where {V<:AbstractVector}
+        return [item for item in list.items]
+    end
+    function Base.convert(type::Type{T}, list::Listed)::Any where {T<:Part}
+        return list.items[1]
+    end
+    function copy_cell(cell)
+        kind = typeof(cell)
+        return kind(cell.size)
+    end
+    function pass_list(list::Vector{<:Vertex})
+        return list
+    end
+    function pass_part(part::Union{Nothing,Vertex{<:Cell,<:Cell}})
+        return part
+    end
+    function share_list(items)
+        found = pass_list(items)
+        read(place) = found[place].second.size
+        found = pass_list([Vertex(Plain(1), copy_cell(item.first)) for item in items])
+        return open_value(read)(1)
+    end
+    function share_part(item)
+        found = pass_part(nothing)
+        put() = (found = pass_part(Vertex(copy_cell(item.second), item.first)); nothing)
+        open_value(put)()
+        return string(found.first.size, found.second.size)
+    end
+    """
+
+@testset "the box of a shared variable is no type that the run can call" begin
+    @test compare_type_calls(SHARED_TYPES, ["share_list([Vertex(Plain(5), Plain(6))])", "share_part(Vertex(Plain(5), Plain(6)))"]) == []
+end
+
 @testset "a type as a function with keywords and with a list" begin
     @test compare_type_calls(KEYWORD_CALLERS, TYPE_KEYWORD_CALLS; library = CALL_LIBRARY) == []
     @test compare_type_calls(LIST_CALLERS, TYPE_LIST_CALLS) == []
