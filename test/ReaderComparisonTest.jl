@@ -211,6 +211,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
                    for rest in ("", ".b", "[1]", "(c)", ".(c)", " .+ 1", " do x\n x\nend", "...", "^2", ".^2", "::Int")]
     dotted = ["function f(a, b, c)\n x = $part\n return x\nend" for part in [first_parts; second_parts; third_parts]]
     dotted = [dotted; ["function f(a, b, c)\n x = $part\n return x\nend" for sign in ("+", "-", "*", "<", "&", "^") for part in ("[a .$(sign)b]", "[a .$sign b]", "[a, .$(sign)b]", "[a.$(sign)b, c]", "(.$sign)(a, b)", "f(.$sign, a)", "f(a .$sign b, c)", "f(a .$sign b; c)", ":(a .$sign b)", "a[b .$sign c]", "b ? a .$sign b : c", "\"\$(a .$sign b)\"")]]
+    # `.+(a, b, c)` is one call with three elements, also in the text `(+).(a, b, c)`.
+    calls = (".+(a, b, c)", "(+).(a, b, c)", ".*(a, b, c, 4)", "(*).(a, b, c, 4)", "a .+ b .+ c", ".+(a .+ b, c, a)", "a .+ .*(a, b, c)", ".+(+(a, b, c), b, c)")
+    @test compare_readers("function f(a, b, c)\n return $call\nend" for call in calls) == (; accepted = length(calls), rejected = 0, stricter = 0, different = 0)
     result = compare_readers(dotted)
     @test result.different == 0 && result.accepted > 1000
     # The same for a task without parentheses, whose value ends at a space before the first comma and behind it.
