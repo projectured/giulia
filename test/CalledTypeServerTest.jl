@@ -366,6 +366,60 @@ end
     end
 end
 
+# The plan of the tests asks for the constructors after the write of the edit. The process that runs the tests stores these answers with the results, so a server that starts later does not compute them again.
+@testset "a server that starts after an edit takes the codes that the tests of the edit needed from the store" begin
+    text = """
+        struct Label
+            text::String
+        end
+        function make_item(type, value)
+            return type(value)
+        end
+        function test_item()
+            type::Any = Label
+            return make_item(type, "a") isa Label
+        end
+        """
+    folder = mktempdir()
+    code = Giulia.CompilerInJulia.ASK_CODE
+    send_edit(input) = with_new_server(send -> send("set", "main"; input), folder)
+    list_codes(table) = run_store_query(folder, "SELECT texts.text, $table.answer FROM $table JOIN texts ON texts.number = question / 64 WHERE question % 64 = $code AND texts.text LIKE 'calls of %'")
+    @test first(send_edit(text)) == 0
+    @test isempty(list_codes("states"))
+    records = list_codes("records")
+    @test !isempty(records)
+    # Each answer gets a text that no server computes: when the next state has it, the answer comes from the store.
+    changed = map(records) do (name, answer)
+        run_store_query(folder, "INSERT INTO texts (hash, text) SELECT 0, text || '; from the store' FROM texts WHERE number = $answer")
+        number = only(run_store_query(folder, "SELECT MAX(number) FROM texts"))[1]
+        run_store_query(folder, "UPDATE records SET answer = $number WHERE answer = $answer AND question % 64 = $code")
+        return [name, number]
+    end
+    # The first edit after the start has the plan that reads the answers, and the second one writes their states.
+    with_new_server(folder) do send
+        for name in ("test_other", "test_last")
+            @test first(send("set", "main"; input = "function $name()\n    type::Any = Label\n    return make_item(type, \"b\") isa Label\nend\n")) == 0
+        end
+    end
+    @test sort(list_codes("states")) == sort(changed)
+    # An edit that the branch refuses because of its tests leaves records too. The same edit again finds them, and `collect` deletes them.
+    with_new_server(folder) do send
+        @test first(send("set", "main"; input = "struct Other{T}\n    part::T\nend\n")) == 0
+        @test first(send("branch-settings", "main", "tests=no-worse")) == 0 && first(send("collect")) == 0
+        count_records() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM records")))
+        function refuse_edit()
+            code, answer = send("set", "main"; input = "function test_item()\n    type::Any = Other\n    return make_item(type, 1) isa Label\nend\n")
+            return code == 1 && contains(answer, "\"refused\"")
+        end
+        kept = count_records()
+        @test refuse_edit() && count_records() > kept
+        refused = count_records()
+        @test refuse_edit() && count_records() == refused
+        @test first(send("collect")) == 0 && count_records() == kept
+    end
+    @test list_missing_readers(folder) == []
+end
+
 const LIBRARY_TYPES = """
     function open_value(value)::Any
         return value
