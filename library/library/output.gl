@@ -42,6 +42,11 @@ function sprint₅₇₉₄(write_values::Function, value, other, third; context
     return String(Base.take!(buffer))
 end
 
+# The language computes `repr(value)`, and `repr(value; context = io)` with the keys of an `IO`. This method takes the contexts that `sprint` takes too.
+function Base.repr(value; context)::String
+    return sprint(show, value; context)
+end
+
 function add_context₅₇₉₅(output::IO, context::Nothing)::IO
     return output
 end
@@ -209,4 +214,32 @@ function write_styled_lines₅₈₉₇₄(io::IO, text::String, start::String, 
     end
     print(io, String(Base.take!(buffer)))
     return nothing
+end
+
+# A value whose print is its content, `Docs.Text` of Julia. A function as the content gets the output and writes to it.
+mutable struct Text₅₉₀₁₀{T}
+    content₅₉₀₁₁::T
+end
+
+function Base.print(io::IO, text::Text{T})::Nothing where {T}
+    print(io, text.content)
+    return nothing
+end
+
+function Base.print(io::IO, text::Text{F})::Nothing where {F<:Function}
+    text.content(io)
+    return nothing
+end
+
+function Base.show(io::IO, text::Text{T})::Nothing where {T}
+    print(io, text)
+    return nothing
+end
+
+function Base.:(==)(one::Text{T}, other::Text{T})::Bool where {T}
+    return one.content == other.content
+end
+
+function Base.hash(text::Text{T}, seed::UInt64)::UInt64 where {T}
+    return hash(Text{T}, hash(text.content, seed))
 end

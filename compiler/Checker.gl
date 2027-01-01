@@ -5957,16 +5957,22 @@ function make_shown_part(checker::FunctionChecker, value::Node, type::Int)
 end
 
 # `repr(x)` is the text of `show(io, x)`: a text of one part for a plain value, and a call of the method `language repr(T)` for each other value. With the keyword
-# `context`, it is a call of a method with two values.
+# `context` and an `IO` or `nothing` as its value, it is a call of a method with two values. Each other context, such as `:limit => true`, goes to the method with this keyword that the
+# library has, because the language knows no pair.
 function find_repr_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     type = find_value_type!(checker, node.children[1])
-    if length(node.children) == 2
+    has_methods = length(ask_methods(checker.program, NAME_REPR)) > 0
+    if has_methods && length(node.children) == 2 && get_text(names, node.children[2].name) != "context"
+        return find_method_call_type!(checker, node)
+    elseif length(node.children) == 2
         context = get_argument(node.children[2])
         context_type = find_value_type!(checker, context)
         needed = make_union_type(names, [NAME_NOTHING_TYPE, NAME_IO])
         if type == 0 || context_type == 0
             return NAME_STRING
+        elseif has_methods && !is_subtype(checker.program, context_type, needed)
+            return find_method_call_type!(checker, node)
         elseif !is_subtype(checker.program, context_type, needed)
             add_check_error!(checker, context, combine_texts(["the `context` of a `repr` is an `IO`, as in `IOContext(IOBuffer(), :limit => true)`, or `nothing`, ",
                 describe_value(checker, context), " gives ", get_text(names, context_type)]))

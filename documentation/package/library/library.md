@@ -100,7 +100,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `haskey` | an output and a key |
 | | `printstyled` | an output and values, or only values for `stdout`, with the keywords `color`, `bold`, `italic`, `underline`, `blink`, `reverse` and `hidden`. Only [an output with the key `:color`](#texts-with-a-color) gets the codes of a terminal. |
 | | `sprint` | a function that takes an output and no value more, or one, two or three, with the keywords `context` and `sizehint`. `context` is an output with keys, a pair such as `:limit => true`, a tuple of such pairs, or `nothing`. |
+| | `repr` | the keyword `context` with each value that `sprint` takes there, as in `repr(value; context = :limit => true)`. The language itself computes `repr(value)` and a `context` that is an output. |
 | | `summary` | [a value](#texts-from-other-values), alone or with an output before it. The groups of the sets and of the dictionaries have the methods for them. |
+| | `Text(content)` | a value whose print is its content, with `==` and `hash`. `string`, `print` and `show` give `string(content)`. A function as the content gets the output and writes to it. In Julia, it is also `Base.Text`. |
 | [library/list.gl](../../../library/library/list.gl) | `size`, `length`, `firstindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash` | [each list](#the-functions-for-each-list): a `Vector`, and an own type below `AbstractVector` |
 | | `copymutable` | each list, for which it gives an array with the same items |
 | | `firstindex`, `lastindex`, `collect` | a text or a part of a text |

@@ -1391,7 +1391,7 @@ end
 | `IOContext(io)` | an output that writes to `io` and has its keys |
 | `Base.get(io, key, default)` | the value of the key, with the type `Any`. An output without keys gives `default`. |
 | `for (key, value) in io.dict` | each pair of an `IOContext`, the newest one first |
-| `repr(value; context = io)` | the text of `show` with the keys of `io`. `nothing` stands for no keys. |
+| `repr(value; context = io)` | the text of `show` with the keys of `io`. `nothing` stands for no keys. A pair such as `:limit => true`, or a tuple of pairs, needs the [library](../library/library.md#what-it-has). |
 
 - **An output can have an open type,** as the `io` of `sprint(io -> show(IOContext(io, :limit => true), value))`. A value that is no `IO` then throws the `MethodError` of Julia, after the call computed the value of each key. The `args` of
   this exception have each key and its value, where Julia has the pair.
@@ -1983,7 +1983,8 @@ make_feed(; now = time) = Feed(now)
 
 - **The call of such a value is the call of the function by its name,** with the same result and the same exceptions. A method such as `call(change, item) = change(item)` takes it, and so does a field `now::Function`.
 - **Another count of values** is an error of the edit when the compiler knows the function, as in ``f = typeof`` and then `f(1, 2)`. Else the call throws a `MethodError`. For `typeof`, `throw`, `getfield`, `setfield!` and `isdefined`, Julia throws an `ArgumentError` there.
-- **The call of such a value takes no keyword.** `string(number; base = 16)` and `repr(value; context = io)` need the name of the function.
+- **The call of such a value takes no keyword.** `string(number; base = 16)` needs the name of the function. Only `repr` takes its keyword there, as in `invokelatest(repr, value; context = :limit => true)`, when the
+  program has the library. Another keyword then throws an `UndefKeywordError` for `context`, where Julia throws a `MethodError`.
 - **A function that needs a value of an exact type is no value yet:** `schedule`, `sleep`, `errormonitor`, `rand`, `parse`, `tryparse`, `reinterpret`, `with`, `hasmethod`, `invoke`, and the functions for the memory of C. Write a closure, such as `task -> schedule(task)`
   or `text -> parse(Int, text)`.
 
@@ -4160,7 +4161,8 @@ Each of them has a plan:
 - `print(a, b)` and `println(a, b)` without an output write all texts in one piece. So when an own `show` throws, nothing of the call goes out, and when it prints a line itself, this line comes before the
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.
 - `IOBuffer` takes no keyword, such as `read` or `sizehint`.
-- `repr(value; context = :limit => true)` is refused, because the `context` of `repr` is an `IO`. A program writes `context = IOContext(IOBuffer(), :limit => true)`, or `sprint(show, value; context = :limit => true)`. In the same way, `IOContext(io, pair)` and `with(f, pair)` need the sign `=>` in their brackets.
+- A method of `repr` is refused, but for the one of the library, which takes each value and needs the keyword `context`. The language computes each `repr(value)`, so a method for one type would say nothing about these calls.
+- `IOContext(io, pair)` and `with(f, pair)` need the sign `=>` in their brackets.
   When only the run knows that a value is a pair, `IOContext(io, value)` ends the run.
 - `show` as a value takes an output and one value, so `f(value)` with `f = show` is refused. When only the run knows that `f` is `show`, such a call ends the run, and no `catch` takes this end.
 - `print` and `println` as values give no value, as each call of them. So `map(println, items)` ends the run, where Julia gives a list of `nothing`. Write `foreach(println, items)`.

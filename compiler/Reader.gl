@@ -620,7 +620,7 @@ function check_definition_parts!(reading::Reading, node::Node)
         add_error!(reading, node.line, describe_language_name(reading.names, node.name))
     elseif node.name >= FIRST_VALUE && node.name <= LAST_VALUE
         add_error!(reading, node.line, combine_texts([name, " is a value of the language"]))
-    elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION && node.name != NAME_CCALL || is_form_name(node.name) && node.kind != NODE_FUNCTION
+    elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION && node.name != NAME_CCALL && !(node.kind == NODE_FUNCTION && takes_keyword_methods(node.name)) || is_form_name(node.name) && node.kind != NODE_FUNCTION
         add_error!(reading, node.line, describe_language_name(reading.names, node.name))
     elseif node.kind == NODE_CONSTANT && is_julia_name(name)
         add_error!(reading, node.line, combine_texts(["a constant can not have the name ", name, ", because Julia uses it"]))
@@ -647,6 +647,9 @@ function check_definition_parts!(reading::Reading, node::Node)
         check_struct_fields!(reading, node)
     elseif node.kind == NODE_FUNCTION || is_computed_constant(node)
         check_function_definition!(reading, node)
+        if takes_keyword_methods(node.name)
+            check_keyword_method!(reading, node)
+        end
     elseif is_scoped_value(node) && node.children[1].children[1].kind == NODE_TYPED_VALUE
         check_type!(reading, node.children[1].children[1].children[2])
     end
@@ -715,6 +718,24 @@ function check_precompile_types!(reading::Reading, node::Node)
     for index in 2:length(arguments)
         check_type!(reading, arguments[index].children[1])
     end
+end
+
+# The language computes each call of `repr` without a keyword, and it knows no method for it. So the method of the library needs the keyword and takes each value: a method for some values would say nothing
+# about these calls, and `repr(value)` and `repr(value; context = io)` could then give two texts for one value.
+function check_keyword_method!(reading::Reading, node::Node)
+    values = Node[]
+    for argument in node.children[1].children
+        if argument.kind != NODE_KEYWORD
+            push!(values, argument)
+        end
+    end
+    takes_each = length(values) == 1 && (values[1].kind == NODE_NAME || values[1].kind == NODE_TYPED_NAME && is_plain_name(values[1].children[1], NAME_ANY))
+    if takes_each && find_missing_keyword(list_keywords(node), Int[]).kind != NODE_NONE
+        return
+    end
+    name = get_text(reading.names, node.name)
+    add_error!(reading, node.line, combine_texts(["the language computes each `", name, "` without a keyword, so a method of it takes each value and needs a keyword without a default value, as in `function Base.",
+        name, "(value; context)`"]))
 end
 
 # A method of a function of the language takes no call that the language computes, so no edit changes what `1 + 2` or `values[1]` means. A method that accepts only structs and abstract
@@ -1286,7 +1307,12 @@ end
 
 # Whether the methods of a function have a `Base.` before the name, which is then the same in each program: a function of the language that takes methods, or the function of a form.
 function has_base_methods(name::Int)
-    return takes_methods(name) || is_form_name(name)
+    return takes_methods(name) || takes_keyword_methods(name) || is_form_name(name)
+end
+
+# Whether the language computes each call of its function without a keyword, and a method of the library takes the others: `repr(value; context = :limit => true)`.
+function takes_keyword_methods(name::Int)
+    return name == NAME_REPR
 end
 
 # Whether a name is that of an array, whose methods make an array from another value: `Array`, `Vector` for the one with one dimension, or `Matrix` for the one with two.
@@ -3388,7 +3414,7 @@ function read_call_keywords!(reading::Reading, node::Node)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
             elseif is_list_of_names(child) && is_language_name(node.name)
                 add_code_error!(reading, child, combine_texts(["the call of `", get_text(reading.names, node.name), "` with keywords from a value is not in the language yet; write each keyword"]))
-            elseif takes_no_keyword(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_RUN_IN_ARENA && node.name != NAME_REPR && node.name != NAME_STRING_CALL && !is_parse_name(node.name) || is_name_of_new(reading.names, node.name)
+            elseif takes_no_keyword(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_RUN_IN_ARENA && node.name != NAME_STRING_CALL && !is_parse_name(node.name) || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -3406,10 +3432,10 @@ function read_call_keywords!(reading::Reading, node::Node)
     end
 end
 
-# Whether a function belongs to the language and no own method of it can have a keyword. `schedule`, `repr`, `string`, `parse` and `tryparse` have keywords of the language, which only a call by the name
+# Whether a function belongs to the language and no own method of it can have a keyword. `schedule`, `string`, `parse` and `tryparse` have keywords of the language, which only a call by the name
 # takes.
 function takes_no_keyword(name::Int)
-    return is_language_name(name) && (!takes_methods(name) || name >= FIRST_SIGN || is_shown_name(name) || is_property_name(name) || lists_properties(name))
+    return is_language_name(name) && !takes_keyword_methods(name) && (!takes_methods(name) || name >= FIRST_SIGN || is_shown_name(name) || is_property_name(name) || lists_properties(name))
 end
 
 # Whether a keyword is a list with names, as `options...` in `draw(text; options...)`.
