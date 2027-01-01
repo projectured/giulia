@@ -166,19 +166,19 @@ function explain_random_faults(show_report, server, ask, random, count)
     return reports, hidden_count
 end
 
-# One of so many functions of the compiler gets a change without an effect.
+# One of so many functions of the compiler gets a change without an effect. So many rounds with seeds in a row change each function one time.
 const HARMLESS_STEP = 4
 
 """
 Change many functions of the compiler without an effect, and a test so that it fails. The report must name only the test. An array more in a
-function gives the objects of the two runs other places, and each call of the function is compared. Return how many functions changed, and whether
-the report names something else.
+function gives the objects of the two runs other places, and each call of the function is compared. `seed` says with which function the change starts. Return
+how many functions changed, and whether the report names something else.
 """
-function check_harmless_change(random)
+function check_harmless_change(seed)
     definitions = filter(definition -> startswith(definition.text, "function"), read_definitions(CompilerInJulia.SOURCE))
     # The array comes after the signature, which can take more than one line, and after the conditions, which stand at the start of the body.
     parts = [replace(definition.text, r"\)(::[^\n]*)?\n(?: +(?:requires|provides)\([^\n]*\n)*" => start -> start * "    unused_array = [0]\n"; count = 1)
-             for definition in definitions[rand(random, 1:HARMLESS_STEP):HARMLESS_STEP:end]]
+             for definition in definitions[mod1(seed, HARMLESS_STEP):HARMLESS_STEP:end]]
     answer = with_tested_compiler() do server, ask
         # The server has the program checked. A check in new questions would hold the compiler a second time.
         test = make_named_program(get_branch_state!(server, "main").checked).definitions["test_example()"].text

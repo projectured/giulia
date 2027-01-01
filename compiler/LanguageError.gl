@@ -143,7 +143,7 @@ function find_language_error(program::Program, start::Int)::String
             if program.worker.needed != 0
                 return ""
             elseif text != ""
-                answer = read_function_answer(program, text)
+                answer = read_function_calls(program, text)
                 if length(answer.error_messages) > 0
                     return answer.error_messages[1]
                 end

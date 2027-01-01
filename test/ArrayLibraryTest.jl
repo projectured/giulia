@@ -14,7 +14,7 @@ in_two_values(body) = "function f(a, b)\n $body\n return a\nend"
 
 "The bodies in which both readers take a text. The text behind it is the one of the store, or the same one."
 const ARRAY_BODIES = [
-    "x = a in b", "x = (a in b)" => "x = a in b", "x = a in\n b" => "x = a in b", "x = (a\n in b)" => "x = a in b", "x = in(a, b)" => "x = a in b", "x = (in)(a, b)" => "x = a in b",
+    "x = a in b", "x = (a in b)" => "x = a in b", "x = a in\n b" => "x = a in b", "x = (a\n in b)" => "x = a in b", "x = in(a, b)" => "x = a in b", "x = (in)(a, b)" => "x = a in b", "x = in(a)", "x = in(b)(a)",
     "x = in", "x = f(in, a)", "x = [in, +]", "x = (in) === f", "x = f(; b = in)", "x = (a in b) in a", "x = a in (b in a)", "x = (a in b) == a", "x = a == (b in a)",
     "x = a in b |> a", "x = (a in b) |> a", "x = !(a in b)", "x = !in(a, b)" => "x = !(a in b)", "x = !a in b", "x = -a in b", "x = a + b in a", "x = a in b + a", "x = a && b in a",
     "x = (a && b) in a", "x = a in b || a", "x = a in [1, 2]", "x = a in b && a in a", "x = [a in b]", "x = a in y -> y" => "x = a in (y -> y)", "x = y -> y in a", "x = (a in b).c",
@@ -37,10 +37,10 @@ const WRONG_ARRAY_BODIES = ["x = \"\$in\"", "a == b && a in b", "for i in a in b
     methods = ["function Base.$name(a::Row, b)::Bool\n return true\nend" for name in ("in", ":in", ":(in)")]
     @test compare_readers(methods) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
     @test all(text -> print_text(text) == "function Base.in(a::Row, b)::Bool\n    return true\nend\n", methods)
-    for body in ("x = in(a)", "x = in(a, b, a)", "x = in()")
+    for body in ("x = in(a, b, a)", "x = in()")
         @test only(find_messages(in_two_values(body))) |> endswith("`in` needs two values")
     end
-    @test only(find_messages("function Base.in(a)\n return 1\nend")) |> endswith("a method of `Base.in` has two arguments, as the operator")
+    @test only(find_messages("function Base.in(a, b, c)\n return 1\nend")) |> endswith("a method of `Base.in` has one or two arguments, as the operator")
     @test only(find_messages(in_two_values("a in b"))) |> contains("nothing uses this value")
     # A long line ends behind the operator.
     for length in (Compiler.LINE_LIMIT, Compiler.LINE_LIMIT + 1)

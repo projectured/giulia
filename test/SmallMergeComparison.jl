@@ -38,7 +38,7 @@ find_start_texts(programs, source, target, name) = [get_text(programs, number, n
 
 """
 A small merge in the model, before its conflicts: the source and the target, the functions that it looks at, those that the command named, or `nothing` with
-`--known`, and those that get the version of the source in each case.
+`--known`, those that get the version of the source in each case, and those that only the source has and that the merged ones reach (`find_reached`).
 """
 struct ModelMerge
     source::Int
@@ -46,20 +46,27 @@ struct ModelMerge
     names::Vector{Symbol}
     only::Union{Nothing,Vector{Symbol}}
     taken::Set{Symbol}
+    reached::Vector{Symbol}
 end
 
 "Find what a merge of some functions looks at. With `has_used`, it takes also what they use and the target does not have, and what this uses."
 function make_model_merge(programs, source, target, only, has_used, is_replaced)
     is_new(name) = any(!=(get_text(programs, source, name)), find_start_texts(programs, source, target, name))
     names = something(only, filter(is_new, intersect(keys(programs[source].texts), keys(programs[target].texts))))
-    merge = ModelMerge(source, target, sort!(collect(names)), only, Set{Symbol}())
+    merge = ModelMerge(source, target, sort!(collect(names)), only, Set{Symbol}(), Symbol[])
     for name in names
         from, starts = get_text(programs, source, name), find_start_texts(programs, source, target, name)
         is_replaced && from != get_text(programs, target, name) && any(!isnothing, [from; starts]) && push!(merge.taken, name)
     end
+    # When only the target changed the function, its version stays.
+    comes_from_source(name) = name in merge.taken || get_text(programs, source, name) == get_text(programs, target, name) || is_new(name)
+    users = find_reached(programs[source].texts, filter(comes_from_source, list_starts(merge)))
+    append!(merge.reached, filter(name -> haskey(users, name), find_absent(programs, source, target, names)))
+    for name in (has_used ? merge.reached : [])
+        union!(merge.taken, find_needed(programs, source, programs[target].texts, name))
+    end
     for name in (has_used ? names : [])
-        # When only the target changed the function, its version stays.
-        is_wanted = name in merge.taken || get_text(programs, source, name) == get_text(programs, target, name) || is_new(name)
+        is_wanted = comes_from_source(name)
         called = something(get_text(programs, is_wanted ? source : target, name), (; called = nothing)).called
         # The target does not know which method of `length` a call needs when it does not have the method.
         is_wanted || called === nothing || !is_length(called) || continue
@@ -67,6 +74,34 @@ function make_model_merge(programs, source, target, only, has_used, is_replaced)
     end
     append!(merge.names, sort!(collect(setdiff(merge.taken, merge.names))))
     return merge
+end
+
+"""
+The functions that only the source has and that a function of the target can use, without those that the merge brings already: each method of `length`, and what a text of the target calls. A function
+of the target still calls a function that the target deleted.
+"""
+function find_absent(programs, source, target, names)
+    texts = programs[target].texts
+    is_called(name) = any(text -> text.called == name, values(texts))
+    return sort!(filter(name -> !haskey(texts, name) && !(name in names) && (is_length(name) || is_called(name)), collect(keys(programs[source].texts))))
+end
+
+"The functions from which the server follows the uses, in its order: as the command names them, or with `--known` from the oldest one on."
+list_starts(merge) = something(merge.only, sort(merge.names; by = get_age))
+
+"The functions that some functions of a program reach, also through functions that both programs have, each one with the first function that calls it (decision 334)."
+function find_reached(texts, starts)
+    users, waiting = Dict{Symbol,Symbol}(), filter(name -> haskey(texts, name), starts)
+    listed = Set(waiting)
+    while !isempty(waiting)
+        name = popfirst!(waiting)
+        called = texts[name].called
+        (called === nothing || !haskey(texts, called) || called in listed) && continue
+        users[called] = name
+        push!(listed, called)
+        push!(waiting, called)
+    end
+    return users
 end
 
 "A called function that a program has and some texts do not have, with what it uses and they do not have, and so on."
@@ -116,6 +151,12 @@ function make_model_report(programs, merge, texts, given, source_name, target_na
         elseif sources[called] != texts[called]
             push!(get!(differ, show_name(called), Symbol[]), name)
         end
+    end
+    # A decision can give another text, which does not need what the text of the source reaches. A function that comes with the missing ones is not in the list.
+    users = find_reached(sources, filter(name -> haskey(sources, name) && get(texts, name, nothing) == sources[name], list_starts(merge)))
+    for name in setdiff(filter(name -> haskey(users, name) && !haskey(texts, name), merge.reached), needed)
+        push!(get!(missing_things, show_name(name), Symbol[]), users[name])
+        union!(needed, find_needed(programs, source, texts, name))
     end
     reaches(name) = haskey(sources, name) && (name in merged || sources[name].called !== nothing && reaches(sources[name].called))
     source_tests = filter(name -> is_test(name) && !haskey(texts, name) && !(name in merge.names) && reaches(name), collect(keys(sources)))

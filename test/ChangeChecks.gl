@@ -212,6 +212,75 @@ function check_scoped_value()
     return check_text(run_text(both, cells, 0), "level 1, LEVEL 5")
 end
 
+# A version brings a scoped value, and the next one brings another one of a new struct. Each later version keeps them, and their types can not change.
+function check_new_scoped_value()
+    first = get_first_version()
+    cells = [make_level_cell()]
+    change_to_text("const TONE = ScopedValue(3)\n\n@noinline function make_level_cell()\n    return Cell(() -> string(\"tone \", TONE[], \" level \", LEVEL[]))\nend")
+    push!(cells, make_level_cell())
+    both = "string(cells[1].compute(), \", \", cells[2].compute())"
+    check_text(run_text(both, cells, 0), "level 1, tone 3 level 1")
+    check_text(run_text(combine_texts(["with(() -> ", both, ", TONE => 8, LEVEL => 9)"]), cells, 0), "level 9, tone 8 level 9")
+    change_to_text("struct Pitch\n    high::Int\nend\n\nconst PITCH = ScopedValue(Pitch(2))\n\n@noinline function make_level_cell()\n    return Cell(() -> string(\"pitch \", PITCH[].high, \" tone \", TONE[]))\nend")
+    push!(cells, make_level_cell())
+    two = "string(cells[2].compute(), \", \", cells[3].compute())"
+    check_text(run_text(two, cells, 0), "tone 3 level 1, pitch 2 tone 3")
+    check_text(run_text(combine_texts(["with(() -> ", two, ", PITCH => Pitch(5), TONE => 8)"]), cells, 0), "tone 8 level 1, pitch 5 tone 8")
+    last = change_to_text("const TONE = ScopedValue(4)")
+    push!(cells, make_level_cell())
+    check_text(run_text("string(cells[3].compute(), \", \", cells[4].compute())", cells, 0), "pitch 2 tone 4, pitch 2 tone 4")
+    high = make_version("const TONE = ScopedValue(\"high\")")
+    refusal = "the scoped value TONE has the type Int in the program that runs, and String in this version; give the new one another name"
+    check_text(get_refusal(high), refusal)
+    # The first version has no `TONE`, and the old closures still read it.
+    change_and_check(first)
+    check_text(run_text(two, cells, 0), "tone 3 level 1, pitch 2 tone 4")
+    check_text(get_refusal(high), refusal)
+    change_and_check(last)
+    return check_text(run_text(combine_texts(["with(() -> ", two, ", TONE => 7)"]), cells, 0), "tone 7 level 1, pitch 2 tone 7")
+end
+
+# A definition that was deleted and written again is another scoped value, which can have another type. A closure of an old version reads the old one, and no `with` of new code reaches this one.
+function check_scoped_value_made_again()
+    cells = [make_level_cell()]
+    change_to_text("@noinline function make_level_cell()\n    return Cell(() -> \"no level\")\nend")
+    change_and_check(delete_definition("LEVEL"))
+    change_to_text("const LEVEL = ScopedValue(\"high\")\n\n@noinline function make_level_cell()\n    return Cell(() -> string(\"LEVEL \", LEVEL[]))\nend")
+    push!(cells, make_level_cell())
+    both = "string(cells[1].compute(), \", \", cells[2].compute())"
+    check_text(run_text(both, cells, 0), "level 1, LEVEL high")
+    return check_text(run_text(combine_texts(["with(() -> ", both, ", LEVEL => \"low\")"]), cells, 0), "level 1, LEVEL low")
+end
+
+# The type is another one in a version where nothing reads the scoped value, and the next version reads it.
+function check_scoped_value_without_reader()
+    change_to_text("@noinline function make_level_cell()\n    return Cell(() -> \"no level\")\nend")
+    get_refusal(make_version("const LEVEL = ScopedValue(\"high\")"))
+    return check_text(get_refusal(make_version("@noinline function make_level_cell()\n    return Cell(() -> string(\"LEVEL \", LEVEL[]))\nend")),
+                      "the scoped value LEVEL has the type Int in the program that runs, and String in this version; give the new one another name")
+end
+
+# Only new code reads the scoped value of a version, in a closure that stays. A version with another type is no version of this process, also after the program changed back.
+function check_scoped_value_of_new_code()
+    first = get_first_version()
+    cells = Cell[]
+    change_to_text("const TONE = ScopedValue(3)")
+    check_text(run_text("begin\n    push!(cells, Cell(() -> string(\"tone \", TONE[])))\n    cells[1].compute()\nend", cells, 0), "tone 3")
+    high = make_version("const TONE = ScopedValue(\"high\")\n\n@noinline function make_level_cell()\n    return Cell(() -> string(\"level \", TONE[]))\nend")
+    change_and_check(first)
+    check_text(get_refusal(high), "the scoped value TONE has the type Int in the program that runs, and String in this version; give the new one another name")
+    return check_text(call_cell(cells[1]), "tone 3")
+end
+
+# New code that gives the value in a `with` waits on the stack. So the program can not change to a version without this scoped value, or to one with another type.
+function check_scoped_value_of_with()
+    first = get_first_version()
+    change_to_text("const TONE = ScopedValue(3)")
+    high = make_version("const TONE = ScopedValue(\"high\")\n\n@noinline function make_level_cell()\n    return Cell(() -> string(\"level \", TONE[]))\nend")
+    return check_text(run_text(string("with(() -> string(get_refusal(", first, "), \", \", get_refusal(", high, ")), TONE => 8)"), Cell[], 0),
+                      "the code of `run_code` waits in the task 1, the code of `run_code` waits in the task 1")
+end
+
 # A function as a value has the version of now, and the last version that had it when it is gone.
 function check_deleted_function()
     first = get_first_version()
@@ -772,25 +841,34 @@ end
 
 const CHANGE_CHECKS = Any[check_change_of_function, check_program_version, check_comparison_of_codes,
                           check_change_of_copied_function, check_change_of_constant, check_change_of_struct, check_change_to_same_version, check_closure_of_version,
-                          check_constant_of_old_closure, check_same_closure, check_scoped_value, check_deleted_function, check_counts_of_function, check_call_of_type, check_task_that_starts_later,
+                          check_constant_of_old_closure, check_same_closure, check_scoped_value, check_new_scoped_value, check_scoped_value_made_again, check_scoped_value_without_reader, check_scoped_value_of_new_code, check_scoped_value_of_with, check_deleted_function, check_counts_of_function, check_call_of_type, check_task_that_starts_later,
                           check_first_call_after_change, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,
                           check_large_result_of_new_code, check_struct_of_new_code, check_function_that_waits, check_tasks_that_wait, check_struct_that_changed, check_version_of_other_branch,
                           check_hook_of_edit, check_first_call_in_hook, check_stop_of_edit, check_stop_after_store, check_branch_of_file, check_version_of_other_agent, check_stop_after_edit_of_agent]
 
-# Run each check in a copy of this process, and print one line for each one, such as `check_same_closure passed`.
 function run_change_checks()
+    run_checks(CHANGE_CHECKS)
+end
+
+# Run each check in a copy of this process, and print one line for each one, such as `check_same_closure passed`.
+@noinline function run_checks(checks::Vector{Any})
     delete_branch(FILE_BRANCH)
-    for check in CHANGE_CHECKS
+    for check in checks
         process = copy_process()
         if process == 0
-            write_text(1, combine_texts([string(check), " ", run_change_check(check), "\n"]))
+            write_text(1, combine_texts([get_check_name(check), " ", run_change_check(check), "\n"]))
             end_process(0)
         end
         code = wait_for_process(process)
         if code != 0
-            write_text(1, combine_texts([string(check), " ended with ", describe_process_end(code), "\n"]))
+            write_text(1, combine_texts([get_check_name(check), " ended with ", describe_process_end(code), "\n"]))
         end
     end
+end
+
+# The caller waits while a check changes the program. A new method of `show` gives each call of `string` with an open value other code, and then it must not be in the caller.
+@noinline function get_check_name(check::Any)::String
+    return string(check)
 end
 
 @noinline function run_change_check(check::Any)::String

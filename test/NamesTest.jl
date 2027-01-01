@@ -37,6 +37,9 @@ end
 "The texts in an expression."
 find_texts(expression) = expression isa String ? [expression] : expression isa Expr ? String[text for part in expression.args for text in find_texts(part)] : String[]
 
+"The names in an expression."
+find_symbols(expression) = expression isa Symbol ? [string(expression)] : expression isa Expr ? String[name for part in expression.args for name in find_symbols(part)] : String[]
+
 # The folder `comparison` takes definitions and test sets out of the files of this folder by their names, and no other test runs it.
 @testset "each name that a comparison with stock Julia takes from a test file is there" begin
     folder = joinpath(dirname(@__DIR__), "comparison")
@@ -47,5 +50,10 @@ find_texts(expression) = expression isa String ? [expression] : expression isa E
         file = call.args[findfirst(part -> part isa String, call.args)]
         definitions = ComparisonDefinitions.list_definitions(Meta.parseall(read(joinpath(@__DIR__, "$file.jl"), String)))
         @test (file, setdiff(find_texts(call), [file; ComparisonDefinitions.find_defined_name.(definitions)])) == (file, [])
+        # A comparison loads only the names of its list, so a constant that a definition of the list uses must be in the list too.
+        names = ComparisonDefinitions.find_defined_name.(definitions)
+        constants = names[map(definition -> Meta.isexpr(Meta.isexpr(definition, :macrocall) ? definition.args[end] : definition, :const), definitions)]
+        used = union(String[], find_symbols.(definitions[in(find_texts(call)).(names)])...)
+        @test (file, setdiff(intersect(constants, used), find_texts(call))) == (file, [])
     end
 end

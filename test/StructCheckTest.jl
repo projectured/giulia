@@ -236,7 +236,7 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
     end
     # The method makes no value of the program, also when the run checks the condition of a struct that can not change.
     function drop_quietly(stack::Stack, is_right::Bool)
-        declares(makes_nothing)
+        declares(!makes)
         stack.items[1] = 5
         if !is_right
             pop!(stack.items)
@@ -627,7 +627,7 @@ const MADE_TEXT = """
     function make_in_measure(text::String)
         count = ncodeunits(text)
         while count > 0
-            declares(ends, measure = Box(count).size)
+            declares(ends(measure = Box(count).size))
             count = count - 1
         end
         return text
@@ -689,7 +689,7 @@ end
         end
         """
     get_selecting_flags(line) = get_answer(ask_about(make_selecting_text(line)), Compiler.ASK_CHANGED_READS, "measure_list(List, Any)")
-    @test (get_selecting_flags(""), get_selecting_flags("keeps(measure, reads_only)")) == ("11", "00")
+    @test (get_selecting_flags(""), get_selecting_flags("keeps(measure, !writes)")) == ("11", "00")
 end
 
 const GIVEN_TEXT = TEXT_FUNCTIONS * """
@@ -1008,7 +1008,7 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
     end
 
     function give_meter!(meter::Meter, others::Vector{Any}, count::Int, is_given::Bool)
-        declares(makes_nothing)
+        declares(!makes)
         meter.count = count
         total = count_values(others)
         if is_given

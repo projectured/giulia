@@ -188,7 +188,7 @@ const READ_ITEMS_PROGRAM = """
         return 2
     end
     function read_items(items::Vector{T})::Int where {T}
-        declares(reads_only)
+        declares(!writes)
         return change(items)
     end
     function test_texts()
@@ -200,7 +200,7 @@ const READ_ITEMS_PROGRAM = """
 function test_error_that_one_type_brings()
     declares(outside_effect)
     server = make_test_server()
-    warning = "read_items(Vector{T}) with T = String, line 2: the compiler finds what the method changes, so this `declares` is not needed"
+    warning = "read_items(Vector{T}) with T = String, line 2: the compiler finds what the method changes, so the fact `!writes` is not needed"
     check_text(show_errors(set_main(server, READ_ITEMS_PROGRAM)), combine_texts(["test_texts(): ", warning]))
     answer = set_main(server, "function test_numbers()\n    return read_items([1]) == 1\nend")
     check_text(list_message_lines(answer), "read_items(Vector) 3, test_texts() 2")
@@ -549,6 +549,61 @@ function test_facts_of_struct_with_type_parameters()
     check_parts(ask_facts(server, "Pile"), [combine_texts(["\"conditions\": [", numbers, ", ", texts, "]"])])
     check_parts(ask_server(server, ["show", "main", "maintains(Pile{Int})"]), ["\"text\": \"maintains(Pile{Int}, pile -> length(pile.items) < 9)\""])
     check_parts(ask_server(server, ["uses", "main", "maintains(Box)"]), ["{\"slot\": \"add!(Box{#1}, #1)\", \"lines\": [\"push!(box.items, item)\"]}"])
+    end_test_server(server)
+    return true
+end
+
+# ----------------------------------------------------------------------------------------------------------- a name for a type whose values are types
+
+const NAMED_KIND_PROGRAM = """
+    abstract type Shape end
+
+    struct Dot <: Shape
+        size::Int
+    end
+
+    struct Line <: Shape
+        size::Int
+    end
+
+    function hide(value)::Any
+        return value
+    end
+
+    function find_kind(kind::Kind)
+        return "1"
+    end
+
+    function find_kind(kind)
+        return "2"
+    end
+
+    function show_kinds()
+        return string(find_kind(Dot), find_kind(Line), find_kind(Int), find_kind(Dot(1)), find_kind(1), " ", find_kind(hide(Dot)), find_kind(hide(Line)), find_kind(hide(Int)), find_kind(hide(Dot(1))),
+                      find_kind(hide(1)))
+    end
+"""
+
+# Give the branch the constant and a test with the text that stock Julia gives for it, and check that the test passes.
+function check_kind(server::TestServer, type::String, expected::String)
+    answer = set_main(server, combine_texts(["const Kind = ", type, "\n\nfunction test_kinds()\n    return show_kinds() == \"", expected, " ", expected, "\"\nend"]))
+    check_parts(answer, ["\"errors\": [], \"blocked_count\": 0, ", "\"passed\": 1, \"problems\": []"])
+end
+
+# The constant comes after the methods, changes to another type and to a type of the language, and goes away.
+function test_edits_of_name_for_type_of_type()
+    declares(outside_effect)
+    server = make_test_server()
+    check_text(show_errors(set_main(server, NAMED_KIND_PROGRAM)), "find_kind(Kind): there is no type Kind")
+    check_kind(server, "Type{Dot}", "12222")
+    check_kind(server, "Type{Line}", "21222")
+    check_kind(server, "Int", "22221")
+    check_kind(server, "Type{<:Shape}", "11222")
+    check_kind(server, "Dot", "22212")
+    check_kind(server, "Union{Int,Type{Dot}}", "12221")
+    check_kind(server, "DataType", "11122")
+    check_kind(server, "Type{Dot}", "12222")
+    check_text(hide_numbers(show_errors(change_main(server, "delete", ["Kind"], ""))), "find_kind(Kindₙ): Kindₙ was deleted")
     end_test_server(server)
     return true
 end

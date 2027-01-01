@@ -16,9 +16,11 @@ function with_server(action, folder; options...)
     end
 end
 
-"Call a function, and stop a process after a number of seconds. A test that waits for an answer that never comes must end."
-function with_time_limit(action, process, seconds = 30)
-    limit = Timer(_ -> kill(process, Base.SIGKILL), seconds)
+"""
+Call a function, and stop a process after a number of seconds. A test that waits for an answer that never comes must end. `look` runs directly before the stop.
+"""
+function with_time_limit(action, process, seconds = 30; look = () -> nothing)
+    limit = Timer(_ -> try look() finally kill(process, Base.SIGKILL) end, seconds)
     try
         return action()
     finally
@@ -70,38 +72,43 @@ function send_request(folder, arguments, input = "", limit = 30)
 end
 
 """
-The threads of each server of a folder, one in a line: its name, its state, the place in the kernel where it waits, and the time that it used, in ticks of the clock in user and in system mode. The
-time of a second look shows which threads work.
+The threads of each process of a folder, which are the server, the processes that work for its requests, and the clients. Each thread has one line: its process and the parent of it, its
+name, its state, the place in the kernel where it waits, and the time that it used, in ticks of the clock in user and in system mode. The time of a second look shows which threads work.
 """
-function describe_servers(folder)
-    servers = filter(name -> all(isdigit, name) && is_server_process(name, folder), readdir("/proc"))
+function describe_processes(folder)
+    processes = list_folder_processes(folder)
     lines = ["the load of the machine: $(strip(read("/proc/loadavg", String)))"]
-    for look in 1:2, server in servers
-        look == 2 && server == first(servers) && sleep(1)
+    for look in 1:2, process in processes
+        look == 2 && process == first(processes) && sleep(1)
         # A thread can end between two reads.
-        for thread in try readdir("/proc/$server/task") catch; String[] end
-            read_part(name) = try strip(read("/proc/$server/task/$thread/$name", String)) catch; "" end
+        for thread in try readdir("/proc/$process/task") catch; String[] end
+            read_part(name) = try strip(read("/proc/$process/task/$thread/$name", String)) catch; "" end
             parts = split(last(split(read_part("stat"), ") ")))
-            length(parts) > 12 && push!(lines, "look $look, server $server, thread $thread $(read_part("comm")): state $(parts[1]), waits in $(read_part("wchan")), time $(parts[12]) and $(parts[13])")
+            length(parts) > 12 && push!(lines, "look $look, process $process of $(parts[2]), thread $thread $(read_part("comm")): state $(parts[1]), waits in $(read_part("wchan")), time $(parts[12]) and $(parts[13])")
         end
     end
     return join(lines, '\n')
 end
 
-function is_server_process(process, folder)
-    words = try split(read("/proc/$process/cmdline", String), '\0') catch; return false end
-    return "start" in words && any(word -> startswith(word, folder), words)
+"The processes with a path of a folder in their command line, and the processes below them: the command line of an instance has no path."
+function list_folder_processes(folder)
+    parents = Dict{String,String}()
+    for process in filter(name -> all(isdigit, name), readdir("/proc"))
+        parents[process] = try split(last(split(read("/proc/$process/stat", String), ") ")))[2] catch; "" end
+    end
+    names_folder(process) = any(word -> startswith(word, folder), try split(read("/proc/$process/cmdline", String), '\0') catch; String[] end)
+    belongs(process) = haskey(parents, process) && (names_folder(process) || belongs(parents[process]))
+    return sort(filter(belongs, collect(keys(parents))); by = process -> parse(Int, process))
 end
 
 "Run the client of the server in a folder with a file or a stream as its input. Return the exit code and the answer."
 function run_client(folder, arguments, input, limit = 30)
     answer = IOBuffer()
     client = run(pipeline(`$(joinpath(folder, "giulia")) $arguments`; stdin = input, stdout = answer); wait = false)
-    with_time_limit(() -> wait(client), client, limit)
-    if client.termsignal != 0
-        println(describe_servers(folder))
-        error("the command $(join(arguments, ' ')) got no answer in time")
-    end
+    is_late = false
+    # The look is before the stop, because the server ends the work for a client that left.
+    with_time_limit(() -> wait(client), client, limit; look = () -> (is_late = true; println(describe_processes(folder))))
+    (is_late || client.termsignal != 0) && error("the command $(join(arguments, ' ')) got no answer in time")
     return client.exitcode, String(take!(answer))
 end
 

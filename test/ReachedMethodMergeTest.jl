@@ -20,6 +20,12 @@ const REACHED_PROGRAMS = [
     ("a closure", "function order(a, b)\n    lt = (x, y) -> isless(x, y)\n    return lt(a, b)\nend\n", ORDERED * make_test("order(Own(3), Own(1))"), "isless(Own, Own)", ""),
     ("a chain of two functions", "function order(a, b)\n    return isless(a, b)\nend\n\nfunction order_items(items::Vector{Any})\n    return order(items[1], items[2])\nend\n",
      ORDERED * make_test("order_items(Any[Own(3), Own(1)])"), "isless(Own, Own)", "order_items(Vector{Any})"),
+    # The own method comes only through `order`, and then it needs definitions that only the source has.
+    ("a method that needs a constant", "function order(a, b)\n    return isless(a, b)\nend\n",
+     "const STEP = 1\n\n" * replace(ORDERED, "b.size" => "b.size + STEP") * make_test("order(Own(3), Own(1)) && !order(Own(2), Own(1))"), "isless(Own, Own)", "order(Any, Any)"),
+    ("a method that needs a chain of three definitions", "function order(a, b)\n    return isless(a, b)\nend\n",
+     replace(ORDERED, "b.size" => "shift(b)") *
+     "const STEP = 1\n\nfunction get_step()::Int\n    return STEP\nend\n\nfunction shift(own::Own)::Int\n    return own.size + get_step()\nend\n\n" * make_test("order(Own(3), Own(1)) && !order(Own(2), Own(1))"), "isless(Own, Own)", "order(Any, Any)"),
     # Without the own method, `==` of the language compares the values, and the test gives another result without an error.
     ("an own `==`", OWN * "function same(a, b; test = ==)\n    return test(a, b)\nend\n", "function Base.:(==)(a::Own, b::Own)::Bool\n    return a.size == b.size + 1\nend\n\n" * make_test("same(Own(2), Own(1))"),
      "==(Own, Own)", ""),
@@ -38,6 +44,8 @@ const REACHED_PROGRAMS = [
      "function (same::Same)(a::Own, b::Own)::Bool\n    return a.size == b.size + same.count\nend\n\n" * make_test("use(Same(1), Own(2), Own(1))"), "(::Same)(Own, Own)", ""),
     ("a `hasmethod` beside a call of another method", OWN * "function weigh(value::Int)::Int\n    return value\nend\n\nfunction has_weight()::Bool\n    return weigh(1) == 1 && hasmethod(weigh, Tuple{Own})\nend\n",
      "function weigh(own::Own)::Int\n    return own.size\nend\n\nfunction weigh(other::Other)::Int\n    return 0\nend\n\n" * make_test("has_weight()"), "weigh(Own)", "has_weight()"),
+    ("an `applicable` with a value that only the run knows", OWN * "function weigh(value::Int)::Int\n    return value\nend\n\nfunction has_weight(value)::Bool\n    return applicable(weigh, value)\nend\n",
+     "function weigh(own::Own)::Int\n    return own.size\nend\n\nfunction weigh(other::Other)::Int\n    return 0\nend\n\n" * make_test("has_weight(Own(1))"), "weigh(Own)", "has_weight(Any)"),
     ("a new constructor", OWN * "function build(::Type{T}, value) where {T}\n    return T(value)\nend\n", "function Own(text::String)\n    return Own(ncodeunits(text))\nend\n\n" * make_test("build(Own, \"ab\").size == 2"), "Own(String)", ""),
     ("a function that only the source has", "function find_weight(a; by = weigh)::Int\n    return by(a)\nend\n", OWN * "function weigh(own::Own)::Int\n    return own.size\nend\n\n" * make_test("find_weight(Own(1)) == 1"), "weigh(Own)", ""),
     ("a constant that only the source has", "function find_weight(a::Int)::Int\n    return a + WEIGHT\nend\n", "const WEIGHT = 2\n\n" * make_test("find_weight(1) == 3"), "WEIGHT", "find_weight(Int)")]

@@ -424,8 +424,8 @@ function test_kept_names_of_run()
     # The layout of a struct reads the answers for `getproperty(Any)` and for `setproperty!(Any)`.
     check_number(count_stored_answers(server, ASK_TAKES_PROPERTY, ""), 2)
     check_parts(change_good(server, "main", "set", String[], "const LIMIT = 3"), ["\"passed\": 1, \"problems\": []"])
-    # The answers for `getproperty(Box)` and for `setproperty!(Box)` came to them.
-    check_number(count_stored_answers(server, ASK_TAKES_PROPERTY, ""), 4)
+    # The answers for `getproperty(Box)` and for `setproperty!(Box)` came to them, and those for the two functions themselves, which name the methods for a name of a type.
+    check_number(count_stored_answers(server, ASK_TAKES_PROPERTY, ""), 6)
     end_test_server(server)
     return true
 end

@@ -23,7 +23,7 @@ end
 
 "The compiler as a program with the code of each function."
 function make_compiler_program()
-    program = ask_about(CompilerInJulia.SOURCE)
+    program = ask_about_large(CompilerInJulia.SOURCE)
     update_parts!((index, text) -> PART_CODES[text] = Compiler.get_part_code(index), program)
     return move_program!(program)
 end
@@ -159,7 +159,7 @@ function walk_call_depths(program, slots)
         return get!(calls, slot) do
             facts = Compiler.read_local_facts(program, get_answer(program, Compiler.ASK_LOCAL_FACTS, slot))
             facts.is_known || push!(unknown, slot)
-            found = match(r"\bdeclares\(ends, depth = (\d+)\)", get_answer(program, Compiler.ASK_SOURCE, slot))
+            found = match(r"\bdeclares\(ends\(depth = (\d+)\)\)", get_answer(program, Compiler.ASK_SOURCE, slot))
             declared[slot] = found === nothing ? 0 : parse(Int, found[1])
             called = unique(program.names.texts[facts.slots[step]] for step in eachindex(facts.kinds) if Compiler.is_call_step(facts.kinds[step]))
             return filter(name -> !startswith(name, Compiler.FIRST_SLOT_START), called)
@@ -187,7 +187,7 @@ end
 
 """
 The most bytes that a call of some functions makes, which walks through the calls find, or `nothing` when they are not known. A walk that comes back to a function without a
-declared number finds none for it. A function whose set has `makes_nothing` makes nothing for its callers, also when it breaks the set.
+declared number finds none for it. A function whose set has `!makes` makes nothing for its callers, also when it breaks the set.
 """
 function walk_made_bytes(program, slots)
     calls, declared, own, bytes = Dict{String,Vector{Tuple{String,Bool}}}(), Dict{String,Int}(), Dict{String,Union{Int,Nothing}}(), Dict{String,Union{Int,Nothing}}()
@@ -196,7 +196,7 @@ function walk_made_bytes(program, slots)
         return get!(calls, slot) do
             is_yes = Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot)) in (Compiler.FACT_YES, Compiler.FACT_DECLARED_YES)
             facts = Compiler.read_local_facts(program, get_answer(program, Compiler.ASK_LOCAL_FACTS, slot))
-            found = match(r"\bdeclares\(makes, bytes = (\d+)\)", get_answer(program, Compiler.ASK_SOURCE, slot))
+            found = match(r"\bdeclares\(makes\(bytes = (\d+)\)\)", get_answer(program, Compiler.ASK_SOURCE, slot))
             declared[slot] = found === nothing || is_yes || !facts.is_known ? 0 : parse(Int, found[1])
             own[slot] = is_yes ? 0 : facts.is_known && facts.unknown_make == 0 ? facts.made_bytes : nothing
             is_yes && return Tuple{String,Bool}[]
@@ -396,7 +396,7 @@ function make_ring_definition(random, name)
                  rand(random, (" push!(tally.last, count)\n", " last = tally.last\n last[1] = count\n", is_quiet ? "" : " r$(rand(random, 1:RING_SIZE))(tally.last, tally, 0)\n"))
     effect = chance < 0.2 ? " get_parent()\n" : chance < 0.35 ? " objectid(values)\n" : ""
     chance = rand(random)
-    declaration = chance < 0.17 ? " declares(same_result)\n" : chance < 0.25 ? " declares(no_outside_effect)\n" : chance < 0.4 ? " declares(outside_effect)\n" : ""
+    declaration = chance < 0.17 ? " declares(same_result)\n" : chance < 0.25 ? " declares(!outside_effect)\n" : chance < 0.4 ? " declares(outside_effect)\n" : ""
     chance = rand(random)
     places = shuffle(random, ["values", "tally", "Tally.total", "Tally.calls", "Tally.last"])[1:rand(random, 1:3)]
     # Most declarations have what the function itself changes, so only some of them are an error against it.
@@ -406,13 +406,13 @@ function make_ring_definition(random, name)
         isempty(part_write) || push!(places, "tally")
         unique!(places)
     end
-    writes = chance < 0.15 ? " declares(reads_only)\n" : chance < 0.4 ? " declares(writes, $(join(places, ", ")))\n" : ""
+    writes = chance < 0.15 ? " declares(!writes)\n" : chance < 0.4 ? " declares(writes($(join(places, ", "))))\n" : ""
     # A declaration of an effect or of the writes counts only when the compiler can not say it, which is after such a call.
     selection = !is_quiet && rand(random) >= (isempty(declaration * writes) ? 0.25 : 0.6) ? "" :
                 is_quiet || rand(random) < 0.5 ? " count = count + read_step(tally.counter)\n" :
                 " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n"
     # Most functions that make a value do not declare that they make none, because this is an error.
-    makes = rand(random) < (!isempty(write) || occursin("Source[]", selection) ? 0.05 : isempty(selection) ? 0.3 : 0.7) ? " declares(makes_nothing)\n" :
+    makes = rand(random) < (!isempty(write) || occursin("Source[]", selection) ? 0.05 : isempty(selection) ? 0.3 : 0.7) ? " declares(!makes)\n" :
             rand(random) < 0.25 ? make_bytes_declaration(random) : ""
     array = rand(random) < 0.15 ? make_array_statement(random) : ""
     value = isempty(callees) ? "count" : join(("$callee(values, tally, count - 1)" for callee in callees), " + ")
@@ -426,7 +426,7 @@ function make_ring_definition(random, name)
     chance = rand(random)
     fault = chance < 0.15 ? " count = values[count]\n" : chance < 0.3 ? " count = div(count, tally.calls)\n" : chance < 0.4 ? " if count == 7\n  throw(Refused(count))\n end\n" : ""
     chance = rand(random)
-    throws = chance < 0.15 ? " declares(throws_nothing)\n" : chance < 0.3 ? " declares(throws, $(rand(random, ("BoundsError", "Refused, DivideError", "Exception"))))\n" : ""
+    throws = chance < 0.15 ? " declares(!throws)\n" : chance < 0.3 ? " declares(throws($(rand(random, ("BoundsError", "Refused, DivideError", "Exception")))))\n" : ""
     chance = rand(random)
     ending = chance < 0.2 ? " try\n  return $value\n catch\n  return 0\n end" : chance < 0.3 ? " try\n  return $value\n catch\n  rethrow()\n end" :
              chance < 0.4 ? " try\n  return $value\n finally\n  count = div(count, 2)\n end" : " return $value"
@@ -435,7 +435,7 @@ function make_ring_definition(random, name)
            "  return 0\n end\n$array$loop$write$field_write$part_write$effect$selection$fault$ending\nend"
 end
 
-const RESTRICTIONS = ["no_outside_effect", "reads_only", "ends", "same_result", "throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result"]
+const RESTRICTIONS = ["!outside_effect", "!writes", "ends", "same_result", "!throws", "exact_types", "!makes", "keeps_nothing", "fresh_result"]
 const LANGUAGE_SETS = ["condition", "test"]
 const SET_COUNT = 3
 
@@ -461,17 +461,17 @@ function make_source_definition(random)
 end
 
 "A declaration that a function ends: with a measure, or with a depth."
-make_bytes_declaration(random) = " declares(makes, bytes = $(rand(random, (8, 56, 200, 1000, "count", "8 * length(values)"))))\n"
+make_bytes_declaration(random) = " declares(makes(bytes = $(rand(random, (8, 56, 200, 1000, "count", "8 * length(values)")))))\n"
 
 "An array of two or three numbers, which has 64 or 72 bytes."
 make_array_statement(random) = " count = count + length([count, $(rand(random, ("1", "1, 2")))]) - 2\n"
 
-make_end_declaration(random) = " declares(ends, $(rand(random) < 0.6 ? "measure = count" : "depth = $(rand(random, 1:9))"))\n"
+make_end_declaration(random) = " declares(ends($(rand(random) < 0.6 ? "measure = count" : "depth = $(rand(random, 1:9))")))\n"
 
 "A `while` that counts down. It can have a measure, which can call a plain function: this call can make a cycle of calls."
 function make_count_loop(random)
     chance = rand(random)
-    measure = chance < 0.4 ? "  declares(ends, measure = count)\n" : chance < 0.55 ? "  declares(ends, measure = count + $(make_plain_call(random, "0")))\n" : ""
+    measure = chance < 0.4 ? "  declares(ends(measure = count))\n" : chance < 0.55 ? "  declares(ends(measure = count + $(make_plain_call(random, "0"))))\n" : ""
     return " while count > 3\n$measure  count = count - 1\n end\n"
 end
 
@@ -489,7 +489,7 @@ function make_plain_definition(random)
     callees = [make_plain_call(random, "count - 1") for _ in 1:rand(random, 0:2)]
     chance = rand(random)
     measure = chance < 0.45 ? make_end_declaration(random) :
-              chance < 0.55 ? " declares(ends, measure = $(make_plain_call(random, "0")))\n" : ""
+              chance < 0.55 ? " declares(ends(measure = $(make_plain_call(random, "0"))))\n" : ""
     condition = rand(random) < 0.3 ? " requires($(make_plain_call(random, "0")) >= 0)\n" : ""
     makes = rand(random) < 0.2 ? make_bytes_declaration(random) : ""
     array = rand(random) < 0.3 ? make_array_statement(random) : ""
@@ -518,7 +518,7 @@ function make_scope_definitions(random)
             names isa Vector{String} && push!(names, name)
         end
         function call_level(x::Int)
-            $(rand(random, ("", "declares(same_result)\n    ", "declares(reads_only)\n    ")))return with($(rand(random, ("read_level", "() -> read_level()", "() -> LEVEL[]"))), LEVEL => $other)
+            $(rand(random, ("", "declares(same_result)\n    ", "declares(!writes)\n    ")))return with($(rand(random, ("read_level", "() -> read_level()", "() -> LEVEL[]"))), LEVEL => $other)
         end
         function call_names(x::Int)
             with(NAMES => $(rand(random, ("String[]", "nothing", "[\"a\"]"))), LEVEL => $other) do
@@ -552,7 +552,7 @@ of an empty program. Return how many answers were compared, and how many edits g
 to do: the edits that changed the cycles of calls, and as sums over the edits the functions, those in a cycle, those that can change an
 argument, those with an effect outside of the program, those that only print, those about which nothing is known, and those whose declaration gives
 the fact "no effect outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
-declaration gives the fact its value: `reads_only` a yes, and `writes` a no. For the fact "ends", return the functions that end, those that
+declaration gives the fact its value: `!writes` a yes, and `writes` a no. For the fact "ends", return the functions that end, those that
 are not known to end, those that end by a measure, and those of them that end by the measure of a loop. For the fact "the same result each time",
 return the functions that can give another result, those whose declaration gives a yes, and those whose value does not follow from the fact "no effect
 outside of the program", which is 0. For the fact "throws nothing", return the functions that throw nothing, and those whose declaration gives a yes and a no.
@@ -750,4 +750,53 @@ function compare_answers(questions, limit)
     end
     free_questions!(expected)
     return (; answers = length(new), different = Int(kept != new))
+end
+
+# The forms of two structs with a type parameter, and of the functions that make and read them. A struct changes the number of its type parameters, or it is an abstract type or a constant, or it goes
+# away, and the program still has the questions about the exact codes for its last form. A type names a closure or another struct in its braces.
+const LOST_TYPE_FORMS = [
+    ["struct Case{T}\n    value::T\nend", "struct Case{T}\n    value::T\nend", "struct Case{T}\n    value::T\n    count::Int\nend", "struct Case\n    value::Int\nend", "struct Case{T, S}\n    value::T\nend",
+     "mutable struct Case{T}\n    value::T\nend", "abstract type Case{T}\nend", "abstract type Case\nend", "const Case = 3", ""],
+    ["struct Hold{T}\n    item::T\nend", "struct Hold{T}\n    item::T\nend", "struct Hold{T}\n    item::Case{T}\nend", "struct Hold\n    item::Int\nend", "struct Hold{T, S}\n    item::T\nend",
+     "abstract type Hold{T}\nend", "const Hold = \"a\"", ""],
+    ["function wrap_case(value::T)::Case{T} where {T}\n    return Case{T}(value)\nend", "function wrap_case(value::T) where {T}\n    return Case(value)\nend", "function wrap_case(value)\n    return value\nend", ""],
+    ["function read_case(case::T) where {T}\n    return case.value\nend", "function read_case(case::Case{T})::T where {T}\n    return case.value\nend",
+     "function read_case(case::Case)\n    return case.value\nend", "function read_case(case)\n    return 1\nend"],
+    ["function hold(item::T)::Hold{T} where {T}\n    return Hold{T}(item)\nend", "function hold(item::T) where {T}\n    return Hold(item)\nend",
+     "function hold(item::T; count = 1)::Hold{T} where {T}\n    return Hold{T}(item)\nend", "function hold(item::T, count = 1) where {T}\n    items = T[item]\n    return items[count]\nend"],
+    ["function get_item(hold::Hold{T})::T where {T}\n    return hold.item\nend", "function get_item(hold::T) where {T}\n    return hold.item\nend", "function get_item(hold)\n    return hold\nend"],
+    ["function use_closure(x::Int)\n    return read_case(wrap_case(y -> y + x))(x)\nend", "function use_closure(x::Int)\n    return read_case(get_item(hold(wrap_case(y -> y * x))))(x)\nend", ""],
+    ["function use_value(x::Int)\n    return get_item(hold(wrap_case(x)))\nend", "function use_value(x::Int)\n    return hold((wrap_case(x), [wrap_case(\"a\")]))\nend",
+     "function use_value(x::Int)\n    items = Union{Nothing, Case{Int}}[wrap_case(x)]\n    return hold(items)\nend", "function use_value(x::Int)\n    return x\nend"],
+    ["function print_value(x::Int)\n    return string(hold(wrap_case(x)), wrap_case(x) == wrap_case(x))\nend", "function print_value(x::Int)\n    return string(x)\nend"]]
+
+"""
+Make random edits of a program with the definitions of `LOST_TYPE_FORMS`. Each one gives one to three of them another form. After each edit, compare each answer and its record with those of an empty
+program. Return how many answers were compared, how many edits gave a difference, and as a sum over the edits how many exact codes for a lost type the program still has.
+"""
+function compare_lost_types(random, edit_count)
+    forms = map(first, LOST_TYPE_FORMS)
+    make_known() = Giulia.Program(Dict{String,Giulia.Definition}(get_slot(definition) => definition for definition in read_definitions(join(forms, '\n'))))
+    questions, answers, different, lost = Giulia.Questions(), 0, 0, 0
+    set_copy_limit!(questions, "")
+    Giulia.set_program!(questions, make_known())
+    for _ in 1:edit_count
+        last_forms = copy(forms)
+        foreach(place -> forms[place] = rand(random, LOST_TYPE_FORMS[place]), rand(random, eachindex(forms), rand(random, 1:3)))
+        Giulia.set_program!(questions, make_known())
+        counts = compare_answers(questions, "")
+        counts.different == 0 || println("The last edit is from\n", join(last_forms, '\n'), "\nto\n", join(forms, '\n'))
+        answers += counts.answers
+        different += counts.different
+        lost += count_lost_codes(questions.program)
+    end
+    free_questions!(questions)
+    return (; answers, different, lost)
+end
+
+"How many exact codes a program still has for a type that it lost."
+function count_lost_codes(program)
+    is_lost(question) = question.kind == Compiler.ASK_TREE && question.answer != 0 && isempty(program.answers.texts[question.answer]) &&
+                        Compiler.is_exact_slot(program.names, question.name) && Compiler.names_lost_type(program, question.name)
+    return count(is_lost, program.questions)
 end

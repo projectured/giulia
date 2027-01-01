@@ -878,7 +878,7 @@ end
 
 # The start of keys between two others. The things that one load adds at one place stay together after a merge, because the start has digits by chance.
 function make_start_between!(bound::BoundProgram, low::String, high::String)
-    chance = draw_chance!(bound, KEY_BASE * KEY_BASE)
+    chance = draw_chance!(bound, CHANCE_COUNT)
     if high == ""
         return make_key_start(low, chance)
     end

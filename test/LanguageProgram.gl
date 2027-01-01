@@ -1375,6 +1375,76 @@ function fail_inner_method(text::String)
     return describe(total)
 end
 
+# A method inside a struct with the name of another function. A `global` in the struct names the function, and `new` makes a value of the struct.
+mutable struct Row
+    text::String
+    origin::String
+
+    function Row(text::String)
+        row = new(text)
+        row.origin = row.text
+        return row
+    end
+
+    global renew, make_pair
+
+    function renew(row::Row, text)
+        if text == ""
+            return row
+        end
+        return new(text, row.text)
+    end
+
+    global make_row(text::String, count::Int)::Row = new(combine_texts([text, describe(count)]))
+
+    function make_pair(first::Row, text::String; is_new::Bool = true)
+        return is_new ? new(text, first.text) : first
+    end
+end
+
+struct HeldValue{T}
+    value::T
+
+    global hold, change
+
+    hold(value::T) where {T} = new{T}(value)
+
+    change(holder::HeldValue{T}, value) where {T} = new{T}(value)
+    change(holder::HeldValue, value::String) = new{Any}(value)
+end
+
+# A method of the same function outside of the struct.
+function renew(row::Row)
+    return renew(row, "again")
+end
+
+function run_methods_of_other_functions(text::String)
+    row = Row("a")
+    texts = String[row.origin]
+    values = Any["b", "", "cd"]
+    for value in values
+        row = renew(row, value)
+        push!(texts, combine_texts([row.text, row.origin]))
+    end
+    push!(texts, renew(row).text)
+    made = make_row("e", 7)
+    push!(texts, made.text)
+    push!(texts, isdefined(made, :origin) ? "a value" : "no value")
+    push!(texts, make_pair(made, "f").origin)
+    push!(texts, make_pair(made, "f"; is_new = false).text)
+    holder = change(hold(1), 2.0)
+    push!(texts, describe(holder.value + 1))
+    push!(texts, change(holder, "g") isa HeldValue{Any} ? "open" : "exact")
+    return join_texts(texts, ", ")
+end
+
+function fail_method_of_other_function(text::String)
+    if text == "1"
+        return describe(change(hold(1), 2.5).value)
+    end
+    return describe(change(hold(1), 3.0).value)
+end
+
 # `hasmethod` asks whether one method takes each value of the types and wins. The compiler answers for written types and for `typeof` of a
 # value of an exact type, and the run process for `typeof` of a value of an open type.
 function get_corner(box::Box)

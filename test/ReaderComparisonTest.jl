@@ -16,6 +16,69 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         texts = ["macro m(x)\n return quote\n @log y a $sign $call\n end\nend" for call in calls for sign in ("&&", "||")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
     end
+    @testset "a block that ends in the line where it starts" begin
+        make_text(block) = "function f(a)\n $block\n return 1\nend"
+        refused = ["let end", "f() do end", "try end", "g = function end", "@m let end", "@m f() do end", "@m try end", "@m 1 let  end", "f(a, g() do end)", "f(a, (let end))"]
+        taken = ["begin end", "x = begin end", "while a end", "for i in a end", "for i in a, j in a end", "if a end", "if a else end", "if a elseif a end", "try catch end", "try catch e end", "try finally end",
+                 "let; end", "let x = 1 end", "let x end", "f() do x end", "f() do; end", "x = quote end", "g = function () end", "g = function (x) end", "@m begin end", "@m quote end", "@m let x = 1 end", "@m if a end",
+                 "@m function () end", "@m for i in a end", "f(a, g() do\nend)", "f(a, g() do; end)", "@m (let\nend)"]
+        outside = ["function f() end", "function f(x) end", "function f end", "struct A end", "mutable struct A end", "struct A x end", "macro m() end", "macro m end", "abstract type A end", "primitive type A 8 end"]
+        @test compare_readers(make_text.(refused)) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+        @test compare_readers(make_text.(taken)) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(outside) == (; accepted = length(outside), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(["abstract type end", "struct end", "module end"]) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
+    end
+    @testset "a list with `...` as the value of a task" begin
+        make_texts(values) = [text for value in values for text in ("function f(a)\n x = $value\n return x\nend", "macro m(a)\n return quote\n f($value)\n end\nend")]
+        refused = make_texts(["@async(a...)", "@async a...", "Threads.@spawn(a...)", "Threads.@spawn a...", "Threads.@spawn(:default, a...)", "Threads.@spawn :default a..."])
+        taken = make_texts(["@async[a...]", "@async f(a...)", "@async(f(a...))", "@async((a...,))", "@async (a...,)", "Threads.@spawn([a...])", "Threads.@spawn(:default, f(a...))"])
+        @test compare_readers(refused) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+        @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+    end
+    @testset "a guard at the end of a block that is the value of a `\$`" begin
+        blocks = ["(a && g(b);)", "(a || g(b);)", "((a && g(b);))", "begin a && g(b) end", "begin\n x = a\n x && g(b)\n end", "(a && push!(b, 1);)", "if a\n a && g(b)\n else\n a || g(b)\n end"]
+        texts = [text for block in blocks for text in ("macro m(a, b)\n return :(\$($block))\nend", "macro m(a, b)\n return quote\n h(\$($block), \$a)\n end\nend", "function f(a, b)\n return h($block)\nend")]
+        @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+    end
+    @testset "a scoped value from a list with `...`" begin
+        texts = ["const A = ScopedValue{Int}(1...)", "const A = ScopedValue{Int}(B...)", "const A = ScopedValue(B...)", "function f(a)\n return ScopedValue{Int}(a...)\nend"]
+        @test compare_readers(texts) == (; accepted = 0, rejected = length(texts), stricter = 0, different = 0)
+        @test compare_readers(["function f(a)\n return ScopedValue(a...)\nend", "const A = ScopedValue{Int}(1)"]) == (; accepted = 2, rejected = 0, stricter = 0, different = 0)
+    end
+    @testset "an `end` in a row of values" begin
+        make_texts(values) = ["function f(a, b)\n x = $value\n return x\nend" for value in values]
+        taken = make_texts(["a[b[end] 1]", "a[1 b[end]]", "a[b[end - 1] 1; 1 2]", "a[b[end]; 1]", "Int[b[end] 1]", "[b[end] 1]", "a[b[a[end] + end] 1]", "b[a[end 1]]", "b[a[end; 1]]", "b[[end 1]]", "a[b[end][1] 1]", "a[g(b[end]) 1]"])
+        refused = make_texts(["a[end 1]", "a[1 end - 1]", "a[end; 1]", "a[end 1; 1 2]", "a[g(end) 1]", "a[b[end] end - 1]", "a[end][end 1]", "a[b[end 1] 1]", "a[b[a[end] end] 1]"])
+        @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(refused) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+    end
+    @testset "`.->` is `.-` and the function `>`" begin
+        taken = ["function f(a)\n return g($value)\nend" for value in ("a.->", "a .->", "a .- >", "a.->, a", "a.b.->")]
+        refused = ["function f(a, b)\n return $value\nend" for value in ("a.->b", "a .-> b", "a .- > b")]
+        @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(refused) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+    end
+    @testset "a dotted sign directly behind the name of a task" begin
+        refused = ["function f(a)\n x = $value\n return x\nend" for value in ("@async.- a", "@async.-a", "Threads.@spawn.+ a", "g(Threads.@spawn.->)", "@async.== a")]
+        taken = ["function f(a)\n x = $value\n return x\nend" for value in ("@async .- a", "@async -a", "Threads.@spawn .- a", "Threads.@spawn(a) .- a")]
+        result = compare_readers(refused)
+        @test result.accepted == 0 && result.different == 0
+        @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+    end
+    @testset "the type of a name of C, a name of Julia and a literal in a `:( … )`" begin
+        texts = ["function f()::typeof(Cint)\n return 1\nend", "function f(a::typeof(Cint), b::Vector{typeof(Csize_t)})\n return 1\nend", "const A = ScopedValue{Int}(:(1))", "const A = ScopedValue{Bool}(:(true))",
+                 "macro precompile(a)\n return a\nend"]
+        @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(["function f(where)\n return \"\$where\"\nend", "function f(where)\n return \"b \$where c\"\nend", "function f(where)\n return where\nend"]) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
+    end
+    @testset "a form where the language is stricter than the parser of Julia" begin
+        texts = ["@m struct A\n \"text\"\rvalue::Bool\nend", "@m struct A\n \"text\" value::Bool\nend", "const A = 26 === : # text", "@count(a, begin\n 1\nend ::T )"]
+        @test compare_readers(texts) == (; accepted = 0, rejected = 0, stricter = length(texts), different = 0)
+    end
+    @testset "a computed type before the brackets of an empty list" begin
+        texts = ["function f(a, b)\n return Vector{$part}[]\nend" for part in ("g(a)", "a <: b", "K <: Item", "Base.length", "a.b", "a && b", "Int", "<:Item", "@async a")]
+        @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+    end
     @testset "a number with a base as the last part of a guard is a call" begin
         texts = ["macro m(x)\n return quote\n a $sign $number\n b\n end\nend" for number in ("0x1f", "(0x0102)", "0xffffffffffffffff", "0b1", "c && 0x1f") for sign in ("&&", "||")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
@@ -37,10 +100,10 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     end
     @testset "Julia reads the wrong form of a condition, a declaration or a restriction as a call" begin
         make_text(statement) = "function f(x)\n $statement\n return x\nend"
-        parts = ["keeps(f(x))", "keeps(1)", "keeps()", "declares(f(x))", "declares(writes, x; y = 1)", "declares(writes, f(x); y = 1)", "requires(x, )"]
+        parts = ["keeps(f(x))", "keeps(1)", "keeps()", "declares(f())", "declares(f(x) + 1)", "declares(writes(x; y = 1))", "declares(writes(f(x); y = 1))", "requires(x, )"]
         @test compare_readers(make_text.(parts)) == (; accepted = 0, rejected = 0, stricter = length(parts), different = 0)
         # The reader of the tests refuses these forms too, so the comparison needs no rule for them.
-        others = [make_text.(["requires()", "requires(x, 1, 2)", "declares(writes, x y)"]); "keeps(area, f(x))"; "const A = restrictions(f(x))"; "precompile(f)"; "maintains(List)"]
+        others = [make_text.(["requires()", "requires(x, 1, 2)", "declares(writes(x y))"]); "keeps(area, f(x))"; "const A = restrictions(f(x))"; "precompile(f)"; "maintains(List)"]
         @test compare_readers(others) == (; accepted = 0, rejected = length(others), stricter = 0, different = 0)
     end
     @testset "`...` has no gap in it, and a letter in quotes ends in its line" begin
@@ -63,6 +126,11 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         texts = [make_text(count, members) for count in (0, 1, 8, 12) for members in ("\$a,\$name", "\$name,\$a", "Nothing,Vector{\$name},\$a", "Int,\$(f(a, name)),Dict{\$a,Int}")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
         @test JuliaReader.describe_definitions(make_text(1, "\$a,\$name")) != JuliaReader.describe_definitions(make_text(1, "\$a,\$b"))
+    end
+    @testset "the type of a type in braces is a value, and no type of a function" begin
+        texts = ["function f(x)\n return $value\nend" for value in ("Box{typeof(NTuple{4,Int})}(x)", "Box{typeof(NTuple{4,Int})}(!) isa Box{<:typeof(f)}", "hasmethod(f, Tuple{typeof(NTuple{4,Int})})", "Box{typeof(x)}(x)", "Box{typeof(f)}(f)")]
+        @test compare_readers(texts).different == 0
+        @test compare_readers(texts[[1, 2, 4, 5]]) == (; accepted = 4, rejected = 0, stricter = 0, different = 0)
     end
     @testset "a return, a break and a continue end with their line, also in parentheses" begin
         places = ["a || (@)", "(@)", "g = y -> (@)", "x = [@]", "x = f(@)", "x = b ? (@) : a", "x = :(@)", "x = :(a || (@))"]
@@ -128,13 +196,23 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     minus = filter(contains(r"[ \n]-c"), later_values)
     @test compare_readers(minus) == (; accepted = length(minus), rejected = 0, stricter = 0, different = 0)
     @test compare_readers(make_lists(["[a|b]", "[a|b, c]", "[a, [b|c]]", "a[b|c]", "[[a, b]|c]", "[f(a, b)|c, a]"])).different == 0
-    # `[a; b]` joins its parts, and a new line divides two of them as a `;` does. Two `;` side by side and two values without a sign between them make a matrix, which the language does not write so.
+    # `[a; b]` joins its parts, and a new line divides two of them as a `;` does. A space divides two values of a row. Two `;` side by side make an array that the language does not write so.
     starts, gaps = ("", "Vector{Int}", "a", "f(a)"), (";", "; ", " ;\n", "\n", "\n\n # c\n", "; # c\n", "\n;", ";;", "; ;", " ", ",", ";,", ",;")
     parts = ("b", "f(c)", "c...", "-c", " -c", "[b; c]", "(b, c)", "x -> x", "b => c", "a ? b : c", "b = c", "(b = c)", "b += c", "b[1] = c", "@m(b)", "\"a\"", "x for x in b")
-    lists = ["function f(a, b, c)\n x = $start[$first$gap$second$rest]\n return x\nend" for start in starts for first in ("a", "a...", "a = 1") for gap in gaps for second in parts for rest in ("", ";", "; a", "\n a")]
-    lists = [lists; ["function f(a, b, c)\n x = $start[$value]\n return x\nend" for start in starts for value in ("a;", "a...;", "a;\n", "a\n;", ";", "a;;", "; a", "\n a; b", "a; b; c; a")]]
+    lists = ["function f(a, b, c)\n x = $start[$first$gap$second$rest]\n return x\nend" for start in starts for first in ("a", "a...", "a = 1") for gap in gaps for second in parts for rest in ("", ";", "; a", "\n a", " a", " -a")]
+    lists = [lists; ["function f(a, b, c)\n x = $start[$value]\n return x\nend" for start in starts for value in ("a;", "a...;", "a;\n", "a\n;", ";", "a;;", "; a", "\n a; b", "a; b; c; a", "a b; c a; b b", "a b\n c a", "a [b] (c)", "a b # c\n c a", "a -b; c 1", "a :b", "a : b c", "a 'b' \"c\"", "a\tb", "a b;\n\n c a\n", "\n a b", "a b \n", "a b \n;", "b[a[end b]]", "b[a[end end; 1 end]]", "a[1 end]", "a[1; end]")]]
     result = compare_readers(lists)
-    @test result.different == 0 && result.accepted > 2000
+    @test result.different == 0 && result.accepted > 3500
+    # A dot makes one call for each element. An operator with a dot has the rank of the one without it.
+    signs = ("+", "-", "*", "/", "÷", "%", "^", "==", "!=", "<", "<=", "≤", "≥", "≠", "===", "!==", "<:", ">:", "&", "|", "⊻", "=>", "<<", ">>", ">>>", "//", "\\", "|>", "∘", "&&", "||", "=", "+=", "in", "isa", ":", "...")
+    first_parts = ["a $(first_sign) b.$(second_sign)$(gap)c" for first_sign in ("+", ".+", "^", ".^", "==", ".==", "&&", ":", "=>", ".=>") for second_sign in signs for gap in ("", " ")]
+    second_parts = ["$before.$sign$after" for before in ("a ", "a", "2", "2 ", "1.5", "", "(a)", "-a ", "!a ", ".-a ") for sign in signs for after in ("b", " b", "-b", " -b", ".-b", "(b, c)", "(b)", " (b) .^ 2", "(b)^2", "\nb", "2", "")]
+    third_parts = ["$called.($values)$rest" for called in ("f", "a.f", "f(a)", "(x -> x)", "Int", "ccall", "f ", "[a, b]", "\"a\"", "f.(a)", "@m") for values in ("", "a", "a, b", "a, b = c", "a; b = c", "a; b", "a...", "a..., b", "x for x in a", "a = 1", "a; b...", "a,", "(a, b)", "f.(a)", ":a", "Int")
+                   for rest in ("", ".b", "[1]", "(c)", ".(c)", " .+ 1", " do x\n x\nend", "...", "^2", ".^2", "::Int")]
+    dotted = ["function f(a, b, c)\n x = $part\n return x\nend" for part in [first_parts; second_parts; third_parts]]
+    dotted = [dotted; ["function f(a, b, c)\n x = $part\n return x\nend" for sign in ("+", "-", "*", "<", "&", "^") for part in ("[a .$(sign)b]", "[a .$sign b]", "[a, .$(sign)b]", "[a.$(sign)b, c]", "(.$sign)(a, b)", "f(.$sign, a)", "f(a .$sign b, c)", "f(a .$sign b; c)", ":(a .$sign b)", "a[b .$sign c]", "b ? a .$sign b : c", "\"\$(a .$sign b)\"")]]
+    result = compare_readers(dotted)
+    @test result.different == 0 && result.accepted > 1000
     # The same for a task without parentheses, whose value ends at a space before the first comma and behind it.
     tasks = make_lists(["[@async b|c]", "[@async b|c, a]", "[a, @async b|c]", "[a, @async b|c, a]", "[a, @async(b)|c]", "[a, (@async b)|c]", "[a, @async f(b|c)]", "[a, @async [b|c]]", "[a, @async [b, b|c]]", "f(a, @async b|c)",
                         "[@async[b]|c]", "[a, @async[b]|c]", "[a, @async[b]|c, a]", "f(a, @async[b, b]|c)", "[@async[b|c], a]"])
@@ -207,7 +285,8 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     @test compare_calls(("+", "-", "!", "~", "<:", "::")) == (; accepted = 0, rejected = 6 * length(calls), stricter = 0, different = 0)
     @test compare_statements(["x = !=(A => a, B => [a, b]) do\n g(a)\nend", "x = ==(a, b) do y\n g(y)\nend"]) == (; accepted = 0, rejected = 0, stricter = 2, different = 0)
     # The parser of Julia knows no rule of a scoped value with a type, and of a keyword as a type.
-    @test compare_readers(["const DEPTH = ScopedValue(0::T)", "function f(x, y = 1, ::String)\n return x\nend"]) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
+    forms = ["const DEPTH = ScopedValue(0::T)", "const DEPTH = ScopedValue(x::T)", "@m const DEPTH = ScopedValue((x::T))", "function f(x, y = 1, ::String)\n return x\nend"]
+    @test compare_readers(forms) == (; accepted = 0, rejected = 4, stricter = 0, different = 0)
     @test compare_readers(["function f(x)\n if x == $value$text\n  return 1\n end\n return 2\nend" for value in ("true", "false", "1") for text in ("\"\"", "\"a\"", "\"\"\"a\"\"\"")]) ==
           (; accepted = 0, rejected = 9, stricter = 0, different = 0)
     # A scoped value has any expression as its first value, and one with a literal has another tree.
@@ -219,7 +298,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     forms = ["const A = ScopedValue(f(1), 2)", "const A = ScopedValue(x = 1)", "const A::Int = ScopedValue(1)", "const A = restrictions(f(1))", "const (A = 1)", "const A, B = 1, 2"]
     @test compare_readers(forms) == (; accepted = 0, rejected = length(forms), stricter = 0, different = 0)
     @test compare_readers(["const A = begin\n 1\nend", "const A = b ? 1 : 2", "const A = B = 1"]) == (; accepted = 2, rejected = 0, stricter = 1, different = 0)
-    rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function f(x)\n declares(g(x))\n return x\nend", "@document struct\n Box\n make(x) = 1\n value::Int = 1\nend"]
+    rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function f(x)\n declares(g())\n return x\nend", "@document struct\n Box\n make(x) = 1\n value::Int = 1\nend"]
     @test compare_readers(rules) == (; accepted = 1, rejected = 0, stricter = 3, different = 0)
     # The type behind an `isa` can have a part that only the run knows.
     @test compare_statements("c = a isa $type" for type in ("Box{f(x)}", "Box{Int<:Real}", "Point{Int,push!(x, 1)}")) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)

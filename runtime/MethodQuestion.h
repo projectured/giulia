@@ -151,6 +151,8 @@ static bool answer_method_question(char **table, const Array *asked, bool has_ty
         stop_field(table, "the question for a constructor of %s, which only the run knows, is not in the language yet", name_type(table, find_julia_part(*(const TypeDescription *const *)called)->type));
     if (!calls) return false;
     const int64_t *block = find_kept_block(table, calls[1 + 2 * calls[0]]);
+    // A version without the type of the value asks a version that has it: such a block has a -1 and the table of this version.
+    while (block && block[0] < 0) block = find_kept_block(table = (char **)block[1], calls[1 + 2 * calls[0]]);
     if (!block) fail("a question about the methods of a function does not have its block");
     const int64_t *entry = block + 2, *end = entry + ENTRY_SIZE * block[0];
     while (entry < end && entry[ENTRY_COUNT] != count) entry += ENTRY_SIZE;

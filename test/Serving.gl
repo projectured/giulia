@@ -52,6 +52,11 @@ function make_test_folder(root::String)::String
     return folder
 end
 
+# Delete a folder that is empty. Return false when it is not empty, or when the system does not allow it.
+function delete_folder(path::String)
+    return ccall((:rmdir, LIBC), Int32, (Ptr{UInt8},), path) == Int32(0)
+end
+
 # Delete a folder with all that it holds. A link goes away, and what it names stays.
 function delete_test_folder(folder::String)
     for entry in list_folder(folder)

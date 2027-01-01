@@ -1,0 +1,163 @@
+# Checks of a first call that comes inside of the computation of a constant, inside of a method with a declaration, and inside of a test. The program is `ChangingProgram.gl`, and the helpers are those of
+# `ChangeChecks.gl`. `FirstCallTest.jl` builds the program, and `run_first_call_checks` runs each check in a copy of the process.
+#
+# `describe_hidden` and the other functions with this word are in the program, and nothing calls them. So an edit that calls one of them gives the process a function that waits for its first call.
+
+const HIDE_VALUE = "@noinline function hide_value(value)::Any\n    return value\nend\n\n"
+
+# The marks of a version, which only a cell reads, so this is the first use of the constant.
+@noinline function read_marks(text::String)::String
+    change_to_text(text)
+    return call_cell(make_mark_cell())
+end
+
+function check_first_call_in_constant()
+    check_text(read_marks("const MARKS = [describe_hidden(3)]"), "[\"Hidden(3)\"]")
+    return check_text(draw_picture(), FIRST_PICTURE)
+end
+
+# The function comes from a value that the compiler does not know.
+function check_first_open_call_in_constant()
+    return check_text(read_marks(combine_texts([HIDE_VALUE, "const MARKS = Any[hide_value(describe_hidden)(4)]"])), "Any[\"Hidden(4)\"]")
+end
+
+# The text of the constant stays, and a function that it calls gets another one.
+function check_first_call_in_changed_function()
+    check_text(call_cell(make_mark_cell()), "[\"mark\"]")
+    check_text(read_marks("function make_marks()\n    return [describe_hidden(5)]\nend"), "[\"Hidden(5)\"]")
+    return check_text(read_marks("function describe_hidden(count::Int)\n    return string(\"hidden \", measure_hidden(count).second)\nend"), "[\"hidden 10\"]")
+end
+
+# A constant reads another one, a default value and a test read a constant first, and new code reads one that only it needs.
+function check_first_call_behind_other_reads()
+    texts = ["const LATE = [measure_hidden(2).third]", "const LAST = LATE[1] + 1", "function get_late(late = LAST)\n    return late\nend",
+             "const EARLY = string(measure_hidden(2).sixth, describe_hidden(6))", "function test_early()\n    return EARLY == \"12Hidden(6)\"\nend"]
+    change_to_text(join_texts(texts, "\n\n"))
+    cells = Cell[]
+    check_text(run_text("get_late()", cells, 0), "7")
+    check_text(run_text("test_early()", cells, 0), "true")
+    return check_text(run_text("string(LATE, LAST, EARLY)", cells, 0), "[6]712Hidden(6)")
+end
+
+# A test and a method with a declaration make the first call themselves, each one of a function that no other code called before.
+function check_first_call_with_a_declaration()
+    declarations = ["same_result", "!outside_effect", "!writes", "!throws", "!makes", "makes(bytes = 64)"]
+    parts = ["function test_hidden()\n    return describe_hidden(7) == \"Hidden(7)\"\nend"]
+    for index in eachindex(declarations)
+        push!(parts, string("@noinline function compute_late", index, "(count::Int)::Int\n    return xor(count, ", index, ")\nend"))
+        push!(parts, string("@noinline function count_late", index, "(count::Int)::Int\n    declares(", declarations[index], ")\n    return compute_late", index, "(count)\nend"))
+    end
+    change_to_text(join_texts(parts, "\n\n"))
+    cells = Cell[]
+    for index in eachindex(declarations)
+        check_text(run_text(string("count_late", index, "(8)"), cells, 0), string(xor(8, index)))
+    end
+    return check_text(run_text("test_hidden()", cells, 0), "true")
+end
+
+# No change comes before: the program has the constant, and nothing in it reads the constant.
+function check_first_call_in_new_code()
+    return check_text(run_text("HIDDEN_NAMES[1]", Cell[], 0), "Hidden(1)")
+end
+
+# The computation calls a function with an error, so its first call throws. The constant has no value then, and an edit that repairs the function gives it one. After the exception, the declaration of another
+# constant still counts: its computation calls a C function with an effect, so the run ends.
+function check_first_call_with_an_error()
+    texts = ["@noinline function get_broken()::String\n    return \"good\"\nend", "const LATE = [get_broken()]", combine_texts([HIDE_VALUE, "const OUTSIDE = Any[hide_value(get_process_number)()]"])]
+    change_to_text(join_texts(texts, "\n\n"))
+    broken = set_as_other_agent("@noinline function get_broken()::String\n    return missing_name\nend")
+    edit = edit_program(OTHER_SCALE; from = broken)
+    change_and_check(edit.version)
+    cells = Cell[]
+    for index in 1:2
+        check_problem(run_text("LATE[1]", cells, 0), ["get_broken()", "missing_name"])
+    end
+    check_text(string(ends_run("OUTSIDE[1]")), "true")
+    change_to_text("@noinline function get_broken()::String\n    return \"repaired\"\nend")
+    check_text(run_text("LATE[1]", cells, 0), "repaired")
+    return check_text(draw_picture(), "circle 7.5, square 4, red, green, work 11")
+end
+
+# A hook runs while a constant computes its value, and while the compiler works for it. It calls C functions, as a hook that draws does.
+function check_hook_in_constant()
+    change_to_text(combine_texts(["function make_slow_marks()\n    sum = 0\n    for index in 1:300000000\n        sum = xor(sum * 31, index)\n    end\n    return [string(sum != 1, describe_hidden(8))]\nend\n\n",
+                                  "const LATE = make_slow_marks()"]))
+    calls = HookCalls(0, 0, false, 0, String[])
+    value = run_code(parse_code("LATE[1]"), (;); hook = () -> note_file_state(calls))
+    return check_text(string(value, " ", calls.count > 2), "trueHidden(8) true")
+end
+
+# Whether the value of a code ends the process. A copy of the process runs the code.
+@noinline function ends_run(text::String)::Bool
+    process = copy_process()
+    if process == 0
+        run_text(text, Cell[], 0)
+        end_process(0)
+    end
+    return wait_for_process(process) != 0
+end
+
+# The declarations still count for what a method does itself. The compiler sees an effect in the computation of a constant. Behind a value that it does not know, the run sees it. New code with a hook is no way around this: the constant calls `run_code` itself.
+function check_effects_in_constant()
+    check_problem(get_edit_problem("const LATE = [time_ns()]", 0), ["LATE", "time_ns"])
+    texts = ["const OUTSIDE = Any[hide_value(get_process_number)()]", "const HOOKED = Any[hide_value(count_with_hook)()]",
+             "@noinline function count_inside(count::Any)::Int\n    declares(!outside_effect)\n    return hide_value(count)()\nend", "function test_hook()\n    return hide_value(count_with_hook)() == 0\nend",
+             "@noinline function count_made(count::Int)::Int\n    declares(makes(bytes = 8))\n    return ncodeunits(describe_hidden(count))\nend"]
+    change_to_text(combine_texts([HIDE_VALUE, join_texts(texts, "\n\n")]))
+    check_text(string(count_with_hook() > 0), "true")
+    return check_text(string(ends_run("OUTSIDE[1]"), " ", ends_run("HOOKED[1]"), " ", ends_run("count_inside(count_with_hook)"), " ", ends_run("test_hook()"), " ", ends_run("count_made(9)"), " ",
+                             ends_run("count_with_hook()")), "true true true true true false")
+end
+
+# A code whose compilation takes longer than the time between two calls of a hook.
+function make_long_code()
+    text = "value = xor(1, 2) + 3"
+    for index in 1:10
+        text = combine_texts([text, "\n", text])
+    end
+    return parse_code(text)
+end
+
+# Run new code with a hook, and return how often the hook ran. The hook runs while the compiler works, so it can not wait for its machine code. This function and its hook are a part of the program, and
+# not of a change, so they have their machine code from the build.
+@noinline function count_with_hook()::Int
+    calls = HookCalls(0, 0, false, 0, String[])
+    run_code(make_long_code(), (;); hook = () -> note_file_state(calls))
+    return calls.count
+end
+
+# Run new code with a hook that does some work only while the compiler reads the store, and return how often it did so.
+@noinline function count_work_in_compiler(work::Any)::Int
+    calls = HookCalls(0, 0, false, 0, String[])
+    run_code(make_long_code(), (;); hook = () -> do_in_compiler(calls, work))
+    return calls.count
+end
+
+@noinline function do_in_compiler(calls::HookCalls, work::Any)
+    if get_new_code().is_reading
+        calls.count = calls.count + 1
+        work()
+    end
+    return
+end
+
+# A function of a change waits for its first call. When a hook makes this call while the compiler works, the function can not get its machine code, and the call throws. A function of the program has it.
+function check_first_call_in_new_hook()
+    check_text(string(count_work_in_compiler(() -> describe_hidden(8)) > 0), "true")
+    change_to_text("function count_new_work()\n    return count_work_in_compiler(() -> describe_hidden(12))\nend")
+    check_problem(run_text("count_new_work()", Cell[], 0), ["a function needs its machine code while the compiler works"])
+    return true
+end
+
+@noinline function note_file_state(calls::HookCalls)
+    calls.count = calls.count + 1
+    push!(calls.messages, string(has_file(get_own_store_path(get_new_code().own))))
+    return
+end
+
+const FIRST_CALL_CHECKS = Any[check_first_call_in_constant, check_first_open_call_in_constant, check_first_call_in_changed_function, check_first_call_behind_other_reads,
+                              check_first_call_with_a_declaration, check_first_call_in_new_code, check_first_call_with_an_error, check_hook_in_constant, check_effects_in_constant, check_first_call_in_new_hook]
+
+function run_first_call_checks()
+    run_checks(FIRST_CALL_CHECKS)
+end

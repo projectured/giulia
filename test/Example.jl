@@ -103,7 +103,7 @@ const BROKEN_DECLARATION_EXAMPLE = replace(EXAMPLE, "function make_state()\n    
     end
 
     function count_all(value::Any)
-        declares(makes_nothing)
+        declares(!makes)
         return count_parts(value)
     end
 

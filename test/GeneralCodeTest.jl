@@ -255,7 +255,7 @@ end
             return value
         end
         """
-    bodies = ("text2 = string(T)", "action = (other::T) -> 1", "other = invoke(hide, Tuple{T}, value)")
+    bodies = ("number = round(T, 1.5)", "action = (other::T) -> 1", "other = invoke(hide, Tuple{T}, value)")
     for body in bodies
         definition = "function use(value::T, text)::String where {T}\n if text == \"no\"\n  return \"before\"\n end\n $body\n return \"after\"\nend\n"
         text, runs = make_call_program(program * definition * "function use_text(value, text)\n result = use(value, text)\n if result isa String\n  return result\n end\n return \"another\"\nend\n",
@@ -744,6 +744,43 @@ precompile(length, (Box{Int},))
 precompile(length, (Box{Any},))
 precompile(getindex, (Box{Int}, Int))
 """ |> text -> split(text, '\n'; keepempty = false) .* "\n"
+
+# The code of a line makes a closure with a type of its own, so the caller can not take the type of the closure from the general code (fault 548).
+@testset "a closure from the exact code of a line" begin
+    definitions = """
+        struct Holder{F}
+            read::F
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function make_simple(value::T) where {T}
+            return () -> value
+        end
+        function make_holder(value::T) where {T}
+            return Holder(() -> value)
+        end
+        function make_pair(value::T) where {T}
+            return (() -> value, 1)
+        end
+        function make_choice(value::T) where {T}
+            return value === 1 ? (() -> value) : (() -> (value, 1))
+        end
+        function make_nested(value::T) where {T}
+            return () -> make_simple(hide(value))
+        end
+        function make_named(value::T; text = "a") where {T}
+            return () -> (value, text)
+        end
+        """
+    makers = ["make_simple", "make_holder", "make_pair", "make_choice", "make_nested", "make_named"]
+    lines = ["precompile($maker, (Int,))\n" for maker in makers]
+    calls = ["string($call)" for value in ("1", "2", "\"a\"") for call in ("make_simple(hide($value))()", "make_holder(hide($value)).read()", "make_pair(hide($value))[1]()", "make_choice(hide($value))()",
+                                                                           "make_nested(hide($value))()()", "make_named(hide($value))()", "make_named(hide($value); text = \"b\")()")]
+    differences, codes = compare_calls_with_lines(definitions, lines, calls)
+    @test differences == []
+    @test filter(startswith("make_"), codes) == sort!(["make_named(Any; text::Any) where {Int}"; ["$maker(Any) where {Int}" for maker in makers]])
+end
 
 @testset "a call takes the exact code of a line precompile" begin
     for (definitions, calls) in ((GENERAL_PROGRAM, GENERAL_CALLS), (GENERAL_OPERATIONS, GENERAL_OPERATION_CALLS), (GENERAL_ARRAYS, ARRAY_CALLS), (ABSTRACT_TYPE_PROGRAM, ABSTRACT_TYPE_CALLS))

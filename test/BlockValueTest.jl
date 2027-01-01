@@ -1053,7 +1053,7 @@ const BLOCK_TEXTS = ["", "a", "12", "1234", "hello world"]
     calls = [name => text for name in ("run_paths", "run_types", "run_assignments", "run_order", "run_try", "run_closures", "run_let", "run_local", "run_hidden", "run_outside", "run_definitions") for text in BLOCK_TEXTS]
     push!(calls, "run_memory" => "")
     for is_direct in (false, true)
-        program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, BLOCK_PROGRAM); is_direct)
+        program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, BLOCK_PROGRAM); is_direct, starts = RUN_FUNCTIONS)
         differences = find_differences(program, TEXT_FUNCTIONS * BLOCK_PROGRAM, calls)
         @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
     end
@@ -1061,7 +1061,7 @@ end
 
 @testset "a variable that gets its value in each part of a `try` has it behind the `try`, as in stock Julia" begin
     for is_direct in (false, true)
-        program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, TRY_PROGRAM); is_direct)
+        program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, TRY_PROGRAM); is_direct, starts = RUN_FUNCTIONS)
         differences = find_differences(program, TEXT_FUNCTIONS * TRY_PROGRAM, ["run_try_values" => text for text in BLOCK_TEXTS])
         @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
     end
@@ -1069,7 +1069,7 @@ end
 
 @testset "a variable that gets the exception of a `catch` loses its older type, as in stock Julia" begin
     for is_direct in (false, true)
-        program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, CAUGHT_PROGRAM); is_direct)
+        program = compile_program(string(CALL_LIBRARY, "\n", TEXT_FUNCTIONS, CAUGHT_PROGRAM); is_direct, starts = RUN_FUNCTIONS)
         differences = find_differences(program, TEXT_FUNCTIONS * CAUGHT_PROGRAM, ["run_caught_names" => text for text in ("", "a")])
         @test map(difference -> (difference[1], difference[2][2], difference[3].text), differences) == []
     end
@@ -1109,6 +1109,6 @@ const VALUES_BEFORE_CATCH = [("Nothing", "nothing", "\"nothing\""), ("Int", "4",
         "function run_$number(text::String)::String\nround = 1\nfailure$written = $value\n$(fill(block))\nreturn string(text, \" \", $(fill("READ")))\nend\n"
     end
     program = string("function stop_with(text::String)\nerror(text)\nend\n", join(functions))
-    differences = find_differences(compile_program(string(CALL_LIBRARY, "\n", program)), program, ["run_$number" => "" for number in eachindex(cases)])
+    differences = find_differences(compile_program(string(CALL_LIBRARY, "\n", program); starts = RUN_FUNCTIONS), program, ["run_$number" => "" for number in eachindex(cases)])
     @test [(cases[parse(Int, chopprefix(call, "run_"))], expected, result.text) for ((call, _), expected, result) in differences] == []
 end

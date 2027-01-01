@@ -116,7 +116,7 @@ make_form_program(bodies) =
 function find_wrong_forms(bodies)
     calls = ["run_$place" => "abc" for place in eachindex(bodies)]
     text = make_form_program(bodies)
-    return [(bodies[place], is_direct, found) for is_direct in (false, true) for found in find_differences(compile_program("$FORM_LIBRARY\n$text"; is_direct), text, calls)
+    return [(bodies[place], is_direct, found) for is_direct in (false, true) for found in find_differences(compile_program("$FORM_LIBRARY\n$text"; is_direct, starts = RUN_FUNCTIONS), text, calls)
             for place in parse(Int, match(r"run_(\d+)", string(found)).captures[1])]
 end
 
@@ -240,7 +240,7 @@ end
 # Stock Julia does not check what a struct maintains.
 @testset "a chain in the condition of a struct" begin
     text = make_form_program(["small = Small(count)\nsmall.size += 7\nall = string(small.size)", "all = string(Small(-count).size)"])
-    for result in run_calls(compile_program("$FORM_LIBRARY\n$text"), ["run_1" => "abc", "run_2" => "abc"])
+    for result in run_calls(compile_program("$FORM_LIBRARY\n$text"; starts = RUN_FUNCTIONS), ["run_1" => "abc", "run_2" => "abc"])
         @test result.outcome == Giulia.stopped && contains(result.text, "0 <= small.size < 10")
     end
 end

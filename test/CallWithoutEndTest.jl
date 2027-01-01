@@ -208,11 +208,24 @@ end
         function run_exact(call::F, value::V) where {F,V}
             return call(value)
         end
+        const PACK_DEPTH = ScopedValue(1)
+        pack(value, other = 1) = string("packed ", PACK_DEPTH[])
+        function run_pack(action::F)::String where {F<:Function}
+            return with(() -> pack(action()), PACK_DEPTH => 2)
+        end
+        function run_inner_pack(action::F)::String where {F<:Function}
+            return with(() -> pack(1, string(action(), 2)), PACK_DEPTH => 3)
+        end
+        function run_choice(action::F, is_open::Bool)::String where {F<:Function}
+            return with(() -> pack(is_open ? 1 : action()), PACK_DEPTH => 4)
+        end
+        stop_always() = error("always")
         """
     pairs = [(closure, use) for closure in closures for use in uses]
     functions = join("function use_$index(count::Int)\n $closure\n $use\nend\n" for (index, (closure, use)) in enumerate(pairs))
     calls = ["catch_call(() -> use_$index($count))" for index in eachindex(pairs) for count in (1, 5)]
     push!(calls, "catch_call(() -> run_exact(fail_for_each, 1))", "catch_call(() -> run_exact(fail_short, \"a\"))", "catch_call(() -> run_call(fail_for_each, 1))")
+    append!(calls, ["catch_call(() -> $call)" for call in ("run_pack(stop_always)", "run_pack(() -> 3)", "run_inner_pack(stop_always)", "run_inner_pack(() -> 3)", "run_choice(stop_always, true)", "run_choice(stop_always, false)")])
     @test find_call_differences(FAILING_FUNCTIONS * CATCH_CALL * definitions * functions, calls) == []
 end
 

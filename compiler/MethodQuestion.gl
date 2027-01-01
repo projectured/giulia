@@ -15,7 +15,7 @@
 # - the place of the names of these keywords: for each method of this slot a -1 when it takes each name, or a text with a line for each name.
 #
 # A program without such a question does not need these blocks. So a block that only the description of a type or a block `calls Label` names comes in with the slot `calls of questions`, which the code
-# of a question about an open value names (`keep_type_block!` in `server/TestRun.gl`).
+# of a question about an open value names (`keep_type_block!` in `compiler/NeededSlots.gl`).
 const ASKS_SLOT_START = "asks "
 const QUESTION_SLOT = "calls of questions"
 
@@ -200,7 +200,8 @@ function note_asked_function!(checker::FunctionChecker, called::Node)
         end
         return
     elseif is_function_type(names, called.type) || is_exact_type(program, called.type) && !is_type_of_types(called.type)
-        if length(list_value_calls(program, called.type)) > 0
+        # A closure always has a call. The answer about the calls of a closure of this method needs the code of this method, so the code can not ask for it.
+        if is_closure_type(names, called.type) || length(list_value_calls(program, called.type)) > 0
             add_slot!(checker, get_question_block(names, called.type))
         end
         return

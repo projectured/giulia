@@ -185,16 +185,10 @@ end
 
 const MergeSort₂₀₉₈₀ = MergeSortAlg()
 
-# Sort an array. Two items that are equal in the order keep their places to each other, as in Julia.
-function sort!₆₈₇₇(items::Vector{T}; lt = isless, by = identity, rev::Union{Nothing,Bool} = nothing,
-                   order::Ordering = Forward, alg::MergeSortAlg = MergeSort) where {T}
-    if is_usual_order(lt, by, order)
-        if rev === true
-            return sort_part!(items, copy(items), 1, length(items), Reverse)
-        end
-        return sort_part!(items, copy(items), 1, length(items), Forward)
-    end
-    return sort_part!(items, copy(items), 1, length(items), make_keyword_order(lt, by, rev, order))
+# Sort an array. Two items that are equal in the order keep their places to each other, as in Julia. The value of a keyword has an open type in its method, and a program with such a sort needs
+# the code of each comparison. So a sort without a keyword has methods of its own.
+function sort!₆₈₇₇(items::Vector{T})::Vector{T} where {T}
+    return sort_part!(items, copy(items), 1, length(items), Forward)
 end
 
 const SHORT_PART₆₈₇₈ = 20
@@ -400,4 +394,36 @@ function searchsortedlast₈₂₉₉(items::A, value::V, low::Int, high::Int,
         end
     end
     return first
+end
+
+function sort!₆₈₇₇(items::A; lt = isless, by = identity, rev::Union{Nothing,Bool} = nothing,
+                   order::Ordering = Forward, alg::MergeSortAlg = MergeSort)::A where {T,
+        A<:AbstractVector{T}}
+    if !(items isa Vector{T})
+        sorted = sort!(append!(T[], items); lt, by, rev, order)
+        for place in 1:length(items)
+            items[place] = sorted[place]
+        end
+    elseif !is_usual_order(lt, by, order)
+        sort_part!(items, copy(items), 1, length(items), make_keyword_order(lt, by, rev, order))
+    elseif rev === true
+        sort_part!(items, copy(items), 1, length(items), Reverse)
+    else
+        sort_part!(items, copy(items), 1, length(items), Forward)
+    end
+    return items
+end
+
+# The items in their order, in a new array.
+function sort₈₂₉₄(items::Vector{T})::Vector{T} where {T}
+    return sort!(copy(items))
+end
+
+# The places of the items in the order of a sort.
+function sortperm₈₂₉₅(items::Vector{T})::Vector{Int} where {T}
+    places = Int[]
+    for place in 1:length(items)
+        push!(places, place)
+    end
+    return sort_part!(places, copy(places), 1, length(places), Perm(Forward, items))
 end

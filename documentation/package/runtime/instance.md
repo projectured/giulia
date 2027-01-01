@@ -80,10 +80,22 @@ Before the code runs, the instance makes a copy of itself, the *backup*, which w
 | --- | --- | --- |
 | the code ends well | writes `d` into the pipe, waits for the end of the backup, and answers | ends |
 | the code fails: an error, a limit, a full stack | writes `f` with the outcome, the time and the fault into the pipe, and ends | is the instance now, with the variables from before the request, and answers that the request failed |
-| the instance dies | nothing | sees that the pipe closed, is the instance now, and answers that the instance crashed |
+| the instance dies | nothing | sees that the pipe closed, is the instance now, and answers that the instance crashed, with [the reason](#the-reason-of-a-crash) |
 | the agent leaves during the code | nothing | sees that the connection closed, ends the instance, and is the instance now |
 
 So each request gets one answer. A death after `d` loses the instance with no answer.
+
+### The reason of a crash
+
+The backup is a child of the instance, so the system does not tell it how the instance ended. It compares two counts of the file `memory.events` of its control group: how many processes the system
+ended there for a full memory, at the start of the request and at the end. The field `reason` of the answer says only what these counts show:
+
+| `reason` | When |
+| --- | --- |
+| `the memory was full, so the system ended the process of the request` | The count grew. The variables are those from before the request. Give the server more memory, or make the request smaller. |
+| `a signal or a C function ended the process of the request` | The count is the same, or the system has no such count. The system says nothing more, so the answer names no cause. |
+
+The count is that of the whole group. When the system ends another process of the group for a full memory in the same request, a crash with another cause gets the first reason too.
 
 The fault holds the calls that waited, so the answer of a request that failed has them in the field `calls`, as the answer of a test ([runtime.md](runtime.md#the-calls-that-waited)).
 A request whose value comes from `catch_backtrace()` has the calls of this value there, because its print is only `Base.Backtrace()`:
@@ -133,7 +145,7 @@ eight differences come from the rules of the language, and the last two from the
 
 | Case | The REPL of Julia | An instance |
 | --- | --- | --- |
-| the last statement is a call that gives no value, as `push!(a, 1)`, a call of a function without `return`, or a call `cell.compute(1)` whose function the run finds and which gives none | shows the value of the call | gives no value |
+| the last statement is a call that gives no value, as `push!(a, 1)`, a call of a function without `return`, also with a list as in `draw(points...)`, or a call `cell.compute(1)` whose function the run finds and which gives none | shows the value of the call | gives no value |
 | the request assigns a variable in a loop, and at its top level only in a branch of an `if` that did not run, before or after the loop | makes the variable of the loop local to the loop, because no global of the name exists when the loop starts, so the variable does not stay | keeps the variable, because the request is a function and the variable belongs to it, as in a function of Julia |
 | a closure uses a variable of the instance, as `add = x::Int -> x + limit` | reads the variable again in each call, because it is a global | keeps the value that the variable has when the request makes the closure, as in a function of Julia |
 | a closure assigns a variable of the instance, as `total = total + value` in a `do` block | makes a variable of the closure, and stops at the read of it | changes the variable, as in a function of Julia |

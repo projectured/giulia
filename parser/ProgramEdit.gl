@@ -204,6 +204,10 @@ function store_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, 
         end
         changes = list_changes(targets[1].bound)
         if length(changes) == 0
+            if base != version
+                # The edits of the others are new for this process.
+                check_reached_errors(store, targets[1].bound)
+            end
             return ProgramEdit(base, 0, new_code.branch, taken, String[])
         end
         start_writing!(store)
@@ -231,6 +235,9 @@ function store_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, 
                 push!(numbers, store_program!(bound, join_numbers([target.program], numbers), changes, sources))
                 push!(sources, bound)
                 check_new_errors(store, bound, target.errors)
+                if length(numbers) == 1
+                    check_reached_errors(store, bound)
+                end
             end
             newest = numbers[length(numbers)]
             move_branch!(store, state, newest)
@@ -349,19 +356,41 @@ function check_new_errors(store::Store, bound::BoundProgram, before::ErrorDefini
     if length(broken) == 0
         return
     end
-    writer = make_json_writer()
-    open_object!(writer)
-    write_key!(writer, "errors")
-    open_list!(writer)
-    for fault in list_faults(bound)
-        if fault.has_errors && has_number(broken, fault.slot)
+    found = ShownError[]
+    for fault in list_error_faults(bound)
+        if has_number(broken, fault.slot)
             for shown in list_errors(bound, fault.slot, fault.is_function)
-                start_value!(writer)
-                open_object!(writer)
-                write_error!(writer, shown)
-                close_object!(writer)
+                push!(found, shown)
             end
         end
+    end
+    refuse_errors(store, "", found)
+end
+
+# Refuse an edit whose version the process can not run, because its start reaches a definition with an error. The error was there before the edit: another agent left it, or only this edit calls the
+# definition. The program of the branch can have such an error, because this process does not change to it.
+function check_reached_errors(store::Store, bound::BoundProgram)
+    stop = find_stop_of_process(bound)
+    if stop.reason != ""
+        refuse_errors(store, combine_texts([stop.reason, "; an edit that also repairs it is good"]), stop.errors)
+    end
+end
+
+# End an edit with the answer of `giulia set` about its errors, and with a reason, or "".
+function refuse_errors(store::Store, reason::String, errors::Vector{ShownError})
+    writer = make_json_writer()
+    open_object!(writer)
+    if reason != ""
+        write_text_field!(writer, "error", reason)
+    end
+    write_key!(writer, "errors")
+    open_list!(writer)
+    for shown in errors
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "slot", shown.slot)
+        write_error!(writer, shown)
+        close_object!(writer)
     end
     close_list!(writer)
     close_object!(writer)

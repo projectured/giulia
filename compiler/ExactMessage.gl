@@ -139,8 +139,7 @@ function list_reached_codes(bound::BoundProgram, slot::Int, takes_selected::Bool
     end
     texts = String[]
     for code in list_code_slots!(make_reached_lists(program), slot)
-        if is_exact_slot(program.names, code) && find_code_definition(program, code) != 0 &&
-           (length(list_exact_ways(bound, code)) > 0 || (takes_selected || !is_general_code(program.names, code)) && is_selected_in_run(bound, code))
+        if is_exact_slot(program.names, code) && find_code_definition(program, code) != 0 && is_reached_code(bound, code, takes_selected)
             push!(texts, get_text(program.names, code))
         end
     end
@@ -149,6 +148,16 @@ function list_reached_codes(bound::BoundProgram, slot::Int, takes_selected::Bool
         push!(codes, get_number!(program.names, text))
     end
     return codes
+end
+
+# Whether a call reaches an exact code, or, with `takes_selected`, whether only a run comes to a general code. A run comes to it also by a value: `g` in `handlers = Any[g]` can get each object.
+function is_reached_code(bound::BoundProgram, code::Int, takes_selected::Bool)
+    if length(list_exact_ways(bound, code)) > 0
+        return true
+    elseif is_general_code(bound.program.names, code)
+        return takes_selected && is_needed_slot(bound, code)
+    end
+    return is_selected_in_run(bound, code)
 end
 
 # The line of the first call of a slot in the text of the code in another slot.

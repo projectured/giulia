@@ -490,6 +490,44 @@ function list_reached_faults(bound::BoundProgram, start::Int)
     return reached
 end
 
+# The errors that stop a run of a function: those of each definition that it reaches. An answer with no reason says that the function can run. `find_obstacles` looks at all wrong functions in one walk, so
+# this costs much less than `list_reached_faults` when one definition stops most functions of a program.
+function find_stop_of_function(bound::BoundProgram, start::Int)::StopOfFunction
+    definition = find_value(find_obstacles(bound, list_faults(bound)).error_slots, start)
+    stop = StopOfFunction("", ShownError[])
+    if definition == 0
+        return stop
+    end
+    search = make_caller_search(bound)
+    for fault in list_error_faults(bound)
+        if find_error_definition(bound.program, fault.slot) == definition || fault.is_function && can_reach!(search, start, fault.slot)
+            for shown in list_errors(bound, fault.slot, fault.is_function)
+                push!(stop.errors, shown)
+            end
+        end
+    end
+    name = show_name(bound, start)
+    if definition == start
+        return StopOfFunction(combine_texts([name, " has an error"]), stop.errors)
+    end
+    return StopOfFunction(combine_texts([name, " reaches ", show_name(bound, definition), ", which has an error"]), stop.errors)
+end
+
+# Why a function can not run.
+struct StopOfFunction
+    reason::String                           # "" when it can run
+    errors::Vector{ShownError}               # of each definition that the function reaches
+end
+
+# The reason and the errors, each one in a line of its own.
+function describe_stop(stop::StopOfFunction)::String
+    texts = [stop.reason]
+    for shown in stop.errors
+        push!(texts, combine_texts(["\n", shown.slot, ", line ", make_number_text(shown.line), ": ", shown.message]))
+    end
+    return combine_texts(texts)
+end
+
 # Whether a run of a function can reach another one, directly or through other functions, or is this function. The search goes from the slots of the called
 # function to its callers, and to the functions that can select it when they run.
 function can_reach!(search::CallerSearch, slot::Int, called::Int)

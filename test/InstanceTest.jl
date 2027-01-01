@@ -734,6 +734,18 @@ const INSTANCE_TASKS = """
         stop_instance(instance)
     end
 
+    # The compiler keeps such a value in a variable of its own, which is none of the instance. Two of these with different types can have one number.
+    @testset "the first value of a `let` gives the instance the variables that it assigns" begin
+        instance = start_instance(compiled)
+        for (request, changed, text) in (("let one = (two = 1;)\n    one + two\nend", ["two"], "2"), ("let one = (word = \"a\";)\n    string(one, word)\nend", ["word"], "\"aa\""),
+                                         ("let two = (two += 1)\n    two * 10\nend", ["two"], "20"), ("string(two, word)", [], "\"2a\""))
+            answer = evaluate!(instance, request)
+            @test (answer.changed, answer.text) == (changed, text)
+        end
+        @test instance.types == ["Int", "String"]
+        stop_instance(instance)
+    end
+
     @testset "the variables of a list from a rule are none of the instance" begin
         instance = start_instance(compiled)
         evaluate!(instance, "count = 3\nplace = 10")
@@ -856,7 +868,9 @@ const INSTANCE_TASKS = """
                  "typeof((1, 2, 3, 4))", "typeof(())", "[typeof((1,))]", "values = Any[]\npush!(values, (1, \"a\"))\npush!(values, ())\nvalues",
                  "values[1]", "objectid(values[1]) == objectid((1, \"a\"))", "values[1] === (1, \"a\")", "(1, \"a\", 2)[end]", "Tuple{Int,Any}[(1, \"a\"), (2, 3)]",
                  "Vector{Tuple{String,Int}}(undef, 2)", "Vector{Tuple{Any,Int}}(undef, 1)", "Vector{Tuple{Int,Int}}(undef, 0)", "[(Vector{String}(undef, 1), 1)]",
-                 "(width = 3, height = 4)", "(a = 1,)", "(;)", "(; b, d)", "by = 3", "scale_number(2; by)", "(; by, d = 1)", "(a = 1, b = \"a\", c = 2.5, d = (x = :y, z = nothing), e = (1, 'x'))", "[(a = 1, b = \"x\")]",
+                 "(width = 3, height = 4)", "(a = 1,)", "(;)", "(; b, d)", "by = 3", "scale_number(2; by)",
+                 "given_change = scale_number\ngiven_names = (by = 5,)\ngiven_items = [4]\ngiven_items", "given_change(3; given_names...)", "given_change(given_items...; given_names...)",
+                 "[action(2; by = 7) for action in Any[(x; more...) -> given_change(x; more...)]]", "(; by, d = 1)", "(a = 1, b = \"a\", c = 2.5, d = (x = :y, z = nothing), e = (1, 'x'))", "[(a = 1, b = \"x\")]",
                  "@NamedTuple{a::Int,b}[]", "NamedTuple[]", "typeof((a = 1, b = \"x\"))", "size = (width = 3, height = 4)\nsize.width + size.height", "size",
                  "note = (point = Point(1, 2), rows = [1, 2])\nnote.point.x + length(note.rows)", "note", "held = (value = values[1], count = 2)", "held", "held.value",
                  "held === (value = (1, \"a\"), count = 2)", "options = NamedTuple[]\npush!(options, size)\npush!(options, (;))\npush!(options, held)\noptions",

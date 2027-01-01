@@ -103,6 +103,10 @@ const METHOD_PROGRAM = """
     function take_numbers(items::Vector{T}) where {T<:Integer}
         return 1
     end
+    function asks_own_closure(limit)
+        f = (x::Int) -> x + limit
+        return (applicable(f, 1), applicable(f, "a"), hasmethod(f, Tuple{Int}))
+    end
     const SIGNATURE = Tuple{typeof(apply), Any, Group}
     function has_empty(type)
         return hasmethod(type, Tuple{})
@@ -143,7 +147,9 @@ const METHOD_CALLS = [
     "applicable(hide(many))", "applicable(hide(pair), 1, 2)", "applicable(hide(pair), 1, true)", "applicable(hide(pair), \"a\", \"b\")", "applicable(hide(twice), 1, 2)",
     "applicable(hide(twice), 1, \"a\")", "applicable(hide(twice), \"a\", \"b\")", "applicable(hide(nothing_here), [1, 2])", "applicable(hide(nothing_here), [\"a\"])",
     "applicable(hide(nothing_here), 1)", "applicable(hide(preset), 1)", "applicable(hide(preset), 1, 2)", "applicable(hide(preset), 1, 2, 3)", "applicable(hide(make), Target)",
-    "applicable(hide(make), 1)", "applicable(hide(x -> x), 1)", "applicable(hide(x -> x), 1, 2)", "applicable(hide((x::Int, y) -> x), 1, 2)",
+    "applicable(hide(make), 1)", "applicable(hide(x -> x), 1)", "applicable(x -> x, 1)", "applicable(x -> x, 1, 2)", "applicable(() -> 1)", "applicable((x::Int) -> x, \"a\")",
+    "applicable((first, rest...) -> rest, 1, 2, 3)", "applicable((x, y = 2) -> x, 1)", "applicable((x, y = 2) -> x, 1, 2, 3)", "hasmethod((x::Int) -> x, Tuple{Int})", "hasmethod((x::Int) -> x, Tuple{String})",
+    "applicable(==(1), 1)", "asks_own_closure(1)", "applicable(hide(x -> x), 1, 2)", "applicable(hide((x::Int, y) -> x), 1, 2)",
     "applicable(hide((x::Int, y) -> x), \"a\", 2)", "applicable(hide(() -> 1))", "applicable(hide(AtLeast(3)), 4)", "applicable(hide(AtLeast(3)), \"a\")",
     "applicable(hide((first, rest...) -> rest))", "applicable(hide((first, rest...) -> rest), 1)", "applicable(hide((first, rest...) -> rest), 1, 2, \"a\", 4)",
     "applicable(hide((first::Int, texts::String...) -> texts), 1, \"a\", \"b\")", "applicable(hide((first::Int, texts::String...) -> texts), 1, \"a\", 2)",
@@ -180,16 +186,11 @@ const METHOD_CALLS = [
     "Tuple{typeof(make), Type{Target}} <: Tuple{typeof(make), Any}", "Tuple{typeof(make), Type{Target}} <: Tuple{typeof(make), Type{Label}}",
     "Tuple{typeof(make), Type{RenderGroup}} <: Tuple{typeof(make), Type{<:Group}}", "Tuple{typeof(make), Type{Target}} <: Tuple{typeof(make), Type{<:Group}}",
     "Tuple{typeof(make), Type{<:Group}} <: Tuple{typeof(make), Type}", "typeof(Tuple{typeof(make), Type{Target}})", "which(make, Tuple{Type{Label}}).sig == (Tuple{typeof(make), Type{T}} where {T})",
-    "which(make, Tuple{Type{Target}}).sig != Tuple{typeof(make), Type{T}} where {T}", "isabstracttype(hide(Tuple{typeof(make), Type{Target}}))", "isconcretetype(hide(Tuple{typeof(make), Type{Target}}))", "1 isa hide(Tuple{typeof(make), Type{Target}})"]
+    "which(make, Tuple{Type{Target}}).sig != Tuple{typeof(make), Type{T}} where {T}", "isabstracttype(hide(Tuple{typeof(make), Type{Target}}))", "isconcretetype(hide(Tuple{typeof(make), Type{Target}}))", "1 isa hide(Tuple{typeof(make), Type{Target}})",
+    "(make, Target) isa hide(Tuple{typeof(make), Type{Target}})", "(make, Target) isa hide(Tuple{typeof(make), Type{<:Group}})", "hide((make, Target)) isa which(make, Tuple{Type{Target}}).sig"]
 
 @testset "each question about the methods of a function has the answer of Julia" begin
     @test find_call_differences(METHOD_PROGRAM, ["string($call)" for call in METHOD_CALLS]; library = QUESTION_LIBRARY) == []
-end
-
-# Julia gives `false` for a type that only the run knows, and `true` for a constant in compiled code.
-@testset "the question whether a tuple has the type of a signature ends the run" begin
-    program = compile_program(QUESTION_LIBRARY * METHOD_PROGRAM * "function run(text::String)\n    return string((make, Target) isa hide(Tuple{typeof(make),Type{Target}}))\nend\n")
-    @test contains(only(run_calls(program, ["run" => ""])).text, "the question whether a tuple is a Tuple{typeof(make)")
 end
 
 @testset "a question about methods that the language refuses" begin

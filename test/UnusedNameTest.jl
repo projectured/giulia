@@ -45,7 +45,7 @@ const UNUSED_FUNCTIONS = """
         return "another value"
     end
     function count_items(_, _::Vector{Int}, items::Vector{Int}, _...)::Int
-        declares(reads_only)
+        declares(!writes)
         return length(items)
     end
     struct Scale

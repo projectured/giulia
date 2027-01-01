@@ -55,35 +55,81 @@ read_program_number(answer) = String(match(r"\"program\": (\d+)", answer)[1])
 check_edit(answer) = contains(answer, "\"errors\": []") || error("the program has errors: $(match(r"\"errors\": .*"s, answer).match)")
 
 """
-The process of the compiler. The first use builds it from the branch `server`, which has the compiler of the repository. The driver must have names of its
+The path of the compiler as an executable. The first use builds it from the branch `server`, which has the compiler of the repository. The driver must have names of its
 own: an edit that changes a definition of the compiler would compare another compiler.
 """
-const get_compiler = OncePerProcess{Base.Process}() do
+const build_compiler = OncePerProcess{String}() do
     program = read_program_number(send_command("branch", "comparison", "server"))
     answer = send_command("set", "comparison", "--from", program, DRIVER_GROUP, "--whole", "--all"; input = read(joinpath(ROOT_FOLDER, DRIVER_GROUP), String))
     check_edit(answer)
     all(found -> found[1] == "added", eachmatch(r"\"change\": \"(\w+)\"", answer)) || error("the driver changes the compiler: $answer")
     path = joinpath(WORK_FOLDER, "compiler")
     send_command("build", "comparison", "answer_comparison(Vector{String})", path)
-    return open(`$path`, "r+")
+    return path
 end
 
-"Ask the compiler one question about each text. Return its answers."
+start_compiler() = open(`$(build_compiler())`, "r+")
+
+const COMPILER_PROCESS = Ref{Union{Nothing,Base.Process}}(nothing)
+
+"The process of the compiler. After a question that ended it, the next question starts it again, so one end makes no other round red."
+function get_compiler()
+    COMPILER_PROCESS[] === nothing && (COMPILER_PROCESS[] = start_compiler())
+    return COMPILER_PROCESS[]
+end
+
+"Ask the compiler one question about each text. Return its answers. When the process ends, the error names the text that ends it."
 function ask_compiler(question, texts = String[])
+    try
+        return ask_process(get_compiler(), question, texts)
+    catch exception
+        exception isa Union{EOFError,Base.IOError} || rethrow()
+        COMPILER_PROCESS[] = nothing
+        error("the compiler ended at the question `$question`$(describe_ending_text(question, texts))")
+    end
+end
+
+"Write a question to a process of the compiler and read its answers."
+function ask_process(process, question, texts)
     request = IOBuffer()
     println(request, question)
     println(request, length(texts))
     foreach(text -> print(request, ncodeunits(text), '\n', text), texts)
-    process = get_compiler()
     write(process, take!(request))
     return read_answers(process)
+end
+
+"Whether a new process of the compiler ends at a question."
+function ends_at(question, texts)
+    process = start_compiler()
+    try
+        ask_process(process, question, texts)
+        return false
+    catch exception
+        exception isa Union{EOFError,Base.IOError} || rethrow()
+        return true
+    finally
+        close(process)
+    end
+end
+
+"The first text that ends a new process of the compiler, for an error message. The halves of the list find it with few processes."
+function describe_ending_text(question, texts)
+    ends_at(question, texts) || return ", and a new process answers it"
+    isempty(texts) && return ""
+    first_count, last_count = 0, length(texts)
+    while last_count - first_count > 1
+        middle = (first_count + last_count) ÷ 2
+        ends_at(question, texts[1:middle]) ? (last_count = middle) : (first_count = middle)
+    end
+    return " about the text\n$(texts[last_count])"
 end
 
 "Read the answers to a question, up to the line `end`."
 function read_answers(output)
     answers = String[]
     while (size = readline(output)) != "end"
-        isempty(size) && error("the compiler ended at a question")
+        isempty(size) && throw(EOFError())
         push!(answers, String(read(output, parse(Int, size))))
     end
     return answers

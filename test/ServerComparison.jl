@@ -150,6 +150,7 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                 if check_store
                     merge_definitions!(branch -> choose_references(random, get_branch_state!(server, branch).checked), counts, random, folder, branches, judged_records)
                     counts[:compared_answers] = compare_with_new_stores(counts, folder, branches, seed, settings[])
+                    counts[:different] += !compare_results("the reads of states without a row in `readers`", list_missing_readers(folder), [])
                 end
             finally
                 kill(process, Base.SIGKILL)

@@ -3,6 +3,7 @@
 
 const LIBC = "libc.so.6"
 
+const ERROR_MISSING = 2
 const ERROR_INTERRUPTED = 4
 const WAIT_FOR_READ = 1                      # `POLLIN`
 const WAIT_FOR_WRITE = 4                     # `POLLOUT`
@@ -82,6 +83,21 @@ end
 # Open a file. Return its number, or a negative one when this is not possible.
 function open_file(path::String, flags::Int)
     return Int(ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32, Int32), path, Int32(flags | CLOSE_ON_EXEC), Int32(FILE_MODE)))
+end
+
+# Open a file with a name in an open folder, as `open_file`.
+function open_file_in(folder::Int, name::String, flags::Int)
+    return Int(ccall((:openat, LIBC), Int32, (Int32, Ptr{UInt8}, Int32, Int32), Int32(folder), name, Int32(flags | CLOSE_ON_EXEC), Int32(FILE_MODE)))
+end
+
+# A path of an open file or of an open folder, also when it has no name any more.
+function get_open_path(file::Int)
+    return combine_texts(["/proc/self/fd/", make_number_text(file)])
+end
+
+# Whether a name in an open folder is a link.
+function is_link_in(folder::Int, name::String)
+    return ccall((:readlinkat, LIBC), Int, (Int32, Ptr{UInt8}, Ptr{UInt8}, Int), Int32(folder), name, make_bytes(1), 1) >= 0
 end
 
 function close_file(file::Int)
@@ -256,7 +272,7 @@ end
 # `make_memory_file` has no path, so two processes can get the same place of it. This function opens such a file again, by the path that `/proc` gives it.
 function make_shared_file()
     file = make_memory_file()
-    shared = check_call(open_file(combine_texts(["/proc/self/fd/", make_number_text(file)]), OPEN_READ_WRITE), "open a file in memory by its path in /proc")
+    shared = check_call(open_file(get_open_path(file), OPEN_READ_WRITE), "open a file in memory by its path in /proc")
     close_file(file)
     return shared
 end
@@ -357,11 +373,6 @@ function make_folder(path::String)
     return get_error_number() == ERROR_EXISTS && is_folder(path)
 end
 
-# Delete a folder that is empty. Return false when it is not empty, or when the system does not allow it.
-function delete_folder(path::String)
-    return ccall((:rmdir, LIBC), Int32, (Ptr{UInt8},), path) == Int32(0)
-end
-
 # The size of a file and the time of its last change, or no number when there is no file.
 function read_file_state(path::String)
     file = open_file(path, OPEN_READ)
@@ -429,11 +440,21 @@ end
 
 # Whether an open file is a plain one of this user that has only one name. So no link, pipe, folder or device, and no file that another path or another user has too.
 function is_own_file(file::Int)
-    numbers = make_zeros(18)
-    # On this kind of processor, `struct stat` has the number of the names at byte 16, the mode at byte 24, and the user at byte 28.
-    check_call(Int(ccall((:fstat, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(file), numbers)), "read the state of a file")
+    numbers = read_file_facts(file)
     user = ccall((:geteuid, LIBC), UInt32, ())
-    return numbers[3] == 1 && numbers[4] & KIND_BITS == KIND_PLAIN && numbers[4] >>> 32 == Int(user)
+    return numbers[3] == 1 && is_plain_file(file) && numbers[4] >>> 32 == Int(user)
+end
+
+# Whether an open file is a plain one, and no link, pipe, folder or device.
+function is_plain_file(file::Int)
+    return read_file_facts(file)[4] & KIND_BITS == KIND_PLAIN
+end
+
+# The `struct stat` of an open file. On this kind of processor, it has the number of the names at byte 16, the mode at byte 24, and the user at byte 28.
+function read_file_facts(file::Int)
+    numbers = make_zeros(18)
+    check_call(Int(ccall((:fstat, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(file), numbers)), "read the state of a file")
+    return numbers
 end
 
 # Take the lock of the unfinished file of a path, and make the file when no process left one. Return the number of the open file, or -1 when another process has the lock. The file still has its name
@@ -471,7 +492,7 @@ function try_replace_file(path::String, bytes::Vector{UInt8}, is_program::Bool)
     is_done = false
     try
         # The system starts no file that is open for writing, so this file is closed before it gets its name.
-        file = check_call(open_file(combine_texts(["/proc/self/fd/", make_number_text(lock)]), OPEN_WRITE | OPEN_EMPTY), combine_texts(["write ", new_path]))
+        file = check_call(open_file(get_open_path(lock), OPEN_WRITE | OPEN_EMPTY), combine_texts(["write ", new_path]))
         try
             write_bytes(file, bytes)
         finally

@@ -43,7 +43,7 @@ const PRINT_PROGRAM = """
     end
 
     function read_quietly(source::Source)
-        declares(no_outside_effect)
+        declares(!outside_effect)
         return read_source(source)
     end
 
@@ -134,40 +134,40 @@ const PRINT_PROGRAM = """
     @testset "a test without a statement can print, and a promise of a method can not" begin
         errors_of(text) = [(slot, line, message) for (slot, line, message) in find_errors(ask_about(PRINT_PROGRAM * text))]
         @test errors_of("") == []
-        for declared in ("no_outside_effect", "same_result")
+        for declared in ("!outside_effect", "same_result")
             @test errors_of("function f()\n declares($declared)\n println(1)\n return 1\nend") ==
                   [("f()", 3, "`println` has an effect outside of the program, and the method declares `$declared`")]
             @test errors_of("function f()\n declares($declared)\n return show_lines(1, 2)\nend") ==
                   [("f()", 3, "show_lines(Int, Int) can have an effect outside of the program, and the method declares `$declared`")]
         end
         @test errors_of("function f(x::Int)\n requires(show_lines(1, x) == x)\n return x\nend") ==
-              [("f(Int)", 2, "a `requires` keeps `no_outside_effect` of `condition`, and this call can have an effect outside of the program: in show_lines(Int, Int), `println` has an effect outside of the program")]
+              [("f(Int)", 2, "a `requires` keeps `!outside_effect` of `condition`, and this call can have an effect outside of the program: in show_lines(Int, Int), `println` has an effect outside of the program")]
         # The text of a print is no value of the program, and a text with a value in it is none when the print takes it. Another text with a value is one.
-        @test errors_of("function f(x::Int)\n declares(makes_nothing)\n println(x, \"a\", 1.5)\n print()\n return x\nend") == []
+        @test errors_of("function f(x::Int)\n declares(!makes)\n println(x, \"a\", 1.5)\n print()\n return x\nend") == []
         for values in ("\"\$x\"", "\"a \$x b\", x", "string(x, \"a\")", "\"\$(string(x, \"\$x\"))\", \"\"")
-            @test (values, errors_of("function f(x::Int)\n declares(makes_nothing)\n println($values)\n return x\nend")) == (values, [])
+            @test (values, errors_of("function f(x::Int)\n declares(!makes)\n println($values)\n return x\nend")) == (values, [])
         end
-        @test errors_of("function f(x::Int)\n declares(makes_nothing)\n text = \"\$x\"\n println(text)\n return x\nend") ==
-              [("f(Int)", 3, "this makes a value of the type `String`, and the method declares `makes_nothing`")]
+        @test errors_of("function f(x::Int)\n declares(!makes)\n text = \"\$x\"\n println(text)\n return x\nend") ==
+              [("f(Int)", 3, "this makes a value of the type `String`, and the method declares `!makes`")]
         # A test that reaches a C function has the error of before, also when it prints first.
         @test errors_of("function test_f()\n println(1)\n return read_source(Parent(3)) == 3\nend") |> only |> last |> contains("read_source(Parent)")
         @test errors_of("function test_f()\n println(1)\n return show_lines(1, 2) == 2\nend") == []
         # The call of a struct has the effect of its method.
         greeting = "struct Greeting\n word::String\nend\nfunction (greeting::Greeting)(name::String)\n println(greeting.word, \" \", name)\n return 1\nend\n"
         @test errors_of(greeting * "function test_f()\n return Greeting(\"Hello\")(\"you\") == 1\nend") == []
-        @test errors_of(greeting * "function f(greeting::Greeting)\n declares(no_outside_effect)\n return greeting(\"you\")\nend") ==
-              [("f(Greeting)", 3, "::(Greeting, String) can have an effect outside of the program, and the method declares `no_outside_effect`")]
+        @test errors_of(greeting * "function f(greeting::Greeting)\n declares(!outside_effect)\n return greeting(\"you\")\nend") ==
+              [("f(Greeting)", 3, "::(Greeting, String) can have an effect outside of the program, and the method declares `!outside_effect`")]
         # A statement that the test does not need gets a warning.
         declared = PRINT_PROGRAM * "function test_f()\n declares(outside_effect)\n println(1)\n return true\nend"
         @test find_errors(ask_about(declared)) == []
         @test [warning.message for warning in check_program(make_program(declared))["test_f()"].warnings] ==
-              ["the compiler finds only a print, which each test can have, so this `declares` is not needed"]
+              ["the compiler finds only a print, which each test can have, so the fact `outside_effect` is not needed"]
     end
 
     @testset "at level 2, a print in a call that selects its method breaks the declaration of a method, and not that of a test" begin
         text = PRINT_PROGRAM * TEXT_FUNCTIONS * """
             function read_small(source::Source)
-                declares(makes_nothing)
+                declares(!makes)
                 return read_source(source)
             end
             function run_small(text::String)
@@ -192,7 +192,7 @@ const PRINT_PROGRAM = """
         for copy_limit in (100, 0)
             program = compile_program(text; copy_limit)
             @test [(result.outcome, result.text) for result in run_calls(program, calls)] ==
-                  [passed(1); broken("read_quietly", "no_outside_effect", "println"); broken("read_quietly", "no_outside_effect", "getppid");
+                  [passed(1); broken("read_quietly", "!outside_effect", "println"); broken("read_quietly", "!outside_effect", "getppid");
                    passed(1); broken("read_same", "same_result", "println"); broken("read_same", "same_result", "getppid"); passed(1, 2, 3); passed(2, 3, 4);
                    passed(1, 2, 3)]
             @test find_differences(program, text, calls) == []
@@ -248,7 +248,7 @@ const PRINT_PROGRAM = """
                 @test contains(answer, "\"passed\": 1") && endswith(answer, "\"ran\": []}\n")
 
                 facts = last(send("explain", "main", "show_lines", "--facts"))
-                for fact in ("no_outside_effect", "same_result")
+                for fact in ("!outside_effect", "same_result")
                     @test contains(facts, Regex("\"$fact\": \\{\"value\": \"no\", \"cause\": \\[\\{[^}]*\"line\": 4, [^}]*`println` has an effect outside of the program"))
                 end
 
@@ -283,7 +283,7 @@ const PRINT_PROGRAM = """
                 # The run of a request says which method broke its promise.
                 answer = evaluate("read_quietly(make_source(2))")
                 @test (answer["outcome"], answer["reason"]) ==
-                      ("stopped", "`read_quietly(Source)` declares `no_outside_effect`, and its run called the function `println`")
+                      ("stopped", "`read_quietly(Source)` declares `!outside_effect`, and its run called the function `println`")
                 @test !haskey(answer, "output")
                 foreach(name -> send("stop", name), ("first", "second"))
             end
@@ -437,7 +437,7 @@ const PRINT_PROGRAM = """
             end
             # The task has the declaration of the method that makes it, also when this method ended.
             function start_quietly(source::Source)
-                declares(no_outside_effect)
+                declares(!outside_effect)
                 return @async read_source(source)
             end
             function test_tasks()
@@ -461,7 +461,7 @@ const PRINT_PROGRAM = """
                 answer = last(send("test", "main"))
                 reasons = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
                 @test contains(answer, "\"passed\": 2") && reasons ==
-                      Dict("test_quiet_task()" => "`start_quietly(Source)` declares `no_outside_effect`, and its run called the function `println`",
+                      Dict("test_quiet_task()" => "`start_quietly(Source)` declares `!outside_effect`, and its run called the function `println`",
                            "test_parent_task()" => "the test `test_parent_task()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`")
                 send("start", "main", "first")
                 answer = ask_json(send, "evaluate", "first", "show_tasks()")

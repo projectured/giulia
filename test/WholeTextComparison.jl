@@ -91,7 +91,7 @@ function make_expected_text(groups)
 end
 
 "Change some random parts of the groups of a whole text."
-function change_groups!(random, checked, groups)
+function change_groups!(random, checked, groups; renamed = Set{String}())
     has_blocks() = any(group -> !isempty(group.blocks), groups)
     function choose_block()
         group = rand(random, filter(group -> !isempty(group.blocks), groups))
@@ -116,6 +116,8 @@ function change_groups!(random, checked, groups)
             name = choose_name(random, rand(random, ["struct", "abstract", "function", "constant"]))
             group.blocks[place] = replace(group.blocks[place], DEFINED_NAME => rand(random, Bool) ? (line -> drop_numbers(line)) :
                                           (line -> replace(line, r"[A-Za-z_]+(?=[₀-₉]+$)" => name)); count = 1)
+            found = match(DEFINED_NAME, group.blocks[place])
+            found === nothing || push!(renamed, string(found[1], found[2]))
         elseif choice == 8
             name = rand(random, ["main.gl", "other.gl", "a.gl", "model/new.gl"])
             any(group -> drop_numbers(group.name) == name, groups) || push!(groups, GroupText(name, "", []))
@@ -174,14 +176,23 @@ end
 "Why a whole text can be refused: it defines something two times, or it has a name that does not say which thing it means."
 const REFUSALS = r"two times|the name \w+ too|is a variable here|the result needs a name that no argument and no variable has|before it has a value|more than one thing has the name|has more than one field|stands behind the name|there is no thing with the number|already|is no field|is a field|is (a struct|a function|a constant|a method|an abstract type), and the text|is no abstract type, so|needs an argument that takes only structs|is a type parameter|can not be a type parameter|only the type parameters before it|is a method of it, so it has the name|in the braces of a type that only the run knows"
 
-"Do an edit. Return the checked program after it, or the reason why it is refused."
-function try_edit(edit, checked, seed)
+"""
+Whether a refusal is about a constructor such as `B{T}(x) where {T}` in the struct `m`, and `m` is one of the definitions that `change_groups!` renamed. The constructor kept the name
+of the struct before.
+"""
+function is_about_renamed_struct(message, renamed)
+    found = match(r"`\w+\{…\}` inside the struct (\w+): only the struct has types in braces behind its name; write a `where` behind the arguments of \w+", message)
+    return found !== nothing && found[1] in renamed
+end
+
+"Do an edit. Return the checked program after it, or the reason why it is refused. `renamed` has the definitions to which the text gives a new name."
+function try_edit(edit, checked, seed; renamed = ())
     try
         edited = edit_program(edit, checked, seed)
         return make_checked_program(edited.program, checked), edited
     catch exception
         message = exception isa EditException ? exception.message : exception isa ReadException ? join((error.message for error in exception.errors), "; ") : rethrow()
-        contains(message, REFUSALS) || rethrow()
+        contains(message, REFUSALS) || is_about_renamed_struct(message, renamed) || rethrow()
         return message, nothing
     end
 end
@@ -227,7 +238,7 @@ end
 Make random edits of one program. After each one, its whole text changes nothing, and a random change of this text gives the program of the text. Return how often.
 """
 function compare_whole_texts(random, edit_count)
-    counts = Dict(name => 0 for name in (:edits, :same, :unclear, :changed, :refused, :from_empty, :groups))
+    counts = Dict(name => 0 for name in (:edits, :same, :unclear, :changed, :refused, :old_constructors, :from_empty, :groups))
     empty = make_checked_program(Giulia.EMPTY_PROGRAM.program)
     checked = empty
     for _ in 1:edit_count
@@ -241,9 +252,10 @@ function compare_whole_texts(random, edit_count)
         checked = after
         check_way_back(checked, counts)
         for has_numbers in (false, true)
-            groups = change_groups!(random, checked, read_groups(write_program(checked, has_numbers)))
+            renamed = Set{String}()
+            groups = change_groups!(random, checked, read_groups(write_program(checked, has_numbers)); renamed)
             all(group -> isempty(group.blocks), groups) && continue
-            after = check_changed_text(random, checked, empty, groups, counts)
+            after = check_changed_text(random, checked, empty, groups, counts; renamed)
             after === nothing || rand(random) < 0.7 || (checked = after)
         end
         check_changed_group(random, checked, counts)
@@ -265,13 +277,14 @@ end
 list_error_words(checked) = sort!([sort!([word.match for word in eachmatch(r"\w+", drop_numbers(error.message))]) for slot in keys(checked.checks) for error in Giulia.describe_errors(checked, slot)])
 
 "Set a whole text in a program and in an empty one. Return the program after it, or `nothing` when the text is refused."
-function check_changed_text(random, checked, empty, groups, counts)
+function check_changed_text(random, checked, empty, groups, counts; renamed)
     text = write_groups(groups)
     has_numbers = contains(text, r"[₀-₉]")
-    after, edited = try_edit(set_whole(text), checked, rand(random, UInt64))
-    from_empty, _ = has_numbers ? (nothing, nothing) : try_edit(set_whole(text), empty, rand(random, UInt64))
+    after, edited = try_edit(set_whole(text), checked, rand(random, UInt64); renamed)
+    from_empty, _ = has_numbers ? (nothing, nothing) : try_edit(set_whole(text), empty, rand(random, UInt64); renamed)
     if edited === nothing
         counts[:refused] += 1
+        counts[:old_constructors] += is_about_renamed_struct(after, renamed)
         # Only the old program can have more than one thing with a name.
         has_numbers || from_empty isa String || contains(after, "more than one") || error("only the old program refuses the text: $after\n$text")
         return nothing
@@ -301,13 +314,15 @@ function check_changed_group(random, checked, counts)
     groups = read_groups(write_program(checked))
     isempty(groups) && return
     chosen = rand(random, groups)
-    part = change_groups!(random, checked, [GroupText(chosen.name, chosen.comment, copy(chosen.blocks))])[1]
+    renamed = Set{String}()
+    part = change_groups!(random, checked, [GroupText(chosen.name, chosen.comment, copy(chosen.blocks))]; renamed)[1]
     part.name == chosen.name || return
     text = write_groups([part])
     isempty(part.blocks) || rand(random, Bool) || (text = replace(text, r"\A.*\n" => ""))
-    after, edited = try_edit(set_whole(text, part.name), checked, rand(random, UInt64))
+    after, edited = try_edit(set_whole(text, part.name), checked, rand(random, UInt64); renamed)
     if edited === nothing
         counts[:refused] += 1
+        counts[:old_constructors] += is_about_renamed_struct(after, renamed)
         return
     end
     # A new name for a thing is in the other groups too, and the whole text does not say so.
@@ -325,7 +340,7 @@ function check_changed_group(random, checked, counts)
     # A method inside a struct stays in its group when the struct goes to the other one.
     list_others(group) = filter(block -> !(find_thing_head(block, false) in heads), list_definitions(group.blocks))
     whole = [group === chosen ? part : GroupText(group.name, group.comment, list_others(group)) for group in groups]
-    other, _ = try_edit(set_whole(write_groups(whole)), checked, rand(random, UInt64))
+    other, _ = try_edit(set_whole(write_groups(whole)), checked, rand(random, UInt64); renamed)
     if other isa String
         # A name without a number in the other groups can mean another thing than in the text of the group.
         contains(other, r"more than one|two times") || error("only the whole program is refused: $other\n$text")

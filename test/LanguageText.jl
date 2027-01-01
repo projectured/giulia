@@ -637,7 +637,7 @@ const PIECES = [
     ", y::Int = 2", ", y = 2", "; y::Int = 12", "; y = 1", "; y", ";", "; y::Int", " = 1", ", y = 2, z::Int", "; a, b = 1", "; y = x, z = y", " size = 2",
     "; size = 2", "; size", "size = 2,", "; size::Int = 2", "; a.b", "; size = 2; color = 3", "; size = 2, size = 3", " push!(x; a = 1)", "f(x; a = 1)",
     "x -> x", " -> x", "(x) -> x", "(x, y::Int) -> x", "() -> 1", "() -> begin end", "x -> begin f(x) end", "x -> begin\n y = x\n return y\nend", "::Int -> 1", "x::Int -> x", "(x)::Int -> x", "((x)) -> x", "((x, y)) -> x", "(x,) -> x",
-    "(x; y) -> x", "(; y) -> x", "(x = 1) -> x", "(x...) -> x", "x -> y = 1", "x -> y::Int = 1", "x -> (y::Int = 1)", "x -> x.y += 1", "x -> y = z = 1", "x -> y -> x", "x -> x, y", "x -> (x; y)", "x ->\n x", "(x)\n-> x", "x -> return", "x -> return x", "x -> x || return 1", "x -> push!(x, 1)", "x -> x && push!(x, 1)",
+    "(x; y) -> x", "(; y) -> x", "(x = 1) -> x", "(x...) -> x", "x -> y = 1", "x -> y::Int = 1", "x -> (y::Int = 1)", "x -> x.y += 1", "x -> y = z = 1", "x -> y -> x", "x -> x, y", "x -> (x; y)", "x ->\n x", "(x)\n-> x", "x -> return", "x -> return x", "x -> return print(x)", "x -> return x && show(x)", "x -> x || return 1", "x -> push!(x, 1)", "x -> x && push!(x, 1)",
     "x -> if x return 1 end", "x -> for y in x f(y) end", "x -> while x end", "x -> try f(x) catch end", "-x -> x", "!x -> x", "x.y -> x", "f(x) -> x", "x + y -> y", "x -> x + 1", "(x -> x)(1)", "(x -> x).y", "[x -> x]", "[x -> begin f(x) end]",
     "x[y -> begin f(y) end]", "x[y -> y]", "x -> x::Int", "x -> x where T", "x --> y", "x[begin]", "[begin f(x) end]", "x[f(end)]", "f(return, 1)", "f(x -> return, 1)",
     " do y\n f(y)\nend", " do\nend", " do; end", " do y f(y) end", " do y (f(y)) end", " do y, z::Int [f(y)] end", " do (y, z) (f(y))\nend", " do (f(y)) end", " do y; (f(y)) end", " do y, z::Int\n return y\nend", " do y,\n z\n return y\nend", " do (y, z)\n return y\nend", " do y...\n return y\nend", " do y = 1\nend", "\ndo y\nend", " do y\nend.z", " do y\nend(1)",
@@ -656,7 +656,7 @@ const PIECES = [
     "::@NamedTuple{y::1}", "::@NamedTuple{y = 1}", "::@NamedTuple{y::@NamedTuple{z::Cint}}", "::NamedTuple{y::Int}", "::NamedTuple{(:y,),Tuple{Int}}", "::NamedTuple{(:y,)}", "::Vector{NamedTuple}", "::Vector{@NamedTuple{y::Int}}", "::Tuple{NamedTuple}",
     "::Union{Nothing,NamedTuple}", "::Ptr{NamedTuple}", "::Ptr{@NamedTuple{y::Int}}", "::@NamedTuple{y::Int; z}", "::@NamedTuple{y::Int z}", "::@Other{y::Int}", "@NamedTuple{y::Int}[]", "@NamedTuple{y::Int}", "NamedTuple", "NamedTuple[]", "NamedTuple()",
     "NamedTuple(x)", "NamedTuple{(:y,)}((1,))", "NamedTuple{x}(x)", "NamedTuple{x}(x...)", "NamedTuple{x}()", "NamedTuple{x}(y = 1)", "@NamedTuple{y::Int}((1,))", "@NamedTuple{y::Int}[(y = 1,)]", "x isa NamedTuple", "x isa @NamedTuple{y::Int}", "NamedTuple = 1", "@NamedTuple{y::Int}.z", "@NamedTuple{y::Int} == x",
-    "(x, y)[1]", "(x, y).x", "(x, y)(1)", "(x, y)x", "(x, y) == (y, x)", "(x, y) -> x", "((x, y),) -> x", "((x, y)) -> x", "((x, y), z) -> x", "((x, y)::Tuple{Int,Int},) -> x", "((x, y)::Tuple{Int,Int}) -> x",
+    "(x, y)[1]", "(x, y).x", "(x, y)(1)", "(x, y)x", "(x, y) == (y, x)", "(x, y) -> x", "((x, y),) -> x", "((x, y)) -> x", "((x, y), z) -> x", "f((x, y)) = x", "f((x, (y, _))::Tuple{Int,Any}, z = 2) = x", "((x, y) = (1, 2)) -> x", "f((x, y)::Tuple = (1, 2); z = 3) = x", "((x, y)::Tuple{Int,Int},) -> x", "((x, y)::Tuple{Int,Int}) -> x",
     "((x, (y, z)),) -> x", "((x,),) -> x", "((),) -> 1", "(()) -> 1", "((x::Int, y),) -> x", "((x, x),) -> x", "((x, _),) -> x", "x -> (x, x)", "x -> (x, y = 1, 2)", "x -> ((y, z) = (1, 2))", "x -> return x, x",
     "x, y = 1, 2", " x, y = 1, 2", "x, y = f(x)", "(x, y) = f(x)", "x,\ny = 1, 2", "x, y = 1,\n2", "x, y =\n1, 2", "x, = f(x)", "x, y", "x, y = y = 1", "y = x, x = 1", "x, y += 1, 2", "x, y... = f(x)", "x, (y, z) = f(x)",
     "x::Int, y = 1, 2", "f(x), y = 1, 2", "1, y = 1, 2", "() = f(x)", "x[1], x.y = 1, 2", "_, y = f(x)", "x, __ = f(x)", "_ = 1", "y, y = 1, 2", "Int, y = 1, 2", "Tuple, y = 1, 2", "x || (x, y = 1, 2)", "x || ((x, y) = (1, 2))", "x || x, y = 1, 2",
@@ -701,6 +701,7 @@ const PIECES = [
     "@async begin 1 end.state", "(@async f(x)).state", "(@async f(x),)", "(@async f(x), 3)", "f(@async f(x), 3)", "f(3, @async f(x))", "f(@async(f(x)), 3)", "f((@async f(x)), 3)", "[@async f(x)]", "[@async f(x), 3]", "[@async(f(x)), 3]", "[(@async f(x)), 3]", "[@async(f(x)) 3]", "x[@async f(x)]", "@async\nf(x)", "(@async\nf(x))",
     "@async x -> x", "@async y -> x, 3", "x -> @async f(x)", "x -> @async f(x), 3", "@async @async f(x)", "@async -x", "@async x -1", "@async x - 1", "@async x - 1, 2", "@async x\n- 1", "@async x -\n1", "@async(x) + 1", "@async (x) + 1", "@async(x, 1)", "@async()", "@async ()", "@async(x; a = 1)", "@async(y = 1)", "@async y = 1", "@async (y = 1)",
     "@async x ? 1 : 2", "x ? (@async 1) : 2", "x ? @async(1) : 2", "x ? @async 1 : 2", "@async x || return 1", "@async return 1", "@async return", "@async (return 1)", "x || @async f(x)", "x && @async f(x)", " && @async f(x)", " && @async(f(x)) == x", "@async f(x) do y\n f(y)\nend", "@async for y in x f(y) end", "@async while x end", "@async if x 1 end",
+    "@isdefined(x)", "@isdefined x", "@isdefined", "@isdefined()", "@isdefined (x)", "@isdefined(x, y)", "@isdefined x.y", "@isdefined(x) && y", "@isdefined x && y", "(@isdefined x) && y", "!@isdefined(x)", "!@isdefined x", "@isdefined(x) ? 1 : 2", "@isdefined x ? 1 : 2", "f(@isdefined(x), 3)", "f(@isdefined x)", "f((@isdefined x), 3)", "[@isdefined(x)]", "@isdefined(x)::Bool", "@isdefined x, y", "@isdefined(x) == y", "@isdefined x y", "@isdefined(x).y", "@isdefined(x)[1]", "@isdefined 1", "@isdefined(Int)", "x = @isdefined(y)", "return @isdefined x", "y -> @isdefined(y)",
     "@async function (y) f(y) end", "@ async f(x)", "@async\tf(x)", "@async#=c=#f(x)", "@async f(x) # c\n", "@async \$x", "@async f(\$x)", "@sync f(x)", "@lock x f(x)", "@async(f(x)) do y end", "@async f(x); y = 1", "@async f(x) 3", "@async x y", "@async [x -1]", "@async (x, 1)", "@async(x)(1)", "@async (x)(1)", "@async x'", "@async !x",
     "@async x.y", "@async x[1]", "@async :a", "@async \"a\"", "@async(\nf(x)\n)", "@async(\n# c\nf(x) # d\n)", "@async(begin f(x) end)", "@async(x -> x)", "@async(f(x),)", "@async f(x) + @async f(x)", "@async(1) + @async(2)", "@async(1) == @async 2", "!(@async x)", "!@async x", "-@async x", "@async{x}", "@async[x]", "@async.x",
     "@async[x] == 2", "@async[x][1]", "@async[x].state", "@async[x](1)", "@async[x] 2", "@async[x]'", "@async[x]::Task", "@async[x, 1]", "@async[\n1\n]", "@async[x] -1", "@async[x] ? 1 : 2", "x ? @async[1] :a", "[@async[x], 1]", "[@async[x] 1]", "[@async[x] -1]",
@@ -749,7 +750,12 @@ const PIECES = [
     "@inbounds return x", "@inbounds begin x end", "@inline f(x) = x", "@inline @inbounds ", "@simd for y in x f(y) end",
     "@inbounds @simd ivdep for y in x end", "@simd ", "@nospecialize(x)", "@nospecialize x", "@nospecialize(y::Int)", ", @nospecialize(y::Int)",
     "Base.@propagate_inbounds ", "Base.@propagate_inbounds f(x) = x", "@propagate_inbounds ", "x == 1 && @inbounds x[1] = 2", "y -> @inbounds x[1]",
-    "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x"]
+    "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x",
+    "global g", "global g\n", "global g, h\n", "global g,", "global ", "global g(x::Int) = new(x)\n", "global g(x::Int) = x\n", "global function g end\n",
+    "global function g(x::Int) return new(x) end\n", "global @noinline g(x::Int) = new(x)\n", "@noinline global g(x::Int) = new(x)\n", "global x = 1\n", "global x::Int\n", "global length\n",
+    "global A\n", "g(x::Int) = new(x)\n", "function A.g(x::Int) return new(x) end\n", "function A.g(x::Int) return x end\n", "A.g(x::Int) = new(x)\n", "A.g(x::Int)", "A.B.g(x::Int) = new(x)\n",
+    "Base.g(x::Int) = new(x)\n", "struct B\n x::Int\n global g\n g(x::Int) = new(x)\nend\n",
+    "struct B\n x::Int\n global g, h\n # c\n function h(x) return new(x) end # d\n B(x::Int) = new(x)\n g(x) = new(x)\nend\n"]
 const PLACES = [
     "function f(x::Int)|\n return x\nend", "function f(x::Int)\n if x < 1|\n  return 1\n end\n return x\nend",
     "function f(x::Int)\n if x < 1\n  return 1\n else|\n  return 2\n end\n return x\nend", "function f(x::Int)\n y = x|\n return x\nend",
@@ -765,7 +771,9 @@ const PLACES = [
     "function f(x::Vector{Int})\n |\nend", "function f(x::Vector{Int})\n for y in x|\n  f(y)\n end\nend", "function f(x::Int)\n while x|\n  f(x)\n end\nend",
     "function f(x::Vector|)\nend", "function f(x::Int)\n return |\nend", "|", "function f(x::Int)\n x = Vector|\nend", "function f(x::Int)\n x.y| = 1\nend",
     "function f(x::Int)\n x = g(x, |)\nend", "function|(x::State, y::State)\n return x\nend",
-    "|function f(x::Int)\n return x\nend", "struct A\n x::Int\n |function A(x::Int)\n  return new(x)\n end\nend"]
+    "|function f(x::Int)\n return x\nend", "struct A\n x::Int\n |function A(x::Int)\n  return new(x)\n end\nend",
+    "struct A\n x::Int\n |global g\n g(x::Int) = new(x)\nend", "struct A\n x::Int\n global g|\n function g(x::Int)\n  return new(x)\n end\nend", "struct A\n x::Int\n global |g(x::Int) = new(x)\nend",
+    "struct A\n x::Int\n global g\n |function g(x::Int)\n  return new(x)\n end\nend"]
 
 # The parts of a text in quotes: letters, spaces and new lines, the signs after `\` that the language knows, and some that it does not know.
 const TEXT_PARTS = ["a", "word", "é", "😀", " ", "  ", "    ", "\t", "\n", "\n", "\n    ", "\n        ", "\n\t", "\n\n", "\\n", "\\t", "\\r", "\\\\", "\\\"", "\\\$",

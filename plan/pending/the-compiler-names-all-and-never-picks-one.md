@@ -131,7 +131,7 @@ Found by reading the code. Step 1 adds what it finds.
 | `answer_circle!`, `Question.gl` | the first loop that the search closes | gives the answer to the whole group (section 3.2) |
 | `find_slot_without_winner`, `Selection.gl` | the first list of types without a winner. It looks at 64 lists at most, so with more lists the order also decides which ones it sees. | gives all lists. With more than 64, the warning says that the compiler did not look at all of them, and names none. |
 | `find_winner` and `stop_selection`, `Machine.c` | the first two methods without a winner | names all of them |
-| the members of a `Union` in a shown text | nothing, but they come in the order of the numbers | the server puts them in the order of the alphabet |
+| the members of a `Union` in a shown text | nothing, but they come in the order of the numbers | **done** for each message, slot and explanation (fault 552, `NameWriter` in [ShownText.gl](../../compiler/ShownText.gl)). **Open:** the text of a stop inside an executable, which the code holds and which does not come from `write_names` |
 | `add_missing_function!` and `add_missing_method!`, `Checker.gl`: the methods of a name that no call fits | nothing, but they come in the order of the numbers | the server puts them in the order of the alphabet |
 | `add_read_box!`, `Summary.gl`: the box of an open read of a field | the type of the first field with this name, in the fact "puts a value of the type `T` into a box, because its place has an open type" | names the types of all fields with this name |
 

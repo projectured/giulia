@@ -38,9 +38,10 @@ function make_middle_key(low::String, high::String)
 end
 
 # The things that one edit adds to the end of a group have one start for their keys. So they stay together when two agents add to the
-# same group, and their branches are merged. The start has a number, and then two digits by chance.
+# same group, and their branches are merged. The start has a number, and then four digits by chance.
 const START_SIZE = 4
-const CHANCE_SIZE = 2
+const CHANCE_SIZE = 4
+const CHANCE_COUNT = 1679616                 # how many starts have one number
 const COUNT_SIZE = 3
 const START_COUNT = 45360                    # how many keys with three more digits have one start
 

@@ -251,7 +251,7 @@ end
 @testset "the facts of a loop over `enumerate` and `zip`" begin
     keep(head, words, body = "count = count + 1"; arguments = "items::Vector{Int}, others::Vector{Int}") =
         last.(find_errors(ask_about(JOINED_STRUCTS * "function check($arguments)\n    keeps($words)\n    count = 0\n    for (a, b) in $head\n        $body\n    end\n    return count\nend\n")))
-    all_words = "reads_only, no_outside_effect, same_result, throws_nothing, ends, makes_nothing, keeps_nothing, exact_types"
+    all_words = "!writes, !outside_effect, same_result, !throws, ends, !makes, keeps_nothing, exact_types"
     # A loop over the array alone has the same facts.
     for head in ("enumerate(items)", "enumerate(1:5)", "zip(items, others)", "zip(items, others, others)", "zip(items, (1, 2))", "zip((1, 2), others)")
         @test (head, keep(head, all_words)) == (head, [])
@@ -260,11 +260,11 @@ end
     # An element of a list is a part of the list.
     cells = "items::Vector{Cell}, others::Vector{Cell}"
     for (head, body, changed) in (("enumerate(items)", "b.value = 1", "items"), ("zip(items, others)", "a.value = 1", "items"), ("zip(items, others)", "b.value = 1", "others"), ("zip(items, [1], others)", "count = b", ""))
-        messages = keep(head, "reads_only", body; arguments = cells)
-        @test (head, body, messages) == (head, body, changed == "" ? [] : ["`check(Vector{Cell}, Vector{Cell})` keeps `reads_only`, and this assignment changes $changed"])
+        messages = keep(head, "!writes", body; arguments = cells)
+        @test (head, body, messages) == (head, body, changed == "" ? [] : ["`check(Vector{Cell}, Vector{Cell})` keeps `!writes`, and this assignment changes $changed"])
     end
-    @test contains(only(keep("enumerate(items)", "throws_nothing"; arguments = cells)), "UndefRefError")
-    @test contains(only(keep("zip([1, 2], others)", "throws_nothing"; arguments = cells)), "UndefRefError")
+    @test contains(only(keep("enumerate(items)", "!throws"; arguments = cells)), "UndefRefError")
+    @test contains(only(keep("zip([1, 2], others)", "!throws"; arguments = cells)), "UndefRefError")
     @test contains(only(keep("enumerate(items)", "ends", "push!(items, b)")), "ends")
     @test keep("enumerate(items)", "ends"; arguments = "items::Stack") == ["`check(Stack)` keeps `ends`, and a `for` that calls `iterate` has no known last pass"]
     # The result can hold an element.

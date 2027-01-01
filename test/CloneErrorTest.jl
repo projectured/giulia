@@ -144,6 +144,20 @@ end
     end
 end
 
+@testset "a store starts only with a path that is short enough for the socket of the server" begin
+    mktempdir() do folder
+        # `sun_path` has 108 bytes, with a zero byte at its end.
+        limit = 107
+        store = joinpath(folder, "s"^(limit - ncodeunits(folder) - ncodeunits("//socket")))
+        @test ncodeunits(joinpath(store, "socket")) == limit
+        with_new_server(send -> (@test first(send("branches")) == 0), store)
+        long_store, errors = store * "s", joinpath(folder, "errors")
+        @test run(pipeline(ignorestatus(`$(get_server_program()) start $long_store`); stdout = devnull, stderr = errors)).exitcode == 100
+        @test read(errors, String) == "the path of the store is too long: $long_store/socket has 108 bytes, and the path of a socket can have 107\n"
+        @test isempty(readdir(long_store))
+    end
+end
+
 @testset "a program does not see the variables of the start of the server" begin
     mktempdir() do folder
         # The shell gives its number to the server.

@@ -630,7 +630,7 @@ function make_pieces()::Vector{String}
         "x -> begin f(x) end", "x -> begin\n y = x\n return y\nend", "::Int -> 1", "x::Int -> x",
         "(x)::Int -> x", "((x)) -> x", "((x, y)) -> x", "(x,) -> x", "(x; y) -> x", "(; y) -> x",
         "(x = 1) -> x", "(x...) -> x", "x -> y = 1", "x -> y::Int = 1", "x -> (y::Int = 1)", "x -> x.y += 1", "x -> y = z = 1", "x -> y -> x", "x -> x, y", "x -> (x; y)",
-        "x ->\n x", "(x)\n-> x", "x -> return", "x -> return x", "x -> x || return 1",
+        "x ->\n x", "(x)\n-> x", "x -> return", "x -> return x", "x -> return print(x)", "x -> return x && show(x)", "x -> x || return 1",
         "x -> push!(x, 1)", "x -> x && push!(x, 1)", "x -> if x return 1 end",
         "x -> for y in x f(y) end", "x -> while x end", "x -> try f(x) catch end", "-x -> x",
         "!x -> x", "x.y -> x", "f(x) -> x", "x + y -> y", "x -> x + 1", "(x -> x)(1)", "(x -> x).y",
@@ -660,7 +660,7 @@ function make_pieces()::Vector{String}
         "x::Int ^ 2", "2 ^ x::Int", "x::Int.y", "(x::Int).y", "x.y::Int", "x[1]::Int", "[x::Int]",
         "(x + 1)::Int", "(x, y)", " (x, y)", "(x,)", "(x, y,)", "(x,, y)", "(,)", "( )", "(x\n, y)", "(x,\ny)", "(x, (y, z))", "((x, y))",
         "(x, y...)", "(x; y)", "(; x)", "(x, y; z)", "(x, y = 1)", "(y = 1, x)", "(x, y)[1]", "(x, y).x", "(x, y)(1)", "(x, y)x", "(x, y) == (y, x)",
-        "(x, y) -> x", "((x, y),) -> x", "((x, y)) -> x", "((x, y), z) -> x", "((x, y)::Tuple{Int,Int},) -> x", "((x, y)::Tuple{Int,Int}) -> x",
+        "(x, y) -> x", "((x, y),) -> x", "((x, y)) -> x", "((x, y), z) -> x", "f((x, y)) = x", "f((x, (y, _))::Tuple{Int,Any}, z = 2) = x", "((x, y) = (1, 2)) -> x", "f((x, y)::Tuple = (1, 2); z = 3) = x", "((x, y)::Tuple{Int,Int},) -> x", "((x, y)::Tuple{Int,Int}) -> x",
         "((x, (y, z)),) -> x", "((x,),) -> x", "((),) -> 1", "(()) -> 1", "((x::Int, y),) -> x", "((x, x),) -> x", "((x, _),) -> x", "x -> (x, x)",
         "x -> (x, y = 1, 2)", "x -> ((y, z) = (1, 2))", "x -> return x, x", "x, y = 1, 2", " x, y = 1, 2", "x, y = f(x)", "(x, y) = f(x)",
         "x,\ny = 1, 2", "x, y = 1,\n2", "x, y =\n1, 2", "x, = f(x)", "x, y", "x, y = y = 1", "y = x, x = 1", "x, y += 1, 2", "x, y... = f(x)",
@@ -804,6 +804,7 @@ function make_pieces()::Vector{String}
         "@async (y = 1)", "@async x ? 1 : 2", "x ? (@async 1) : 2", "x ? @async(1) : 2", "x ? @async 1 : 2", "@async x || return 1",
         "@async return 1", "@async return", "@async (return 1)", "x || @async f(x)", "x && @async f(x)", " && @async f(x)", " && @async(f(x)) == x",
         "@async f(x) do y\n f(y)\nend", "@async for y in x f(y) end", "@async while x end", "@async if x 1 end", "@async function (y) f(y) end",
+        "@isdefined(x)", "@isdefined x", "@isdefined", "@isdefined()", "@isdefined (x)", "@isdefined(x, y)", "@isdefined x.y", "@isdefined(x) && y", "@isdefined x && y", "(@isdefined x) && y", "!@isdefined(x)", "!@isdefined x", "@isdefined(x) ? 1 : 2", "@isdefined x ? 1 : 2", "f(@isdefined(x), 3)", "f(@isdefined x)", "f((@isdefined x), 3)", "[@isdefined(x)]", "@isdefined(x)::Bool", "@isdefined x, y", "@isdefined(x) == y", "@isdefined x y", "@isdefined(x).y", "@isdefined(x)[1]", "@isdefined 1", "@isdefined(Int)", "x = @isdefined(y)", "return @isdefined x", "y -> @isdefined(y)",
         "@ async f(x)", "@async\tf(x)", "@async#=c=#f(x)", "@async f(x) # c\n", "@async \$x", "@async f(\$x)", "@sync f(x)", "@lock x f(x)",
         "@async(f(x)) do y end", "@async f(x); y = 1", "@async f(x) 3", "@async x y", "@async [x -1]", "@async (x, 1)", "@async(x)(1)",
         "@async (x)(1)", "@async x'", "@async !x", "@async x.y", "@async x[1]", "@async :a", "@async \"a\"", "@async(\nf(x)\n)",
@@ -851,7 +852,12 @@ function make_pieces()::Vector{String}
         "@inbounds x[1]", "@inbounds(x[1])", "@inbounds x[1] = 2", "1 < @inline(f(x)) < 3", "x[@inline f(x)] += 1", "@inbounds return x", "@inbounds begin x end", "@inline f(x) = x",
         "@inline @inbounds ", "@simd for y in x f(y) end", "@inbounds @simd ivdep for y in x end", "@simd ", "@nospecialize(x)", "@nospecialize x",
         "@nospecialize(y::Int)", ", @nospecialize(y::Int)", "Base.@propagate_inbounds ", "Base.@propagate_inbounds f(x) = x", "@propagate_inbounds ",
-        "x == 1 && @inbounds x[1] = 2", "y -> @inbounds x[1]", "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x"]
+        "x == 1 && @inbounds x[1] = 2", "y -> @inbounds x[1]", "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x",
+        "global g", "global g\n", "global g, h\n", "global g,", "global ", "global g(x::Int) = new(x)\n", "global g(x::Int) = x\n", "global function g end\n",
+        "global function g(x::Int) return new(x) end\n", "global @noinline g(x::Int) = new(x)\n", "@noinline global g(x::Int) = new(x)\n", "global x = 1\n", "global x::Int\n", "global length\n",
+        "global A\n", "g(x::Int) = new(x)\n", "function A.g(x::Int) return new(x) end\n", "function A.g(x::Int) return x end\n", "A.g(x::Int) = new(x)\n", "A.g(x::Int)", "A.B.g(x::Int) = new(x)\n",
+        "Base.g(x::Int) = new(x)\n", "struct B\n x::Int\n global g\n g(x::Int) = new(x)\nend\n",
+        "struct B\n x::Int\n global g, h\n # c\n function h(x) return new(x) end # d\n B(x::Int) = new(x)\n g(x) = new(x)\nend\n"]
 end
 
 # The texts with a place `|` for a piece.
@@ -880,5 +886,7 @@ function make_places()::Vector{String}
         "function f(x::Int)\n x.y| = 1\nend", "function f(x::Int)\n x = g(x, |)\nend", "function|(x::State, y::State)\n return x\nend",
         "|function f(x::Int)\n return x\nend", "struct A\n x::Int\n |function A(x::Int)\n  return new(x)\n end\nend",
         "function f(x::Vector{Int})\n y = [x, x|]\nend",
-        "function f(x::Vector{Int})\n requires(|)\n return x\nend", "function f(x::Vector{Int})\n provides(y -> |)\n return x\nend"]
+        "function f(x::Vector{Int})\n requires(|)\n return x\nend", "function f(x::Vector{Int})\n provides(y -> |)\n return x\nend",
+        "struct A\n x::Int\n |global g\n g(x::Int) = new(x)\nend", "struct A\n x::Int\n global g|\n function g(x::Int)\n  return new(x)\n end\nend",
+        "struct A\n x::Int\n global |g(x::Int) = new(x)\nend", "struct A\n x::Int\n global g\n |function g(x::Int)\n  return new(x)\n end\nend"]
 end
