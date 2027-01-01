@@ -8593,3 +8593,21 @@ normalize("é"; stripmark = true)              # e
 - **Rejected: a call of the library of C that Julia uses.** Each executable would need this library.
 - **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
 - **Shown by:** [GraphemeTest.jl](../../test/GraphemeTest.jl), which compares with stock Julia: each character of Unicode with a mark behind it, each pair of parts, and 10,000 random texts.
+
+## 392. A value alone in a line is an error
+
+**Built** in [Reader.gl](../../compiler/Reader.gl) since the first version. **The user** confirmed it on 2027-01-01 with the words "the error is safer".
+
+```julia
+function f(x)
+    x + 1                 # an error in Giulia, and no message in Julia
+    return x
+end
+```
+
+- **Nothing uses such a value, and mostly a `return` or an assignment is missing.** The error names these two ways.
+- **A field is no exception.** `page.width` alone could call a method `getproperty` of the program. Write `width = page.width` for such a read.
+- **A call can stand alone,** and also `request[]` when it calls a method of the program.
+- **The converter writes the `return` or the variable,** so the text of a package in Julia needs no change by hand.
+- **Rejected: a warning in place of the error,** for each value or only for a field. No definition that was converted up to now needs it.
+- **Shown by:** [ReaderTest.gl](../../test/ReaderTest.gl).

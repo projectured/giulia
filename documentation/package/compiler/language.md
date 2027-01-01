@@ -1577,6 +1577,8 @@ end
 
 - **An index can be a statement when it calls a method,** as in `request[]` and `page.width > 1 && page.request[]`, because the method can do something. An `items[1]` whose element the language
   computes does nothing, so it is an error there: "nothing uses this value; write `return` before it, or give it to a variable". Julia takes it.
+- **Each other value alone in a line is an error too,** such as `a + 1`, and also a field such as `page.width`, where a method `getproperty` of the program could do something
+  ([decision 392](../../design/architecture-decisions.md#392-a-value-alone-in-a-line-is-an-error)). Write `width = page.width` for such a read.
 - **No method takes a call that the language computes.** So no edit changes what `1 + 2` or `values[1]` means. A method that takes only structs and abstract types of the program at one place or more always fits this rule.
   `Base.length(x::Any)`, `Base.length(x::Vector{Color})` and `Base.length(x::Union{Nothing, String})` are refused.
 - **A method can take values of the language when the language computes nothing for them**
@@ -3634,7 +3636,7 @@ end
 | ``write `test ? value : other` with a space before and after the `?` and the `:` `` | `a? b : c` and `a ? b: c`, which Julia refuses too |
 | ``the `:` of a `?` is missing`` | `a ? b` |
 | ``one path gives Int, the other one gives String; …`` | `size = many ? 1 : "a"` |
-| ``nothing uses this value; write `return` before it, or give it to a variable`` | `a + 1` in a line of its own, and `items[1]` there when it calls no method of the program |
+| ``nothing uses this value; write `return` before it, or give it to a variable`` | `a + 1` or `page.width` in a line of its own, and `items[1]` there when it calls no method of the program |
 | ``no path comes to the end of this block, so it gives no value`` | `x = begin … return 1 end`: the assignment never gets a value |
 | ``this can never run, because no path before it continues`` | a statement behind a `return`, a `break`, a `@goto` or a throw, also in a block with a value; behind a `@label` with a jump, a path starts again |
 | ``the function has no label again``, ``the function has another label again`` | a `@goto` without its `@label`, and two labels with one name |
