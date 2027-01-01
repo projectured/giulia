@@ -574,6 +574,31 @@ function ntuple₈₃₀₈(make::F, count::Int)::Tuple where {F}
     return (results...,)
 end
 
+# The values of `NTuple{4,UInt8}(values)`, which the call then converts to the type: the first ones of a collection, and all of a tuple, whose count must be right.
+function Base.NTuple(::Type{T}, values::V, count::Int)::Tuple where {T, V<:Union{NamedTuple,Tuple}}
+    return (values...,)
+end
+
+function Base.NTuple(::Type{T}, values::V, count::Int)::Tuple where {T, V}
+    parts = T[]
+    if count == 0
+        return ()
+    end
+    for value in values
+        push!(parts, convert(T, value))
+        if length(parts) == count
+            return (parts...,)
+        end
+    end
+    throw(ArgumentError(string("too few elements for tuple type ",
+                               name_parts(T, Val(count - length(parts))))))
+end
+
+# The text of the type of a tuple with a count of parts.
+function name_parts₅₈₉₇₈(::Type{T}, ::Val{N})::String where {T, N}
+    return string(NTuple{N,T})
+end
+
 # Remove the items whose flag is `true`.
 function deleteat!₈₂₈₅(items::Vector{T}, flags::F)::Vector{T} where {T, F<:AbstractVector{Bool}}
     if length(flags) != length(items)

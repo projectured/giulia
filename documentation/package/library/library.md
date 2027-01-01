@@ -172,6 +172,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `ifelse` | a `Bool` and two values of any types. A call computes both values. |
 | | `invokelatest` | a function or another value with a call, then its values and its keywords: `invokelatest(f, values...; options...)` is `f(values...; options...)`. Each call takes the newest methods, so the name is there only for programs from Julia. |
 | | `ntuple` | a function and the count of the parts |
+| | `NTuple{4,UInt8}(values)` | a collection, whose first 4 values it takes and converts, or a tuple with 4 parts |
 
 | | `map` | a function or a type, such as `Label`, and [a collection](#a-function-for-each-item), also with a second and a third one |
 | | `==(x)`, `!=(x)`, `<(x)`, `<=(x)`, `>(x)`, `>=(x)`, `isequal(x)` | a value, with which the function that it gives compares each other value |

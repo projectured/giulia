@@ -1520,6 +1520,10 @@ function describe_value(value)
             return describe_call(describe_type(args[1]), args[2:end]; has_keywords = true)
         end
         family === :NamedTuple && return describe_computed_names(args)
+        if family === :NTuple && length(args[1].args) == 3 && length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters, :...))
+            # `NTuple{4,UInt8}(values)` takes the values and converts them to the type.
+            return join_parts("convert", describe_value(args[1]), join_parts("NTuple", describe_value(args[1].args[3]), describe_value(args[2]), describe_value(args[1].args[2])))
+        end
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
         value_count = sum(argument -> Meta.isexpr(argument, :parameters) ? length(argument.args) : 1, args[2:end]; init = 0)
         check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || value_count == 1) && (family !== :Val || length(args) == 1))

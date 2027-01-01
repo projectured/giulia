@@ -2124,6 +2124,7 @@ A tuple is a list of values that can not change, and each part has its own type.
 | --- | --- |
 | a tuple | `(a, b)`, `(a,)` with one part, `()` with none. After `return` and `=`, the parentheses can go: `return a, b` and `pair = a, b`. |
 | the type of a tuple | `Tuple{Int,String}`, `Tuple{}`, and `NTuple{4,Int}` with a written number from 0 to 100, which is `Tuple{Int,Int,Int,Int}` |
+| a tuple from a collection | `NTuple{4,UInt8}(values)` takes the first 4 values and converts each one, with the group `library/function.gl` of the library. A tuple must have 4 parts. |
 | a value that is taken apart | `a, b = value` with a tuple, an array or [a pair](#pairs), `(a, b) = value`, `i, (a, b) = value`, `a, b::Int = value`, `x[1], point.y = value`, and `a, = value` with the `=` in the line of the comma. A name of `_` only takes a part that nobody uses. |
 | a loop that takes each element apart | `for (a, b) in pairs`, `for (index, (name, value)) in enumerate(items)`, and so in a list from a rule and in a rule without brackets |
 | an argument of a closure that is taken apart | `((a, b),) -> a + b`, `((a, _)::Tuple{Int,Any}, c) -> a + c`, `((i, (a, b)),) -> a + i`, `do (a, b), c` … `end` |

@@ -194,6 +194,8 @@ Base.tryparse(Type{UInt32}, AbstractString) cl5lgfqly0
 Base.tryparse(Type{UInt64}, AbstractString) tn995sh1uh
 Base.tryparse(Type{UInt8}, AbstractString) pzuuaic2zf
 IOBuffer(7195{String}) k8j26beg5h
+NTuple(Type, Any, Int) dzmplx0udi
+NTuple(Type, Union{NamedTuple,Tuple}, Int) kjx8fxripo
 String(7195{String}) cn5pnsaz0k
 String(8781{UInt8}) jl6skmwaj4
 String(8896{UInt8}) yknwnmzozu
@@ -4999,3 +5001,5 @@ zip(Any, Any, Any) in7jtsh2i4
 58976(IO, Ptr{UInt8}, Integer) ce5c23tyyn
 58977 nvdzir544u
 58977(NamedTuple, Symbol) s0tk80p2js
+58978 qeqcgzkw2y
+58978(Type, Val) ta1ma1tl0n
