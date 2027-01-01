@@ -853,6 +853,23 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a decision about a method that gets the types of another method" begin
+        # The struct of `x` went away, so `Car` is an open name in the second method. One branch brings the struct back, and then both methods have the same types.
+        with_program("struct Car\n    size::Int\nend\nfunction wrap(x::Car)\n    return 1\nend") do store, edit
+            edit("main", "delete", "Car"), edit("main", "set"; input = "function wrap(h::Car)\n    return 2\nend")
+            (; contents) = get_program(store, "main")
+            open_method = only(thing for (thing, content) in contents if contains(content.text, "h::Car"))
+            create_branch!(store, "c", "main"), create_branch!(store, "d", "main")
+            edit("c", "set"; input = "function wrap(h::Car)\n    return 3\nend")
+            edit("d", "delete", open_method), edit("d", "set"; input = "struct Car₁\n    size::Int\nend")
+            merge_with(text, removed) = merge_branch!(store, "d", "c"; resolutions = Resolutions(text, removed))
+            @test [conflict.slot for conflict in describe(() -> merge_with("", []))] == ["wrap(Car)"]
+            @test_throws "the function has another method wrap₃(Car) already" merge_with("function wrap(h::Car)\n    return 3\nend", [])
+            merge_with("", ["wrap(Car)"])
+            @test show(store, "c") == show(store, "d") && isempty(find_errors(store, "c"))
+        end
+    end
+
     @testset "a conflict has the names of the merged program" begin
         with_program("const LIMIT = 1\nfunction f()\n    return LIMIT\nend") do store, edit
             edit("a", "set"; input = "function f()\n    return LIMIT + 1\nend")
