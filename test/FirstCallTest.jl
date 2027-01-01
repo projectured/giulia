@@ -11,5 +11,5 @@ load_helpers("ProgramEditUse")
         readlines(addenv(`$path`, "GIULIA_SEARCH_EACH" => "1000000"))
     end
     # A check without an outcome is not in the list `FIRST_CALL_CHECKS`.
-    @test sort(outcomes) == sort(["$(found[1]) passed" for found in eachmatch(r"^function (check_\w+)\(\)"m, read_project_file("test/FirstCallChecks.gl"))])
+    @test find_wrong_outcomes(outcomes, read_project_file("test/FirstCallChecks.gl")) == []
 end

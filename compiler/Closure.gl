@@ -581,6 +581,9 @@ function find_scan_variable(scan::ClosureScan, name::Int)
 end
 
 function scan_node!(scan::ClosureScan, node::Node)
+    if node.kind == NODE_CALL && starts_task(node.name)
+        open_task_values!(scan.names, node)
+    end
     if node.kind == NODE_NAME
         note_use!(scan, node.name)
         if is_late_read(node)

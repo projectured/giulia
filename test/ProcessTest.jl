@@ -400,6 +400,11 @@ const PROCESS_CASES = DESCRIBE_TEXT * """
         write(input, "late")
         close(input)
         push!(texts, string(read(output, String), success(process)))
+        linked = Pipe()
+        same = link_pipe!(linked; reader_supports_async = true, writer_supports_async = true) === linked
+        write(linked, "linked")
+        close(linked.in)
+        push!(texts, string(same, read(linked, String)))
         return join(texts, "|")
     end
     function count_lines(command::Cmd)::Int
@@ -527,7 +532,7 @@ end
 end
 @testset "a program gives the output, the end and the exceptions that it gives in stock Julia" begin
     program = compile_program(join((PROCESS_LIBRARY, PROCESS_CASES), "\n"))
-    julia_module = define_in_julia("const IOError = Base.IOError\nconst process_signaled = Base.process_signaled\nconst which = Sys.which\nconst path_separator = Base.Filesystem.path_separator\n" * PROCESS_CASES)
+    julia_module = define_in_julia("const IOError = Base.IOError\nconst link_pipe! = Base.link_pipe!\nconst process_signaled = Base.process_signaled\nconst which = Sys.which\nconst path_separator = Base.Filesystem.path_separator\n" * PROCESS_CASES)
     names = list_case_names(PROCESS_CASES)
     @test length(names) == 15
     @test list_different_cases(program, julia_module, names) == []

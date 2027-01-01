@@ -117,7 +117,7 @@ end
 
 # A part of a node, with its mark. The mark of an argument and the one of a jump are no part of a value. In code for a macro, a jump can be such a part.
 function make_written_value(printer::Printer, node::Node)::Node
-    if node.kind == NODE_KEPT && length(node.children) == 1
+    if node.kind == NODE_KEPT && length(node.children) == 1 && node.name != NAME_DOLLAR
         return make_written_value(printer, node.children[1])
     elseif is_own_test(node)
         return make_written_value(printer, get_written_test(node))
@@ -1440,6 +1440,10 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         end
     elseif node.kind == NODE_DIGITS
         print!(printer, find_note(printer, node, NOTE_DIGITS))
+    elseif node.kind == NODE_KEPT
+        # A `$value` in a task. Julia reads `$f(x)` as `($f)(x)`.
+        print!(printer, "\$")
+        print_value!(printer, node.children[1], node.children[1].kind != NODE_NAME, rest)
     elseif node.kind == NODE_FLOAT
         print!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_CHARACTER
@@ -1702,6 +1706,15 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print!(printer, "ccall(:jl_set_task_tid, Cint, (Any, Cint), ")
         print_list!(printer, node.children, 1, rest + 1)
         print!(printer, ")")
+    elseif node.name == NAME_CONVERT && length(node.children) == 2 && node.children[2].kind == NODE_CALL && node.children[2].name == NAME_NTUPLE
+        # The type is now `Tuple{Int,Int}`, and the inner call has the parts of `NTuple{2,Int}(values)`.
+        parts = node.children[2].children
+        print!(printer, "NTuple{")
+        print_value!(printer, parts[3], false, rest)
+        print!(printer, ",")
+        print_value!(printer, parts[1], false, rest)
+        print!(printer, "}")
+        print_call_values!(printer, [parts[2]], 1, rest)
     elseif is_vector_type(printer.names, node.name)
         print_name!(printer, node.name)
         print!(printer, "(")
@@ -2558,7 +2571,7 @@ function can_have_suffix(node::Node)
     return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
            node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_LIST_CALL || node.kind == NODE_LIST_RULE || node.kind == NODE_PARAMETERS ||
            node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_MACRO_CALL || node.kind == NODE_CALL && !takes_rest(node) && !stands_before_value(node) ||
-           node.kind == NODE_BLOCK && node.name != 0
+           node.kind == NODE_BLOCK && node.name != 0 || node.kind == NODE_KEPT
 end
 
 # Whether a value of an operation is in parentheses. The operators of bits always need them beside another operator, because

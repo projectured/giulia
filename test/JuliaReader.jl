@@ -1121,6 +1121,20 @@ is_tuple_call(args) = args == [:NamedTuple] || Meta.isexpr(args[1], :curly) && a
 "Whether an expression is `@label name` or `@goto name`."
 is_label_or_goto(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] in (Symbol("@label"), Symbol("@goto")) && value.args[3] isa Symbol
 
+"Whether the value of a task is described now: only such a value has a `\$`, outside of the code for a macro."
+const IS_IN_TASK = Ref(false)
+
+"The description of a task, which `describe` makes."
+function describe_in_task(describe)
+    was_in_task = IS_IN_TASK[]
+    IS_IN_TASK[] = true
+    try
+        return describe()
+    finally
+        IS_IN_TASK[] = was_in_task
+    end
+end
+
 "A form that starts a task: `@async value`, `@spawn value` or `Threads.@spawn value`."
 is_async(value) = Meta.isexpr(value, :macrocall) && (value.args[1] === Symbol("@async") || is_spawn(value.args[1]))
 is_spawn(name) = name === Symbol("@spawn") || name == Expr(:., :Threads, QuoteNode(Symbol("@spawn")))
@@ -1399,6 +1413,9 @@ function describe_value(value)
         return describe_macro_call(value)
     elseif head === :where
         return describe_value(open_where_type(value))
+    elseif head === :$
+        check(IS_IN_TASK[])
+        return join_parts("\$", describe_value(only(args)))
     elseif head === :curly || is_named_tuple_type(value)
         return describe_value_type(value)
     elseif is_condition_type(value)
@@ -1482,7 +1499,8 @@ function describe_value(value)
         check(length(args) == 3 || has_pool)
         pool = has_pool ? [describe_value(args[3])] : String[]
         body = args[end]
-        return join_parts(is_spawn(args[1]) ? "@spawn" : "@async", describe_closure("-", [], nothing, Meta.isexpr(body, :block) ? body : Expr(:block, body)), pool...)
+        code = describe_in_task(() -> describe_closure("-", [], nothing, Meta.isexpr(body, :block) ? body : Expr(:block, body)))
+        return join_parts(is_spawn(args[1]) ? "@spawn" : "@async", code, pool...)
     end
     check(head === :call)
     args = [get_sign_function(args[1]); args[2:end]]
@@ -1502,6 +1520,10 @@ function describe_value(value)
             return describe_call(describe_type(args[1]), args[2:end]; has_keywords = true)
         end
         family === :NamedTuple && return describe_computed_names(args)
+        if family === :NTuple && length(args[1].args) == 3 && length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters, :...))
+            # `NTuple{4,UInt8}(values)` takes the values and converts them to the type.
+            return join_parts("convert", describe_value(args[1]), join_parts("NTuple", describe_value(args[1].args[3]), describe_value(args[2]), describe_value(args[1].args[2])))
+        end
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
         value_count = sum(argument -> Meta.isexpr(argument, :parameters) ? length(argument.args) : 1, args[2:end]; init = 0)
         check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || value_count == 1) && (family !== :Val || length(args) == 1))

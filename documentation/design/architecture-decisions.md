@@ -4297,7 +4297,7 @@ push!(log, "b")                      # with `wait(first)` after it, the log is a
   this comparison. **Rejected: only the end of a call counts,** because a value that another task took out in the meantime is no longer there at the end, and the report would then name no function.
 - **When each task waits, the answer of a test has the calls of each task,** at most of 20 tasks. The reason alone does not say who waits for whom. **Rejected: the same list for `giulia run`, an instance and an
   executable,** because an agent finds such a fault with a test.
-- **What differs from stock Julia:** `$` in an `@async`, `@lock`, `@sync` and `@spawn` are errors with a message, and a block without `return` gives no value.
+- **What differs from stock Julia:** `@lock` and `@sync` are errors with a message, and a block without `return` gives no value.
 - **Shown by:** [TaskTest.jl](../../test/TaskTest.jl) and [TaskLibraryTest.jl](../../test/TaskLibraryTest.jl), with random programs in the order of stock Julia, also with a search at each check, and the comparison
   `tasks` ([TaskComparison.jl](../../test/TaskComparison.jl)) with random texts of programs and with the reports of random edits.
 

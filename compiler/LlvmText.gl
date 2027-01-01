@@ -435,7 +435,7 @@ end
 # A request keeps the value of its last statement until its end.
 function keep_request_value!(writer::LlvmWriter, node::Node, value::String)
     checker = writer.checker
-    if checker.value_variable != 0 && node.number == checker.value_node
+    if checker.value_variable != 0 && node === checker.value_node
         type = checker.variable_types[checker.value_variable]
         if has_data(checker, type)
             write_store_variable!(writer, checker.value_variable, value)

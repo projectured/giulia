@@ -271,12 +271,108 @@ function make_default_closures()
         """ for (name, statements) in DEFAULT_CLOSURES)
 end
 
+# A method with a default value and a written result type, and a method that gives a closure of its own to it and that the closure needs. The call leaves out the
+# default value. In the last program, the default value selects the other method, and the result has the type of this one.
+const DEFAULT_RESULTS = [
+    "one_value" => """
+        function read_brackets(finish::F, text::String, place::Int, closing = ')')::Any where {F}
+            count = 0
+            while text[place] != closing
+                place = read_item(text, place)
+                count += 1
+            end
+            return finish(count, place + 1)
+        end
+        function read_item(text::String, place::Int)
+            text[place] == '(' || return place + 1
+            found = (read_brackets((count, next) -> (count = count, next = next), text, place + 1)::@NamedTuple{count::Int,next::Int})
+            return found.next
+        end
+        run(text::String) = string(read_item(string("(a(bc)d)", text), 1), " ", read_item(string("(", text, "())"), 1))
+        """,
+    "two_values" => """
+        function read_brackets(finish::F, text::String, place::Int, closing = ')', step = 1)::Int where {F}
+            count = 0
+            while text[place] != closing
+                place = read_item(text, place)
+                count += step
+            end
+            return finish(count, place + 1)
+        end
+        function read_item(text::String, place::Int)
+            text[place] == '(' && return read_brackets((count, next) -> next + 0 * count + 0 * place, text, place + 1)
+            text[place] == '[' && return read_brackets((count, next) -> next + 0 * count + 0 * place, text, place + 1, ']')
+            return place + 1
+        end
+        run(text::String) = string(read_item(string("(a[bc]d)", text), 1), " ", read_item(string("[", text, "()]"), 1))
+        """,
+    "type_parameter" => """
+        function keep_items(rule::F, items::Vector{T}, least::Int, first::Int = 1)::Vector{T} where {F,T}
+            kept = T[]
+            for place in first:length(items)
+                if rule(place) > least - count_kept(items, least - 1)
+                    push!(kept, items[place])
+                end
+            end
+            return kept
+        end
+        function count_kept(items::Vector{String}, least::Int)
+            least <= 0 && return 0
+            return length(keep_items(place -> place + 0 * least, items, least))
+        end
+        run(text::String) = string(count_kept([text, "b", "c", "d"], 1), " ", count_kept([text, "b", "c"], 2), " ", typeof(keep_items(place -> place, [text], 0)))
+        """,
+    "keyword" => """
+        function read_brackets(finish::F, text::String, place::Int, closing = ')'; step::Int = 1)::Any where {F}
+            count = 0
+            while text[place] != closing
+                place = read_item(text, place)
+                count += step
+            end
+            return finish(count, place + 1)
+        end
+        function read_item(text::String, place::Int)
+            text[place] == '(' && return (read_brackets((count, next) -> next + 0 * (count + place), text, place + 1)::Int)
+            text[place] == '[' && return (read_brackets((count, next) -> next + 0 * (count + place), text, place + 1, ']'; step = place)::Int)
+            text[place] == '{' && return (read_brackets((count, next) -> next + 0 * (count + place), text, place + 1; step = 2)::Int)
+            return place + 1
+        end
+        run(text::String) = string(read_item(string("(a[bc]d)", text), 1), " ", read_item(string("{", text, "())"), 1))
+        """,
+    "converted" => """
+        function add_steps(rule::F, count::Int, step::Int = 2)::Float64 where {F}
+            add_all(count - 1) < 0.0 && return -1
+            return rule(count) + step
+        end
+        function add_all(count::Int)
+            count <= 0 && return 0.5
+            return add_steps(value -> value * count, count)
+        end
+        run(text::String) = string(add_all(ncodeunits(text)), " ", add_all(3), " ", add_steps(value -> value, 4))
+        """,
+    "other_method" => """
+        function choose(rule, value::Int, other = "b")::Int
+            return rule(value)
+        end
+        function choose(rule, value::Int, other::String)
+            return string(rule(value), other)
+        end
+        run(text::String) = string(choose(value -> value + ncodeunits(text), 4), " ", choose(value -> value + 1, 4, 'c'))
+        """]
+
 @testset "closures and local functions with default values" begin
     text = make_default_closures()
     calls = ["run_$name" => argument for (name, _) in DEFAULT_CLOSURES for argument in ("", "ab")]
     for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
         @test find_differences(text, calls; settings...) == []
+        for (_, program) in DEFAULT_RESULTS
+            @test find_differences(program, ["run" => argument for argument in ("", "ab")]; settings...) == []
+        end
     end
+    # Stock Julia runs this program. Giulia does not know here which of the two methods the default value selects, so the method with the closure is still an error.
+    program = last(first(DEFAULT_RESULTS)) * "read_brackets(finish::F, text::String, place::Int, closing::String) where {F} = finish(0, place + ncodeunits(closing))\n"
+    @test find_errors(ask_about(program)) ==
+          [("read_item(String, Int)", 3, "read_item(String, Int) gives a closure of its own to read_brackets(Any, String, Int), which needs a written result type")]
 end
 
 @testset "a closure with default values makes and keeps only what its summary says" begin

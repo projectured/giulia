@@ -199,6 +199,20 @@ function check_hook_that_needs_compiler()
     return check_text(run_text("xor(5, 6)", Cell[], 0), "3")
 end
 
+# The work before the first call takes longer than the time between two calls here, because `run_code` searches the code for each name. No check calls the hook in this time, so the first call is the one that
+# gets the refusal.
+function check_first_call_behind_long_work()
+    names = Symbol[]
+    values = Any[]
+    for index in 1:3000
+        push!(names, Symbol(string("name", index)))
+        push!(values, index)
+    end
+    messages = String[]
+    run_code(make_long_code(5), names, values; hook = () -> push!(messages, get_problem(() -> run_code(parse_code("xor(5, 6)"), (;)))))
+    return check_text(messages[1], "a hook can not run new code while the compiler works")
+end
+
 # `count` is the count of the calls that run now, and `limit` the largest one.
 @noinline function run_with_busy_hook(calls::HookCalls, measure::Any)::Any
     return run_code(make_long_code(4), (;); hook = () -> use_compiler(calls, measure)) == 8 ? 3 : 0
@@ -271,7 +285,8 @@ end
 
 const FIRST_CALL_CHECKS = Any[check_first_call_in_constant, check_first_open_call_in_constant, check_first_call_in_changed_function, check_first_call_behind_other_reads,
                               check_first_call_with_a_declaration, check_first_call_in_new_code, check_first_call_with_an_error, check_hook_in_constant, check_effects_in_constant,
-                              check_new_function_in_hook, check_hook_of_known_code, check_hook_that_needs_compiler, check_stop_at_first_call, check_new_way_of_hook, check_first_call_in_new_hook]
+                              check_new_function_in_hook, check_hook_of_known_code, check_hook_that_needs_compiler, check_first_call_behind_long_work, check_stop_at_first_call,
+                              check_new_way_of_hook, check_first_call_in_new_hook]
 
 function run_first_call_checks()
     run_checks(FIRST_CALL_CHECKS)

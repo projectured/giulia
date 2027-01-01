@@ -73,6 +73,11 @@ for each shorter list of values: `f(a::Int, b::Int = 2)` is also the method `f(I
 the call selects its method as in Julia, and the method with the fewest types wins. Such a method can not have the types of another method of
 the function, because Julia keeps only the later one of the two.
 
+When `f(a, b)` can select only its own method, the method `f(Int)` has the written result type of this method. So a function can give a closure of
+its own to `f(a::Int, b::Int = 2)::Int`, also when the call leaves out `b` and the closure calls the function again. When another method can fit too, as
+`f(a::Int, b::String)` beside `f(a::Int, b = 2)::Int`, the result of `f(Int)` comes from the call `f(a, b)`, as in Julia. A function that calls itself through such a
+method needs a written result type of its own.
+
 A call gives a keyword as `draw(text; size = 14)`, as `draw(text, size = 14)` or as `draw(text; size)`, which gives the variable `size`. The
 name of a keyword is no variable of the method that calls, so `draw(text, size = size)` can give the constant `size`. The
 values before the `;` select the method, and the keywords do not, as in Julia. But a call with keywords selects only among the methods that have
@@ -397,7 +402,10 @@ the variable gets a type without braces, such as `Tuple`. Julia widens earlier, 
 
 - **Each value changes into this type,** as `convert` of Julia does. After `size::Float64 = 1`, the variable has the value `1.0`. A method of `convert` of the program counts too, as at
   [each other place](#an-own-method-of-convert). A value that can not change is an error, or it throws when only the run knows its type.
-- **The type stands at the first value of the variable** in the text. A second type for the same variable is an error, as in Julia. An argument and the variable of a `for` have their first value already.
+- **The type stands at the first value of the variable** in the text. A second type for the same variable is an error, as in Julia. The variable of a `for` has its first value already.
+- **An argument can get a type at its first assignment,** as in `value::Any = unwrap(value)`, also in a loop. Before it, the argument has the value of the call, in its own type. Each value that the method gives it then changes into
+  the type. With another type than `Any`, no closure can use an argument that changes, no place of a tuple such as `value, rest = pair` can be the argument, and no scope can have another variable with its name.
+  A new value of a union needs a `convert` for each member, as in the text `convert(Int, value)`.
 - **The type can name a type parameter,** as in `best::Union{Nothing,T} = nothing`.
 - **The checker still knows the type of the value that the variable has now.** So `limit + 1` right after `limit::Any = 1` is the sum of two values of the type `Int`.
 - **A closure that changes the variable** changes its value into the type too.
@@ -739,7 +747,7 @@ In plain Julia, the line of a function, such as `keeps(area, Algorithm)`, must s
 | a stop at a missing form | `stop_at_missing_form(text)`, which the converter writes ([below](#a-form-that-giulia-does-not-have-yet)). Stock Julia does not have it |
 | the calls that waited at a throw | `catch_backtrace()` in a `catch` |
 | a scoped value | `DEPTH[]`, and `with(DEPTH => 1) do` … `end` or `with(f, DEPTH => 1)` ([below](#scoped-values)) |
-| a task | `@async value`, `Threads.@spawn value`, `Task(f)`, `schedule(task)`, `wait(task)`, `fetch(task)`, `yield()`, `current_task()` ([below](#tasks)) |
+| a task | `@async value`, `Threads.@spawn value`, `$value` in both, `Task(f)`, `schedule(task)`, `wait(task)`, `fetch(task)`, `yield()`, `current_task()` ([below](#tasks)) |
 | a field that many tasks write | `@atomic count::Int` in a `mutable struct`, and `@atomic item.count += 1` ([below](#atomic-fields)) |
 | the clock | `sleep(seconds)`, `time()`, `time_ns()` ([below](#the-clock)) |
 | random numbers | `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `rand(UInt32)`, `Random.seed!(number)` ([below](#random-numbers)) |
@@ -2139,6 +2147,7 @@ A tuple is a list of values that can not change, and each part has its own type.
 | --- | --- |
 | a tuple | `(a, b)`, `(a,)` with one part, `()` with none. After `return` and `=`, the parentheses can go: `return a, b` and `pair = a, b`. |
 | the type of a tuple | `Tuple{Int,String}`, `Tuple{}`, and `NTuple{4,Int}` with a written number from 0 to 100, which is `Tuple{Int,Int,Int,Int}` |
+| a tuple from a collection | `NTuple{4,UInt8}(values)` takes the first 4 values and converts each one, with the group `library/function.gl` of the library. A tuple must have 4 parts. |
 | a value that is taken apart | `a, b = value` with a tuple, an array or [a pair](#pairs), `(a, b) = value`, `i, (a, b) = value`, `a, b::Int = value`, `x[1], point.y = value`, and `a, = value` with the `=` in the line of the comma. A name of `_` only takes a part that nobody uses. |
 | a loop that takes each element apart | `for (a, b) in pairs`, `for (index, (name, value)) in enumerate(items)`, and so in a list from a rule and in a rule without brackets |
 | an argument of a closure that is taken apart | `((a, b),) -> a + b`, `((a, _)::Tuple{Int,Any}, c) -> a + c`, `((i, (a, b)),) -> a + i`, `do (a, b), c` … `end` |
@@ -2497,6 +2506,9 @@ end
   gives a value only with `return`. `fetch` of a task that gave no value, with a use of the result, ends the run.
 - **`Threads.@spawn value`** does the same, and says that the task can run on each thread. The program has one thread, so the order is that of `@async`. A pool can stand before the value: `:default`, `:interactive` or `:samepool`,
   as in `Threads.@spawn :default load(path)`. The reader also takes `@spawn` without `Threads.`, and the program shows the long form.
+- **`$value` in the value of an `@async` or of a `Threads.@spawn`** runs once, before the task starts, and the task gets its result: `@async send!(link, $count)` sends the count of now, also when `count` changes before
+  the task runs. It is the same as `let now = count; @async send!(link, now) end`. Each other value needs parentheses, as in `$(items[1])`, because `$f(x)` calls the value of `f`. As in Julia, a `$` in a task or in another
+  macro inside the task belongs to this inner one.
 - **`Task(f)`** makes a task that does not run yet, for a function without arguments, a closure, or a struct with a method such as `(step::Step)()`. `schedule(task)` puts it into the line and gives the task.
 - **`wait(task)`** goes on when the task ended. **`fetch(task)`** also gives the value of its function. The value has the type `Any`, so a program writes `fetch(task)::Int`.
 - **`yield()`** lets each task that stands in the line run first. **`current_task()`** gives the task that runs.
@@ -2528,7 +2540,7 @@ end
   another one can change each object and never wake it, so nothing is known about the end of a wait, and an exception of each type can come out of it. A method that starts a task has each outside effect of the
   body of the task, but the exceptions of the body do not leave the method. A program that only starts tasks can keep `ends`.
 
-**Differences from Julia.** A `$` before a value in an `@async` or a `Threads.@spawn` is refused. So are `@lock` and `@sync`, and the message names what to write now. `wait` of the task that runs throws an `ErrorException`
+**Differences from Julia.** `@lock` and `@sync` are refused, and the message names what to write now. `wait` of the task that runs throws an `ErrorException`
 with the text of Julia, where Julia throws a type that it does not export. Julia gives a block without `return` the value of its last statement, and this language gives it no value.
 
 ### Atomic fields
@@ -3797,7 +3809,7 @@ end
 | ``the scoped value DEPTH needs Int, its first value gives Float64`` | a literal that does not fit the written type |
 | ``LIMIT is no scoped value`` | a `with` that names another constant |
 | ``write a task as `@async value` or as `@async begin … end`, …`` | an `@async` without a value or with two values, such as `@async x -1` |
-| ``a `$` before a value is not in the language; …`` | `@async show(\$x)`, where Julia copies the value into the task |
+| ``a `$` before a value is only in the language in the value of an `@async` or …`` | `show($x)` outside of a task, or in a mark such as `@inbounds` inside a task |
 | ``write a task as `Threads.@spawn value` or as `Threads.@spawn begin … end`, …`` | a `Threads.@spawn` without a value, with two values, or with a pool that is no symbol of the text |
 | ``write `ccall(:jl_set_task_tid, Cint, (Any, Cint), task, number)`; …`` | the call with other types or with another number of values |
 | `` `@lock` is not in the language yet; …`` | `@lock owned value`; the message has the form `lock(name) do` |
