@@ -386,6 +386,22 @@ const TYPED_PLACE_FORMS = ["first, second::Int = VALUE\nreturn join_shown(Any[fi
     end
 end
 
+# An assignment to a tuple keeps the call that gives the elements of an open value. This call is no list of written types, also for the search for the variables of a closure behind it.
+const OPEN_TUPLE_FORMS = ["first, _ = VALUE\nread(place) = place + first\nreturn join_shown(Any[read(1)])", "_, second = VALUE\nread = place -> place + second\nreturn join_shown(Any[read(1), read(2)])",
+                          "first, second = VALUE\nread = () -> second\nsecond = hide(9)\nreturn join_shown(Any[first, read()])", "first, second = VALUE\nchange = () -> begin\nsecond = 7\nreturn 1\nend\nreturn join_shown(Any[change(), first, second])",
+                          "first, second, third = (VALUE..., 5)\nread = () -> third\nthird = hide(6)\nreturn join_shown(Any[first, second, read()])", "local first, _ = VALUE\nread = () -> first\nfirst = hide(8)\nreturn join_shown(Any[read()])",
+                          "let (first, _) = VALUE\nread = () -> first\nreturn join_shown(Any[read()])\nend", "total = 0\nfor index in 1:3\n_, second = VALUE\nadd() = (total += second)\nadd()\nend\nreturn tell(total)"]
+
+@testset "a tuple of an open value before a closure" begin
+    bodies = [replace(form, "VALUE" => value) for form in OPEN_TUPLE_FORMS for value in ["(3, 4)", "hide((3, 4))", "hide((3, 4.5))", "hide([3, 4])", "hide(Steps(2.0, 4))"]]
+    runs = join("function run_$place(text::String)\n$body\nend\n" for (place, body) in enumerate(bodies))
+    calls = ["run_$place" => "a" for place in eachindex(bodies)]
+    for is_direct in (false, true)
+        found = find_differences(TYPED_PLACE_FUNCTIONS * runs, calls; is_direct)
+        @test [(bodies[parse(Int, chopprefix(name, "run_"))], expected, result) for ((name, _), expected, result) in found] == []
+    end
+end
+
 @testset "a value with too few elements says how many it has" begin
     values = ["3" => 1, "2.5" => 1, "0x07" => 1, "true" => 1, "'c'" => 1, "\"a\"" => 1, "\"\"" => 0, "1 => 2" => 2, "[7, 8]" => 2, "Any[7]" => 1, "(7,)" => 1, "(a = 7, b = 8)" => 2]
     pairs = "struct Pair{A,B}\nfirst::A\nsecond::B\nend\nfunction Base.:(=>)(first::A, second::B) where {A, B}\nreturn Pair{A,B}(first, second)\nend\n"
