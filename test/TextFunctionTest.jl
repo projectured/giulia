@@ -57,6 +57,17 @@ const CHARACTER_SEARCH_BODIES = ["""
         end
     end
     return result""" for texts in TEXT_LISTS]
+# The split at one character, which compares bytes too: the same characters, with a limit and without the empty parts.
+const CHARACTER_SPLIT_BODIES = ["""
+    result = ""
+    for text in $texts
+        for character in [',', 'b', '\\n', '\\x00', 'é', '€', '😀', '\\xff', '\\xc3', '\\x80', '\\xbf']
+            for limit in 0:3
+                result = string(result, split(text, character; limit), split(text, character; limit, keepempty = false), " ")
+            end
+        end
+    end
+    return result""" for texts in TEXT_LISTS]
 "The lines of a part of a large text. A search that copies the rest of the text for each line does not end in the time of this file."
 const LARGE_PART_BODY = """
     part = SubString(repeat("a\\n", 1000000), 3)
@@ -220,6 +231,6 @@ const STYLE_CALLS = [["style_values(io -> printstyled(io, \"ab\", 1; color = $co
 end
 
 @testset "the search with a function that waits for its text, the places of a text, and the keys and the styles of an output" begin
-    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; CHARACTER_SEARCH_BODIES; INDEX_BODY; PRINT_BODY; write_body.([KEY_CALLS; STYLE_CALLS])]
+    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; CHARACTER_SEARCH_BODIES; CHARACTER_SPLIT_BODIES; INDEX_BODY; PRINT_BODY; write_body.([KEY_CALLS; STYLE_CALLS])]
     @test compare_bodies(CALL_LIBRARY, OUTPUT_TEXT * STYLE_TEXT, bodies) == []
 end
