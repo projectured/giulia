@@ -837,6 +837,7 @@ end
 
 - **The variables of a `let`** are `name = value`, `name`, `name::Type`, `name::Type = value`, `(name, other) = value` and a local function `name(x) = value`. Each one sees the ones before it. In `let count = count + 1`, the value names the older `count`,
   and in `let rate = rate(order)` it calls the function `rate`.
+- **A `let` without a variable ends its line before its `end`,** so `let; end` is an empty block and `let end` is an error, as in Julia. The same rule holds for a `do` without an argument: `make() do; end`.
 - **A name that the block of a `let` assigns** is the variable of the function when the function has one with this name, also when it gets its first value behind the `let`. Else it is a variable of the `let`.
 - **Each value of a `let` is computed around its variable,** as in Julia: `let size = 1, width = V` … `end` is a `let width = V` … `end` in a `let size = 1`. So in `let width = (count = 3)`, the name `count` is a variable of the
   function, and it keeps its value behind the `let`. What a later value assigns belongs to the `let` of the variable before it. A value never sees a variable that only the block assigns: in `let read = () -> count` with

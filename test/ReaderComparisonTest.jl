@@ -16,6 +16,18 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         texts = ["macro m(x)\n return quote\n @log y a $sign $call\n end\nend" for call in calls for sign in ("&&", "||")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
     end
+    @testset "a block that ends in the line where it starts" begin
+        make_text(block) = "function f(a)\n $block\n return 1\nend"
+        refused = ["let end", "f() do end", "try end", "g = function end", "@m let end", "@m f() do end", "@m try end", "@m 1 let  end", "f(a, g() do end)", "f(a, (let end))"]
+        taken = ["begin end", "x = begin end", "while a end", "for i in a end", "for i in a, j in a end", "if a end", "if a else end", "if a elseif a end", "try catch end", "try catch e end", "try finally end",
+                 "let; end", "let x = 1 end", "let x end", "f() do x end", "f() do; end", "x = quote end", "g = function () end", "g = function (x) end", "@m begin end", "@m quote end", "@m let x = 1 end", "@m if a end",
+                 "@m function () end", "@m for i in a end", "f(a, g() do\nend)", "f(a, g() do; end)", "@m (let\nend)"]
+        outside = ["function f() end", "function f(x) end", "function f end", "struct A end", "mutable struct A end", "struct A x end", "macro m() end", "macro m end", "abstract type A end", "primitive type A 8 end"]
+        @test compare_readers(make_text.(refused)) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+        @test compare_readers(make_text.(taken)) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(outside) == (; accepted = length(outside), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(["abstract type end", "struct end", "module end"]) == (; accepted = 0, rejected = 3, stricter = 0, different = 0)
+    end
     @testset "a number with a base as the last part of a guard is a call" begin
         texts = ["macro m(x)\n return quote\n a $sign $number\n b\n end\nend" for number in ("0x1f", "(0x0102)", "0xffffffffffffffff", "0b1", "c && 0x1f") for sign in ("&&", "||")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)

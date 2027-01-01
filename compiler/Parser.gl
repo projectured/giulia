@@ -1231,10 +1231,18 @@ function parse_while!(parser::Parser)::Node
     return finish_node(parser, start, NODE_WHILE, 0, [condition, block])
 end
 
+# Refuse an `end` in the line of a word that new names can follow. Julia reads this `end` as such a name. The line ends here also in parentheses.
+function refuse_end_in_line!(parser::Parser, message::String)
+    if is_keyword(parser.tokens[parser.place], NAME_END)
+        fail!(parser, message)
+    end
+end
+
 # A `let` with its new variables, which have a `,` between them and stand in the line of the `let`. A new line can come after a `,`.
 function parse_let!(parser::Parser)::Node
     start = take_token!(parser)
     first = parser.tokens[parser.place]
+    refuse_end_in_line!(parser, "a new line or `;` is missing between a `let` without a variable and its `end`")
     variables = Node[]
     is_open = !is_statement_end(first)
     while is_open
@@ -2180,9 +2188,10 @@ function parse_arrow!(parser::Parser, start::Token, arguments::Node)::Node
     return finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), block])
 end
 
-# The closure of a `do` block, after the call that gets it. Its arguments stand in the line of the `do`.
+# The closure of a `do` block, after the call that gets it. Its arguments stand in the line of the `do`. Without an argument, this line ends before the `end`, as the line of a `let` does.
 function parse_do!(parser::Parser)::Node
     start = take_token!(parser)
+    refuse_end_in_line!(parser, "a new line or `;` is missing between a `do` without an argument and its `end`")
     context = enter_construct!(parser)
     arguments = Node[]
     has_next = !is_statement_end(get_token(parser))
