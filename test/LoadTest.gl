@@ -1494,6 +1494,41 @@ function test_load_wrong_file_of_numbers()
     return true
 end
 
+# Two branches of git can bring one long number for two definitions. The load names the number and both definitions.
+function test_load_double_number()
+    declares(outside_effect)
+    one = make_test_server()
+    folder = make_load_repository(one)
+    other = make_test_server()
+    ask_load(one, ["set", "main"], "function get_size(text::String)\n    return ncodeunits(text)\nend\n\nfunction get_size(number::Int)\n    return number\nend")
+    commit_load_program(one, folder, "edit")
+    ask_load(other, ["load", folder, "main"], "")
+    numbers = read_load_text(folder, "numbers")
+    methods = String[]
+    for line in split_lines(numbers)
+        part = read_number_line(line, 1)
+        if part.types_last > part.types_first
+            push!(methods, line)
+        end
+    end
+    check_number(length(methods), 2)
+    first = methods[1]
+    second = methods[2]
+    long = get_text_part(first, ncodeunits(first) - 9, ncodeunits(first))
+    # The line without its long number is the definition.
+    parts = [get_text_part(first, 1, ncodeunits(first) - 11), get_text_part(second, 1, ncodeunits(second) - 11)]
+    wrong = replace_text(numbers, second, combine_texts([parts[2], " ", long]))
+    check_load_wrong_file(other, folder, "numbers", wrong, combine_texts(["numbers gives the long number ", long, " to two definitions: ", parts[1], " and ", parts[2]]))
+    # A store that has no program yet says the same.
+    empty = make_test_server()
+    check_load_wrong_file(empty, folder, "numbers", wrong, combine_texts(["to two definitions: ", parts[1], " and ", parts[2]]))
+    check_text(ask_load(other, ["load", folder, "main"], ""), make_load_answer(1, 0, "main"))
+    end_test_server(empty)
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
+
 # Two folders in one repository have two programs.
 function test_load_folder_in_repository()
     declares(outside_effect)

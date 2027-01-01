@@ -167,7 +167,10 @@ function read_numbers!(load::FileLoad)
             return
         end
         index = get_line_thing!(load, line)
-        if has_types
+        if get_state(load, index) != 0
+            refuse_double_number!(load, line)
+            return
+        elseif has_types
             set_entry!(load.states, find_line_owner!(load, line), LOAD_WITH_METHOD)
         else
             set_entry!(load.line_starts, line.number, first)
@@ -187,6 +190,19 @@ function read_numbers!(load::FileLoad)
         last_number = line.number
         first = line.last + 2
     end
+end
+
+# Each long number belongs to one definition. A merge of git can bring two definitions with one number together, when two servers with the same `GIULIA_SEED` gave it.
+function refuse_double_number!(load::FileLoad, line::NumberLine)
+    text = load.numbers
+    first = 1
+    other = read_number_line(text, first)
+    while !has_text_at(text, other.long_first, get_text_part(text, line.long_first, line.long_first + LONG_SIZE - 1))
+        first = other.last + 2
+        other = read_number_line(text, first)
+    end
+    refuse!(load.bound, combine_texts([NUMBERS_FILE, " gives the long number ", get_text_part(text, line.long_first, line.long_first + LONG_SIZE - 1), " to two definitions: ",
+        get_text_part(text, other.first, other.long_first - 2), " and ", get_text_part(text, line.first, line.long_first - 2)]))
 end
 
 # Whether a thing was of another kind than its line in the file `numbers` says. A deleted thing that something uses has only a name, and a method has none.

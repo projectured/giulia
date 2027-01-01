@@ -74,6 +74,8 @@ git add -A && git commit
   means another thing now, the load reads this file too. So each load ends with equal files, or it is refused.
 - **A long number can go to another thing.** Two stores can give the same long number to different things, such as a method and a field, and a merge of git then has a file `numbers` with it. The load
   reads all files of such a commit, and nothing of the old program stays but the places.
+- **A long number belongs to one definition.** When the file `numbers` gives one to two definitions, the load is refused and names the number and both. It happens when two servers with the same
+  `GIULIA_SEED` gave the numbers.
 - **A thing that did not move keeps its place.** The files have only the order. The load keeps the keys of the longest list of things in the right order, and the others get new
   ones. A thing that comes back after it was deleted gets the key that it had before.
 - **A branch loses no edit.** It gets the program of the commit only when this has all edits of the branch. Otherwise the load is refused, and the agent loads the commit into another
