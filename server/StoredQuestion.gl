@@ -175,7 +175,7 @@ end
 # mark too many costs only a comparison. An answer from a circle can not be compared, so its question comes into the memory now, and `answer_layer!` finds its answer again.
 function mark_stored_readers!(program::Program, question::Int, layer::Int, waiting::Vector{Int})
     link = program.store
-    readers = list_stored_readers!(program, question)
+    readers = get_kept_readers!(program, question)
     for index in 1:length(readers)
         reader = readers[index]
         if reader < 0
@@ -202,7 +202,7 @@ end
 
 # The readers of a question that the store has, by their numbers there. The memory keeps the list for the next edits, because a reader that comes later reads the question in the memory.
 # `mark_stored_readers!` writes what it knows about a reader that is not in the memory into the list.
-function list_stored_readers!(program::Program, question::Int)::Vector{Int}
+function get_kept_readers!(program::Program, question::Int)::Vector{Int}
     link = program.store
     place = find_value(link.reader_places, question)
     if place == 0
@@ -220,7 +220,7 @@ function list_stored_readers!(program::Program, question::Int)::Vector{Int}
     return link.reader_lists[place]
 end
 
-# What the list of `list_stored_readers!` says about a reader that is not in the memory: less its number when it has a record to compare, its number when its answer is from a circle, and 0 when
+# What the list of `get_kept_readers!` says about a reader that is not in the memory: less its number when it has a record to compare, its number when its answer is from a circle, and 0 when
 # it has no record in this check. This stays true until the reader comes into the memory.
 function find_reader_mark(link::ProgramStore, reader::Int)
     record = read_state(link, reader).record

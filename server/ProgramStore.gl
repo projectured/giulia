@@ -56,7 +56,7 @@ mutable struct ProgramStore
     read_answer_places::NumberMap            # the place in `read_answer_texts` of a number in the store
     questions::Vector{StoredQuestion}        # by their places in the memory
     marks::NumberMap                         # 1 for the number in the store of each question that has a mark of `update_program!` and was not in the memory then
-    reader_lists::Vector{Vector{Int}}        # the readers in the store of each question that an edit of this process marked, as `list_stored_readers!` gives them
+    reader_lists::Vector{Vector{Int}}        # the readers in the store of each question that an edit of this process marked, as `get_kept_readers!` gives them
     reader_places::NumberMap                 # the place in `reader_lists` of a number in the store
     things::Vector{StoredThing}
     open_field_names::Vector{Int}            # the names whose entry has each thing that uses a field with this name without a number
