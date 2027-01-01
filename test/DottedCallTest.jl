@@ -60,7 +60,10 @@ end
 const DOTTED_REQUESTS = ["UInt8.((1, 2))", "UInt8.([1, 2])", "(1, 2) .+ 1", "string.((1, 2))", "twice.([1.5, 2.5])", ".-[1, 2]", "twice.(3)", "UInt8.((1, 300))", "abs.((-1, 2))", "sqrt.((4.0, -1.0))", "abs.((-1, 2)) .+ 1",
                          "root = sqrt.((4.0, -1.0))", "items = [1, 2]\nitems .= items .+ 5", "abs.((-1, 2)) .+ (1, 2, 3)", "items",
                          # The other forms whose value the compiler makes with hidden steps.
-                         "fetch(@async string(\$(1 + 1)))", "count = 3\nfetch(@async string(\$count, count))", "NTuple{2,UInt8}([1, 2, 3])", "NTuple{2,UInt8}([1, 300])"]
+                         "fetch(@async string(\$(1 + 1)))", "count = 3\nfetch(@async string(\$count, count))", "NTuple{2,UInt8}([1, 2, 3])", "NTuple{2,UInt8}([1, 300])",
+                         # The operators whose sign is a letter.
+                         "[0x01, 0x00] .⊻ 0x36", "[7, 8] .÷ 2", "[1, 2] .⊼ 3", "[1, 2] .⊽ [4, 8]", "Int.([1.0, 2.0] .≈ 1.0)", "Int.([1, 2] .∈ Ref([2, 3]))", "bytes = [1, 2]\nbytes .⊻= 3", "5 ⊻ 3 + 1", "5 ⊼ 3", "5 ⊽ 3", "1.0 ≈ 1.5", "2 ∈ [1, 2]", "2 ∉ [1, 2]",
+                         "Int.([1, 4] .∉ Ref([1, 2]))", "Int.([1.0, NaN] .≈ [1.0, NaN])", "1 ∈ [1, 2] == true", "3 ∉ [1, 2] == true", "1 ≈ 1.0 < 2", "reduce(⊻, [1, 2, 4])", "filter(∈([1, 2]), [2, 3])", "filter(∉([1, 2]), [2, 3])"]
 
 "The requests whose value is another one in stock Julia, with both. A request whose last step throws leaves no value of an earlier step behind, and no variable."
 function find_request_differences()

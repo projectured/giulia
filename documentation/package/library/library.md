@@ -68,10 +68,11 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `fld`, `cld`, `mod1`, `fld1`, `prevpow`, `divrem`, `ndigits` | `Int` |
 | | `+x`, `*(x)`, `\|(x)`, `(&)(x)`, `xor(x)` | a number or `missing`, which each one gives back; the last three take only a whole number. `+` of a `Bool` gives an `Int`. |
 | | `~x` | a whole number, whose bits all change, a `Bool` or `missing` |
+| | `nand`, `nor` | two whole numbers, a `Bool` or `missing`: `~(a & b)` and `~(a \| b)`, whose signs are [`⊼` and `⊽`](../compiler/language.md#the-short-forms) |
 | | `isodd`, `iseven` | each type of a whole number, also `Bool`. Julia also takes a float. |
 | | `bswap` | each whole number and a `Bool` |
 | | `isnan`, `isinf`, `isfinite`, `isinteger`, `iszero`, `isone` | each number |
-| | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both are an `Int`, with the keyword `atol`, and with a float also `rtol` and `nans` |
+| | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both have one type, also as `a ≈ b`, with the keyword `atol`, and with a float also `rtol` and `nans` |
 | | `eps` | a `Float64` |
 | | `mul_with_overflow` | two values of the type `Int`: their product, and whether it is too large for an `Int` |
 | | `digits` | a whole number, alone or [with a type before it](#the-digits-and-the-next-float), with the keywords `base` and `pad` |
@@ -1089,7 +1090,7 @@ end
   stay in the array, and an item of a tuple that does not fit changes nothing. Both are as in Julia.
 - **`filter!`, `append!` and `pushfirst!` change the array while they read it** in the order of Julia, so a test that throws, `append!(items, items)` and a loop that reads the array give what Julia gives.
 - **`==(x)` gives a `Fix2`,** as in Julia: a struct with the function `f` and the second value `x`, and `test isa Function` is `true` for it. A call needs 1 ns. The five other comparisons and `isequal` do the same.
-  `in(items)` is such a function too, as in `any(in(names), words)`. It also takes [a rule without brackets](#the-rules-without-brackets), as in `filter(in(2x for x in sizes), widths)`, and `isequal(action)` takes a closure of the method that calls it.
+  `in(items)` is such a function too, as in `any(in(names), words)`, and so is `∉(items)`. It also takes [a rule without brackets](#the-rules-without-brackets), as in `filter(in(2x for x in sizes), widths)`, and `isequal(action)` takes a closure of the method that calls it.
   `Fix1(f, x)` holds the first value of the call. A program writes both names without `Base`, and `test isa Fix2` asks for the type.
 - **`prevpow` counts with whole numbers.** Julia uses a logarithm for each base but 2, so `prevpow(8, typemax(Int))` is negative there. The one of the library gives the right power, 8^20.
 - **Two `Some` are equal** when their values are equal, by `==` or by `isequal`. So `Some([1])` and `Some([1.0])` are equal, and are one key of a dictionary.

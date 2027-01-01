@@ -458,8 +458,8 @@ end
 
 # Whether two numbers are nearly equal: their distance is at most `atol`, or at most the part `rtol` of the larger one. Without an `atol`, `rtol` is half of the
 # digits of a `Float64`. With `nans`, two `NaN` are equal.
-function isapprox₈₃₃₀(a::Float64, b::Float64; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
-                      nans::Bool = false)::Bool
+function Base.isapprox(a::Float64, b::Float64; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
+                       nans::Bool = false)::Bool
     if a == b
         return true
     elseif !isfinite(a) || !isfinite(b)
@@ -475,32 +475,52 @@ function isapprox₈₃₃₀(a::Float64, b::Float64; atol::Real = 0, rtol::Unio
     return abs(a - b) <= max(distance, part * max(abs(a), abs(b)))
 end
 
-function isapprox₈₃₃₀(a::Int, b::Float64; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
-                      nans::Bool = false)::Bool
+function Base.isapprox(a::Int, b::Float64; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
+                       nans::Bool = false)::Bool
     return isapprox(Float64(a), b; atol, rtol, nans)
 end
 
-function isapprox₈₃₃₀(a::Float64, b::Int; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
-                      nans::Bool = false)::Bool
+function Base.isapprox(a::Float64, b::Int; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
+                       nans::Bool = false)::Bool
     return isapprox(a, Float64(b); atol, rtol, nans)
 end
 
 # A `Float32` has fewer digits, so `rtol` is larger beside one.
-function isapprox₈₃₃₀(a::Float32, b::Float64; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
-                      nans::Bool = false)::Bool
+function Base.isapprox(a::Float32, b::Float64; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
+                       nans::Bool = false)::Bool
     if rtol === nothing && !(Float64(atol) > 0.0)
         return isapprox(Float64(a), b; atol, rtol = 0.0003452669770922512, nans)
     end
     return isapprox(Float64(a), b; atol, rtol, nans)
 end
 
-function isapprox₈₃₃₀(a::Float64, b::Float32; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
-                      nans::Bool = false)::Bool
+function Base.isapprox(a::Float64, b::Float32; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
+                       nans::Bool = false)::Bool
     return isapprox(b, a; atol, rtol, nans)
 end
 
+# The distance of two values of the type `Float32` and the part of the larger one are numbers of this type too, as in Julia, when `rtol` is none of the type `Float64`.
+function Base.isapprox(a::Float32, b::Float32; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
+                       nans::Bool = false)::Bool
+    if a == b
+        return true
+    elseif !isfinite(a) || !isfinite(b)
+        return nans && isnan(a) && isnan(b)
+    end
+    distance = Float64(atol)
+    part = 0.0
+    if rtol isa Float64
+        part = rtol * Float64(max(abs(a), abs(b)))
+    elseif rtol !== nothing
+        part = Float64(Float32(rtol) * max(abs(a), abs(b)))
+    elseif !(distance > 0.0)
+        part = Float64(Float32(0.0003452669770922512) * max(abs(a), abs(b)))
+    end
+    return Float64(abs(a - b)) <= max(distance, part)
+end
+
 # Two whole numbers are nearly equal only with an `atol`. The distance of two numbers can be larger than each `Int`.
-function isapprox₈₃₃₀(a::Int, b::Int; atol::Int = 0)::Bool
+function Base.isapprox(a::Int, b::Int; atol::Int = 0)::Bool
     if a == b
         return true
     end
@@ -704,4 +724,14 @@ function Base.:(~)(x::T)::T where {T<:Union{Missing,Integer}}
         return x
     end
     return -x - convert(T, 1)
+end
+
+# `a ⊼ b` is `nand(a, b)`: each bit that `a & b` does not have. `missing` with a number is `missing` where `&` gives it.
+function Base.nand(a::M, b::N) where {M<:Union{Missing,Integer}, N<:Union{Missing,Integer}}
+    return ~(a & b)
+end
+
+# `a ⊽ b` is `nor(a, b)`: each bit that `a | b` does not have.
+function Base.nor(a::M, b::N) where {M<:Union{Missing,Integer}, N<:Union{Missing,Integer}}
+    return ~(a | b)
 end
