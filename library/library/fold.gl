@@ -283,3 +283,11 @@ function maximum₈₃₀₆(change::C, items::A;
     end
     return find_largest(change, items, 2, change(items[1]))
 end
+
+# A plain list without `init`, as `sum` has it: no value here has an open type that only `init` brings.
+function mapreduce₉₆₃₆(change::C, join::F, items::Vector{T})::Any where {C, F, T}
+    if length(items) == 0
+        return fold_no_items(change, join, items)
+    end
+    return fold_changed_halves(change, join, items, 1, length(items))
+end

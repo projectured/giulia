@@ -216,6 +216,8 @@ const MATRIX_CALLS = split_calls("""
 
 "Bodies with more than one statement."
 const MATRIX_STEPS = [
+    # A sum of floats has the bits of a sum of the list of the elements. Stock Julia does not give the same bits in each process for so many floats.
+    "matrix = zeros(50, 41)\nfor place in 1:length(matrix)\n    matrix[place] = place / 3\nend\nreturn string(sum(matrix) === sum([matrix[place] for place in 1:length(matrix)]), \" \", sum(matrix; init = 0.1), \" \", sum(zeros(0, 2); init = 2))",
     # The joins of a matrix without elements have a result for the type of the elements.
     "whole, floats, part = zeros(Int, 0, 3), hide(zeros(3, 0)), view(ones(Int, 2, 2), 1:0, 1:2)\nreturn string(sum(whole), \" \", sum(floats), \" \", sum(zeros(Bool, 0, 2)), \" \", sum(abs, floats), \" \", sum(part), \" \", sum(whole; init = 1.5), \" \", size(Matrix{Int}(undef, 0, typemax(Int) - 1)))",
     "whole, floats = zeros(Int, 0, 3), zeros(3, 0)\nreturn string(reduce(+, whole), \" \", reduce(*, floats), \" \", foldl(+, whole), \" \", mapreduce(abs, +, whole), \" \", mapreduce(abs, max, floats), \" \", maximum(abs, whole), \" \", maximum(abs2, make_matrix(2, 3); init = 0), \" \", maximum(abs, Int[]))",

@@ -980,8 +980,8 @@ function add_part!₂₀₉₂₈(joined::J, part::A)::Nothing where {J, A<:Abst
 end
 
 # Julia joins the elements as those of a list with them, column after column. This order decides the last bits of a sum of floats.
-function sum₈₂₆₅(matrix::Matrix{T}; init::Union{Nothing,Number} = nothing)::Any where {T}
-    return sum(matrix.items; init)
+function sum₈₂₆₅(matrix::Matrix{T})::Any where {T}
+    return sum(matrix.items)
 end
 
 function sum₈₂₆₅(change::F, matrix::Matrix{T}; init::Union{Nothing,Number} = nothing)::Any where {F,

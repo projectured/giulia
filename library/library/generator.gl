@@ -442,3 +442,16 @@ end
 function (waiting::Fix2{typeof(in),R})(value::S)::Bool where {R<:ComputedItems, S}
     return value in waiting.x
 end
+
+# The results of a function for the items of a loop, without `init`. So the value without an `init` has an exact type here, and an executable needs no constructor of a type that only `init` could bring.
+function sum₈₂₆₅(rule::Generator{I,F})::Any where {I, F}
+    return add_results(identity, rule, use_first_item)
+end
+
+function maximum₈₃₀₆(rule::Generator{I,F})::Any where {I, F}
+    return fold_rule(max, identity, rule, use_first_item)
+end
+
+function minimum₇₂₀₁(rule::Generator{I,F})::Any where {I, F}
+    return fold_rule(min, identity, rule, use_first_item)
+end
