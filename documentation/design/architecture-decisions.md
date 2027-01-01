@@ -779,6 +779,8 @@ full stack. Full memory ends the process. A throw has the list of the calls that
 - **The list of the calls finds the frames in a table behind each block, a proposal:** LLVM writes how far the stack pointer is from the end of the frame at each place, and
   the server keeps it with the number of each call ([machine-code.md](../package/compiler/machine-code.md#the-table-of-the-calls)). The answers of `test`, `explain` and `evaluate`
   have the list in the field `calls` ([runtime.md](../package/runtime/runtime.md#the-calls-that-waited)).
+- **One function of the run process can stand between two calls of the list.** A value with `...` that gets a count of values without an entry of its own goes through `call_list_entry`. The first word of its frame
+  is the size of the frame, so each walk goes over it: the list of an error, a sample of a profile, the search for the values that stay alive, and the functions that wait in a running program.
 - **A form that Giulia does not have yet ends a test and is an exception in an executable** ([decision 317](#317-a-missing-form-is-an-exception-in-an-executable)).
 - **The value of `catch_backtrace()` is closed: the owner, 2026-12-22.** A program can keep it, pass it on and print it, and the call stands only in the text of a `catch`. It holds the function
   and the call of each entry, and no address, so each run gives the same value. The text comes later, with `showerror` in the library.

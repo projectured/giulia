@@ -480,6 +480,51 @@ const WAITING_PROGRAM = """
     end
 end
 
+# Each function calls a function or a closure with `...` as a value, with another count of values. Most of the counts have no entry of their own. The index in the error has all the values.
+const LISTED_PROGRAM = """
+    function open_value(value)::Any
+        return value
+    end
+
+    function read_listed(items...)
+        place = 0
+        for index in 1:length(items)
+            place = 10 * place + items[index]::Int
+        end
+        return [1][place + 2]
+    end
+
+    function make_reader(first::Int)
+        return (items...) -> read_listed(items...)::Int + first
+    end
+
+    $(join("""
+    function call_$count(call)
+        return Any[call($(join(1:count, ", ")))]
+    end
+
+    function run_$count(text::String)
+        return string(length(call_$count(open_value(read_listed))))
+    end
+
+    function run_closure_$count(text::String)
+        return string(length(call_$count(open_value(make_reader(1)))))
+    end
+    """ for count in 0:7))
+    """
+
+@testset "an error in a function with `...` that a value calls has all its callers" begin
+    names = [(; count, name = "$start$count") for start in ("run_", "run_closure_") for count in 0:7]
+    results = run_calls(compile_program(LISTED_PROGRAM), [name => "" for (; name) in names])
+    for ((; count, name), result) in zip(names, results)
+        place = count == 0 ? 2 : parse(Int, join(1:count)) + 2
+        calls = first.(result.waiting.calls)
+        @test occursin("the index $place is outside", result.text)
+        @test first(calls) == "read_listed(Vararg{Any})"
+        @test last(calls, 2) == ["call_$count(Any)", "$name(String)"]
+    end
+end
+
 const REPORT_PROGRAM = """
     function get_value(values::Vector{Int}, place::Int)
         requires(place > 0)

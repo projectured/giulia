@@ -90,6 +90,7 @@ static void add_executable_calls(WaitingCalls *list, const char *instruction, bo
         stack += size - 1;
         if ((const char *)stack >= end) return;
         instruction = *stack++ - 1;     // the last byte of the call, because the place after it can lie behind the end of a function that never returns
+        leave_list_frame(&instruction, &stack);
         is_waiting = true;
     }
 }

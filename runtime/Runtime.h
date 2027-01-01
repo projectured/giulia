@@ -1346,6 +1346,16 @@ void start_value_samples(char **table);
 void end_value_samples(char **table);
 AddWaitingCalls add_waiting_calls;
 
+// The place behind the call in `call_list_entry` of `Machine.c`, whose frame starts with its size in words.
+extern __attribute__((visibility("hidden"))) const char list_entry_return[];
+
+// Goes over the frame of this function to the call in the code that waits for it, when `instruction` is the last byte of the call in the function. `stack` is the stack pointer there.
+static inline void leave_list_frame(const char **instruction, const char *const **stack) {
+    if (*instruction + 1 != list_entry_return) return;
+    *stack += (int64_t)**stack;
+    *instruction = *(*stack)++ - 1;
+}
+
 // What `LiveValue.h` gives about the runs of a function: the most bytes that lived after a search, and the bytes that the run took until then. Then the list of the second run: the calls that waited at
 // this moment, and the words that `write_live_groups` writes, or none.
 enum { LIVE_WORD_ROOM = 1 << 26 };

@@ -348,7 +348,9 @@ static int64_t add_waiting_functions(int64_t *numbers, int64_t count, int64_t ro
     while ((const char *)stack < end) {
         int64_t slot = 0;
         const char *block;
-        int64_t distance = find_process_frame(*stack++ - 1, &slot, &block);
+        const char *instruction = *stack++ - 1;
+        if (!has_gap) leave_list_frame(&instruction, &stack);
+        int64_t distance = find_process_frame(instruction, &slot, &block);
         if (distance == -2) {
             has_gap = true;
             continue;

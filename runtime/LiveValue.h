@@ -269,7 +269,8 @@ static void follow_stack(LiveSearch *search, const char *const *entry, const cha
     if (registers) memcpy(held, registers, sizeof held);
     for (const char *const *place = entry; place && place < end;) {
         LiveFrame next = {.words = place + 1};
-        if (!read_stack_frame(*place - 1, &next.frame)) break;
+        if (*place == list_entry_return) next.frame.distance = (int64_t)place[1];
+        else if (!read_stack_frame(*place - 1, &next.frame)) break;
         place = next.words + next.frame.distance;
         for (int index = 0; index < SAVED_REGISTER_COUNT; index++) {
             if (!next.frame.saved_depths[index]) continue;
