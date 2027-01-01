@@ -1,0 +1,95 @@
+# A clone takes the machine code of the seed
+
+> **Status (2027-01-01):** the user agreed to the way and to its price on 2027-01-01 with the word "ok" ([decision 391](../../documentation/design/architecture-decisions.md)). The conditions in section 3 come from the coordinator of the work. All
+> other choices are proposals. The branch is `seed-gives-its-code`, on top of the sixth join. It goes into the join after that one.
+
+## 1. The problem
+
+The first start of a clone compiles the whole server, although the seed already has the machine code of each function of it. `CloneTest` starts one clone, and it uses 99 % of its limit of 490 G instructions. The source of the compiler and of the
+server grows by about 5 % each day.
+
+All numbers are instructions in user mode, measured on 2027-01-01 at f810217c6 with a seed that fits. The first start needs 454.8 G for 7,347 codes:
+
+| Part | G | Share |
+| --- | --- | --- |
+| LLVM | 321 | 71 % |
+| the compiler and the server in Giulia | 73 | 16 % |
+| `memcpy` and `malloc`, most of it for LLVM | 39 | 9 % |
+| the run process, SQLite and the rest | 21 | 4 % |
+
+LLVM with its memory needs 362 G. This comes from the same calls on every tenth text, times ten. The second round of the start compiles nothing, because the compiler of the seed made the code already.
+
+**What does not help:**
+
+| Way | What it saves of the first start |
+| --- | --- |
+| another order of the passes of LLVM, four orders measured | less than 1 % |
+| no pass `verify` | 0.6 % |
+| the fixed cost of each code, 4.2 M for an empty function | at most 7 %, and only with many functions in one call of LLVM |
+| `default<O1>` | 7 %, and the code of the server becomes slower |
+| a second test file | nothing: the first start is the purpose of the file |
+
+## 2. The way
+
+**The seed gives a block to the start when the text for LLVM is the same.** The compiler still makes the text of each function. Then the start looks for the hash of this text in the seed. When the seed has it, the start takes the block of the seed.
+Otherwise LLVM compiles the text, as today.
+
+```
+ the source of the clone
+    │  the compiler of the seed checks it and makes the text for LLVM of each function: as today
+    ▼
+ a text for LLVM ──► its hash is in the seed ──► the block of the seed, no LLVM
+    └──────────────► its hash is not there  ──► LLVM makes the block
+```
+
+Example: an edit changes `find_field_place`. The start takes 7,346 blocks from the seed, and LLVM compiles one function.
+
+**A new file `blocks` in the seed.** The code file of a store has more for each function than the seed: the sizes of the frames and the table of the calls. The server needs both to name the calls that wait and to build an executable. So the seed gets
+a fourth file:
+
+| Part of the file | Bytes today |
+| --- | --- |
+| the hash of the file `code`, of the file `table` and of the rest of this file | 32 |
+| for each code: the hash of what made it, 32 bytes | 235,104 |
+| for each code: the sizes, and the bytes behind its block in the code file | 691,476, and the sizes |
+
+The seed in git grows from 7.28 to about 8.2 MB, which is 13 % more.
+
+**The hash of what made a block** covers these texts, one behind the other:
+
+1. the version of LLVM
+2. the hash of `Llvm.gl`, `CodeBlock.gl`, `CallTable.gl` and `FrameSizes.gl`, which hold the order of the passes and the options of LLVM (the line `blocks` of the seed)
+3. the name of the processor and its features
+4. the text for LLVM. It holds the numbers of the slots that it calls, and the conditions of the safety level.
+
+The version of the run process is not a part of it. No C function of the run process works on a block, so a change in `runtime/` leaves each block right.
+
+**Only a first start reads the file.** The folder `server` of a store gets no file `blocks`, because its store has the blocks. So nothing changes after the first start.
+
+**Only `write-seed` writes the file.** A new seed for git must come from LLVM and not from the seed before it. So the clone that writes it starts without the file `blocks`. [build-guide.md](../../documentation/guide/build-guide.md#a-new-seed) gets this step.
+
+## 3. The conditions
+
+- [ ] **C1.** When the text, the version of LLVM, the order of the passes, the processor, its features or the safety level differs, LLVM compiles. A test shows it for each of them.
+- [ ] **C2.** A damaged block, or a hash that does not fit its text, never runs: the start compiles. A test shows it.
+- [ ] **C3.** The test still proves that the compiler of the seed gives the same text for each function. The guide says what a clone proves, and what it does not prove any more.
+- [ ] **C4.** Decisions 81 and 82 describe the new start.
+- [ ] **C5.** The first start is measured before and after, with 4 and with 32 processors, and `CloneTest` in percent of its limit.
+
+**What a clone does not prove any more:** that LLVM gives the same bytes on this computer. It gives them again when the seed does not have the text, and when the version of LLVM is another one. So a computer with another LLVM gains nothing.
+
+## 4. The steps
+
+- [ ] **Step 1: the file.** `write-seed` writes `blocks`, and a second `write-seed` gives the same bytes. *Done when* the file of a small server has each block of its store.
+- [ ] **Step 2: the start.** `make_blocks` takes the blocks of the seed for the general processor. *Done when* a clone with a seed that fits calls LLVM for no function, and its store has the bytes of a store that LLVM filled.
+- [ ] **Step 3: the tests** for C1, C2 and C3, each one red without its rule.
+- [ ] **Step 4: the documents:** decisions 81, 82 and 391, [seed.md](../../documentation/package/server/seed.md), build-guide.md and testing-guide.md.
+- [ ] **Step 5: the measures** of C5, and one `exact`. The row "the seed in git" passes its step of 5 % with the agreement of the user.
+
+## 5. What can go wrong
+
+| Risk | What the plan does |
+| --- | --- |
+| A wrong block goes from seed to seed. | A new seed for git always comes from LLVM. |
+| The start is slower, because it computes a hash of 63 MB of text. | Each copy of the process computes the hashes of its own works. The measure of step 5 shows the price. |
+| A new function moves the numbers of the slots, so many texts differ. | Then LLVM compiles these functions, and the start costs at most what it costs today. |
