@@ -4003,9 +4003,8 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
         if element != 0 && !check_inner_union!(checker, element, written)
             element = 0
         elseif element != 0 && is_run_type(checker, element)
-            add_check_error!(checker, node, combine_texts(["a list from a rule with the type ", get_text(names, element), " needs a type that the compiler knows; write `", get_text(names, element),
-                "[]` and `push!`"]))
-            element = 0
+            make_pushed_steps!(names, node)
+            return find_steps_type!(checker, node)
         end
     end
     count = length(checker.error_nodes)
@@ -4472,7 +4471,7 @@ function find_element_index_type!(checker::FunctionChecker, node::Node, types::V
         return find_part_type!(checker, node, types)
     end
     if types[1] == NAME_TYPE_TYPE || is_type_of_types(types[1])
-        add_check_error!(checker, node, "`kind[a, b]` with a type that is a value is not in the language yet; make the list with `kind[]` and `push!`")
+        add_check_error!(checker, node, "`kind[a, b]` with a type that is a value needs the method `Base.getindex(kind::Type, values...)` of the library; without it, make the list with `kind[]` and `push!`")
         return 0
     end
     type = find_element_of_type!(checker, node.children[1], types[1], "an index", true)

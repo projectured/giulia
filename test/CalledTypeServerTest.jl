@@ -1,7 +1,7 @@
 # The call of a type that only the run knows, such as `type(value)`, in the store: which tests an edit of a constructor runs again, what an error in a constructor blocks, and what a running
 # instance does before and after the edit. Both servers give the same answers.
 
-load_helpers("CaseComparison", "InstanceUse", "NamedProgram", "NewServerUse", "ServerUse")
+load_helpers("CaseComparison", "InstanceUse", "LanguageText", "NamedProgram", "NewServerUse", "ServerUse")
 
 const TYPE_PROGRAM = """
     abstract type Item end
@@ -104,6 +104,47 @@ count_run_tests(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
         found = Dict(hide_numbers(item["test"]) => string(item["outcome"], ": ", get(item, "reason", "")) for item in answer["tests"]["problems"])
         is_end(text) = contains(text, r"^stopped: .*Giulia has no call of this type (that only the run knows yet, and Julia has one|with these values yet, and Julia can have one)")
         @test [call => get(found, "test_$index()", "passed") for (index, call) in enumerate(ends) if !is_end(get(found, "test_$index()", "passed"))] == []
+    end
+end
+
+@testset "an edit of the method of the library for a list with a type of the run" begin
+    program = """
+        function open_value(value)::Any
+            return value
+        end
+
+        function make_pair(kind, first, second)
+            return kind[first, second]
+        end
+
+        function test_pair()
+            return make_pair(open_value(Int), 1, 2.0) == [1, 2] && typeof(make_pair(open_value(Int), 1, 2.0)) == Vector{Int}
+        end
+
+        function test_type()
+            return typeof(open_value(1))[3, 4] == [3, 4]
+        end
+
+        function test_text()
+            return Int[1, 2][1] == 1 && open_value([5, 6])[1] == 5 && open_value("ab")[2] == 'b'
+        end
+        """
+    method = match(r"^function Base\.getindex\(kind::Type, values\.\.\.\)\n.*?^end\n"ms, read_library_group("array.gl")).match
+    with_library_case("ListsOfTypesOfTheRun") do send, _
+        run_tests() = read_json_answer(send("test", "main", "--all"))
+        list_failed(answer) = sort([hide_numbers(item["test"]) for name in ("problems", "blocked") for item in answer[name]])
+        @test read_json_answer(send("set", "main", "--all"; input = program))["tests"]["passed"] == 3
+        # Without the method, only the list with a type in the text stays.
+        @test first(send("delete", "main", "getindex(Type, Vararg{Any})", "--all")) == 0
+        @test list_failed(run_tests()) == ["test_pair()", "test_type()"]
+        # A program can not write another method in its place, because `Int[1, 2]` would not call it.
+        for (head, body) in ("kind::Type, values..." => "return Any[1]", "kind::Type{Int}, values..." => "return [1]", "kind::Type, a, b" => "return [1]", "kind::Type" => "return [1]", "items::Vector{Int}, places..." => "return 1", "items, places..." => "return 1")
+            code, answer = send("set", "main", "--all"; input = "function Base.getindex($head)\n    $body\nend\n")
+            @test code != 0 && contains(answer, "the method of `Base.getindex` needs an argument that takes only structs and abstract types of the program")
+        end
+        @test list_failed(run_tests()) == ["test_pair()", "test_type()"]
+        @test first(send("set", "main", "--all"; input = method)) == 0
+        @test list_failed(run_tests()) == []
     end
 end
 

@@ -459,6 +459,25 @@ function make_shape_steps(names::TextTable, node::Node)
     return make_place_node(node, NODE_STEPS, 0, steps)
 end
 
+# Change a list from a rule with a type that only the run knows into steps. Each pass gives its element to `push!`, which changes it into this type:
+#
+#     T[f(x) for x in items]
+#
+#     STEPS[V = T[], for x in items push!(V, f(x)) end, V]
+function make_pushed_steps!(names::TextTable, node::Node)
+    name = get_number!(names, combine_texts([HIDDEN_NAME_START, "of list ", make_number_text(node.number)]))
+    added = get_added_element(node.children[2])
+    added.children = [make_place_node(node, NODE_NAME, name, Node[]), added.children[1]]
+    added.kind = NODE_CALL
+    added.name = NAME_PUSH
+    added.target = 0
+    start = make_hidden_assignment(node, name, make_place_node(node, NODE_EMPTY_ARRAY, 0, [node.children[1]]))
+    node.children = [start, node.children[2], make_place_node(node, NODE_NAME, name, Node[])]
+    node.kind = NODE_STEPS
+    node.name = 0
+    return
+end
+
 # The values of a loop with their parts in hidden variables. A range, an `enumerate` and a `zip` stay in the loop, which makes no object for them.
 function keep_loop_values!(steps::Vector{Node}, names::TextTable, rule::Node, values::Node)
     if values.kind != NODE_CALL || values.name != NAME_COLON && !is_joined_call(values)

@@ -414,7 +414,7 @@ end
 
 # Whether the code asks the run process for the type that a node names. `parent` is the node around it.
 function names_run_type(names::TextTable, parent::Node, node::Node)
-    if node.kind == NODE_NAME && parent.kind == NODE_EMPTY_ARRAY
+    if node.kind == NODE_NAME && (parent.kind == NODE_EMPTY_ARRAY || parent.kind == NODE_LIST_RULE)
         return parent.children[1] === node
     elseif node.kind == NODE_NAME && parent.kind == NODE_ASSIGNMENT
         return parent.children[1] !== node   # the value, or the type of `name::Type = value`

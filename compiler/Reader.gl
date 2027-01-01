@@ -729,9 +729,13 @@ function check_language_method!(reading::Reading, node::Node)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && takes_language_call(names, node, parameters)
+    makes_list = node.name == NAME_GETINDEX && takes_type_first(node, parameters)
+    if makes_list && !makes_list_of_type(node, parameters) ||
+       !has_own_place && !makes_list && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && takes_language_call(names, node, parameters)
         advice = ""
-        if node.name == NAME_STRING
+        if makes_list
+            advice = "; the language makes the list `Item[a, b]` with a type in the text and calls no method"
+        elseif node.name == NAME_STRING
             advice = "; a method of `String` can also take a symbol, a number, a character, or an array of them that is no array of bytes"
         elseif node.name == NAME_POWER
             advice = "; a method of `Base.:(^)` can also take two numbers, of which the second one is a `Float64` or a `Float32`"
@@ -1006,6 +1010,85 @@ end
 function writes_language_value(names::TextTable, firsts::Vector{Int}, seconds::Vector{Int})
     return (has_number(firsts, NAME_IO_BUFFER) || has_number(firsts, NAME_IO_CONTEXT)) &&
            (has_number(seconds, NAME_STRING) || has_number(seconds, NAME_UINT8) || has_number(seconds, get_vector_type(names, NAME_UINT8)))
+end
+
+# Whether a method is the one of the library for `kind[a, b]` with a type that only the run knows:
+#
+#     function Base.getindex(kind::Type, values...)
+#         list = kind[]
+#         for value in values
+#             push!(list, value)
+#         end
+#         return list
+#     end
+#
+# The language computes `Item[a, b]` with a type in the text and calls no method there. So each other method that takes a type first is refused, also one with another body: the two lists would be different.
+function makes_list_of_type(node::Node, parameters::Vector{Node})
+    arguments = node.children[1].children
+    if node.name != NAME_GETINDEX || length(parameters) > 0 || length(arguments) != 2 || arguments[1].kind != NODE_TYPED_NAME || arguments[2].kind != NODE_SPLAT
+        return false
+    end
+    kind = arguments[1]
+    values = arguments[2].children[1]
+    return length(kind.children) == 1 && is_plain_name(kind.children[1], NAME_TYPE_TYPE) && (values.kind == NODE_NAME || values.kind == NODE_TYPED_NAME && is_plain_name(values.children[1], NAME_ANY)) &&
+           length(node.children) == 3 && node.children[2].kind == NODE_NONE && only_lists_values(node.children[3], kind.name, values.name)
+end
+
+# Whether the first argument of a method takes types as values, as `kind::Type`. An argument that takes each value does not count.
+function takes_type_first(node::Node, parameters::Vector{Node})
+    arguments = node.children[1].children
+    if length(arguments) == 0
+        return false
+    end
+    first = read_argument(arguments[1])
+    return first.kind == NODE_TYPED_NAME && takes_types(first.children[1], parameters)
+end
+
+# Whether a written type is one of types as values, such as `Type`, `Type{Int}` and `DataType`, or a union or a type parameter with such a type.
+function takes_types(type::Node, parameters::Vector{Node})::Bool
+    if type.kind == NODE_NAME
+        for parameter in parameters
+            if parameter.name == type.name
+                return takes_types(parameter.children[1], parameters)
+            end
+        end
+    elseif type.kind != NODE_PARAMETERS
+        return false
+    elseif type.name == NAME_UNION
+        for member in type.children
+            if takes_types(member, parameters)
+                return true
+            end
+        end
+        return false
+    end
+    return type.name == NAME_TYPE_TYPE || is_type_of_types(type.name)
+end
+
+function is_plain_name(node::Node, name::Int)
+    return node.kind == NODE_NAME && node.name == name && length(node.children) == 0
+end
+
+# Whether a body puts each element of `values` into an empty list with elements of the type `kind`, gives this list and does nothing else.
+function only_lists_values(body::Node, kind::Int, values::Int)
+    steps = body.children
+    if length(steps) != 3 || steps[1].kind != NODE_ASSIGNMENT || steps[2].kind != NODE_FOR
+        return false
+    end
+    list = steps[1].children[1].name
+    value = steps[2].name
+    variables = [NAME_PUSH, kind, values, list, value]
+    for index in 2:length(variables)
+        for place in 1:index-1
+            if variables[place] == variables[index]
+                return false
+            end
+        end
+    end
+    start = make_place_node(body, NODE_ASSIGNMENT, 0, [make_name_node(body, list), make_place_node(body, NODE_EMPTY_ARRAY, 0, [make_name_node(body, kind)])])
+    added = make_place_node(body, NODE_CALL, NAME_PUSH, [make_name_node(body, list), make_name_node(body, value)])
+    loop = make_place_node(body, NODE_FOR, value, [make_name_node(body, values), make_place_node(body, NODE_BLOCK, 0, [added])])
+    return is_same_tree(body, make_place_node(body, NODE_BLOCK, 0, [start, loop, make_place_node(body, NODE_RETURN, 0, [make_name_node(body, list)])]))
 end
 
 # Whether a method of a function of the language takes a call that the language computes. With default values, it takes calls with fewer values too. The language computes no call of an array type:

@@ -310,7 +310,7 @@ getindex(Matrix, Int) xnrhr5svgx
 getindex(Matrix, Int, Int) cm7ejhcp7k
 getindex(Number) qo4tumwl40
 getindex(Tuple, 7205{Int}) bhk5rjwc7n
-getindex(Type) wg2rf5pcoq
+getindex(Type, Vararg{Any}) yg3yfple5k
 getindex(Vector, 7209{Int,Int}) p8aj7ubqtc
 hash(20983, UInt64) jgun62arq1
 hash(7070, UInt64) jl0911yb9t
