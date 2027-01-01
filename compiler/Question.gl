@@ -723,7 +723,10 @@ function compute_answer!(program::Program, number::Int)::Int
     computation = compute_record!(program, number)
     needed = program.worker.needed
     program.worker.needed = needed_before
-    if needed == 0
+    if get_question_state(program, number) == STATE_VALID
+        # A search inside the computation found a circle with this question, and gave all its questions their answers.
+        return 0
+    elseif needed == 0
         if length(question.records) == 0
             # Most questions get one record, and this list has room for no other one.
             question.records = place_beside(program, [computation])
