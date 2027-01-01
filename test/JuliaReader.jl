@@ -507,9 +507,15 @@ const LANGUAGE_VALUES = (:nothing, :Inf, :NaN, :Inf32, :NaN32, :C_NULL)
 "Whether a value is `ScopedValue(value)` or `ScopedValue{T}(value)`, and whether its first value is a literal or `nothing`."
 is_scoped_value(value) = Meta.isexpr(value, :call, 2) && !Meta.isexpr(value.args[2], (:kw, :parameters, :...)) &&
                          (value.args[1] === :ScopedValue && !Meta.isexpr(value.args[2], :(::)) || Meta.isexpr(value.args[1], :curly, 2) && value.args[1].args[1] === :ScopedValue)
-has_literal_first_value(value) = is_scoped_value(value) && (is_literal(value.args[2]) || value.args[2] === :nothing)
+has_literal_first_value(value) = is_scoped_value(value) && (is_literal(get_quoted_literal(value.args[2])) || value.args[2] === :nothing)
+# `:(1)` is the number itself.
+function get_quoted_literal(value)
+    literal = value isa QuoteNode ? value.value : Meta.isexpr(value, :quote, 1) ? only(value.args) : value
+    literal = literal isa QuoteNode ? literal.value : literal
+    return literal isa Union{Symbol,Expr} ? value : literal
+end
 
-function describe_definition(expression; has_values = false)
+function describe_definition(expression; has_values = false, is_macro = false)
     check(expression isa Expr)
     method = find_noinline_method(expression)
     method === nothing || return join_parts("noinline", describe_definition(method; has_values))
@@ -584,7 +590,7 @@ function describe_definition(expression; has_values = false)
         check(parts === nothing || name isa Symbol && !any(part -> Meta.isexpr(part, :(<:)), parts))
         braces = parts === nothing || isempty(parts) ? String[] : [join_parts("braces", map(describe_type_part, parts)...)]
         # A line with `precompile` names a method, and no method of the program has this name.
-        check(name !== :precompile)
+        check(name !== :precompile || is_macro)
         function_name = is_value_method ? "::" : describe_function_name(name)
         arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
         block = head === :function && !has_values ? describe_block(args[2]) : describe_value_block(args[2])
@@ -1118,7 +1124,7 @@ get_sign_function(name) = get(SIGN_FUNCTIONS, name, name)
 
 # Julia reads these words after the `$` of a text as variables, and the language refuses them.
 const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :else, :elseif, :end, :export, :finally, :for, :function, :global, :if, :import, :let,
-               :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa, :where)
+               :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa)
 
 is_command(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] == GlobalRef(Core, Symbol("@cmd")) && value.args[3] isa String
 
@@ -1189,7 +1195,7 @@ function describe_macro(args)
     name = args[1] isa Symbol ? args[1] : Meta.isexpr(args[1], :call) ? args[1].args[1] : reject()
     check(name isa Symbol && !(Symbol("@", name) in MACROS_OF_JULIA))
     length(args) == 1 && return join_parts("function", "@$(describe_name(name))")
-    method = replace(describe_definition(Expr(:function, args...)), "(function $name" => "(function @$name"; count = 1)
+    method = replace(describe_definition(Expr(:function, args...); is_macro = true), "(function $name" => "(function @$name"; count = 1)
     check(!any(argument -> Meta.isexpr(argument, :parameters), args[1].args))
     return string(chop(method), " @)")
 end
