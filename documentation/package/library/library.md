@@ -74,6 +74,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `digits` | a whole number, alone or [with a type before it](#the-digits-and-the-next-float), with the keywords `base` and `pad` |
 | | `nextfloat`, `prevfloat` | a `Float64` or a `Float32`, alone or [with a count of steps](#the-digits-and-the-next-float) |
 | [library/parse.gl](../../../library/library/parse.gl) | `parse`, `tryparse` | [a type or a value that only the run knows](../compiler/language.md#a-number-from-a-text-of-an-open-type), the keyword `base`, and `parse` also a type of whole numbers and a character |
+| [library/largenumber.gl](../../../library/library/largenumber.gl) | `Int128`, `UInt128`, `BigInt`, without a value | [the types of the large numbers](#the-types-of-the-large-numbers), for a question such as `value isa BigInt` |
 | [library/power.gl](../../../library/library/power.gl) | `x ^ y` with a float as the exponent | [two values of the type `Float64`](#the-power-of-two-floats), or one of them and an `Int` or a `Float32` |
 | | `log`, `log2`, `log10`, `exp10`, `cbrt` | [a `Float64` or an `Int`](#the-logarithms-and-the-power-of-10) |
 | | `fma` | three values of the type `Float64` |
@@ -183,6 +184,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `signed` | the same, in the type with a sign. A `Bool` gives an `Int`. |
 | [library/some.gl](../../../library/library/some.gl) | `something`, `Some` with `==`, `isequal` and `hash` | one to four values, of which `something` gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
+| [library/core.gl](../../../library/library/core.gl) | `GlobalRef` with `mod`, `name`, `==` and `hash` | [a name of a module](#a-name-of-a-module), as in `GlobalRef(Core, :x)` of Julia |
+| | `svec`, `SimpleVector` with `length`, `isempty`, an index, a loop, `keys`, `eltype` and `==` | [a list that does not change](#a-list-that-is-no-tuple), as `Core.svec` of Julia makes it |
 | | `isnothing` | a value of each type |
 | [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing` | [a value that is not known](#missing), a type, one to four values, and a list |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, `length`, `firstindex`, `lastindex`, `reverse`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
@@ -689,6 +692,23 @@ exponent from -4,096 to 24,576 it multiplies, and for each other one it computes
 - **`log`** and `log10` are one function with another factor, as in Julia, so they share the table and the code for a number near 1.
 - **What is missing:** `exp` and `exp2`, and each of these functions for a `Float32`.
 
+## The types of the large numbers
+
+Giulia has whole numbers with at most 64 bits. The library has the types of Julia for larger ones, so a program can name them, but no value has one of these types:
+
+```julia
+value isa Union{Int128,UInt128,BigInt}       # false for each value
+BigInt <: Signed                             # true
+tryparse(Int, "9223372036854775808")         # nothing
+BigInt(5)                                    # an error
+```
+
+- **Each call that would make such a number stops,** so a program never gets a wrong number from it: `BigInt(x)`, `Int128(x)`, `UInt128(x)`, and `parse` and `tryparse` with one of these types. The message names the
+  type and the value: `` `BigInt` is a type for numbers with more than 64 bits, which Giulia does not have, so it can not take 5 ``.
+- **`tryparse` stops for each text,** also for one that is no number. Julia gives `nothing` for such a text.
+- **The types have the place that they have in Julia:** `Int128` and `BigInt` are below `Signed`, and `UInt128` is below `Unsigned`. `isprimitivetype(Int128)` is `false`, and in Julia it is `true`.
+- **What is missing:** `big(x)`, and a number in the text of a program with more than 64 bits.
+
 ## The digits and the next float
 
 ```julia
@@ -1143,6 +1163,39 @@ width[] + height[]                           # what C wrote
   compiler knows the result for such a function too.
 - **What is missing:** `Ref(values, 2)`, the `Ref` of an element of an array, `isassigned`, and `Ref` as an abstract type with structs of the program below it.
 
+## A name of a module
+
+`GlobalRef(mod, name)` holds a module and a name in it. The code that the parser of Julia makes has such a value where it calls a macro of `Core`:
+
+```julia
+reference = GlobalRef(mod, Symbol("@doc"))
+reference.name == Symbol("@doc")             # true
+reference == GlobalRef(mod, Symbol("@doc"))  # true
+string(reference)                            # Core.var"@doc"
+repr(GlobalRef(mod, :+))                     # :(Core.:+)
+```
+
+- **Two of them are equal** when their modules are the same value and their names are the same, as in Julia. Equal ones have the same hash.
+- **The print is that of Julia,** also for a name that is an operator or a word of the language, such as `Core.:(==)` and `Core.var"if"`.
+- **The field `mod` takes each value,** because the library has no type for a module. A program gives a value of its own there, and the print of this value is the text before the point.
+
+## A list that is no tuple
+
+`svec(a, b)` makes a `SimpleVector`, the list that Julia uses inside its own code. It can not change, and it is no tuple and no array:
+
+```julia
+parts = svec(nothing, 3)
+length(parts)                                # 2
+parts[2]                                     # 3
+parts == svec(nothing, 3)                    # true
+parts == (nothing, 3)                        # false
+string(parts)                                # svec(nothing, 3)
+```
+
+- **An item can have each type,** so the type of `parts[2]` is `Any`. `parts[1:1]` is a new `SimpleVector`.
+- **Two lists are equal** when they have the same length and each item is `==` to the one at the same place.
+- **What is missing:** `first`, `last`, `map` and `in` with such a list, and `a, b = parts`. Julia has the name `svec` only in its module `Core`, and prints the type as `Core.SimpleVector`.
+
 ## The tasks
 
 The groups `library/task.gl` and `library/channel.gl` have what tasks use to wait for each other, and `library/asyncmap.gl` has [a function for a whole list](#a-list-in-many-tasks). Each part is ordinary code on `Base.Condition`, the list of tasks that [the language](../compiler/language.md#tasks) has:
@@ -1483,7 +1536,7 @@ port, server = listenany(8000)                              # the first free por
 - **`getaddrinfo(name)` lets the other tasks run** while a thread of the C library asks for the address. A text with the numbers of an address, and `localhost`, need no thread. A copy of the process that the system makes during a search has no such thread, and it asks again without one.
 - **A test** that uses a connection needs `declares(outside_effect)`.
 - **In an instance,** the [backup](../runtime/instance.md) holds the connections of the requests before too. So the other end sees a `close` of such a connection at the end of the request, and not at once.
-- **What is different:** the print of a stream says `open` where Julia can also say `active` or `paused`. `IPv6` has the fields `upper` and `lower` in place of `host`, because the language has no `UInt128`. A number in an address of the version 6 that is above `ffff` or has a sign is an `ArgumentError`, where Julia takes some of them.
+- **What is different:** the print of a stream says `open` where Julia can also say `active` or `paused`. `IPv6` has the fields `upper` and `lower` in place of `host`, because no value has the type `UInt128`. A number in an address of the version 6 that is above `ffff` or has a sign is an `ArgumentError`, where Julia takes some of them.
   A connection that nobody closes stays open until the process ends, because no code runs when the memory of a value goes back.
 - **What is missing:** the literals `ip"127.0.0.1"`, `parse(IPv4, text)` (`IPv4(text)` does the same), `UDPSocket`, `getnameinfo`, `getipaddr`, and names of computers that are not ASCII.
 

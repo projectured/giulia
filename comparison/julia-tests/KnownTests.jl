@@ -15,8 +15,10 @@ end
 @test add_points(Point(1, 2), Point(3, 4)) === Point(4, 6)      # passes
 @test_throws DivideError div(1, 0)                              # passes
 
-# The language has no `BigInt`, by a decision. A call of C depends on the library of the system, so it is no part of the language.
+# No number of Giulia has more than 64 bits, by a decision, so a call of `BigInt` stops. A call of C depends on the library of the system, so it is no part of the language.
 @test big(2) + 1 == 3                                           # refused
+@test BigInt(2) + 1 == 3                                        # refused
+@test !(2 isa BigInt)                                           # passes
 @test ccall(:abs, Cint, (Cint,), -1) == 1                       # implementation
 
 struct Level <: Signed
