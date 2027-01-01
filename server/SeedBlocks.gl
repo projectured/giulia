@@ -4,9 +4,9 @@
 # The file `code` of the seed has each block as the server runs it. A store also keeps the sizes of its frames (`FrameSizes.gl`) and the table of its calls (`CallTable.gl`) behind it. So the file has:
 #   the check    32 bytes: the SHA-256 of the file `code` and of all that follows here
 #   the texts    32 bytes: one SHA-256 of all texts for LLVM, without what else makes a block. A start does not read it. Two seeds of one source have the same one, also with two versions of LLVM.
-#   the version  16 bytes: the version of LLVM that made the blocks, such as `22.1.2`, with spaces behind it. Only a person and a test read it, because the hash of each entry has the version too.
+#   the version  16 bytes: the version of LLVM that made the blocks, such as `22.1.2`, with spaces behind it. A start with another version looks for no block.
 #   the number   8 bytes: how many entries follow
-#   the entries  for each block the SHA-256 of what made it in 32 bytes, and then in 4 bytes each: its offset in the file `code`, its size, the size of the sizes of its frames, and the size of the table of its calls
+#   the entries  for each block the SHA-256 of what made it in 32 bytes, which covers the SHA-256 of its text, and then in 4 bytes each: its offset in the file `code`, its size, the size of the sizes of its frames, and the size of the table of its calls
 #   the rests    for each block the sizes of its frames and the table of its calls, in the order of the entries
 # `write-seed` writes the file. The folder `server` of a store does not have it, because the store has the blocks.
 
@@ -20,6 +20,7 @@ const SEED_ENTRY_SIZE = 48
 struct SeedBlocks
     version::String                          # the version of LLVM and the hash of the code that makes a block, in this server
     block_source::String
+    made_version::String                     # the version of LLVM that made the blocks
     code::String                             # the two files
     file::String
     hashes::TextTable
@@ -29,7 +30,7 @@ struct SeedBlocks
 end
 
 function make_no_seed_blocks()
-    return SeedBlocks("", "", "", "", make_text_table(), Int[], 0, 0)
+    return SeedBlocks("", "", "", "", "", make_text_table(), Int[], 0, 0)
 end
 
 # What makes a block from a text for LLVM. The hash of the code that makes a block covers the order of the passes of LLVM, and the text has the safety level. The run process makes no part of a block.
@@ -37,19 +38,9 @@ function describe_block_maker(version::String, block_source::String, processor::
     return combine_texts(["LLVM ", version, "\nblocks ", block_source, "\n", processor.name, "\n", processor.features, "\n"])
 end
 
-function compute_block_hash(maker::String, text::String)
-    return compute_text_sha256(combine_texts([maker, text]))
-end
-
-# The hashes of the texts for LLVM of some blocks: with what else makes each block, and alone.
-struct SeedHashes
-    makers::Vector{String}
-    texts::Vector{String}
-end
-
-function add_hashes!(hashes::SeedHashes, maker::String, text::String)
-    push!(hashes.makers, compute_block_hash(maker, text))
-    push!(hashes.texts, compute_text_sha256(text))
+# The hash of what made a block. `text_hash` is the SHA-256 of its text for LLVM.
+function compute_block_hash(maker::String, text_hash::String)
+    return compute_text_sha256(combine_texts([maker, text_hash]))
 end
 
 # Add the bytes of a hash with some digits.
@@ -90,13 +81,13 @@ function compute_blocks_check(code::String, content::String)
     return compute_text_sha256(combine_texts([code, content]))
 end
 
-# The text of the file: for each block the hashes of its text for LLVM, its offset in the file `code`, and its bytes in the store with the two sizes before them. Functions with the same text have one entry.
-function write_seed_blocks(hashes::SeedHashes, offsets::Vector{Int}, blocks::Vector{Vector{UInt8}}, code::String, version::String)
+# The text of the file: for each block the SHA-256 of its text for LLVM, its offset in the file `code`, and its bytes in the store with the two sizes before them. Functions with the same text have one entry.
+function write_seed_blocks(maker::String, text_hashes::Vector{String}, offsets::Vector{Int}, blocks::Vector{Vector{UInt8}}, code::String, version::String)
     known = make_text_table()
     entries = UInt8[]
     rests = UInt8[]
     for index in 1:length(offsets)
-        hash = hashes.makers[index]
+        hash = compute_block_hash(maker, text_hashes[index])
         if find_number(known, hash) == 0
             get_number!(known, hash)
             block = blocks[index]
@@ -112,7 +103,7 @@ function write_seed_blocks(hashes::SeedHashes, offsets::Vector{Int}, blocks::Vec
         end
     end
     content = UInt8[]
-    append_hash!(content, compute_text_sha256(combine_texts(hashes.texts)))
+    append_hash!(content, compute_text_sha256(combine_texts(text_hashes)))
     append_text!(content, version)
     for place in (ncodeunits(version) + 1):SEED_VERSION_SIZE
         push!(content, UInt8(32))
@@ -142,7 +133,8 @@ function read_seed_blocks(version::String, block_source::String, code::String, f
         push!(rests, rest)
         rest = rest + read_text_number(file, entry + HASH_SIZE + 8, 4) + read_text_number(file, entry + HASH_SIZE + 12, 4)
     end
-    return SeedBlocks(version, block_source, code, file, hashes, rests, make_shared_file(), make_shared_file())
+    last = find_last_letter(file, 2 * HASH_SIZE + 1, 2 * HASH_SIZE + SEED_VERSION_SIZE)
+    return SeedBlocks(version, block_source, get_text_part(file, 2 * HASH_SIZE + 1, last), code, file, hashes, rests, make_shared_file(), make_shared_file())
 end
 
 # The line about a first start with a file `blocks` in its seed: where the machine code comes from.
@@ -152,8 +144,7 @@ function describe_seed_use(seed::SeedBlocks, version::String)
     end
     taken = take_file_place!(seed.taken, 0)
     missed = take_file_place!(seed.missed, 0)
-    last = find_last_letter(seed.file, 2 * HASH_SIZE + 1, 2 * HASH_SIZE + SEED_VERSION_SIZE)
-    texts = ["The seed gave ", make_number_text(taken), " of ", make_number_text(taken + missed), " blocks of machine code. LLVM ", get_text_part(seed.file, 2 * HASH_SIZE + 1, last), " made the seed"]
+    texts = ["The seed gave ", make_number_text(taken), " of ", make_number_text(taken + missed), " blocks of machine code. LLVM ", seed.made_version, " made the seed"]
     if missed > 0
         push!(texts, combine_texts([", and LLVM ", version, " compiled the other blocks"]))
     end
@@ -167,7 +158,11 @@ function find_seed_block(seed::SeedBlocks, text::String, processor::Processor)
     if length(seed.rests) == 0
         return block
     end
-    number = find_number(seed.hashes, compute_block_hash(describe_block_maker(seed.version, seed.block_source, processor), text))
+    # The hash covers the version too. The question about the version saves the hash of each text when no block can fit.
+    number = 0
+    if seed.version == seed.made_version
+        number = find_number(seed.hashes, compute_block_hash(describe_block_maker(seed.version, seed.block_source, processor), compute_text_sha256(text)))
+    end
     if number == 0
         take_file_place!(seed.missed, 1)
         return block

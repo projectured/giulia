@@ -72,7 +72,7 @@ text made ([decision 391](../../design/architecture-decisions.md#391-a-first-sta
 - **What it does not show:** that LLVM of this computer makes the blocks of the seed from these texts. A store of a computer with the same version of LLVM runs the blocks that the writer of the seed made. To make
   each block on this computer, delete the file `seed/blocks` before the first start.
 - **LLVM 22 makes the seed in git,** because Ubuntu 26.04 and GitHub have this version. The first start on a computer with another version compiles each function, as without the file. The number behind the first dot and
-  the one behind the second dot count too, so a seed of 22.1.2 gives nothing to 22.1.3.
+  the one behind the second dot count too, so a seed of 22.1.2 gives nothing to 22.1.3. This start compares the two versions first and computes no hash of a text, because no block can fit.
 - **The blocks of a seed are for each x86-64 processor** ([decision 83](../../design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). The code for the processor of this computer, which the tests and the runs
   use, always comes from LLVM.
 - **The first start says what it did,** in one line of its error output: `The seed gave 7347 of 7347 blocks of machine code. LLVM 22.1.2 made the seed.` With another version, the line ends with the version that compiled the other blocks.
@@ -99,7 +99,7 @@ two reach, in four files ([decision 81](../../design/architecture-decisions.md#8
 | `code` | a [block](../compiler/machine-code.md), which is the machine code of one function, for each of these functions, in the order of their slots |
 | `table` | the header, the slot and the place of each block, and the names of the types and of the methods |
 | `source` | the hash of the program, of the compiler and machine that made the code, and of the code that makes a block. Then a line for each function of the compiler: its name as `show` writes it, and the hash of its text for LLVM. |
-| `blocks` | for each block of `code` the hash of what made it, and what a store keeps behind a block: the sizes of its frames and the table of its calls. The folder `server` of a store and the seed of the tests do not have this file. |
+| `blocks` | for each block of `code` the hash of what made it, which covers the hash of its text for LLVM, and what a store keeps behind a block: the sizes of its frames and the table of its calls. The folder `server` of a store and the seed of the tests do not have this file. |
 
 With `--profile`, `write-seed` also puts the table of its calls behind each block, and writes a file `slots` in place of `blocks`, with the name of each function in the store. This server can take samples of itself ([profile.md](../runtime/profile.md#the-profile-of-the-server)).
 
