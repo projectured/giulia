@@ -354,6 +354,31 @@ function check_questions_about_gone_things()
     return true
 end
 
+# The program changes to a version with a struct before it changes to the one without it that the edit started from. So that version knows the calls of the struct as gone, and the version with the struct does
+# not know them. The way back gives the values each call again.
+function check_calls_after_way_back()
+    first = make_version(OTHER_SCALE)
+    second = make_version("struct Late{T}\n    count::Int\n    value::T\nend\n\n@noinline function (late::Late)(number::Int)\n    return number\nend\n\n@noinline function (late::Late)(value::Any)\n    return \"open\"\nend\n\n@noinline function make_cup(value::Any)::Any\n    return make_late(value)\nend\n\n@noinline function make_late(value::Any)::Any\n    return value isa Float64 ? Late(8, value) : Late(8, value)\nend")
+    cells = Cell[]
+    ask = "begin\n    push!(cells, Cell(make_cup(hide_value(2.5))))\n    value = cells[length(cells)].compute\n    string(can_call(value), value(hide_value(3)))\nend"
+    change_and_check(second)
+    check_text(run_text("string(can_call(make_cup(hide_value('a'))), make_cup(hide_value('a'))(hide_value(3)))", cells, 0), "true3")
+    change_and_check(first)
+    third = delete_definition("(::Late)(Any)")
+    for index in 1:2
+        change_and_check(third)
+        if index > 1
+            check_text(run_text("string(make_cup(hide_value(2.5))(hide_value('a')))", cells, 0), "no method")
+        end
+        change_and_check(second)
+        check_text(run_text(ask, cells, 0), "true3")
+        check_text(run_text("string(make_cup(hide_value(2.5))(hide_value('a')))", cells, 0), "open")
+        change_and_check(first)
+        check_text(string(can_call(cells[index].compute), run_text("string(cells[length(cells)].compute(hide_value('a')))", cells, 0)), "trueopen")
+    end
+    return true
+end
+
 # The same when nothing asked before the structs went away, and when the code of the file makes the values. Before, an edit can give the values one more call.
 @noinline function check_deleted_structs(has_more_calls::Bool)
     first = get_first_version()
@@ -419,7 +444,7 @@ function check_added_call_of_kept_function()
 end
 
 const STRUCT_CHECKS = Any[check_orders_of_file, check_orders_of_new_code, check_field_name_of_file, check_field_name_of_new_code, check_field_name_of_made_type_of_file,
-                          check_field_name_of_made_type_of_new_code, check_deleted_call_of_file, check_deleted_call_alone, check_deleted_call_of_named_type, check_deleted_writer, check_closure_after_way_back, check_questions_about_gone_things, check_deleted_structs_with_calls, check_deleted_structs_with_more_calls, check_added_call_of_kept_function,
+                          check_field_name_of_made_type_of_new_code, check_deleted_call_of_file, check_deleted_call_alone, check_deleted_call_of_named_type, check_deleted_writer, check_closure_after_way_back, check_questions_about_gone_things, check_calls_after_way_back, check_deleted_structs_with_calls, check_deleted_structs_with_more_calls, check_added_call_of_kept_function,
                           check_struct_that_comes_back]
 
 # The file reaches each struct and each function, so the process has them from the start.

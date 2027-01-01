@@ -64,6 +64,7 @@ A function in the main loop of a program always waits. So a program that changes
 - **One table for the version of now.** The table keeps its address, so the change writes only its differences. A version that leaves an old closure behind gets a table of its own, and its functions call each other through it.
 - **The machine code stays in the process.** Two versions with the same code of a function share it, so a change back compiles nothing.
 - **What `run_code` brought** belongs to the version of its time. A change takes it out of the table, and the next use brings it again.
+- **A version does not know each slot.** New code or a first call of another version can bring a slot that nobody compared. The code of such a slot is `UNKNOWN_CODE`, and the program of the version says whether it has the slot. One function, `find_call_code!`, decides what a version has for the call of a value: the code, a refusal, or nothing. Then the call goes on in the version that had it.
 - **A first call finds the version of its caller,** because the table of the caller goes to the compiler.
 - **A type that the run made,** such as `Wrap{Int}`, stays in each version, and an old closure can still make one more after a change. The block `forms Wrap` of a version has the calls of its values and the
   names of its fields ([MadeType.h](../../../runtime/MadeType.h)). When a change gives this block another content, each type of it gets the new names. From then on, a call of such a value looks for its method
