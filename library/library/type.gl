@@ -127,6 +127,11 @@ function zero₇₁₉₂(::Type{Unsigned})::UInt64
     return UInt64(0)
 end
 
+# An array with `count` times the zero of a type.
+function zeros₈₂₄₀(::Type{T}, count::Integer)::Vector{T} where {T}
+    return fill(zero(T), Int(count))
+end
+
 # The number 1 of a type of numbers. A text has the empty text, which changes no text in a `*`.
 function one₉₆₂₂(::Type{N})::N where {N<:Number}
     return convert(N, 1)::N

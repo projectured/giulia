@@ -224,13 +224,9 @@ function fill₈₂₃₉(item::T, count::Int)::Vector{T} where {T}
     return items
 end
 
-# An array with `count` zeros.
+# An array with `count` zeros. `library/type.gl` has the method for a type, because that one calls `zero`.
 function zeros₈₂₄₀(count::Integer)::Vector{Float64}
     return fill(0.0, Int(count))
-end
-
-function zeros₈₂₄₀(::Type{T}, count::Integer)::Vector{T} where {T}
-    return fill(zero(T), Int(count))
 end
 
 # Put an item at a place, and move the items from there on by one place.

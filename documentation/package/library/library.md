@@ -164,7 +164,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/iteratorsize.gl](../../../library/library/iteratorsize.gl) | `IteratorSize`, `eltype` | the collections of the other groups that do not know their length: `eachsplit`, `eachmatch`, `skipmissing`, `eachline` and a `Channel`, and also a `Ref` and the `pairs` of a list |
 | [library/deepcopy.gl](../../../library/library/deepcopy.gl) | `deepcopy` | [a value with all that it holds](#a-copy-with-all-that-a-value-holds) |
 | | `fill` | a value and the number of the items |
-| | `zeros` | the number of the items, for `Float64`, or a type before it, which is each type with a method of `zero` |
+| | `zeros` | the number of the items, for `Float64`, or a type before it, which is each type with a method of `zero` ([library/type.gl](../../../library/library/type.gl)) |
 | | `ones` | the same, with the type `Float64` or `Int` |
 | | `first`, `last`, `reverse` | each list, or a tuple |
 | [library/function.gl](../../../library/library/function.gl) | `x \|> f` | a value and a function that takes it |
