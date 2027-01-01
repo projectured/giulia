@@ -18,6 +18,7 @@ The number is that of a program of the store: a version that this process made, 
 - **A constant gets its value again** at its first use, when its computation can reach a definition that changed. When the program changes back, the constant has the object from before.
 - **The values stay.** An object that the old version made is an object of the new version too.
 - **A new struct comes with its first use.** A struct that somebody deleted and wrote again is another struct, also with the same text.
+- **An object of a deleted struct stays.** A call of such an object, and `applicable` or `hasmethod` about it, give what the last version with the struct gives.
 
 ## Closures
 
@@ -76,6 +77,8 @@ A function in the main loop of a program always waits. So a program that changes
 - A constant or a closure that only new code brought is another one in each version that the process prepared before this new code.
 - In rare cases, two old closures of one place and one version are not the same with `===`.
 - The process never loses a struct. So a struct that new code brought refuses a later version where it has other fields, also when no object of it is left.
+- After `giulia rename` of a field of a struct with a type parameter, such as `Span{T}`, each function that reads the new name throws a `FieldError` in the program that runs, also for a new object. Change back
+  to the version before, or start the program again.
 - A function that waits for its first call can not get its machine code while the process makes the machine code of other code. This happens in a hook, and in the work on an edit itself. The call throws an exception.
   So a program that lets new code call `edit_program` or `change_program` names these functions in its own code, and then its file has them.
 
@@ -85,4 +88,5 @@ A function in the main loop of a program always waits. So a program that changes
 | --- | --- |
 | [ChangeChecks.gl](../../../test/ChangeChecks.gl) | each rule of this document, in a program that edits itself and changes itself. [ProgramChangeTest.jl](../../../test/ProgramChangeTest.jl) builds it and runs each check in a process of its own. |
 | [MadeTypeChecks.gl](../../../test/MadeTypeChecks.gl) | the same for the types that only the run makes: an edit of their struct, of its calls and of its constructors. [MadeTypeChangeTest.jl](../../../test/MadeTypeChangeTest.jl) runs the checks. |
+| [StructChangeChecks.gl](../../../test/StructChangeChecks.gl) | the same for an edit of the fields, of the calls and of the name of a struct, which the file has or which new code brought. [StructChangeTest.jl](../../../test/StructChangeTest.jl) runs the checks. |
 | `program-changes` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 300 random changes: the picture is that of stock Julia for the text of the version, each old closure gives the value of its version, and the table has the code of the compiler |

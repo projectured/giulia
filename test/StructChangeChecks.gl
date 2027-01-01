@@ -165,11 +165,19 @@ end
     return run_text(fill_names("string(show_%forms(cells[1].compute), \" \", show_%forms(make_%forms()))", start), cells, 0)
 end
 
-# The fields get another order, and then an edit writes the old order again, which is good.
+# Structs with another text and the same fields: another name of the type parameter, a constructor inside, and a comment.
+const SAME_FIELDS = ["struct %Range2{S}\n    first::Int\n    last::Int\n    value::S\nend", "struct %Size\n    width::Int\n    height::Int\n    %Size(width, height) = new(width, height)\n    %Size(side) = new(side, side)\nend",
+                     "mutable struct %Place\n    # The place in a text.\n    line::Int     # from 1\n    column::Int\nend"]
+
+# The fields get another order, and then an edit writes the old order again, which is good. Each other text with the same fields is good too.
 @noinline function check_orders(versions::Vector{Int}, start::String)
     cells = check_refused_forms(versions, start, OTHER_ORDERS, STRUCTS)
     good = make_version(fill_names(combine_texts([STRUCTS, "\n\n@noinline function get_%depth()\n    return 5\nend"]), start))
-    for now in [good, versions[1], versions[2], good]
+    places = [good]
+    for text in SAME_FIELDS
+        push!(places, make_version(fill_names(text, start)))
+    end
+    for now in join_numbers(join_numbers(places, versions), places)
         change_and_check(now)
         check_text(show_old_and_new(cells, start), combine_texts([FORMS_PICTURE, " ", FORMS_PICTURE]))
     end
@@ -266,8 +274,96 @@ function check_closure_after_way_back()
     return true
 end
 
+# Two values and a function live on, and the next version has neither the structs nor the function. A call and a question about it go to the last version that had them.
+function check_questions_about_gone_things()
+    first = get_first_version()
+    second = change_to_text("struct Late{T}\n    value::T\nend\n\nstruct Plain\n    value::Int\nend\n\n@noinline function (late::Late)(number::Int)\n    return number\nend\n\n@noinline function (plain::Plain)(number::Int)\n    return number\nend\n\n@noinline function late_step(number::Int)\n    return number + 1\nend\n\n@noinline function make_late(value::Any)::Any\n    return Late(hide_value(value))\nend")
+    cells = Cell[]
+    check_text(run_text("begin\n    push!(cells, Cell(make_late(2.5)))\n    push!(cells, Cell(Plain(1)))\n    push!(cells, Cell(hide_value(late_step)))\n    length(cells)\nend", cells, 0), "3")
+    ask = "string(can_call(cells[1].compute), can_call(cells[2].compute), can_call(cells[3].compute))"
+    questions = ["applicable(cells[1].compute, hide_value(3))", "applicable(cells[2].compute, hide_value(3))", "applicable(cells[3].compute, hide_value(3))", "applicable(cells[3].compute, hide_value('a'))"]
+    calls = ["cells[1].compute(hide_value(3))", "cells[2].compute(hide_value(3))", "cells[3].compute(hide_value(3))"]
+    check_text(run_text(ask, cells, 0), "truetruetrue")
+    for index in 1:2
+        change_and_check(first)
+        check_text(run_text(ask, cells, 0), "truetruetrue")
+        check_text(join_texts([run_text(question, cells, 0) for question in questions], " "), "true true true false")
+        check_text(join_texts([run_text(call, cells, 0) for call in calls], " "), "3 3 4")
+        change_and_check(second)
+        check_text(run_text(ask, cells, 0), "truetruetrue")
+        check_text(join_texts([run_text(question, cells, 0) for question in questions], " "), "true true true false")
+        check_text(join_texts([run_text(call, cells, 0) for call in calls], " "), "3 3 4")
+    end
+    return true
+end
+
+# The same when nothing asked before the structs went away, and when the code of the file makes the values. Before, an edit can give the values one more call.
+@noinline function check_deleted_structs(has_more_calls::Bool)
+    first = get_first_version()
+    late = "struct Late{T}\n    count::Int\n    value::T\nend\n\n@noinline function (late::Late)(text::String)\n    return text\nend\n\n@noinline function (late::Late{Float64})(number::Int)\n    return number\nend"
+    plain = "struct Plain\n    value::Int\nend\n\n@noinline function (plain::Plain)(text::String)\n    return text\nend"
+    change_to_text(join_texts([late, plain, "@noinline function make_cup(value::Any)::Any\n    return value == nothing ? Plain(3) : Late(8, hide_value(value))\nend"], "\n\n"))
+    cells = Cell[]
+    check_text(run_text("begin\n    for value in Any['a', 2.5, nothing]\n        made = make_cup(value)\n        push!(cells, Cell(made))\n        push!(cells, Cell(() -> string(made(hide_value(\"s\")))))\n    end\n    length(cells)\nend", cells, 0), "6")
+    if has_more_calls
+        change_to_text("@noinline function (late::Late)(first::Int, second::Int)\n    return first\nend\n\n@noinline function (plain::Plain)(first::Int, second::Int)\n    return first\nend")
+        check_text(run_text("string(call_open(cells[1].compute, 3, 4))", cells, 0), "3")
+        check_text(run_text("string(call_open(make_cup(nothing), 3, 4))", cells, 0), "3")
+        check_text(run_text("string(call_open(cells[5].compute, 3, 4))", cells, 0), "3")
+    end
+    change_and_check(first)
+    answers = String[]
+    for index in [1, 3, 5]
+        value = cells[index].compute
+        push!(answers, string(can_call(value), applicable(value, hide_value("s")), applicable(value, hide_value(1), 2), " ", run_text(combine_texts(["cells[", make_number_text(index), "].compute(hide_value(\"s\"))"]), cells, 0), " ", call_cell(cells[index + 1])))
+    end
+    check_text(join_texts(answers, ", "), has_more_calls ? "falsetruetrue s s, truetruetrue s s, falsetruetrue s s" : "falsetruefalse s s, truetruefalse s s, falsetruefalse s s")
+    return check_text(draw_picture(), FIRST_PICTURE)
+end
+
+function check_deleted_structs_with_calls()
+    return check_deleted_structs(false)
+end
+
+function check_deleted_structs_with_more_calls()
+    return check_deleted_structs(true)
+end
+
+# A struct goes away and comes back with the same name and other fields, which makes it another struct. The old value keeps its fields.
+function check_struct_that_comes_back()
+    first = change_to_text("struct Late\n    left::Int\n    right::Int\nend\n\n@noinline function show_late(late::Late)\n    return string(late.left, \" \", late.right)\nend\n\n@noinline function make_late()\n    return Late(1, 2)\nend")
+    cells = Cell[]
+    show = "string(show_late(cells[1].compute), \", \", show_late(make_late()))"
+    check_text(run_text("begin\n    push!(cells, Cell(make_late()))\n    push!(cells, Cell(() -> show_late(cells[1].compute)))\n    1\nend", cells, 0), "1")
+    check_text(run_text(show, cells, 0), "1 2, 1 2")
+    for name in ["make_late()", "show_late(Late)"]
+        delete_definition(name)
+    end
+    change_and_check(delete_definition("Late"))
+    check_text(run_text("string(cells[1].compute.left, cells[1].compute.right)", cells, 0), "12")
+    check_text(call_cell(cells[2]), "1 2")
+    change_to_text("struct Late\n    right::Int\n    left::Int\nend\n\n@noinline function show_late(late::Late)\n    return string(late.left, \" \", late.right)\nend\n\n@noinline function make_late()\n    return Late(1, 2)\nend")
+    check_text(run_text("show_late(make_late())", cells, 0), "2 1")
+    check_text(run_text("show_late(cells[1].compute)", cells, 0), "no method")
+    # The closure did not change, so it calls the function of now, which takes only the new struct.
+    check_text(call_cell(cells[2]), "no method")
+    change_and_check(first)
+    check_text(call_cell(cells[2]), "1 2")
+    return check_text(run_text(show, cells, 0), "1 2, 1 2")
+end
+
+# Only new code has the function, and the value lives on. An edit gives the function a method with another count of values, which the code of the file calls first.
+function check_added_call_of_kept_function()
+    change_to_text("@noinline function late_step(number::Int)\n    return number + 1\nend")
+    cells = Cell[]
+    check_text(run_text("begin\n    push!(cells, Cell(hide_value(late_step)))\n    string(can_call(cells[1].compute), cells[1].compute(3))\nend", cells, 0), "true4")
+    change_to_text("@noinline function late_step(first::Int, second::Int)\n    return first * second\nend")
+    return check_text(string(applicable(cells[1].compute, 3, hide_value(4)), call_open(cells[1].compute, 3, 4), can_call(cells[1].compute)), "true12true")
+end
+
 const STRUCT_CHECKS = Any[check_orders_of_file, check_orders_of_new_code, check_field_name_of_file, check_field_name_of_new_code, check_field_name_of_made_type_of_file,
-                          check_field_name_of_made_type_of_new_code, check_deleted_call_of_file, check_deleted_call_alone, check_deleted_writer, check_closure_after_way_back]
+                          check_field_name_of_made_type_of_new_code, check_deleted_call_of_file, check_deleted_call_alone, check_deleted_writer, check_closure_after_way_back, check_questions_about_gone_things, check_deleted_structs_with_calls, check_deleted_structs_with_more_calls, check_added_call_of_kept_function,
+                          check_struct_that_comes_back]
 
 # The file reaches each struct and each function, so the process has them from the start.
 @noinline function use_structs(count::Int)
