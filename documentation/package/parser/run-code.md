@@ -70,6 +70,7 @@ run_code(code, (; rate); hook)
 - **The first call comes before the compiler starts,** when the process does not know the code yet. No check calls the hook earlier, also when `run_code` needs more than 10 ms to prepare the code. In this call, each function that the hook uses can still get its machine code. So a program that
   [changed itself](program-change.md) draws its next picture with the new functions. Later, a hook that takes a new way while the compiler works can need a function that only the last change or new code brought. This
   call throws an exception, which stops the code. The next try of the same code works, when the hook calls the function first. For a code that the process knows, the compiler does not work, and there is no such call.
+  When the code itself runs new code or an edit without a hook, the hook of the code around it gets the first call there.
 - **A hook must be short.** It must not wait, change what the code reads, or use the compiler while it works. For the last case, `run_code`, `edit_program` and `change_program` throw an exception.
 
 **The exceptions** leave the program in work:
