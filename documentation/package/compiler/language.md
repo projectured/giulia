@@ -480,7 +480,8 @@ sizes .* 2 .+ 1                      # one loop, which makes one list
 - **The result** is a new list, a tuple when each value is a tuple or a single value, a matrix when one is a matrix, and one value when no value has elements. When each element is a `Bool`, it is a `BitVector` or a `BitMatrix`. The type of the elements is
   the one of a [list from a rule](#a-list-from-a-rule).
 - **Ranges stay ranges** for `.+` and `.-` with an `Int`, as `(1:3) .+ 1`, which is `2:4`. Some other operations with a range and a number, as `(1:3) .* 2` and `(1:3) .+ 0.5`, give a range in Julia that the language has not yet. There the run stops with this
-  reason; write `collect(1:3) .* 2`.
+  reason; write `collect(1:3) .* 2`. When only the run knows the operator, as in `operation.(1:2, 4)` with `operation = +` from a list of functions, the result is the list `[5, 6]`, and Julia gives the range `5:6`. The elements are
+  the same, and `==` says so.
 - **`a .+ b` alone on a line is an error,** because nothing uses its value. `f.(items)` can stand there. It makes the list all the same, so a `for` is faster.
 - **`items .= value` writes into a list that exists,** and gives this list. `items[2:3] .= 0` writes two elements of `items`, and `matrix[1:2, :] .= values` a part of a matrix. `items .+= 1` is `items .= items .+ 1`. For a call with a dot behind the `.=`,
   one loop computes each element and writes it at once, without a new list, as in Julia. A value with one element gives it for each place, and a value with another shape throws a `DimensionMismatch`.
