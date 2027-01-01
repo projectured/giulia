@@ -363,6 +363,13 @@ in(Char, Char) k5ui28gwid
 in(Int, 7207{Int}) kdmz08xzxx
 in(Integer, 7207{<:Integer}) ff8mwz5uq7
 in(Union{Float64,Int}, 8964{Float64,<:Any,<:Any,Int}) ep9kf5n726
+isapprox(Float32, Float32) vs88xpsjax
+isapprox(Float32, Float64) uve2hmj0oc
+isapprox(Float64, Float32) amm04kfaww
+isapprox(Float64, Float64) jkqw77t468
+isapprox(Float64, Int) s5okdlje2b
+isapprox(Int, Float64) pmtny0ob6v
+isapprox(Int, Int) esct0vmn9j
 isequal(7070, 7070) diuzj25zg9
 isequal(7083, 7083) t8grbir56e
 isequal(7139, 7139) dqjswmjcuq
@@ -512,8 +519,10 @@ length(8964{<:Any,<:Any,<:Any,Int}) qcvaib4xmr
 length(9455) bfyzz5pgql
 length(AbstractMatrix) uq6qp8o0o2
 length(AbstractVector) p41gq9gc20
+nand(Union{Missing,Integer}, Union{Missing,Integer}) gz7gyuwvwb
 ncodeunits(7195{String}) x9lgysge0r
 ncodeunits(8912) gfio9z5wss
+nor(Union{Missing,Integer}, Union{Missing,Integer}) fcqfdw2abq
 notify(69) eso602gt2p
 notify(69, Any) yoe4sg8v9c
 notify(71) tbxm12a09v
@@ -689,6 +698,8 @@ zip(Any, Any, Any) in7jtsh2i4
 |(Union{Missing,Integer}) zkucxqjtp1
 |>(Any, Any) aurd8t4tj8
 ~(Union{Missing,Integer}) hk561e37qq
+∉(Any) db0732rc4q
+∉(Any, Any) vpzuu7bgi1
 ∘(Any, Any) pi7yg02g7s
 1 ki9946mk5h library/text.gl
 2 hy05wrqp93 library/number.gl
@@ -2302,13 +2313,6 @@ zip(Any, Any, Any) in7jtsh2i4
 8328(Type{Bool}, AbstractVector, Int) i2pkiykyy6
 8329 t717bh470h
 8329(Number) zzupsgvqyq
-8330 p15qa86tdn
-8330(Float32, Float64) bu74oz090s
-8330(Float64, Float32) xnk8c1qzc5
-8330(Float64, Float64) n6lfni7c8y
-8330(Float64, Int) u208n98yuc
-8330(Int, Float64) wqu3drq1zg
-8330(Int, Int) rzrqd9x4un
 8331 f0tg6puoo2
 8332 rgqxnkx4zy
 8332(Float64) er0wwcxyxh

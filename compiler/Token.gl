@@ -84,13 +84,23 @@ function get_operator_size(lexer::Lexer, distance::Int)
     return 0
 end
 
-# The comparison whose sign is the letter at a place: `<=` for `≤`, `>=` for `≥` and `!=` for `≠`, or 0 for each other text.
+const LETTER_OPERATORS = "⊻⊼⊽≈∈∉"            # the signs from `NAME_XOR_SIGN` to `NAME_NOT_ELEMENT`, each with three bytes
+
+# The operator whose sign is the letter at a place: `<=` for `≤`, `>=` for `≥` and `!=` for `≠`, a sign such as `⊻` for itself, or 0 for each other text.
 function get_letter_sign(text::String, place::Int)
-    if peek_byte(text, place) != 226 || peek_byte(text, place + 1) != 137
+    if peek_byte(text, place) != 226
         return 0
     end
     byte = peek_byte(text, place + 2)
-    if byte == 160
+    for name in NAME_XOR_SIGN:NAME_NOT_ELEMENT
+        last = 3 * (name - NAME_XOR_SIGN + 1)
+        if peek_byte(text, place + 1) == get_byte(LETTER_OPERATORS, last - 1) && byte == get_byte(LETTER_OPERATORS, last)
+            return name
+        end
+    end
+    if peek_byte(text, place + 1) != 137
+        return 0
+    elseif byte == 160
         return NAME_NOT_EQUAL
     elseif byte == 164
         return NAME_LESS_EQUAL
@@ -651,6 +661,10 @@ function read_operator!(lexer::Lexer)
     if peek(lexer, 0) == 226 && get_letter_sign(lexer.text, start) != 0
         letter_sign = get_letter_sign(lexer.text, start)
         lexer.place = start + 3
+        if letter_sign == NAME_XOR_SIGN && peek(lexer, 0) == 61 && peek(lexer, 1) != 61
+            letter_sign = NAME_XOR_ASSIGN
+            lexer.place = start + 4
+        end
         add_token!(lexer, kind, letter_sign, first, lexer.line)
         return
     end

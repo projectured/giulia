@@ -58,7 +58,7 @@ end
 end
 
 @testset "parse_written_code keeps the comments and the statements that are not in the language" begin
-    @test compare_written_codes(COMMENT_TEXTS) == (; same = 94, rejected = 12, wrong = 8, different = 0)
+    @test compare_written_codes(COMMENT_TEXTS) == (; same = 95, rejected = 11, wrong = 8, different = 0)
     # Each text that a random change broke keeps its letters.
     random = MersenneTwister(18)
     result = compare_written_codes([change_text(random, rand(random, [CODE_TEXTS; STATEMENT_TEXTS; WRITTEN_TEXTS; COMMENT_TEXTS])) for _ in 1:600])

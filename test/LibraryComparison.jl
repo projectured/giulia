@@ -21,6 +21,8 @@ const OTHER_GROUPS = ("library/generator.gl", "library/task.gl", "library/file.g
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
 const LIBRARY_TEXT = join((text for (_, text) in sort!(collect(read_library_groups()))), "\n")
+"The same text for stock Julia. Its methods of these functions are those of functions of the module, so they do not take the place of the methods of Julia."
+const LIBRARY_IN_JULIA = replace(LIBRARY_TEXT, r"^function Base\.(isapprox|nand|nor)\("m => s"function \1(")
 
 # The random arguments
 
@@ -188,7 +190,7 @@ that Julia exports, `OrderFunctionTest`, `TypeFunctionTest` and `TextFunctionTes
 another whole number of the type `I`, and `PartFunctionTest` has those with a function of the type `F`. `CollectionFunctionTest` has the methods for a value of any type `V`, those for items of the type `I`, those with a `Float32`, and the keywords. `GeneratorTest` has the methods of `max` and `min` with the type `V` and with a `Float32`.
 """
 function list_library_methods()
-    heads = eachmatch(r"^function (\w+)\(([^()]*)\)(.*(?:\n.*<:.*)*)"m, LIBRARY_TEXT)
+    heads = eachmatch(r"^function (\w+)\(([^()]*)\)(.*(?:\n.*<:.*)*)"m, LIBRARY_IN_JULIA)
     write_type(argument, limits) = replace(first(split(last(split(argument, "::")), " = ")), r"\b[A-Z]\b" => letter -> occursin("$letter<:AbstractString", limits) ? "String" : letter)
     methods = [(name, split(first(split(arguments, ";")), r",\s+"), limits) for (name, arguments, limits) in heads]
     typed_methods = [(name, write_type.(arguments, limits)) for (name, arguments, limits) in methods if all(contains("::"), arguments)]
@@ -393,7 +395,7 @@ const DRIVER_TEXT = DRIVER_FUNCTIONS * join((make_driver(number, call) for (numb
 "The library and the drivers in Giulia. Each process of the comparison compiles them one time."
 const get_library_program = OncePerProcess{CompiledProgram}(() -> compile_program(LIBRARY_TEXT * "\n" * DRIVER_TEXT))
 "The drivers in stock Julia, with the code of the library or with the functions of Julia."
-const get_own_module = OncePerProcess{Module}(() -> define_in_julia(LIBRARY_TEXT * "\n" * DRIVER_TEXT))
+const get_own_module = OncePerProcess{Module}(() -> define_in_julia(LIBRARY_IN_JULIA * "\n" * DRIVER_TEXT))
 const get_base_module = OncePerProcess{Module}(() -> define_in_julia(DRIVER_TEXT))
 
 write_argument(io, value::Int) = write(io, hton(value))
@@ -482,7 +484,7 @@ shows_nan_sign(call) = call.name in ("signbit", "copysign") && "Float64" in call
 
 const LIBRARY_FUNCTIONS = [LanguageFunction(call.name, call.argument_types, 0, [], call.result_type) for call in LIBRARY_CALLS if call.is_short && !shows_nan_sign(call)]
 const KNOWN_LIBRARY_TEXT = TEXT_FUNCTIONS * "\n" * LIBRARY_TEXT
-const KNOWN_LIBRARY_MODULE = define_in_julia(KNOWN_LIBRARY_TEXT)
+const KNOWN_LIBRARY_MODULE = define_in_julia(TEXT_FUNCTIONS * "\n" * LIBRARY_IN_JULIA)
 
 """
 Run `count` random programs of the whole language that call the functions of the library, and compare each call with stock Julia. A call that stops

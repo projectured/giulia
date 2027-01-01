@@ -685,9 +685,9 @@ end
 
 # The name of a function in the definition of a method: `Base.length` and `Base.:(==)` for a function of the language, as in Julia.
 function get_method_name(names::TextTable, name::Int)
-    if !has_base_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE || is_rule_name(name) || is_form_name(name) && name != NAME_JOIN_LISTS && name != NAME_JOIN_TYPED_LISTS && name != NAME_NTUPLE
+    if !has_base_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE || starts_with(get_text(names, name), "Base.")
         return get_printed_name(names, name)
-    elseif name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_IN
+    elseif name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_IN || name == NAME_NOT_ELEMENT
         return combine_texts(["Base.:(", get_text(names, name), ")"])
     end
     return combine_texts(["Base.", get_text(names, name)])
@@ -1028,7 +1028,7 @@ function is_operator_count(name::Int, count::Int)
     if name == NAME_NOT || name == NAME_TILDE
         return count == 1
     end
-    return count == 2 || count == 1 && (name == NAME_MINUS || is_comparison_name(name) || name == NAME_IN || joins_values(name)) || count == 3 && name == NAME_COLON
+    return count == 2 || count == 1 && (name == NAME_MINUS || is_comparison_name(name) || name == NAME_IN || name == NAME_NOT_ELEMENT || joins_values(name)) || count == 3 && name == NAME_COLON
 end
 
 # Whether the language gives the call of an operator with `count` values no meaning, so that only a method of the program can take it: `==(x)`, `isequal(x)`, `|(x)`,
@@ -1274,7 +1274,7 @@ end
 # that computes a value from its arguments, and of `::`, the function that the call of a value calls. The value is the first argument of `::`.
 function takes_methods(name::Int)
     if name > LAST_SIGN
-        return false
+        return is_letter_operator(name) && name != NAME_NOT_ELEMENT
     elseif name >= FIRST_SIGN
         return name == NAME_NOT || name == NAME_DECLARE || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_SUBTYPE && name != NAME_AND && name != NAME_OR
     end
@@ -1284,10 +1284,10 @@ function takes_methods(name::Int)
 end
 
 # Whether a name is a function that a form of the text calls and whose methods the library has: `vcat` and `typed_vcat` for `[a; b]` and `T[a; b]`, and the functions of a matrix from values, as
-# `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`, `parse` and `tryparse` of a type or of a value that the compiler does not know, and the functions of a call with a dot, as `f.(items)`. For a
-# check and for the machine code, it is a function as each one of a program. In a store, it has no number in its name, because the form has no place for a number.
+# `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`, `parse` and `tryparse` of a type or of a value that the compiler does not know, and the functions of a call with a dot, as `f.(items)`, and of the
+# letters `≈`, `⊼`, `⊽` and `∉`. For a check and for the machine code, it is a function as each one of a program. In a store, it has no number in its name, because the form has no place for a number.
 function is_form_name(name::Int)
-    return name >= NAME_JOIN_LISTS && name <= NAME_STORED_SHAPE || name == NAME_NTUPLE
+    return name >= NAME_JOIN_LISTS && name <= NAME_STORED_SHAPE || name == NAME_NTUPLE || name >= NAME_NOT_ELEMENT && name <= NAME_IS_APPROXIMATE
 end
 
 # Whether a name is a function of the library that a call with a dot or an assignment with a dot calls. The library calls it by its name too.
@@ -1359,7 +1359,7 @@ end
 
 # Whether a name is an operator that takes methods of a program, such as `+`. `&&`, `===` and `::` take none.
 function is_method_operator(name::Int)
-    return name >= FIRST_SIGN && takes_methods(name) && name != NAME_DECLARE
+    return name >= FIRST_SIGN && takes_methods(name) && name != NAME_DECLARE || name == NAME_NOT_ELEMENT
 end
 
 # Whether a name is an operator whose methods only the language has, and which is a function all the same, as in Julia: `run(===, a, b)`. `isa` and `<:` take a type.
@@ -3969,7 +3969,7 @@ end
 # Whether a sign is an operator between two values in the language.
 function is_operator(name::Int)
     return name == NAME_PLUS || name == NAME_MINUS || name == NAME_TIMES || name == NAME_DIVIDE || name == NAME_POWER ||
-           name == NAME_QUOTIENT_SIGN || name == NAME_REST_SIGN ||
+           name == NAME_QUOTIENT_SIGN || name == NAME_REST_SIGN || is_letter_operator(name) ||
            name >= NAME_LESS && name <= NAME_NOT_IDENTICAL ||
            name == NAME_ISA || name == NAME_SUBTYPE || name == NAME_AND || name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR ||
            name >= NAME_SHIFT_LEFT && name <= NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_COLON ||

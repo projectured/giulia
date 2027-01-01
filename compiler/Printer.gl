@@ -102,7 +102,11 @@ function make_written_tree(printer::Printer, node::Node)::Node
         if kind == NODE_CALL && node.name == NAME_TIMES && find_note(printer, node, NOTE_FORM) == " "
             kind = NODE_PRODUCT
         end
-        return Node(kind, node.name, children, node.first, node.last, node.line, node.number, node.type, node.target)
+        name = node.name
+        if can_have_letter(node) && find_note(printer, node, NOTE_FORM) != ""
+            name = get_letter_sign(find_note(printer, node, NOTE_FORM), 1)
+        end
+        return Node(kind, name, children, node.first, node.last, node.line, node.number, node.type, node.target)
     end
     push!(children, make_written_value(printer, node.children[1].children[1]))
     rest = node
@@ -112,7 +116,11 @@ function make_written_tree(printer::Printer, node::Node)::Node
         is_in_chain = rest.name == NAME_AND
     end
     push!(children, make_chain_part(printer, rest))
-    return Node(NODE_CHAIN, node.children[1].name, children, node.first, node.last, node.line, node.number, 0, 0)
+    name = node.children[1].name
+    if name == NAME_IS_APPROXIMATE
+        name = NAME_NEAR_SIGN                # the rank of the chain is that of the sign
+    end
+    return Node(NODE_CHAIN, name, children, node.first, node.last, node.line, node.number, 0, 0)
 end
 
 # A part of a node, with its mark. The mark of an argument and the one of a jump are no part of a value. In code for a macro, a jump can be such a part.
@@ -2190,7 +2198,8 @@ end
 # The sign between the values of an operation as the text has it, such as `≤` for `<=`.
 function get_written_sign(printer::Printer, node::Node)
     sign = find_note(printer, node, NOTE_FORM)
-    if sign == "" || get_letter_sign(sign, 1) != node.name
+    letter = get_letter_sign(sign, 1)
+    if letter == 0 || letter != node.name && get_sign_function(letter) != node.name
         sign = get_text(printer.names, get_function_sign(node.name))
     end
     if is_dotted(node)
@@ -2519,7 +2528,7 @@ end
 
 # Whether a node is the call of an operator between two values with only one value, such as `==(x)`, `in(items)` and `|(x)`.
 function is_test_call(node::Node)
-    return node.kind == NODE_CALL && length(node.children) == 1 && (is_comparison_name(node.name) || node.name == NAME_IN || node.name != NAME_PLUS && joins_values(node.name))
+    return node.kind == NODE_CALL && length(node.children) == 1 && (is_comparison_name(node.name) || node.name == NAME_IN || node.name == NAME_NOT_ELEMENT || node.name != NAME_PLUS && joins_values(node.name))
 end
 
 # Whether the text of a value starts with the text of its first child, as `items[1]`, `items.size` and `items[1; 2]`.

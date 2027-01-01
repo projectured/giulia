@@ -819,13 +819,18 @@ from one form to the other compiles nothing and runs no test ([decision 241](../
 | `for i in 1:3, j in 1:2` … `end` | a loop in a loop, where a `break` ends both |
 | `for i = 1:3` | `for i in 1:3` |
 | `a ≤ b`, `a ≥ b`, `a ≠ b` | `a <= b`, `a >= b`, `a != b` |
+| `a ⊻ b`, `a ⊼ b`, `a ⊽ b` | `xor(a, b)`, `nand(a, b)`, `nor(a, b)` |
+| `a ≈ b`, `a ∈ b`, `a ∉ b` | `isapprox(a, b)`, `a in b`, `!(a in b)` |
 | `2x`, `2(x + 1)` | `2 * x`, `2 * (x + 1)` |
 | `0x1f`, `0b101`, `0o17` | `UInt8(31)`, `UInt8(5)`, `UInt8(15)` |
 | `@inbounds items[1]`, `@inline f(x)` | `items[1]`, `f(x)` |
 
 - **A short method** gives the value after its `=`. An assignment or a call of a function without a value gives none, as in `reset!(box) = (box.count = 0)`, and a use of the result is then an error. A `where` behind a result type belongs to this type in Julia, so `f(x)::Int where {T} = x`
   is an error; write this method with `function`.
-- **A chain** can have each comparison: `<`, `<=`, `>`, `>=`, `==`, `!=`, `===`, `!==`, `<:`, `in`, `isa`, and the three signs. A comparison after a wrong one does not run.
+- **A letter for a function** has the rank of Julia: `⊻` and `⊽` bind as `+`, `⊼` as `*`, and `≈`, `∈` and `∉` are comparisons. Each one can have a dot, as in `bytes .⊻ 0x36`, and `total ⊻= x` is `total = total ⊻ x`.
+  Only between two values does the text keep the letter: the store shows `reduce(⊻, items)` as `reduce(xor, items)`. An own method has the name of the function, as in `function Base.xor(a::Mark, b::Mark)`. `∉` is the name of its function.
+  The library has the functions `Base.isapprox`, `Base.nand`, `Base.nor` and `∉`. Their names have no number, as that of `Base.vcat`, because the letter has no place for one.
+- **A chain** can have each comparison: `<`, `<=`, `>`, `>=`, `==`, `!=`, `===`, `!==`, `<:`, `in`, `isa`, `≈`, `∈`, `∉`, and the three signs. A comparison after a wrong one does not run.
 - **A loop with more variables** goes through the last list for each value of the first one. A `break` ends the whole loop, and a `continue` goes to the next value of the last variable. No statement and no `catch` can
   give the variable of a list before the last one a new value, because Julia gives it its value again in each pass.
 
