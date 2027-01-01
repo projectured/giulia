@@ -22,6 +22,7 @@ function build_program(branch::String, function_text::String, path::String)
         # The store keeps the path, and its server has another working folder.
         whole_path = combine_texts([get_working_folder(), "/", path])
     end
+    call_hook_before_compiler(new_code, nothing)
     store = make_own_connection(own, open_store(combine_texts([own.folder, "/"])))
     new_code.is_editing = true
     try
@@ -32,6 +33,7 @@ function build_program(branch::String, function_text::String, path::String)
         rethrow()
     finally
         new_code.is_editing = false
+        new_code.ready_hook = nothing
         disconnect_store!(store)
         close_other_code_files!(store, 0)
     end

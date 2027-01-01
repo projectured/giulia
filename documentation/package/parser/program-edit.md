@@ -88,6 +88,9 @@ an old text over a new one, and an edit goes away without a word.
 `edit_program(text; hook)` calls `hook()` before the edit starts, and then about each 10 ms until the end, as [`run_code`](run-code.md) does. So a program can draw while the compiler works. The hook only draws and looks for a stop: `run_code`,
 `edit_program` and `change_program` throw an exception in it. An exception of the hook stops the edit.
 
+The call before the edit makes the hook ready for this edit. So each edit of a row calls the hook during its work, also just after the program changed. A hook
+that throws an exception in this call stops the edit before it starts.
+
 **A stopped edit leaves the store and the program as they were.** When the store has the edit already, the process takes it back: a branch that the edit made goes away, and another branch gets its program from before. When another
 agent built on the edit in this moment, the branch keeps it, because the work of the other agent needs it. It then counts as an edit of others.
 

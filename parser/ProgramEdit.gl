@@ -44,8 +44,9 @@ function edit_program(text::String; branch::String = "", from::Int = 0, hook::An
     if reason != ""
         throw(EditException(reason))
     end
-    call_hook_before_compiler(new_code, hook)
-    return run_with_hook(hook) do
+    code_hook = make_code_hook(hook)
+    call_hook_before_compiler(new_code, code_hook)
+    return run_with_hook(code_hook) do
         return make_program_edit!(new_code, branch, from, EditCommand("set", String[], text))
     end::ProgramEdit
 end
@@ -71,6 +72,7 @@ function make_program_edit!(new_code::NewCode, branch::String, from::Int, comman
             disable_sigint(() -> take_back_edit!(new_code, store, before))
         end
         new_code.is_editing = false
+        new_code.ready_hook = nothing
         # The transaction of a refused edit goes away with its connection.
         disconnect_store!(store)
         close_other_code_files!(store, 0)

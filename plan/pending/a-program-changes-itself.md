@@ -252,6 +252,8 @@ Each step needs a word of the owner. The steps 1 to 4 have it.
   the compiler starts. *Done when* a hook draws with a function that only the last change brought, while new code compiles, for two changes one after the other (`check_new_function_in_hook` of `FirstCallTest`). Fault 687:
   `run_code` started the hook before it prepared the code, so on a slow machine a check called the hook earlier. Now the checks start after the first call (`check_first_call_behind_long_work`).
   New code without a hook that runs in known code with a hook makes the first call with the hook of the code around it (`check_outer_hook_of_new_code`).
+  A known code can also call a function that waits for its machine code, and there is no first call of the hook before it. So each call of a hook by a check goes through one rule
+  ([section 6.8](#68-the-first-call-of-a-hook), `check_hook_around_first_call`, `check_hook_around_change`, `check_hook_around_edits`, `check_hook_around_other_change`, `check_stop_around_first_call`, `check_first_call_in_finally`).
 - [ ] **Step 4: the tools of the agent:** read a definition, find its callers, write an edit, and change to a version. *Done when* a test agent that follows a fixed script makes the edit of step 3 through the tools.
   *Needs* step 3, and the tool server of the assistant. The functions for the agent work, and a script used them in the complete editor. The code tool of the editor, which lets a real agent call them, is a part of the plan of
   the assistant and is not built yet.
@@ -600,6 +602,19 @@ sends its code to the window through a file, with the slow edits of 4 to 9 s.
 
 - **The price:** one call of the hook for each edit and for each code that the process does not know. Without the call, a new text such as `xor(5, 1)` needs 20.07 million instructions, and with the call of a hook that only
   counts 20.08 million. A known text needs 0.709 million both times, because its run does not call the hook before.
+- **While the compiler works, a check calls a hook only when this work started with a first call of it.** `call_hook` asks this, and each check calls the hook through it. So the rule holds for each way into the compiler:
+
+  | Work of the compiler | First call of the hook, and calls during the work |
+  | --- | --- |
+  | new code, an edit, a build | yes |
+  | a change to a version that this process did not prepare | yes |
+  | a change to a prepared version | no, because it is short |
+  | the types among the given values of new code | no, because this work comes before the first call |
+  | a function that waits for its machine code | no |
+
+  A function that waits gets no first call of the hook. Such a function can wait in the hook itself, and a large code has hundreds of them, so a picture before each one is too slow. The hook misses only the time of this one function.
+- **Rejected: a hook is ready after each complete call outside of the compiler, until the program changes.** It gives a picture also during the work for a function that waits. But a hook can take another way in that call, for example when it
+  draws only from time to time. Then its next call needs a function without machine code and throws. `check_outer_hook_of_types` showed this with a hook that draws only while the compiler works, and a call at each check.
 - **Rejected: the machine code of each function that waits, before the compiler starts.** It must be each one, because the hook can get a function as a value. It makes each hook right, but in a small program with the
   library 27 functions waited after `string(sort([3, 1, 2]), Dict("a" => 1))`. With all that they call, these were 2,500 functions, and their code took 5.8 s (one run on a machine with other work).
 - **Open: a hook that takes a new way while the compiler works,** for example after a click on something that only the last change brought. The call throws, and the code or the edit stops. The next try works
