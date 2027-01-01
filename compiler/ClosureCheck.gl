@@ -275,6 +275,7 @@ end
 function check_closure_once!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int, own_type::Int, known_types::Vector{Int})
     inner = make_checker(checker.program, slot, node, false, checker.has_unknown_types, known_types)
     inner.hides_types = checker.hides_types
+    inner.read_arguments = checker.read_arguments
     inner.layout_names = checker.layout_names
     inner.layouts = checker.layouts
     inner.error_nodes = checker.error_nodes

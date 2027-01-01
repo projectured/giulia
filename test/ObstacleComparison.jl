@@ -1,6 +1,6 @@
 # The random comparison of the functions that can not run. The memory of a holder keeps them until something changes that they come from. So after each step, a branch must give what a new
-# branch with the same text gives. The functions of the programs have written result types. So a caller of a function with an error has no error of its own, and only the search for the
-# callers blocks it.
+# branch with the same text gives. The functions `step_…` have written result types. So a caller of a function with an error has no error of its own, and only the search for the
+# callers blocks it. The functions `list_…` have no written result type. So while one has an error, a function `read_…` does not know all values of the object whose field it reads.
 
 load_helpers("NamedProgram", "NewServerUse", "ServerUse")
 
@@ -14,6 +14,12 @@ const OBSTACLE_HELPERS = """
     struct Box{T}
         item::T
     end
+    struct Entry
+        path::Int
+    end
+    function find_entry(entry::Entry, step)::Any
+        return entry
+    end
     """
 const OBSTACLE_NAMES = ["step_$letter" for letter in 'a':'l']
 "The arguments of a method, in one list for each type. A call with a value of an open type can select each of them, and a method replaces the one with the same type."
@@ -23,6 +29,9 @@ const OBSTACLE_HEADS = [["(x::Int, depth::Int)::Int", "(x::Int, depth::Int = 2):
 "What a method calls: a function with an exact value or with a value of an open type, or a function that is a value. The name `missing_number` is an error of the method."
 const OBSTACLE_CALLS = ["NAME(x, depth - 1)", "NAME(open_it(x), depth - 1)", "NAME(1, depth - 1)", "NAME(open_it(\"a\"), depth - 1)", "NAME(open_it(Box(1)), depth - 1)",
                         "apply(NAME, open_it(1), depth - 1)", "apply(open_it(NAME), open_it(x), depth - 1)", "apply((y, d) -> NAME(y, d), open_it(x), depth - 1)", "missing_number"]
+"What gives the object of a read another value, of an open type. Without the type of the call of NAME, the object seems to have the type of its first value."
+const OBJECT_CHANGES = ["for step in NAME(value)\n        entry = find_entry(entry, step)\n    end", "entry = find_entry(entry, NAME(value))",
+                        "if length(NAME(value)) > 1\n        entry = find_entry(entry, value)\n    end"]
 "After so many steps, a new server goes on with the same store."
 const STEPS_BEFORE_NEW_SERVER = 20
 
@@ -31,17 +40,35 @@ function make_obstacle_method(random, name, heads = rand(random, OBSTACLE_HEADS)
     return "function $name$(rand(random, heads))\n    if depth < 1\n        return 0\n    end\n    return $(join(["0"; calls], " + "))\nend\n"
 end
 
+function make_list_function(random, letter)
+    return "function list_$letter(value::Int)\n    return [value$(rand(random) < 0.4 ? ", missing_number" : "")]\nend\n"
+end
+
+function make_read_function(random, letter)
+    change = replace(rand(random, OBJECT_CHANGES), "NAME" => "list_$(rand(random, 'a':'d'))")
+    return "function read_$letter(value::Int)\n    entry = Entry(value)\n    $change\n    return entry.path\nend\n"
+end
+
 function make_obstacle_program(random)
     methods = [make_obstacle_method(random, name, heads) for name in OBSTACLE_NAMES for heads in shuffle(random, OBSTACLE_HEADS)[1:2]]
     tests = ["function test_$(name)_$place()\n    return $name($value, 3) >= 0\nend\n" for name in OBSTACLE_NAMES for (place, value) in enumerate(("1", "open_it(\"a\")", "open_it(Box(2))"))]
-    return "# group main.gl\n" * OBSTACLE_HELPERS * join(methods) * join(tests)
+    reads = [make(random, letter) for letter in 'a':'d' for make in (make_list_function, make_read_function)]
+    append!(tests, ["function test_read_$letter()\n    return read_$letter(1) == 1\nend\n" for letter in 'a':'d'])
+    return "# group main.gl\n" * OBSTACLE_HELPERS * join(methods) * join(reads) * join(tests)
 end
 
-"Change a branch by one edit: a method with a new body or with new types, a method less, or another name of a function, which can change the order of the names."
+"""
+Change a branch by one edit: a function that gives a list or reads a field, a method with a new body or with new types, a method less, or another name of a function, which can change the
+order of the names.
+"""
 function change_obstacles(random, send, branch)
     way = rand(random)
-    way < 0.65 && return send("set", branch; input = make_obstacle_method(random, rand(random, OBSTACLE_NAMES)))
-    if way < 0.8
+    if way < 0.25
+        make = way < 0.17 ? make_list_function : make_read_function
+        return send("set", branch; input = make(random, rand(random, 'a':'d')))
+    end
+    way < 0.7 && return send("set", branch; input = make_obstacle_method(random, rand(random, OBSTACLE_NAMES)))
+    if way < 0.85
         methods = unique(found.match for found in eachmatch(r"step_\w+\([^\"()]*\)", last(send("list", branch, "step_", "--all"))))
         return isempty(methods) ? (1, "") : send("delete", branch, String(rand(random, sort!(methods))))
     end
@@ -96,8 +123,8 @@ function compare_obstacles(random, step_count)
                         counts[:refused] += code != 0
                         now = read_obstacles(send, branch, code == 0 ? answer : "")
                         text = last(send("show", branch))
-                        if contains(text, r"\w[₀-₉]")
-                            # Two things have one name after a merge. That is another text.
+                        if contains(replace(text, r"\.path[₀-₉]+" => ""), r"\w[₀-₉]")
+                            # Two things have one name after a merge. That is another text. But a field with a number is a difference, because no program has two fields with one name.
                             counts[:held] += 1
                             continue
                         end
