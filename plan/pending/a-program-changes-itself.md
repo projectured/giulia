@@ -249,7 +249,8 @@ Each step needs a word of the owner. The steps 1 to 4 have it.
   change back, and a document with edits that are not saved is the same before and after. *Needs* step 2.
 - [x] **A hook of a change,** for the window that draws its frames in the hook of `run_code` (2027-01-01, [what it costs](#68-the-first-call-of-a-hook)). A function of a change waits for its first call, and it can not
   get its machine code while the compiler reads the store. So `run_code(code; hook)` with a hook that a change brought threw an exception, when the first call of the hook came in this phase. Now this call comes before
-  the compiler starts. *Done when* a hook draws with a function that only the last change brought, while new code compiles, for two changes one after the other (`check_new_function_in_hook` of `FirstCallTest`).
+  the compiler starts. *Done when* a hook draws with a function that only the last change brought, while new code compiles, for two changes one after the other (`check_new_function_in_hook` of `FirstCallTest`). Fault 687:
+  `run_code` started the hook before it prepared the code, so on a slow machine a check called the hook earlier. Now the checks start after the first call (`check_first_call_behind_long_work`).
 - [ ] **Step 4: the tools of the agent:** read a definition, find its callers, write an edit, and change to a version. *Done when* a test agent that follows a fixed script makes the edit of step 3 through the tools.
   *Needs* step 3, and the tool server of the assistant. The functions for the agent work, and a script used them in the complete editor. The code tool of the editor, which lets a real agent call them, is a part of the plan of
   the assistant and is not built yet.

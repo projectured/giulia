@@ -12,5 +12,5 @@ load_helpers("ProgramEditUse")
     end
     @test filter(!endswith(" passed"), outcomes) == String[]
     # A check without an outcome is not in the list `CHANGE_CHECKS`.
-    @test sort(outcomes) == sort(["$(found[1]) passed" for found in eachmatch(r"^function (check_\w+)\(\)"m, program)])
+    @test find_wrong_outcomes(outcomes, program) == []
 end

@@ -7,23 +7,23 @@ const CHANGING_FILE = "test/ChangingProgram.gl"
 "The methods for the call of a pack: the one of the program, and those that only an edit brings."
 make_pack_method(type, argument, word) = "@noinline function (pack::$type)(first::$argument)\n    return string(\"$word \", first, \" \", pack.item)\nend"
 
-"The struct `Late` with its fields in some order, and the functions that use it."
-make_late_text(fields, values) = """
-    struct Late{T}
+"The struct `Guest` with its fields in some order, and the functions that use it."
+make_guest_text(fields, values) = """
+    struct Guest{T}
         $(fields[1])
         $(fields[2])
     end
 
-    @noinline function (late::Late)(first::Int)
-        return string("late ", first, " ", late.item)
+    @noinline function (guest::Guest)(first::Int)
+        return string("guest ", first, " ", guest.item)
     end
 
-    @noinline function make_late(item::Any)::Any
-        return item isa Float64 ? Late($values) : Late($values)
+    @noinline function make_guest(item::Any)::Any
+        return item isa Float64 ? Guest($values) : Guest($values)
     end
 
-    @noinline function describe_late(late::Any)::String
-        return late isa Late ? string("late ", late.item, " ", late.count, ", ", call_value(late, 3)) : "no value of this version"
+    @noinline function describe_guest(guest::Any)::String
+        return guest isa Guest ? string("guest ", guest.item, " ", guest.count, ", ", call_value(guest, 3)) : "no value of this version"
     end"""
 
 """
@@ -50,7 +50,10 @@ const CHANGED_PARTS = [
     :pack_real => ["", make_pack_method("Pack{Float64}", "Int", "real")],
     :pack_word => ["", make_pack_method("Pack", "String", "word")],
     :pack_any => ["", make_pack_method("Pack", "Any", "any")],
-    :late => ["@noinline function make_late(item::Any)::Any\n    return nothing\nend\n\n@noinline function describe_late(late::Any)::String\n    return \"no value of this version\"\nend", make_late_text(["item::T", "count::Int"], "item, 8"), make_late_text(["count::Int", "item::T"], "8, item")],
+    :guest => ["@noinline function make_guest(item::Any)::Any\n    return nothing\nend\n\n@noinline function describe_guest(guest::Any)::String\n    return \"no value of this version\"\nend", make_guest_text(["item::T", "count::Int"], "item, 8"), make_guest_text(["count::Int", "item::T"], "8, item")],
+    :end_reader => ["@noinline function read_end(stretch::Any)::Any\n    return stretch isa Pause ? stretch.pause_place : stretch.to_place\nend"],
+    :names => ["@noinline function describe_names(stretch::Any)::String\n    kind = typeof(stretch)\n    return string(stretch, \" \", kind, \" \", nameof(kind), \" \", fieldnames(kind), \" \", nameof(read_end), \" \", read_end(stretch), \" \", stretch isa Pause ? 0 : stretch.from_place)\nend",
+               "@noinline function describe_names(stretch::Any)::String\n    kind = typeof(stretch)\n    return string(\"names \", kind, \" \", stretch, \" \", nameof(kind), \" \", fieldnames(kind), \" \", nameof(read_end), \" \", read_end(stretch), \" \", stretch isa Pause ? 0 : stretch.from_place)\nend"],
     :work => ["@noinline function work_once(count::Int)\n    return count + $value\nend" for value in (1, 100)],
     :shapes => ["", """
         struct Triangle <: Shape
@@ -82,9 +85,20 @@ const CHANGED_PARTS = [
         end"""]]
 const PART_TEXTS = Dict(CHANGED_PARTS)
 
-"What an edit has to delete when a version does not have the text of a part any more. Another text of `:late` is another struct, so the edit deletes the old one first."
-const DELETED_NAMES = [:pack_one => ["(::Pack)(Int)"], :pack_real => ["(::Pack{Float64})(Int)"], :pack_word => ["(::Pack)(String)"], :pack_any => ["(::Pack)(Any)"], :late => ["(::Late)(Int)", "Late"]]
-is_deleted(name, old_choice, choice) = old_choice != choice && (name == :late ? old_choice != 1 : PART_TEXTS[name][choice] == "")
+"""
+The names that an edit of another agent changes, each one with its names. The first one is that of the texts. An edit with `giulia rename` changes no function that reads a field of a value of an open
+type, so the parts with these functions come after it with the new names.
+"""
+const RENAMED = [:Stretch => ["Stretch", "Extent", "Reach"], :Pause => ["Pause", "Halt"], :from_place => ["from_place", "start_place"], :to_place => ["to_place", "last_place"], :pause_place => ["pause_place", "halt_place"],
+                 :read_end => ["read_end", "find_end"]]
+const FIELD_OWNERS = Dict(:from_place => :Stretch, :to_place => :Stretch, :pause_place => :Pause)
+get_name(name, choices) = Dict(RENAMED)[name][choices[name]]
+give_names(text, choices, old_choices = Dict(name => 1 for (name, _) in RENAMED)) =
+    replace(text, (Regex("\\b$(get_name(name, old_choices))\\b") => get_name(name, choices) for (name, _) in RENAMED)...)
+
+"What an edit has to delete when a version does not have the text of a part any more. Another text of `:guest` is another struct, so the edit deletes the old one first."
+const DELETED_NAMES = [:pack_one => ["(::Pack)(Int)"], :pack_real => ["(::Pack{Float64})(Int)"], :pack_word => ["(::Pack)(String)"], :pack_any => ["(::Pack)(Any)"], :guest => ["(::Guest)(Int)", "Guest"]]
+is_deleted(name, old_choice, choice) = old_choice != choice && (name == :guest ? old_choice != 1 : PART_TEXTS[name][choice] == "")
 
 "Edits that no process can change to while a task waits in `hold_with_step`, each one with the edit that takes it back, and the start of the reason."
 const REFUSED_EDITS = [
@@ -94,12 +108,13 @@ const REFUSED_EDITS = [
 
 const TITLES = [("a", 1), ("title", 20), ("", 3)]
 const PACK_COUNT = 4                                     # the items of `make_pack_cell`, each one of another type
-const LATE_COUNT = 3                                     # those of `make_late_cell`
+const GUEST_COUNT = 3                                    # those of `make_guest_cell`
+const STRETCH_COUNT = 3                                  # those of `make_stretch_cell`
 const SHAPE_COUNT = 5                                    # the shapes of `make_shapes`
 const FIRST_SHAPE_COUNT = 2                              # those of the first version; the structs of the other ones come with an edit
 
 """
-A version of the program: its number in the store, the text that each part has, and what stock Julia gives for it. Two versions with the same number in `late_struct` have the same struct `Late`, and 0
+A version of the program: its number in the store, the text that each part has, and what stock Julia gives for it. Two versions with the same number in `guest_struct` have the same struct `Guest`, and 0
 stands for a version without it.
 """
 struct ExpectedVersion
@@ -111,8 +126,9 @@ struct ExpectedVersion
     labels::Vector{String}
     works::Vector{String}
     packs::Vector{String}
-    lates::Vector{String}
-    late_struct::Int
+    guests::Vector{String}
+    stretches::Vector{String}
+    guest_struct::Int
 end
 has_shape(version, shape) = shape <= FIRST_SHAPE_COUNT || version.choices[:shapes] == 2
 
@@ -124,7 +140,7 @@ function read_changed_text()
 end
 
 "Run the text of a version in stock Julia."
-function make_expected_version(number, choices, late_struct = 0)
+function make_expected_version(number, choices, guest_struct = 0)
     room = Module()
     Core.eval(room, :(using Base.ScopedValues; join_texts(texts, separator) = join(texts, separator)))
     functions, constants = read_changed_text()
@@ -134,32 +150,33 @@ function make_expected_version(number, choices, late_struct = 0)
         choices[name] == 1 || text == "" || (functions = replace(functions, text => ""))
     end
     for text in [functions; [texts[choices[name]] for (name, texts) in CHANGED_PARTS if choices[name] != 1]; constants]
-        Base.include_string(room, text)
+        Base.include_string(room, give_names(text, choices))
     end
     ask(code) = string(Core.eval(room, code))
     boards = [shape <= FIRST_SHAPE_COUNT || choices[:shapes] == 2 ? ask(:(make_board_cell(Board(make_shapes()[$shape])).compute())) : "no method" for shape in 1:SHAPE_COUNT]
     return ExpectedVersion(number, choices, ask(:(draw_picture())), ask(:(make_mark_cell().compute())), boards, [ask(:(make_label_cell($title, $count).compute())) for (title, count) in TITLES],
                            [ask(:(fetch(schedule(make_work($title, $count))))) for (title, count) in TITLES],
-                           [ask(:(make_pack_cell($index).compute())) for index in 1:PACK_COUNT], [ask(:(make_late_cell($index).compute())) for index in 1:LATE_COUNT], late_struct)
+                           [ask(:(make_pack_cell($index).compute())) for index in 1:PACK_COUNT], [ask(:(make_guest_cell($index).compute())) for index in 1:GUEST_COUNT],
+                           [replace(ask(:(make_stretch_cell($index).compute())), "$room." => "") for index in 1:STRETCH_COUNT], guest_struct)
 end
 
 """
-A closure that the program keeps, with what its code depends on. `given` is the number of its title or of its item, or the number of the cell that it calls. `late_struct` is that of the version that made it.
+A closure that the program keeps, with what its code depends on. `given` is the number of its title or of its item, or the number of the cell that it calls. `guest_struct` is that of the version that made it.
 """
 struct KeptClosure
     kind::Symbol
     code::Any
     given::Int
-    late_struct::Int
+    guest_struct::Int
 end
 
 """
-What the code of a closure depends on. No version changes the code of a closure with a pack or with a value of `Late`. `measure_title` is small, so a closure that uses it has a copy of it. The code of `() -> MARKS` holds neither the type nor the value of the constant.
+What the code of a closure depends on. No version changes the code of a closure with a pack, with a value of `Guest` or with a stretch. `measure_title` is small, so a closure that uses it has a copy of it. The code of `() -> MARKS` holds neither the type nor the value of the constant.
 """
 get_closure_code(kind, choices) = kind == :label ? (choices[:label] == 2 ? (2, 0) : (choices[:label], choices[:title])) :
                                   kind == :marks ? choices[:mark_cell] :
                                   kind == :work ? choices[:title] :
-                                  kind in (:pack, :late) ? 1 : choices[kind]
+                                  kind in (:pack, :guest, :stretch) ? 1 : choices[kind]
 
 """
 The program under test and what the test knows about it. `with_code` has the last version that had a code: a closure whose code the version of now does not have stays in it.
@@ -193,7 +210,7 @@ end
 
 function note_version!(changing, version)
     changing.now = version
-    for kind in (:label, :marks, :outer, :board, :work, :pack, :late)
+    for kind in (:label, :marks, :outer, :board, :work, :pack, :guest, :stretch)
         changing.with_code[(kind, get_closure_code(kind, version.choices))] = version
     end
 end
@@ -209,7 +226,9 @@ function find_closure_value(changing, index, caller)
     cell.kind == :marks && return version.marks
     cell.kind == :board && return version.boards[changing.shape]
     cell.kind == :pack && return version.packs[cell.given]
-    cell.kind == :late && return cell.late_struct == version.late_struct != 0 ? version.lates[cell.given] : "no value of this version"
+    # Old code shows a struct and a function with their names of now. It keeps the names of the fields, because it reads a field of an open value by its name.
+    cell.kind == :stretch && return give_names(version.stretches[cell.given], merge(version.choices, Dict(name => changing.now.choices[name] for name in (:Stretch, :Pause, :read_end))), version.choices)
+    cell.kind == :guest && return cell.guest_struct == version.guest_struct != 0 ? version.guests[cell.given] : "no value of this version"
     inner = find_closure_value(changing, cell.given, version)
     return inner == "no method" ? inner : version.choices[:outer] == 1 ? "($inner)" : "<$inner>"
 end
@@ -230,18 +249,30 @@ function make_random_version!(changing, random)
     for name in rand(random, first.(CHANGED_PARTS), rand(random, 1:4))
         name == :shapes && choices[name] == 2 || (choices[name] = rand(random, eachindex(PART_TEXTS[name])))
     end
+    if rand(random) < 0.3
+        name, names = rand(random, RENAMED)
+        choices[name] = rand(random, eachindex(names))
+    end
     choices == old.choices && return old
-    make_text(choices) = join((texts[choices[name]] for (name, texts) in CHANGED_PARTS), "\n\n")
+    make_text(choices) = give_names(join((texts[choices[name]] for (name, texts) in CHANGED_PARTS), "\n\n"), choices)
+    number = old.number
+    for (name, _) in RENAMED
+        choices[name] == old.choices[name] && continue
+        # The fields come after their struct, which has its new name then.
+        owner = haskey(FIELD_OWNERS, name) ? get_name(FIELD_OWNERS[name], choices) * "." : ""
+        number = make_version_with(changing, "rename $owner$(get_name(name, old.choices)) $(get_name(name, choices))")
+        changing.counts["renamed"] += 1
+    end
     deleted = filter(((name, _),) -> is_deleted(name, old.choices[name], choices[name]), DELETED_NAMES)
-    is_late_deleted = any(((name, _),) -> name == :late, deleted)
-    number = make_edited_version(changing, make_text(is_late_deleted ? merge(choices, Dict(:late => 1)) : choices))
+    is_guest_deleted = any(((name, _),) -> name == :guest, deleted)
+    number = make_edited_version(changing, make_text(is_guest_deleted ? merge(choices, Dict(:guest => 1)) : choices))
     for (_, names) in deleted, name in names
         number = make_version_with(changing, "delete $name")
         changing.counts["deleted"] += 1
     end
-    is_late_deleted && choices[:late] != 1 && (number = make_edited_version(changing, make_text(choices)))
-    late_struct = choices[:late] == 1 ? 0 : choices[:late] == old.choices[:late] ? old.late_struct : length(changing.versions) + 1
-    push!(changing.versions, make_expected_version(number, choices, late_struct))
+    is_guest_deleted && choices[:guest] != 1 && (number = make_edited_version(changing, make_text(choices)))
+    guest_struct = choices[:guest] == 1 ? 0 : choices[:guest] == old.choices[:guest] ? old.guest_struct : length(changing.versions) + 1
+    push!(changing.versions, make_expected_version(number, choices, guest_struct))
     changing.counts["versions"] += 1
     return last(changing.versions)
 end
@@ -260,11 +291,11 @@ get_given_words(given) = (isempty(TITLES[given][1]) ? "-" : TITLES[given][1]) * 
 
 "Let the program keep a new closure, or a task that starts later."
 function keep_random_closure!(changing, random)
-    kind = rand(random, [:label, :marks, :board, :pack, :pack, :late, :late, :work, (isempty(changing.cells) ? () : (:outer, :outer, :outer))...])
+    kind = rand(random, [:label, :marks, :board, :pack, :guest, :stretch, :work, (isempty(changing.cells) ? () : (:outer, :outer, :outer))...])
     given = kind in (:label, :work) ? rand(random, eachindex(TITLES)) : kind == :outer ? rand(random, eachindex(changing.cells)) :
-            kind == :pack ? rand(random, 1:PACK_COUNT) : kind == :late ? rand(random, 1:LATE_COUNT) : 0
+            kind == :pack ? rand(random, 1:PACK_COUNT) : kind == :guest ? rand(random, 1:GUEST_COUNT) : kind == :stretch ? rand(random, 1:STRETCH_COUNT) : 0
     ask_process(changing, "keep $kind " * (kind in (:label, :work) ? get_given_words(given) : string(given)))
-    closure = KeptClosure(kind, get_closure_code(kind, changing.now.choices), given, changing.now.late_struct)
+    closure = KeptClosure(kind, get_closure_code(kind, changing.now.choices), given, changing.now.guest_struct)
     kind == :work || return push!(changing.cells, closure)
     push!(changing.works, closure)
     push!(changing.is_started, false)
@@ -302,8 +333,8 @@ function compare_program_changes(random, count; show_fault = println)
         path = joinpath(folder, "changes")
         build_from_prepared_store(joinpath(folder, "store"), path; branch = "prepared-tests", program = read_project_file(CHANGING_FILE), start = "answer_changes()")
         process = open(addenv(`$path`, "GIULIA_SEARCH_EACH" => string(rand(random, (100, 10_000, 1_000_000)))), "r+")
-        counts = Dict(name => 0 for name in ("versions", "deleted", "refused", "old", "new", "different"))
-        start = make_expected_version(0, Dict(name => 1 for (name, _) in CHANGED_PARTS))
+        counts = Dict(name => 0 for name in ("versions", "deleted", "renamed", "refused", "old", "new", "different"))
+        start = make_expected_version(0, Dict(name => 1 for (name, _) in [CHANGED_PARTS; RENAMED]))
         changing = ChangingProcess(process, [start], start, Dict(), [], [], [], 1, counts, show_fault)
         first_version = make_expected_version(parse(Int, ask_process(changing, "first")), start.choices)
         changing.versions[1] = first_version
@@ -315,9 +346,10 @@ function compare_program_changes(random, count; show_fault = println)
             note_version!(changing, version)
             rand(random) < 0.2 && expect_answer(changing, "the codes after the change $step", "check", "")
             expect_answer(changing, "the picture after the change $step", "draw", version.picture)
-            pack, late = rand(random, 1:PACK_COUNT), rand(random, 1:LATE_COUNT)
+            pack, guest, stretch = rand(random, 1:PACK_COUNT), rand(random, 1:GUEST_COUNT), rand(random, 1:STRETCH_COUNT)
+            expect_answer(changing, "the new stretch $stretch after the change $step", "stretch $stretch", version.stretches[stretch])
             expect_answer(changing, "the new pack $pack after the change $step", "pack $pack", version.packs[pack])
-            expect_answer(changing, "the new value $late of `Late` after the change $step", "late $late", version.lates[late])
+            expect_answer(changing, "the new value $guest of `Guest` after the change $step", "guest $guest", version.guests[guest])
             if rand(random) < 0.3
                 changing.shape = rand(random, filter(shape -> has_shape(version, shape), 1:SHAPE_COUNT))
                 ask_process(changing, "show $(changing.shape)")
@@ -329,6 +361,6 @@ function compare_program_changes(random, count; show_fault = println)
         close(process.in)
         wait(process)
         process.exitcode == 0 || (counts["different"] += 1; show_fault("the program ended with the exit code $(process.exitcode)"))
-        return (; changes = count, versions = counts["versions"], deleted = counts["deleted"], refused = counts["refused"], old_closures = counts["old"], new_closures = counts["new"], different = counts["different"])
+        return (; changes = count, versions = counts["versions"], deleted = counts["deleted"], renamed = counts["renamed"], refused = counts["refused"], old_closures = counts["old"], new_closures = counts["new"], different = counts["different"])
     end
 end
