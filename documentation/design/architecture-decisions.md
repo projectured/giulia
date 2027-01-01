@@ -2563,6 +2563,9 @@ finds each of them, one after the other, and then starts the computation again.
 - **The local facts of a method** ask for the closures of the method together: the check of its body gives their types before a step asks for the layout or
   the slot of one. After an edit of a test with 50 closures, this computation starts 2 times and not 51 times. So the facts read the answer about a
   closure also when no step needs it. This answer is a part of the answer about the body, so it changes only when the body changes.
+- **The code of a function** asks for the copies of the functions that it calls together (`finish_module!`). Their names come from the answer about the function. After a new field of a struct,
+  each of its users has another copy, so a function that calls 2,000 of them starts its code 2 times and not about 2,000 times: this edit needs 5.5 G instructions in place of 241 G. The compiler
+  as a file compiles its source with 14.7 % fewer instructions than with one start for each copy.
 - **Only when the names do not come from the answers:** a computation that continues after a missing answer can ask a question that the real
   computation never asks. So `ask_each` gets its names before it asks, and `ask` alone names one question, as before.
 - **The chain stays:** `open` has the questions that wait for each other, so the loop sees a circle as before. The other questions that a
