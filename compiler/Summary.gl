@@ -552,7 +552,12 @@ function add_box_steps!(facts::LocalFacts, checker::FunctionChecker)
                 # A scope in the function can be the body of a loop.
                 bytes = UNKNOWN_BYTES
                 if checker.box_scopes[index] == checker.base_scope
-                    bytes = get_object_bytes(compute_value_size(checker, checker.variable_types[index]).bytes)
+                    size = compute_value_size(checker, checker.variable_types[index]).bytes
+                    if checker.late_boxes[index]
+                        # The box also says whether the variable has a value.
+                        size = size + compute_value_size(checker, NAME_BOOL).bytes
+                    end
+                    bytes = get_object_bytes(size)
                 end
                 add_make_step!(facts, checker, STEP_MAKE, get_box_type(checker, index), checker.tree, bytes)
             end
