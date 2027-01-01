@@ -8508,12 +8508,14 @@ from by default". The question was where a program that wrote its own executable
 - **The file says its branch.** An executable has the name of its branch and the number of its program already, so nothing new is in the file or in the store.
 - **The edit goes there only when the branch still has the program of the file** (a proposal of the assistant). When a person or another process edited the branch meanwhile, the edit makes a new branch from the program of the file, and the
   edits of the others stay as they are. **Rejected:** a merge in silence. The process would not know the edits of the others, and its next executable would have them.
-- **A file from `main` gets a branch of its own** (a proposal of the assistant, and not a word of the user), because other branches start from `main`. The same holds for a branch with the setting `tests` or `git`, whose work a program can not do.
-- **The name of the branch of the file is allowed as `branch`** (a proposal of the assistant), also `main`. The name of each other branch that is there is refused, as in decision 349.
+- **This holds for `main` too.** **The user** decided on 2027-01-01: "the agent can decide which branch to edit and use a new one if needed, only the defult is the program's branch, no?" So an agent that wants to keep `main` as it is gives the
+  name of a new branch.
+- **A branch with the setting `tests` or `git` gets no edit without its name** (a proposal of the assistant), because a program can not do the work of these settings. The edit makes a new branch.
+- **The name of the branch of the file is allowed as `branch`** (a proposal of the assistant). The name of each other branch that is there is refused, as in decision 349.
 - **A stopped edit gives the branch its program from before.** Only a branch that the edit made goes away.
 - **It counts for each branch,** also for one that a person made and built with `giulia build`. The words of the user name no exception.
 - **Shown by:** "the branch of a program" in [ProgramEditTest.jl](../../test/ProgramEditTest.jl), `check_branch_of_file` in [ChangeChecks.gl](../../test/ChangeChecks.gl), and the branches of the four runs, of an edit of a person and of a file
-  from `main` in [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).
+  from `main`, before and after an edit of a person there, in [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).
 
 ## 374. A method can take an argument apart, as in `add((a, b)) = a + b`
 
