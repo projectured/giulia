@@ -6388,17 +6388,22 @@ function needs_parse_method(program::Program, first::Node, type::Int)
     return type == 0 || first.kind != NODE_NAME || !is_number_type(first.name) && first.name != NAME_BOOL || !is_subtype(program, type, NAME_ABSTRACT_STRING)
 end
 
-# The run process reads the bytes of a `String`. Another text, such as a `SubString{String}`, becomes one in a call of `String` around the value.
+# The run process reads the bytes of a `String`.
 function check_parsed_text!(checker::FunctionChecker, node::Node, type::Int)
     value = node.children[2]
     if type == 0 || type == NAME_STRING || !is_subtype(checker.program, type, NAME_ABSTRACT_STRING)
         check_found_type!(checker, value, type, NAME_STRING, get_text(checker.program.names, node.name))
         return
     end
-    text = make_inner_node(value, NODE_CALL, NAME_STRING, [value])
-    keep_call_type!(text, find_selected_type!(checker, text, [type]))
-    node.children[2] = text
+    change_to_string!(checker, node, 2, type)
     return
+end
+
+# Put a call of `String` around a child of a node that is another text, such as a `SubString{String}`, and return the type of the call, or 0 when it has none.
+function change_to_string!(checker::FunctionChecker, node::Node, index::Int, type::Int)
+    text = make_inner_node(node.children[index], NODE_CALL, NAME_STRING, [node.children[index]])
+    node.children[index] = text
+    return keep_call_type!(text, find_selected_type!(checker, text, [type]))
 end
 
 # The number of the bits of a `primitive type` of the program, or 0 for each other type.
