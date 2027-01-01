@@ -149,6 +149,7 @@ Base._join_rows(Tuple, Tuple) p6l1a6duvo
 Base._join_rows(Tuple, Tuple{Vararg{Union{Missing,Nothing,AbstractChar,AbstractString,Number,Symbol}}}) tngr7sz7ld
 Base._join_typed_rows(AbstractArray, Tuple, Tuple) ifse8pun17
 Base._join_typed_rows(Type, Tuple, Tuple) qr06whshlo
+Base._pair_keywords(NamedTuple) zxky4tp08m
 Base._shape_rule_items(Vector, Tuple{Int,Int}) g7c6jsozv0
 Base._shape_rule_items(Vector, Union{Nothing,Tuple{Int}}) otwivgw1yz
 Base._take_dotted_value(Any, 8896) wjzqlwsn0j

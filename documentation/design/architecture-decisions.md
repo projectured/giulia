@@ -5812,7 +5812,7 @@ the work. The points about the made slots and about the order of the methods are
 - **An empty list is a call without keywords,** which can select a method that has none. The caller tests the length only when such a method can fit, or when a default value of a method that can fit can select one.
 - **A list of values whose count only the run knows can have a method for one count that does not take the keywords.** This is no error of the call when a method for another count takes them. The made tree then gives this one method its keywords as
   a list, and the small code of the method throws as for a list whose names only the run knows.
-- **`options` in a body can only go behind a `;`, and `length(options)` counts it.** In Julia it is a `Base.Pairs`, whose loop gives pairs. A tuple with names would give another result without a message, so each other use is an error.
+- **`options` in a body is the `Base.Pairs` of the tuple,** as in Julia ([decision 386](#386-the-other-keywords-of-a-call-are-a-basepairs-in-the-body)).
 - **Rejected:** a search for each keyword by its name in the small code. It needs one search for each keyword and one more for the names that the method does not have. The mark needs one walk for all of them.
 - **Rejected:** a code for each list of names, as Julia makes. A call with lists of random names then compiles without an end.
 - **Shown by:** [ListKeywordTest.jl](../../test/ListKeywordTest.jl), which compares each rule with stock Julia, the random comparison `keyword-lists`, and for the edits [ListCallServerTest.jl](../../test/ListCallServerTest.jl).
@@ -7062,7 +7062,7 @@ paint((x; size, name = "box") -> string(name, " ", x, " ", size), 1)
 - **Only a function with a keyword has the entry.** For each other one, the run throws the `MethodError` of Julia, which names the keywords and their types.
 - **A closure has a code for each set of keywords** that a known call gives, `Closure {1, f(Int)}(Any; size::Int)`, beside its codes for the values that a call leaves out. A keyword has its written type there. The code gives each other keyword its default value before the block of the closure, in the order
   of the text. For the entry, the code `Closure {1, f(Int)}(Any; ...::NamedTuple)` looks for each keyword of the closure in the tuple.
-- **`options...` as the last keyword of a closure** has the rules of a method: the block gives it to a call, or counts it with `length(options)`.
+- **`options...` as the last keyword of a closure** has the rules of a method.
 - **The fields of a closure with keywords are those of Julia,** without the name of the first one. Julia puts the block into a second function, which is the first field and has the variables of the block. So the other fields are the variables that a default value uses.
   The name of the second function has a number that Julia counts, so `fieldnames` ends the run, and `fieldcount`, `hasfield` and a read of another field give what Julia gives.
 - **Why:** a caller does not know the names of the keywords of an open function, so an entry for each set of names has no end. One tuple needs one entry, and its type already carries the names and the types of the values.
@@ -8593,6 +8593,25 @@ normalize("é"; stripmark = true)              # e
 - **Rejected: a call of the library of C that Julia uses.** Each executable would need this library.
 - **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
 - **Shown by:** [GraphemeTest.jl](../../test/GraphemeTest.jl), which compares with stock Julia: each character of Unicode with a mark behind it, each pair of parts, and 10,000 random texts.
+
+## 386. The other keywords of a call are a `Base.Pairs` in the body
+
+**Built** in [Reader.gl](../../compiler/Reader.gl) (`make_keyword_pairs!`, `read_keyword_tuples!`) and [iterator.gl](../../library/library/iterator.gl) (`Base._pair_keywords`). A choice of the assistant, which follows Julia.
+Decision 249 had another rule: `options` could only stand behind a `;` or in `length(options)`, and each other use was an error.
+
+```julia
+function find_size(; options...)
+    return haskey(options, :size) ? options[:size] : length(options)
+end
+```
+
+- **Each use of `options` as a value is the `Base.Pairs` of the keywords,** so `options[:size]`, `haskey`, `get`, `keys`, a loop and `return options` have the results of Julia.
+- **The variable holds the tuple with names, and the tree has a call of `Base._pair_keywords` at each such use.** The printer writes this call as `options`, and no text can name the function. So no other part of the compiler has a rule for it.
+- **`options...` behind a `;`, `length(options)` and `@isdefined(options)` read the tuple itself.** They give the same for both, and a method that only passes its keywords on makes no `Base.Pairs`.
+- **The variable keeps its value.** `options = 1` is an error that asks for another name. Julia takes it, but then the variable holds values of two types. An argument of a closure and the variable of a loop can have the name `options`, as in Julia.
+- **Rejected: the `Base.Pairs` as the value of the variable.** Each call with `options...` would then take the tuple out of it again.
+- **The cost:** each use as a value reads the keywords for the type of the values. A program without such a use pays nothing.
+- **Shown by:** [ListKeywordTest.jl](../../test/ListKeywordTest.jl), which compares the values with stock Julia, and [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) for the text.
 
 ## 392. A value alone in a line is an error
 

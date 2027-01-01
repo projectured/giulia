@@ -357,6 +357,12 @@ using Random: MersenneTwister
     @test compare_statements(filter(!contains('`'), texts)) == (; accepted = 24, rejected = 0, stricter = 0, different = 0)
     @test compare_printed("function f(a)\n $text\n return x\nend" for text in texts).different == 0
     @test compare_statements("x = \"\$a$letter\"" for letter in ("é", "π", "′", "°", "😀", "—", "\u3002")).accepted == 0
+    # The other keywords of a call are a value.
+    uses = ["options", "options[:a]", "options.a", "(options, 1)", "(; options)", "(; options, b = options)", "g(; options, options...)", "g(options...)", "[name for (name, value) in options]", "options::Any",
+            "map(options -> options + 1, a)", "() -> options", "length(options) + length(options, 1)", "-options", "a + options * 2", "\"a\$options \$(options)\"", "@isdefined(options)", "options ? options : 1"]
+    methods = ["function f(a; options...)\n return $use\nend" for use in uses]
+    @test compare_readers(methods) == (; accepted = length(uses), rejected = 0, stricter = 0, different = 0)
+    @test compare_printed(methods) == (; accepted = length(uses), different = 0)
     # A `~` stands before one value.
     places = ["x = ~a", "x = a == ~b", "x = a * ~b + c", "x = -~a", "x = ~~a", "x = !~a", "x = ~a^2", "x = ~f(a)[1]", "x = [a, ~b]", "x = [a ~b]", "x = f(a, ~b)", "x = a ~ b", "x = a ~b", "x = a~b", "x = ~(a)", "x = ~(a, b)", "x = (~)(a)",
               "x = ~a ? b : c", "x = ~a:b", "x = ~[a]", "~a", "x = .~a", "x = a .~ b", "x = ~a.b", "x = a && ~b", "x ~= a", "x = ~", "x = ~ a", "x = [~a ~b]", "x = [\"a\",~\"b\"]", "x = ~a::Int", "x = ~-1", "x = ~1", "return ~a", "x = ~(a...)", "x = (~)(a...)", "x = f(~a...)", "x = f(a, b... ~ c)", "x = ~(a, b...)", "x = ~(a;)", "x = ~()", "x = .~(a)", "x = (~).(a)", "x = (~).(a, b)", "x = [a ~ b]", "x = [a~b]", "x = [a .~b]", "x = [a ~b c]", "x = [(a ~b)]", "x = [f(a ~b)]", "x = [a ~b; c -~a]", "x = [a + b ~b]", "x = [a == b ~c]", "x = [a\n~b]", "x = Int[a ~b]", "x = a[b ~c]", "x = a ~ b...", "x = ~(a..., b)", "@m a ~b", "@m a ~ b", "x = @async a ~b"]

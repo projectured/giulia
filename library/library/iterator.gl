@@ -1060,6 +1060,11 @@ function pairs₈₇₉₄(options::O)::Pairs where {O<:NamedTuple}
     return make_name_pairs([value for value in options], options)
 end
 
+# The value of `options` in the body of `draw(text; options...)`.
+function Base._pair_keywords(options::O)::Pairs where {O<:NamedTuple}
+    return pairs(options)
+end
+
 # The array has the nearest type above the parts, which is the type of the values.
 function make_place_pairs₂₀₉₆₄(values::Vector{V}, parts::P)::Pairs{Int,V,OneTo{Int},P} where {V,
         P<:Tuple}

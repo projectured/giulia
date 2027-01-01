@@ -1416,6 +1416,10 @@ function get_last_part(printer::Printer, node::Node)::Node
 end
 
 function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
+    if is_keyword_pairs(node)
+        print_name!(printer, node.children[1].name)
+        return
+    end
     # The reader takes `(@inbounds name = value)`, and not `@inbounds(name = value)`, because Julia reads a name with a value in the parentheses of a call.
     if is_enclosed && node.kind == NODE_MARK && is_atomic(node.children[1]) && find_mark(printer, node) != "@atomic" && node.children[1].kind != NODE_ASSIGNMENT
         # `@atomic(:monotonic, object.field)`
@@ -1682,7 +1686,14 @@ end
 
 # Whether the value of a keyword or of a named part is the variable with its name.
 function is_short_keyword(node::Node)
-    return length(node.children) == 0 || node.children[1].kind == NODE_NAME && node.children[1].name == node.name
+    if length(node.children) == 0
+        return true
+    end
+    value = node.children[1]
+    if is_keyword_pairs(value)
+        value = value.children[1]
+    end
+    return value.kind == NODE_NAME && value.name == node.name
 end
 
 function print_call!(printer::Printer, node::Node, rest::Int)

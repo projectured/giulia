@@ -2416,8 +2416,8 @@ end
   default value: `pick(text; options...)` with `pick(text::String, size::Real = 5; scale::Int = 1)` is then `pick(text, 5)`, where a method `pick(::String, ::Int)` wins.
 - **For a list of values whose count only the run knows,** as in `draw(items...; size = 3)`, the methods of the counts can have other keywords. The call is an error only when each method that can fit throws for its keywords. Else the
   run throws when the method that fits does not have the keyword.
-- **In the body, `options...` can only stand behind a `;`, and `length(options)` counts the keywords.** In Julia, `options` is a `Base.Pairs`, and a loop over it gives pairs of a name and a value. Here, each other use
-  is an error; write `pairs((; options...))` for these pairs. `(; options...)` gives the tuple with names.
+- **In the body, `options` is a `Base.Pairs`,** as in Julia: `options[:size]` and `get(options, :size, 12)` give the value of a name, and a loop goes through pairs of a name and a value. `(; options...)` gives the tuple with names.
+  The variable keeps its value, so `options = 1` is an error. `options...` behind a `;` and `length(options)` are the quick uses, because they read the keywords and make no `Base.Pairs`.
 - **A list of pairs behind the `;`** gives the keywords, as `merge(NamedTuple(), items)` of Julia does: an array, a tuple, a `Dict`, a [rule](#a-rule-without-brackets) or another value with an `iterate`, whose elements are pairs or tuples of a symbol and a value.
   The last value of a name wins, at the place of the first one. A name that is no symbol throws a `TypeError`. Only the run knows these names, so the keywords and the parts of `(; items...)` have the type `Any`.
 - **Not in the language yet:** `name => value` behind the `;`, and a list of keywords in a call of a function of the language.
@@ -3935,7 +3935,7 @@ end
 | ``write each argument as `name` or as `name::Type` `` | another value in the place of an argument |
 | ``an argument with `...` takes each other value of a call, …`` | `function f(items..., last)` and `(items..., last) -> last` |
 | ``a keyword with `...` takes each other keyword of a call, …`` | `function f(; options..., last)` |
-| ``a method can only give its other keywords to a call, …`` | another use of `options` in the body of `f(; options...)`, such as `options[1]` or a loop over it |
+| ``options has the other keywords of the call and keeps them, …`` | `options = 1` in the body of `f(; options...)` |
 | ``write the value before `...` in parentheses, …`` | `f(a == b...)`, where Julia reads `a == (b...)` |
 | ``an index with the elements of a list, such as `items[places...]`, …`` | `items[places...]` |
 | … ``with a list whose count only the run knows is not in the language yet`` | `div(items...)` and `-(items...)`, and `f(items...)` where a method of `f` has a type parameter |

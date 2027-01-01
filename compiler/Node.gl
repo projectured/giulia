@@ -823,6 +823,11 @@ function is_enclosed_assignment(node::Node)
     return node.kind == NODE_BLOCK && node.name == NAME_ASSIGN
 end
 
+# Whether a node is the value of `options` in the body of `draw(text; options...)`.
+function is_keyword_pairs(node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_PAIR_KEYWORDS && length(node.children) == 1 && node.children[1].kind == NODE_NAME
+end
+
 # The statement that a guard can run.
 function get_guarded_statement(node::Node)
     block = node.children[3]

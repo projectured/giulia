@@ -1211,6 +1211,8 @@ function describe_missing_thing(program::Program, name::Int, start::String, role
         return combine_texts([start, text, "; a call with a dot, as `f.(items)`, `a .+ b` and `items .= value`, needs the group `library/dotted.gl` of the library"])
     elseif name == NAME_NTUPLE
         return combine_texts([start, text, "; `NTuple{4,UInt8}(values)` needs the group `library/function.gl` of the library"])
+    elseif name == NAME_PAIR_KEYWORDS
+        return combine_texts([start, text, "; the value of `options` in the body of `f(; options...)` needs the group `library/iterator.gl` of the library"])
     elseif is_form_name(name) && name < FIRST_SIGN
         return combine_texts([start, text, "; `[a; b]` calls `Base.vcat(a, b)`, and `T[a; b]` calls `Base.typed_vcat(T, a, b)`, whose methods are in the group `library/array.gl` of the library"])
     elseif !is_thing_number(text)

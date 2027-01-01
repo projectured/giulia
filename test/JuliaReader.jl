@@ -1841,7 +1841,7 @@ end
 
 function describe_node(names, node; has_value = false)
     (; kind) = node
-    Compiler.is_enclosed_assignment(node) && return describe_node(names, only(node.children))
+    (Compiler.is_enclosed_assignment(node) || Compiler.is_keyword_pairs(node)) && return describe_node(names, only(node.children))
     # The reader puts the keywords of a call with a list into one tuple. The test of a list from a rule can stand in a block of its own, which the text does not have.
     children = map(Compiler.get_written_test, Compiler.open_keywords(node.children))
     is_struct = kind in (Compiler.NODE_STRUCT, Compiler.NODE_MUTABLE_STRUCT)
