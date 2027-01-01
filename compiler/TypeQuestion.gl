@@ -842,9 +842,9 @@ function find_subtypes(program::Program, type::Int)
     family = get_type_name(names, type)
     listed = read_lines(program, ask(program, ASK_SUBTYPES, family))
     # A definition can also name the type above it by a constant that is a name for it.
-    type_names = ask_type_names(program)
-    for name in type_names
-        meaning = find_type_meaning(program, name, type_names, Int[])
+    marks = ask_type_name_marks(program)
+    for name in ask_type_names(program)
+        meaning = find_type_meaning(program, name, marks, Int[])
         if meaning != 0 && get_type_name(names, meaning) == family
             for subtype in read_lines(program, ask(program, ASK_SUBTYPES, name))
                 push!(listed, subtype)

@@ -603,7 +603,7 @@ function put_name_meaning(program::Program, name::Int)::Int
     if name == 0 || !has_braces(program.names, name)
         return name
     end
-    return put_type_meaning(program, name, ask_type_names(program))
+    return put_type_meaning(program, name, ask_type_name_marks(program))
 end
 
 # The number of the arguments that a signature has, without the type in braces at its end.
@@ -2150,7 +2150,7 @@ function has_other_type_text(program::Program, method::Int, tree::Node)::Bool
     types = get_slot_types(names, method)
     for index in 1:length(types)
         if !is_plain_argument(names, tree, index, types[index]) &&
-           (put_type_meaning(program, types[index], ask_type_names(program)) != types[index] || describe_inner_union(program, types[index]) != "")
+           (put_type_meaning(program, types[index], ask_type_name_marks(program)) != types[index] || describe_inner_union(program, types[index]) != "")
             return true
         end
     end

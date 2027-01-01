@@ -7012,7 +7012,7 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     if length(methods) == 0 && ask_tree_kind(checker.program, node.name) == NODE_MACRO_CALL
         add_check_error!(checker, node, describe_missing_thing(checker.program, node.name, "there is no function or struct ", "function"))
     elseif length(methods) == 0 && is_type_name(ask_tree(checker.program, node.name))
-        meaning = put_type_meaning(checker.program, node.name, ask_type_names(checker.program))
+        meaning = put_type_meaning(checker.program, node.name, ask_type_name_marks(checker.program))
         if meaning == node.name
             set_obstacle!(checker, node.name, node)
         else
