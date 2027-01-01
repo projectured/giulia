@@ -103,20 +103,22 @@ function show_names(checked::CheckedProgram, value, before::Program = checked.pr
     return replace_texts(_ -> add_old_names(String(popfirst!(names)), before), value)
 end
 
-"Put the names of a program into the places of the long numbers that are left in a text, as `write_stored_names` of the server in the language. The types of a union get the order of a print."
-function add_old_names(text::String, before::Program)
-    contains(text, '~') || return text
-    writer, place = Compiler.make_name_writer(), 1
-    add_bytes!(last) = foreach(index -> Compiler.add_shown_byte!(writer, codeunit(text, index)), place:last)
-    for found in eachmatch(r"~[a-z][a-z0-9]{9}", text)
-        name = get(before.names, found.match, nothing)
-        name === nothing && continue
-        add_bytes!(found.offset - 1)
-        Compiler.add_shown_name!(writer, name)
-        place = found.offset + ncodeunits(found.match)
-    end
-    add_bytes!(ncodeunits(text))
-    return String(writer.bytes)
+"""
+Put the names of a program into the places of the long numbers that are left in a text. The types of a union that gets a name have the order of a print, as `write_stored_names` of the server in the
+language gives it: `Missing` and `Nothing` first, and then the others in the order of their names.
+"""
+function add_old_names(text::AbstractString, before::Program)
+    contains(text, '~') || return String(text)
+    with_unions = replace(text, r"(?<![\w])Union\{((?:[^{}]|(\{(?:[^{}]|(?2))*\}))*)\}" => union -> add_old_members(union, before))
+    return replace(with_unions, r"~[a-z][a-z0-9]{9}" => number -> get(before.names, number, number))
+end
+
+function add_old_members(union::AbstractString, before::Program)
+    contains(union, '~') || return String(union)
+    # A comma inside of other braces or of the arguments of a closure divides no types of this union.
+    members = [add_old_names(found.match, before) for found in eachmatch(r"(?:[^{}(),]|(\{(?:[^{}]|(?1))*\})|(\((?:[^()]|(?2))*\)))+", chop(union; head = ncodeunits("Union{"), tail = 1))]
+    any(contains('~'), members) || sort!(members; by = member -> (!(member in ("Missing", "Nothing")), Compiler.show_function_types(member)))
+    return "Union{$(join(members, ','))}"
 end
 
 "Sort slots by the names that a person sees, because the long numbers of things have no order that means something."
