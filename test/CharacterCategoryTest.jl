@@ -1,4 +1,4 @@
-# `category_code`, `is_id_start_char`, `is_id_char` and `isidentifier` of each character, and `unsafe_wrap` of a text. Stock Julia runs the same program with its own functions.
+# `category_code`, `isnumeric`, `is_id_start_char`, `is_id_char` and `isidentifier` of each character, and `unsafe_wrap` of a text. Stock Julia runs the same program with its own functions.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls", "SmallFunctionUse")
 
@@ -14,7 +14,7 @@ const CATEGORIES_OF_CHARACTERS = """
             return string(typeof(exception))
         end
     end
-    # Two letters for each code point: the category, and whether a name can start with the character or have it behind its start.
+    # Two letters for each code point: the category, and whether a name can start with the character, can have it behind its start, and whether it is a number.
     function describe_characters(first::Int, last::Int)::String
         kinds = UInt8[]
         for code in first:last
@@ -24,12 +24,12 @@ const CATEGORIES_OF_CHARACTERS = """
                 return string("two categories for ", code)
             end
             push!(kinds, UInt8(category + 48))
-            push!(kinds, UInt8(48 + is_id_start_char(character) + 2 * is_id_char(character)))
+            push!(kinds, UInt8(48 + is_id_start_char(character) + 2 * is_id_char(character) + 4 * isnumeric(character)))
         end
         return String(kinds)
     end
     function describe_character(character::Char)::String
-        return string(try_call(() -> category_code(character)), try_call(() -> is_id_start_char(character)), try_call(() -> is_id_char(character)), try_call(() -> category_code(open_value(character))), isvalid(character), isidentifier(string("a", character)))
+        return string(try_call(() -> category_code(character)), try_call(() -> is_id_start_char(character)), try_call(() -> is_id_char(character)), try_call(() -> isnumeric(character)), try_call(() -> category_code(open_value(character))), isvalid(character), isidentifier(string("a", character)))
     end
     function sum_bytes(bytes::Vector{UInt8})::Int
         return sum(bytes; init = 0) + length(bytes)
