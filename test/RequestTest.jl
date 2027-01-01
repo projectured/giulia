@@ -60,10 +60,11 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
                        "x = nothing\nx", "\"\$total: \$(point.x)\"", "text = string(total, 'a')\n\"\$text\$text\"", "(point, 1)", "()", "name = :b\nNamedTuple{(name,)}((total,))", "NamedTuple()", "pair = (total, table)\npair[2].rows", "count, name = split_total(total)", "count, name = 1, \"a\"\nname",
                        "first, total, point = split_total(5)\npoint", "table.rows[total - 5], total = total, 2\ntotal", "total, table.rows[total] = 2, 7\ntotal",
                        "first, _ = table.rows\nfirst", "for (index, name) in [(1, \"a\")]\n    total = index\nend", "[(1, point), (2, point)]", "((1, total), \"a\")[1]",
-                       "typeof((1, total))", "@label again\ntotal += 1\ntotal < 9 && @goto again\ntotal", "total > 1 && @goto done\nx = 5\n@label done\nx"]
+                       "typeof((1, total))", "@label again\ntotal += 1\ntotal < 9 && @goto again\ntotal", "total > 9 && @goto done\nx = 5\n@label done\nx"]
 
 # More requests for LLVM. Some of them end with a throw, and one gives a variable the type `Any`, so the comparison with Julia does not run them.
 const OTHER_REQUEST_CODES = ["throw(total)", "x = total\nerror(\"no\")", "if total > 0\n    for index in 1:1\n        y = 5\n    end\nelse\n    y = 7\nend",
+                             "total > 1 && @goto done\nx = 5\n@label done\nx",
                              "total > 1 && @goto done\nprint(total)\n@label done", "try\n    error(\"a\")\ncatch total\nend", "try\n    total = 2\ncatch exception\n    other = exception\nend"]
 
 @testset "LLVM compiles the code of each request" begin
