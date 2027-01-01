@@ -486,12 +486,22 @@ The branch `joined-language-6-next` has the fourth join and the parts of other s
 | `editor-forms`: fault 673, `~` as a function with one value | 0c2d20a17 | merged, 95ebba98d. The parser changes, so the 42 rounds of `reader` belong to the final check |
 | `gaps-of-the-last-stops`: fault 682, small functions of the library | | not ready |
 | `types-with-parts-of-the-run`: fault 670 | | not ready |
+| `editor-forms`: the guide and a test for `Vector{Pair{Symbol}}` | edabdd766 | merged, f20ccc817 |
 | the comparison `program-changes` with a rename | | not ready, only files of the tests |
 | `tests-after-a-collect`, fault 665 | | not ready |
 | the last repair of fault 653 | 08e94eb7c or later | not ready. The final seed needs it |
 
-**The second trial run at GitHub,** 53148104588, tests 2f425df40 with a new trial seed (e48064f6e). `CollectionSizeTest` was red: its table has each type of the library with a method of `Base.iterate`, and `SimpleVector` had no entry.
-3ab473c13 adds the entry. So a new type of the library with such a method has `CollectionSizeTest` in its list of near files.
+**The second trial run at GitHub,** 53148104588, tests 2f425df40 with a new trial seed (e48064f6e). 34 of 39 jobs are green. `green` is red because four other jobs are red:
+
+| Job | Cause | Repair | The test here |
+| --- | --- | --- | --- |
+| test files 5 of 17 | `CollectionSizeTest`: its table has each type of the library with a method of `Base.iterate`, and `SimpleVector` had no entry | 3ab473c13 | `CollectionSizeTest`, for each new type of the library with such a method |
+| test files 3 of 17 | `FirstCallTest`: one of its 15 checks gave no "passed" (fault 687). The file passes on this computer | open, in another session | `FirstCallTest` |
+| `reader`, seed 1011 | 897 of 1,000 random programs with macros were valid, and the comparison needs 900. The random programs had `@goto again` without a label, so both languages refused more of them | 0bf3eeab5: each random jump has its label | the 42 rounds of `reader`, for each change of `test/RandomMacro.jl` |
+| `types` | a request of `RequestTest` ends with an `UndefVarError` in Julia, and the comparison takes only requests with a value | d082f3fd7: the request stands in the list that the comparison does not run, and one with the same jump has a value | `types`, for each change of `test/RequestTest.jl` |
+
+**Two repairs of the merges after this seed:** `library/numbers` needs its lines in the order of the numbers, and a union of two versions does not keep it (35b8af15e). The reader calls `list_keywords` and `find_missing_keyword` since be337918e, so both functions are in `compiler/Node.gl`,
+which the parser as a library has (09083dcb9).
 
 Before the final seed, the `set` of one small function in the library needs a measure on the whole join. With 0aa833c10 alone it is 1.2 % slower. The small changes of all parts together must stay within 5 %.
 
