@@ -2074,9 +2074,13 @@ function parse_prefix!(parser::Parser)::Node
         # `+` alone is the function, as in `reduce(+, items)`.
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.name == NAME_MINUS || start.name == NAME_PLUS
-        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) == 10) && is_adjacent(parser) && !has_sign_before_value(parser)
+        # As in Julia, `+0x1f` is a number, and `-0x1f` is the minus before one.
+        is_based = next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) != 10
+        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && (!is_based || start.name == NAME_PLUS)) && is_adjacent(parser) && !has_sign_before_value(parser)
             take_token!(parser)
-            if next.kind == TOKEN_OTHER_NUMBER
+            if is_based
+                return parse_value_types!(parser, start, parse_product!(parser, start, make_based_number(parser, start, next)))
+            elseif next.kind == TOKEN_OTHER_NUMBER
                 return parse_value_types!(parser, start, parse_product!(parser, start, make_float(parser, start)))
             end
             return parse_value_types!(parser, start, parse_product!(parser, start, make_integer(parser, start)))
@@ -3366,7 +3370,7 @@ function parse_value!(parser::Parser)::Node
     elseif start.kind == TOKEN_OTHER_NUMBER
         take_token!(parser)
         if get_base(parser.text, start.first) != 10
-            return parse_product!(parser, start, make_based_number(parser, start))
+            return parse_product!(parser, start, make_based_number(parser, start, start))
         end
         return parse_product!(parser, start, make_float(parser, start))
     elseif start.kind == TOKEN_TEXT
@@ -4024,25 +4028,25 @@ function make_integer(parser::Parser, start::Token)
     return node
 end
 
-# The number with the base 16, 8 or 2 that a token holds, such as `0x1f`. Its tree is that of `UInt8(31)`.
-function make_based_number(parser::Parser, token::Token)
+# The number with the base 16, 8 or 2 that a token holds, such as `0x1f`. Its tree is that of `UInt8(31)`. `start` is the token, or the `+` before it.
+function make_based_number(parser::Parser, start::Token, token::Token)
     base = get_base(parser.text, token.first)
     digits = read_based_digits(parser.text, base, token.first + 2, token.last)
     width = find_number_width(base, digits)
     if length(digits) == 0 || width > 64 || base == 16 && peek_byte(parser.text, token.last + 1) == 46 && peek_byte(parser.text, token.last + 2) != 46
-        return finish_other(parser, token, NUMBER_FORM)
+        return finish_other(parser, start, NUMBER_FORM)
     end
     number = 0
     for digit in digits
         number = number * base + digit
     end
     type = get_number!(parser.names, combine_texts(["UInt", make_number_text(width)]))
-    value = finish_node(parser, token, NODE_INTEGER, number, Node[])
+    value = finish_node(parser, start, NODE_INTEGER, number, Node[])
     if number < 0
         # An `Int` holds these 64 bits only as a negative number.
-        return finish_node(parser, token, NODE_CALL, NAME_REINTERPRET, [finish_node(parser, token, NODE_NAME, type, Node[]), value])
+        return finish_node(parser, start, NODE_CALL, NAME_REINTERPRET, [finish_node(parser, start, NODE_NAME, type, Node[]), value])
     end
-    return finish_node(parser, token, NODE_CALL, type, [value])
+    return finish_node(parser, start, NODE_CALL, type, [value])
 end
 
 # The base of a number that starts at a place with `0x`, `0o` or `0b`, or 10 for each other text.

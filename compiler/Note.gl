@@ -423,9 +423,9 @@ function get_operation_form(reader::NoteReader, node::Node)
     return ""
 end
 
-# Whether the call of a type stands for a number with another base, such as `0x1f`. Its text starts with a digit, and its value starts there too, but not the last value of `1 ≈ x`. The text of the rule `(1 for x in items)` can start with a digit too.
+# Whether the call of a type stands for a number with another base, such as `0x1f`. Its text starts with a digit or with a `+` before it, and its value starts there too, but not the last value of `1 ≈ x`. The text of the rule `(1 for x in items)` can start with a digit too.
 function is_based_number(text::String, node::Node)
-    return node.kind == NODE_CALL && is_digit(get_byte(text, node.first)) && length(node.children) != 0 && node.children[length(node.children)].first == node.first && !is_rule_name(node.name)
+    return node.kind == NODE_CALL && (is_digit(get_byte(text, node.first)) || get_byte(text, node.first) == 43 && is_digit(get_byte(text, node.first + 1))) && length(node.children) != 0 && node.children[length(node.children)].first == node.first && !is_rule_name(node.name)
 end
 
 # Whether a product has no `*`, as `2x` or `2(x + 1)`. The value stands directly behind the number.

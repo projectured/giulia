@@ -87,6 +87,12 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
         @test compare_readers(["function f(a)\n a && 0x1f\n return a\nend"]) == (; accepted = 0, rejected = 1, stricter = 0, different = 0)
     end
+    @testset "a `+` before a number with a base is a part of the number only directly before it" begin
+        places = ["f(a) = NUMBER", "f(a) = :(NUMBER)", "f(a) = :(a * NUMBER)", "f(a) = :(a^NUMBER)", "f(a) = [a (NUMBER)]", "f(a) = NUMBER + 1", "@m NUMBER", "@m NUMBER [b]", "@m(NUMBER, a)", "macro m(a)\n x = NUMBER\n return x\nend", "macro m(a)\n NUMBER\n return a\nend"]
+        texts = [replace(place, "NUMBER" => sign * number) for place in places for sign in ("+", "+ ", "-", "- ") for number in ("0x1f", "0b11", "0o17", "0x1f_ff", "1_000", "1.5")]
+        @test compare_readers(texts).different == 0
+        @test compare_printed(texts).different == 0
+    end
     @testset "a macro call in a value of a loop with two variables is no statement of the loop" begin
         make_text(statement) = "macro m(b, d)\n y = b\n for a in b, c in d\n $statement\n end\n return y\nend"
         values = ["y = b && @log(c)", "y += (b || c && @log c)", "f(a && @log(c))"]

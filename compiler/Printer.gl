@@ -1696,11 +1696,11 @@ function print_call!(printer::Printer, node::Node, rest::Int)
     elseif node.name == NAME_ASSIGN
         print_dotted_assignment!(printer, node, rest)
     elseif (node.name == NAME_MINUS || node.name == NAME_PLUS) && length(node.children) == 1
-        # `-1` is a number, and `-(1)` is the minus before a number.
+        # `-1` is a number, and `-(1)` is the minus before a number. `+0x1f` is a number, and `-0x1f` is the minus before one.
         value = node.children[1]
         print_dot!(printer, node)
         print_name!(printer, node.name)
-        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
+        print_value!(printer, value, node.name == NAME_PLUS && value.kind == NODE_DIGITS || is_number_with_sign(printer, value) || takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
     elseif stands_before_value(node)
@@ -2620,7 +2620,7 @@ function is_number_with_sign(printer::Printer, node::Node)
         digits = find_note(printer, node, NOTE_DIGITS)
         return node.name < 0 || digits != "" && get_byte(digits, 1) == 43
     end
-    return node.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, node.name), 1), "+-")
+    return node.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, node.name), 1), "+-") || node.kind == NODE_DIGITS && get_byte(find_note(printer, node, NOTE_DIGITS), 1) == 43
 end
 
 # Whether the text of a value ends with a number and its sign, as `-1` and `a * -1`. A `-` before such a number has it in parentheses.

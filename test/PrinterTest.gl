@@ -777,7 +777,9 @@ function test_printer_keeps_a_number_with_another_base()
                FormPair("0o200000", "UInt32(65536)"), FormPair("0o37777777777", "UInt32(4294967295)"), FormPair("0o40000000000", "UInt64(4294967296)"),
                FormPair("0o1777777777777777777777", "reinterpret(UInt64, -1)")]
     for number in numbers
-        for place in ["VALUE", "-VALUE", "VALUE ^ 2", "-(VALUE ^ VALUE)", "(-VALUE) ^ 2", "f(VALUE; z = VALUE)", "x[VALUE] + VALUE * 2", "(VALUE)::UInt8", "(VALUE)[1]", "(VALUE).size", "\"a\$(VALUE)\""]
+        # A `+` directly before the number is a part of it.
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = a + +", number.short])), wrap_statement(combine_texts(["x = a + ", number.long]))))
+        for place in ["VALUE", "-VALUE", "+(VALUE)", "(+(VALUE)).size", "VALUE ^ 2", "-(VALUE ^ VALUE)", "(-VALUE) ^ 2", "f(VALUE; z = VALUE)", "x[VALUE] + VALUE * 2", "(VALUE)::UInt8", "(VALUE)[1]", "(VALUE).size", "\"a\$(VALUE)\""]
             short = combine_texts(["x = ", replace_text(place, "VALUE", number.short)])
             long = combine_texts(["x = ", replace_text(place, "VALUE", number.long)])
             push!(pairs, FormPair(wrap_statement(short), wrap_statement(long)))
