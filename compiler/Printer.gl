@@ -1795,7 +1795,7 @@ function print_row!(printer::Printer, values::Vector{Node}, rest::Int)
         if index < length(values)
             size = 1
         end
-        print_value!(printer, values[index], ends_with_async(printer, values[index]) || is_operator_value(values[index]), size)
+        print_value!(printer, values[index], ends_with_async(printer, values[index]) || is_operator_value(values[index]) || meets_bracket(printer, values, index), size)
     end
 end
 
@@ -2602,11 +2602,44 @@ function needs_left_parentheses(printer::Printer, node::Node, value::Node)
         return false
     elseif stands_before_value(value)
         return true
-    elseif value.kind == NODE_INTEGER
-        digits = find_note(printer, value, NOTE_DIGITS)
-        return value.name < 0 || digits != "" && get_byte(digits, 1) == 43
     end
-    return value.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, value.name), 1), "+-")
+    return is_number_with_sign(printer, value)
+end
+
+function is_number_with_sign(printer::Printer, node::Node)
+    if node.kind == NODE_INTEGER
+        digits = find_note(printer, node, NOTE_DIGITS)
+        return node.name < 0 || digits != "" && get_byte(digits, 1) == 43
+    end
+    return node.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, node.name), 1), "+-")
+end
+
+# Whether the text of a value ends with a number and its sign, as `-1` and `a * -1`. A `-` before such a number has it in parentheses.
+function ends_with_signed_number(printer::Printer, node::Node)
+    last = get_last_part(printer, node)
+    while is_operation(last) && length(last.children) > 1
+        last = get_last_part(printer, last.children[length(last.children)])
+    end
+    return is_number_with_sign(printer, last)
+end
+
+# Whether a value needs parentheses because the next value behind a space starts with a `[`. In `[-1 [b]]`, as in Julia, the `-` is an operator before `1`, and not a part of the number.
+function meets_bracket(printer::Printer, values::Vector{Node}, index::Int)
+    if index == length(values) || !ends_with_signed_number(printer, values[index])
+        return false
+    end
+    count = length(printer.bytes)
+    line_start = printer.line_start
+    was_flat = printer.is_flat
+    first_place = printer.first_place
+    printer.is_flat = true
+    print_value!(printer, values[index + 1], false, 0)
+    is_bracket = printer.bytes[count + 1] == 91
+    remove_bytes!(printer, count)
+    printer.line_start = line_start
+    printer.is_flat = was_flat
+    printer.first_place = first_place
+    return is_bracket
 end
 
 function is_bit_operator(name::Int)
