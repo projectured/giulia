@@ -280,10 +280,10 @@ In PCRE2, `\\v` finds one character of each line end of `(*ANY)`.
 function write_line_starts(pattern, flags)
     word = match(r"^(?:\(\*UTF8?\))?\(\*(ANY|ANYCRLF)\)", pattern)
     word === nothing && return nothing
-    line_start = string(raw"(?:\A|(?<=\v)", word[1] == "ANY" ? "" : raw"(?<![\x0b\x0c\x85\x{2028}\x{2029}])", raw"(?!\z))")
+    line_start = string(raw"(?:\A|(?<=\v)", word[1] == "ANY" ? "" : raw"(?<![\x0b\x0c\x85\u2028\u2029])", raw"(?!\z))")
     text, modes, count = word.match, ['m' in flags], 0
     # The parts of a pattern that can have a `^` which finds no line start, the parts that change the flag `m`, and each other character.
-    for part in eachmatch(r"\\Q.*?(?:\\E|$)|\\.|\[\^?\]?(?:\[:\^?\w+:\]|\\.|[^\]\\])*\]|\(\?#[^)]*\)|\(\?([a-z]*)(?:-([a-z]*))?([:)])|."s, pattern, ncodeunits(word.match) + 1)
+    for part in eachmatch(r"\\Q.*?(?:\\E|$)|\\.|\[\^?\]?(?:\[:\^?\w+:\]|\\.|[^\]\\])*\]|\(\?#[^)]*\)|\(\?([a-z]*)(?:-([a-z]*))?([:)])|."s, SubString(pattern, ncodeunits(word.match) + 1))
         if part[3] !== nothing
             part[3] == ":" && push!(modes, modes[end])
             modes[end] = (modes[end] || 'm' in part[1]) && !('m' in something(part[2], ""))
