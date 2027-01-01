@@ -187,6 +187,15 @@ end
     program.type_names_text = ""
     new, kept = run_marked(read_names), run_marked(read_names)
     @test kept == new && sort(first(new)) == ["Cell", "Row"] && "read_lines(Program, String)" in last(new)
+    read_marks() = [program.names.texts[name] for name in findall(collect(Compiler.ask_type_name_marks(program)))]
+    program.type_names_text = ""
+    new, kept = run_marked(read_marks), run_marked(read_marks)
+    @test kept == new && sort(first(new)) == ["Cell", "Row"]
+    # Another list takes the place of the marks.
+    slot = Compiler.get_number!(program.names, "Row")
+    Compiler.set_definition!(program, slot, "")
+    Compiler.update_program!(program)
+    @test read_marks() == read_names() == ["Cell"]
 end
 
 @testset "a program moves to other memory with all that it holds" begin

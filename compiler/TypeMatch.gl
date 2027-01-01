@@ -557,19 +557,11 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     if has_slot_start(names, method, NEW_SLOT_START)
         return find_constructor_signature(program, method)
     end
-    definition = method
-    if is_counted_method(names, method)
-        definition = find_counted_method(program, method)
-    elseif is_same_type_convert(names, method)
+    if is_same_type_convert(names, method)
         types = get_slot_types(names, method)
         return MethodSignature(types, [make_node(NODE_TYPED_NAME, types[2], [make_node(NODE_NAME, NAME_ANY, Node[])])])
-    elseif has_slot_start(names, method, LANGUAGE_SLOT_START)
-        definition = 0                       # no other method of the language has a type parameter
     end
-    text = ""
-    if definition != 0
-        text = ask(program, ASK_SIGNATURE, definition)
-    end
+    text = ask_signature_text(program, method)
     name = find_method_name(program, method)
     if text == ""
         return MethodSignature(add_called_type(names, get_method_types(program, method), put_name_meaning(program, name)), Node[])
@@ -589,12 +581,29 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     return MethodSignature(types, node.children[2].children)
 end
 
+# The text with the signature of a method, or "" for a method without type parameters. Only the constructors and the `convert` above have a signature with no such text.
+function ask_signature_text(program::Program, method::Int)::String
+    definition = method
+    if is_counted_method(program.names, method)
+        definition = find_counted_method(program, method)
+    elseif has_slot_start(program.names, method, LANGUAGE_SLOT_START)
+        return ""                            # no other method of the language has a type parameter
+    end
+    return ask(program, ASK_SIGNATURE, definition)
+end
+
+# Whether a method can have type parameters. Most methods have none, and the answer then needs none of its types.
+function can_have_parameters(program::Program, method::Int)
+    names = program.names
+    return has_slot_start(names, method, NEW_SLOT_START) || is_same_type_convert(names, method) || ask_signature_text(program, method) != ""
+end
+
 # The name of the function of a method with the meaning of each name for a type in its braces: `Box{Int}` for `Box{Name}` and `const Name = Int`.
 function put_name_meaning(program::Program, name::Int)::Int
     if name == 0 || !has_braces(program.names, name)
         return name
     end
-    return put_type_meaning(program, name, ask_type_names(program))
+    return put_type_meaning(program, name, ask_type_name_marks(program))
 end
 
 # The number of the arguments that a signature has, without the type in braces at its end.
@@ -2141,7 +2150,7 @@ function has_other_type_text(program::Program, method::Int, tree::Node)::Bool
     types = get_slot_types(names, method)
     for index in 1:length(types)
         if !is_plain_argument(names, tree, index, types[index]) &&
-           (put_type_meaning(program, types[index], ask_type_names(program)) != types[index] || describe_inner_union(program, types[index]) != "")
+           (put_type_meaning(program, types[index], ask_type_name_marks(program)) != types[index] || describe_inner_union(program, types[index]) != "")
             return true
         end
     end

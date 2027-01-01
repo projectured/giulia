@@ -201,6 +201,15 @@ function finish_module!(writer::ModuleWriter)
         end
     end
     direct_count = length(called)
+    # Each missing answer starts the work on the code again. So the code asks for the copies of all functions that the first function calls together.
+    asked = Int[]
+    for place in called
+        push!(asked, writer.slots[place])
+    end
+    ask_each(program, ASK_COPY, asked)
+    if program.worker.needed != 0
+        return ""
+    end
     copied = Int[]
     index = 1
     while index <= length(called)
