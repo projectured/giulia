@@ -8,8 +8,7 @@ static struct {
     int64_t size;
     char *entries;                      // the code of the functions that wait for their first call
     int64_t entry_count;
-    int64_t asked_slot, asked_table;    // the function whose first call waits now, and the table of its caller
-    char *answer;                       // the code of the program that makes the machine code of `asked_slot`
+    char *answer;                       // the code of the program that makes the machine code of a function whose first call waits
 } new_code;
 
 enum { WAITING_ENTRY_SIZE = 16, WAITING_ENTRY_LIMIT = 2 * SLOT_LIMIT };
@@ -84,26 +83,27 @@ void set_table_entries(int64_t table, const int64_t *slots, const int64_t *addre
 // Runs code of the process that no method of the run calls: the compiler at a first call, or a hook. It is no part of the method that waits for it, so no declaration of this method counts for it, the
 // computation of a constant does not call it, and its values are none of this method. An exception that leaves this function needs no more for the declarations: each `catch` gives the machine the two words
 // from its own `try` (`copy_machine_words!`). The values that the code made before such an exception count for the method that catches it, as the exception does.
-static void run_beside_method(const char *code, char **table, int64_t *result) {
+static void run_beside_method(const char *code, char **table, int64_t *result, const void *arguments) {
     Machine *run = get_machine(table);
     int64_t declaration = run->active_declaration, writes_declaration = run->active_writes_declaration;
     int64_t start = count_method_memory(table);
     run->active_declaration = run->active_writes_declaration = 0;
-    ((SignatureCode *)code)(table, table[0], result, NULL);
+    ((SignatureCode *)code)(table, table[0], result, arguments);
     run->touched_values->beside += count_method_memory(table) - start;
     run->active_declaration = declaration;
     run->active_writes_declaration = writes_declaration;
 }
 
 // Makes the machine code of the function whose first call waits, and gives its address. `enter_waiting_slot` calls it, and `find_kept_block` for a block of data. The table is that of the caller,
-// which can be one of an older version. The code that answers always runs with the table of now.
+// which can be one of an older version. The code that answers always runs with the table of now. It gets the slot and the table as its arguments, so a hook that calls another function that waits does not change them.
 __attribute__((used)) char *fill_waiting_slot(int64_t slot, char **table) {
     if (is_waiting_entry(table[slot])) {
         char **own_table = get_called_program()->table;
+        // The arguments of a request are the elements of a `Vector{Any}`, so each one is the address of a value. The code knows the two types and reads no type in front of a value.
+        const int64_t numbers[2] = {slot, (int64_t)table};
+        const int64_t *arguments[2] = {&numbers[0], &numbers[1]};
         int64_t result[2] = {0};
-        new_code.asked_slot = slot;
-        new_code.asked_table = (int64_t)table;
-        run_beside_method(new_code.answer, own_table, result);
+        run_beside_method(new_code.answer, own_table, result, arguments);
         if (is_waiting_entry(table[slot])) fail("the new code of a function is missing");
     }
     return table[slot];
@@ -180,10 +180,6 @@ void set_waiting_answer(int64_t address) {
     new_code.answer = (char *)address;
     fill_entry = fill_waiting_slot;
 }
-
-int64_t get_asked_slot(void) { return new_code.asked_slot; }
-
-int64_t get_asked_table(void) { return new_code.asked_table; }
 
 static Text *make_name(const char *bytes, int64_t size) {
     Text *name = allocate(1, sizeof *name + size + 1);
@@ -277,7 +273,7 @@ static void call_hook_at_check(char **table) {
     if (get_machine(table)->stop_delays > 0 || compute_time_to_hook() > 0) return;
     int64_t result[2] = {0};
     delay_hook();
-    run_beside_method(hook.answer, table, result);
+    run_beside_method(hook.answer, table, result, NULL);
     delay_hook();    // so the code goes on for a time also after a slow hook
 }
 

@@ -1051,14 +1051,12 @@ function get_table_jump!(process::ProcessCode, names::TextTable, slot::Int, numb
     return add_named_code!(process, name, address, table)
 end
 
-# Make the machine code of the function whose first call waits. The run process calls this through the code that `make_waiting_answer!` gives it. Without a waiting call, it does nothing, so a
-# program can call it to have it in its file.
-function add_waiting_code!()
-    number = ccall((:get_asked_slot, RUNTIME), Int, ())
+# Make the machine code of the function whose first call waits: that with a number in the process, for the table of its caller. The run process calls this through the code that `get_new_code` gives it. The number 0
+# does nothing, so a program can call it to have it in its file.
+function add_waiting_code!(number::Int, address::Int)
     if number == 0
         return
     end
-    address = ccall((:get_asked_table, RUNTIME), Int, ())
     new_code = get_new_code()
     if new_code.is_reading
         error("a function needs its machine code while the compiler works; a function that the program names in its own code has its machine code from the build")
