@@ -18,6 +18,7 @@ The number is that of a program of the store: a version that this process made, 
 - **A constant gets its value again** at its first use, when its computation can reach a definition that changed. When the program changes back, the constant has the object from before.
 - **The values stay.** An object that the old version made is an object of the new version too.
 - **A new struct comes with its first use.** A struct that somebody deleted and wrote again is another struct, also with the same text.
+- **An object of a deleted struct stays.** A call of such an object, and `applicable` or `hasmethod` about it, give what the last version with the struct gives.
 
 ## Closures
 
@@ -45,7 +46,7 @@ A `ChangeException` has the reason as its `message`. Nothing changed then.
 | a function that waits on a stack has other code in the new version. The message names the function and the task. | try again when the function returned, for example in the next frame |
 | the program of the number does not have a function that waits. It belongs to another branch. | give the number of a version of this program |
 | the function that the file of the program starts with reaches an error in the new version, which another agent left there. The message names the definition and its errors. | repair the definition with an edit, and change to its version |
-| a struct has other fields, or other types above it. This is also so for a struct with type parameters such as `Wrap{T}`, when only the run made its types | give the new struct another name, because the process has objects of the old one |
+| a struct has other fields, or other types above it. Fields in another order are other fields, and so is a field with another name, unless `giulia rename` gave it this name. A field that an edit took away and another edit wrote again is the same field. This is also so for a struct with type parameters such as `Wrap{T}`, when only the run made its types | give the new struct another name, because the process has objects of the old one |
 | a scoped value has another type than in a version that ran, also when a version between them did not have it | give the new constant another name, because `with` can hold a value of the old type. A definition that was deleted and written again is a new scoped value |
 | the build has no list of what its code read | build the program again |
 | a hook of new code or of an edit runs | wait for the end of this work |
@@ -78,7 +79,9 @@ A function in the main loop of a program always waits. So a program that changes
 - In rare cases, two old closures of one place and one version are not the same with `===`.
 - The process never loses a struct. So a struct that new code brought refuses a later version where it has other fields, also when no object of it is left.
 - After a rename of a struct or of a field, the process still shows the old name: in `string` and `repr`, in `typeof` and `nameof`, and in `fieldnames`. New code of `run_code` finds the field of a value only by its
-  old name, and the new name gives a `FieldError`. The functions of the new version calculate right. A file that is built from the new version has the new names.
+  old name, and the new name gives a `FieldError`. The functions of the new version calculate right when the struct has no type parameter. A file that is built from the new version has the new names.
+- After `giulia rename` of a field of a struct with a type parameter, such as `Span{T}`, each function that reads the new name throws a `FieldError` in the program that runs, also for a new object. Change back
+  to the version before, or start the program again.
 - A function that waits on a stack can call a function as a value, such as `step(n)` with a `step` that only the run knows. When the new version deleted the last method that fits, the next call throws an
   `ErrorException` with "there is no code for", and not a `MethodError`.
 - A function that waits for its first call can not get its machine code while the process makes the machine code of other code. This happens in a hook, and in the work on an edit itself. The call throws an exception.
@@ -90,4 +93,5 @@ A function in the main loop of a program always waits. So a program that changes
 | --- | --- |
 | [ChangeChecks.gl](../../../test/ChangeChecks.gl) | each rule of this document, in a program that edits itself and changes itself. [ProgramChangeTest.jl](../../../test/ProgramChangeTest.jl) builds it and runs each check in a process of its own. |
 | [MadeTypeChecks.gl](../../../test/MadeTypeChecks.gl) | the same for the types that only the run makes: an edit of their struct, of its calls and of its constructors. [MadeTypeChangeTest.jl](../../../test/MadeTypeChangeTest.jl) runs the checks. |
+| [StructChangeChecks.gl](../../../test/StructChangeChecks.gl) | the same for an edit of the fields, of the calls and of the name of a struct, which the file has or which new code brought. [StructChangeTest.jl](../../../test/StructChangeTest.jl) runs the checks. |
 | `program-changes` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 300 random changes: the picture is that of stock Julia for the text of the version, each old closure gives the value of its version, and the table has the code of the compiler |

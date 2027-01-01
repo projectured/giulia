@@ -303,7 +303,8 @@ end
         end
         slot = find_process_slot!(new_code, number)
         text = get_text(program.names, slot)
-        if is_type_slot(program.names, slot)
+        if is_type_slot(program.names, slot) || has_slot_start(program.names, slot, FORMS_SLOT_START) && find_slot_code!(program, slot) == ""
+            # The process keeps each type, and the block of a type that the run made.
             continue
         elseif get_process_number!(new_code, slot) != number
             push!(faults, string("old ", text))
