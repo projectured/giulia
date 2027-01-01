@@ -168,6 +168,9 @@ rule adds a slot or a type:
 | the result of an operation with open values, such as `a + b` | the numbers, `Char`, `Symbol`, `Bool` and `String` count as made |
 | the result of a method that an open call selects | its type counts as made when the call has an open result |
 
+- **A type that a code only names can be the type of a value.** A code that makes a `Held{T}` for a `T` that only the run knows makes a `Held{Float64}` too, and the process gives this value the description of `Held{Float64}` when
+  the file has one. The list of the methods of a call names such a type and makes no value of it. So when the program can make a `Held{T}`, it needs the entries for the calls of a value in the description of each type `Held{…}` that the
+  file has (`add_named_entries!`).
 - **The builder keeps a method when it is not sure.** A test such as `x isa Circle` names the type, so `Circle` counts as made.
 - **A build refuses the same programs as a run.** An error in a method that the file does not have still stops the build. Without this, an edit in another place could bring an old error.
 - **A list method of the library needs a value for which the language computes nothing.** The language computes `length`, `==`, `iterate` and five other functions itself for each array
