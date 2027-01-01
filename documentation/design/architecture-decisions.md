@@ -987,6 +987,7 @@ are equal in a comparison with Julia, and a `NaN` with other bits shows in a cou
   each machine. On a processor with AVX2, Julia has rows of 4 floats, and the result differs from Julia in the last bits.
 - **The owner, 2026-12-22:** `sum(f, items)` adds one item after the other, in halves of at most 1,024 items, for each function `f`. Julia has no rule for it, because LLVM decides for each `f`
   whether it adds in rows. This order is that of Julia for a field of a mutable struct, as in the documents of the editor. For an `f` such as `abs`, the result can differ from Julia in the last bits.
+  Stock Julia itself gives `sum(x -> x * 1.5, floats)` of 1,000 floats two results on one processor, with and without `--check-bounds=yes`.
   [library-of-arrays-times.jl](../../probe/library-of-arrays-times.jl) counts the orders. **Rejected:** rows of 8 for each `f`. For a field of a mutable struct, no list had the sum of only that order.
 - **The C code joins no two operations either.** The run process is compiled with `-ffp-contract=off`, and it has its own exact `fma` and remainder, because
   the executable of `giulia build` loads only `libc`. [float-arithmetic.c](../../probe/float-arithmetic.c) compares them with the processor for
@@ -6932,6 +6933,10 @@ Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes
   ([decision 281](#281-a-place-calls-a-method-of-convert-for-a-value-that-does-not-fit)). Only one of two arrays or one of two pairs can need this, so each other array has no code for it.
 - **The checker gets a type above each type of the run.** Two values of the type `Box{<:Shape}` give an array whose elements have the type `Box`, and not `Box{<:Shape}`, because Julia joins no parts in braces.
 - **`Pair` comes from the method of `=>`.** The run process makes the type `Pair{Symbol,Any}` from the forms of the name `Pair`, and the code gives it this name. A program without the library has no pairs, so its code names none.
+- **Two structs with one equal part have a type with one open part:** `Node{<:Any,Nothing}` for a `Node{Int,Nothing}` and a `Node{String,Nothing}`. An open part has the limit of its type parameter, as in Julia. The run process takes this
+  type from the block `forms Node` when the program has it. Else it takes the types above it from those of the two values, and a part there is open when the parts of the values are type parameters. So no program needs a new block. A type
+  above with a type around the parameter, such as `Holder{Vector{A}}`, needs the block, and the run ends without it. **Rejected:** the block in each program with such an array. The code of the array knows no name, so the program would
+  need the blocks of all its structs.
 - **A type that the language does not have is an error.** Julia gives `NamedTuple{(:a,)}` for two tuples with the same names. The error names the form `Any[...]`.
 - **Rejected: a union of the types of the values,** such as `Union{Circle,Square}`. A `push!` of a third shape works in Julia and would fail here.
 - **Shown by:** [ArrayTypeTest.jl](../../test/ArrayTypeTest.jl). Random groups of two and three values, with known and with open types, have the type and the elements of stock Julia. A call with the array selects the method of Julia, so the

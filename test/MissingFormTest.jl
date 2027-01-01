@@ -7,7 +7,8 @@ load_helpers("CallTableUse", "ExecutableComparison", "InstanceUse")
 const LONG_REASON = "the program has no text for $("x"^500) here"
 
 const MISSING_FORMS = """
-    struct Shelf{A,B}
+    abstract type Holder{T} end
+    struct Shelf{A,B} <: Holder{Vector{A}}
         first::A
         second::B
     end
@@ -40,7 +41,7 @@ const MISSING_FORMS = """
         if kind == "operation"
             return read_item(hide(5), hide(1))
         elseif kind == "array"
-            return string(length([hide(Shelf(1, 2)), hide(Shelf(1, 2.5))]))
+            return string(length([hide(Shelf(1, 2)), hide(Shelf(2.5, 2))]))
         elseif kind == "question"
             return string(supertype(hide(Vector)::Type))
         elseif kind == "parameter"
@@ -146,7 +147,7 @@ const MISSING_FORMS = """
 
 const MISSING_FORM_TEXTS = [
     "operation" => "Giulia has no `getindex` of `Int64` and `Int64` yet, and Julia has one",
-    "array" => "an array without a written type, such as `Any[...]`, for values of the types Shelf{Int64, Int64} and Shelf{Int64, Float64} is not in the language yet",
+    "array" => "an array without a written type, such as `Any[...]`, for values of the types Shelf{Int64, Int64} and Shelf{Float64, Int64} is not in the language yet",
     "question" => "`supertype` takes no Vector, because the type above it in Julia is a `DenseVector`, which is no value in the language",
     "parameter" => "the type T in a call that selects its method in the run is not in the language yet",
     "power" => "the exponent 30000 of a float is outside of -4096 to 24576, where Julia computes the power with `log` and `exp`, which the language does not have",

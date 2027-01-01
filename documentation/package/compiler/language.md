@@ -413,12 +413,15 @@ the last one, and changes each value into it:
 | `missing` and another value | `[1, missing, nothing]` | `Vector{Union{Missing,Nothing,Int}}` |
 | two structs | `[Circle(1), Square(2)]` | `Vector{Shape}`, the nearest type above both |
 | two types with the same name before the braces | `[Box(1), Box("a")]` | `Vector{Box}` |
+| the same with an equal part | `[Entry(1, "a"), Entry(2.5, "b")]` | `Vector{Entry{<:Any,String}}`: an equal part stays, and each other part has the limit of its type parameter |
 | two tuples | `[(1, 2), (2.5, 2)]` | `Vector{Tuple{Real,Int}}`: the parts join one by one, and no number changes there |
 | each other two types | `[1, "a"]` | `Vector{Any}` |
 
 - **It is the same when only the run knows the types.** For the compiler, the array then has a type above each type that the run can find: `Vector{<:Shape}` for two values of the type `Shape`.
+- **The text of a type with an open part has the limit:** `Node{<:Any, Nothing}`, where Julia prints `Node{T, Nothing} where T`.
 - **Some arrays need a written type,** because Julia gives them a type that the language does not have: tuples with the same names and other types, as `[(a = 1,), (a = 2.5,)]`, and two ranges of different types. The error names the form to
-  write, `Any[...]`. When only the run knows the types, `[a, b]` with a `Dict{Int,Int}` and a `Dict{Int,String}` is such an array too, and the run ends.
+  write, `Any[...]`. When only the run knows the types, `[a, b]` with a `Deep{Int,Int}` and a
+  `Deep{String,Int}` of a `struct Deep{A,B} <: Holder{Vector{A}}` can be such an array too, and the run ends.
 
 ### A joined list
 
@@ -3773,7 +3776,7 @@ end
 | `` `fieldcount` needs the type of a struct, Item does not have a definite number of fields`` | `fieldnames` and `fieldcount` of an abstract type, of `Any` or of a union |
 | ``no part of the tuple has the name depth, its names are width,height`` | the reason of a run that ended at `options.depth` or at `getfield(size, name)` |
 | ``a part with the type Tuple{Int,Any} in the type of a tuple with names is not in the language yet; …`` | `@NamedTuple{pair::Tuple{Int,Any}}`, `@NamedTuple{size::NamedTuple}` |
-| ``an array without a written type, such as `Any[...]`, for values of the types Pair{Int,String} and Pair{Int,Int} is not in the language yet`` | a message of the run: `[x for x in items]` with these two elements; `Any[x for x in items]` has the type |
+| ``an array without a written type, such as `Any[...]`, for values of the types Deep{Int,Int} and Deep{String,Int} is not in the language yet`` | a message of the run: `[x for x in items]` with these two elements, where `Deep{A,B}` stands below `Holder{Vector{A}}`; `Any[x for x in items]` has the type |
 | ``a `,` between three loops of a list makes an array with three dimensions, …`` | `[f(x, y, z) for x in a, y in b, z in c]` |
 | ``a `,` between two loops needs a list in brackets, …`` | `sum(x + y for x in items, y in others)` |
 | ``a `,` between two loops of a list can stand only behind the first `for`; …`` | `[z for x in a for y in b, z in c]` |

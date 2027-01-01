@@ -1044,7 +1044,9 @@ static void write_made_description(char **table, int64_t type) {
 static void check_program_type(char **table, MadeType *type, int64_t number) {
     static bool is_checked[SLOT_LIMIT + 1];
     Machine *run = get_machine(table);
-    if (is_made_type(number) || is_checked[number]) {
+    // The join of two structs (`JoinedType.h`) gives a type without limits, and it finds the types above only for a new type.
+    bool is_joined = type->family > FAMILY_VECTOR && !type->limits;
+    if (is_made_type(number) || is_checked[number] || is_joined) {
         free_made_type(type);
         return;
     }
