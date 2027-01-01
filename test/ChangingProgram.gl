@@ -193,6 +193,33 @@ function get_made_text()
     return "one"
 end
 
+abstract type Waiter end
+
+struct GateWaiter <: Waiter
+    gate::Gate
+end
+
+struct StepWaiter <: Waiter
+    step::Int
+end
+
+function hold_waiter(waiter::GateWaiter)::Int
+    return 5 * wait_for_gate(waiter.gate)
+end
+
+function hold_waiter(waiter::StepWaiter)::Int
+    return 2 * waiter.step
+end
+
+# Only the run knows the method of `hold_waiter`. The code that selects it has a copy of each method, because they are small, so this code waits.
+@noinline function hold_each(gate::Gate)
+    total = 0
+    for waiter in Waiter[GateWaiter(gate), StepWaiter(1)]
+        total = total + hold_waiter(waiter)
+    end
+    return string("held for ", total)
+end
+
 @noinline function change_inside(version::Int)::String
     return string("inside: ", get_refusal(version))
 end

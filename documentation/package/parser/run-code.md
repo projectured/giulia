@@ -78,6 +78,16 @@ run_code(code, (; rate); hook)
 | `ErrorException` | new code can not run in this program. The message has the reason, for example that [the store is not there](../runtime/executable.md#the-own-store-of-a-program). |
 | each other one | the code threw it |
 
+**The text of an exception for a person,** as `sprint(showerror, exception)` or the end of a program gives it, is the message behind the name of the exception:
+
+```
+CodeException: there is no greet(Int); greet exists as greet(String)
+EditException: {"errors": [{"slot": "draw()", "line": 2, "message": "there is no variable or constant missing_name"}]}
+ChangeException: the function hold_gate(Gate) waits in the task 4
+```
+
+A `CodeException` of `parse_code` also has the line, when the error is not in the first one. [The command of the merge](#how-a-program-gets-it) says how a program gets these texts.
+
 **The time** in a small program: 22 to 29 ms for the first code, 4 to 10 ms for each code after it, and 0.1 ms for a code that ran before with values of the same types.
 
 ## How a program gets it
@@ -88,9 +98,14 @@ One command brings the functions and all that they use into a branch:
 giulia merge giulia-compiler main --only run_code parse_code --with-used
 ```
 
+- **The text of an exception needs its name in the command,** because no call names it: `'showerror(IO, CodeException)'` after `--only`, and `'showerror(IO, EditException)'`, `'showerror(IO, ChangeException)'` and
+  `'showerror(IO, BuildException)'` for the functions that throw these. Without it, the program writes the exception as a value: `CodeException(1, "there is no …")`.
 - **The branch `giulia-compiler` has the whole compiler.** The server makes it as it makes [`giulia-parser`](parser.md#how-a-program-gets-it), from the files beside the program `giulia`. The file [parser/compiler-groups](../../../parser/compiler-groups) names them.
   The first merge needs about 11 seconds. A definition that is in both branches is the same thing in both, so a program can take things from both.
 - **`giulia build` puts the compiler into the file** when the function of the executable reaches `run_code`. A small program then has about 5 MB, and its build needs about 14 seconds. An executable that does not call `run_code` gets nothing of it.
+- **New code can call a function of the program that the finished code never calls.** Its machine code then comes at the first call. Only the functions that work with the compiler, such as `ask_program`, `edit_program` and
+  `change_program`, can not wait for this. So a program that lets new code call them has its own code that **calls** them. A list with their names is not enough: the compiler replaces `length((ask_program, edit_program))` by 2, and the
+  file has nothing of the two.
 - **The program needs the store that built it,** at the same place, and the library of LLVM. It reads the store only at new code, and it writes nothing into it.
 - **Only an executable of `giulia build` can run new code.** With `giulia test`, `giulia run` and `giulia evaluate`, `run_code` throws an exception that says so.
 - **The compiler in the program must be that of the server.** The branch has the constant `COMPILER_HASH`. When it is not that of the server, `giulia build` writes no file, and its message names the command that brings the compiler of this version:

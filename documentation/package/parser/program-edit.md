@@ -21,7 +21,7 @@ This document says how a program reads its own definitions, where the version go
 giulia merge giulia-compiler main --only ask_program edit_program EditException change_program ChangeException --with-used
 ```
 
-The program needs the store that built it at the same place, as for [`run_code`](run-code.md#how-a-program-gets-it).
+The texts of the two exceptions for a person [need their names in the command](run-code.md#how-a-program-gets-it) too. The program needs the store that built it at the same place, as for [`run_code`](run-code.md#how-a-program-gets-it).
 
 ## Read the program before an edit
 

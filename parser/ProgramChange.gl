@@ -16,6 +16,11 @@ struct ChangeException <: Exception
     message::String
 end
 
+function Base.showerror(io::IO, exception::ChangeException)
+    print(io, "ChangeException: ", exception.message)
+    return
+end
+
 const WAITING_NUMBER_COUNT = 4               # for each function that waits: the task, the slot, the address of its code, and whether it waits for sure
 
 # What the last change did, for a measure.
@@ -628,7 +633,8 @@ function describe_waiting_function(new_code::NewCode, number::Int, request::Int,
         return combine_texts(["the code of `run_code`", end_text])
     end
     use_version!(new_code, new_code.now)
-    text = get_text(new_code.open.bound.program.names, find_process_slot!(new_code, number))
+    slot = find_process_slot!(new_code, number)
+    text = get_text(new_code.open.bound.program.names, get_selected_call(new_code.open.bound.program.names, slot))
     if starts_with(text, CALLED_SLOT_START)
         # The code of a closure lies in the entry `called closure 1 of f(Int)()`.
         text = get_text_part(text, ncodeunits(CALLED_SLOT_START) + 1, ncodeunits(text))

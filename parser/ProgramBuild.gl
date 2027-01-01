@@ -6,6 +6,11 @@ struct BuildException <: Exception
     message::String
 end
 
+function Base.showerror(io::IO, exception::BuildException)
+    print(io, "BuildException: ", exception.message)
+    return
+end
+
 # Build an executable from a function of the program that a branch has now, and write it. The version that this process runs has no part in it. The file at the path stays as it was until the new one is
 # complete. The new file has the safety level of the server that built this program, and code for the processor of this machine.
 function build_program(branch::String, function_text::String, path::String)

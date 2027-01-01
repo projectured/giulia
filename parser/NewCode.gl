@@ -734,6 +734,14 @@ function load_slot_code!(new_code::NewCode, slot::Int, text::String)::Int
     return disable_sigint(() -> add_named_code!(new_code.process, name, add_process_block(block, number), 0))
 end
 
+# The call as the text has it: the code `select area(Shape)`, which selects the method in the run, belongs to the call `area(Shape)`.
+function get_selected_call(names::TextTable, slot::Int)
+    if has_slot_start(names, slot, SELECT_SLOT_START)
+        return get_inner_slot(names, slot)
+    end
+    return slot
+end
+
 # Give a table the code and the descriptions that some slots need. What it has already needs no look, because it has all that this calls too. A function waits for its first call. `called` is the slot
 # of the function whose first call waits now, or 0. When an error stops this function, the call throws an exception.
 function add_process_slots!(new_code::NewCode, table::CodeTable, slots::Vector{Int}, called::Int)
@@ -741,7 +749,8 @@ function add_process_slots!(new_code::NewCode, table::CodeTable, slots::Vector{I
     if called != 0 && !has_slot_code(new_code.open.bound.program, find_slot_code!(new_code.open.bound.program, called))
         stop = find_stop_of_function(new_code.open.bound, called)
         if stop.reason == ""
-            error(combine_texts(["there is no code for ", show_names(new_code.open.bound, get_text(new_code.open.bound.program.names, called))]))
+            names = new_code.open.bound.program.names
+            error(combine_texts(["there is no code for ", show_names(new_code.open.bound, get_text(names, get_selected_call(names, called)))]))
         end
         error(describe_stop(stop))
     end
