@@ -270,7 +270,7 @@ const LIST_PROGRAM = LIST_TYPES * """
         append!(parts, [try_call(() -> get(Steps(2), isempty(text), 0)), try_call(() -> get(() -> 0, [1, 2], isempty(text)))])
         return join_texts(parts, "; ")
     end
-    # The print reads each item with the own `getindex`: with a place of another type, with a place that has no item, with an exception of its own, and without a method for a number.
+    # The print reads each item with the own `getindex`: with a place of another type, with a place that has no item, and with an exception of its own.
     struct Wide <: AbstractVector{Int}
         count::Int
     end
@@ -280,9 +280,6 @@ const LIST_PROGRAM = LIST_TYPES * """
     struct Broken <: AbstractVector{Int}
         count::Int
     end
-    struct Named <: AbstractVector{Int}
-        count::Int
-    end
     function size(items::Wide)
         return (items.count,)
     end
@@ -290,9 +287,6 @@ const LIST_PROGRAM = LIST_TYPES * """
         return (items.count,)
     end
     function size(items::Broken)
-        return (items.count,)
-    end
-    function size(items::Named)
         return (items.count,)
     end
     function Base.getindex(items::Wide, place::Integer)
@@ -310,13 +304,10 @@ const LIST_PROGRAM = LIST_TYPES * """
         end
         return place
     end
-    function Base.getindex(items::Named, name::Symbol)
-        return items.count
-    end
     function run_prints(text::String)
         count = length(read_numbers(text))
         parts = String[]
-        for items in Any[Wide(count), Hollow(count), Broken(count), Named(count)]
+        for items in Any[Wide(count), Hollow(count), Broken(count)]
             push!(parts, try_call(() -> string(items)))
             push!(parts, try_call(() -> string(Any[items, 1])))
         end
@@ -342,6 +333,27 @@ write_for_julia(text) = replace(text, "function size(" => "function Base.size(")
     for is_direct in (false, true)
         @test find_differences(compile_program(string(LIST_LIBRARY, "\n", TEXT_FUNCTIONS, LIST_PROGRAM); is_direct), write_for_julia(TEXT_FUNCTIONS * LIST_PROGRAM), calls) == []
     end
+end
+
+# Julia has a method for each array that throws a `CanonicalIndexError`, and Giulia does not have it, so the run ends with this reason.
+@testset "the print of a list without a method for its items ends the run" begin
+    program = """
+        struct Named <: AbstractVector{Int}
+            count::Int
+        end
+        function Base.size(items::Named)
+            return (items.count,)
+        end
+        function Base.getindex(items::Named, name::Symbol)
+            return items.count
+        end
+        function run_print(text::String)
+            items = Any[Named(length(text))]
+            return string(items[1])
+        end
+        """
+    results = run_calls(compile_program(program), ["run_print" => text for text in ("", "ab")])
+    @test [result.text for result in results] == ["Int64[]", "Giulia has no `getindex` of `Named` and `Int64` yet, and Julia has one"]
 end
 
 @testset "the compiler knows the type of the result" begin
