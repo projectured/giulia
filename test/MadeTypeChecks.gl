@@ -1,5 +1,6 @@
 # Checks of the types that only a run makes, such as `Wrap{Float64}` for a value that the compiler does not know, in a program that changes itself. The program is `ChangingProgram.gl`, and the helpers are
 # those of `ChangeChecks.gl`. `MadeTypeChangeTest.jl` builds the program, and `run_made_type_checks` runs each check in a copy of the process.
+# One check is about the questions for a function without a method.
 
 # Two structs with type parameters. The program makes `Wrap{Float64}` and `Two{Float64,Bool}`, and no text of it names them, so only the run makes these types.
 const WRAP_TEXTS = ["struct Wrap{T}\n    value::T\nend", "@noinline function wrap(value::T) where {T}\n    return Wrap{T}(value)\nend",
@@ -16,7 +17,7 @@ const WRAP_PICTURE = "Wrap{Float64}(2.5) Wrap{Float64}(4.5) true"
     good = get_new_code().edited
     cells = [make_level_cell()]
     check_text(call_cell(cells[1]), WRAP_PICTURE)
-    check_text(get_refusal(make_version(text)), refusal)
+    check_text(get_refusal(make_version(text)), name_struct_refusal(refusal, good))
     check_text(string(get_new_code().versions[get_new_code().now].program == good), "true")
     check_text(find_wrong_code(), "")
     push!(cells, make_level_cell())
@@ -57,6 +58,25 @@ function check_field_type_of_made_type()
     return check_refused_form("struct Wrap{T}\n    value::Any\nend", "the struct Wrap has other fields", write_structs_again)
 end
 
+# An edit comes on top of the one before, also when the program did not change to that one. So the next edit of another function is refused for the same reason, and an edit that does what the message says is
+# accepted with both. The list `modified` has each function with other machine code, such as `describe_shape` with its copy of `get_scale`, and no block of the compiler, such as the calls of `Wrap`.
+function check_edit_after_refusal()
+    good = change_to_text(join_texts(WRAP_TEXTS, "\n\n"))
+    cells = [make_level_cell()]
+    check_text(call_cell(cells[1]), WRAP_PICTURE)
+    refusal = name_struct_refusal("the struct Wrap has other fields", good)
+    edit = edit_program("struct Wrap{T}\n    value::Any\nend")
+    check_text(join_texts(edit.modified, "; "), "")
+    check_text(get_refusal(edit.version), refusal)
+    check_text(get_refusal(make_version(OTHER_SCALE)), refusal)
+    check_text(draw_picture(), FIRST_PICTURE)
+    edit = edit_program(WRAP_TEXTS[1])
+    check_text(join_texts(edit.modified, "; "), "describe_shape(Circle); get_scale()")
+    change_and_check(edit.version)
+    check_text(draw_picture(), "circle 7.5, square 4, red, green, work 11")
+    return check_text(call_cell(cells[1]), WRAP_PICTURE)
+end
+
 # An edit that leaves the fields is accepted, and the old values stay good: another name of the type parameter, another method and another constructor, and a struct with a type parameter more that is new.
 function check_good_edits_of_made_type()
     change_to_text(join_texts(WRAP_TEXTS, "\n\n"))
@@ -93,7 +113,7 @@ function check_form_after_way_back()
     cells = [make_level_cell()]
     other = make_version("struct Wrap{T}\n    value::Any\nend")
     change_and_check(first)
-    check_text(get_refusal(other), "the struct Wrap has other fields")
+    check_text(get_refusal(other), name_struct_refusal("the struct Wrap has other fields", wrapped))
     check_text(call_cell(cells[1]), WRAP_PICTURE)
     change_and_check(wrapped)
     return check_text(call_cell(make_level_cell()), WRAP_PICTURE)
@@ -131,9 +151,9 @@ function check_types_around_made_type()
     good = get_new_code().edited
     cells = [make_level_cell()]
     check_text(call_cell(cells[1]), "Coat{Inner}(Inner(3))")
-    check_text(get_refusal(make_version("struct Coat{T}\n    value::T\nend")), "the type Coat has other types above it")
+    check_text(get_refusal(make_version("struct Coat{T}\n    value::T\nend")), name_struct_refusal("the type Coat has other types above it", good))
     check_text(call_cell(cells[1]), "Coat{Inner}(Inner(3))")
-    check_text(get_refusal(make_version("struct Coat{T} <: Cover{T}\n    value::T\nend\n\nstruct Inner\n    size::Int\n    count::Int\n    Inner(size) = new(size, 1)\nend")), "the struct Inner has other fields")
+    check_text(get_refusal(make_version("struct Coat{T} <: Cover{T}\n    value::T\nend\n\nstruct Inner\n    size::Int\n    count::Int\n    Inner(size) = new(size, 1)\nend")), name_struct_refusal("the struct Inner has other fields", good))
     return check_text(call_cell(cells[1]), "Coat{Inner}(Inner(3))")
 end
 
@@ -142,7 +162,7 @@ function check_made_type_of_new_code()
     change_to_text("struct Wrap{T}\n    value::T\nend\n\n@noinline function wrap(value::T) where {T}\n    return Wrap{T}(value)\nend\n\n@noinline function hide_any(value)::Any\n    return value\nend")
     cells = Cell[]
     check_text(run_text("begin\n    value = wrap(hide_any(2.5))\n    push!(cells, Cell(() -> string(value, value.value)))\n    cells[1].compute()\nend", cells, 0), "Wrap{Float64}(2.5)2.5")
-    check_text(get_refusal(make_version("struct Wrap{T}\n    value::Any\nend")), "the struct Wrap has other fields")
+    check_text(get_refusal(make_version("struct Wrap{T}\n    value::Any\nend")), name_struct_refusal("the struct Wrap has other fields", get_version_of_now()))
     check_text(call_cell(cells[1]), "Wrap{Float64}(2.5)2.5")
     change_to_text("struct Wrap{T}\n    value::T\nend")
     return check_text(call_cell(cells[1]), "Wrap{Float64}(2.5)2.5")
@@ -215,9 +235,50 @@ function check_constructor_of_made_type()
     return check_text(run_text(make, cells, 0), "Wrap{Float64}(-1.5)")
 end
 
-const MADE_TYPE_CHECKS = Any[check_added_field_of_made_type, check_struct_alone_of_made_type, check_removed_field_of_made_type, check_field_type_of_made_type, check_good_edits_of_made_type,
+# A call of the value of a function without a method goes on with the last version, so the answers about such a call say this too. `late_note` has its task in new code, which waits while the method goes away.
+function check_questions_of_deleted_function()
+    question = "string(get_note === cells[1].compute, cells[1].compute(), applicable(get_note), applicable(cells[1].compute, 1), hasmethod(cells[1].compute, Tuple{}))"
+    cells = [make_note_cell()]
+    change_and_check(delete_definition("get_note()"))
+    check_text(run_text(question, cells, 0), "truea notetruefalsetrue")
+    started = change_to_text("""
+        @noinline late_note(value::Any) = "late"
+
+        @noinline function hold_late(gate::Gate)
+            cell = Cell(late_note)
+            first = cell.compute(1)
+            wait_for_gate(gate)
+            return string(first, " ", cell.compute(1), " ", applicable(cell.compute, 1), " ", applicable(cell.compute))
+        end
+
+        @noinline function start_late(cells::Vector{Cell})
+            gate = Gate(false)
+            push!(cells, Cell(late_note))
+            push!(cells, Cell(gate))
+            push!(cells, Cell(@async hold_late(gate)))
+            yield()
+            return length(cells)
+        end
+        """)
+    call = "string(cells[2].compute(1), applicable(cells[2].compute, 1), applicable(cells[2].compute))"
+    check_text(run_text("start_late(cells)", cells, 0), "4")
+    deleted = delete_definition("late_note(Any)")
+    change_and_check(deleted)
+    check_text(run_text(call, cells, 0), "latetruefalse")
+    check_text(run_text("open_gate(cells[3].compute::Gate, cells[4].compute::Task)", cells, 0), "late late true false")
+    for version in [started, deleted]
+        change_and_check(version)
+        check_text(run_text(call, cells, 0), "latetruefalse")
+    end
+    # A new method takes the place of the one that is gone.
+    change_to_text("@noinline late_note(text::String) = text")
+    check_text(run_text("cells[2].compute(1)", cells, 0), "no method")
+    return check_text(run_text("string(cells[2].compute(\"new\"), applicable(cells[2].compute, 1), applicable(cells[2].compute, \"new\"))", cells, 0), "newfalsetrue")
+end
+
+const MADE_TYPE_CHECKS = Any[check_added_field_of_made_type, check_struct_alone_of_made_type, check_removed_field_of_made_type, check_field_type_of_made_type, check_edit_after_refusal, check_good_edits_of_made_type,
                              check_renamed_made_type, check_form_after_way_back, check_fields_of_made_type, check_type_of_old_closure, check_types_around_made_type,
-                             check_made_type_of_new_code, check_calls_of_made_type, check_calls_of_new_code, check_question_about_new_call, check_constructor_of_made_type]
+                             check_made_type_of_new_code, check_calls_of_made_type, check_calls_of_new_code, check_question_about_new_call, check_constructor_of_made_type, check_questions_of_deleted_function]
 
 function run_made_type_checks()
     run_checks(MADE_TYPE_CHECKS)

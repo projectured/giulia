@@ -46,7 +46,7 @@ Another agent can edit the branch with `giulia set` at the same time. The proces
 
 | Field of `ProgramEdit` | What it has |
 | --- | --- |
-| `version` | the program with the edits of this process |
+| `version` | the program with the edits of this process. An edit comes on top of the one before, also when `change_program` refused that one; [its message](program-change.md#when-the-program-can-not-change) says what the next edit must do |
 | `merged` | the program of the branch, when it also has edits of others, or 0 |
 | `branch` | the branch, or `""` when no edit changed anything yet |
 | `taken` | the definitions that others changed and that this version has for the first time |
