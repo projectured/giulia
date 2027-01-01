@@ -959,6 +959,21 @@ function has_end_inside(node::Node, first::Int)::Bool
     return false
 end
 
+# Whether an `end` in a value has no index of its own in this value: `a + end` has one, and in `items[end]` the `end` belongs to `items`.
+function has_end_without_index(node::Node)::Bool
+    if node.kind == NODE_LAST_INDEX
+        return true
+    elseif node.kind == NODE_INDEX
+        return has_end_without_index(node.children[1])
+    end
+    for index in get_first_own_child(node):length(node.children)
+        if has_end_without_index(node.children[index])
+            return true
+        end
+    end
+    return false
+end
+
 # Whether a node of a kind is in a node.
 function has_node_kind(node::Node, kind::Int)::Bool
     if node.kind == kind

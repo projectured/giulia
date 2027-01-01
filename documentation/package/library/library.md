@@ -698,7 +698,7 @@ end
 
 - **The type of the array can be open.** Each function has a type parameter for the items, so the run selects the method for `isempty(value)` with a `value::Any`. An array of an exact type makes the call faster.
 - **`item in items` compares with `other == item`,** as Julia does. So it calls the `==` of the program for its structs, two values without such a method are equal when `===` says it, `1 in [1.0]` is `true`, and a `NaN` is
-  in no array and in no tuple. The language has no `missing`, so the answer is always a `Bool`. The type of `item` can be open too.
+  in no array and in no tuple. The answer is always a `Bool`: [the run ends](#missing) where Julia gives `missing`. The type of `item` can be open too.
 - **`sort!` keeps the places of two items that are equal in the order,** also with `rev = true`, as in Julia. How often it calls `lt` and `by` differs from Julia.
 - **An argument with a type makes a closure faster:** `any((entry::Entry) -> entry.place > 3, entries)` takes no measurable time beside the loop. Without the type, each item gets a box.
 - **`Vector{T}(items)` makes a new array of the type `Vector{T}`** from each list, as `Vector{Any}([1, 2])` and `Vector{Float64}(1:3)`. It changes each item to the type `T`, and throws a `MethodError` for an item that has no such value.
@@ -708,7 +708,7 @@ end
 - **`circshift(items, count)`** moves each item `count` places to the end, and the items that pass it start again at the first place: `circshift([1, 2, 3], 1)` is `[3, 1, 2]`. A count below 0 moves them to the start.
 - **`permute!(items, places)`** puts the items in another order, as `items .= items[places]` in Julia: `permute!(["b", "a"], [2, 1])` is `["a", "b"]`. A place that the list does not have throws a `BoundsError`
   before an item moves. One place alone gives its item to all places, as in Julia, and each other wrong count of places throws a `DimensionMismatch`.
-- **What is missing:** `resize!` to a longer array of texts, structs or open values, which is an `ErrorException`; `resize!` of an array that has no item at all and whose type has no `nothing`, such as `Vector{String}(undef, 3)`, which is an `UndefRefError`; `in(items)`, which the compiler refuses; `checkbounds` with two places or with a list of the type `Bool`; and `findfirst` for a tuple, a set or a dictionary.
+- **What is missing:** `resize!` to a longer array of texts, structs or open values, which is an `ErrorException`; `resize!` of an array that has no item at all and whose type has no `nothing`, such as `Vector{String}(undef, 3)`, which is an `UndefRefError`; `checkbounds` with two places or with a list of the type `Bool`; and `findfirst` for a tuple, a set or a dictionary.
 
 ## The functions for each list
 
@@ -924,7 +924,7 @@ end
   stay in the array, and an item of a tuple that does not fit changes nothing. Both are as in Julia.
 - **`filter!`, `append!` and `pushfirst!` change the array while they read it** in the order of Julia, so a test that throws, `append!(items, items)` and a loop that reads the array give what Julia gives.
 - **`==(x)` gives a `Fix2`,** as in Julia: a struct with the function `f` and the second value `x`, and `test isa Function` is `true` for it. A call needs 1 ns. The five other comparisons and `isequal` do the same.
-  `in(items)` is such a function too, as in `any(in(names), words)`.
+  `in(items)` is such a function too, as in `any(in(names), words)`. It also takes [a rule without brackets](#the-rules-without-brackets), as in `filter(in(2x for x in sizes), widths)`, and `isequal(action)` takes a closure of the method that calls it.
   `Fix1(f, x)` holds the first value of the call. A program writes both names without `Base`, and `test isa Fix2` asks for the type.
 - **`prevpow` counts with whole numbers.** Julia uses a logarithm for each base but 2, so `prevpow(8, typemax(Int))` is negative there. The one of the library gives the right power, 8^20.
 - **Two `Some` are equal** when their values are equal, by `==` or by `isequal`. So `Some([1])` and `Some([1.0])` are equal, and are one key of a dictionary.
@@ -949,7 +949,8 @@ What differs from Julia, and what is missing:
 - **`nonmissingtype(T)`** gives the type without `Missing`: `Int` for `Union{Missing,Int}`, and `Union{}` for `Missing`.
 - **`skipmissing(items)`** gives the items of a list that are not `missing`, for a loop, for `collect`, for `eltype` and for `isempty`. It makes no new list, and an item of a loop over a `Vector{Union{Missing,Int}}` has the type `Int`.
 - **`min`, `max`, `minimum`, `maximum` and `extrema`** give `missing` in Julia when one of two different values is `missing`, so [the run ends](../compiler/language.md#missing-a-value-that-is-not-known). `argmin` gives the place of the first `missing`, as in Julia.
-- **What is missing:** `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum` and `maximum` of a `skipmissing`, and `coalesce` with more than four values.
+- **What is missing:** `in` and `==(x)` where Julia gives `missing`: `2 in [1, missing]`, `missing in [1]` and `any(==(2), [1, missing])` stop the run with an error that names `==`, and `1 in [1, missing]` is `true`;
+  `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum` and `maximum` of a `skipmissing`, and `coalesce` with more than four values.
 
 ## The methods of `convert`
 

@@ -651,6 +651,8 @@ function read_operator!(lexer::Lexer)
         name = find_number(lexer.names, get_text_part(lexer.text, start, start + size - 1))
         # Julia reads `a *==(b)` as `a * ==(b)`: an assignment such as `*=` has no `=` after it. But `:==` is `:=` and `=`.
         is_split = name > NAME_ASSIGN && name < NAME_TILDE && peek(lexer, 0) != 58 && peek(lexer, size) == 61
+        # No arrow has a dot before it: `a .->` is `a .- >`, with the function `>` as its second value.
+        is_split = is_split || kind == TOKEN_DOTTED_SIGN && name == NAME_ARROW
         if name >= FIRST_SIGN && name <= LAST_SIGN && !is_split
             lexer.place = start + size
             add_token!(lexer, kind, name, first, lexer.line)
