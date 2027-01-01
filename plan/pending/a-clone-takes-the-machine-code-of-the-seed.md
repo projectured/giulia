@@ -91,14 +91,24 @@ passes: one in the start and two in `write-seed`. With a seed of another version
 
 - [x] **Step 1: the file.** `write-seed` writes `blocks`, and a second `write-seed` gives the same bytes. *Done when* the file of a small server has each block of its store.
   **Done on 2027-01-01:** [SeedBlocks.gl](../../server/SeedBlocks.gl). The file also has the version of LLVM and one hash of all texts.
-- [ ] **Step 2: the start.** `make_blocks` takes the blocks of the seed for the general processor. **Built:** the store of the process has the blocks (`seed_blocks`), and only the first round fills this field. The start writes a line with the count of the
-  blocks and the versions of LLVM, and [make-seed.sh](../../server/make-seed.sh) makes the seed with LLVM 22 (two conditions of the coordinator). Open: the new seed. *Done when* a clone with a seed that fits calls LLVM for no function, and its store has the bytes of a store that LLVM filled.
+- [x] **Step 2: the start.** `make_blocks` takes the blocks of the seed for the general processor. **Built:** the store of the process has the blocks (`seed_blocks`), and only the first round fills this field. The start writes a line with the count of the
+  blocks and the versions of LLVM, and [make-seed.sh](../../server/make-seed.sh) makes the seed with LLVM 22 (two conditions of the coordinator). **Done on 2027-01-02:** with a seed of this source, the first start takes all 7,365 blocks from it. The seed in git comes at the end of the join. *Done when* a clone with a seed that fits calls LLVM for no function, and its store has the bytes of a store that LLVM filled.
 - [x] **Step 3: the tests** for C1, C2 and C3, each one red without its rule. **Built:** [SeedBlocksTest.gl](../../test/SeedBlocksTest.gl) and [SeedBlocksTest.jl](../../test/SeedBlocksTest.jl), both green, 8 % of the limit. The first one checks the processor and its features,
   because no setting changes the general processor.
   **Done on 2027-01-02:** without a change the five tests of `SeedBlocksTest.gl` pass. Each of six changes takes one rule away, and at least one test is then red: the version of LLVM, the code that makes a block, the name of the processor, its
   features, the text, and the check of the file.
 - [x] **Step 4: the documents:** decisions 81, 82 and 391, [seed.md](../../documentation/package/server/seed.md), build-guide.md and testing-guide.md.
-- [ ] **Step 5: the measures** of C5, and one `exact`. The row "the seed in git" passes its step of 5 % with the agreement of the user.
+- [ ] **Step 5: the measures** of C5, and one `exact`. The row "the seed in git" passes its step of 5 % with the agreement of the user. *Open:* `exact`, which the join measures one time for all its parts, and the first start with 12 processors.
+  The first start on 2027-01-02, c58869ede against a30ae0fc0 with a seed of its source, LLVM 22, the middle of three starts each, at a load of 17 on 32 processors:
+
+  | | Before | With the blocks of the seed |
+  | --- | --- | --- |
+  | 4 processors, until the server is ready | 20.9 s | 8.3 s |
+  | 4 processors, the time of all processors together | 61.3 s | 9.3 s |
+  | `CloneTest`, in percent of its limit of 490 G instructions | 99 % | 30 % |
+  | the same with another version of LLVM, so no block fits | 99 % | 102 % |
+
+  The last row is over the limit. `CloneTest` takes LLVM 22, so this occurs only on a computer that does not have this version. 32 processors were not measured: the other work of the computer needed them.
 
 ## 5. What can go wrong
 
