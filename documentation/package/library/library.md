@@ -54,6 +54,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `is_id_start_char`, `is_id_char` | a `Char`: whether a name in a program can start with it, and whether it can stand behind the start. Both are `false` for a character that `isvalid` refuses. |
 | | `ismalformed`, `isoverlong` | a `Char`: whether its bytes are no form of UTF-8, and whether they are more than its code point needs |
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
+| [library/grapheme.gl](../../../library/library/grapheme.gl) | `isgraphemebreak!` | a state and two characters that stand behind each other: [whether a new letter starts](#where-a-new-letter-starts) between them. Julia has it in `Base.Unicode` and does not export it. |
 | [library/operator.gl](../../../library/library/operator.gl) | `isoperator` | a `Symbol` or a text: whether it is an operator of the parser of Julia. Julia does not export this name and the next one. |
 | | `operator_precedence` | a `Symbol`: 1 to 17 for an operator between two values, from `=` to `.`, and 0 for each other name |
 | [library/version.gl](../../../library/library/version.gl) | `VersionNumber` | [the version of a program or of a package](#the-versions) from one, two or three numbers, from three numbers and the parts of a pre-release and of a build, from a tuple with these values, or from a text |
@@ -412,6 +413,25 @@ equal to `σ` and `ς`. The same script writes these tables from the answers of 
 - **The form:** a table is a list of ranges in their order, and each number has five digits. So `find_table_entry` halves the table until one entry is left, and it reads the text in its place. ASCII needs no table.
 - **The test** compares each number up to 2,097,151 with Julia. The last code point of Unicode is 1,114,111, and Julia answers for the numbers above it too. When a new version of Julia knows more characters, the
   test fails, and the script writes the tables again.
+
+## Where a new letter starts
+
+What a person sees as one letter can have more than one character: an `e` with an accent behind it, the two characters of a flag, or a family of three people. `isgraphemebreak!(state, one, other)` says
+whether a new letter starts between two characters that stand behind each other:
+
+```julia
+state = Ref(Int32(0))
+isgraphemebreak!(state, 'e', '\u0301')       # false: the accent belongs to the `e`
+isgraphemebreak!(state, '\u0301', 'a')       # true
+```
+
+- **The state** keeps what the characters before the two say, so a loop over a text needs one state for the whole text. It starts with `Ref(Int32(0))`, and its numbers are those of Julia. A start with
+  `Ref(Int32(1))` is right too when the first character is a letter or a digit of ASCII.
+- **A character that is not valid** is a letter of its own, and the state starts again behind it.
+- **The rules** are those of Unicode (UAX 29) in the version of Julia. A table of 8.2 KB has the class of each character, from [the script of the other tables](#the-tables-of-characters). An executable that
+  calls the function gets 11.3 KB larger.
+- **The comparison:** the results and the states are those of stock Julia for each code point behind a letter, and for 3,000,000 random series of seven characters.
+- **What is missing:** `graphemes(text)` and `isgraphemebreak(one, other)`.
 
 ## The versions
 

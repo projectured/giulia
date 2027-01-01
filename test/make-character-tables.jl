@@ -1,6 +1,7 @@
 # Writes the tables of characters of the library. Those of `library/character.gl` come from the functions of Julia: which characters are letters, which ones have no width or a
 # double width, the other case of a character, which ones are large or small letters, which ones a name can have, and the category of each one. Those of `library/pattern.gl` come from the regular expressions of Julia, whose
-# library PCRE2 has other tables: the kind of each character, and which characters are equal without the case. That of `library/operator.gl` comes from the parser of Julia: how strong each operator binds. Run it with the version of Julia that the tests compare with, and give the output to the
+# library PCRE2 has other tables: the kind of each character, and which characters are equal without the case. That of `library/grapheme.gl` comes from `isgraphemebreak!` of Julia: which
+# characters belong to the letter before them. That of `library/operator.gl` comes from the parser of Julia: how strong each operator binds. Run it with the version of Julia that the tests compare with, and give the output to the
 # branch `library` of a store:
 #
 #   julia test/make-character-tables.jl | store/giulia set library --from <program>
@@ -102,6 +103,20 @@ function make_operator_classes()
     return join(string(write_number(code), '0' + classes[code+1]) for code in 1:0x1ffff if classes[code+1] != classes[code])
 end
 
+"""
+The classes of the characters for `isgraphemebreak!`: each code point where the class changes, with a digit for the class from there on. The state behind `a` and a character has the class and 256 times the part
+in the scripts of India. The digit is the class and 20 times this part. The Korean syllables have the class of most characters here, because a rule gives theirs.
+"""
+function make_grapheme_classes()
+    function get_digit(code)
+        state = Ref(Int32(0))
+        0xac00 <= code <= 0xd7a3 || Base.Unicode.isgraphemebreak!(state, 'a', Char(code))
+        return state[] == 0 ? 1 : (state[] & 255) + 20 * (state[] >> 8)
+    end
+    digits = map(get_digit, 0:LAST_CODE)
+    return join(string(write_number(code), '0' + digits[code+1]) for code in 0:LAST_CODE if code == 0 || digits[code+1] != digits[code])
+end
+
 print("""
     # group library/character.gl
 
@@ -135,6 +150,12 @@ print("""
 
     # Where the category of the characters changes. An entry has 5 digits for a code point and one digit for the category of the characters from there on, in the numbers of `category_code`.
     const CATEGORIES = "$(make_categories())"
+
+    # group library/grapheme.gl
+
+    # Where the class of the characters for `isgraphemebreak!` changes. An entry has 5 digits for a code point and one digit for the characters from there on: the class, and 20 times their part in the scripts of India.
+    # `test/make-character-tables.jl` writes the table from the answers of Julia.
+    const GRAPHEME_CLASSES = "$(make_grapheme_classes())"
 
     # group library/pattern.gl
 
