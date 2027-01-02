@@ -84,8 +84,9 @@ ByteBufferTest	104
 ByteTextTest	39
 CallWithoutEndTest	50
 CallableStructMergeTest	7
+CalledTypeListTest	44
 CalledTypeServerTest	72
-CalledTypeTest	106
+CalledTypeTest	62
 CartesianIndexTest	52
 ChainOrderTest	58
 ChangeItselfTest	29
@@ -229,9 +230,10 @@ LogTest	68
 LongListCallTest	71
 LowBitsTest	79
 MacroServerTest	15
+MadeTypeCallTest	84
 MadeTypeChangeTest	121
 MadeTypeDescriptionTest	24
-MadeTypeTest	173
+MadeTypeTest	89
 ManyAgentsTest	34
 MatrixFormTest	173
 MatrixItemsTest	82

@@ -426,6 +426,8 @@ A test file starts with the names of the helper files that it uses, for example
 | `CompilerMerge.jl` | a program that takes the compiler from the branch `giulia-compiler`, for `RunCodeProgramTest` and for the store with the merge |
 | `PreparedMerge.jl` | the store with this program after the merge, for `RunCodeBuildTest` and `NewValueTest` |
 | `OpenPartPrograms.jl` | the library and the comparison with stock Julia for the two files about the use of a name of an open value, `OpenPartTest` and `OpenPartTypeTest` |
+| `MadeTypePrograms.jl` | the types, the values and the print of a value with its type for the two files about the types that a run makes, `MadeTypeTest` and `MadeTypeCallTest` |
+| `CalledTypePrograms.jl` | the types, the callers and the comparison with stock Julia for the two files about the call of a type as a value, `CalledTypeTest` and `CalledTypeListTest` |
 | `StepProcess.jl`, `StepSamples.c` | the run process that stops after each instruction, and compares the list of a sample with the calls and the returns that ran |
 | `MemorySearch.c` | a process without a program that leaves the addresses of dead values on the stack and searches. `MemorySearchTest.jl` compiles it with `build_test_process` of `StepProcess.jl` |
 | `SlotComparison.jl` | random methods with type parameters: two of them have one slot when stock Julia finds their types equal |
