@@ -135,6 +135,10 @@ edit_program("function get_step()\n    return 7\nend"; from = 415)
 - **A record of such an edit names the whole compiler.** A server knows [which functions of the compiler](../compiler/questions.md) made an answer, and a program does not. So the next version of Giulia computes these answers again.
 - **The answers of the server hold in the program,** because both have the same compiler. So an edit computes what `giulia set` computes, and no answer only because the server made it. When a server of another
   version made the check of a program, the edit compares each answer again.
+- **The process keeps the questions with a fault of its last edit.** An edit compares the errors of the new version with those of the program before. The store has one list of all questions whose answer had a fault
+  at some time, and a large program can have tens of thousands of them. Most edits start from the version that the last edit made. So an edit asks only the questions that the process kept, and after its write also the
+  questions that it wrote, because each other question has the answer of the program before. What the process keeps holds for one check of the store, which no write changes, and only until a `collect`. An edit that
+  starts from another program, such as one with the work of another agent, reads the list of the store.
 
 ## The tests
 
@@ -144,4 +148,4 @@ edit_program("function get_step()\n    return 7\nend"; from = 415)
 | [QuestionChecks.gl](../../../test/QuestionChecks.gl) | the questions: each command that is refused, a question after an edit, no write into the store, a version with an error of another agent, and the two cases without a right check. [ProgramQuestionTest.jl](../../../test/ProgramQuestionTest.jl) runs them |
 | [ReachedErrorChecks.gl](../../../test/ReachedErrorChecks.gl) | an error of another agent in the branch: the refused edit and the refused change, the repair from inside, and an error that the program does not reach. [ReachedErrorTest.jl](../../../test/ReachedErrorTest.jl) runs them |
 | [ChangeChecks.gl](../../../test/ChangeChecks.gl) | the hook, a stop at each moment of an edit, and a stop after another agent built on the edit |
-| `own-edits` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 200 random edits give the definitions and the answers of the check that `giulia set` gives, and no edit goes away while other agents edit the same branch |
+| `own-edits` of [run-comparisons.jl](../../../test/run-comparisons.jl) | 200 random edits give the definitions and the answers of the check that `giulia set` gives, and no edit goes away while other agents edit the same branch. After each edit, and after each refused one, the kept questions with a fault are those that the store gives for the program. Some edits come after a `collect`, and another agent makes and repairs errors |
