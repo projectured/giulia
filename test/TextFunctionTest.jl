@@ -225,12 +225,20 @@ const STYLE_CALLS = [["style_values(io -> printstyled(io, \"ab\", 1; color = $co
                       for values in ("\"\"", "\"\\n\"", "\"a\\n\\nb\\n\"", "'\\n', 1.5, :a", "[1, 2], nothing", "String(UInt8[0x61, 0xff, 0x0a, 0xc3])", "Torn(1)", "open_value(\"é\")")];
                      ["style_values(io -> printstyled(io), true)", "sprint(io -> printstyled(io, 1.23456789; color = :red); context = :compact => true)", "string(printstyled(IOBuffer(), 1))"]]
 
+# A `Ref` without a value, and the same one after a write. Stock Julia has another word for the type, so the texts start at the braces.
+const REFERENCE_BODY = """
+    reference = Ref{String}()
+    empty = sprint(show, reference)
+    reference[] = "a"
+    filled = sprint(show, reference)
+    return string(empty[findfirst('{', empty):end], " ", filled[findfirst('{', filled):end])"""
+
 @testset "the bytes, the lines and the parts of a text" begin
     bodies = [[write_text_body(call, texts) for call in TEXT_CALLS for texts in TEXT_LISTS]; write_body.([BYTE_CALLS; CHARACTER_CALLS]); COUNT_BODIES; PLACE_BODIES; LARGE_PART_BODY]
     @test compare_bodies(CALL_LIBRARY * read_groups("codeunits.gl", "eachsplit.gl"), "function open_count(count::Integer)::Integer\n    return count\nend\n", bodies; julia_head = "using Base: ismalformed, isoverlong\n", forget = forget_differences) == []
 end
 
-@testset "the search with a function that waits for its text, the places of a text, and the keys and the styles of an output" begin
-    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; CHARACTER_SEARCH_BODIES; CHARACTER_SPLIT_BODIES; INDEX_BODY; PRINT_BODY; write_body.([KEY_CALLS; STYLE_CALLS])]
+@testset "the search with a function that waits for its text, the places of a text, the keys and the styles of an output, and the text of a `Ref`" begin
+    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; CHARACTER_SEARCH_BODIES; CHARACTER_SPLIT_BODIES; INDEX_BODY; PRINT_BODY; REFERENCE_BODY; write_body.([KEY_CALLS; STYLE_CALLS])]
     @test compare_bodies(CALL_LIBRARY, OUTPUT_TEXT * STYLE_TEXT, bodies) == []
 end
