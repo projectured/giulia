@@ -12,8 +12,8 @@ using Mmap, Sockets
 "The place of each number that the tests and `KillAtCall.c` share."
 @enum OrderPlace ORDER = 1 TARGET CALL DONE PROCESS KILLED_CALL COUNT FOUND FINISHED PARTNER SECOND
 
-"Whether the partner of the target gets the signal too, as `KillAtCall.c` says: the process that made the target, or the copy that a holder made for the request."
-@enum PartnerKill NO_PARTNER = 0 PARTNER_AFTER PARTNER_BEFORE
+"Whether the partner of the target gets the signal too, as `KillAtCall.c` says: the process that made the target, or the copy that a holder made for the request. `PARTNER_IN_FORK` gives it the signal when it makes its next process."
+@enum PartnerKill NO_PARTNER = 0 PARTNER_AFTER PARTNER_BEFORE PARTNER_IN_FORK
 
 const KILL_CASES = [
     "read" => HOLDER,             # the holder answers `show`
