@@ -19,10 +19,14 @@ Base.string(search::LibrarySearch) = search.find_path()
 # The whole suite of the tests passed with each of these versions.
 const LLVM_VERSIONS = 20:23
 
+"The first number of the version of LLVM that made the seed in git."
+read_seed_llvm_number() = parse(Int, first(split(read(joinpath(@__DIR__, "..", "seed", "llvm-version"), String), '.')))
+
 """
-The path of the newest LLVM library of the system, or the one that the variable `GIULIA_LLVM` names. `versions` are those that fit.
+The path of the LLVM library that the variable `GIULIA_LLVM` names, or of the version `best` of the system, or of its newest version. `versions` are those that fit. Without the variable, a server in the
+language takes the same one, because its first start takes the machine code of the seed.
 """
-function find_llvm(chosen_path::String = get(ENV, "GIULIA_LLVM", ""); versions = LLVM_VERSIONS)
+function find_llvm(chosen_path::String = get(ENV, "GIULIA_LLVM", ""); versions = LLVM_VERSIONS, best = read_seed_llvm_number())
     range = "from $(first(versions)) to $(last(versions))"
     if !isempty(chosen_path)
         version = try
@@ -33,12 +37,13 @@ function find_llvm(chosen_path::String = get(ENV, "GIULIA_LLVM", ""); versions =
         version.major in versions || throw(LibraryException("GIULIA_LLVM names the version $version of LLVM, and Giulia works with a version $range"))
         return chosen_path
     end
-    for number in reverse(versions), path in ("libLLVM-$number.so", "libLLVM.so.$number.1")
+    for number in [filter(==(best), versions); reverse(versions)], path in ("libLLVM-$number.so", "libLLVM.so.$number.1")
         library = Libdl.dlopen(path; throw_error = false)
         library !== nothing && read_llvm_version(library).major == number && return path
     end
     throw(LibraryException("the system has no library of LLVM with a version $range; install one, which Ubuntu has in the packages " *
-                           "libllvm$(first(versions)) to libllvm$(last(versions)), or put the path of the library into the variable GIULIA_LLVM"))
+                           "libllvm$(first(versions)) to libllvm$(last(versions)), or put the path of the library into the variable GIULIA_LLVM" *
+                           (best in versions ? ". The best one is libllvm$best, which made the code of this server" : "")))
 end
 
 function read_llvm_version(library::Ptr{Cvoid})

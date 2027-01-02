@@ -24,6 +24,12 @@ end
     @testset "a library that the system has" begin
         path = find_llvm("")
         @test find_llvm(path) == path && Giulia.read_llvm_version(Libdl.dlopen(path)).major in LLVM_VERSIONS
+        # The version that made the seed comes first, and then the newest one. A chosen library is stronger.
+        numbers = filter(number -> Libdl.dlopen("libLLVM-$number.so"; throw_error = false) !== nothing, LLVM_VERSIONS)
+        find_number(best) = Giulia.read_llvm_version(Libdl.dlopen(find_llvm(""; best))).major
+        @test map(find_number, numbers) == numbers && find_number(19) == maximum(numbers)
+        @test find_number(Giulia.read_seed_llvm_number()) == Giulia.read_llvm_version(Libdl.dlopen(path)).major
+        @test all(number -> find_llvm(path; best = number) == path, numbers)
         @test Libdl.dlopen(find_sqlite()) != C_NULL
     end
 
@@ -31,6 +37,7 @@ end
         @test get_message(() -> find_llvm(""; versions = 90:91)) ==
               "the system has no library of LLVM with a version from 90 to 91; install one, which Ubuntu has in the packages libllvm90 to libllvm91, " *
               "or put the path of the library into the variable GIULIA_LLVM"
+        @test endswith(get_message(() -> find_llvm(""; versions = 90:91, best = 90)), " into the variable GIULIA_LLVM. The best one is libllvm90, which made the code of this server")
         @test startswith(get_message(() -> find_llvm("/no/such/file")), "GIULIA_LLVM names no library of LLVM: could not load library \"/no/such/file\"")
         @test startswith(get_message(() -> find_llvm(find_sqlite())), "GIULIA_LLVM names no library of LLVM: could not load symbol \"LLVMGetVersion\"")
         @test contains(get_message(() -> find_llvm(find_llvm(""); versions = 90:91)), r"^GIULIA_LLVM names the version \d+\.\d+\.\d+ of LLVM, and Giulia works with a version from 90 to 91$")

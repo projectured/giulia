@@ -67,7 +67,7 @@ call of `advance` waits for one event with `epoll`.
 
 `make_state` does this work in this order:
 
-1. It takes a limit of at most 16,384 open files, because an event has 14 bits for the number of a file, and opens the newest LLVM of the system with `RTLD_GLOBAL`, so each copy shares the library.
+1. It takes a limit of at most 16,384 open files, because an event has 14 bits for the number of a file, and opens [the LLVM that made its code](seed.md#the-version-of-llvm) with `RTLD_GLOBAL`, so each copy shares the library.
 2. It takes the lock file `lock` of the folder. When another server has the store open, it ends with a message that says so.
 3. It copies its own program to the file `giulia` of the folder, through `giulia.new`, when the folder has another one.
 4. It makes the store ready ([OpenProgram.gl](../../../server/OpenProgram.gl)), and it does the rounds of a first start of a clone ([seed.md](seed.md)). Then it removes the variables of the start from its environment, because a program that it runs gets this environment. It writes a warning when the server needs another version of `giulia`.
@@ -378,7 +378,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | `GIULIA_INSTANCE_PAUSE` | 3600 | the seconds without a request after which an instance ends; a copy of an instance has no such pause |
 | `GIULIA_SEARCH_RESERVE` | 8192 | the megabytes of memory that must be free, so that a request searches for free memory late ([memory.md](../runtime/memory.md#when-a-search-starts)). 0 is always, also when the memory is not enough. |
 | `GIULIA_COPY_RESERVE` | 0 | the megabytes of free memory that a new copy of an instance must leave to the machine |
-| `GIULIA_LLVM` | the newest LLVM of the system, version 20 to 23 | the path of the library of LLVM |
+| `GIULIA_LLVM` | the LLVM that made the code of the server ([seed.md](seed.md#the-version-of-llvm)), else the newest one of the system, version 20 to 23 | the path of the library of LLVM |
 | `GIULIA_SETTINGS` | none | the settings of the compiler, such as `copy limit=0` ([questions.md](../compiler/questions.md#the-settings-of-the-compiler)) |
 | `GIULIA_PROFILE`, `GIULIA_MEMORY_PROFILE` | none | the whole path of a new folder for the samples of the time or of the memory of a server from `write-seed --profile` ([profile.md](../runtime/profile.md#the-profile-of-the-server)) |
 | `GIULIA_SEED` | random | for the tests: the random keys and numbers of an edit then are those of the server in Julia. The seed of an edit is the variable plus the count of the programs that the store made. |

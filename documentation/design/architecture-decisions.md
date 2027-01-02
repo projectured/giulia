@@ -1074,8 +1074,8 @@ temporary folder, and what is in it is no input.
 
 ## 65. LLVM and SQLite are the libraries of the system
 
-**Built in [Library.jl](../../src/Library.jl). A proposal in the plan of [the system that needs no Julia](../../plan/pending/the-system-needs-no-julia.md).** The server takes the newest LLVM from version 20 to 23 that the
-system has, or the file that the variable `GIULIA_LLVM` names. Another version is refused. When a library is missing, the server does not start, and the error names the package of Ubuntu.
+**Built in [Library.jl](../../src/Library.jl). A proposal in the plan of [the system that needs no Julia](../../plan/pending/the-system-needs-no-julia.md).** The server takes an LLVM from version 20 to 23 that the
+system has ([decision 417](#417-a-server-takes-the-version-of-llvm-that-made-its-code) says which one), or the file that the variable `GIULIA_LLVM` names. Another version is refused. When a library is missing, the server does not start, and the error names the package of Ubuntu.
 
 - **Why:** Giulia needs no file of Julia for them, and each system brings them up to date.
 - **Rejected:** files of our own for a download. Nothing that the probes measured needs them.
@@ -8822,7 +8822,7 @@ it does not have it, or the file is damaged                                     
 - **The first start still compiles the source of the clone to the text of each function.** So it shows that the seed can compile the source, and the second round still shows that the new compiler gives the same texts. `write-seed` writes one hash of
   all texts, which does not depend on LLVM, and [CloneTest.jl](../../test/CloneTest.jl) compares it with that of the seed in git when both have the same source.
 - **A first start does not show any more that LLVM of this computer gives the blocks of the seed.** A person who wants this deletes the file `seed/blocks` before the first start ([seed.md](../package/server/seed.md#the-machine-code-that-a-first-start-takes-from-the-seed)).
-- **LLVM 22 makes the seed in git,** because Ubuntu 26.04 and the computers of GitHub have this version. With another version, the first start compiles each function. [make-seed.sh](../../server/make-seed.sh) makes the seed with this version, and
+- **LLVM 22 makes the seed in git,** because Ubuntu 26.04 and the computers of GitHub have this version. The first start takes this version when the system has it ([decision 417](#417-a-server-takes-the-version-of-llvm-that-made-its-code)). With another version, it compiles each function. [make-seed.sh](../../server/make-seed.sh) makes the seed with this version, and
   `CloneTest` fails when the seed in git has another one. `write-seed` takes each version, because the tests and the profiles write seeds too.
 - **The first start writes a line** with the number of the blocks that the seed gave, and the versions of LLVM.
 - **Only the first round takes blocks from the seed.** The store has all blocks after it. An edit of the branch `server` and `write-seed` use the blocks of the store.
@@ -8863,3 +8863,25 @@ that 589 of 590 tests can reach, each call of the command took 106 s and 453 G i
 - **Rejected: a count in place of the tests.** The answers need the names, and a list of numbers is small: 4 bytes for each test, 2.4 kB for the 589 tests of ProjecturEd.
 - **The cost:** an edit beside an error that stops the tests of 2,000 functions needs 0.49 % more instructions. In a store from before the table, the first `giulia branches` searches once more: 113 s and 456 G in the store above.
 - **Shown by:** [TestObstacleTest.gl](../../test/TestObstacleTest.gl), and the random comparison `servers`, which compares each row with a new search after each command.
+
+## 417. A server takes the version of LLVM that made its code
+
+**Built** in [Llvm.gl](../../server/Llvm.gl), [Seed.gl](../../server/Seed.gl) and [Library.jl](../../src/Library.jl). **The user** decided it on 2027-01-02 with the words "yes, take LLVM 22 when the computer has it".
+
+LLVM 22 makes the seed in git. Before this decision, a server took the newest LLVM of the system. So the first start of a clone on a computer with LLVM 22 and 23 took no block from the seed, and compiled all 7,372 functions of the server.
+
+```
+GIULIA_LLVM names a library                       → this library
+the code of the server has a file `llvm-version`  → this version, when the system has it
+else                                              → the newest version from 20 to 23
+```
+
+- **One file says the version,** and it lies beside the code that the version made: in a seed, and in the folder `server` of a store ([seed.md](../package/server/seed.md#the-version-of-llvm)). `write-seed` and each start that makes new code for the server
+  write it, so no source of the server names the version 22. Only `make-seed.sh` does.
+- **A store keeps its version.** A later start does not see the seed, so the store needs the file too. It then also compiles nothing again after the system gets a newer LLVM.
+- **A store without the file takes the newest version,** which made its code. So the choice of the version makes no store compile its code again. The key of a block has the hash of `Llvm.gl` too, so a store of an older server compiles its
+  code once more when it gets the server with this decision, as after each change of this file or of the run process.
+- **Rejected: the version in the head of the file `blocks` alone.** A store and the seed of the tests do not have this file.
+- **Rejected: a constant with the version 22 in the server.** With a seed of another version, the constant and the seed would say different things, and a store would change its version with each such constant.
+- **The package in Julia takes the version of the seed in git,** so the tests and the measures use the same LLVM as a clone.
+- **Shown by:** [SeedBlocksTest.jl](../../test/SeedBlocksTest.jl), which counts the blocks that a start makes, [CloneTest.jl](../../test/CloneTest.jl) and [LibraryTest.jl](../../test/LibraryTest.jl).
