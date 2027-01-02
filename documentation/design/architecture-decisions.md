@@ -201,7 +201,8 @@ last common programs than the rest ([decision 134](#134-a-small-merge-notes-an-o
   case.
 - **Cost:** a merge can ask for a resolution that is not necessary.
 - **No change of a side:** a use that got its thing by itself, because one thing has the name now. Nobody asked for it, so it gives no conflict. When the use got one
-  thing on one side and another one on the other side, it is a conflict, because the merge can not know which one it means.
+  thing on one side and another one on the other side, it is a conflict, because the merge can not know which one it means. When only one side edited the definition, its text gets the things that
+  the other side gave to the open names. Otherwise `List{Part}()` stayed open when the other side brought the struct `List` and gave `Part` the name `List` too.
 - **Both versions of a conflict have the names of the merged program.** An agent can change one of them and send it back.
 - **Shown by:** [MergeTest.jl](../../test/MergeTest.jl), and 100,000 random steps in which a second description of the rules gave the same versions and the same
   conflicts.
@@ -6654,16 +6655,18 @@ A definition that calls one with an error is blocked, and the checker does not k
   type of its first value. A number of the field of this type stays in the text. After the repair of `get_steps`, the object can be a value of another type, and then a right function had the error that the field
   belongs to another struct. So a use gets its number when both checks find the field, and it keeps its name before that ([decision 53](#53-an-open-use-of-a-field-keeps-its-name)). A function with an error of its own has the
   same second check for its fields. It keeps all its errors. **A choice of the assistant.**
+- **A use that has its number already keeps it, and the text shows the number** while an error hides the type of its object, as in `entry.path₂`. With the name alone, the files of a program gave an open use again, and
+  this use took the field of another struct where the program itself had an error. The second check finds these uses too: each one whose object has no known type there.
 - **A use needs no second check when its object is an argument, or a field of one,** and the function gives this argument no value. Its type stands in the slot, so no error hides it.
 - **Rejected: the number goes away when a later edit gives the object another type.** It was the other repair that the cases below accept. The repair of a function that 2,000 others call then cost 2.5 times as much and more,
   because each of them is written and checked again.
 - **A limit:** a new name of a field does not reach such a use before the error goes away. The answer to the new name lists it with the other open uses.
 - **The price:** the first edit of 2,000 functions behind one error costs 5.4 % more when each one reads 13 fields of a new variable. When each one reads 13 fields of its arguments, the edit costs no more than before. In the
-  program of ProjecturEd, with 32,465 blocked functions, an edit costs up to 2 % more.
+  program of ProjecturEd, with 32,465 blocked functions, an edit costs up to 2 % more. To show the number of a use costs less than 0.3 % in the rows for an error that stops 2,000 functions.
 - **The second check changes nothing else.** The code and the called definitions come from the first one.
 - **A call that never comes back has no known type in it.** The node of such a call has the type `nothing`, because its code gives no value. No value has this type, so `stop_here(1).size` is no error, also in the own
   check of a method with type parameters (`keeps_unknown_type`).
-- **A right program pays nothing,** and also not a blocked function without an error, when each object of its uses without a number is such an argument.
+- **A right program pays nothing,** and also not a blocked function without an error, when each object of its uses of fields is such an argument.
 - **The item of a generator has the hidden type too** when nobody knows the type of its list. In `Set(row.text for row in list_rows(1))`, `row` had the type `Any` while `list_rows` had an error, and then `row.text` with its number
   was an error of a right function (fault 659, `find_rule_item_type` in [Iteration.gl](../../compiler/Iteration.gl)).
 - **The hidden type wins against each other type** when a variable gets values of two types. So the type of a variable only grows, and the passes of a check end. Before, `nothing`, an unknown value and an `Item` in one loop

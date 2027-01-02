@@ -150,6 +150,20 @@ end
     @test (; wrong, other_texts, different) == (; wrong = length(patterns), other_texts = 0, different = 0)
 end
 
+# In a set, each character between `\Q` and `\E` stands for itself, also `]`, `-` and `^`. A `\E` alone and a `\Q` right before a `\E` say nothing.
+@testset "the sets with quoted parts are those of stock Julia" begin
+    parts = ["a", "c", "-", "]", "^", raw"\Q", raw"\E", raw"\w", "[:alpha:]"]
+    sets = ["[$(join(set))]" for count in 1:3 for set in Iterators.product(ntuple(_ -> parts, count)...)]
+    chosen = [raw"(?<n>[(-\Qa.b\E)*|[]a]\W)", raw"[\Qa.b\E]+", raw"[a-\Qcx\E]+", raw"[\x41-\QD\E]+", raw"[+\Q--\E/]+", raw"[\Q\d\E]+", raw"[\Q\\E]+", raw"[\Qa\Q\E]+", raw"[\Q[:alpha:]\E]+", raw"[[:\Qalpha\E:]]", raw"[\Qa\E-\Qd\E-\Ex]+", raw"[^\Q\E\E\Q^]\E]+",
+              raw"[\w-\E\ud800]", raw"[\w-\Q\ud800\E]", raw"[\w-\E\A]", raw"[\Qé\E-ü]+", raw"[a-\Q", raw"[a-\Qc", raw"[\Qa\E", raw"[\Q", raw"[\E"]
+    random = MersenneTwister(1)
+    longer = ["[$(join(rand(random, parts, rand(random, 4:7))))]" for _ in 1:600]
+    calls = [make_pattern_call(pattern, flags, ["a-c ]^.b xQE\\ [:lph] +,/ ABCD 09_ éöü"]) for (pattern, flags) in [chosen .=> ""; sets .=> ""; longer .=> rand(random, ("", "i", "x"), length(longer))]]
+    (; patterns, wrong, other_texts, missing, different) = compare_pattern_calls(COMPILED_PATTERNS, STOCK_PATTERNS, calls)
+    @test (; patterns, other_texts, missing, different) == (; patterns = length(calls), other_texts = 0, missing = 0, different = 0)
+    @test 100 < wrong < length(calls) ÷ 2
+end
+
 @testset "a form that the library does not have is an error" begin
     forms = [raw"\K" => raw"\K", raw"a\p{L}" => raw"\p", raw"\X" => raw"\X", raw"\h" => raw"\h", raw"\N" => raw"\N", raw"\G" => raw"\G", "(?R)" => "(?R", "(?1)" => "(?1", "(?|a|b)" => "(?|", "(*SKIP)a" => "(*SKIP)", "a(*CRLF)" => "(*", "(*CRLF" => "(*", "(?*a)" => "(?*", "(?<*a)" => "(?<*", "(a)(?(1)b)" => "(?(", "[[:punct:]]" => "[:punct:]"]
     results = run_calls(COMPILED_PATTERNS, ["run_pattern" => make_pattern_call(pattern, "", ["a"]) for (pattern, form) in forms])

@@ -304,6 +304,9 @@ function find_property_field!(checker::FunctionChecker, name::Node, struct_type:
     names = checker.program.names
     layout = get_layout!(checker, struct_type)
     if find_number_place(layout.field_names, name.name) != 0
+        if is_thing_number(get_text(names, name.name))
+            note_read_argument!(checker, name)
+        end
         return name.name
     elseif is_thing_number(get_text(names, name.name))
         add_field_use!(checker, name, 0)

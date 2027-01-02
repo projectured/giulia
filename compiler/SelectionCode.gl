@@ -1499,7 +1499,10 @@ function compute_methods_block(program::Program, slot::Int)
                 push!(code_words, make_number_text(index - 1))
                 push!(code_words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, code)))]))
                 for type in get_exact_types(names, code)
-                    if is_type_value(names, type)
+                    if type == 0
+                        # No argument gives the type parameter a type. The run has a 0 for it too.
+                        push!(code_words, "0")
+                    elseif is_type_value(names, type)
                         push!(code_words, make_number_text(make_val_word(names, type)))
                     else
                         push!(code_words, add_type_word!(checker, type))

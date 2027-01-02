@@ -1020,6 +1020,36 @@ function test_merge_of_open_name_that_gets_type_of_its_type()
     return true
 end
 
+# A function with an open name for a struct, whose type in the braces is a struct of the program.
+const OPEN_STRUCT_PROGRAM = "struct Part\nend\nfunction make_list()\n    return List{Part}()\nend"
+
+# Both branches give an open name another struct, and one of them also gives this name to the other type of the same value. An agent must choose in each direction.
+function test_merge_of_open_name_beside_type_that_gets_its_name()
+    declares(outside_effect)
+    server = make_merge_server(OPEN_STRUCT_PROGRAM)
+    set_merge_branch(server, "a", "struct List{T}\n    size::Int\nend")
+    set_merge_branch(server, "b", "struct List{T}\n    count::Int\nend")
+    run_merge_edit(server, "b", "rename", ["Part", "List"], "")
+    check_text(list_merge_conflicts(send_request(server, ["merge", "a", "b", "--only", "make_list"], "")), "make_list() content")
+    check_text(list_merge_conflicts(decide_merge(server, "a", "b", "", String[])), "make_list() content")
+    check_text(list_merge_conflicts(decide_merge(server, "b", "a", "", String[])), "make_list() content")
+    end_test_server(server)
+    return true
+end
+
+# Only one branch gives the open name a struct and renames the type beside it, and the other one writes another body. No agent must choose.
+function test_merge_of_open_name_that_gets_struct_in_one_branch()
+    declares(outside_effect)
+    server = make_merge_server(OPEN_STRUCT_PROGRAM)
+    set_merge_branch(server, "a", "struct List{T}\n    size::Int\nend")
+    run_merge_edit(server, "a", "rename", ["Part", "List"], "")
+    set_merge_branch(server, "b", "function make_list()\n    size = 1\n    return List{Part}()\nend")
+    merge_good(server, "a", "b")
+    check_merge_count(hide_numbers(show_merge_program(server, "b", String[])), "    size = 1\n    return Listₙ{Listₙ}()", 1)
+    end_test_server(server)
+    return true
+end
+
 function make_merge_method(type::String, value::String)::String
     return combine_texts(["function f(x::", type, ")\n    return ", value, "\nend"])
 end

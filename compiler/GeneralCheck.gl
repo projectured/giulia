@@ -433,6 +433,7 @@ end
 #
 # The same is true for the field that a use means. In `entry = Entry(1); entry = read_next(entry); return entry.path`, the variable seems to hold an `Entry` while nobody knows the result type of
 # `read_next`. With the number of the field of `Entry`, the use would keep this field when `read_next` gives a `Leaf` later. So the second check also decides which uses get their field.
+# A use that has its number already keeps it. The shown text has the number too, because the name alone would leave the use open.
 #
 # A value of two types, such as the two results of an `if`, is no error but a warning, and it can come from such a type too. So it gets the second check like an error.
 #
@@ -515,7 +516,16 @@ function find_read_argument(checker::FunctionChecker, use::Node)
     return variable
 end
 
-# Take the field of each use away that the second check does not find. The use keeps its name.
+# Keep the argument that a use with a field reads.
+function note_read_argument!(checker::FunctionChecker, use::Node)
+    argument = find_read_argument(checker, use)
+    if !has_number(checker.read_arguments, argument)
+        push!(checker.read_arguments, argument)
+    end
+end
+
+# Take the field of each use away that the second check does not find. The use keeps its name. A use with a number whose object has no known type in the second check goes into the list, so the shown text
+# has the number.
 function drop_unsure_fields!(checker::FunctionChecker, second::FunctionChecker)
     nodes = Int[]
     fields = Int[]
@@ -523,6 +533,12 @@ function drop_unsure_fields!(checker::FunctionChecker, second::FunctionChecker)
         if checker.field_names[index] == 0 || has_field_use(second, checker.field_nodes[index], checker.field_names[index])
             push!(nodes, checker.field_nodes[index])
             push!(fields, checker.field_names[index])
+        end
+    end
+    for index in 1:length(second.field_nodes)
+        if second.field_names[index] == 0 && !has_number(checker.field_nodes, second.field_nodes[index])
+            push!(nodes, second.field_nodes[index])
+            push!(fields, 0)
         end
     end
     checker.field_nodes = nodes

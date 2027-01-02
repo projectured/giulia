@@ -97,7 +97,7 @@ mutable struct FunctionChecker
     value_slots::Vector{Int}                 # what the values of the function reach, as in `FunctionAnswer`
     has_unknown_types::Bool                  # the function is a method with type parameters, and an unknown type stands in the place of each one
     hides_types::Bool                        # a value whose type is not known has the hidden type: in the check of such a method, and in the second check of `drop_unsure_answers!`
-    read_arguments::Vector{Int}              # the arguments whose fields the uses without a number read, with a 0 for each other object (`find_read_argument`)
+    read_arguments::Vector{Int}              # the arguments whose fields the uses read, with a 0 for each other object (`find_read_argument`)
     given_arguments::Vector{Int}             # the arguments that the function gives a value
     hidden_calls::Int                        # how many calls have no known type, so each of them can stay away for ever
     never_calls::Vector{Node}                # the calls that give no value because they never come back, at a place that needs one
@@ -5291,6 +5291,9 @@ function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
         for index in 1:length(layout.field_names)
             if layout.field_names[index] == node.name
                 node.target = index
+                if is_bound
+                    note_read_argument!(checker, node)
+                end
                 return find_type!(checker, layout.field_types[index], node)
             end
         end
@@ -5428,10 +5431,7 @@ function find_shown_field!(checker::FunctionChecker, node::Node, type::Int, layo
     end
     if found != 0
         add_field_use!(checker, node, layout.field_names[found])
-        argument = find_read_argument(checker, node)
-        if !has_number(checker.read_arguments, argument)
-            push!(checker.read_arguments, argument)
-        end
+        note_read_argument!(checker, node)
     end
     return found
 end

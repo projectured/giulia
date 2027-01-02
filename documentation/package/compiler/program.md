@@ -50,7 +50,7 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   it is an *open use*. It gets its number when the compiler knows the struct of its object after a later edit. The binder keeps the definitions with an open use by the name of the field, so
   `giulia uses main Label.size` finds those that can mean this field ([decision 184](../../design/architecture-decisions.md#184-a-check-says-which-open-uses-can-mean-a-field)).
 - **What an agent sees** has names. A name has its number, as in `wrap₄₁₂`, only when the name alone does not lead back to the same thing: more than one
-  thing has it, a variable hides it, the object of a field has another type, or the thing is deleted. An agent can always write the number. No long number
+  thing has it, a variable hides it, the object of a field has another type, an error hides the type of this object, or the thing is deleted. An agent can always write the number. No long number
   is in an answer.
 - **A use needs the name and the number of one thing.** `warp₄₁₂` is an error when 412 is `wrap`. In a definition, another name before the number is a new name.
 - **The numbers of a store** come from one counter, so no two things of a store have the same one, and the number of a thing stays. Two stores can give one
@@ -156,6 +156,7 @@ A request takes effect completely, or not at all. So the merge of a request refu
 | one changed the name or the place of a thing, the other one deleted it | the thing stays deleted | refused |
 | one deleted a function, a struct or a group, the other one put something into it | it stays | refused |
 | a use got its thing by itself, because now one thing has the name | no change | no change |
+| a use got its thing by itself on one side, and the other side edited the definition | the edit holds, and the use has this thing | the same |
 | both did this for one use, and each side has another thing with the name | refused | refused |
 
 **A decision about a method means the method with the conflict.** One branch can bring a struct back whose name is open in a method of the other branch. In the merge, this method can then have the types of another method of the function. A delete in the decision takes the method with the conflict away. A text for it is refused, because a function can not have two methods with the same types.

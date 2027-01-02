@@ -758,6 +758,47 @@ function test_merge_brings_repair_to_use_behind_error()
     return true
 end
 
+# A use that has its field already keeps the number, and the text shows it while an error hides the type of the object. So another store gets the same use from the files, and a later edit
+# gives both programs the same error.
+function test_number_of_field_stays_behind_error()
+    declares(outside_effect)
+    other = make_test_server()
+    server = make_test_server()
+    make_repository(server)
+    read_next = "function read_next(entry::Entry)\n    return entry\nend\n"
+    set_main(server, combine_texts([ENTRY_PROGRAM, "\n", read_next]))
+    set_main(server, make_entry_use("entry = read_next(entry)"))
+    check_parts(ask_server(server, ["show", "main", "use_entry(Entry, Int)"]), ["return entry.path\\n"])
+    set_main(server, replace_text(read_next, "return entry", "return missing_name(entry)"))
+    check_parts(ask_server(server, ["show", "main", "use_entry(Entry, Int)"]), ["return entry.path₇\\n"])
+    folder = save_branch(server, "main", "files")
+    run_git(folder, ["init", "-q", "-b", "main"])
+    commit_all(folder)
+    ccall((:chdir, LIBC), Int32, (Ptr{UInt8},), other.folder)
+    check_parts(ask_good(other, ["load", folder, "main"], ""), ["\"commits\": 1"])
+    for reader in [server, other]
+        answer = set_main(reader, combine_texts(["struct Leaf\n    path::Int\nend\n\n", replace_text(read_next, "return entry", "return Leaf(1)")]))
+        check_parts(answer, ["\"errors\": [{\"slot\": \"use_entry(Entry, Int)\", \"line\": 3, \"message\": \"Leaf has no field path"])
+    end
+    end_test_server(server)
+    end_test_server(other)
+    return true
+end
+
+# An edit can give an abstract type a struct as its supertype while a function reads a field of a value of this type. The values do not get the fields of the struct.
+function test_struct_as_supertype_gives_message()
+    declares(outside_effect)
+    plain = "struct Square\n    size::Int\nend\n"
+    for (square, supertype) in [(plain, "Square"), ("mutable struct Square{T}\n    size::T\nend\n", "Square"), (plain, "Square{Int}")]
+        server = make_test_server()
+        set_main(server, combine_texts(["abstract type Shape end\n\n", square, "\nfunction get_size(shape::Shape)\n    return shape.size\nend\n"]))
+        answer = set_main(server, combine_texts(["abstract type Shape <: ", supertype, " end\n"]))
+        check_parts(answer, [combine_texts(["\"errors\": [{\"slot\": \"Shape\", \"line\": 1, \"message\": \"", supertype, " is a struct, so it can not be a supertype\"}"])])
+        end_test_server(server)
+    end
+    return true
+end
+
 # ------------------------------------------------------------------------------------------------ the limit of an answer
 
 const LONG_NAME_COUNT = 40

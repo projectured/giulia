@@ -383,7 +383,7 @@ end
 
 # The nodes of a definition that call one of some slots, in the order of the text.
 function find_calling_nodes(bound::BoundProgram, index::Int, slots::Vector{Int})
-    calls = find_definition_calls(bound, load_thing!(bound, index).slot)
+    calls = find_definition_calls(bound, load_thing!(bound, index).slot, true)
     nodes = Int[]
     for number in 1:length(calls.lists[1])
         for list in calls.lists
@@ -461,20 +461,21 @@ function check_definition(program::Program, slot::Int, tree::Node)
 end
 
 # The slots that the calls in the text of a definition call. A method with type parameters can call another method in each of its exact codes. Its own check knows the
-# method of each call without a value of an unknown type, also of a call that no exact code runs.
+# method of each call without a value of an unknown type, also of a call that no exact code runs. With `takes_selected`, the general code counts also when only a run selects it. The callers of a method count
+# it too. A search by the name of a function leaves it out: a call in it has a choice between the methods there, and this choice would hide that the call can run each of them.
 struct DefinitionCalls
     lists::Vector{Vector{Int}}               # for each code of the definition, and for its own check, the lists of its calls
     steps::Vector{StructStep}                # the steps of each code that can break the condition of a struct
     has_unknown::Bool                        # whether a 0 can stand for a method that the checker does not know
 end
 
-function find_definition_calls(bound::BoundProgram, definition::Int)
+function find_definition_calls(bound::BoundProgram, definition::Int, takes_selected::Bool)
     program = bound.program
     slot = find_code_slot(program, definition)
     lists = Vector{Int}[]
     steps = StructStep[]
     has_unknown = false
-    for code in list_reached_codes(bound, slot, false)
+    for code in list_reached_codes(bound, slot, takes_selected)
         calls = find_code_calls(program, code)
         for list in calls.lists
             push!(lists, list)
@@ -1157,7 +1158,7 @@ function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName
     calls = DefinitionCalls([Int[]], StructStep[], true)
     # A struct with an error can have a function in the place of a type.
     if searched.slot != 0 && (tree.kind == NODE_FUNCTION || is_computed_constant(tree))
-        calls = find_definition_calls(bound, slot)
+        calls = find_definition_calls(bound, slot, false)
     end
     nodes = Int[]
     for use in collect_uses(names, tree)
