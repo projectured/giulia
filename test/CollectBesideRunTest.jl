@@ -58,8 +58,9 @@ const RUN_PROGRAM = """
     end
     """
 
-# The tables whose rows belong to no program. A request writes them beside its state (`Store.gl`).
-const SHARED_TABLES = ["texts", "slots", "code", "code_file", "runs", "results", "libraries"]
+# The tables that a request writes beside its state (`Store.gl`). The rows of the first seven belong to no program. A row of `stopped_tests` belongs to a program
+# of the store and names the check that it is right for. No later program gets the same number, also after a `collect`, so the row can stay when the request fails.
+const SHARED_TABLES = ["texts", "slots", "code", "code_file", "runs", "results", "libraries", "stopped_tests"]
 
 "The first text in each call of some functions in a source of the server, behind the name of the function."
 read_calls(source, names) = [match[1] => match[2] for match in eachmatch(Regex("\\b($names)\\([^\"()]*\"((?:[^\"\\\\]|\\\\.)*)\"", "s"), source)]
