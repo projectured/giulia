@@ -267,8 +267,10 @@ giulia list main --reached-by advance
 {"program": 2, "definitions": [{"slot": "State", "kind": "struct"}, {"slot": "wrap(Int)", "result": "Int", "comment": "The point stays on the screen."}, {"slot": "advance(State)", "result": "State"}]}
 ```
 
-No definition that a run can need is missing, but for one: **the text that an exception prints when it ends the program.** No call names the own `showerror` of an exception that the code throws, so neither `--reached-by` nor
-`giulia merge … --with-used` finds it. A program without this method prints the exception as a value. To bring it, name it too: `--only read_size 'showerror(IO, SizeError)' --with-used`.
+No definition that a run can need is missing. So the part also has the own `showerror` of an exception that can end the run, although no text names this method. `giulia build` finds such a method from the code of the
+executable, and `--reached-by` and `giulia merge … --with-used` ask the same question for each definition whose arguments have exact types, such as `read_size(text::String)`. **One case stays open:** a definition
+with an argument of an open type, with a type parameter or with an error has no executable. For such a definition, name the method too: `--only read_size 'showerror(IO, SizeError)' --with-used`. A program without
+this method prints the exception as a value.
 
 The part can have more than one run uses:
 
