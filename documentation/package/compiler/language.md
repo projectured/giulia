@@ -75,8 +75,7 @@ the function, because Julia keeps only the later one of the two.
 
 When `f(a, b)` can select only its own method, the method `f(Int)` has the written result type of this method. So a function can give a closure of
 its own to `f(a::Int, b::Int = 2)::Int`, also when the call leaves out `b` and the closure calls the function again. When another method can fit too, as
-`f(a::Int, b::String)` beside `f(a::Int, b = 2)::Int`, the result of `f(Int)` comes from the call `f(a, b)`, as in Julia. A function that calls itself through such a
-method needs a written result type of its own.
+`f(a::Int, b::String)` beside `f(a::Int, b = 2)::Int`, the result of `f(Int)` comes from the call `f(a, b)`, as in Julia.
 
 A call gives a keyword as `draw(text; size = 14)`, as `draw(text, size = 14)` or as `draw(text; size)`, which gives the variable `size`. The
 name of a keyword is no variable of the method that calls, so `draw(text, size = size)` can give the constant `size`. The
@@ -220,8 +219,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **The default constructor of `Box{Int}`** changes a number to the type of its field, as in `Box{Float64}(3)`. When the value has the type `Any`, the run changes it. `Box(3)` changes nothing, because the
   value gives the type.
 - **An own method beside the default constructor,** such as `Box{T}(::Stop) where {T}` or `Box{Int}(text::String)`, takes the values for which it accepts fewer types, as in Julia. The default constructor takes the others. This is also
-  true for `Box{T}(value)` in a call whose `T` only the run knows. A method that calls `Box{T}(…)` with a value of an open type can then select itself, so it needs
-  a written result type, as each function that calls itself.
+  true for `Box{T}(value)` in a call whose `T` only the run knows.
 - **A call with values of open types** selects a method with type parameters when the program runs, with the rules of a call with exact types. The method then runs its
   [general code](machine-code.md#the-exact-codes-and-the-general-code-of-a-method). A type parameter can stand there as the type of an array, of a struct, of a test and of
   the result, as in `T[]`, `Box{T}(value)` and `value isa T`. It can be the type of a keyword and stand in the body of a closure, and `T` is a value, as in `type = T`, also when it is the type of a function. The [questions about a type](#the-questions-about-a-type) take it too, as in `T <: Number` and `T isa DataType`. This code does not have each form
@@ -2016,7 +2014,7 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
   the value needs that of the closure, as here, the closure reads a value of the type `Any`. Write the type at the first value to give it another one: `timer::Timer = start!(stop_at)`.
   Two local functions can call each other in the same way.
 - **A local function** is a closure with a name. It has one method, and its uses stand after it. When it calls itself, it needs a written result
-  type, as each method does: `function walk(part::Part)::Int`.
+  type: `function walk(part::Part)::Int`. A function of the program needs none.
 - **An argument** is `name`, `name::Type` or `::Type`. Without a type it is `Any`. Only the variable of [a rule without brackets](#a-rule-without-brackets) has the type of the items.
 - **A default value** stands after a named argument, as in `(text, place = Any) -> place`, and a call can leave this argument out. The value is computed at each call that does.
   It sees the variables around the closure and the arguments before it. It names no other argument, and no closure is in it.

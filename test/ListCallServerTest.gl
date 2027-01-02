@@ -208,13 +208,13 @@ function test_empty_names_beside_a_default_value()
         combine_texts([far, "function call(text::String, names::NamedTuple)\n    return pick(text; names...)\nend\n\n", test])]) == ""
 end
 
-# A function that calls itself with a list of keywords needs a written result type.
-function test_message_of_recursion_with_list()
+# A function can call itself with a list of keywords without a written result type.
+function test_recursion_with_list()
     declares(outside_effect)
     server = make_test_server()
     errors = show_errors(set_list_program(server, "function count_down(number::Int; options...)\n    if number == 0\n        return 0\n    end\n    return count_down(number - 1; options...)\nend\n"))
     end_test_server(server)
-    return check_parts(errors, ["count_down(Int): ", "written result type"]) && find_text_place(errors, "\n", 1) == 0
+    return check_text(errors, "")
 end
 
 # A method with a type parameter that a call with a list names in braces, and the same also in a condition.

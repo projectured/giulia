@@ -28,13 +28,13 @@ end
 @testset "an edit has the error of a new `convert` for an array that only the run knows: $title" for (title, line) in [
         ("push!", "push!(items, hide(1))"), ("an assignment", "items[1] = hide(1)"), ("a known value", "push!(items, 1)"), ("a closure", "add = value -> push!(items, value)\n    add(1)")]
     program = "$(OWN_PROGRAM)function test_places()\n    items = hide(Own[Own(5)])\n    $line\n    return true\nend\n"
-    convert = "function Base.convert(::Type{Own}, size::T) where {T<:Integer}\n    return convert(Own, size)\nend\n"
+    convert = "function make_own(::Type{Int8})\n    return Own(8)\nend\nfunction Base.convert(::Type{Own}, size::T) where {T<:Integer}\n    return make_own(T)\nend\n"
     edit(send) = (last(send("set", "main"; input = convert)), last(send("test", "main")))
     one_server = mktempdir(folder -> with_new_server(send -> (send("set", "main"; input = program); edit(send)), folder; seed = 7))
     new_start = mktempdir() do folder
         with_new_server(send -> send("set", "main"; input = program), folder; seed = 7)
         return with_new_server(edit, folder; seed = 7)
     end
-    @test contains(one_server[1], "calls itself and has no written result type")
+    @test contains(one_server[1], "there is no make_own(Type{Int})")
     @test hide_numbers.(new_start) == hide_numbers.(one_server)
 end

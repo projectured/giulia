@@ -253,22 +253,21 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
                 return 1 + 1 == 2
             end
             """
-        circle = "==(Box{#1}, Box{#1}) calls itself and has no written result type"
-        for (method, head, body, result, blocked_count, question) in (
-                ("==(Box{#1}, Box{#1})", "Base.:(==)(a::Box{T}, b::Box{T})", "a.value == b.value", "::Bool", 2, "is_equal(Box([1]), Box([1]))"),
-                ("isequal(Box{#1}, Box{#1})", "Base.isequal(a::Box{T}, b::Box{T})", "isequal(a.value, b.value)", "::Bool", 0, "is_same(Box([1]), Box([1]))"),
-                ("hash(Box, UInt64)", "Base.hash(a::Box{T}, seed::UInt64)", "hash(a.value, seed)", "::UInt64", 0, "get_hash(Box([1])) == get_hash(Box([1]))"))
+        for (method, head, body, result, question) in (
+                ("==(Box{#1}, Box{#1})", "Base.:(==)(a::Box{T}, b::Box{T})", "a.value == b.value", "::Bool", "is_equal(Box([1]), Box([1]))"),
+                ("isequal(Box{#1}, Box{#1})", "Base.isequal(a::Box{T}, b::Box{T})", "isequal(a.value, b.value)", "::Bool", "is_same(Box([1]), Box([1]))"),
+                ("hash(Box, UInt64)", "Base.hash(a::Box{T}, seed::UInt64)", "hash(a.value, seed)", "::UInt64", "get_hash(Box([1])) == get_hash(Box([1]))"))
             make_method(result) = "function $head$result where {T}\n    return $body\nend\n"
             with_both_servers() do ask
-                check(answer) = @test count(circle, answer) == (blocked_count > 0) && !contains(answer, "a fault in the server")
+                check(answer) = @test contains(answer, "\"errors\": []") && !contains(answer, "a fault in the server")
                 # The method comes with a second edit, after the program ran, and then in one edit with the program.
                 @test contains(ask("set"; input = box * questions), "\"passed\": 4")
                 check(ask("set"; input = make_method("")))
-                @test contains(ask("test", "--all"), "\"passed\": $(4 - blocked_count)")
+                @test contains(ask("test", "--all"), "\"passed\": 4")
                 @test contains(ask("delete", method), "\"errors\": []") && contains(ask("test", "--all"), "\"passed\": 4")
                 foreach(name -> ask("delete", name), ["is_equal(Any, Any)", "is_same(Any, Any)", "get_hash(Any)"])
                 check(ask("set"; input = make_method("") * questions))
-                @test contains(ask("test", "--all"), "\"passed\": $(4 - blocked_count)")
+                @test contains(ask("test", "--all"), "\"passed\": 4")
                 # Two different arrays with equal numbers are equal only with the own method.
                 answer = ask("set"; input = make_method(result) * "function test_box()\n    return $question\nend\n")
                 @test contains(answer, "\"errors\": []") && contains(ask("test", "--all"), "\"passed\": 5")
@@ -303,14 +302,13 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             end
             """
         equality(value; type = "") = "function Base.:(==)(a::Name, b::Name)$type\n    return $value\nend\n"
-        circle = "==(Name, Name) calls itself and has no written result type"
         with_both_servers() do ask
             foreach(text -> ask("set"; input = text), ("function any(test, items::Vector{Any})::Bool\n    for item in items\n        if test(item)::Bool\n            return true\n        end\n    end\n    return false\nend\n", program))
-            for (value, message) in ("a.txt == b.text" => "Name has no field txt", "a.other == b.other" => circle, "isequal(a.other, b.other)" => circle)
+            for (value, message) in ("a.txt == b.text" => "Name has no field txt", "a.other == b.others" => "Name has no field others", "isequal(a.other, b.others)" => "Name has no field others")
                 answer = ask("set"; input = equality(value))
                 @test contains(answer, message) && !contains(answer, "a fault in the server") && contains(ask("show", "==(Name, Name)"), value)
                 @test contains(ask("test", "--all"), "\"passed\": 1")
-                @test contains(ask("set"; input = equality(replace(value, "txt" => "text"); type = "::Bool")), "\"errors\": []") && contains(ask("test", "--all"), "\"passed\": 2")
+                @test contains(ask("set"; input = equality(replace(value, "txt" => "text", "others" => "other"); type = "::Bool")), "\"errors\": []") && contains(ask("test", "--all"), "\"passed\": 2")
             end
         end
     end

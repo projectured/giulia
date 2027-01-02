@@ -267,28 +267,28 @@ function check_passed_count(server::TestServer, count::Int)
     check_number(read_number_field(ask_server(server, ["test", "main", "--all"]), "passed"), count)
 end
 
-function check_self_call(answer::String, has_error::Bool)
-    if has_text_part(answer, "a fault in the server") || has_error != has_text_part(answer, "==(Box{#1}, Box{#1}) calls itself and has no written result type")
+function check_self_call(answer::String)
+    if has_text_part(answer, "a fault in the server") || has_text_part(answer, "calls itself")
         error(answer)
     end
 end
 
-# The run selects a method with a type parameter for a value of an open type. A `Box` can lie in a `Box`, so an own `==` that compares the values can call itself, and it needs a written
-# result type. Each `isequal` gives a `Bool` and each `hash` a `UInt64`.
-function check_open_equality(method::String, head::String, body::String, result::String, blocked_count::Int, question::String)::Bool
+# The run selects a method with a type parameter for a value of an open type. A `Box` can lie in a `Box`, so an own method that uses the values can call itself. It needs no written result
+# type: an own `==` gives a `Bool` in each round, each `isequal` gives a `Bool`, and each `hash` a `UInt64`.
+function check_open_equality(method::String, head::String, body::String, result::String, question::String)::Bool
     server = make_test_server()
     text = combine_texts(["function ", head, " where {T}\n    return ", body, "\nend\n"])
     # The method comes with a second edit, after the program ran, and then in one edit with the program.
     check_parts(change_good(server, "main", "set", String[], combine_texts(["struct Box{T}\n    value::T\nend\n", OPEN_EQUALITY_PROGRAM])), ["\"passed\": 4"])
-    check_self_call(set_main(server, text), blocked_count > 0)
-    check_passed_count(server, 4 - blocked_count)
+    check_self_call(set_main(server, text))
+    check_passed_count(server, 4)
     change_good(server, "main", "delete", [method], "")
     check_passed_count(server, 4)
     for name in ["is_equal(Any, Any)", "is_same(Any, Any)", "get_hash(Any)"]
         change_main(server, "delete", [name], "")
     end
-    check_self_call(set_main(server, combine_texts([text, OPEN_EQUALITY_PROGRAM])), blocked_count > 0)
-    check_passed_count(server, 4 - blocked_count)
+    check_self_call(set_main(server, combine_texts([text, OPEN_EQUALITY_PROGRAM])))
+    check_passed_count(server, 4)
     # Two different arrays with equal numbers are equal only with the own method.
     change_good(server, "main", "set", String[],
                 combine_texts(["function ", head, result, " where {T}\n    return ", body, "\nend\nfunction test_box()\n    return ", question, "\nend\n"]))
@@ -301,17 +301,17 @@ end
 
 function test_equality_with_type_parameter()
     declares(outside_effect)
-    return check_open_equality("==(Box{#1}, Box{#1})", "Base.:(==)(a::Box{T}, b::Box{T})", "a.value == b.value", "::Bool", 2, "is_equal(Box([1]), Box([1]))")
+    return check_open_equality("==(Box{#1}, Box{#1})", "Base.:(==)(a::Box{T}, b::Box{T})", "a.value == b.value", "::Bool", "is_equal(Box([1]), Box([1]))")
 end
 
 function test_isequal_with_type_parameter()
     declares(outside_effect)
-    return check_open_equality("isequal(Box{#1}, Box{#1})", "Base.isequal(a::Box{T}, b::Box{T})", "isequal(a.value, b.value)", "::Bool", 0, "is_same(Box([1]), Box([1]))")
+    return check_open_equality("isequal(Box{#1}, Box{#1})", "Base.isequal(a::Box{T}, b::Box{T})", "isequal(a.value, b.value)", "::Bool", "is_same(Box([1]), Box([1]))")
 end
 
 function test_hash_with_type_parameter()
     declares(outside_effect)
-    return check_open_equality("hash(Box, UInt64)", "Base.hash(a::Box{T}, seed::UInt64)", "hash(a.value, seed)", "::UInt64", 0, "get_hash(Box([1])) == get_hash(Box([1]))")
+    return check_open_equality("hash(Box, UInt64)", "Base.hash(a::Box{T}, seed::UInt64)", "hash(a.value, seed)", "::UInt64", "get_hash(Box([1])) == get_hash(Box([1]))")
 end
 
 const SAME_NAMES_PROGRAM = """
@@ -350,8 +350,8 @@ function test_error_in_own_equality()
     declares(outside_effect)
     server = make_test_server()
     change_good(server, "main", "set", String[], combine_texts([ANY_ITEM, SAME_NAMES_PROGRAM]))
-    circle = "==(Name, Name) calls itself and has no written result type"
-    for equality in [["a.txt == b.text", "a.text == b.text", "Name has no field txt"], ["a.other == b.other", "a.other == b.other", circle], ["isequal(a.other, b.other)", "isequal(a.other, b.other)", circle]]
+    for equality in [["a.txt == b.text", "a.text == b.text", "Name has no field txt"], ["a.other == b.others", "a.other == b.other", "Name has no field others"],
+                     ["isequal(a.other, b.others)", "isequal(a.other, b.other)", "Name has no field others"]]
         answer = set_main(server, make_name_equality("", equality[1]))
         check_parts(answer, [equality[3]])
         check_parts(ask_server(server, ["show", "main", "==(Name, Name)"]), [equality[1]])

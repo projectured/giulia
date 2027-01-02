@@ -1358,21 +1358,20 @@ function test_checker_keeps_the_limits_of_keywords()
         make_valid_case("function test_size(; size::Int = 1)\n return size\nend")]) == ""
 end
 
-# A method with keywords that calls itself needs a written result type, and the error names the definition.
-function test_checker_needs_a_result_type_of_a_recursive_method_with_keywords()
+# A method with keywords can call itself without a written result type.
+function test_checker_finds_the_result_type_of_a_recursive_method_with_keywords()
     down = "function down(n::Int; total::Int = 0)\n if n == 0\n return total\n end\n return down(n - 1; total = total + n)\nend"
-    message = "down(Int) calls itself and has no written result type"
     return find_first_wrong_case([
-        make_error_case(down, "down(Int)", 5, message),
-        make_error_case(replace_text(down, "down(n - 1; total = total + n)", "down(n - 1)"), "down(Int)", 5, message),
+        make_valid_case(down),
+        make_valid_case(replace_text(down, "down(n - 1; total = total + n)", "down(n - 1)")),
         make_valid_case(replace_text(down, "total::Int = 0)", "total::Int = 0)::Int"))]) == ""
 end
 
-# After this error, an operation with a value of an open type gives the errors of the operation alone, whatever questions the compiler asked before.
-function test_checker_gives_only_the_errors_of_an_operation_after_a_recursion_without_a_result_type()
+# In a method that calls itself, an operation with a value of an open type gives the errors of the operation alone, whatever questions the compiler asked before.
+function test_checker_gives_only_the_errors_of_an_operation_in_a_recursion_without_a_result_type()
     start = combine_texts(["abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Other\n size::Int\nend\n",
                            "function Base.:-(a::Box, b::Int)\n return a.size - b\nend\n"])
-    again = combine_texts(["function f(value::Any, shape::Shape, other::Union{Other,Nothing})\n again = f(value, shape, other)\n left = value + 1\n",
+    again = combine_texts(["function f(value::Any, shape::Shape, other::Union{Other,Nothing})\n value == 0 && return 1\n again = f(value, shape, other)\n left = value + 1\n",
                            " less = shape - 1\n more = other + 1\n return again\nend\n"])
     first_methods = combine_texts(["function a(value::Any, shape::Shape)\n left = value + 1\n return shape - 1\nend\n",
                                    "function b(other::Union{Other,Nothing})\n return other + 1\nend\n"])
@@ -1381,31 +1380,26 @@ function test_checker_gives_only_the_errors_of_an_operation_after_a_recursion_wi
     if length(errors) != 1
         return false
     end
-    expected = [LineMessage(2, combine_texts([slot, " calls itself and has no written result type"])), LineMessage(5, errors[1].message)]
+    expected = [LineMessage(6, errors[1].message)]
     return find_first_wrong_message_case([
         MessageCase(combine_texts([start, again]), slot, expected, LineMessage[]),
         MessageCase(combine_texts([start, first_methods, again]), slot, expected, LineMessage[])]) == ""
 end
 
-# After this error, a call that has no fault gives no other error, whatever questions the compiler asked before.
-function test_checker_gives_no_other_error_after_a_recursion_without_a_result_type()
+# A recursion that never comes back has no error, whatever questions the compiler asked before.
+function test_checker_gives_no_error_for_a_recursion_that_never_comes_back()
     shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\n"
     again = "function f(boxes::Vector{Shape}, shape::Shape)\n again = f(boxes, shape)\n push!(boxes, shape)\n return again\nend\n"
     first_method = "function a(boxes::Vector{Shape}, shape::Shape)\n push!(boxes, shape)\n return 1\nend\n"
-    slot = "f(Vector{Shape}, Shape)"
-    message = "f(Vector{Shape}, Shape) calls itself and has no written result type"
-    return find_first_wrong_case([
-        make_error_case(combine_texts([shapes, again]), slot, 2, message),
-        make_error_case(combine_texts([shapes, first_method, again]), slot, 2, message)]) == ""
+    return find_first_wrong_case([make_valid_case(combine_texts([shapes, again])), make_valid_case(combine_texts([shapes, first_method, again]))]) == ""
 end
 
-# The call that closes the circle has the error, whatever questions the compiler asked before.
-function test_checker_gives_the_error_of_a_recursion_whose_method_the_run_selects()
+# The run selects the method of the call that closes the circle. The method has no error, whatever questions the compiler asked before.
+function test_checker_finds_the_result_type_of_a_recursion_whose_method_the_run_selects()
     refused = combine_texts(["function f(value::Any)\n again = f(value)\n return value == value\nend\n",
                              "function f(values::Vector{T}) where {T}\n return 1\nend\n"])
     asked = "function a(value::Any)\n return value == value\nend\n"
-    message = "2: f(Any) calls itself and has no written result type"
-    return find_errors_of_slot(refused, "f(Any)") == message && find_errors_of_slot(combine_texts([asked, refused]), "f(Any)") == message
+    return find_errors_of_slot(refused, "f(Any)") == "" && find_errors_of_slot(combine_texts([asked, refused]), "f(Any)") == ""
 end
 
 # A call with keywords can select its method when the program runs
@@ -4754,17 +4748,14 @@ function test_checker_finds_the_errors_of_conditions_that_only_read()
                    make_blocked_slot("f(Vector{Int})", "broken!(Vector{Int})")])]) == ""
 end
 
-# A condition can reach its own method. The rule reads the facts after the check of the bodies, so the method needs no written result type for
-# it. The types of the two bodies wait for each other only when no one of the two methods has a written result type.
+# A condition can reach its own method. The rule reads the facts after the check of the bodies, also when no one of the two methods has a written result type.
 function test_checker_finds_the_errors_of_a_condition_that_reaches_its_method()
     through_condition = make_through_condition_text()
     message = make_requires_message("!writes", make_change_problem("values", "a(Vector{Int})", "`push!` changes a value"))
     return find_first_wrong_case([
         make_error_case(through_condition, "b(Vector{Int})", 2, message),
         make_error_case(replace_text(through_condition, "function b(values::Vector{Int})\n", "function b(values::Vector{Int})::Int\n"), "b(Vector{Int})", 2, message),
-        CheckCase(replace_text(through_condition, "::Bool", ""),
-                  [SlotError("a(Vector{Int})", 3, "a(Vector{Int}) calls itself through b(Vector{Int}), and none of them has a written result type"),
-                   SlotError("b(Vector{Int})", 2, "b(Vector{Int}) calls itself through a(Vector{Int}), and none of them has a written result type")])]) == ""
+        make_error_case(replace_text(through_condition, "::Bool", ""), "b(Vector{Int})", 2, message)]) == ""
 end
 
 # An error in the arguments of a method is its only error, because the names of its condition have no types.
@@ -6107,23 +6098,19 @@ end
 
 # A function that calls itself
 
-function test_checker_needs_a_result_type_of_a_function_that_calls_itself()
+function test_checker_finds_the_result_type_of_a_function_that_calls_itself()
     circle = "function f(x::Int)\n return g(x)\nend\nfunction g(x::Int)\n return h(x)\nend\nfunction h(x::Int)\n return f(x)\nend\nfunction k()\n return g(1)\nend"
     return find_first_wrong_case([
-        make_error_case("function f(x::Int)\n if x < 2\n return 1\n end\n return x * f(x - 1)\nend", "f(Int)", 5, "f(Int) calls itself and has no written result type"),
-        CheckCase(circle, [SlotError("f(Int)", 2, "f(Int) calls itself through g(Int), h(Int), and none of them has a written result type"),
-                           SlotError("g(Int)", 2, "g(Int) calls itself through f(Int), h(Int), and none of them has a written result type"),
-                           SlotError("h(Int)", 2, "h(Int) calls itself through f(Int), g(Int), and none of them has a written result type"),
-                           make_blocked_slot("k()", "g(Int)")])]) == ""
+        make_valid_case("function f(x::Int)\n if x < 2\n return 1\n end\n return x * f(x - 1)\nend"),
+        make_valid_case(circle)]) == ""
 end
 
-# Methods that call each other in one circle: `f1()` calls `f2()`, and the last one calls `f1()`.
+# Constants that need each other in one circle: `F1` needs `F2`, and the last one needs `F1`.
 function make_circle_text(count::Int)::String
     parts = String[]
-    for index in 1:(count - 1)
-        push!(parts, combine_texts(["function f", make_number_text(index), "()\n return f", make_number_text(index + 1), "()\nend\n"]))
+    for index in 1:count
+        push!(parts, combine_texts(["const F", make_number_text(index), " = F", make_number_text(index % count + 1), " + 1\n"]))
     end
-    push!(parts, combine_texts(["function f", make_number_text(count), "()\n return f1()\nend\n"]))
     return combine_texts(parts)
 end
 
@@ -6131,11 +6118,11 @@ function find_circle_error(count::Int, slot::String)::String
     return find_errors_of_slot(make_circle_text(count), slot)
 end
 
-function test_checker_names_the_first_ten_methods_of_a_circle_and_counts_the_others()
-    start = "2: f1() calls itself through f10(), f11(), "
-    return find_circle_error(11, "f1()") == combine_texts([start, "f2(), f3(), f4(), f5(), f6(), f7(), f8(), f9(), and none of them has a written result type"]) &&
-           find_circle_error(12, "f1()") == combine_texts([start, "f12(), f2(), f3(), f4(), f5(), f6(), f7(), f8() and 1 other, and none of them has a written result type"]) &&
-           find_circle_error(14, "f12()") == "2: f12() calls itself through f1(), f10(), f11(), f13(), f14(), f2(), f3(), f4(), f5(), f6() and 3 others, and none of them has a written result type"
+function test_checker_names_the_first_ten_constants_of_a_circle_and_counts_the_others()
+    start = "1: the constant F1 needs itself through F10, F11, "
+    return find_circle_error(11, "constant F1") == combine_texts([start, "F2, F3, F4, F5, F6, F7, F8, F9, and none of them has a written type"]) &&
+           find_circle_error(12, "constant F1") == combine_texts([start, "F12, F2, F3, F4, F5, F6, F7, F8 and 1 other, and none of them has a written type"]) &&
+           find_circle_error(14, "constant F12") == "1: the constant F12 needs itself through F1, F10, F11, F13, F14, F2, F3, F4, F5, F6 and 3 others, and none of them has a written type"
 end
 
 # The store keeps the list of a circle one time, and not one time for each method.
@@ -6191,14 +6178,11 @@ function test_checker_reads_what_stands_behind_the_obstacles_of_an_answer()
            length(ask_layout(program, ball_type).obstacles) == 1 && has_layout(program, ball_type)
 end
 
-function test_checker_gives_the_error_of_a_cycle_through_operators_to_the_definition()
+# The cycle goes through two methods of the language, and it never comes back.
+function test_checker_takes_a_cycle_through_operators()
     order = combine_texts(["struct Color\n red::Int\nend\nfunction Base.isless(a::Color, b::Color)\n return a > b\nend\n",
                            "function f(a::Color)\n return a > a\nend\nfunction g(a::Color)\n return a < a\nend"])
-    slot = "isless(Color, Color)"
-    message = "isless(Color, Color) calls itself through <(Color, Color), >(Color, Color), and none of them has a written result type"
-    return find_first_wrong_case([CheckCase(order, [SlotError(slot, 2, message), make_blocked_slot("f(Color)", slot),
-                                                     make_blocked_slot("g(Color)", slot), make_blocked_slot("language >(Color, Color)", slot),
-                                                     make_blocked_slot("language <(Color, Color)", slot)])]) == ""
+    return find_first_wrong_case([make_valid_case(order)]) == ""
 end
 
 function test_checker_finds_the_type_of_a_circle_with_a_written_result_type()
@@ -6684,7 +6668,8 @@ function make_random_parts_text(parts::RandomParts)::String
         if parts.written[index]
             push!(texts, "::Int")
         end
-        push!(texts, "\n")
+        # One path comes to an end without a call, so each method without an error gives an `Int`.
+        push!(texts, "\n shape.inner === shape && return 1\n")
         if parts.faulty[index]
             push!(texts, " missing_function()\n")
         end
@@ -6695,11 +6680,6 @@ function make_random_parts_text(parts::RandomParts)::String
     end
     return combine_texts(texts)
 end
-
-const PART_OPEN = 0                          # no answer yet
-const PART_TYPED = 1                         # it has a result type
-const PART_BLOCKED = 2                       # it has an answer without a result type: an error of its own, or a call without a type
-const PART_CIRCLE = 3                        # it waits for itself
 
 # The methods of a function, as places.
 function list_part_methods(called::Int)::Vector{Int}
@@ -6718,8 +6698,8 @@ function find_untyped_callee(parts::RandomParts, has_type::Vector{Bool}, index::
     return 0
 end
 
-# The methods with a result type, by a search that repeats until nothing changes.
-function find_typed_parts(parts::RandomParts)::Vector{Bool}
+# The methods whose result type comes only from written types and from methods that got their type before. The others of the methods with a result type need the rounds of a circle.
+function find_simple_parts(parts::RandomParts)::Vector{Bool}
     has_type = copy(parts.written)
     changed = true
     while changed
@@ -6734,92 +6714,23 @@ function find_typed_parts(parts::RandomParts)::Vector{Bool}
     return has_type
 end
 
-# Whether a method reaches another one through the methods without an answer that it waits for.
-function reaches_part(parts::RandomParts, has_type::Vector{Bool}, states::Vector{Int}, from::Int, to::Int)::Bool
-    waiting = [from]
-    seen = copy(parts.written)
-    for index in 1:length(seen)
-        seen[index] = false
-    end
-    while length(waiting) > 0
-        for method in list_part_methods(find_untyped_callee(parts, has_type, pop!(waiting)))
-            if method == to && !parts.written[method]
-                return true
-            elseif states[method] == PART_OPEN && !parts.written[method] && !seen[method]
-                seen[method] = true
-                push!(waiting, method)
-            end
-        end
-    end
-    return false
-end
-
-# Whether each method without an answer that a method reaches also reaches the method.
-function is_in_closed_circle(parts::RandomParts, has_type::Vector{Bool}, states::Vector{Int}, index::Int)::Bool
-    for other in 1:length(states)
-        if states[other] == PART_OPEN && reaches_part(parts, has_type, states, index, other) && !reaches_part(parts, has_type, states, other, index)
-            return false
-        end
-    end
-    return reaches_part(parts, has_type, states, index, index)
-end
-
-# The state of each method. A method gets its answer when each method of the first call without a type has one. When no method can get one this way, each circle that waits for no
-# method outside of it gets the error of the circle.
-function find_part_states(parts::RandomParts)::Vector{Int}
-    has_type = find_typed_parts(parts)
-    states = Int[]
+# The methods with a result type. A method has one when it has a written one, or when it has no error and each method that its calls can select has one.
+function find_typed_parts(parts::RandomParts)::Vector{Bool}
+    has_type = copy(parts.written)
     for index in 1:length(has_type)
-        push!(states, PART_OPEN)
+        has_type[index] = parts.written[index] || !parts.faulty[index]
     end
     changed = true
     while changed
         changed = false
-        for index in 1:length(states)
-            if states[index] == PART_OPEN
-                called = find_untyped_callee(parts, has_type, index)
-                has_answers = true
-                if called != 0
-                    for method in list_part_methods(called)
-                        has_answers = has_answers && (states[method] != PART_OPEN || parts.written[method])
-                    end
-                end
-                if has_answers
-                    states[index] = PART_BLOCKED
-                    if called == 0 && !parts.faulty[index]
-                        states[index] = PART_TYPED
-                    end
-                    changed = true
-                end
-            end
-        end
-        if !changed
-            closed = Int[]
-            for index in 1:length(states)
-                if states[index] == PART_OPEN && !parts.written[index] && is_in_closed_circle(parts, has_type, states, index)
-                    push!(closed, index)
-                end
-            end
-            for index in closed
-                states[index] = PART_CIRCLE
+        for index in 1:length(has_type)
+            if has_type[index] && !parts.written[index] && find_untyped_callee(parts, has_type, index) != 0
+                has_type[index] = false
                 changed = true
             end
         end
     end
-    return states
-end
-
-# How many errors about a circle an answer has.
-function count_circle_errors(answer::FunctionAnswer)::Int
-    count = 0
-    for message in answer.error_messages
-        for place in 1:ncodeunits(message)
-            if has_text_at(message, place, "calls itself")
-                count = count + 1
-            end
-        end
-    end
-    return count
+    return has_type
 end
 
 # The first answer of some random programs in 3 orders of the checks each that is not the expected one, or "".
@@ -6829,10 +6740,11 @@ function find_wrong_answer_of_random_parts(start::Int, program_count::Int)::Stri
     for round in 1:program_count
         parts = make_random_parts(source)
         text = make_random_parts_text(parts)
-        states = find_part_states(parts)
+        has_type = find_typed_parts(parts)
+        is_simple = find_simple_parts(parts)
         for turn in 1:3
             program = make_program_of_text(text)
-            count = length(states)
+            count = length(has_type)
             first = get_next_number!(source, count)
             answers = String[]
             for index in 1:count
@@ -6844,13 +6756,10 @@ function find_wrong_answer_of_random_parts(start::Int, program_count::Int)::Stri
             end
             for index in 1:count
                 answer = read_function_answer(program, answers[index])
-                has_circle = count_circle_errors(answer) == 1
                 is_blocked = length(answer.obstacles) > 0
-                expects_block = states[index] == PART_BLOCKED && find_untyped_callee(parts, find_typed_parts(parts), index) != 0
-                if has_circle != (states[index] == PART_CIRCLE) || is_blocked != expects_block
-                    return combine_texts([text, get_part_slot(index), ": ", join_texts(answer.error_messages, "; "), ", blocked by ", join_texts(list_sorted_names(program, answer.obstacles), ", "), ", expected the state ",
-                                          make_number_text(states[index])])
-                elseif has_circle
+                if (length(answer.error_messages) > 0) != parts.faulty[index] || is_blocked != (find_untyped_callee(parts, has_type, index) != 0)
+                    return combine_texts([text, get_part_slot(index), ": ", join_texts(answer.error_messages, "; "), ", blocked by ", join_texts(list_sorted_names(program, answer.obstacles), ", ")])
+                elseif has_type[index] && !is_simple[index]
                     circle_count = circle_count + 1
                 end
             end
@@ -6862,11 +6771,11 @@ function find_wrong_answer_of_random_parts(start::Int, program_count::Int)::Stri
     return ""
 end
 
-function test_checker_gives_the_error_to_each_method_of_a_circle_for_the_programs_of_start_1()
+function test_checker_finds_the_type_of_each_method_of_a_circle_for_the_programs_of_start_1()
     return find_wrong_answer_of_random_parts(1, 25) == ""
 end
 
-function test_checker_gives_the_error_to_each_method_of_a_circle_for_the_programs_of_start_2()
+function test_checker_finds_the_type_of_each_method_of_a_circle_for_the_programs_of_start_2()
     return find_wrong_answer_of_random_parts(2, 25) == ""
 end
 

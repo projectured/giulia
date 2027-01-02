@@ -890,7 +890,8 @@ function compute_compared_questions!(program::Program, place::Int)
 end
 
 # The open questions from a place on wait for each other, and have each answer that they need from other questions. When the body of a function is one of them, the result types of these
-# functions come from the rounds of `Circle.gl`. Otherwise, or when the rounds find no end, each question gets an answer that says that they wait for each other.
+# functions come from the rounds of `Circle.gl`. Otherwise, or when the rounds find no end, each question gets an answer that says that they wait for each other. So does a circle with a constant: the run
+# needs the value of this constant before it has one, and Julia throws an `UndefVarError` there.
 function answer_circle!(program::Program, place::Int)
     worker = program.worker
     if compute_compared_questions!(program, place)
@@ -910,7 +911,7 @@ function answer_circle!(program::Program, place::Int)
         return
     end
     plain = list_plain_questions(program, numbers)
-    if (has_body_question(program, plain) || length(plain) < length(numbers)) && start_rounds!(program, place, plain)
+    if (has_body_question(program, plain) || length(plain) < length(numbers)) && !has_constant_question(program, plain) && start_rounds!(program, place, plain)
         return
     end
     answer_with_errors!(program, place, plain)

@@ -267,7 +267,7 @@ end
                 return fill_braces(Queue, String, "a").values == ["a"]
             end
             """)
-        @test contains(answer, "for a call that selects in the run: ") && contains(answer, "none of them has a written result type")
+        @test contains(answer, "\"errors\": [], \"blocked_count\": 0") && contains(answer, "\"passed\": 2")
         answer = set(method("::Queue{T}"))
         @test contains(answer, "\"errors\": [], \"blocked_count\": 0") && contains(answer, "\"passed\": 2")
     end

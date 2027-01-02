@@ -1,6 +1,6 @@
 # The random comparison of the circles of calls after edits. A call with values of open types needs the result type of each method that can fit it, so an edit of one method can put functions
-# into a circle whose texts did not change. After a history of edits, a program must have the errors of a new program with the same text, in each order of the answers. The names of the types decide the
-# order of the methods, as the random numbers of the types do in a store. So with other names, the same functions must have an error.
+# into a circle whose texts did not change. After a history of edits, a program must have the errors and the result types of a new program with the same text, in each order of the answers. The names of
+# the types decide the order of the methods, as the random numbers of the types do in a store. So with other names, the same functions must have an error, and the result types must be the same.
 
 load_helpers("LanguageRun")
 
@@ -43,19 +43,23 @@ function make_circle_program(text, order_seed)
     return program
 end
 
-"Whether each message of a function is the one of a circle, for the functions with an error, where a function has the name that `names` gives."
-list_error_kinds(errors, names) = sort!([get(names, name, name) => contains.(messages, "calls itself") for (name, messages) in errors]; by = first)
+"How many messages each function has, and its result type, where a function has the name that `names` gives."
+list_answer_kinds(answers, names) = sort!([get(names, name, name) => (length(messages), type) for (name, (messages, type)) in answers]; by = first)
 
-"The messages of some functions, which the program answers in the order of `names`."
-function find_circle_errors(program, names)
-    found = [name => String.(Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, get_circle_slot(name))).error_messages) for name in names]
-    return sort!(filter!(!isempty ∘ last, found); by = first)
+"The messages and the result type of some functions, which the program answers in the order of `names`."
+function find_circle_answers(program, names)
+    found = [name => (String.(Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, get_circle_slot(name))).error_messages),
+                      String(get_answer(program, Compiler.ASK_RESULT_TYPE, get_circle_slot(name)))) for name in names]
+    return sort!(found; by = first)
 end
+
+"Whether the program has a circle of functions whose result types come from rounds."
+has_solved_circle(program) = any(question -> startswith(Compiler.get_text(program.names, question.name), Compiler.MEMBERS_START), program.questions)
 
 """
 Make random programs of one function with several methods, a call of it with values of open types, and two helpers. Ask for the errors of each program in a new one and after eight histories of one
 to five edits, with questions about some functions after each edit. Ask also in two new programs with other names of the types. Return how many programs were compared, how many of them have a
-circle, and how many have other errors after a history or with other names.
+circle, and how many have other errors or result types after a history or with other names.
 """
 function compare_circles(random, program_count)
     circles = different = 0
@@ -64,18 +68,18 @@ function compare_circles(random, program_count)
         texts = Dict(name => make_circle_method(random, name) for name in names)
         make_text(texts) = CIRCLE_START * join(texts[name] for name in names)
         program = make_circle_program(make_text(texts), 0)
-        expected = find_circle_errors(program, names)
+        expected = find_circle_answers(program, names)
+        circles += has_solved_circle(program)
         free_program!(program)
-        circles += any(((_, messages),) -> any(contains("calls itself"), messages), expected)
         for _ in 1:2
             new_names = Dict(zip(CIRCLE_RULES, shuffle(random, CIRCLE_RULES)))
             text = replace(make_text(texts), Regex("\\b($(join(CIRCLE_RULES, '|')))\\b") => name -> new_names[name])
             program = make_circle_program(text, rand(random, 1:1_000_000))
-            found = find_circle_errors(program, [get(new_names, name, name) for name in names])
+            found = find_circle_answers(program, [get(new_names, name, name) for name in names])
             free_program!(program)
-            if list_error_kinds(found, Dict()) != list_error_kinds(expected, new_names)
+            if list_answer_kinds(found, Dict()) != list_answer_kinds(expected, new_names)
                 different += 1
-                println("The program:\n", join(texts[name] for name in names), "\nIts errors:\n", join(expected, '\n'), "\nThe new names: ", new_names, "\nThe errors with them:\n", join(found, '\n'), '\n')
+                println("The program:\n", join(texts[name] for name in names), "\nIts answers:\n", join(expected, '\n'), "\nThe new names: ", new_names, "\nThe answers with them:\n", join(found, '\n'), '\n')
                 break
             end
         end
@@ -89,19 +93,19 @@ function compare_circles(random, program_count)
                     push!(steps, "An edit:\n$(last(edits[step]))")
                 end
                 asked = shuffle(random, names)[1:rand(random, 1:end)]
-                find_circle_errors(program, asked)
+                find_circle_answers(program, asked)
                 push!(steps, "The questions: $(join(asked, ", "))\n")
             end
             changed = shuffle(random, unique(first.(edits)))
             # The last text comes in one edit or in several.
             foreach(text -> edit_circle!(program, text), rand(random, Bool) ? [join(texts[name] for name in changed)] : [texts[name] for name in changed])
             asked = shuffle(random, names)
-            found = find_circle_errors(program, asked)
+            found = find_circle_answers(program, asked)
             free_program!(program)
             if found != expected
                 different += 1
                 println("The program:\n", join(texts[name] for name in names), "\n", join(steps), "The last edits: ", join(changed, ", "), "\nThe questions: ", join(asked, ", "),
-                        "\nThe errors of a new program:\n", join(expected, '\n'), "\nThe errors after the edits:\n", join(found, '\n'), '\n')
+                        "\nThe answers of a new program:\n", join(expected, '\n'), "\nThe answers after the edits:\n", join(found, '\n'), '\n')
                 break
             end
         end

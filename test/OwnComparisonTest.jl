@@ -114,10 +114,9 @@ const OWN_FUNCTIONS = [("==", [:equal, :same, :half, :half_same, :known, :known_
             @test issetequal([error["slot"] for error in errors], ["write_$form(Any, Any)" for form in list_names(wrong_kinds)])
             @test all(error -> contains(error["message"], "there is no method hash(Box{Int}, UInt64)"), errors)
         end
-        # The value in a `Box` can be a `Box`, so an own `==` that compares it can call itself. A call of `isequal` or `hash` has a written result type.
+        # The value in a `Box` can be a `Box`, so an own method that uses it can call itself. It has no error.
         _, errors = check_program(base * make_own("Box{T}", "value", " where {T}"))
-        circles = [error["slot"] for error in errors if contains(error["message"], "calls itself and has no written result type")]
-        @test circles == (name == "==" ? ["==(Box{#1}, Box{#1})"] : [])
+        @test [error["slot"] for error in errors if contains(error["message"], "calls itself")] == []
         @test first(check_program(base)) == first_outcomes
     end
 end

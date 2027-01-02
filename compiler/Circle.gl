@@ -515,6 +515,16 @@ function has_body_question(program::Program, numbers::Vector{Int})
     return false
 end
 
+# Whether one of some questions is about a constant with a computed value.
+function has_constant_question(program::Program, numbers::Vector{Int})
+    for number in numbers
+        if has_slot_start(program.names, program.questions[number].name, CONSTANT_SLOT_START)
+            return true
+        end
+    end
+    return false
+end
+
 function get_open_question(worker::Worker, number::Int)
     requires(worker.open_places[number] >= 1)
     return worker.open[worker.open_places[number]]

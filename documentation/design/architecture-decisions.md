@@ -2456,8 +2456,8 @@ the type of `b`, and this answer is there.
   need the calls of all methods, so each method with a condition would stand in such a circle.
 - **The reach of an edit:** an edit that changes a fact of a method computes again only `ASK_FUNCTION` of each method whose condition reads the
   fact. `ASK_BODY` of that method keeps its answer, so its result type and the answers of its callers stay.
-- **A circle of types stays an error:** when no method of a cycle of calls has a written result type, `ASK_BODY` gives each one the error. A
-  rule that needs facts adds no error to an answer from such a circle.
+- **A circle of types has answers of its own:** when no method of a cycle of calls has a written result type, their types come from rounds ([decision 413](#413-the-compiler-finds-the-result-types-of-functions-that-call-each-other)). A
+  rule that needs facts adds no error to an answer from a circle that stays an error.
 - **A record of a compiler before the two layers:** in such a record, a result type read the answer about a method. The comparison of a record
   asked its questions in their order, and the versions of the functions of the compiler were its last question. So a server that checked a
   stored program again asked the answer about a method for a result type, this answer asked the facts, and the facts asked the result type: a
@@ -8703,3 +8703,34 @@ end
 - **These functions are few.** Each one has a call that the checker refuses, or a call with a list of values without a winner.
 - **Rejected: a table of the names in each executable, which the code reads.** A rename would then compile nothing, but each executable would carry the names of all things that a stop can name.
 - **Shown by:** the random comparison `binder`, which checks after each new name that only such a function gets new code.
+
+## 413. The compiler finds the result types of functions that call each other
+
+**Built** ([Circle.gl](../../compiler/Circle.gl), `answer_circle!` in [Question.gl](../../compiler/Question.gl)). **A part of the plan** [the-language-takes-more-code-of-julia-as-it-is.md](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md), which the user approved. The points below are proposals of the assistant.
+
+```julia
+find_even(n::Int) = n < 0 ? nothing : n == 0 ? 0 : find_odd(n - 1)
+find_odd(n::Int) = n == 1 ? 1 : find_even(n - 1)
+```
+
+No one of the two can have its result type before the other. So the compiler finds them together, in rounds:
+
+| Round | `find_even(Int)` | `find_odd(Int)` |
+| --- | --- | --- |
+| before the first | no result is known | no result is known |
+| 1 | `Union{Nothing,Int}` | `Int` |
+| 2 | the same | `Union{Nothing,Int}` |
+| 3 | the same | the same: the end |
+
+- **The circle** is the one of [decision 360](#360-a-circle-of-questions-gets-its-answers-when-it-is-complete). So no order of the work changes it.
+- **A call without a known result ends its path,** as a call that never comes back. A function without a result at the end never comes back.
+- **A result only grows.** The new result is the one of the round before, joined with the one of this round (`join_mixed_types`, [decision 384](#384-values-of-two-types-have-the-type-of-typejoin-and-a-warning)). So the rounds come to an end. A type that
+  grows without an end, as that of `f(n) = n == 0 ? 0 : (f(n - 1),)`, is `Any` from the round 30 on.
+- **An error counts only at the end,** because an early round can lack an answer. When a function has an error at the end, more rounds follow in which it has no result type. So the others get the answer that they have outside of a circle.
+- **A question of a round reads the answers of the same round for the ones before it.** The order comes from what each one read in the round before, with a called function in front of its caller. So a ring of 300 functions needs 3 or 4 rounds, and not 300.
+- **Each answer of a round has a record,** as each other answer. So an edit in a large circle checks a function again only when a round gives it something new. Most edits keep the result type in each round, and then no other function is checked.
+- **Rejected: only the last round in the store.** It is smaller, but a comparison with it accepts a type that no round can give any more: two functions that give each other an old type would keep it after the edit that took the reason away.
+- **Rejected: an error that asks for a written type,** the rule before. Julia needs no such type, so each package of Julia had to get one.
+- **A constant that needs itself stays an error.** The run needs its value before it has one.
+- **A local function that calls itself still needs a written result type.** Its type is a part of the check of the function around it, which has no rounds.
+- **Shown by:** the random programs of the comparison `circles`, which compare the errors and the types after a history of edits with those of a new program, in many orders.

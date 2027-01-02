@@ -141,14 +141,25 @@ it is complete ([decision 360](../../design/architecture-decisions.md#360-a-circ
 3. When a question waits for no question before it, and no question behind it can come further, all questions from its place on are the circle. `answer_circle!` gives each one its answer.
 
 So a circle has each question that waits for itself through the others, and the question that is the first one does not change it. Each answer from outside of the circle is there before.
-Each function of the circle gets the error, and the error names all others in the order of their names. Only the answer of the first function has the list of them (`FunctionAnswer.circle`),
-and each error names this function in a mark. The reader of an error puts the list in the place of the mark (`write_circle_lists`, `show_circle_lists!`).
 
-An answer from a circle of functions that call each other has no record, so the compiler computes it again each
-time that an edit can reach it. Each answer from a circle is a text that its readers can read: the answer about a method is that of the check of
-its body in the circle, and a summary says that nothing is known. A circle with an `ASK_PROPERTY_BODY` is no error: this question
-gets its empty answer, and the other questions of the circle try again (`answer_property_circle!`). A computation of a circle does not stop at a missing answer, but `ask` gives it no other answer of
-a question that can be in a circle: the order of the work decides which of them are known, and the answer must not depend on it (`Worker.is_in_circle`).
+**The result types of a circle come from rounds** ([Circle.gl](../../../compiler/Circle.gl), [decision 413](../../design/architecture-decisions.md#413-the-compiler-finds-the-result-types-of-functions-that-call-each-other)).
+A round computes each question of the circle with the newest answers of the others, until a round gives each one the same answer as before. Each step is a question with a record of its own:
+
+| Name | Answer |
+| --- | --- |
+| `members <circle>` | the kinds and the names of the questions of the circle. `<circle>` is the hash of this list. |
+| `round 2 <circle> find_odd(Int)` | the answer of this question in the round 2, with the questions of the circle that it read. The kind is that of the question itself. |
+| `order 2 <circle>` | which question comes first in the round 2, from what each one read in the round 1 |
+| `circle <circle>` | the number of the last round, and a hash of what each question read |
+
+The record of an answer from a circle names `circle <circle>` first, then its own answer of the last round. So an edit compares these records as each other one, and checks only the functions whose rounds change. Behind these two, the record
+names each question that the function needs, with the answer 0. A walk over the callers of a function reads them, and a comparison does not.
+
+**A circle without rounds** has no body of a function, or it has a constant that needs itself. Each function of it gets an error, and the error names all others in the order of their names. Only the answer of the first function has the list
+of them (`FunctionAnswer.circle`), and each error names this function in a mark. The reader of an error puts the list in the place of the mark (`write_circle_lists`, `show_circle_lists!`). Such an answer has no record, so the compiler
+computes it again each time that an edit can reach it. It is a text that its readers can read: the answer about a method is that of the check of its body in the circle, and a summary says that nothing is known. A circle with an
+`ASK_PROPERTY_BODY` is no error: this question gets its empty answer, and the other questions of the circle try again (`answer_property_circle!`). A computation of a circle does not stop at a missing answer, but `ask` gives it no other
+answer of a question that can be in a circle: the order of the work decides which of them are known, and the answer must not depend on it (`Worker.is_in_circle`).
 
 The check of a body and the search for a result type do not stop at each missing answer: `find_inside!` starts the loop for this answer inside the
 computation, and the computation continues with the answer ([decision 256](../../design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)).
@@ -218,7 +229,7 @@ steps for each layer:
 2. The questions of the layer that wait look at their record. An equal answer stops the way. The readers of a changed answer wait, in the layer or
    in a later one. A question waits one time, although many answers that it read can change (`Program.is_waiting`). Without this, one edit of 36,000 definitions made a list with more than
    100 million numbers for 1.5 million questions.
-3. It computes again each marked answer from a circle.
+3. It computes again each marked answer from a circle without rounds.
 4. Each question of the layer that still has its mark is valid again.
 
 At the end it answers `ASK_LAYOUT`, or `ASK_FUNCTION` and `ASK_CODE`, for each slot that changed.
@@ -228,7 +239,7 @@ without the layers, each edit marks a question of each method of the program, an
 
 **A marked question that is only in the store stays there.** An edit of `getindex` for one type can reach 145,000 questions of a large program, and nearly all of them keep their answer. So
 `mark_readers!` walks over the numbers of the store, and keeps the number of each question that it reaches (`ProgramStore.marks`). `load_question!` gives the mark to the question when a computation
-asks for it. The memory keeps the numbers of the readers of a marked question (`get_kept_readers!`), so only the first edit of a process reads them from the store. An answer from a circle has no
+asks for it. The memory keeps the numbers of the readers of a marked question (`get_kept_readers!`), so only the first edit of a process reads them from the store. An answer from a circle without rounds has no
 record to compare, so its question comes into the memory at once. The marks of a layer go away at its end.
 
 The state of a question is `STATE_NEW`, `STATE_MARKED` or `STATE_VALID`. It is one byte in one list of the program, `states`. So the marks of
