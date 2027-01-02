@@ -127,9 +127,6 @@ const WAY_STRUCTS = """
         own_rate::Float64
         own_task::Task
     end
-    struct Own
-        part::Any
-    end
     const OWN_LIBC = "libc.so.6"
     function hide(value)::Any
         return value
