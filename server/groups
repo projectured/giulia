@@ -127,6 +127,7 @@ server/AnswerList.gl
 server/TestRun.gl
 server/PatternCheck.gl
 server/ShowAnswer.gl
+server/TestObstacle.gl
 server/VersionAnswer.gl
 server/EditAnswer.gl
 server/LostField.gl

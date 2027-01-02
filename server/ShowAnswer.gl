@@ -880,6 +880,15 @@ function find_obstacles(bound::BoundProgram, faults::Vector{Fault})
     return kept.obstacles
 end
 
+# The obstacles of the last search, when no answer of the compiler changed since. Else this searches again.
+function find_newest_obstacles(bound::BoundProgram)
+    kept = bound.program.store.kept_obstacles
+    if kept.change_count == bound.program.change_count
+        return kept.obstacles
+    end
+    return find_obstacles(bound, list_faults(bound))
+end
+
 # The newest obstacles of a program, with the faults that they come from and the count of the changes before the search.
 mutable struct KeptObstacles
     change_count::Int

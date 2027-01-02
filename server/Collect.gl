@@ -562,7 +562,8 @@ function collect_programs!(store::Store, instances::Vector{Int})
     mark_kept_numbers!(store, stored, kept)
     save_last_versions!(store)
     run_commands!(store.database, "DELETE FROM lines; DELETE FROM changes WHERE program NOT IN (SELECT number FROM kept_numbers);
-        DELETE FROM origins WHERE program NOT IN (SELECT number FROM kept_numbers); DELETE FROM programs WHERE number NOT IN (SELECT number FROM kept_numbers)")
+        DELETE FROM origins WHERE program NOT IN (SELECT number FROM kept_numbers); DELETE FROM programs WHERE number NOT IN (SELECT number FROM kept_numbers);
+        DELETE FROM stopped_tests WHERE program NOT IN (SELECT number FROM kept_numbers)")
     for index in 1:length(rewritten)
         place = rewritten[index]
         statement = prepare_query!(store, QUERY_DELETE_PROGRAM_CHANGES, "DELETE FROM changes WHERE program = ?")
