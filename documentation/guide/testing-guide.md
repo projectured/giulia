@@ -272,6 +272,8 @@ second of ten parts of the test files, and `proof:1/2 closures` is the first hal
   An entry never has more than 36 jobs. The page of the run has a warning when the tests need more than 10 minutes for each of them. Then the session whose land added the most makes its comparison cheaper.
 - A kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has no parts, so it can need more than 10 minutes alone. The page of the run names the longest job.
 - GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
+- **The packages of the system come from the cache of GitHub.** Each job with tests needs LLVM, SQLite, SDL2 and `bubblewrap` ([install-libraries.sh](../../.github/install-libraries.sh)). The first job of a run fills the cache when it has no packages for
+  this version of the machine. When the cache is empty or its packages do not fit, a job downloads them from Ubuntu.
 
 | It starts | What it runs |
 | --- | --- |
