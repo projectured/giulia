@@ -7083,7 +7083,7 @@ Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes
 - **Rejected:** the writes of other values in the language. They are 60 lines of the library, and each one is made from the write of bytes.
 - **Cost:** in instructions for each call, before and after: 11.5 and 11.7 for `write(io, byte)`, 52 and 54 for `write(io, text)`, and 292 and 294 for `print(io, number, ", ")`. The time is the same. The run
   process is 5 kB larger, and so is each executable. A buffer needs 24 bytes more.
-- **Shown by:** [ByteTextTest.jl](../../test/ByteTextTest.jl), [ByteBufferTest.jl](../../test/ByteBufferTest.jl), [NumberKeywordTest.jl](../../test/NumberKeywordTest.jl) and [NumberTextTest.jl](../../test/NumberTextTest.jl), which compare each rule with stock Julia.
+- **Shown by:** [ByteTextTest.jl](../../test/ByteTextTest.jl), [ByteBufferTest.jl](../../test/ByteBufferTest.jl), [ByteWriteTest.jl](../../test/ByteWriteTest.jl), [NumberKeywordTest.jl](../../test/NumberKeywordTest.jl) and [NumberTextTest.jl](../../test/NumberTextTest.jl), which compare each rule with stock Julia.
 
 ## 287. The call of a value with keywords gives them as one tuple with names
 
@@ -8904,7 +8904,7 @@ ProjecturEd writes a list of its own in this way. The language has `write(io::IO
 - **The bytes are those of Julia:** one for a `Bool`, four for a `Char`, and 8 for each 64 flags of a `BitVector`. A list whose type of the items is not a type of plain bits throws the same error as in Julia, also when the list is empty.
 - **A list of structs or of tuples is missing.** The run ends with a message that names the form, and the library gives no wrong bytes.
 - **Rejected: the converter writes a loop in place of the call.** The converted text would not have the form of the Julia text.
-- **Shown by:** [ByteBufferTest.jl](../../test/ByteBufferTest.jl), [FlagListTest.jl](../../test/FlagListTest.jl) and [ReaderTest.gl](../../test/ReaderTest.gl).
+- **Shown by:** [ByteWriteTest.jl](../../test/ByteWriteTest.jl), [FlagListTest.jl](../../test/FlagListTest.jl) and [ReaderTest.gl](../../test/ReaderTest.gl).
 
 ## 417. A server takes the version of LLVM that made its code
 
