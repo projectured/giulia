@@ -1092,12 +1092,12 @@ function compute_print_selection(program::Program, slot::Int)::String
     return get_text(names, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, [NAME_IO, type])))
 end
 
-# The methods of the program that can take a value of the type in a slot such as `show(IO, Label)`. An exact type leaves only those that fit it: `Box{String}` can
+# The methods of the program that can take a value of the type in a slot such as `show(IO, Label)` or `string(Label)`. An exact type leaves only those that fit it: `Box{String}` can
 # meet the widest types of `show(IO, Box{T}) where {T<:Integer}`, and does not fit it.
 function list_own_prints(program::Program, slot::Int)
     names = program.names
     types = get_slot_types(names, slot)
-    is_exact = is_exact_type(program, types[2])
+    is_exact = is_exact_type(program, types[length(types)])
     methods = Int[]
     for method in find_possible_methods(program, slot)
         if !has_slot_start(names, method, LANGUAGE_SLOT_START) &&

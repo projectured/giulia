@@ -914,6 +914,12 @@ end
         @test contains(answer, "{\"slot\": \"label(Box)\", \"line\": 2, \"message\": \"measure(T) with T = Box, line 1: there is no measure(Box, Box); measure exists as measure(Any, Int), so the run stops there\"}]")
         @test contains(ask("set"; input = "function other()\n    return 1\nend"), "\"slot\": \"label(Box)\", \"line\": 2")
     end
+    # A method that calls itself asks for its own result type while the check of the default value has no answer yet.
+    with_both_servers() do ask
+        answer = ask("set"; input = "function measure(shape::T, scale = count_all(shape)) where {T}\n    return 1 + measure(1.5)\nend\nfunction count_all(value::Int)\n    return value\nend\n" *
+                                    "function test_default()\n    return measure(2) == 2\nend")
+        @test contains(answer, "\"outcome\": \"stopped\", \"exception\": \"MethodError\", \"reason\": \"there is no count_all(Float64); count_all exists as count_all(Int)\"")
+    end
     # The same for the default value of a keyword. The test runs until the stop, so no function is blocked.
     for (parameters, call) in (("; scale::Int = shape", "measure(shape)"), ("; name::Int = 1, scale::Int = shape", "measure(shape; name = 2)")), result in ("", "::Int")
         with_both_servers() do ask

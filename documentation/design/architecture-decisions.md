@@ -5994,7 +5994,7 @@ find_entry((spans = [], by_key = entries), key)
 - **The facts say that such a read can make a value:** a part gets a box. A field of a type that needs no box gets none.
 - **`uses` and `rename` do not change.** A part has no number, so a new name of a field reaches no tuple, and the use stays in `open_uses`.
 - **A name that no struct has** gets a warning ([decision 340](#340-a-field-that-no-struct-has-gets-a-warning-when-a-tuple-can-have-it)).
-- **Shown by:** [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) in the store, in an instance and in an executable, and
+- **Shown by:** [OpenPartTest.jl](../../test/OpenPartTest.jl) and [OpenPartTypeTest.jl](../../test/OpenPartTypeTest.jl) beside stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) in the store, in an instance and in an executable, and
   [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
 
 ## 253. Each type asks one time whether an own method for properties can take it
@@ -6954,7 +6954,7 @@ value is such a tuple. The points below are proposals of the assistant. A tuple 
 - **Rejected: a second code for each method, which only a call with a tuple enters.** Each general code gets one more function, and the test needs only a few instructions beside the selection.
 - **Rejected: the number of the exact type in front of each tuple.** Each tuple that goes to an open place would pay for the search, also when nobody asks for its type.
 - **Not in the language yet:** the type of a tuple with a `Val` whose value only the run knows. The run ends there, and no `catch` takes this end.
-- **Shown by:** [TupleTypeTest.jl](../../test/TupleTypeTest.jl), which compares each form with stock Julia, and "an executable gives the exact type of a tuple that only the run knows" in
+- **Shown by:** [TupleTypeTest.jl](../../test/TupleTypeTest.jl) and [TupleTypeUseTest.jl](../../test/TupleTypeUseTest.jl), which compare each form with stock Julia, and "an executable gives the exact type of a tuple that only the run knows" in
   [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
 
 ## 284. The methods that can fit a call are an answer of the store
@@ -7212,7 +7212,7 @@ Julia keeps the global logger in a variable of the process. Giulia has no such v
 - **Without the place,** a line goes to `stderr` as in Julia. `global_logger(logger)` and a line with `maxlog` throw an error that names the line to write, because nothing could keep the change. A silent loss of the change was no choice.
 - **Not chosen: a scoped value whose first value each run computes for itself.** A program would then need no line at its start, as in Julia. But it changes [decision 48](#48-scoped-values-and-no-other-global-state): each program could keep a state that no argument shows.
 - **Rejected: the logger in the environment of the process,** as `ENV` is outside of the program. The environment holds only texts, and a test that logs would need `declares(outside_effect)`.
-- **Shown by:** [LogTest.jl](../../test/LogTest.jl), with the texts and the loggers beside stock Julia.
+- **Shown by:** [LogTest.jl](../../test/LogTest.jl), with the texts beside stock Julia, and [LogProgramTest.jl](../../test/LogProgramTest.jl), with the loggers of a program.
 
 ## 296. A call that a run repeats finds its row with numbers
 
@@ -7497,7 +7497,7 @@ The type of a closure names the machine code that makes it, so the two calls giv
 - **A method with one type parameter for two arguments still sees two types.** `f(a::F, b::F) where {F}` takes no two closures that two codes made, because the selection of a method reads the type numbers. `value isa F`, `S <: T` and the type of `[a, b]` read them too, so they give another answer than Julia
   ([language.md](../package/compiler/language.md#closures-and-functions-as-values)).
 - **Rejected for now: way A,** a type of a closure that names what Julia names. The general code must then make the type of each closure in the run, and all names of these types in the store change. It is a later step, for a program that compares the types of closures.
-- **Shown by:** [ClosurePlaceTest.jl](../../test/ClosurePlaceTest.jl), which compares each pair with stock Julia, and the random comparison `closures`.
+- **Shown by:** [ClosurePlaceTest.jl](../../test/ClosurePlaceTest.jl), which compares each pair with stock Julia, [ClosurePlaceTypeTest.jl](../../test/ClosurePlaceTypeTest.jl) for the types of the closures, and the random comparison `closures`.
 
 ## 315. A build keeps the list, the names and the texts of its functions for the next build
 
@@ -7921,6 +7921,9 @@ make_item(Label, "a")
   the run at its call.
 - **The run makes such a type too,** as `Grid{typeof(value)}`. It is the type `Grid{T,<:Limit}` with the limit of each type that the braces leave out, so it is one type with the `Grid{Int}` of the text. The block `forms Grid` names the block with the calls of `Grid{T}`, and of each
   other count of types. **Not built:** `Row{typeof(value)}` for a `Row{S,T<:Vector{S}}`, because its value in Julia is `Row{Int, T} where T<:Vector{Int}`, and Giulia has no value of this form. A constructor with a keyword or with an argument such as `rest...` has a mark in the block of the calls, and the run stops with a text that names it.
+- **`Tuple{Int,typeof(x)}`, `Union{Nothing,typeof(x)}` and `Vector{typeof(x)}` are the same question** (fault 670), also with a last part `Vararg{typeof(x)}`. The run process makes tuple types and unions for the type parameters of a general code, so the answer is the type of the same
+  table, and `===` finds it equal to the type of the text. A list type that the run makes has the block of the calls that each list type of the program has, `calls Vector{#T {Any}}`, so `Vector{Tuple{Int,typeof(x)}}()` and `Vector{kind}(undef, 2)` call the methods of the library. The block
+  `calls Vector` names it, so a program that makes no such type stays as it is. **Left out:** `Matrix{…}`, `Array{…,1}` and `Type{…}` with such a part, and a number in the braces of a `Tuple` that only the run knows.
 - **`type[]` is an empty list of such a type,** as in `typeof(node)[]` and `Node{T}[]`. The reader makes an index without a part from it, because it does not know what the value is. The checker makes the list when the value before the brackets has the type of a type, and the
   run process gives the type of the list. For the compiler, the list is a `Vector`. A `value::Any` before the brackets stays an index, and the method `Base.getindex(kind::Type, values...)` of the library takes a type there.
 - **`type[a, b]` calls the same method of the library,** which adds each value to the empty list with `push!`. So a list with elements has the conversions and the exceptions of Julia, and the compiler has no form for it. `Item[a, b]` with a type in the text
@@ -7929,7 +7932,7 @@ make_item(Label, "a")
 - **`T[f(x) for x in items]` in a general code is a `T[]` and a `push!` for each pass.** The checker writes these steps, as for a rule with two loops, so the compiler has no other code for it. **Left out:** a variable or a call before the `[` of a rule,
   `kind[f(x) for x in items]` and `typeof(a)[f(x) for x in items]`, and a list with the elements of another one, `kind[values...]`. Each of them is an error of the edit.
 - **Rejected: a function with one branch for each type, which the converter writes.** It is the text of the program that changes, and a new type changes this function too.
-- **Shown by:** `test/PartialTypeCallTest.jl` for the types with only their first types in braces, `test/NamedTypeTest.gl` for the empty lists of a known type of types, `LIST_CALLS` of `test/PartialTypeCallTest.jl` for those of an open value, `test/TypeListTest.jl` for the lists with elements and from a rule, `test/LongListCallTest.jl` for the lists with more than 12 values, `test/CalledTypeTest.jl`, whose calls have the results and the exceptions of stock Julia, `test/CalledTypeServerTest.jl` for the edit of a constructor, the programs with a called type in `test/ExecutableSlotsTest.jl`, and the random calls of `compare_called_types`.
+- **Shown by:** `test/RunPartTest.jl` for the tuple types, the unions and the lists with a part of the run, `test/PartialTypeCallTest.jl` for the types with only their first types in braces, `test/NamedTypeTest.gl` for the empty lists of a known type of types, `LIST_CALLS` of `test/PartialTypeCallTest.jl` for those of an open value, `test/TypeListTest.jl` for the lists with elements and from a rule, `test/LongListCallTest.jl` for the lists with more than 12 values, `test/CalledTypeTest.jl`, whose calls have the results and the exceptions of stock Julia, `test/CalledTypeServerTest.jl` for the edit of a constructor, the programs with a called type in `test/ExecutableSlotsTest.jl`, and the random calls of `compare_called_types`.
 
 ## 336. A read of a field gives `Any` when a tuple can be the value
 
@@ -7962,7 +7965,7 @@ get_size((size = "text",))     # "text". With the type `Int` for the use, the ru
   `size` of another type. Each error names what to write, and a test takes this way out for each of these texts.
 - **Rejected: the type of the fields, as [decision 164](#164-a-tuple-with-names-has-the-type-of-julia) had it,** "because a tuple is rare there and a field of a struct is not". The run then ends for a tuple with a part of another type, where Julia gives a value.
 - **Shown by:** "a use takes a part of each type, also when all fields with the name have one type" and "a read gives `Any` when a tuple with names can be the value, and else the type of the fields" and
-  "a write into a value of the type `Any` has the type of the fields" and "the error of a value of an open type names a way out that works" in [OpenPartTest.jl](../../test/OpenPartTest.jl).
+  "a write into a value of the type `Any` has the type of the fields" and "the error of a value of an open type names a way out that works" in [OpenPartTypeTest.jl](../../test/OpenPartTypeTest.jl).
 
 ## 340. A field that no struct has gets a warning when a tuple can have it
 
@@ -7985,7 +7988,7 @@ get_width(label) = label.widht                # a wrong name: a warning at the e
 - **Price:** a wrong name is no error of the edit any more. An agent sees the warning in the answer of its edit.
 - **Rejected: an error, but not when a tuple in the text of the program has the name.** The function is then refused until this text comes, and each edit has to keep a list of the names in all tuples.
 - **Rejected for now: the nearest name of a field in the warning.** The store has no list of all names of fields, and the server loads a thing of a program only when it needs it. No other message about a missing name has it.
-- **Shown by:** "a field that no struct has gets a warning, and a tuple can have it" in [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, and `test_checker_warns_about_a_field_that_no_struct_has` in [CheckerTest.gl](../../test/CheckerTest.gl).
+- **Shown by:** "a field that no struct has gets a warning, and a tuple can have it" in [OpenPartTypeTest.jl](../../test/OpenPartTypeTest.jl) beside stock Julia, and `test_checker_warns_about_a_field_that_no_struct_has` in [CheckerTest.gl](../../test/CheckerTest.gl).
 
 ## 341. A name of a field in a loop is a symbol or a number
 
@@ -8505,12 +8508,14 @@ from by default". The question was where a program that wrote its own executable
 - **The file says its branch.** An executable has the name of its branch and the number of its program already, so nothing new is in the file or in the store.
 - **The edit goes there only when the branch still has the program of the file** (a proposal of the assistant). When a person or another process edited the branch meanwhile, the edit makes a new branch from the program of the file, and the
   edits of the others stay as they are. **Rejected:** a merge in silence. The process would not know the edits of the others, and its next executable would have them.
-- **A file from `main` gets a branch of its own** (a proposal of the assistant, and not a word of the user), because other branches start from `main`. The same holds for a branch with the setting `tests` or `git`, whose work a program can not do.
-- **The name of the branch of the file is allowed as `branch`** (a proposal of the assistant), also `main`. The name of each other branch that is there is refused, as in decision 349.
+- **This holds for `main` too.** **The user** decided on 2027-01-01: "the agent can decide which branch to edit and use a new one if needed, only the defult is the program's branch, no?" So an agent that wants to keep `main` as it is gives the
+  name of a new branch.
+- **A branch with the setting `tests` or `git` gets no edit without its name** (a proposal of the assistant), because a program can not do the work of these settings. The edit makes a new branch.
+- **The name of the branch of the file is allowed as `branch`** (a proposal of the assistant). The name of each other branch that is there is refused, as in decision 349.
 - **A stopped edit gives the branch its program from before.** Only a branch that the edit made goes away.
 - **It counts for each branch,** also for one that a person made and built with `giulia build`. The words of the user name no exception.
 - **Shown by:** "the branch of a program" in [ProgramEditTest.jl](../../test/ProgramEditTest.jl), `check_branch_of_file` in [ChangeChecks.gl](../../test/ChangeChecks.gl), and the branches of the four runs, of an edit of a person and of a file
-  from `main` in [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).
+  from `main`, before and after an edit of a person there, in [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).
 
 ## 374. A method can take an argument apart, as in `add((a, b)) = a + b`
 
@@ -8531,3 +8536,60 @@ add((a, (b, c)) = (1, (2, 3)), d = 4) = a + b + c + d
 - **A condition can not use such a name yet,** because the conditions run before the body. The error names the argument that needs a name.
 - **Rejected: a slot for each part.** Then `add((a, b))` and `add(a, b)` have the same slots, and a call with a list of two values finds no method.
 - **Shown by:** [ArgumentPartsTest.jl](../../test/ArgumentPartsTest.jl), which compares with stock Julia, and random methods in the comparisons `reader`, `printer` and `language`.
+
+## 376. `load` refuses a definition with a name of the language, and later an own definition hides it
+
+**Built** in [Load.gl](../../compiler/Load.gl) (`check_written_name!`) and [Edit.gl](../../compiler/Edit.gl) (`find_name_fault`) on the branch `load-refuses-taken-names` ([git.md](../package/server/git.md)). **The user** decided on 2027-01-01: "it's ok to do option A now and
+option B later when the whole giulia source code is in a store and everyhing is bound, no?" The answer was yes. Option A is the refusal, and option B is an own definition that hides the name of the language.
+
+A store can hold `struct Missing`, which an older version of Giulia took, and save it in git as `struct Missing₄`. The reader takes each name with a number as a name of the program. So without this rule, `load` takes the file, and a `Missing` without a number in
+the next edit means the type of the language and not this struct.
+
+- **`load` refuses what `set` and `rename` refuse:** a definition whose name is a word, a type or a function of the language, such as `struct Missing₄` or `function vcat₃(…)`. The reader gives the reason for all three commands.
+- **One answer names each such definition** with its file and its line, up to 100 of them, and says what to do: give it another name with `giulia rename` in the store that saved the files, and save them again. The store keeps nothing of the commit.
+- **A method with the prefix stays allowed,** such as `Base.vcat(first::A) where {A}`, and so does a name that only starts as one of the language, such as `Missing2`.
+- **It is a difference from Julia for now.** There, a module can have its own `vcat` or `Missing`, and the own definition hides the one of `Base`.
+- **Option B comes when the complete source of Giulia is in a store** and each name in it is bound to its definition. Today a name of the language is a fixed number, such as `NAME_MISSING`, and the parser, the reader and the compiler select by this number before they
+  know the definitions of the program. Option B needs the other order: the word in the text of a program is bound to the definition of this program first, and only a word without one means the thing of the language.
+- **Rejected for now: option B with the fixed numbers.** Each place that selects by such a number needs an own question if the program hides the name.
+- **Shown by:** `test_load_names_of_the_language`, `test_load_name_of_a_called_function_of_the_language` and `test_load_names_beside_the_language` in [LoadTest.gl](../../test/LoadTest.gl).
+
+## 379. A program can write a method of `Base.string` for its own types
+
+**Built** in [Checker.gl](../../compiler/Checker.gl) (`put_own_text!`), [ListCall.gl](../../compiler/ListCall.gl) (`has_text_method`) and [Reader.gl](../../compiler/Reader.gl) (`check_language_method!`) on the branch `forms-of-the-parser-of-julia`. **The user** decided it on
+2027-01-01: to the question whether a program can write its own `string`, the answer was "yes, as in Julia". The parser of Julia has such a method for its `Kind`.
+
+```julia
+Base.string(kind::Kind) = kind.name
+
+string(kind)        # the own method
+"$kind"             # the own method
+"the $kind"         # the print of the value, without the own method
+```
+
+- **The text of one value calls the own method:** `string(x)`, `"$x"`, `error(x)` and `map(string, items)`, also for a value of an open type.
+- **A text with more values has the print of each value.** So `"$x"` and `"my $x"` can show the same value in two ways. This is the rule of Julia, where `"$x"` is the call `string(x)`, and `"my $x"` is `string("my ", x)`, which prints each value.
+  `string(x, 1)`, `print(io, x)`, `repr(x)` and `join(items)` do not call the own method either. A program that wants one text in all places writes a method of `Base.print` or `Base.show`.
+- **An own method takes one value, of a struct or an abstract type of the program, and gives a `String`.** So no program changes the text of a number, and a call has its type before the check of the method, as for `hash`.
+- **A program without such a method has the same machine code as without this decision.** A text then selects no method, and its code has the print of the value.
+- **Rejected: an own method that counts in each text,** such as `"my $x"` and `join`. It would be more regular, but a program of Julia would then give another text in Giulia.
+- **Rejected: a method with more arguments or with a keyword.** Julia takes it, and no converted program has one. The error of the edit names the form with one argument.
+- **Shown by:** [OwnTextTest.jl](../../test/OwnTextTest.jl), which compares 17 ways to make a text from 15 values with stock Julia and looks at the machine code, and [OwnPrintTest.jl](../../test/OwnPrintTest.jl), which adds, changes and deletes an own `string`.
+
+## 380. `normalize` is a function of the library, and the reader of Giulia does not use it
+
+**Built** in [library/normalform.gl](../../library/library/normalform.gl) on the branch `normal-forms`. **The user** decided it on 2027-01-01 with the words "yes, as in Julia".
+
+```julia
+normalize("e\u0301", :NFC) == "é"
+normalize("é"; stripmark = true)              # e
+```
+
+- **The library has the forms `:NFC` and `:NFD` and the keywords `compose`, `decompose`, `stable` and `stripmark`,** with the results and the errors of `Unicode.normalize` of Julia. 78 source files of ProjecturEd reach this function.
+- **The tables come from stock Julia,** by [make-character-tables.jl](../../test/make-character-tables.jl). They have 42,310 bytes. A rule gives the parts of a Korean syllable, and a text with only ASCII reads no table.
+- **`:NFKC`, `:NFKD`, `compat = true` and `casefold = true` throw an `ArgumentError` that names the form.** Their tables need 68 kB for the first three and 20 kB for the last one.
+- **The reader of Giulia does not use it.** Julia gives each name of a program its form NFC, so `é` in both ways is one name there. A name of Giulia holds only the letters `a` to `z` and `A` to `Z`, digits, `_` and `!`, so no name has two
+  ways. When a later version takes other letters in a name, this question comes again. A text in quotes keeps its characters, as in Julia.
+- **Rejected: a call of the library of C that Julia uses.** Each executable would need this library.
+- **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
+- **Shown by:** [GraphemeTest.jl](../../test/GraphemeTest.jl), which compares with stock Julia: each character of Unicode with a mark behind it, each pair of parts, and 10,000 random texts.

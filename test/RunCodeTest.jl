@@ -1,4 +1,4 @@
-# `run_code` runs a `Code` in the process of a program, and each text gives what stock Julia gives. `RunCodeStoreTest` has the errors and the hook, and `RunCodeProgramTest` the way of a program to `run_code`.
+# `run_code` runs a `Code` in the process of a program, and each text gives what stock Julia gives. `RunCodeStoreTest` has the errors and the hook, and `RunCodeProgramTest` and `RunCodeBuildTest` the way of a program to `run_code`.
 
 load_helpers("PreparedRunCode")
 

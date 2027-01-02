@@ -63,14 +63,18 @@ run_code(code, (; rate); hook)
 - **An exception of the hook stops the code,** also a loop without an end, and `run_code` throws it. Each `finally` of the code runs before. During a `finally` and inside `disable_sigint`, the program does not call the hook.
 - **This also holds inside a finished function** that the code calls, inside a task that the code starts, and while the compiler works.
 - **A call of a C function** comes to its end first, and so does LLVM in the compiler. While the task of the code waits, as in `sleep(1.0)`, the program does not call the hook, and its other tasks run.
+- **After the end of the code, the hook gets no call,** also when a task that the code started goes on.
 - **A hook is no part of a computation that it interrupts.** So it can draw while a constant computes its value, or while a method with `declares(!outside_effect)` runs. When such a method calls `run_code` itself, its run still ends,
   because `run_code` has effects outside of the program. The work of the compiler at a first call is no part of a computation either, and the
   values that it makes do not count for a method with `declares(!makes)` or `makes(...)`. The values of a hook do not count either, but for one case: when the hook throws and the
   method catches the exception, the values that the hook made before it count for the method.
 - **The first call comes before the compiler starts,** when the process does not know the code yet. No check calls the hook earlier, also when `run_code` needs more than 10 ms to prepare the code. In this call, each function that the hook uses can still get its machine code. So a program that
   [changed itself](program-change.md) draws its next picture with the new functions. Later, a hook that takes a new way while the compiler works can need a function that only the last change or new code brought. This
-  call throws an exception, which stops the code. The next try of the same code works, when the hook calls the function first. For a code that the process knows, the compiler does not work, and there is no such call.
-  When the code itself runs new code or an edit without a hook, the hook of the code around it gets the first call there.
+  call throws an exception, which stops the code. The next try of the same code works, when the hook calls the function first. For a code that the process knows, there is no such call, because the compiler does not work for it.
+  When the code itself runs new code or an edit without a hook, the hook of the code around it gets the first call there, but not in a `finally` or inside `disable_sigint`.
+- **While the compiler works, the program calls the hook only when this work started with a first call of it.** These works start so: new code, `edit_program`, `build_program`, and the first `change_program` to a version
+  of another program. The program does not call the hook while one function gets its machine code at its first call. It also does not call the hook while `change_program` changes to a version that the process prepared before.
+  The next call comes after this work.
 - **A hook must be short.** It must not wait, change what the code reads, or use the compiler while it works. For the last case, `run_code`, `edit_program` and `change_program` throw an exception.
 
 **The exceptions** leave the program in work:
@@ -138,7 +142,7 @@ The language has no modules, so the names of the compiler are names of the progr
 | `function add_text!` | `compiler_add_text!` |
 | `const LIBC` | `COMPILER_LIBC` |
 
-Only the names that a program uses have none: `Code`, `CodeException`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store`, [`ask_program`, `edit_program`, `ProgramEdit`, `EditException`](program-edit.md), [`change_program`, `ChangeException`](program-change.md), [`build_program`, `BuildException`](program-build.md) and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
+Only the names that a program uses have none: `Code`, `CodeException`, `parse_code`, `parse_written_code`, `convert_julia_code`, `write_code_text`, `run_code`, `open_own_store`, [`ask_program`, `edit_program`, `ProgramEdit`, `EditException`](program-edit.md), [`change_program`, `ChangeException`, `get_program_version`](program-change.md), [`build_program`, `BuildException`](program-build.md) and `COMPILER_HASH`. The list is `NAMES_FOR_PROGRAMS` in [ParserBranch.gl](../../../server/ParserBranch.gl).
 
 - The prefix goes to **each** name that the files define, because a program can define any name. A list of the names that meet today is not enough.
 - A field and a variable with the name of a definition get the prefix too. So the server needs no types to write the names, and each use still finds its own definition.
@@ -195,5 +199,6 @@ Only the names that a program uses have none: `Code`, `CodeException`, `parse_co
 
 [RunCodeTest.jl](../../../test/RunCodeTest.jl) compares the values with those of stock Julia.
 [RunCodeStoreTest.jl](../../../test/RunCodeStoreTest.jl) checks the exceptions, the hook, an edit and a `collect` of the store beside the program, and the refusal of another compiler.
-[RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) checks how a program gets the compiler from the branch `giulia-compiler`, with the names that both have.
+[RunCodeProgramTest.jl](../../../test/RunCodeProgramTest.jl) checks how a program gets the compiler from the branch `giulia-compiler`.
+[RunCodeBuildTest.jl](../../../test/RunCodeBuildTest.jl) builds this program, and checks the names that both have.
 [NewValueTest.jl](../../../test/NewValueTest.jl) gives values whose types only new code makes to finished code, which shows, compares and hashes them.

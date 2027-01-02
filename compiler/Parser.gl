@@ -930,7 +930,7 @@ function make_local_function(text::String, node::Node)::Node
         result_type = target.children[2]
         target = target.children[1]
     end
-    if !is_named_call(target) || target.name >= FIRST_SIGN && target.name <= LAST_SIGN || has_module_name(target.name)
+    if !is_named_call(target) || target.name >= FIRST_SIGN && target.name <= LAST_SIGN || is_letter_operator(target.name) || has_module_name(target.name)
         return node
     elseif is_semicolon_list(text, target)
         # The parser makes a call from `[a; b]` and from `items[a;]`, and no text there names a function.
@@ -1681,7 +1681,8 @@ function parse_expression!(parser::Parser, has_list::Bool)::Node
         left = parse_value_list!(parser, start, left)
     end
     token = get_token(parser)
-    if get_rank(token.name) != RANK_ASSIGNMENT || token.kind != TOKEN_SIGN && token.kind != TOKEN_DOTTED_SIGN
+    # A `~` has the rank of an assignment, and the one in `[a ~b]` starts the next value.
+    if get_rank(token.name) != RANK_ASSIGNMENT || token.kind != TOKEN_SIGN && token.kind != TOKEN_DOTTED_SIGN || token.kind == TOKEN_SIGN && is_bracket_space(parser)
         return left
     end
     take_token!(parser)
@@ -2055,7 +2056,7 @@ function parse_prefix!(parser::Parser)::Node
     end
     take_token!(parser)
     next = get_token(parser)
-    if get_letter_sign(parser.text, start.first) != 0
+    if has_comparison_letter(parser, start, 0)
         if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
             parse_arguments!(parser)
         end
@@ -2073,7 +2074,7 @@ function parse_prefix!(parser::Parser)::Node
         # `+` alone is the function, as in `reduce(+, items)`.
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.name == NAME_MINUS || start.name == NAME_PLUS
-        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) == 10) && is_adjacent(parser) && !is_sign(peek_token(parser), NAME_POWER)
+        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) == 10) && is_adjacent(parser) && !has_sign_before_value(parser)
             take_token!(parser)
             if next.kind == TOKEN_OTHER_NUMBER
                 return parse_value_types!(parser, start, parse_product!(parser, start, make_float(parser, start)))
@@ -2128,6 +2129,12 @@ function parse_prefix!(parser::Parser)::Node
     return finish_node(parser, start, NODE_CALL, start.name, [value])
 end
 
+# Whether the `-` before a number is an operator, and not a part of the number: before a power, a `[` and a `{`. As in Julia, a space can stand before these signs: `[a -1 [b]]` has the call `-(1)`.
+function has_sign_before_value(parser::Parser)
+    token = peek_token(parser)
+    return is_sign(token, NAME_POWER) || is_sign(token, NAME_LEFT_BRACKET) || is_sign(token, NAME_LEFT_BRACE)
+end
+
 # The message about a list that stands behind an operator and a space, as in `- (a, b)` and `.- (a, b)`, or an empty text. Julia reads a list after an operator as the arguments of a call, and no space
 # stands before them. One argument is a value in parentheses. The place of the parser does not change, but an error in the list is an error of the text.
 function find_list_fault!(parser::Parser)::String
@@ -2175,7 +2182,7 @@ function parse_dotted_prefix!(parser::Parser, start::Token)::Node
     next = get_token(parser)
     if is_value_end(next)
         return finish_other(parser, start, DOTTED_VALUE_FORM)
-    elseif get_letter_sign(parser.text, start.first + 1) != 0
+    elseif has_comparison_letter(parser, start, 1)
         if is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
             parse_arguments!(parser)
         end
@@ -2211,7 +2218,7 @@ end
 
 # Whether a sign starts a value by itself, and is not an operator before a value.
 function is_bracket_or_other_start(name::Int)
-    return name >= NAME_QUOTE_SIGN && name != NAME_WHERE || name == NAME_COLON || name == NAME_DOT || name == NAME_DOTS || name == NAME_ARROW
+    return name >= NAME_QUOTE_SIGN && name < NAME_WHERE || name == NAME_COLON || name == NAME_DOT || name == NAME_DOTS || name == NAME_ARROW
 end
 
 function is_prefix_operator(name::Int)
@@ -3754,12 +3761,17 @@ end
 
 # Whether a sign is one that `:` makes a symbol of, as in Julia: an operator such as `+` or `in`, or another sign such as `=`, `.`, `->` or `...`.
 function is_symbol_sign(name::Int)
-    return name >= FIRST_SIGN && name <= NAME_NOT && name != NAME_OR_ASSIGN && name != NAME_AND_ASSIGN && name != NAME_QUESTION
+    return name >= FIRST_SIGN && name <= NAME_NOT && name != NAME_OR_ASSIGN && name != NAME_AND_ASSIGN && name != NAME_QUESTION || name >= NAME_XOR_ASSIGN && name <= NAME_NOT_ELEMENT
+end
+
+# Whether the text of a token has `≤`, `≥` or `≠`, behind a dot for the distance 1. Its name is that of `<=`, `>=` or `!=`.
+function has_comparison_letter(parser::Parser, token::Token, distance::Int)
+    return token.name <= LAST_SIGN && get_letter_sign(parser.text, token.first + distance) != 0
 end
 
 # Whether a token is such a sign. `≤` is another symbol than `<=`.
 function is_symbol_token(parser::Parser, token::Token)
-    return token.kind == TOKEN_SIGN && is_symbol_sign(token.name) && get_letter_sign(parser.text, token.first) == 0
+    return token.kind == TOKEN_SIGN && is_symbol_sign(token.name) && !has_comparison_letter(parser, token, 0)
 end
 
 # Whether a name is a keyword or a sign, so it can be a symbol and not the name of a field.
@@ -5187,7 +5199,7 @@ end
 
 # The function of the name or of the operator after a `:`, or 0 for another token.
 function get_symbol_name(parser::Parser, token::Token)
-    if get_letter_sign(parser.text, token.first) != 0
+    if has_comparison_letter(parser, token, 0)
         return 0
     elseif token.kind == TOKEN_NAME || token.kind == TOKEN_SIGN && (is_operator(token.name) || token.name == NAME_NOT)
         return get_sign_function(token.name)

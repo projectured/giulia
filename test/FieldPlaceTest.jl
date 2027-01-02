@@ -117,8 +117,11 @@ const FIXED_PLACE_PROGRAM = PLACE_DEFINITIONS * """
         next::Union{Nothing,Cell{T}}
         pair::Tuple{T,Int}
         place::Int
+        # The fields `values` and `next` stay without a value. A number without a value would be random in Julia, so `place` gets one.
         function Cell{T}(value) where {T}
-            return new{T}(value, 1)
+            cell = new{T}(value, 1)
+            cell.place = 6
+            return cell
         end
         function Cell{T}(value, values, pair) where {T}
             return new{T}(value, 2, values, nothing, pair, 4)
@@ -156,7 +159,7 @@ const FIXED_PLACE_PROGRAM = PLACE_DEFINITIONS * """
     end
     function run_undefined()
         cell = Cell{Any}(nothing)
-        return string(catch_name(() -> count_values(cell)), " ", catch_name(() -> add_places(cell)  > -1))
+        return string(catch_name(() -> count_values(cell)), " ", catch_name(() -> add_places(cell)))
     end
     function run_wrong()
         cell = Cell{Int8}(Int8(1), Int8[], (Int8(1), 3))

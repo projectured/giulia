@@ -539,6 +539,7 @@ const TYPE_QUESTION_PROMOTED = 22            # the type of the elements for a ty
 const TYPE_QUESTION_APPLICABLE = 23          # whether a method takes the values of an array, whose first element is the function (`MethodQuestion.gl`)
 const TYPE_QUESTION_HAS_METHOD = 24          # whether a method takes the types of an array, whose first elements are the function and the names of keywords
 const TYPE_QUESTION_SIGNATURE = 25           # the type of the signature of the method that takes the types of an array, from the block with the slot `other` (`Signature.gl`)
+const TYPE_QUESTION_OPEN_TUPLE = 26          # the type `Tuple{K,Vararg{V}}` for the type `Tuple` and the array `other` with `K` and `V`
 
 function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     requires(asks_type(node.name))

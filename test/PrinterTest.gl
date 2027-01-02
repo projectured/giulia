@@ -446,6 +446,12 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("[a... + b c]", "[a... +b c]"),
         PrintedText("[[a; b]; [a, b]]", "[[a; b]; [a, b]]"),
         PrintedText("[a - b; -b]", "[a - b; -b]"),
+        PrintedText("[a ~b]", "[a ~b]"),
+        PrintedText("[a -1 [b]]", "[a -(1) [b]]"),
+        PrintedText("[a (-1) [b]]", "[a (-1) [b]]"),
+        PrintedText("[(a * -1) [b] (-1) [b] * 2 -1 a]", "[(a * -1) [b] (-1) [b] * 2 -1 a]"),
+        PrintedText("[(+1.5) [b]; a * (-1) a]", "[(+1.5) [b]; a * -1 a]"),
+        PrintedText("[~a ~b; a -~b]", "[~a ~b; a -~b]"),
         PrintedText("vcat(a, b)", "vcat(a, b)"),
         PrintedText("typed_vcat(Int, a, b)", "typed_vcat(Int, a, b)"),
         PrintedText("[a; b][1]", "[a; b][1]"),
@@ -819,6 +825,28 @@ function test_printer_keeps_a_comparison_with_a_letter_as_its_sign()
         push!(pairs, FormPair(wrap_statement(combine_texts(["x = ", text.short])), wrap_statement(combine_texts(["x = ", text.long]))))
     end
     return find_wrong_pair(pairs) == ""
+end
+
+# `a ⊻ b` has the tree of `xor(a, b)`, and each of the two forms stays as it is.
+function test_printer_keeps_a_letter_for_a_function()
+    pairs = FormPair[]
+    texts = [FormPair("y ⊻ 1", "xor(y, 1)"), FormPair("y ⊻ 1 ⊻ 2", "xor(xor(y, 1), 2)"), FormPair("2 * (y ⊻ 1)", "2 * xor(y, 1)"), FormPair("2 * y ⊻ 1", "xor(2 * y, 1)"), FormPair("y ⊻ (1 + y)", "xor(y, 1 + y)"),
+             FormPair("y + 1 ⊻ y", "xor(y + 1, y)"), FormPair("y ⊻ 1 == 2", "xor(y, 1) == 2"), FormPair("y ⊼ 1 ⊽ 2", "nor(nand(y, 1), 2)"), FormPair("y ≈ 1", "isapprox(y, 1)"), FormPair("y ∈ z", "y in z"),
+             FormPair("1 ≈ y < 3", "isapprox(1, y) && y < 3"), FormPair("!(1 ≈ y ∈ z)", "!(isapprox(1, y) && y in z)"), FormPair("y .⊻ 1 .⊻ z", "xor.(xor.(y, 1), z)"), FormPair("y .∈ z", "in.(y, z)"), FormPair("y .≈ 1", "isapprox.(y, 1)")]
+    for text in texts
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = ", text.short])), wrap_statement(combine_texts(["x = ", text.long]))))
+    end
+    push!(pairs, FormPair(wrap_statement("x ⊻= 2"), wrap_statement("x = xor(x, 2)")))
+    # `∉` is the name of the function too.
+    others = ["y ∉ z", "y ∉ z == true", "!(y ∉ z)", "y .∉ z", "f(∉, ∉(z), :∉)", "y ∈ z == y"]
+    for other in others
+        text = wrap_statement(combine_texts(["x = ", other]))
+        if print_text(text) != combine_texts([text, "\n"])
+            return false
+        end
+    end
+    return find_wrong_pair(pairs) == "" && print_text(wrap_statement("x = f(⊻, :⊻, ⊻(y, 1))")) == combine_texts([wrap_statement("x = f(xor, :⊻, xor(y, 1))"), "\n"]) &&
+           print_text(wrap_statement("x = xor(y #= ⊻ =#, 1)")) == combine_texts([wrap_statement("# ⊻\n    x = xor(y, 1)"), "\n"])
 end
 
 # A letter in a comment is no sign.

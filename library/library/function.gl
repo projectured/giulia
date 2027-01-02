@@ -141,6 +141,10 @@ function Base.in(items::T)::Fix2{typeof(in),T} where {T}
     return Fix2(in, items)
 end
 
+function Base.:(∉)(items::T)::Fix2{typeof(∉),T} where {T}
+    return Fix2(∉, items)
+end
+
 function Base.isequal(x::T)::Fix2{typeof(isequal),T} where {T}
     return Fix2(isequal, x)
 end

@@ -39,7 +39,8 @@ A `BuildException` has the reason as its `message`, which is the answer of `giul
 | the store is not at its place | give its folder the old name again |
 | the store does not have the build of this program any more | build the program again with `giulia build` |
 
-An edit with an error does not come so far: `edit_program` throws an `EditException`, and the branch keeps its program. A hook of `run_code` can call `build_program`. In a hook of `edit_program`, there is no new file: `a hook can not build a program while the compiler works`.
+An edit with an error does not come so far: `edit_program` throws an `EditException`, and the branch keeps its program. A hook of `run_code` can call `build_program`. In a hook of `edit_program`, there is no new file: `a hook can not build a program while the compiler works`. When a code with a hook
+calls `build_program`, the program calls the hook before the build starts and then about each 10 ms.
 
 ## How it works
 

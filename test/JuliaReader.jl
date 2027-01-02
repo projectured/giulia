@@ -124,7 +124,7 @@ function remove_field_descriptions(parts)
 end
 
 # The signs of an update such as `x += 1`, and the operator of each one.
-const UPDATES = Dict(Symbol(sign, "=") => sign for sign in (:+, :-, :*, :/, ://, :\, :^, :%, :÷, :|, :&, :<<, :>>, :>>>))
+const UPDATES = Dict(Symbol(sign, "=") => sign for sign in (:+, :-, :*, :/, ://, :\, :^, :%, :÷, :|, :&, :⊻, :<<, :>>, :>>>))
 
 "How many variables of `keep_value` the definition has that `write_long_forms` writes."
 const KEPT_COUNT = Ref(0)
@@ -1142,7 +1142,7 @@ is_spawn(name) = name === Symbol("@spawn") || name == Expr(:., :Threads, QuoteNo
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
 
-const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>, :>>>, :∘, :|>, :in, :(=>), :(:)]
+const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>, :>>>, :∘, :|>, :in, :(=>), :(:), :~]
 
 "The operators that are a value of the language, as in `reduce(+, items)`."
 const VALUE_OPERATORS = [filter(!=(:(:)), OPERATORS); :(<:)]
@@ -1150,8 +1150,8 @@ const VALUE_OPERATORS = [filter(!=(:(:)), OPERATORS); :(<:)]
 "The operators that take no method of a program. A call of one of them by its name takes no list."
 const FIXED_OPERATORS = [:(===), :!==, :isa, :(<:)]
 
-"The operators that are another name of a function. The tree of the language has the name of the function."
-const SIGN_FUNCTIONS = Dict(:÷ => :div, :% => :rem)
+"The operators that are another name of a function, and `∉`, which is a function with its own name. The tree of the language has the name of the function."
+const SIGN_FUNCTIONS = Dict(:÷ => :div, :% => :rem, :⊻ => :xor, :⊼ => :nand, :⊽ => :nor, :≈ => :isapprox, :∈ => :in, :∉ => :∉)
 get_sign_function(name) = get(SIGN_FUNCTIONS, name, name)
 
 # Julia reads these words after the `$` of a text as variables, and the language refuses them.
@@ -1546,6 +1546,8 @@ function describe_value(value)
     args[1] === :disable_sigint && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     args[1] === :invoke && return describe_invoke(args)
     args[1] === :rand && return describe_random(args)
+    # Julia reads `a ~ b` as a call with two values, for which it has no method. The elements of a list can be one value, as in `~(items...)`.
+    check(args[1] !== :~ || length(args) == 2 || any(is_list, args))
     any(argument -> Meta.isexpr(argument, :...), args) && return describe_list_call(args)
     args[1] === :which && length(args) != 2 && return describe_signature_question(args)
     args[1] === :run_in_arena && check(is_arena_call(args[2:end]))
@@ -1565,7 +1567,7 @@ function describe_value(value)
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*, :|, :&) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
-    check(args[1] in OPERATORS || is_name(args[1]) && !(args[1] in (:Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
+    check(args[1] in OPERATORS || haskey(SIGN_FUNCTIONS, args[1]) || is_name(args[1]) && !(args[1] in (:Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
 end
 

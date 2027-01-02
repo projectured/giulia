@@ -11,7 +11,6 @@ mutable struct Definition
 end
 
 const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{T}`, `Nothing`, `DataType`, `Any`, `Vector{T}`, `AbstractVector{T}`, `Tuple{A,B}`, `NTuple{4,T}`, `Tuple{Vararg{T}}`, `Tuple`, `@NamedTuple{a::A}`, `NamedTuple`, `Union{A,B}`, `Type{T}`, `Val{:name}`, `typeof(f)` with the name of a function, or the name of a struct or of an abstract type, which can have types in braces, such as `Box{Int}` and `Box{<:Item}`"
-const RUN_ARRAY_FORM = "a value in the braces of a new array is not in the language yet; write a function such as `make(::Type{T}, count::Int) where {T} = Vector{T}(undef, count)`"
 
 # The result of `read_definitions`. The definitions hold only when there is no error.
 mutable struct Reading
@@ -614,7 +613,7 @@ function check_definition_parts!(reading::Reading, node::Node)
     name = get_text(reading.names, node.name)
     if is_maintained_condition(node)
         check_maintained_type!(reading, node)
-    elseif node.kind == NODE_FUNCTION && takes_methods(node.name)
+    elseif node.kind == NODE_FUNCTION && (takes_methods(node.name) || node.name == NAME_STRING_CALL)
         check_language_method!(reading, node)
     elseif node.name >= FIRST_TYPE && node.name <= NAME_COLON_TYPE && !(node.kind == NODE_FUNCTION && node.name == NAME_NTUPLE) || node.name >= FIRST_DEFINED_TYPE && node.name <= LAST_DEFINED_TYPE
         add_error!(reading, node.line, describe_language_name(reading.names, node.name))
@@ -685,15 +684,15 @@ end
 
 # The name of a function in the definition of a method: `Base.length` and `Base.:(==)` for a function of the language, as in Julia.
 function get_method_name(names::TextTable, name::Int)
-    if !has_base_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE || is_rule_name(name) || is_form_name(name) && name != NAME_JOIN_LISTS && name != NAME_JOIN_TYPED_LISTS && name != NAME_NTUPLE
+    if !has_base_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE || starts_with(get_text(names, name), "Base.")
         return get_printed_name(names, name)
-    elseif name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_IN
+    elseif name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_IN || name == NAME_NOT_ELEMENT
         return combine_texts(["Base.:(", get_text(names, name), ")"])
     end
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `eachindex`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `convert`, `parse`, `tryparse`, `broadcastable`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `vcat`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol`, `String`, `Array` and `Matrix`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `eachindex`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `convert`, `string`, `parse`, `tryparse`, `broadcastable`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `vcat`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol`, `String`, `Array` and `Matrix`"
 
 # A condition names a struct of the program. Only the checker knows whether the name is one.
 function check_maintained_type!(reading::Reading, node::Node)
@@ -766,7 +765,7 @@ function check_language_method!(reading::Reading, node::Node)
     name = get_method_name(names, node.name)
     makes_list = node.name == NAME_GETINDEX && takes_type_first(node, parameters)
     if makes_list && !makes_list_of_type(node, parameters) ||
-       !has_own_place && !makes_list && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && takes_language_call(names, node, parameters)
+       !has_own_place && !makes_list && !is_shown_name(node.name) && node.name != NAME_STRING_CALL && !is_property_name(node.name) && !lists_properties(node.name) && takes_language_call(names, node, parameters)
         advice = ""
         if makes_list
             advice = "; the language makes the list `Item[a, b]` with a type in the text and calls no method"
@@ -792,6 +791,8 @@ function check_language_method!(reading::Reading, node::Node)
             needed = "one or two arguments"
         end
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has ", needed, ", as the operator"]))
+    elseif node.name == NAME_STRING_CALL && (count != 1 || count != length(node.children[1].children))
+        add_error!(reading, node.line, "a method of `Base.string` has one argument, as in `Base.string(label::Label)::String`; the text of more values has the print of each one")
     elseif node.name == NAME_SETINDEX && count == 1
         add_error!(reading, node.line, "a method of `Base.setindex!` has the object, the new value and then the parts of the index")
     elseif node.name == NAME_HASH && !takes_seed(node.children[1].children, count)
@@ -816,10 +817,14 @@ function check_language_method!(reading::Reading, node::Node)
         add_error!(reading, node.line, "a method of `Base.zip` takes each value at each place, as in `Base.zip(items::I, others::J) where {I, J}` of the library, because a `for` over `zip(items, others)` calls no method")
     elseif is_shown_name(node.name) && (count != 2 || count != length(node.children[1].children))
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has two arguments, as in `", name, "(io::IO, label::Label)`"]))
-    elseif is_shown_name(node.name)
-        shown = node.children[1].children[2]
+    elseif is_shown_name(node.name) || node.name == NAME_STRING_CALL
+        shown = node.children[1].children[count]
+        place = "the second argument"
+        if count == 1
+            place = "the argument"
+        end
         if shown.kind != NODE_TYPED_NAME || !is_written_own_type(names, shown.children[1], parameters, Int[])
-            add_error!(reading, node.line, combine_texts(["the second argument of a method of `", name, "` needs a struct or an abstract type of the program, so that ",
+            add_error!(reading, node.line, combine_texts([place, " of a method of `", name, "` needs a struct or an abstract type of the program, so that ",
                 "each value of the language has one print"]))
         end
     end
@@ -1028,7 +1033,7 @@ function is_operator_count(name::Int, count::Int)
     if name == NAME_NOT || name == NAME_TILDE
         return count == 1
     end
-    return count == 2 || count == 1 && (name == NAME_MINUS || is_comparison_name(name) || name == NAME_IN || joins_values(name)) || count == 3 && name == NAME_COLON
+    return count == 2 || count == 1 && (name == NAME_MINUS || is_comparison_name(name) || name == NAME_IN || name == NAME_NOT_ELEMENT || joins_values(name)) || count == 3 && name == NAME_COLON
 end
 
 # Whether the language gives the call of an operator with `count` values no meaning, so that only a method of the program can take it: `==(x)`, `isequal(x)`, `|(x)`,
@@ -1274,7 +1279,7 @@ end
 # that computes a value from its arguments, and of `::`, the function that the call of a value calls. The value is the first argument of `::`.
 function takes_methods(name::Int)
     if name > LAST_SIGN
-        return false
+        return is_letter_operator(name) && name != NAME_NOT_ELEMENT
     elseif name >= FIRST_SIGN
         return name == NAME_NOT || name == NAME_DECLARE || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_SUBTYPE && name != NAME_AND && name != NAME_OR
     end
@@ -1284,10 +1289,10 @@ function takes_methods(name::Int)
 end
 
 # Whether a name is a function that a form of the text calls and whose methods the library has: `vcat` and `typed_vcat` for `[a; b]` and `T[a; b]`, and the functions of a matrix from values, as
-# `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`, `parse` and `tryparse` of a type or of a value that the compiler does not know, and the functions of a call with a dot, as `f.(items)`. For a
-# check and for the machine code, it is a function as each one of a program. In a store, it has no number in its name, because the form has no place for a number.
+# `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`, `parse` and `tryparse` of a type or of a value that the compiler does not know, and the functions of a call with a dot, as `f.(items)`, and of the
+# letters `≈`, `⊼`, `⊽` and `∉`. For a check and for the machine code, it is a function as each one of a program. In a store, it has no number in its name, because the form has no place for a number.
 function is_form_name(name::Int)
-    return name >= NAME_JOIN_LISTS && name <= NAME_STORED_SHAPE || name == NAME_NTUPLE
+    return name >= NAME_JOIN_LISTS && name <= NAME_STORED_SHAPE || name == NAME_NTUPLE || name >= NAME_NOT_ELEMENT && name <= NAME_IS_APPROXIMATE
 end
 
 # Whether a name is a function of the library that a call with a dot or an assignment with a dot calls. The library calls it by its name too.
@@ -1305,9 +1310,9 @@ function is_matrix_form_name(name::Int)
     return name >= NAME_FIND_RULE_SHAPE && name <= NAME_JOIN_TYPED_ROWS
 end
 
-# Whether the methods of a function have a `Base.` before the name, which is then the same in each program: a function of the language that takes methods, or the function of a form.
+# Whether the methods of a function have a `Base.` before the name, which is then the same in each program: a function of the language that takes methods, the function of a form, or `string`.
 function has_base_methods(name::Int)
-    return takes_methods(name) || takes_keyword_methods(name) || is_form_name(name)
+    return takes_methods(name) || takes_keyword_methods(name) || is_form_name(name) || name == NAME_STRING_CALL
 end
 
 # Whether the language computes each call of its function without a keyword, and a method of the library takes the others: `repr(value; context = :limit => true)`.
@@ -1359,7 +1364,7 @@ end
 
 # Whether a name is an operator that takes methods of a program, such as `+`. `&&`, `===` and `::` take none.
 function is_method_operator(name::Int)
-    return name >= FIRST_SIGN && takes_methods(name) && name != NAME_DECLARE
+    return name >= FIRST_SIGN && takes_methods(name) && name != NAME_DECLARE || name == NAME_NOT_ELEMENT
 end
 
 # Whether a name is an operator whose methods only the language has, and which is a function all the same, as in Julia: `run(===, a, b)`. `isa` and `<:` take a type.
@@ -3707,11 +3712,6 @@ function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool
     type = node.children[1]
     # A call of a tuple type comes here only in the code for a macro, which keeps the call as the text writes it. See `check_tuple_call!`.
     if type.kind != NODE_PARAMETERS || has_run_parts(reader, type) || calls_tuple_type(node)
-        if type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && makes_undefined_array(reader.reading.names, copy_nodes(node.children, 2, length(node.children)))
-            # Only the code makes an array without values, and it needs the type of the elements.
-            add_code_error!(reader.reading, node, RUN_ARRAY_FORM)
-            return
-        end
         read_call_keywords!(reader.reading, node)
         for child in node.children
             if child.kind != NODE_KEYWORD || child.name != 0
@@ -3969,7 +3969,7 @@ end
 # Whether a sign is an operator between two values in the language.
 function is_operator(name::Int)
     return name == NAME_PLUS || name == NAME_MINUS || name == NAME_TIMES || name == NAME_DIVIDE || name == NAME_POWER ||
-           name == NAME_QUOTIENT_SIGN || name == NAME_REST_SIGN ||
+           name == NAME_QUOTIENT_SIGN || name == NAME_REST_SIGN || is_letter_operator(name) ||
            name >= NAME_LESS && name <= NAME_NOT_IDENTICAL ||
            name == NAME_ISA || name == NAME_SUBTYPE || name == NAME_AND || name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR ||
            name >= NAME_SHIFT_LEFT && name <= NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_COLON ||

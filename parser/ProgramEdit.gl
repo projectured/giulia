@@ -1,7 +1,7 @@
 # An edit of a program from inside of its own process: step 2 of `plan/pending/a-program-changes-itself.md`. The text is that of `giulia set`, and the store gets the same version as from this
 # command. The compiler of the process checks each caller before.
 #
-# **The branch.** Without a name, the first edit goes on in the branch that the file of the program came from. When this branch has another program than the file, or is `main`, the edit makes a new branch
+# **The branch.** Without a name, the first edit goes on in the branch that the file of the program came from. When this branch has another program than the file, the edit makes a new branch
 # with the name of the file and a number, such as `editor-1`. The caller can also give a new branch a name. Each later edit goes into the same branch, and starts from the last version of this process.
 #
 # **Another agent** can edit the same branch, as each branch of the store. Then the version of this process has only its own edits, and the branch gets a merged program too. When both changed the
@@ -44,9 +44,10 @@ function edit_program(text::String; branch::String = "", from::Int = 0, hook::An
     if reason != ""
         throw(EditException(reason))
     end
-    call_hook_before_compiler(new_code, hook)
-    return run_with_hook(hook) do
-        return make_program_edit!(new_code, branch, from, EditCommand("set", String[], text))
+    code_hook = make_code_hook(hook)
+    call_hook_before_compiler(new_code, code_hook)
+    return run_with_hook(code_hook) do
+        return run_after_first_call(() -> make_program_edit!(new_code, branch, from, EditCommand("set", String[], text)), new_code)
     end::ProgramEdit
 end
 
@@ -294,7 +295,7 @@ function list_changed_names(old_bound::BoundProgram, bound::BoundProgram)
 end
 
 # The branch that the file of this process came from, when the first edit with a name, or with "", goes on there. Otherwise "". The branch must have the program of the file: the edits of others behind this
-# program stay as they are. Many programs start from `main`, so an edit goes there only with this name. A branch whose settings an edit from inside can not follow gets no edit without its name.
+# program stay as they are. A branch whose settings an edit from inside can not follow gets no edit without its name.
 function find_branch_of_file(store::Store, own::OwnStore, name::String)::String
     file = open_file(OWN_FILE, OPEN_READ)
     if file < 0
@@ -311,7 +312,7 @@ function find_branch_of_file(store::Store, own::OwnStore, name::String)::String
             refuse_request(store, combine_texts(["the branch ", name, " has other edits than the file of this program, so give another name"]))
         end
         return ""
-    elseif name == "" && (branch == MAIN_BRANCH || state.tests != "" || state.git != "")
+    elseif name == "" && (state.tests != "" || state.git != "")
         return ""
     end
     return branch

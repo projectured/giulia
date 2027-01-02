@@ -328,6 +328,8 @@ static FormType read_type_form(char **table, const int64_t **form, const FormTyp
 static const int64_t *skip_made_form(const int64_t *form);
 static void read_type_parts(char **table, MadeType *made, int64_t type);
 
+#define EMPTY_UNION_IN_TUPLE "a type of a tuple with a part `Union{}`, which Julia refuses with an `ErrorException`,"
+
 // A part in braces. `Vector{Vector{T}}` with an open `T` is `Vector{<:Vector{<:Item}}`, because a type in braces is no wider with a wider part.
 static bool add_form_part(char **table, FormTypes *parts, const int64_t **form, const FormType *types) {
     bool is_limit = **form == TYPE_FORM_LIMIT;
@@ -576,7 +578,7 @@ static FormType read_form(char **table, const int64_t **form, const FormType *ty
         if (tuple.is_open_tuple) ++*form;
         FormType part = read_type_form(table, form, types);
         is_open |= part.is_open;
-        if (!is_made_type(part.type) && is_empty_union((const TypeDescription *)table[part.type])) stop_match(table, "a type of a tuple with a part `Union{}`, which Julia refuses with an `ErrorException`,");
+        if (!is_made_type(part.type) && is_empty_union((const TypeDescription *)table[part.type])) stop_match(table, EMPTY_UNION_IN_TUPLE);
         add_form_type(&tuple.fields, false, part.type);
     }
     if (tuple.is_open_tuple) {

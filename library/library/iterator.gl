@@ -152,6 +152,11 @@ function Base.in(item::X, items::I)::Bool where {X, I}
     return false
 end
 
+# `a ∉ b` is `!(a in b)`.
+function Base.:(∉)(item::X, items::I)::Bool where {X, I}
+    return !(item in items)
+end
+
 # The first items of a collection. The loop takes no more items from the collection than it gives.
 struct Take₈₈₂₆{I} <: ComputedItems
     xs₈₈₃₈::I

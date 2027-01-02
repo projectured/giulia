@@ -96,6 +96,11 @@ end
         @test only(find_messages(in_two_numbers(body))) |> endswith("this is the function `div`, and `div` is a variable here; give the variable another name")
     end
     @test find_messages(in_two_numbers("x = map(div -> div ÷ 2, a)\n y = f(÷, a)")) == []
+    # A letter can stand where `÷` can. Only `⊻` has an assignment.
+    for (sign, name) in ("⊻" => "xor", "⊼" => "nand", "⊽" => "nor", "≈" => "isapprox", "∈" => "in", "∉" => "∉")
+        bodies = filter(body -> sign == "⊻" || !contains(body, "@="), [[entry isa Pair ? entry.first : entry for entry in SIGN_BODIES]; WRONG_BODIES])
+        @test compare_readers([in_two_numbers(replace(body, "@" => sign, "NAME" => name)) for body in bodies]).different == 0
+    end
     # The parser of Julia does not know the variables.
     @test compare_readers([in_two_numbers("rem = 3\n x = f(%, a)")]) == (; accepted = 0, rejected = 0, stricter = 1, different = 0)
 end
@@ -119,6 +124,16 @@ const SIGN_TEXT = """
     function Base.:(%)(turn::Turn, count::Int)
         return Turn(turn.angle % count)
     end
+    function Base.:⊻(turn::Turn, count::Int)
+        return Turn(turn.angle ⊻ count)
+    end
+    function Base.in(count::Int, turn::Turn)
+        return count == turn.angle
+    end
+    function Base.isapprox(turn::Turn, other::Turn)
+        return abs_difference(turn.angle, other.angle) < 2
+    end
+    abs_difference(a::Int, b::Int) = a < b ? b - a : a - b
     function combine(operation, items::Vector{Int})::Int
         result = items[1]
         for index in 2:length(items)
@@ -147,12 +162,20 @@ const SIGN_TEXT = """
         items = Any[turn, turn.angle]
         return string((turn ÷ 2).angle, " ", (turn % 5).angle, " ", div(turn, 3).angle, " ", ((items[1] ÷ 2)::Turn).angle, " ", (items[2] % 3)::Int)
     end
+    function run_letters(text::String)
+        a = parse(Int, text)
+        change = ⊻
+        b = a ⊻ 12 + 1
+        b ⊻= 9
+        return string(a ⊻ 5, " ", b, " ", UInt8(200) ⊻ 0x36, " ", true ⊻ (a > 2), " ", 4 * a ⊻ 1, " ", change(a, 3), " ", combine(⊻, [a, 3, 2]), " ", ⊻(a, 4), " ", (Turn(a) ⊻ 3).angle, " ",
+                      a ∈ Turn(1), " ", a ∈ Turn(1) == true, " ", Turn(a) ≈ Turn(0), " ", 1 ∈ Turn(1) == (a < 5))
+    end
     function run_numbers(text::String)
         a = parse(Int, text)
         return string((a + 0.5) ÷ 2, " ", 7.5 % a, " ", UInt8(200) ÷ UInt8(7), " ", Int32(a) % 5, " ", a ÷ 2 * 3 % 4 + a, " ", 100 ÷ a, " ", -a % 3, " ", a ^ 2 ÷ 5)
     end
     """
-const SIGN_CALLS = [name => text for name in ("run_variables", "run_values", "run_struct", "run_numbers") for text in ("100", "-37", "1", "0")]
+const SIGN_CALLS = [name => text for name in ("run_variables", "run_values", "run_struct", "run_letters", "run_numbers") for text in ("100", "-37", "1", "0")]
 
 @testset "a program with the signs gives the results of stock Julia" begin
     for is_direct in (false, true)
@@ -313,11 +336,15 @@ end
     mktempdir() do folder
         with_new_server(folder; seed = 1) do send
             ask(arguments...; input = "") = last(send(arguments...; input))
-            ask("set", "main"; input = "struct Turn\n    angle::Int\nend\nfunction Base.:÷(turn::Turn, count::Int)\n    return Turn(turn.angle ÷ count)\nend\nfunction half(turn::Turn)\n    return div(turn, 2)\nend\n")
+            ask("set", "main"; input = "struct Turn\n    angle::Int\nend\nfunction Base.:÷(turn::Turn, count::Int)\n    return Turn(turn.angle ÷ count)\nend\nfunction half(turn::Turn)\n    return div(turn, 2)\nend\nfunction Base.:⊻(turn::Turn, count::Int)\n    return Turn(turn.angle ⊻ count)\nend\n" *
+                "function Base.:∉(count::Int, turn::Turn)\n    return turn.angle != count\nend\nfunction mix(turn::Turn)\n    return 3 ∉ turn ⊻ 2\nend\n")
             for reference in ("div", "÷", "Base.:÷", "Base.:(÷)", "÷(Turn, Int)", "Base.:÷(Turn, Int)", "Base.div(Turn, Int)")
                 @test contains(ask("show", "main", reference), "function Base.div(turn::Turn, count::Int)\\n    return Turn(turn.angle ÷ count)\\nend")
             end
             @test contains(ask("show", "main", "half"), "    return turn ÷ 2\\n")
+            @test contains(ask("show", "main", "mix"), "    return 3 ∉ turn ⊻ 2\\n")
+            @test all(reference -> contains(ask("show", "main", reference), "function Base.xor(turn::Turn, count::Int)"), ("xor", "⊻", "Base.:⊻", "⊻(Turn, Int)"))
+            @test all(reference -> contains(ask("show", "main", reference), "function Base.:(∉)(count::Int, turn::Turn)"), ("∉", "Base.:∉", "Base.:(∉)", "∉(Int, Turn)"))
 
             # A load takes only the text that a save writes, so it refuses the files of a version that wrote the name of the function.
             clone = joinpath(folder, "clone")
@@ -326,7 +353,7 @@ end
             path = joinpath(clone, "main.gl")
             ask("save", "main", clone), commit_folder(clone)
             text = read(path, String)
-            @test contains(text, "turn ÷ 2") && contains(ask("load", clone, "same"), "\"errors\": []")
+            @test contains(text, "turn ÷ 2") && contains(text, "3 ∉ turn ⊻ 2") && contains(ask("load", clone, "same"), "\"errors\": []")
             write(path, replace(text, "turn ÷ 2" => "div(turn, 2)")), write_hash(clone), commit_folder(clone)
             @test contains(ask("load", clone, "older"), "are no program: another program would come from main.gl")
 

@@ -409,4 +409,9 @@ end
         text = "function use(x::P) where {P}\n    $statement\n    return inner(x)\nend\nfunction call_it()\n    return use(1)\nend\n"
         @test find_errors(ask_about(text)) == [("use(Any)", 2, message)]
     end
+    # A method that calls itself asks for its own result type while the check of the default value has no answer yet.
+    for result in ("", "::Int")
+        text = "function use(x::P, step = missing_name)$result where {P}\n    return 1 + use(1.5)\nend\n"
+        @test find_errors(ask_about(text)) == [("use(Any, Any)", 1, "there is no variable or constant missing_name")]
+    end
 end

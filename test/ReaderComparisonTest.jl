@@ -183,7 +183,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     # A number directly before `true` is a product, and not a condition with a statement after it.
     @test compare_readers(["function f(a::Int)\n if a == $value || f(a)\n end\nend" for value in ("0true", "0 true", "0;true")]) == (; accepted = 2, rejected = 0, stricter = 1, different = 0)
     # An assignment such as `*=` has no `=` after it, so `a *==(b)` is `a * ==(b)`, with the call of `==` with one value.
-    signs = ("+", "-", "*", "/", "\\", "÷", "∘", "^", "%", "&", "|", "|>", "<|", "//", "<<", ">>", ">>>", "||", "&&", ":", "\$", "<", ">")
+    signs = ("+", "-", "*", "/", "\\", "÷", "⊻", "⊼", "≈", "∈", "∉", "∘", "^", "%", "&", "|", "|>", "<|", "//", "<<", ">>", ">>>", "||", "&&", ":", "\$", "<", ">")
     @test compare_readers(["function f(a::Int, b::Int)\n return a $sign==(b)\nend" for sign in signs]).different == 0
     # The sign of a comparison before a `(` with one value starts a call, and each suffix belongs to the call. Behind another sign, both are one operator.
     calls = ["$sign$gap($value)$suffix" for sign in ("==", "!=", "<", "<=", ">", ">=") for gap in ("", " ") for value in ("b", "b,", "b, a", "", "b; a", "(b, a)") for suffix in ("", "(a)", ".a", "[a]", "::Function", "::Function == a", " ^ a", " + a", "(a) && b")]
@@ -207,7 +207,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     result = compare_readers(lists)
     @test result.different == 0 && result.accepted > 3500
     # A dot makes one call for each element. An operator with a dot has the rank of the one without it.
-    signs = ("+", "-", "*", "/", "÷", "%", "^", "==", "!=", "<", "<=", "≤", "≥", "≠", "===", "!==", "<:", ">:", "&", "|", "⊻", "=>", "<<", ">>", ">>>", "//", "\\", "|>", "∘", "&&", "||", "=", "+=", "in", "isa", ":", "...")
+    signs = ("+", "-", "*", "/", "÷", "%", "^", "==", "!=", "<", "<=", "≤", "≥", "≠", "===", "!==", "<:", ">:", "&", "|", "⊻", "⊼", "≈", "∈", "∉", "=>", "<<", ">>", ">>>", "//", "\\", "|>", "∘", "&&", "||", "=", "+=", "⊻=", "in", "isa", ":", "...")
     first_parts = ["a $(first_sign) b.$(second_sign)$(gap)c" for first_sign in ("+", ".+", "^", ".^", "==", ".==", "&&", ":", "=>", ".=>") for second_sign in signs for gap in ("", " ")]
     second_parts = ["$before.$sign$after" for before in ("a ", "a", "2", "2 ", "1.5", "", "(a)", "-a ", "!a ", ".-a ") for sign in signs for after in ("b", " b", "-b", " -b", ".-b", "(b, c)", "(b)", " (b) .^ 2", "(b)^2", "\nb", "2", "")]
     third_parts = ["$called.($values)$rest" for called in ("f", "a.f", "f(a)", "(x -> x)", "Int", "ccall", "f ", "[a, b]", "\"a\"", "f.(a)", "@m") for values in ("", "a", "a, b", "a, b = c", "a; b = c", "a; b", "a...", "a..., b", "x for x in a", "a = 1", "a; b...", "a,", "(a, b)", "f.(a)", ":a", "Int")
@@ -221,7 +221,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     signs_of_one = ("-", "+", "!", "~", ".-", ".+", ".!", ".~")
     lists = ["function f(a, b)\n return $sign $list\nend" for sign in signs_of_one for list in ("(a, b)", "(a,)", "()", "(a...)", "(; a)", "(a, b) -> a")]
     @test compare_readers(lists) == (; accepted = 0, rejected = length(lists), stricter = 0, different = 0)
-    values = ["function f(a, b)\n return $sign $value\nend" for sign in ("-", "+", "!", ".-", ".+", ".!") for value in ("(a)", "(a + b)", "((a, b))")]
+    values = ["function f(a, b)\n return $sign $value\nend" for sign in signs_of_one for value in ("(a)", "(a + b)", "((a, b))")]
     @test compare_readers(values) == (; accepted = length(values), rejected = 0, stricter = 0, different = 0)
     result = compare_readers(dotted)
     @test result.different == 0 && result.accepted > 1000
@@ -287,9 +287,22 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     statements = [replace(place, "@" => operator) for place in places for operator in JuliaReader.VALUE_OPERATORS]
     @test compare_statements(statements).different == 0
     @test compare_statements(filter(!contains("(a, b)"), statements)).accepted > 150
-    statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
+    statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "~", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
                   "x = @ -> a", "x = (@) -> a", "x = (@).a", "x = (@)[1]", "x = @ + @", "x = (@) + (@)", "x = a ? @ : b", "x = \"\$(@)\"", "x = \"\$@\"", "for @ in a\n end", "x = [@ a]", "f(() -> (@ = a), b)", "f(() -> ((@, x) = a), b)")]
     @test compare_statements(statements).different == 0
+    # The `-` before a number is an operator when a `[` or a `{` is behind the number, also with a space between them.
+    places = ["x = [a -1 [b]]", "x = [a -9223372036854775808 [b]]", "x = a[b -9223372036854775808 [x]]", "x = [a -1.5 [b]]", "x = [a +1 [b]]", "x = [a -1 {b}]", "x = -1[1]", "x = [-1[1]]", "x = [a -1\n [b]]", "x = [a -1; [b]]",
+              "x = [a -1, [b]]", "x = [a -1 b]", "x = [a -2^2 [b]]", "x = [a -9223372036854775808 b]", "x = [a -1 (b)]", "x = f(-1, [b])", "x = f(-1\n[b])", "x = [f(-1) [b]]", "@m -1 [b]"]
+    @test compare_statements(places).different == 0
+    @test compare_statements(places).accepted > 8
+    # A pattern is in one line between two `"`, with flags or without them. Julia takes three `"`, and both readers refuse a new line in it.
+    patterns = [replace("x = @", "@" => replace(place, "#" => text)) for place in ("#", "(#)", "f(#, a)", "[# a]") for text in ("r\"\"\"a\"\"\"", "r\"\"\"a\"\"\"m", "s\"\"\"a\"\"\"", "r\"\"\"a\nb\"\"\"i", "r\"a\nb\"i")]
+    @test compare_statements(patterns) == (; accepted = 0, rejected = 8, stricter = 12, different = 0)
+    # A `~` stands before one value.
+    places = ["x = ~a", "x = a == ~b", "x = a * ~b + c", "x = -~a", "x = ~~a", "x = !~a", "x = ~a^2", "x = ~f(a)[1]", "x = [a, ~b]", "x = [a ~b]", "x = f(a, ~b)", "x = a ~ b", "x = a ~b", "x = a~b", "x = ~(a)", "x = ~(a, b)", "x = (~)(a)",
+              "x = ~a ? b : c", "x = ~a:b", "x = ~[a]", "~a", "x = .~a", "x = a .~ b", "x = ~a.b", "x = a && ~b", "x ~= a", "x = ~", "x = ~ a", "x = [~a ~b]", "x = [\"a\",~\"b\"]", "x = ~a::Int", "x = ~-1", "x = ~1", "return ~a", "x = ~(a...)", "x = (~)(a...)", "x = f(~a...)", "x = f(a, b... ~ c)", "x = ~(a, b...)", "x = ~(a;)", "x = ~()", "x = .~(a)", "x = (~).(a)", "x = (~).(a, b)", "x = [a ~ b]", "x = [a~b]", "x = [a .~b]", "x = [a ~b c]", "x = [(a ~b)]", "x = [f(a ~b)]", "x = [a ~b; c -~a]", "x = [a + b ~b]", "x = [a == b ~c]", "x = [a\n~b]", "x = Int[a ~b]", "x = a[b ~c]", "x = a ~ b...", "x = ~(a..., b)", "@m a ~b", "@m a ~ b", "x = @async a ~b"]
+    @test compare_statements(places).different == 0
+    @test compare_statements(places).accepted > 15
     # A `do` block stands after an operator that is called as a function, and not after one that can also stand before one value, such as `-`.
     calls = ["x = @(a) do\n g(a)\nend", "x = @(a) do y\n g(y)\nend", "x = a + @(a) do y\n g(y)\nend + b", "x = @(a) do y, z\n g(y)\nend(b)", "x = @(a) do y\n g(y)\nend.first", "x = f(@(a) do y\n g(y)\nend, b)"]
     compare_calls(operators) = compare_statements(replace(call, "@" => operator) for call in calls for operator in operators)
@@ -332,10 +345,9 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     @test compare_statements(["x = Union", "x = a[Union].b", "x = f(Union, a)", "x = a isa Union", "x = b::Union", "x = Union[]", "x = Union[a, b]", "x = Vector{Union}(undef, 1)", "x = (Union,)"]) ==
           (; accepted = 9, rejected = 0, stricter = 0, different = 0)
     @test compare_statements(["Union = a", "x = Union(a)", "x = Union -> a", "for Union in a\n end", "(Union, x) = a", "x = f(; Union = a)", "x = Union.a"]).different == 0
-    # The language has no new array yet whose type only the run knows.
+    # The type of a new array can have a part that only the run knows.
     new_arrays = ["return $type(undef, 1)" for type in ("Vector{typeof(x)}", "Vector{Vector{typeof(x)}}", "Vector{x}", "Vector{f(x)}")]
-    counts = compare_readers("function f(x)\n $statement\nend" for statement in new_arrays)
-    @test (counts.accepted, counts.different) == (0, 0)
+    @test compare_readers("function f(x)\n $statement\nend" for statement in new_arrays) == (; accepted = 4, rejected = 0, stricter = 0, different = 0)
     # The compiler knows this type, because `g` is a function and no variable.
     @test compare_readers(["function f(x)\n return Vector{typeof(g)}(undef, 1)\nend"]) == (; accepted = 1, rejected = 0, stricter = 0, different = 0)
     # A whole number in the braces of a type has 60 bits, so the reader refuses a larger one.
@@ -392,8 +404,8 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     # A constant with a type also needs a name.
     typed = ["const ::Int = 1", "const (::Int) = 1", "const ::Int = add(1, 2)", "const (LIMIT::Int) = 1"]
     @test compare_readers(typed) == (; accepted = 1, rejected = 3, stricter = 0, different = 0)
-    # Only Julia reads the index of a number with a `-`, and an operator as the name of a field.
-    @test compare_readers(["function f(x)\n return x == -1[1, 2]\nend", "struct  Box ~\n value::Int\nend"]) == (; accepted = 0, rejected = 0, stricter = 2, different = 0)
+    # The `-` before a number with an index stands before the whole value, as in `-(1[1, 2])`. Only Julia reads an operator as the name of a field.
+    @test compare_readers(["function f(x)\n return x == -1[1, 2]\nend", "struct  Box ~\n value::Int\nend"]) == (; accepted = 1, rejected = 0, stricter = 1, different = 0)
     # Julia reads a text directly after `in` and after the name of a macro without its values, and the reader refuses each such text.
     write_task(gap) = "function f(x)\n return @async$gap\"a\$x\"\nend"
     @test compare_readers(map(write_task, ("", " "))) == (; accepted = 1, rejected = 0, stricter = 1, different = 0)
@@ -413,7 +425,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     @test all(text -> find_printer_fault(text) === nothing, closures)
     # An operator takes a list when it is a function of the language, also in code for a macro.
     call_with_list(sign) = ["function f(a)\n return $sign(a...)\nend", "f(a) = :($sign(a...))"]
-    @test compare_readers(mapreduce(call_with_list, vcat, ["+", "-", "!", "==", "<", "÷", "in", "=>"])) == (; accepted = 16, rejected = 0, stricter = 0, different = 0)
+    @test compare_readers(mapreduce(call_with_list, vcat, ["+", "-", "!", "==", "<", "÷", "in", "=>", "⊻", "⊼", "≈", "∈", "∉"])) == (; accepted = 26, rejected = 0, stricter = 0, different = 0)
     @test compare_readers(mapreduce(call_with_list, vcat, ["===", "!==", "isa", "<:", ">:", "::", "≤"])) == (; accepted = 0, rejected = 14, stricter = 0, different = 0)
     # Julia gives a macro another tree for each form of a function, so the printed function has the form of the text.
     long = "g(x) = begin\n y = x\n y\nend"
