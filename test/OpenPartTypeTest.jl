@@ -171,8 +171,6 @@ const WAY_ROWS = [
     ("function use(item, count::Int = item.own_size)\n return count\nend", "the argument count needs Int, the value gives Any; write its type, as in `item.own_size::Int`", "item.own_size" => "item.own_size::Int", WAY_CALLS, "3"),
     ("function use(item; count::Int = item.own_size)\n return count\nend", "the keyword count needs Int, the value gives Any; write its type, as in `item.own_size::Int`", "item.own_size" => "item.own_size::Int", WAY_CALLS, "3"),
     ("function test_flag()\n return hide(true)\nend", "a test gives a Bool, test_flag() gives Any; write `::Bool` behind its arguments", "test_flag()" => "test_flag()::Bool", ["test_flag()"], "true"),
-    ("function Base.isequal(a::Own, b::Own)\n return a.part.own_flag\nend", "a method of `Base.isequal` gives a Bool, the value gives Any; write `::Bool` behind its arguments", "b::Own)" => "b::Own)::Bool",
-     ["isequal(Own($WAY_ITEM), Own(1))", "isequal(Own($WAY_TUPLE), Own(1))"], "true"),
     (make_way_function("requires(item.own_size > 0)\nreturn 1"), "a `requires` keeps `!writes` of `condition`, and the compiler can not say what this call changes: $OPEN_CALL_ERROR", "item.own_size" => "item.own_size::Int", WAY_CALLS, "1"),
     (make_way_function("count = 0\nwhile count < 3\n declares(ends(measure = item.own_size - count))\n count += 1\nend\nreturn count"),
      "the measure needs a value of an exact type, -(Any, Int) gives Any; write the type of `item.own_size` behind it with `::`", "item.own_size" => "item.own_size::Int", WAY_CALLS, "3"),

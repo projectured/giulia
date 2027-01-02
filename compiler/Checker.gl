@@ -3294,14 +3294,14 @@ function check_result!(checker::FunctionChecker, node::Node)
     if checker.is_request
         add_request_value!(checker, node, type)
     elseif !is_written && get_needed_result(checker.tree) != 0
-        # Julia changes a result only when its type is written.
-        if type != 0 && type != checker.result_type && !checker.hides_types
-            advice = ""
-            if is_open_type(program, type)
-                advice = combine_texts(["; write `::", get_text(program.names, checker.result_type), "` behind its arguments"])
-            end
+        # Julia changes a result only when its type is written. The run tests a value of an open type, as `return value::UInt64` does.
+        if type != 0 && type != checker.result_type && !checker.hides_types && is_open_type(program, type) && can_meet(program, type, checker.result_type)
+            value = node.children[1]
+            node.children[1] = make_inner_node(value, NODE_TYPED_VALUE, 0, [value, make_inner_node(value, NODE_NAME, checker.result_type, Node[])])
+            node.children[1].type = checker.result_type
+        elseif type != 0 && type != checker.result_type && !checker.hides_types
             add_check_error!(checker, node, combine_texts(["a method of `", get_method_name(program.names, checker.tree.name), "` gives a ",
-                get_text(program.names, checker.result_type), ", ", describe_value(checker, node.children[1]), " gives ", get_text(program.names, type), advice]))
+                get_text(program.names, checker.result_type), ", ", describe_value(checker, node.children[1]), " gives ", get_text(program.names, type)]))
         end
     elseif checker.result_type == 0 && !is_written
         checker.result_type = type
