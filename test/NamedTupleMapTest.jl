@@ -149,6 +149,9 @@ const MAP_CALLS = [
 const OPEN_MAP_CALLS = ["map_open($change, $size)" for change in ["x -> x", "x -> string(x)", "Adder(3)", "x -> (x, 1)", "x -> nothing"] for size in ["(a = 1, b = 2)", "hide((b = 2.5, a = 1))", "(;)", "(x = 7,)", "(a = 1, b = 2, c = 3, d = 4, e = 5)"]]
 append!(OPEN_MAP_CALLS, ["map_open(get_size, (b = Box(1), a = Box(2)))", "map_open_with((a = 1, b = \"b\", c = nothing), 2)", "map_open_with((;), 2)", "map_open(x -> x + 1, map_open(x -> 2 * x, (a = 1, b = 2)))",
                          "map_open(part -> map_open(x -> string(x), part), (a = (b = 1,), c = (d = 2, e = 3)))", "map_open(x -> x, (a = 1, b = 2)).b", "map_open_until((a = 1, b = 2, c = 3), 1)", "map_open_until((a = 1, b = 2, c = 3), 5)"])
+# The type of the value is open, so the run selects between this method and those for other collections.
+append!(OPEN_MAP_CALLS, ["map($change, hide($size))" for change in ["x -> string(x)", "Adder(3)", "hide(Adder(3))", "x -> nothing"] for size in ["(a = 1, b = 2)", "(b = 2.5, a = 1)", "(;)", "(1, 2)", "[1, 2]", "()"]])
+append!(OPEN_MAP_CALLS, ["map(Any[Adder(3), (a = 1, b = 2.5)]...)", "map(Any[Adder(3), (1, 2.5)]...)", "map(hide(x -> map(Adder(x), (c = x,))), hide((a = 1, b = 2)))", "map(x -> x, hide((a = 1, b = \"b\"))).b", "map(size -> map(x -> x, size), (a = (b = 1,),))", "map(x -> x, hide((a = 1,)))"])
 const PART_CALLS = [
     "(a = 1, b = 2.5)[:a]", "(a = 1, b = 2.5)[:b]", "read_part((a = 1, b = 2.5), :b)", "read_part((a = 1, b = 2), :b) + 1", "read_part((a = 1, b = 2.5), 1)", "read_part((a = 1, b = 2.5), hide(:b))", "read_part(hide((a = 1, b = 2.5)), :a)",
     "read_open_part((a = 1, b = \"b\"), :b)", "hide((a = 1, b = 2.5))[:b]", "add_parts((b = 1, a = 2))", "add_parts(hide((b = 1, a = 2.5)))", "(a = (b = 1,),)[:a][:b]"]
@@ -194,17 +197,8 @@ find_body_errors(body) = [message for (_, _, message) in find_errors(ask_about("
     end
 end
 
-@testset "a value that gets its names from the run ends the run, and no catch takes this end" begin
-    # The parameter of a closure has an open type.
-    for call in ["map(x -> x, hide((a = 1,)))", "map(size -> map(x -> x, size), (a = (b = 1,),))"]
-        text, runs = make_call_program(MAPPED, ["string($call)"])
-        result = only(run_calls(compile_program(MAP_LIBRARY * text), runs))
-        @test (call, result.outcome, result.text) == (call, Giulia.stopped, "`map` needs a tuple whose names the compiler knows")
-    end
-end
-
 @testset "a program without a function `map` has the one of the language" begin
-    text, runs = make_call_program(TEXT_FUNCTIONS, ["string(map(x -> x + 1, (a = 1, b = 2)))", "string(map(x -> x, (;)))"])
+    text, runs = make_call_program(TEXT_FUNCTIONS * "function hide(value)::Any\n return value\nend\n", ["string(map(x -> x + 1, (a = 1, b = 2)))", "string(map(x -> x, (;)))", "string(map(x -> x + 1, hide((a = 1, b = 2))))"])
     @test find_differences(text, runs) == []
 end
 

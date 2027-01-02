@@ -8254,6 +8254,7 @@ conversion of ProjecturEd comes first, and its package JuliaSyntax has such a ty
   module decides and then the name of the type, so `Missing` of `Base` stands before `Nothing` of `Core`, and the types of a program stand last. A type of the library, such as `Dict`, stands there too, and in Julia it is one of `Base`.
   The description keeps its own order, so the text of a union can still have another order than in Julia.
 - **`map(f, options)` with `options::NamedTuple`** is a method of the language with a text of its own. It calls the function for each value and makes the tuple from the names of the old one.
+  With `options::Any`, this method is one row of the selection, beside those of the library, so the value decides in the run. It accepts fewer types than `map(change, items)` of the library.
 - **The other functions stand in the library:** `issingletontype`, `nonnothingtype`, `category_code`, `is_id_start_char`, `is_id_char` and `unsafe_wrap` of a text. A program writes them without `Base`, as each name of the library.
 - **`unsafe_wrap(Vector{UInt8}, text)` is a copy.** The array of Julia has the memory of the text. Nobody can write into it there, so a right program sees no difference. **Rejected:** an array over the memory of a text. The search for free memory would then need
   an array whose elements belong to another value.

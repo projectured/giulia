@@ -537,6 +537,9 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
         for method in list_language_methods(program.names, name)
             add_call_count!(counts, length(get_slot_types(program.names, method)))
         end
+        if is_map_name(program, name)
+            add_call_count!(counts, 2)
+        end
     end
     for method in ask_methods(program, name)
         # The type of the called value does not say whether a method such as `(box::Box{T})(other::T)` takes the values, so its count is always there.
