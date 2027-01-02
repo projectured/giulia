@@ -473,3 +473,59 @@ function run_open_writes()
     bytes = take!(output)
     return string(counts, " ", bytes[1:40], " ", length(bytes), " ", sum(bytes), " ", line, " ", position(output))
 end
+
+# ------------------------------------------------------------------------------------------------------------------- a list as the arguments of a constructor with types in braces
+
+struct Pack{K,V}
+    keys::Vector{K}
+    values::Vector{V}
+
+    function Pack{K,V}() where {K,V}
+        return new{K,V}(K[], V[])
+    end
+end
+
+function Pack{K,V}(pairs::Pair...) where {K,V}
+    pack = Pack{K,V}()
+    for (key, value) in pairs
+        push!(pack.keys, key)
+        push!(pack.values, value)
+    end
+    return pack
+end
+
+pack_list(items) = Pack{Symbol,Any}(items...)
+
+Pack(pairs::Pair...) = Pack{Any,Any}(pairs...)
+
+struct Tray{T}
+    cells::Vector{T}
+
+    function Tray{T}(items...) where {T}
+        cells = T[]
+        for item in items
+            push!(cells, item)
+        end
+        return new{T}(cells)
+    end
+end
+
+function Tray{T}(first::String, others::T...) where {T}
+    return Tray{T}(length(others), length(first), 100)
+end
+
+describe_pack(pack::Pack) = string(typeof(pack), " ", pack.keys, " ", pack.values, "; ")
+
+function run_braces()
+    list = Any[Pack(), Pack(:a => 1), Pack(:a => 1, "b" => 2.5, 3 => nothing)]
+    text = string([describe_pack(pack) for pack in list]..., describe_pack(Pack([:a => 1, :b => 2]...)), describe_pack(pack_list([:a => 1, :b => "c"])), describe_pack(pack_list(Any[:a => 1])), describe_pack(Pack{Symbol,Int}([:a => 1]...)))
+    for items in Any[[1, 2, 3], Int[], ["a"], Any[1, "b"], Any["a", 2], (4, 5)]
+        text *= string(Tray{Any}(items...).cells, " ")
+        try
+            text *= string(Tray{Int}(items...).cells, " ")
+        catch exception
+            text *= string(typeof(exception), " ")
+        end
+    end
+    return text
+end
