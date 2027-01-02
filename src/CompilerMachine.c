@@ -42,10 +42,16 @@ void *map_memory(size_t size, int protection, int flags) {
     return memory;
 }
 
+// Each type of the compiler has the number 0 (`compute_llvm_text` of `CompilerCode.jl`). The machine reads the type of a thrown value only, and the compiler throws only the value of an
+// `error(text)`.
+static struct { int64_t count; char bytes[sizeof "ErrorException"]; } thrown_type = {sizeof "ErrorException" - 1, "ErrorException"};
+static Text *type_names[] = {(Text *)&thrown_type};
+
 // The table gets the machine one time. `map_table` of `Compiler.jl` gives the memory, with the list of the constants behind the entries.
 void prepare_table(char **table) {
     prepare_memory(0x1000, leave_call);
     map_constants(&machine, table, 0);
+    machine.names = type_names;
     prepare_constants(MEMORY_LIMIT, map_memory(MEMORY_LIMIT / 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE));
     table[0] = (char *)&machine;
 }
