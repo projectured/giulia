@@ -183,6 +183,46 @@ function compare_circles(random, program_count)
     return (; programs = program_count, circles, constants, limits, different)
 end
 
+"""
+A circle whose rounds find a long chain of functions one after the other. In the first round, `find_number` gives an `Int`, so the round needs `take_step_1(Int, Any)`. This function waits for the circle, and it names
+`take_step_2(Int, Any)` only behind the call that waits. At the end, `find_number` gives other types too, and the circle has only the functions for these. With `has_error`, a function in the middle has an error. Then each
+other function waits for a few of the others only, but the circle is still one circle.
+"""
+function make_chain_program(step_count; has_error = false)
+    steps = ["function take_step_$index(value, number)\n    found = find_rule(number)\n    $(has_error && index == div(step_count, 2) ? "found = missing_name\n    " : "")return $(index == step_count ? "found" : "take_step_$(index + 1)(value, number)")\nend\n"
+             for index in 1:step_count]
+    return """
+        function find_number(number)
+            if number === 1
+                return 1
+            end
+            return find_rule(number)
+        end
+        function find_rule(number)
+            if number === 2
+                return "a"
+            end
+            return take_step_1(find_number(number), number)
+        end
+        """ * join(steps)
+end
+
+"""
+The work for the circle of a chain: how many questions the last round has, how often the rounds of a circle got a list, and how many answers of rounds the solutions looked at. The number of answers must grow with the chain, and not with its
+square. A circle gets its list from the walk, or a first one and the complete one.
+"""
+function count_circle_work(step_count; skips_walks = false, has_error = false)
+    program = Compiler.make_program()
+    program.skips_walks = skips_walks
+    edit_circle!(program, make_chain_program(step_count; has_error))
+    type = String(get_answer(program, Compiler.ASK_RESULT_TYPE, "find_number(Any)"))
+    solutions = [String(Compiler.get_answer_text!(program, question.answer)) for question in program.questions
+                 if question.answer != 0 && startswith(Compiler.get_text(program.names, question.name), Compiler.SOLUTION_START)]
+    work = (; type, questions = length(program.questions), circles = length(solutions), lists = program.worker.list_count, asks = program.worker.round_ask_count)
+    free_program!(program)
+    return work
+end
+
 "The methods and constants of `main` before the edits of its branches. They are in no circle."
 make_circle_start(names) = CIRCLE_START * join(name in CIRCLE_CONSTANTS ? "const $name = 1\n" : "function $(name in CIRCLE_RULES ? "use_rule(rule::$name, place, number)" : "$name(place, number)")\n    return 1\nend\n"
                                                for name in names)

@@ -134,6 +134,18 @@ end
 
 # The questions of a circle, whose answers are found in rounds (`Circle.gl`). The first `count` ones stand in the list of the circle. Behind them are the late ones, in the order in which this worker met them,
 # so no answer names the place of a late question.
+# How far the rounds of a circle came. A solution stops when an answer of a round is missing, and goes on here (`compute_solution`).
+mutable struct StartedRounds
+    round::Int                               # the round that runs now
+    last::Int                                # the number of the last possible round
+    places::Vector{Int}                      # the places of the questions of the circle: those of the list, and the late ones of the rounds until now
+    hashes::Vector{Int}                      # a hash of each answer of the round before, for the comparison
+    reads_hash::Int                          # a hash of what each question of the circle read in each round before
+    missing_places::Vector{Int}              # the places whose answer in the round that runs is missing, or that no pass looked at yet
+    is_asked::NumberMap                      # the late places that this round asks, each one with the value 1
+    is_kept::Bool                            # whether a solution stopped and went on, so its record does not have all reads
+end
+
 mutable struct CircleMembers
     circle::String                           # the hash of the list
     kinds::Vector{Int}
@@ -142,6 +154,7 @@ mutable struct CircleMembers
     count::Int
     waiting::NumberMap                       # the questions outside of the list whose answer waits for the circle, each one with the value 1
     turn::Int                                # the turn of the worker in which it found them (`Worker.turn`)
+    started::StartedRounds
 end
 
 # The computation of an answer in one round of a circle.
@@ -164,12 +177,21 @@ mutable struct ExploredQuestion
     has_error::Bool
     readers::Vector{Int}                     # the places of the questions that read this answer
     reads::Vector{Int}                       # the places of the questions that its last computation read
+    early_reads::Vector{Int}                 # `reads` at the end of the walk without the errors
     is_waiting::Bool                         # it has no computation yet, or an answer that it read changed
     count::Int                               # how often its answer changed
 end
 
+function make_circle_members(circle::String)
+    return CircleMembers(circle, Int[], Int[], make_number_map(), 0, make_number_map(), 0, make_started_rounds())
+end
+
+function make_started_rounds()
+    return StartedRounds(1, 0, Int[], Int[], 0, Int[], make_number_map(), false)
+end
+
 function make_no_round()
-    return Round(0, 0, 0, Int[], CircleMembers("", Int[], Int[], make_number_map(), 0, make_number_map(), 0), Int[], false)
+    return Round(0, 0, 0, Int[], make_circle_members(""), Int[], false)
 end
 
 # The state of the computations that one worker runs now, one inside the other. The rest of `Program` is about the program itself: its questions and their answers. So the answers do not
@@ -199,6 +221,8 @@ mutable struct Worker
     circle_numbers::NumberMap                # for the name of the list of each one, its place in `known_circles`
     turn::Int                                # how many searches ended, and 1 before the first end
     order_turn::Int                          # the turn in which this worker read the two orders
+    list_count::Int                          # for a test: how often the rounds of a circle got a list
+    round_ask_count::Int                     # for a test: how many answers of rounds the solutions looked at
     order_question::Int                      # the question about the last order of a round that this worker read, its answer, and its numbers
     order_answer::Int
     order::Vector{Int}
@@ -212,7 +236,7 @@ end
 function make_worker()
     no_round = make_no_round()
     return Worker(Vector{Int}[], Int[], 0, 0, Int[], make_number_map(), Int[], ClosureTaker[], false, Int[], false, 0, OpenQuestion[], Int[], false, UInt8[], Int[], Int[], no_round, no_round, CircleMembers[],
-                  make_number_map(), 1, 0, 0, 0, Int[], 0, 0, Int[], ExploredQuestion[], make_number_map())
+                  make_number_map(), 1, 0, 0, 0, 0, 0, Int[], 0, 0, Int[], ExploredQuestion[], make_number_map())
 end
 
 # The questions about one program, which can change. After a change, `update_program!` finds the answers again.
@@ -532,7 +556,7 @@ function search_answer!(program::Program, number::Int)::Bool
             if length(worker.path) > path_length
                 worker.open[worker.path[length(worker.path)]].has_news = true
             end
-        elseif top.solution != 0 && get_question_state(program, top.solution) == STATE_VALID
+        elseif top.solution != 0 && top.first == place && get_question_state(program, top.solution) == STATE_VALID
             finish_circle!(program, place)
         elseif top.has_news
             top.has_news = false
@@ -647,17 +671,16 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
         if outcome > 0
             return outcome
         elseif outcome == READS_FIT
-            set_question_state!(program, number, STATE_VALID)
-            if program.order_marks[number] == 0
-                program.order_marks[number] = UInt8(MARK_CONFIRMED)
-            end
-            program.change_count = program.change_count + 1
+            confirm_answer!(program, number)
             if get_record_solution(program, question.reads) != 0
-                write_round_answers!(program, question.reads[1])
+                write_round_answers!(program, question.reads[1], number)
             end
             return 0
         elseif outcome == ROUND_DIFFERS
-            write_round_answers!(program, question.reads[1])
+            write_round_answers!(program, question.reads[1], number)
+            return 0
+        elseif outcome == CIRCLE_DIFFERS
+            take_known_circle!(program, open, question.reads[1])
             return 0
         end
         set_question_state!(program, number, STATE_NEW)
@@ -680,16 +703,36 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
                 program.order_marks[number] = UInt8(MARK_RECORDED)
             end
             if get_record_solution(program, record.reads) != 0
-                write_round_answers!(program, record.reads[1])
+                write_round_answers!(program, record.reads[1], number)
             end
             return 0
         elseif outcome == ROUND_DIFFERS
-            write_round_answers!(program, record.reads[1])
+            write_round_answers!(program, record.reads[1], number)
+            return 0
+        elseif outcome == CIRCLE_DIFFERS
+            take_known_circle!(program, open, record.reads[1])
             return 0
         end
         start_record!(open, open.record - 1)
     end
     return compute_answer!(program, number)
+end
+
+# The answer of a question from before an edit is also its answer now.
+function confirm_answer!(program::Program, number::Int)
+    set_question_state!(program, number, STATE_VALID)
+    if program.order_marks[number] == 0
+        program.order_marks[number] = UInt8(MARK_CONFIRMED)
+    end
+    program.change_count = program.change_count + 1
+end
+
+# The record of an open question names a circle that has another solution now. Its rounds have the types of this program, so their end says which questions wait for each other (`finish_circle!`), and no walk must
+# find them again.
+function take_known_circle!(program::Program, open::OpenQuestion, solution::Int)
+    start_record!(open, 0)
+    set_question_state!(program, open.number, STATE_NEW)
+    open.solution = solution
 end
 
 # Let an open question compare the record at a place from its first read on. The place 0 says that there is no record left.
@@ -705,6 +748,7 @@ end
 const READS_FIT = 0
 const READS_DIFFER = -1
 const ROUND_DIFFERS = -2                     # the circle of the question has the same solution, and its last round gives the question another answer
+const CIRCLE_DIFFERS = -3                    # the circle of the question has another solution
 
 # Whether each question of a record has the same answer in this program. The functions of the compiler that ran are the last read of a
 # record, and they come first. Then the questions are asked in their order, and only after the same answers to those before them. So the
@@ -749,6 +793,8 @@ function compare_reads!(program::Program, open::OpenQuestion, reads::Vector{Int}
         if question.answer != reads[open.place + 1]
             if is_circle_answer && open.place == 3
                 return ROUND_DIFFERS
+            elseif is_circle_answer && !starts_with(get_answer_text!(program, question.answer), NO_SOLUTION)
+                return CIRCLE_DIFFERS
             end
             return READS_DIFFER
         end
@@ -911,7 +957,7 @@ end
 # can also take questions out of it, so each other question of the group tries again too. Only the questions in the list of a circle that has its rounds wait for the end of these rounds.
 function compute_compared_questions!(program::Program, place::Int)
     worker = program.worker
-    solution = find_open_solution(worker, place)
+    solution = find_open_solution(program, place)
     is_found = false
     for index in place:length(worker.open)
         open = worker.open[index]
@@ -928,6 +974,8 @@ function compute_compared_questions!(program::Program, place::Int)
                 if index > place
                     push!(worker.path, index)
                 end
+            else
+                worker.open[index].solution = solution
             end
         end
     end
@@ -938,7 +986,7 @@ end
 # functions come from the rounds of `Circle.gl`. Otherwise, or when the rounds find no end, each question gets an answer that says that they wait for each other.
 function answer_circle!(program::Program, place::Int)
     worker = program.worker
-    if compute_compared_questions!(program, place)
+    if takes_known_solution!(program, place) || compute_compared_questions!(program, place)
         return
     end
     numbers = Int[]

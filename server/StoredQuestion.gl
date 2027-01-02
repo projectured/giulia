@@ -455,7 +455,9 @@ end
 function write_note(text::String)
     path = get_environment("GIULIA_NOTES")
     if path != ""
-        line = combine_texts(["note ", make_number_text(get_time()), " ", text, ", memory ", read_to_end(open_file("/proc/self/statm", OPEN_READ))])
+        size_file = open_file("/proc/self/statm", OPEN_READ)
+        line = combine_texts(["note ", make_number_text(get_time()), " ", text, ", memory ", read_to_end(size_file)])
+        close_file(size_file)
         file = open_file(path, OPEN_WRITE | OPEN_CREATE | 1024)
         try_to_write(file, get_text_address(line), ncodeunits(line))
         close_file(file)
