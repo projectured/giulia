@@ -265,6 +265,7 @@ eachindex(Matrix) rvluql8w5x
 eachindex(Tuple) x02xdaqurj
 enumerate(Any) skmc2z2714
 fetch(103) woa90krb73
+getindex(10080{<:AbstractVector}, Any) l4owllapsd
 getindex(10271) uyvg1naxvh
 getindex(20963, Any) iir9qsm0qx
 getindex(21026, Int) r1vygqfyjz
@@ -628,6 +629,7 @@ show(IO, 9481) hlvekdvsck
 show(IO, 9493) cf89q7gpyg
 show(IO, AbstractMatrix) la99g1xq2t
 showerror(IO, 59) xiqxkwi18j
+showerror(IO, 59131) ommo8ylefa
 showerror(IO, 6771) kup4gcejw5
 showerror(IO, 6772) ojs99x76iy
 showerror(IO, 7108) lqeb6jdmbk
@@ -5103,3 +5105,5 @@ zip(Any, Any, Any) in7jtsh2i4
 59130 vs4ol9v6eb
 59130(Float64) r8vx5e4wbo
 59130(Int) vaa0xd0wt9
+59131 vj9rbijbdy
+59132 dbq4kygci1
