@@ -452,8 +452,9 @@ function check_taken_apart!(checker::FunctionChecker, node::Node)
     places = node.children[1].children
     source = node.children[2]
     type = get_checked_type(checker, source, find_value_type!(checker, source))
-    if has_own_elements(checker.program, type) && !can_have_own_elements(checker.program, type)
-        # A value of the program with an own `iterate` goes the way of a value of an open type, which takes the elements of this method.
+    if has_own_elements(checker.program, type) && !gives_open_elements(checker.program, type)
+        # A value of the program with an own `iterate` goes the way of a value of an open type, which takes the elements of this method. Its type can have an open part too, such as that of a
+        # generator over a value of an open type.
         node.children[2] = make_inner_node(source, NODE_TYPED_VALUE, PLACED_VALUE, [source, make_inner_node(source, NODE_NAME, NAME_ANY, Node[])])
         type = find_value_type!(checker, node.children[2])
     end

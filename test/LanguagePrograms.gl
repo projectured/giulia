@@ -391,3 +391,85 @@ end
 function change_mixed_dataless(mixed::MixedDataless)
     return MixedDataless(pass_dataless_pair(mixed.pair, mixed.value), ignore_dataless_pair(mixed.value) + 1, Dataless())
 end
+
+# ------------------------------------------------------------------------------------------------------------------- values with a type that only the run knows
+
+# The value, with a type that only the run knows.
+function hide_type(value)
+    return Any[value][1]
+end
+
+function name_parts(first, second)
+    return string(first, "/", second, " ")
+end
+
+# The items of a generator over such a value, in variables and in a list. The last one has too few items.
+function run_parts_of_generators(value)
+    items = hide_type(value)
+    text = ""
+    first, second = (item for item in items)
+    text *= name_parts(first, second)
+    first, second = (string(item, 1) for item in items)
+    text *= name_parts(first, second)
+    first, second = (item for item in items if item !== 2)
+    text *= name_parts(first, second)
+    first, second = ((item, other) for item in items for other in 1:2)
+    text *= name_parts(first, second)
+    list = Any[0, 0]
+    generator = (item for item in items)
+    for round in 1:2
+        list[2], list[1] = generator
+    end
+    text *= name_parts(list[1], list[2])
+    try
+        first, second, third, fourth, fifth = generator
+    catch exception
+        text *= string(typeof(exception), " ")
+    end
+    return text
+end
+
+# `merge` of a tuple with names and a list of pairs. Its last value wins for a name that it has two times.
+function run_merges_with_pairs()
+    names = (a = 1, b = "x")
+    text = string(merge(names, [:b => 2, :c => 3, :b => 4]), merge(names, Dict(:b => 2)), merge(names, (name => string(name) for name in (:b, :c))), merge(names, Any[:d => nothing, (:a, 5)]))
+    for others in ([:b => 2, :c => 3, :b => 4], Dict(:b => 2), (name => string(name) for name in (:b, :c)), Any[:d => nothing, (:a, 5)], Pair{Symbol,Int}[])
+        text *= string(merge(hide_type(names), hide_type(others)))
+    end
+    return text
+end
+
+# A stream that gives its parts one after the other. The program has no `write` of it.
+mutable struct PartStream <: IO
+    parts::Vector{String}
+end
+
+function eof(stream::PartStream)
+    return isempty(stream.parts)
+end
+
+function readavailable(stream::PartStream)
+    return Vector{UInt8}(popfirst!(stream.parts))
+end
+
+# The writes of a stream into a stream: the count of the bytes of each one, and then all bytes.
+function run_open_writes()
+    output = IOBuffer()
+    counts = Int[]
+    started = IOBuffer("-rest")
+    read(started, UInt8)
+    append!(counts, [write(output, IOBuffer("bytes ")), write(output, started), write(output, PartStream(["one", "", " two"])), write(output, devnull)])
+    for value in (IOBuffer(" more "), PartStream(["three"]), devnull, UInt8[1, 2], Int16[258], 1:2, Float32[], "units")
+        push!(counts, write(hide_type(output), hide_type(value)))
+    end
+    path, file = mktemp()
+    push!(counts, write(file, IOBuffer(repeat("line\n", 20000))))
+    close(file)
+    input = open(path)
+    line = readline(input)
+    push!(counts, write(output, hide_type(input)))
+    close(input)
+    rm(path)
+    bytes = take!(output)
+    return string(counts, " ", bytes[1:40], " ", length(bytes), " ", sum(bytes), " ", line, " ", position(output))
+end
