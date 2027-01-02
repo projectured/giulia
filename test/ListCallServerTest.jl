@@ -268,14 +268,17 @@ read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for
             @test find_callers("wrap(Any, Any)", ask("set"; input = "function wrap(x, y = 3)\n    return \"b\"\nend\n")) == [""]
         end
 
-        # After another name of the function, no method takes the tuple, and the tests run again.
+        # After another name of the function, no method takes the tuple, and the tests run again. In the long text, no method of the new name takes two
+        # arguments, so the call in `test_names()` is an error of the text.
         @testset "map of a tuple with names whose type only the run knows" begin
-            for text in (MAP_TEXT, LONG_MAP_TEXT)
+            no_method = ["test_names()" => "there is no change_first(typeof(add_one), Any); change_first exists as change_first(Any, Tuple, Any)"]
+            for (text, errors, stopped) in ((MAP_TEXT, [], ["test_list()", "test_names()"]), (LONG_MAP_TEXT, no_method, ["test_list()"]))
                 @test read_errors(set_program(ask, text)) == []
                 @test read_problems(ask("test", "--all")) == []
-                ask("rename", "map", "change_first", "--all")
-                @test [slot for (slot, (outcome, reason)) in sort(read_problems(ask("test", "--all"))) if outcome == "stopped" && startswith(reason, "no method fits the call change_first(")] ==
-                      ["test_list()", "test_names()"]
+                @test read_errors(ask("rename", "map", "change_first", "--all")) == errors
+                answer = ask("test", "--all")
+                @test [slot for (slot, (outcome, reason)) in sort(read_problems(answer)) if outcome == "stopped" && startswith(reason, "no method fits the call change_first(")] == stopped
+                @test contains(answer, "\"blocked\": [{\"test\": \"test_names()\"") == !isempty(errors)
                 ask("rename", "change_first", "map", "--all")
                 @test read_problems(ask("test", "--all")) == []
             end
