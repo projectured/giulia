@@ -701,6 +701,76 @@ function test_list_makes_only_the_texts_that_can_have_a_word()
     return true
 end
 
+# The first functions `work_…` of the large program, each with the word `border` in its comment.
+function make_border_functions(count::Int)::String
+    parts = String[]
+    for index in 1:count
+        push!(parts, combine_texts(["# At the border.\nfunction work_", make_number_text(index), "()\n return wrap(LIMIT)\nend\n"]))
+    end
+    return combine_texts(parts)
+end
+
+# Give a count of functions the word `border`, and search for it. The store finds these functions, or the search makes the text of each definition.
+function check_border_search(server::TestServer, count::Int, is_from_store::Bool)
+    change_query(server, "main", "set", String[], make_border_functions(count))
+    store = open_test_store(server)
+    number = get_read_program(store, make_holder(), "main")
+    searched = open_read_program(store, make_holder(), "main", number)
+    complete = open_read_program(store, make_holder(), "main", number)
+    texts = find_definitions(searched, "border", make_group_part(Int[]), 1000000)
+    made_count = count_shown_texts(searched)
+    check_text(describe_found_texts(searched, texts), search_each_definition(complete, "border"))
+    if length(texts) != count
+        error(combine_texts(["the search found ", make_number_text(length(texts)), " and not ", make_number_text(count), " definitions"]))
+    end
+    if is_from_store != (made_count == count) || !is_from_store && made_count < QUERY_WORK_COUNT + QUERY_MEASURE_COUNT
+        error(combine_texts(["the search for ", make_number_text(count), " definitions made ", make_number_text(made_count), " texts"]))
+    end
+    disconnect_store!(store)
+end
+
+# When a word is in many definitions, the store brings nothing but more work, so the search makes the text of each definition.
+function test_list_of_a_word_in_many_definitions_reads_each_text()
+    declares(outside_effect)
+    server = make_large_query_server()
+    check_border_search(server, 80, true)
+    check_border_search(server, 200, false)
+    store = open_test_store(server)
+    texts = load_searched_texts!(open_read_program(store, make_holder(), "main", get_read_program(store, make_holder(), "main")).program.store)
+    for limit in [199, 200, 201]
+        if length(find_texts_with(texts, "border", limit)) != 200
+            error(combine_texts(["with the limit ", make_number_text(limit), " the search finds ", make_number_text(length(find_texts_with(texts, "border", limit))), " texts"]))
+        end
+    end
+    disconnect_store!(store)
+    end_test_server(server)
+    return true
+end
+
+# The server keeps the texts for the next search. A later program can have a text that the store had before, so its number does not say that it is new.
+function test_list_finds_what_the_edits_after_a_search_wrote()
+    declares(outside_effect)
+    server = make_test_server()
+    change_query(server, "main", "set", String[], "function make_apple()\n    return 1\nend\n\nfunction use_fruit()\n    return make_apple()\nend")
+    apples = "{\"definitions\": [{\"slot\": \"make_apple()\", \"lines\": [\"function make_apple()\"]}, {\"slot\": \"use_fruit()\", \"lines\": [\"return make_apple()\"]}]}"
+    plums = "{\"definitions\": [{\"slot\": \"make_plum()\", \"lines\": [\"function make_plum()\"]}]}"
+    nothing_found = "{\"definitions\": []}"
+    check_text(ask_query(server, ["list", "main", "apple"]), apples)
+    change_query(server, "main", "rename", ["make_apple", "make_pear"], "")
+    check_text(ask_query(server, ["list", "main", "apple"]), nothing_found)
+    check_text(ask_query(server, ["list", "main", "make_pear()"]), "{\"definitions\": [{\"slot\": \"make_pear()\", \"lines\": [\"function make_pear()\"]}, {\"slot\": \"use_fruit()\", \"lines\": [\"return make_pear()\"]}]}")
+    change_query(server, "main", "set", String[], "function make_plum()\n    return 2\nend")
+    check_text(ask_query(server, ["list", "main", "plum"]), plums)
+    change_query(server, "main", "rename", ["make_pear", "make_apple"], "")
+    check_text(ask_query(server, ["list", "main", "apple"]), apples)
+    change_query(server, "main", "delete", ["make_plum"], "")
+    check_text(ask_query(server, ["list", "main", "plum"]), nothing_found)
+    change_query(server, "main", "set", String[], "function make_plum()\n    return 2\nend")
+    check_text(ask_query(server, ["list", "main", "plum"]), plums)
+    end_test_server(server)
+    return true
+end
+
 function test_list_gives_the_groups_and_the_definitions_of_a_group()
     declares(outside_effect)
     server = make_query_server()
