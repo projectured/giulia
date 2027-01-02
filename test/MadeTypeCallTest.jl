@@ -250,16 +250,15 @@ const EXACT_VALUES = SHOWN_TYPES * """
         Two{T,S}(values::Vector{T}) where {T,S} = new{T,S}(values[1], values[end])
         Two{T,S}(first::T, second) where {T,S<:Union{Int,String}} = new{T,S}(first, second)
     end
-    const NOTES = String[]
-    function add_note(value::T, text::String) where {T}
-        push!(NOTES, text)
+    function add_note(value::T, text::String, notes::Vector{String}) where {T}
+        push!(notes, text)
         return value
     end
     struct Ordered{T,S}
         first::T
         second::S
-        Ordered{T,S}(value::S) where {T,S} = new{T,S}(add_note(value, "first"), add_note(value, "second"))
-        Ordered{T,S}(value::T, other) where {T,S} = new{T,S}(add_note(value, "first"), add_note(value, "second"))
+        Ordered{T,S}(value::S, notes::Vector{String}) where {T,S} = new{T,S}(add_note(value, "first", notes), add_note(value, "second", notes))
+        Ordered{T,S}(value::T, other, notes::Vector{String}) where {T,S} = new{T,S}(add_note(value, "first", notes), add_note(value, "second", notes))
     end
     struct Open{T}
         value::T
@@ -297,20 +296,21 @@ const EXACT_VALUES = SHOWN_TYPES * """
         pair::Tuple{Two{Float64,String},Int} = (Two{Float64,String}(value), 1)
         return string(pair[1].first, pair[1].second, pair[2])
     end
+    make_known_wrong(value, other) = Two{Float64,String}(2.5).second
     function make_ordered(value, other)
-        empty!(NOTES)
+        notes = String[]
         try
-            push!(NOTES, string(Ordered{String,Float64}(value).second))
+            push!(notes, string(Ordered{String,Float64}(value, notes).second))
         catch exception
-            push!(NOTES, exception isa MethodError ? "no method" : "another")
+            push!(notes, exception isa MethodError ? "no method" : "another")
         end
         try
-            push!(NOTES, string(Ordered{Float64,String}(value, other).first))
+            push!(notes, string(Ordered{Float64,String}(value, other, notes).first))
         catch exception
-            push!(NOTES, exception isa MethodError ? "no method" : "another")
+            push!(notes, exception isa MethodError ? "no method" : "another")
         end
         text = ""
-        for note in NOTES
+        for note in notes
             text = string(text, note, " ")
         end
         return text
@@ -321,10 +321,38 @@ const EXACT_VALUES = SHOWN_TYPES * """
     """
 const EXACT_PAIRS = [[(value, "1") for value in [MADE_VALUES; "(1, \"a\")"; "(\"a\", 1)"; "[1, 2]"; "[1.0]"; "Int[]"]]; ("\"a\"", "2.0"); ("\"a\"", "2.5"); ("2.5", "\"b\""); ("2.5", "1")]
 const EXACT_CALLS = ["$name(hide($value), hide($other))"
-                     for name in ("make_wide", "make_wide_label", "make_kept", "make_kept_tuple", "make_kept_size", "make_two", "make_two_values", "make_wrong", "make_ordered", "make_open") for (value, other) in EXACT_PAIRS]
+                     for name in ("make_wide", "make_wide_label", "make_kept", "make_kept_tuple", "make_kept_size", "make_two", "make_two_values", "make_wrong", "make_known_wrong", "make_ordered", "make_open") for (value, other) in EXACT_PAIRS]
 
 @testset "a constructor makes a value of the type in the braces of its call, also for a value whose type only the run knows" begin
     @test filter(((_, text),) -> !contains(text, "Giulia does not change a value of `Vector{"), find_call_differences(EXACT_VALUES, EXACT_CALLS)) == []
+end
+
+# No `catch` takes the error here, so the run ends with the `MethodError`. As at each stop of an exact code, its reason is the text of the compiler. `new` changes an `Int` into a `Float64`, so only a
+# value without such a change stops.
+@testset "a value that does not fit its field in `new` throws a `MethodError`" begin
+    text = """
+        struct Two{T,S}
+            first::T
+            second::S
+            Two{T,S}(value::T) where {T,S} = new{T,S}(value, value)
+        end
+        struct Changed{T,S}
+            first::T
+            second::S
+            Changed{T,S}(value::S) where {T,S} = new{T,S}(value, value)
+        end
+        const HELD = Any[2.5, "a", 1]
+        make_open(text::String) = string(Two{Float64,String}(HELD[1]).second)
+        make_known(text::String) = string(Two{Float64,String}(2.5).second)
+        make_right(text::String) = string(Two{String,String}(HELD[2]).second)
+        change_open(text::String) = (made = Changed{Float64,Int}(HELD[3]); string(made.first, " ", made.second))
+        change_known(text::String) = (made = Changed{Float64,Int}(1); string(made.first, " ", made.second))
+        """
+    program = compile_program(text)
+    results = run_calls(program, [("make_open", "a"), ("make_known", "a")])
+    reason = "field second needs String, value gives Float64"
+    @test [(result.outcome, result.exception, result.text) for result in results] == fill((Giulia.stopped, "MethodError", reason), 2)
+    @test find_differences(program, text, ["make_right" => "a", "change_open" => "a", "change_known" => "a"]) == []
 end
 
 # A constant with a written type of a tuple takes the value only when the type of each part is known.
