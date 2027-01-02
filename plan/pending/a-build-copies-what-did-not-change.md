@@ -241,7 +241,7 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
 - [ ] **Step 6: a build writes only the rows that changed,** on the branch `rows-of-a-build`. The coordinator gave the order on 2027-01-02. *Done when* a build after an edit gives the same bytes as a complete build and no row is missing, also after an edit that leaves a function out, after a merge and on another branch.
   - The row of the last build says whether its rows of `build_readers` are in the store. `collect` deletes both together. So a build reads the closures only from the codes that the last build did not have.
   - A second build of the same program writes no row.
-  - A build that uses the last one can write a few rows more than a complete build: it compares the result type of each changed function with that in the last build, and a complete build asks for no such answer. The builds before this step wrote these rows too. Such a row can only make an edit compute one answer more.
+  - A build that uses the last one can write a few rows more than a complete build: it asks for the code of each function of the last build and compares the result types of the changed ones (`find_kept_slots!`), and a function can have left the program. The builds before this step wrote these rows too. Such a row can only make an edit compute one answer more.
 - [ ] **Step 7: the search starts from what the edits changed.** Only a design ([section 5.2](#52-a-design-the-search-starts-from-what-the-edits-changed)). It needs the word of the user.
 
 **What each of the steps 2 to 4 must show:**

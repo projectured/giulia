@@ -131,7 +131,12 @@ read_struct_number(folder, program, name) = only(row[1] for row in read_new_part
 
 "The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
 const KIND_ROOM = 64
-const ASK_RESULT_TYPE = 11
+
+"What the answers in a store read, as pairs of a question and its reader, like the rows of `build_readers`. `condition` chooses the records."
+function list_record_reads(folder, condition = "1")
+    rows = run_store_query(folder, "SELECT question, reads FROM records WHERE $condition")
+    return Set((Int(read), Int(reader)) for (reader, reads) in rows for read in reinterpret(Int32, Vector{UInt8}(reads))[1:2:end])
+end
 
 """
 The answer of each question in the newest check of a program in a store of the server in the language, by the text of the name of the question and its kind. The

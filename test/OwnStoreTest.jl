@@ -225,12 +225,7 @@ end
 
 "What the answers without a state read, as `list_build_readers`, without versions of the compiler and settings, which no edit changes."
 function list_unstated_reads(folder)
-    rows = run_store_query(folder, "SELECT question, reads FROM records WHERE number NOT IN (SELECT record FROM states UNION SELECT 0 - record FROM states)")
-    pairs = Set{Tuple{Int,Int}}()
-    for (reader, reads) in rows, read in reinterpret(Int32, Vector{UInt8}(reads))[1:2:end]
-        read % KIND_ROOM in (3, 4, 8) || push!(pairs, (Int(read), reader))
-    end
-    return pairs
+    return filter(((read, reader),) -> read % KIND_ROOM ∉ (3, 4, 8), list_record_reads(folder, "number NOT IN (SELECT record FROM states UNION SELECT 0 - record FROM states)"))
 end
 
 @testset "the store knows what the code of a program with an own store read" begin
@@ -290,8 +285,8 @@ end
                 @test send_all("build", "main", "look_at_shapes()", path, "--safety", "1") && has_readers() == [0] && isempty(list_build_readers(store))
             end
 
-            # Each build has the bytes of a build that uses nothing of the last one, and all of its rows. It can have more: it compares the result type of each changed function with that in the last build.
-            # The last build of a branch can be that of another branch.
+            # Each build has the bytes of a build that uses nothing of the last one, and all of its rows. It can have more: it also asks for the code of each
+            # function of the last build, and a function can have left the program. The last build of a branch can be that of another branch.
             @testset "a build after $name writes the rows that it lacks" for (name, branch, command, text) in [
                     ("an edit of a closure", "main", ["set", "main"], "function make_adder(size::Int)\n    return number::Int -> number - size\nend\n"),
                     ("a new closure", "main", ["set", "main"], "function add_twice(size::Int)::Int\n    add = make_adder(size)\n    take = number::Int -> add(number) * size\n    return take(add(1))\nend\n"),
@@ -308,7 +303,7 @@ end
                 run_store_query(store, "DELETE FROM kept_builds")
                 @test send_all("build", branch, "look_at_shapes()", path) && read(path) == bytes
                 complete_rows = union(rows, list_build_readers(store))
-                @test issubset(complete_rows, new_rows) && all(((read, reader),) -> reader % KIND_ROOM == ASK_RESULT_TYPE, setdiff(new_rows, complete_rows))
+                @test issubset(complete_rows, new_rows) && issubset(new_rows, union(complete_rows, list_record_reads(store)))
                 @test issubset(list_held_closures(store), new_rows)
             end
         end
