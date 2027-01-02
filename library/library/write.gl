@@ -102,7 +102,7 @@ function Base.write(io::IO, flags::F)::Int where {F<:Union{BitMatrix,BitVector}}
             push!(numbers, UInt64(0))
         end
         if flag
-            numbers[end] = numbers[end] | UInt64(1) << (count % 64)
+            numbers[end] = numbers[end] | (UInt64(1) << (count % 64))
         end
         count = count + 1
     end
