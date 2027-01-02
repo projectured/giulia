@@ -824,8 +824,9 @@ function measure_ring()
         for index in 1:warm_count+counted_count
             answer = measure_run!(() -> send_edit(server.folder, "set"; input = make_ring(index)), samples, server, index, warm_count)
         end
-        # The answer has no room for the texts of the errors, and gives their count.
-        occursin("\"errors\": $RING_SIZE}", answer) || push!(CHECK_FAILURES, "a function of the ring has no error")
+        # The answer has room for the texts of some errors only, and gives the count of the others.
+        shown, left_out = count("none of them has a written result type", answer), match(r"\"left_out\": \{[^}]*\"errors\": (\d+)\}", answer)
+        shown + (left_out === nothing ? 0 : parse(Int, left_out[1])) == RING_SIZE || push!(CHECK_FAILURES, "a function of the ring has no error")
         return make_request_results("a ring of $RING_SIZE functions without written result types", samples)
     end
 end
