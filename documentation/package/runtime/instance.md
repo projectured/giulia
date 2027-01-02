@@ -206,7 +206,8 @@ such an object counts as each other value of a variable, also in the answer of a
   it, or when its number now belongs to a closure that had another number before. When its text is gone and the text at its number is new, the closure is
   still the same one as long as its method has as many closures as before and no other closure of the method changed: its variables stay, and it
   runs the new code. When two closures changed together, nothing says which new closure is which old one, so both are old values. An update after the
-  change of each one has no such doubt;
+  change of each one has no such doubt. An edit of a closure inside of another one changes only the inner one, and the inner one is an old value when the one
+  around it is. When the names in the `where` of the method change, or their order, each closure of the method is an old value, because a closure has its types in this order;
 - a value in a place that can not hold it any more: a `Box` in a field `shape::Shape`, when the edit took `Box` away from `Shape`. The same `Box` in a place of `Any` stays;
 - an array, a tuple or a struct in braces whose type names a type that is gone, also when it holds nothing old: `Row[]` or `Box{Row}(1)`. The same is true for
   a closure whose method has a type parameter: `() -> T` can give the type `Row` as long as the closure lives. A variable of the type `Union{Nothing,Shape}` can not stay
