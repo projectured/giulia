@@ -135,6 +135,39 @@ function test_transaction_with_fault()
     return true
 end
 
+# The largest size of the log that a connection leaves, or -1 for no limit.
+function read_log_limit(database::Int)::Int
+    return read_first_number(database, "PRAGMA journal_size_limit")
+end
+
+# The log of the store does not stay large after a large edit: each connection that writes has a limit for it. A connection that only reads has none, because the setting costs each request time.
+function test_connection_that_writes_has_log_limit()
+    declares(outside_effect)
+    server = make_test_server()
+    store = open_test_store(server)
+    check_text(make_number_text(read_log_limit(store.database)), "-1")
+    start_writing!(store)
+    check_text(make_number_text(read_log_limit(store.database)), "16777216")
+    cancel_writing!(store)
+    disconnect_store!(store)
+    store = open_test_store(server)
+    other = open_test_store(server)
+    start_shared_writing!(other)
+    check_text(make_number_text(read_log_limit(other.database)), "16777216")
+    end_shared_writing!(other)
+    start_writing!(other)
+    run_commands!(other.database, "UPDATE branches SET program = 1")
+    end_writing!(other)
+    disconnect_store!(other)
+    # The state of this request is not the newest one any more, so its second connection writes.
+    start_shared_writing!(store)
+    check_text(make_number_text(read_log_limit(store.second_database)), "16777216")
+    end_shared_writing!(store)
+    disconnect_store!(store)
+    end_test_server(server)
+    return true
+end
+
 # The functions `step_1`, `step_2` and so on: each one calls the one before, so an edit of `step_1` can reach all of them.
 function make_call_chain(count::Int)::String
     parts = ["function step_1(x::Int)\n    return x + 1\nend\n"]

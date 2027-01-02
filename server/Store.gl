@@ -286,6 +286,7 @@ const QUERY_COUNT = 158
 mutable struct Store
     connection::Int                          # the agent that waits for the answer
     database::Int                            # 0 for a program without a store
+    can_write::Bool                          # the connection has its settings for a write (`prepare_to_write!`)
     statements::Vector{Int}                  # the statement of each query, or 0 before its first use
     second_database::Int                     # a connection with a newer state for the tables that belong to no program, or 0 before its first use
     second_statements::Vector{Int}
@@ -313,7 +314,7 @@ mutable struct Store
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", "", "", make_number_map(), make_number_map(), make_no_seed_blocks())
+    return Store(0, 0, false, Int[], 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move(), "/", "", "", make_number_map(), make_number_map(), make_no_seed_blocks())
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -343,20 +344,32 @@ const SQLITE_DBCONFIG_LOOKASIDE = 1001
 const POOL_PLACE_SIZE = 1200
 const POOL_PLACE_COUNT = 200
 
+const LOG_LIMIT = "PRAGMA journal_size_limit = 16777216"
+
 # Open a connection to the store in a folder, whose path ends with a `/`, or in the working folder for "".
 function open_store(folder::String)
     database = open_database(combine_texts([folder, STORE_FILE]))
     check_database(database, Int(ccall((:sqlite3_db_config, SQLITE), Int32, (Int, Int32, Int, Int32, Int32), database, Int32(SQLITE_DBCONFIG_LOOKASIDE), 0,
                                        Int32(POOL_PLACE_SIZE), Int32(POOL_PLACE_COUNT))))
     ccall((:sqlite3_busy_timeout, SQLITE), Int32, (Int, Int32), database, Int32(600000))
-    # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. The next write then starts the log again, and makes it
-    # smaller when it is larger than 16 MB.
-    run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
+    # The keeper brings the log into the database, and no other process does. A call costs less than the same `PRAGMA`, which SQLite reads as a text.
+    check_database(database, Int(ccall((:sqlite3_wal_autocheckpoint, SQLITE), Int32, (Int, Int32), database, Int32(0))))
+    # A loss of power can take the last changes away, and no other one. SQLite refuses this command inside of a transaction, so it can not wait for the first write.
+    run_commands!(database, "PRAGMA synchronous = NORMAL")
     return database
 end
 
+# Give the connection its settings for a write, one time. After the keeper brought the log into the database, the next write starts the log again, and makes it smaller when it is larger
+# than 16 MB. Most requests only read, and do not need this.
+function prepare_to_write!(store::Store)
+    if !store.can_write
+        run_commands!(store.database, LOG_LIMIT)
+        store.can_write = true
+    end
+end
+
 function connect_to_store()
-    return Store(0, open_store(""), make_zeros(QUERY_COUNT), 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
+    return Store(0, open_store(""), false, make_zeros(QUERY_COUNT), 0, Int[], false, 0, 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
                  make_branch_move(), "/", "", get_environment(SETTINGS_VARIABLE), make_number_map(), make_number_map(), make_no_seed_blocks())
 end
 
@@ -373,6 +386,7 @@ end
 # The process has no connection from now on. A copy of a request leaves the connections of the request open, because they belong to the request.
 function forget_connections!(store::Store)
     store.database = 0
+    store.can_write = false
     store.statements = make_zeros(QUERY_COUNT)
     store.second_database = 0
     store.second_statements = Int[]
@@ -429,6 +443,7 @@ end
 # when `is_program_current` says so.
 function start_writing!(store::Store)
     leave_second_state!(store)
+    prepare_to_write!(store)
     run_commands!(store.database, "COMMIT; BEGIN IMMEDIATE")
 end
 
@@ -457,6 +472,7 @@ end
 # The same as `start_writing!` for a transaction whose log is on the disk at its end, with each transaction before it. So a loss of power can not take it away.
 function start_synced_writing!(store::Store)
     leave_second_state!(store)
+    prepare_to_write!(store)
     run_commands!(store.database, "COMMIT; PRAGMA synchronous = FULL; BEGIN IMMEDIATE")
 end
 
@@ -469,10 +485,12 @@ end
 # writes, from then on until the end of the request.
 function start_shared_writing!(store::Store)
     if store.second_database == 0 && try_statement!(prepare_shared_query!(store, QUERY_EMPTY_WRITE, "UPDATE code_file SET number = number WHERE 0"))
+        prepare_to_write!(store)
         return
     end
     if store.second_database == 0
         store.second_database = open_store(store.folder)
+        run_commands!(store.second_database, LOG_LIMIT)
         store.second_statements = make_zeros(QUERY_COUNT)
     end
     leave_second_state!(store)
