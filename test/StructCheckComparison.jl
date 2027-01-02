@@ -267,6 +267,18 @@ function are_good_arguments!(call::ModelCall, names, open_name)
 end
 
 """
+What gives the number in the model that a line such as `if b.count > 2` compares. The field of the open argument has the type `Any`, so the run selects the method of the comparison, and
+this call touches the value.
+"""
+function choose_compared_count(generator, list)
+    is_open_argument = list == generator.open_name
+    return function (call)
+        is_open_argument && touch_model_value!(call, call.variables[list])
+        return call.variables[list].count
+    end
+end
+
+"""
 Some statements of a function: their lines, and their actions in the model. `arrays` holds the arrays of the variables of the call that runs, and `can_return` says whether a `return`
 can stand here.
 """
@@ -348,7 +360,8 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
             end
         elseif kind == 15 && depth < 4
             text, action = make_block()
-            add!(call -> call.variables[list].count > number && action(call), "if $list.count > $number\n$text$(indent)end")
+            get_count = choose_compared_count(generator, list)
+            add!(call -> get_count(call) > number && action(call), "if $list.count > $number\n$text$(indent)end")
         elseif kind == 16 && depth < 4
             count = choose(generator, 1:3)
             text, action = make_block()
@@ -385,9 +398,11 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
                 end
             end
         elseif kind == 19
-            add!(call -> call.variables[list].count > number && throw(ModelFault("error", () -> "fail")), "if $list.count > $number\n$indent    error(\"fail\")\n$(indent)end")
+            get_count = choose_compared_count(generator, list)
+            add!(call -> get_count(call) > number && throw(ModelFault("error", () -> "fail")), "if $list.count > $number\n$indent    error(\"fail\")\n$(indent)end")
         elseif kind == 20 && can_return
-            add!(call -> call.variables[list].count == number && throw(ModelReturn(call.total[])), "if $list.count == $number\n$indent    return total\n$(indent)end")
+            get_count = choose_compared_count(generator, list)
+            add!(call -> get_count(call) == number && throw(ModelReturn(call.total[])), "if $list.count == $number\n$indent    return total\n$(indent)end")
         end
     end
     return map(line -> "$indent$line\n", lines), actions
