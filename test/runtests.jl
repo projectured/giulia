@@ -8,15 +8,17 @@
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one file can take, and
 # `--memory <number>` how many MB of memory. `--part 2/3` runs the second of three parts of all files, so that three machines can share them. `INSTRUCTION_LIMIT` in
 # `TestFiles.jl` is the limit of the instructions of a file. Each file shows its share of this limit, and the last line shows the instructions of all files, which
-# have no limit together. The exit code is 1 when a file did not pass.
+# have no limit together. `--results <file>` adds a line for each file that passed: its name, the part `1/1`, and its seconds. The exit code is 1 when a file did not pass.
 
 include("Workers.jl")
 include("TestFiles.jl")
 
 # When all files run, each process needs about 2 GB. A job with 14 GB of memory then has 6 processes.
-const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(2 * 2^30), limit = 180, memory = 3500, part = ""))
+const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(2 * 2^30), limit = 180, memory = 3500, part = "", results = ""))
 check_names(NAMES)
 const CHOSEN_FILES = choose_files(NAMES, OPTIONS.part)
+# The files with the prepared store are in one part, so some files can give fewer parts than a job expects.
+isempty(CHOSEN_FILES) && (println("this part has no file"); exit(0))
 const REPORT_FOLDER = make_process_folder()
 
 get_report_path(name) = joinpath(REPORT_FOLDER, replace(name, '/' => '_'))
@@ -28,10 +30,17 @@ function read_report(name)
     return checks === nothing ? nothing : parse(Int, checks[1]), test === nothing ? "" : test[1]
 end
 
+"Write a file that passed into the file of `--results`. When the prepared store is over its limit, no file that uses it has passed."
+function write_result((; job, fault, time))
+    is_green = isempty(fault) && (IS_STORE_WITHIN_LIMIT || !uses_prepared_store(job.name))
+    is_green && open(file -> println(file, job.name, "\t1/1\t", round(time; digits = 1)), OPTIONS.results, "a")
+end
+
 const NAME_WIDTH = maximum(textwidth ∘ basename, CHOSEN_FILES) + 2
 
 "Print one line for a file that passed, why it ran more than one time, and the tests that it skipped. For each other one, print also what it printed."
 function show_result((; job, fault, places, output, time, instructions, old_faults))
+    isempty(OPTIONS.results) || write_result((; job, fault, time))
     checks, test = read_report(job.name)
     text = isempty(fault) ? "$(lpad(format_number(checks), 7)) checks" : fault
     share = instructions === nothing ? "" : lpad(format_share(job.name, instructions), 20)

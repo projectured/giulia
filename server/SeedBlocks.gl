@@ -38,7 +38,16 @@ function describe_block_maker(version::String, block_source::String, processor::
     return combine_texts(["LLVM ", version, "\nblocks ", block_source, "\n", processor.name, "\n", processor.features, "\n"])
 end
 
-# The hash of what made a block. `text_hash` is the SHA-256 of its text for LLVM.
+# The SHA-256 of a text for LLVM as a seed has it. The text of a C function starts with the version of its library, which keeps the results of tests with two versions apart. It is a comment, so each
+# version gives the same machine code. The hash leaves it out, because most systems have another library of C than the one that wrote the seed.
+function compute_seed_text_hash(text::String)
+    if !starts_with(text, LIBRARY_VERSION_START)
+        return compute_text_sha256(text)
+    end
+    return compute_text_sha256(get_text_part(text, find_line_end(text, 1) + 2, ncodeunits(text)))
+end
+
+# The hash of what made a block. `text_hash` is the hash of its text for LLVM from `compute_seed_text_hash`.
 function compute_block_hash(maker::String, text_hash::String)
     return compute_text_sha256(combine_texts([maker, text_hash]))
 end
@@ -161,7 +170,7 @@ function find_seed_block(seed::SeedBlocks, text::String, processor::Processor)
     # The hash covers the version too. The question about the version saves the hash of each text when no block can fit.
     number = 0
     if seed.version == seed.made_version
-        number = find_number(seed.hashes, compute_block_hash(describe_block_maker(seed.version, seed.block_source, processor), compute_text_sha256(text)))
+        number = find_number(seed.hashes, compute_block_hash(describe_block_maker(seed.version, seed.block_source, processor), compute_seed_text_hash(text)))
     end
     if number == 0
         take_file_place!(seed.missed, 1)

@@ -67,6 +67,9 @@ text made ([decision 391](../../design/architecture-decisions.md#391-a-first-sta
 
 - **The hash covers everything that changes the machine code:** the text, which has the checks of the safety level and the numbers of the slots, the version of LLVM, the code of the server that makes a block
   with the order of the passes of LLVM, and the name and the features of the processor. When one of them differs, LLVM compiles the text.
+- **The hash leaves out the version of a C library.** The text of a C function starts with a comment that has the hash of its library, because the result of a test can depend on the library. The machine code does
+  not depend on it. The server calls 88 functions of `libc.so.6` and 21 of SQLite, and most computers have other files
+  of these libraries than the one that wrote the seed.
 - **A damaged file gives no block.** The file `blocks` starts with a hash of itself and of the file `code`. When it does not fit, or when the file is missing, LLVM compiles each function.
 - **What a first start shows:** the compiler of the seed can compile the source, and the compiler of the result gives the same texts again.
 - **What it does not show:** that LLVM of this computer makes the blocks of the seed from these texts. A store of a computer with the same version of LLVM runs the blocks that the writer of the seed made. To make

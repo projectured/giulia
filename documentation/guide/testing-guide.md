@@ -77,8 +77,8 @@ store before the files, in a process of its own ([prepare-store.jl](../../test/p
 - Each program of tests is a branch that starts with `server`. The program of the compiler takes the place of the server in one edit, and the functions that both have keep their machine code.
 - The store stays in `build/store`. Its key has the texts of these files, the run process, LLVM, the processor, the settings and the server of the build. So only the first run after a change of one of them makes the store again. A build keeps the numbers of the functions of the build before it, so a build of another commit in between also makes the store again.
 - The line `the store with the server: 1.4 s, made with 562 G instructions, 80 % of the limit` shows what the store cost when it was made. The limit is 700 G (`STORE_INSTRUCTION_LIMIT`), and a run with a store over it does not pass.
-- With `--part`, all these files are in one part, because each machine makes a store of its own. This part gets half as many of the other files as each other part. Three other files stand between two
-  files with the store, because each server runs its tests in as many processes as the machine has processors.
+- With `--part`, all these files are in one part, because each machine makes a store of its own. This part gets half as many of the other files as each other part. GitHub knows the seconds of each file, and
+  divides these files between [two jobs](#the-land-on-github). Three other files stand between two files with the store, because each server runs its tests in as many processes as the machine has processors.
 - An error in the program of the server makes `ServerProgramTest` fail. The next run then makes the store again, because a busy machine can also give an error.
 
 A new test file that needs the whole server or compiler as a program loads `PreparedStore` and calls `test_programs_after_server`.
@@ -205,8 +205,8 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 2. GitHub runs all test files, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
    [comparison/](#the-comparison-with-stock-julia-by-commands), in one list. For a branch that changes only documents, it runs only their check.
    With a name that is no comparison, such as `all`, the command ends before it pushes, and prints all names.
-3. The first job that does not pass ends the command, which prints the failure. So correct one fault, and the next run can show another one. When the fault is one of the machine at GitHub, such as
-   a download that ended, start the command again.
+3. When a job does not pass, the run goes to its end. Then the command ends, and prints the failures and a line `repeat:` with the command for each red work. So correct all faults, and start the command again. The next run does
+   only the works that [did not pass or that changed](#the-works-that-run-again). When the fault is one of the machine at GitHub, such as a download that ended, start the command again.
 4. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
 
 | Exit code | What it means | What you do |
@@ -241,11 +241,10 @@ A branch can get the run of an entry before the owner approves its land, for exa
 
 - **Nothing lands.** [test-branch.sh](../../.github/test-branch.sh) pushes the merge of the branch with `main` as `queue/test-facts`. The land command takes only the names with a number, such as `queue/5986-facts`. Never push a branch `queue/<number>-<name>`
   by hand: when its run is green, the next land command moves `main` to it.
-- **A red job does not end the other jobs of its group, and a red work does not end the other works of its job.** The random comparisons of the group `second` start after the test files,
-  also when one of these is red, but not without a green build. So one run shows all red works.
 - **One such branch is there at a time,** because its run uses the machines of the lands. The command refuses a second one.
 - **The command does not wait for the result.** Look at it with `gh run list --branch queue/test-facts`. When the run ended, or when you do not need it, remove the branch with `git push origin :queue/test-facts`. Without the branch, each job that did not start ends at its first step.
-- The land still tests the branch again, because `main` moves only to a commit that is in the queue.
+- **The land takes the results of this run** when its merge has the same files, also when other documents are on `main` in the meantime. Then it needs about 2 minutes. The land still needs its own run, because `main` moves
+  only to a commit that is in the queue.
 
 ## The run on GitHub
 
@@ -258,15 +257,17 @@ the server one time ([prepare-build.jl](../../test/prepare-build.jl)), and the o
 | --- | --- | --- |
 | `early` | the kinds of [comparison/](#the-comparison-with-stock-julia-by-commands), which do not use the build | beside the job `build` |
 | `first` | the test files, because most faults are there | after the job `build` |
-| `second` | the random comparisons | when all test files passed, or after them in the run of a branch `queue/test-<name>` |
+| `second` | the random comparisons | after the jobs of `first`, also when one of these is red, but then only with a green build |
 
-When an entry has at most 18 jobs, the random comparisons are in the group `first` too, and nothing waits. The first work that does not pass ends its job and the other jobs of its group, but not in the run of a branch `queue/test-<name>`.
+When an entry has at most 18 jobs, the random comparisons are in the group `first` too, and nothing waits. A red work does not end the other works of its job, and a red job does not end
+another job. So one run shows all red works. The summary of the job `green` lists them, each one with the command that runs it on your machine.
 
 **A job has at most 10 minutes of tests.** [share-work.jl](../../.github/share-work.jl) shares the test files and the comparisons between the jobs. The name of a job says what it runs: `test-files:2/10` is the
 second of ten parts of the test files, and `proof:1/2 closures` is the first half of the rounds of `proof` and all of `closures`.
 
-- **The seconds of each work come from the last runs.** Each green run keeps them in a small file, the artifact `times`, and the median of the last five counts. So nobody corrects a table, and a new kind counts 100 s until its first green run.
-  When GitHub gives no times, for example because it does not answer, the older ones in [times.tsv](../../.github/times.tsv) count.
+- **The seconds of each work come from the last runs.** Each run keeps them with its green works in the artifact `results`, and the median of the last five counts. So nobody corrects a table, and a new work counts 100 s until its first green run.
+  When GitHub gives no results, for example because it does not answer, the older seconds in [times.tsv](../../.github/times.tsv) count.
+- **The parts of the test files need about the same seconds.** The longest file goes first, each one to the part with the least seconds. The files with [the prepared store](#the-prepared-store) are in two parts, because the store costs each machine about a minute.
 - **A job has about 5 minutes of tests, and an entry has at most 18 jobs at a time.** GitHub gives the account 20 machines, and other entries and other repositories use some of them. An entry with more work gets 36 jobs, which fill two rounds. GitHub starts jobs in an order of its own, so only the groups put the test files first.
   An entry never has more than 36 jobs. The page of the run has a warning when the tests need more than 10 minutes for each of them. Then the session whose land added the most makes its comparison cheaper.
 - A kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has no parts, so it can need more than 10 minutes alone. The page of the run names the longest job.
@@ -278,14 +279,34 @@ second of ten parts of the test files, and `proof:1/2 closures` is the first hal
 | the same, when only plans and documents changed after a green commit | the check of the documents |
 | for a push to `main` of a commit that has a green run | the check of the documents |
 | for each push to a branch `queue/<number>-<name>` or `queue/test-<name>` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. |
-| by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
+| by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files, also those that were green |
 
-So a green commit always means that its code passed all tests.
+So a green commit always means that its code passed all tests, in this run or in an earlier one with the same files.
 The last job of each run has the name `green`, and it passes when all others passed. GitHub refuses a push to `main` when its newest commit does not have this check.
 So each change lands with [land.sh](../../.github/land.sh), also one that changes only documents.
 
 When a run is red, read its summary on the page that `gh run view <number> --web` opens. It has the output of the test command, with each test that did not pass.
 `gh run view <number> --log-failed` prints the log. A test that fails by chance is a fault of `main`: correct it before more work lands, also when it passes on your machine.
+
+### The works that run again
+
+A work is one test file, or one kind of the comparisons with all its seeds. A work that was green does not run again while the files that it uses stay the same.
+[choose-works.jl](../../.github/choose-works.jl) computes a key for each work, the hash of these files, and each run keeps its green works with their keys in the artifact `results`, also a red run.
+The next run looks into the last 20 of them. The first job of a run has the list of the works that it takes from earlier runs, with the number of each run.
+
+| What changed | What runs |
+| --- | --- |
+| a file of Giulia, such as in `compiler/`, `server/`, `library/` or `runtime/`, or [tests.yml](../../.github/workflows/tests.yml) | all works |
+| a file in `test/` | the works that use it. A work uses the files that its file names, and the files that these name |
+| a file in `comparison/` | the comparisons by commands, and the test files that name it |
+| [run-comparisons.jl](../../test/run-comparisons.jl) | the random comparisons, `WorkersTest` and `LandTest` |
+| only plans and documents | nothing |
+| nothing, after a red run | the works that were red, and those that did not come to their end |
+
+- **A name is a word of the text outside of the comments:** `"StoreUse"`, `StoreUse.jl` or `test/groups`. So write the name of a helper file as a whole word, and do not put it together from parts. Else a change of this file does not
+  start your test.
+- **A file in `test/` that no work names starts all works.** The same holds for a helper file that all test files load, such as [Setup.jl](../../test/Setup.jl).
+- **Without an answer of GitHub, all works run.** A result also counts only when its run belongs to this repository.
 
 ## The run of each night
 
@@ -711,7 +732,7 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `conditions` | 7 edits of a program with conditions, declarations and sets of restrictions in the server in the language. A run that checks each word of each set, of a method and of its function, gives each test the same outcome, so no method that the compiler accepted breaks its set. At each safety level each test gives the outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both. About one edit in seven changes a declaration `!outside_effect`, `same_result`, `outside_effect`, `!writes`, `writes`, `!throws`, `throws`, `!makes` or `makes`, or adds a call that reaches a C function, a print, one that changes a field of its argument or the memory of the run, or one that throws or catches an exception. Each exception that ends a test is in the list of the types that can leave this test | the conditions, the declarations of a method and their checks at level 2, the exceptions that can leave a method, the safety levels, the merge of the parts of a method |
 | `again` | 50 edits as in `conditions`, where an edit that gives more than two tests no end goes back as in `agents`, and edits that add, change and delete methods of functions that are values, such as `measure`, `show` and `print`, and methods for the types of tuples: `test --again` gives each test its kept outcome with the same reason and names no change, and `test --again-outside` runs as many tests as `can_be_old_count` says. After some kept outcomes in the store became wrong, it names exactly these tests, and the right outcome takes the place of the wrong one | the kept results of tests, `test --again` |
 
-The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), a process can use 7,000 MB, or 8,000 MB for `harmless` and `reports` (`--memory`), and a process ends
+The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), a process can use 7,000 MB, or 8,000 MB for `harmless` (`--memory`), and a process ends
 after at most 5 rounds. The exit code is 1 when a round found a difference, or did not end. When a
 process ends in a round, this round has a fault, and another process does the rounds after it. A kind that uses the server builds it one time before its rounds, in a process of its own, and the line
 `the server:` has the time of this build. The build needs almost 4 GB, also when no function changed, so such a kind needs a job with 5 GB.
@@ -728,7 +749,7 @@ ended because the memory was full. The system or a program that guards the memor
 needs fewer processes at the same time, also when no round has a fault. A runner of GitHub has 16 GB for up to 4 processes.
 
 Two rounds of `conditions` used 1,343 MB in a process, so a job with 5 GB is enough for a few rounds. But a random edit can make a test that fills the memory, and such a test has 4 GB before the run process
-stops it. So many rounds of `conditions` or `again` need a job with 8 GB, also with `--processes 1`. `questions` and `instances` need 4.6 to 6.5 GB for one process, and `harmless` and `reports` need up to 7.1 GB (`MEMORY_OF_KINDS` in [run-comparisons.jl](../../test/run-comparisons.jl)).
+stops it. So many rounds of `conditions` or `again` need a job with 8 GB, also with `--processes 1`. `questions`, `reports` and `instances` need 4.6 to 6.5 GB for one process, and `harmless` needs up to 7.1 GB (`MEMORY_OF_KINDS` in [run-comparisons.jl](../../test/run-comparisons.jl)).
 
 ## The comparison with stock Julia by commands
 
