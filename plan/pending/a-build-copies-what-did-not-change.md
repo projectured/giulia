@@ -311,7 +311,7 @@ The parts of a build of 5.65 s after an edit, from a profile of one of the fast 
 
 *A proposal of 2027-01-02. Nothing is built.*
 
-**The problem.** A build after an edit asks the store for the number of each of the 160,000 codes of the file, and compares it with the number of the last build. Mostly one to five of them are other ones. This needs 0.80 s, and it grows with the program.
+**The problem.** A build after an edit asks the store for the number of each of the 160,000 codes of the file, and compares it with the number of the last build. Mostly one to five of them are other ones. In a server that loaded the program itself, this needs 0.80 s. In a server that opened the store again, it is 18 % of the build, about 18 G instructions, because the build reads the records of all codes. It grows with the program.
 
 **A small example.** The program has `area(square::Square)`, and 159,999 other functions. An edit changes its body. The check of the edit writes a new state for the answers about `area`, and for no other function. So the store knows already where the search can start.
 
@@ -323,7 +323,7 @@ The parts of a build of 5.65 s after an edit, from a profile of one of the fast 
 
 **What it must read:**
 
-- **The states of the checks between the two programs.** The table `states` has the question first in its key, so this search reads all states of the store. Two ways make it small: each check keeps a list of its questions, which costs each edit 4 bytes for each state, or the table gets an index, which costs each edit more. The time of the search is not measured yet.
+- **The states of the checks between the two programs.** The table `states` has the question first in its key, so this search reads all states of the store. SQLite read the 1,242,470 states of the editor in 0.05 to 0.06 s, so the store needs no new list and no index.
 - **The rows of `build_readers`.** Only a program with the compiler has them. Each other program keeps the search of today, or its builds must write the rows too: 1,656,079 rows with 26 MB for the editor of ProjecturEd.
 
 **What can go wrong:**
@@ -334,9 +334,13 @@ The parts of a build of 5.65 s after an edit, from a profile of one of the fast 
 - **The number of the states that an edit writes.** The search compares one answer for each of them, also when the answer stays the same. Two changes of the compiler matter here. With fault 413, all functions that call each other in a circle take their answers together, and the largest circle of the editor can have thousands of functions.
   Fault 786 is that an edit of a method of `::` asks for the description of 6,389 types again. Both make the list longer, and not the walk: the answers stay the same, so it stops at once.
 
-**What it saves:** at most 0.80 s of the build, less the time of the search in `states`. The names of the slots (0.40 s) stay, because the next steps of the build need them.
+**The price:** an edit writes nothing more, and the store gets no new table, because the rows are there since [decision 347](../../documentation/design/architecture-decisions.md#347-a-program-with-the-compiler-has-a-list-of-what-its-code-read). This holds only for a program with the compiler.
 
-**The recommendation:** build it only after step 6 and after step 4. Step 4 saves about the same time, and a fault in it can not give a file with old code. When a build after an edit then still needs more than 2 s, this design is the next one.
+**What it saves:** about 18 G of the 68 G that a build after an edit needs with step 6, so about 50 G stay. This is calculated from the profile. The names of the slots (4 % of the build) stay, because the next steps of the build need them.
+
+**Another way for the same work:** the holder of the branch keeps the records that a build read, as it keeps those of a plan of tests. This saves the read from the store, 2.3 s of the 15 s on processors in the profile, and it can not give a wrong file. It costs memory: a holder that had all records had 2.9 GB, and one without them 0.7 GB.
+
+**The recommendation:** build it only after step 6 and after step 4. Step 4 is smaller, 7 % of the build, but a fault in it can not give a file with old code. When a build after an edit then still needs more than 2 s, this design is the next one.
 
 ## 6. The first edit after a load
 
