@@ -94,6 +94,22 @@ jobs:
           path: works.tsv
           overwrite: true
           retention-days: 1
+      # Each job with tests needs some packages of the system. The cache has them for each version of the machine, so a slow server of Ubuntu stops no job. An entry finds the cache of `main`
+      # and its own one, so each run fills it here. Without a cache, each job downloads the packages.
+      - &machine
+        name: The version of the machine
+        id: machine
+        run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: packages
+        continue-on-error: true
+        with: &cache
+          path: ${{ runner.temp }}/packages/*.deb
+          key: packages-${{ steps.machine.outputs.version }}-${{ hashFiles('.github/install-libraries.sh') }}
+      - name: The download of the packages
+        if: ${{ steps.packages.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        run: .github/install-libraries.sh --download "$RUNNER_TEMP/packages"
       - name: The check of the documents
         run: julia test/DocumentationTest.jl
 
@@ -113,9 +129,15 @@ jobs:
         uses: julia-actions/setup-julia@v3
         with:
           version: '~1.14.0-rc1'
+      - *machine
+      - &packages
+        name: The packages of the libraries
+        uses: actions/cache/restore@v6
+        continue-on-error: true
+        with: *cache
       - &libraries
         name: The libraries
-        run: .github/install-libraries.sh
+        run: .github/install-libraries.sh "$RUNNER_TEMP/packages"
       - name: The build
         run: julia --project test/prepare-build.jl
       # The packed file keeps the rights of the programs, and an artifact does not.
@@ -155,6 +177,8 @@ jobs:
           if [ "$code" = 2 ]; then echo "$GITHUB_REF left the queue"; exit 1; fi
       - *checkout
       - *julia
+      - *machine
+      - *packages
       - *libraries
       # One runner can be two times slower than another one, so a file has more time than on the machine of an agent.
       # A round of a comparison has 600 s, because a round of `executables` or `proof` needs more than 360 s on a slow runner.
@@ -208,6 +232,8 @@ jobs:
       - *entry
       - *checkout
       - *julia
+      - *machine
+      - *packages
       - *libraries
       - &download
         uses: actions/download-artifact@v8
@@ -240,6 +266,8 @@ jobs:
       - *entry
       - *checkout
       - *julia
+      - *machine
+      - *packages
       - *libraries
       - *download
       - *build
