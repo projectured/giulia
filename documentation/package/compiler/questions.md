@@ -147,7 +147,11 @@ and each error names this function in a mark. The reader of an error puts the li
 An answer from a circle of functions that call each other has no record, so the compiler computes it again each
 time that an edit can reach it. Each answer from a circle is a text that its readers can read: the answer about a method is that of the check of
 its body in the circle, and a summary says that nothing is known. A circle with an `ASK_PROPERTY_BODY` is no error: this question
-gets its empty answer, and the other questions of the circle try again (`answer_property_circle!`). A computation of a circle does not stop at a missing answer, but `ask` gives it no other answer of
+gets its empty answer, and the other questions of the circle try again (`answer_property_circle!`). A circle with the result type of an exact code
+that stops is no error either. In a method `f(x::T)` that calls `f(1.5)`, this result type waits for the body of the method only to find an error
+there, and the body waits for the result type. So the code gives the type that it has, and the body of the method tries again
+(`answer_stop_circle!`). Without this answer, the method is blocked by a code that has no error. A circle with a method without type parameters, or through
+the general code of a method, keeps its error, because a method of the circle names it. A computation of a circle does not stop at a missing answer, but `ask` gives it no other answer of
 a question that can be in a circle: the order of the work decides which of them are known, and the answer must not depend on it (`Worker.is_in_circle`).
 
 The check of a body and the search for a result type do not stop at each missing answer: `find_inside!` starts the loop for this answer inside the

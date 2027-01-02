@@ -820,7 +820,7 @@ function answer_circle!(program::Program, place::Int)
     for index in place:length(worker.open)
         push!(numbers, worker.open[index].number)
     end
-    if answer_property_circle!(program, numbers)
+    if answer_property_circle!(program, numbers) || answer_stop_circle!(program, numbers)
         # The first question tries again, and the others do so when it needs them.
         remove_open_questions!(worker, place + 1)
         worker.open[place].has_news = true
@@ -945,21 +945,69 @@ end
 # other questions can try again.
 function answer_property_circle!(program::Program, numbers::Vector{Int})
     answered = Int[]
-    computations = Record[]
     for number in numbers
         if program.questions[number].kind == ASK_PROPERTY_BODY
-            program.worker.needed = 0
             push!(answered, number)
-            push!(computations, compute_circle_record!(program, number))
         end
+    end
+    return answer_circle_part!(program, answered)
+end
+
+# Whether an exact code that stops ends the circle of some questions. Such a code has its own body, and its result type waits for the body of its method only to find an error there
+# (`stops_by_own_error`). When this body waits for the result type, as in a method `f(x::T)` that calls `f(1.5)`, the code gives the type that it has, and the other questions can try again. So the
+# method has a complete check: it names its own errors, and it is not blocked by a code that has no error. A code whose own body is in the circle waits for more than an error. A circle with a method
+# that names the circle itself keeps its error.
+function answer_stop_circle!(program::Program, numbers::Vector{Int})
+    names = program.names
+    bodies = make_number_map()
+    for number in numbers
+        question = program.questions[number]
+        if question.kind == ASK_BODY && names_own_circle(program, question.name)
+            return false
+        elseif question.kind == ASK_BODY
+            set_value!(bodies, question.name, 1)
+        end
+    end
+    answered = Int[]
+    for number in numbers
+        question = program.questions[number]
+        if question.kind == ASK_RESULT_TYPE && is_exact_slot(names, question.name) && !is_general_code(names, question.name) && find_value(bodies, question.name) == 0
+            method = find_made_method(program, question.name)
+            if method != 0 && find_value(bodies, method) != 0
+                push!(answered, number)
+            end
+        end
+    end
+    if length(answered) == 0
+        return false
+    end
+    start_circle!(program, answered)
+    answer_circle_part!(program, answered)
+    end_circle!(program.worker)
+    return true
+end
+
+# Whether the check of a method names a circle with this method as an error, also when an exact code is the obstacle. It is a method of the program without type parameters.
+function names_own_circle(program::Program, slot::Int)
+    names = program.names
+    return !is_exact_slot(names, slot) && !is_selection_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !has_slot_start(names, slot, SPREAD_SLOT_START) &&
+           !has_type_parameters(ask_tree(program, slot))
+end
+
+# Answer some questions of a circle, so that the others can try again. Return whether there is one.
+function answer_circle_part!(program::Program, numbers::Vector{Int})
+    computations = Record[]
+    for number in numbers
+        program.worker.needed = 0
+        push!(computations, compute_circle_record!(program, number))
     end
     program.worker.needed = 0
     clear_also_needed!(program)
-    for index in 1:length(answered)
-        push!(program.computed, answered[index])
-        set_answer!(program, answered[index], computations[index].reads, computations[index].answer, true)
+    for place in 1:length(numbers)
+        push!(program.computed, numbers[place])
+        set_answer!(program, numbers[place], computations[place].reads, computations[place].answer, true)
     end
-    return length(answered) > 0
+    return length(numbers) > 0
 end
 
 # Change an input. The answers change with the next `update_program!`.
