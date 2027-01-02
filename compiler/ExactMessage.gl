@@ -167,8 +167,8 @@ function list_used_codes(program::Program, answer::Int)
     return codes
 end
 
-# The exact codes with the body of a method with type parameters that a call reaches now, in the order of their texts. The list is empty for each other definition. With `takes_selected`, it has
-# the general code also when only a run selects it.
+# The exact codes with the body of a method with type parameters that a call reaches now, in the order of their texts. The list is empty for each other definition. With `takes_selected`, it also has
+# the codes that only a run selects.
 function list_reached_codes(bound::BoundProgram, slot::Int, takes_selected::Bool)
     program = bound.program
     codes = Int[]
@@ -189,14 +189,13 @@ function list_reached_codes(bound::BoundProgram, slot::Int, takes_selected::Bool
     return codes
 end
 
-# Whether a call reaches an exact code, or, with `takes_selected`, whether only a run comes to a general code. A run comes to it also by a value: `g` in `handlers = Any[g]` can get each object.
+# Whether a call reaches an exact code, or, with `takes_selected`, whether only a run comes to a code. A run selects the general code of a method, or the exact one when the braces of the call give each type
+# parameter, as `Box{Int}(value)`. A run comes to a code also by a value: `g` in `handlers = Any[g]` can get each object.
 function is_reached_code(bound::BoundProgram, callers::ExactCallers, code::Int, takes_selected::Bool)
-    if length(list_exact_ways(bound, callers, code)) > 0
+    if length(list_exact_ways(bound, callers, code)) > 0 || takes_selected && is_needed_slot(bound, code)
         return true
-    elseif is_general_code(bound.program.names, code)
-        return takes_selected && is_needed_slot(bound, code)
     end
-    return is_selected_in_run(bound, code)
+    return !is_general_code(bound.program.names, code) && is_selected_in_run(bound, code)
 end
 
 # The line of the first call of a slot in the text of the code in another slot.

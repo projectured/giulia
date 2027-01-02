@@ -236,10 +236,10 @@ const OBJECT_PROGRAM = """
     end
     """
 
-@testset "the call of a type in braces with a list has an error with its reason when only the list gives the types" begin
+@testset "the call of a type in braces with a list has a warning when only the list gives the types" begin
     with_both_servers() do ask
         answer = ask("set"; input = OBJECT_PROGRAM)
-        @test contains(answer, "a call can leave K without a type, and this place uses it") && !contains(answer, "a fault in the server")
+        @test contains(answer, "a call can leave K without a type, and this place uses it, so the run can stop there") && contains(answer, "\"errors\": []") && !contains(answer, "a fault in the server")
         # With an argument before the list, each call of the method gives the types.
         ask("delete", "Object(Vararg{Pair{#1,#2}})")
         answer = ask("set"; input = """

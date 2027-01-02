@@ -45,6 +45,22 @@ struct LoadedProgram
     start_number::Int
 end
 
+# The files of a folder that are no program, as an edit of the programs `origins`. `reason` is the text behind the name of the commit.
+struct RefusedFolder
+    folder::Int
+    origins::Vector{Int}
+    reason::String
+end
+
+# The folders of the program in the commits that a load went through. A commit has a number in `commits` and its folder one in `folders`, where folders with the same files have one number. `numbers` has
+# the number of the folder of each commit, or 0 when its files are no program. `refusals` has such files since the last program that the load made.
+struct LoadedFolders
+    commits::TextTable
+    folders::TextTable
+    numbers::Vector{Int}
+    refusals::Vector{RefusedFolder}
+end
+
 # The places that other programs gave to things, by the long numbers of the things.
 struct ThingPlaces
     numbers::Vector{String}
@@ -67,16 +83,34 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
     commits = order_commits(store, git, list_commits(store, git, id, list_known_commits(store, git.prefix)))
     skipped = String[]
     faults = String[]
+    folders = LoadedFolders(make_text_table(), make_text_table(), Int[], RefusedFolder[])
     for commit in commits
-        fault = load_commit_in_copy!(load, commit)
-        if fault != ""
-            if commit.id == id
-                refuse_request(store, fault)
-            end
-            push!(skipped, commit.id)
-            push!(faults, fault)
-            skip_commit!(load, commit)
+        object = read_object(store, git, combine_texts([commit.id, ":", git.prefix]))
+        folder_number = 0
+        if object.is_found
+            folder_number = get_number!(folders.folders, make_text(object.bytes))
         end
+        if !object.is_found
+            skip_commit!(load, commit)
+        elseif !keep_program!(load, commit, folders, folder_number)
+            origins = find_origins(store, git.prefix, commit)
+            fault = find_refusal(folders, commit, folder_number, origins)
+            if fault == ""
+                fault = load_commit_in_copy!(load, commit)
+                keep_refusal!(folders, commit, folder_number, origins, fault)
+            end
+            if fault != ""
+                folder_number = 0
+                if commit.id == id
+                    refuse_request(store, fault)
+                end
+                push!(skipped, commit.id)
+                push!(faults, fault)
+                skip_commit!(load, commit)
+            end
+        end
+        get_number!(folders.commits, commit.id)
+        push!(folders.numbers, folder_number)
     end
     number = find_commit_program(store, git.prefix, id, compute_list_hash(files.names, files.hashes))
     if number == 0
@@ -618,6 +652,57 @@ function load_commit!(load::GitLoad, commit::GitCommit)::String
     return ""
 end
 
+# Give a commit the program of the parent that has the same files, as most commits of a repository with other files. Return false when the commit has no such parent, or when its program was also made from that of
+# another parent. Its files then say which program it has.
+function keep_program!(load::GitLoad, commit::GitCommit, folders::LoadedFolders, folder::Int)
+    store = load.store
+    prefix = load.git.prefix
+    origins = Int[]
+    for parent in commit.parents
+        place = find_number(folders.commits, parent)
+        if length(origins) == 0 && place != 0 && folders.numbers[place] == folder
+            origins = find_commit_programs(store, prefix, parent)
+        end
+    end
+    if length(origins) != 1
+        return false
+    end
+    nearest = find_origins(store, prefix, commit)
+    if length(nearest) != 1 || nearest[1] != origins[1]
+        return false
+    end
+    start_writing!(store)
+    add_commit!(store, prefix, commit.id, origins[1])
+    end_writing!(store)
+    return true
+end
+
+# Why the files of a commit are no program, when the load knows it from a commit with the same files and the same origins, or "".
+function find_refusal(folders::LoadedFolders, commit::GitCommit, folder::Int, origins::Vector{Int})
+    for refusal in folders.refusals
+        if refusal.folder == folder && is_same_list(refusal.origins, origins)
+            return combine_texts([start_refusal(commit), refusal.reason])
+        end
+    end
+    return ""
+end
+
+# Keep why the files of a commit are no program. After a commit with a program, the same files can be this program, so the load forgets what it kept.
+function keep_refusal!(folders::LoadedFolders, commit::GitCommit, folder::Int, origins::Vector{Int}, fault::String)
+    start = start_refusal(commit)
+    if fault == ""
+        while length(folders.refusals) > 0
+            pop!(folders.refusals)
+        end
+    elseif starts_with(fault, start)
+        push!(folders.refusals, RefusedFolder(folder, origins, get_text_part(fault, ncodeunits(start) + 1, ncodeunits(fault))))
+    end
+end
+
+function start_refusal(commit::GitCommit)
+    return combine_texts(["the files of the commit ", commit.id])
+end
+
 # The lines of the file `origins` of a commit with the long numbers of the definitions, or `fault`, which says why the file is wrong.
 struct CommitOrigins
     text::String
@@ -806,7 +891,8 @@ function load_program!(load::GitLoad, commit::String, files::CommitFiles, origin
             is_complete = true
         else
             load.last_number = bound.last_short_number
-            printed = make_printed_files(print_files!(bound))
+            saved = print_files!(bound)
+            printed = make_printed_files(saved)
             wrong_files = String[]
             for index in 1:length(files.names)
                 if files.names[index] != ORIGINS_FILE && find_file_hash(printed, files.names[index]) != files.hashes[index]
@@ -821,7 +907,7 @@ function load_program!(load::GitLoad, commit::String, files::CommitFiles, origin
             if length(wrong_files) == 0
                 return LoadedProgram(bound, "", start_number)
             elseif is_last
-                return LoadedProgram(bound, combine_texts([start, "another program would come from ", list_file_names(wrong_files)]), start_number)
+                return LoadedProgram(bound, combine_texts([start, "another program would come from ", describe_wrong_files(load, files, saved, wrong_files)]), start_number)
             end
             is_read = true
             for name in wrong_files
@@ -836,6 +922,93 @@ function load_program!(load::GitLoad, commit::String, files::CommitFiles, origin
             is_complete = true
         end
     end
+end
+
+const DESCRIBED_FILES = 3                    # how many files the message about another program shows with a line
+const SHOWN_LINE_SIZE = 200                  # the most bytes of a line that this message shows
+
+# The files of a commit that the new program has with another text, each one in a line of the message with its first other line. The files behind the first ones have only their count.
+function describe_wrong_files(load::GitLoad, files::CommitFiles, saved::Vector{SavedFile}, wrong_files::Vector{String})
+    names = sort_shown_texts(wrong_files)
+    parts = String[]
+    for name in names
+        if length(parts) < DESCRIBED_FILES
+            place = find_text_place(files.names, name)
+            printed = 0
+            for index in 1:length(saved)
+                if saved[index].name == name
+                    printed = index
+                end
+            end
+            if place == 0
+                push!(parts, combine_texts([name, ": the commit does not have this file"]))
+            elseif printed == 0
+                push!(parts, combine_texts([name, ": this version does not write this file"]))
+            else
+                push!(parts, combine_texts([name, describe_other_line(read_object_text(load, files.objects[place]), saved[printed].saved.text)]))
+            end
+        end
+    end
+    if length(names) > length(parts)
+        push!(parts, combine_texts(["and ", make_number_text(length(names) - length(parts)), " more"]))
+    end
+    return join_texts(parts, "\n")
+end
+
+# The first line that two texts of a file do not share: `, line 3: the file has …, this version writes …`.
+function describe_other_line(text::String, printed::String)
+    lines = split_lines(text)
+    new_lines = split_lines(printed)
+    place = 1
+    while place <= length(lines) && place <= length(new_lines) && lines[place] == new_lines[place]
+        place = place + 1
+    end
+    if place > length(lines) && place > length(new_lines)
+        return ": only the end of its last line is another one"
+    end
+    first = 1
+    if place <= length(lines) && place <= length(new_lines)
+        first = find_shown_start(lines[place], new_lines[place])
+    end
+    return combine_texts([", line ", make_number_text(place), ": the file has ", show_file_line(lines, place, first), ", this version writes ", show_file_line(new_lines, place, first)])
+end
+
+# The place from which two long lines are shown, so that their first other byte is in what the message shows.
+function find_shown_start(line::String, other::String)
+    place = 1
+    while place <= ncodeunits(line) && place <= ncodeunits(other) && get_byte(line, place) == get_byte(other, place)
+        place = place + 1
+    end
+    if place <= SHOWN_LINE_SIZE ÷ 2
+        return 1
+    end
+    first = place - SHOWN_LINE_SIZE ÷ 2
+    while first > 1 && is_continuation_byte(get_byte(line, first))
+        first = first - 1
+    end
+    return first
+end
+
+# A line of a file in quotes, from a place on and with at most `SHOWN_LINE_SIZE` bytes. A `…` stands for each part that is left out.
+function show_file_line(lines::Vector{String}, place::Int, first::Int)
+    if place > length(lines)
+        return "no such line"
+    end
+    line = lines[place]
+    last = ncodeunits(line)
+    start = "`"
+    stop = "`"
+    if first > 1
+        start = "`…"
+    end
+    if last - first >= SHOWN_LINE_SIZE
+        last = first + SHOWN_LINE_SIZE - 1
+        while last > first && is_continuation_byte(get_byte(line, last + 1))
+            last = last - 1
+        end
+        stop = "…`"
+    end
+    return combine_texts([start, get_text_part(line, first, last), stop])
 end
 
 # The seed of the long numbers that a load of a commit gives: the first 16 hex digits of the commit. So two loads of one commit give the same numbers.

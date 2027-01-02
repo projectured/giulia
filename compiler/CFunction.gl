@@ -141,7 +141,7 @@ function find_c_call_type!(checker::FunctionChecker, node::Node)
     end
     types = node.children[3].children
     for index in 1:length(types)
-        check_c_argument!(checker, node.children[index + 3], types[index].name)
+        check_c_argument!(checker, node, index + 3, types[index].name)
     end
     if node.children[2].name == NAME_CVOID
         return NAME_NOTHING
@@ -150,12 +150,18 @@ function find_c_call_type!(checker::FunctionChecker, node::Node)
 end
 
 # The address of C can have another type, as in Julia. A text, an array of values that C can have, and a `Ref` of such a value go to C as the address of
-# their first byte.
-function check_c_argument!(checker::FunctionChecker, node::Node, type::Int)
+# their first byte. A text that is no `String` becomes one before the call, and the call keeps it.
+function check_c_argument!(checker::FunctionChecker, call::Node, index::Int, type::Int)
     program = checker.program
+    node = call.children[index]
     found = find_value_type!(checker, node)
     if found == 0 || found == type || is_address_type(program.names, type) && gives_address(program, found, type)
         return
+    elseif is_address_type(program.names, type) && gives_address(program, NAME_STRING, type) && is_subtype(program, found, NAME_ABSTRACT_STRING)
+        found = change_to_string!(checker, call, index, found)
+        if found == 0 || found == NAME_STRING
+            return
+        end
     end
     message = combine_texts(["C needs ", get_text(program.names, type), ", ", describe_value(checker, node), " gives ", get_text(program.names, found)])
     if is_address_type(program.names, type) && is_reference_type(program, found)

@@ -1,15 +1,15 @@
-# After each random edit of a program and of the compiler itself, each answer that the compiler keeps is the one of a new computation. This file has the cycles of calls and the facts about the effects and
-# the values of a function, and `KeptBoundTest.jl` has the ends of a run, the sets and the code.
+# After each random edit of a program and of the compiler itself, each answer that the compiler keeps is the one of a new computation. This file has the facts about the effects and
+# the values of a function. `KeptCycleTest.jl` has the cycles of calls, and `KeptBoundTest.jl` has the ends of a run, the sets and the code.
 
 load_helpers("QuestionComparison")
 
-# Four small rounds. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
+# Three small rounds. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "a kept answer of the compiler is the one of a new computation" begin
     # One round has few of some cases, so the counts of all rounds together say that each case is there. The kept answers of a longer round need too much memory.
-    counts = map(+, (compare_questions(MersenneTwister(seed), 9; largest_memory = 3 * 2^28) for seed in (7601, 7604, 7614, 7619))...)
+    # The seeds are the first three from 7601, in the order of their numbers, whose counts together are at least 1.4 times each limit. A change of the random programs can need other ones.
+    counts = map(+, (compare_questions(MersenneTwister(seed), 9; largest_memory = 3 * 2^28) for seed in (7604, 7607, 7615))...)
     @test counts.different == 0
-    # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
-    @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
+    # The edits give the two facts each value, also a yes and a no that come from a declaration.
     @test counts.changes >= 10 && counts.effects >= 30 && counts.unknown >= 30 && counts.functions >= counts.unknown + 500
     @test counts.declared_yes >= 8 && counts.declared_no >= 5
     # Some functions print and have no other effect outside of the program.

@@ -882,8 +882,8 @@ const ORDER_HEADS = [
     @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
 end
 
-# A type parameter with two places has one exact type, and stock Julia does not see `Amount{S}` as one. So the two methods have no order by their types. Stock Julia prefers the first
-# one of `add_same`, and has no winner for `add_other`.
+# A type parameter with two places has one exact type, and stock Julia does not see `Amount{S}` as one. So the two methods have no order by their types. Julia compares each argument alone, and the
+# first one of `add_same` wins, because its type has the limit of `Amount`. There is no winner for `add_other`.
 @testset "a type parameter with two places beside a type that a type parameter stands in" begin
     program = """
         struct Amount{T<:Real}
@@ -908,8 +908,8 @@ end
     calls = ["$name(hide(Amount($value)), hide(Amount(2)))" for name in ("add_same", "add_other") for value in ("1", "2.5")]
     text, runs = make_form_program(program, calls)
     @test find_errors(ask_about(text)) == []
-    @test [(result.outcome, is_no_winner(result.text)) for (_, _, result) in find_differences(text, runs[[1, 3]])] == [(Giulia.stopped, true), (Giulia.stopped, true)]
-    @test find_differences(text, runs[[2, 4]]) == []
+    @test [(result.outcome, is_no_winner(result.text)) for (_, _, result) in find_differences(text, runs[[3]])] == [(Giulia.stopped, true)]
+    @test find_differences(text, runs[[1, 2, 4]]) == []
 end
 
 # A type parameter with two places in one limit is one exact type, as with two arguments. Each line has the head of a method and the values of its calls.
@@ -1026,7 +1026,7 @@ const STOP_BODIES = [
     "for place in eachindex([N, V])\n  count = place\n end", "test = V in Label(1)", "test = N in Label(V)", "test = ismutable(V)", "test = isbits(V)",
     "test = N == 1 && V == 1", "test = N == 9 && V == 1", "test = N == 2 || V == 1", "while V == 1\n  break\n end", "if N == 2\n  count = 2\n elseif V == 1\n  count = 3\n end",
     "@label again\n count = count + 1\n if N + count == 2\n  @goto again\n end\n count = V", "@goto over\n @label over\n count = V",
-    "test = V isa Int", "test = !(V == 1)", "test = V === 1", "count = V |> helper", "print(N, V)", "println(N, V)", "box = Box(helper(V))", "box = Box{Int}(V)", "count = -V", "count = Slot(N, V).items",
+    "test = V isa Int", "test = !(V == 1)", "test = V === 1", "count = V |> helper", "count = GC.@preserve notes N + V", "GC.@preserve notes begin\n  count = V\n end", "print(N, V)", "println(N, V)", "box = Box(helper(V))", "box = Box{Int}(V)", "count = -V", "count = Slot(N, V).items",
     "try\n  text = \"a\$(V)\"\n finally\n  N\n end", "try\n  throw(ArgumentError(\"a\"))\n catch exception\n  count = V\n end",
     # The object of an `end` has no name, so the code keeps its value.
     "count = numbers[end - V]", "count = [N, 2, 3][end - V]", "text = \"abc\"[end - V]", "count = (1, 2, 3)[end - V]", "count = [1, 2][helper(end) + V]", "count = [[1, 2], [N, 2]][end][end - V]",

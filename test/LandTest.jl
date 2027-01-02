@@ -328,14 +328,14 @@ end
     mktempdir() do job
         # The program stands for Julia. It names its work, and the work in the file `red` does not pass. The program of the test files writes the results itself.
         run_step = prepare_step(job, "The tests"; julia = "#!/bin/bash\necho \"\$*\"\n! grep -q -- \"\$(cat red)\" <<< \"\$*\"\n")
-        environment = ("WORK" => "test-files:2/3 proof:1/2 language", "FILES" => "QueryTest;StoreTest adversarial/ShownValues;ShowTest")
+        environment = ("WORK" => "test-files:2/3 proof:1/2 library:2/2 language", "FILES" => "QueryTest;StoreTest adversarial/ShownValues;ShowTest")
         run_with(red, environment...) = (foreach(file -> rm(joinpath(job, file); force = true), ("tests.txt", "results.tsv")); write(joinpath(job, "red"), red); run_step(environment...))
         read_words(file) = first.(split.(readlines(joinpath(job, file)), '\t'))
         commands = ["--project test/runtests.jl StoreTest adversarial/ShownValues --limit 360 --results results.tsv", "--project test/run-comparisons.jl proof --part 1/2 --limit 600",
-                    "--project=comparison comparison/compare.jl language --land --time 600 --processes 3"]
-        @test !run_with(" proof ", environment...) && readlines(joinpath(job, "tests.txt")) == commands && read_words("results.tsv") == ["language"]
+                    ("--project=comparison comparison/compare.jl $kind --land --time 600 --processes 3 --part $part" for (kind, part) in ("library" => "2/2", "language" => "1/1"))...]
+        @test !run_with(" proof ", environment...) && readlines(joinpath(job, "tests.txt")) == commands && read_words("results.tsv") == ["library", "language"]
         @test run_with("nothing", environment...) && readlines(joinpath(job, "tests.txt")) == commands
-        @test startswith.(readlines(joinpath(job, "results.tsv")), ["proof\t1/2\t", "language\t1/1\t"]) == [true, true]
+        @test startswith.(readlines(joinpath(job, "results.tsv")), ["proof\t1/2\t", "library\t2/2\t", "language\t1/1\t"]) == [true, true, true]
         @test run_with("nothing", "WORK" => "test-files", "FILES" => "StoreTest") && readlines(joinpath(job, "tests.txt")) == ["--project test/runtests.jl StoreTest --limit 360 --results results.tsv"]
     end
 end
@@ -466,22 +466,23 @@ end
     # The workflow finds the command of a kind by its name.
     @test length(random_kinds) > 30 && length(command_kinds) >= 8 && allunique(["test-files"; random_kinds; command_kinds])
     # With rounds until a time, each run tests other seeds, and an entry can fail for a fault that it did not make.
-    @test contains(WORKFLOW, " comparison/compare.jl \"\$kind\" --land ")
+    @test contains(WORKFLOW, " comparison/compare.jl \"\$kind\" --land --time 600 --processes 3 --part \"\$part\")")
 
     works, kinds = [TEST_FILES; random_kinds; command_kinds], [random_kinds; command_kinds]
     seconds = Dict(work => 10 + 37 * place % 300 for (place, work) in enumerate(["test-files"; kinds]))
     # A machine does 3.7 seconds of the test files in each second.
-    seconds["test-files"], seconds[first(command_kinds)] = 2950, 900
+    seconds["test-files"], seconds[first(command_kinds)], seconds["library"] = 2950, 900, 900
     write_times(factor = 1) = join([["$name\t$(factor * 3.7 * seconds["test-files"] / length(TEST_FILES))\n" for name in TEST_FILES]; ["$work\tkey\t7\t$(factor * seconds[work])\n" for work in kinds]])
     groups = share_work(works, [write_times()])
     jobs = reduce(vcat, groups)
-    # A kind of the commands has no parts. The parts of each other work are all there, one time.
+    # Of the kinds of the commands, only `library` has parts. The parts of each other work are all there, one time.
     get_work(part) = first(split(part, ':'))
     parts = sort!(reduce(vcat, jobs))
     for work in ["test-files"; kinds]
         found = [part for part in parts if get_work(part) == work]
-        @test found == [work] || !(work in command_kinds) && sort(found) == sort(["$work:$part/$(length(found))" for part in eachindex(found)])
+        @test found == [work] || !(work in setdiff(command_kinds, ["library"])) && sort(found) == sort(["$work:$part/$(length(found))" for part in eachindex(found)])
     end
+    @test count(==("library") ∘ get_work, parts) == 2
     count_seconds(part) = (words = split(part, ('/', ':')); seconds[words[1]] / (length(words) == 1 ? 1 : parse(Int, words[3])))
     @test all(job -> job == [first(command_kinds)] || sum(count_seconds, job) <= 520, jobs)
     # The comparisons by commands do not wait for the build, and the random comparisons wait for the test files.
@@ -522,12 +523,42 @@ end
         @test maximum(sums) <= 1.15 * sum(sums) / count
         @test sum(any(uses_prepared_store, part) for part in parts) <= 2
         # Two files that can use 5,000 MB each do not run at the same time.
-        count == 18 && @test maximum(part -> length(intersect(part, keys(MEMORY_OF_FILES))), parts) == 1
+        @test maximum(part -> length(intersect(part, keys(MEMORY_OF_FILES))), parts) <= 1
     end
     # A few files with the prepared store are in one part, and another file stands between two of them. Without a work that is a test file, there is no part.
     first_file, second_file = filter(uses_prepared_store, TEST_FILES)[1:2]
     times = join("$name\t$count\n" for (name, count) in (first_file => 100, second_file => 100, "NamesTest" => 910, "PrinterTest" => 900))
     @test share_files([first_file, second_file, "NamesTest", "PrinterTest"], [times]) == [[first_file, "PrinterTest", second_file], ["NamesTest"]] && share_files(["proof"]) == [[]]
+end
+
+@testset "a machine installs the libraries from the cache, and downloads them when the cache does not help" begin
+    mktempdir() do folder
+        # The program stands for `apt-get`. It writes its arguments down, puts a package into its folder in a download, and refuses the packages of a folder while there is a file `refused`.
+        programs = ("sudo" => "#!/bin/bash\nexec \"\$@\"\n", "apt-get" => """
+            #!/bin/bash
+            echo "\$*" >> "$folder/calls"
+            archives=\$(grep -o 'archives=[^ ]*' <<< "\$*" | cut -d= -f2)
+            [ -z "\$archives" ] || touch "\$archives/libllvm22.deb"
+            [[ "\$*" != *--no-download* ]] || [ ! -f "$folder/refused" ]
+            """)
+        foreach(((name, text),) -> (write(joinpath(folder, name), text); chmod(joinpath(folder, name), 0o755)), programs)
+        packages, command = joinpath(folder, "packages"), joinpath(dirname(@__DIR__), ".github", "install-libraries.sh")
+        function install(arguments...)
+            rm(joinpath(folder, "calls"); force = true)
+            @test success(addenv(`bash $command $arguments`, "PATH" => "$folder:$(ENV["PATH"])"))
+            return replace.(readlines(joinpath(folder, "calls")), " -y -q --no-install-recommends" => "", folder => "", " libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0" => " all")
+        end
+        as_today = ["update -q", "install --download-only all", "install all"]
+        @test install() == install(packages) == as_today
+        @test install("--download", packages) == ["update -q", "install --download-only -o Dir::Cache::archives=/packages all"]
+        @test install(packages) == ["install --no-download /packages/libllvm22.deb"]
+        write(joinpath(folder, "refused"), "")
+        @test install(packages) == ["install --no-download /packages/libllvm22.deb"; as_today]
+    end
+    # Each job that installs the libraries looks into the cache first, and the job before all others fills it.
+    jobs = split(WORKFLOW, r"^  (?=\w+:\n    (?:needs|runs-on|outputs|#))"m)
+    @test [contains(job, r"- [&*]machine\n(?:.*\n)*?      - [&*]packages\n(?:.*\n)*?      - [&*]libraries\n") for job in jobs if contains(job, r"- [&*]libraries\n")] == fill(true, 4)
+    @test findfirst("install-libraries.sh --download", WORKFLOW)[1] < findfirst("\n  build:\n", WORKFLOW)[1]
 end
 
 @testset "a day has one night run" begin
@@ -548,6 +579,115 @@ end
         @test start_night(runs) == start
         @test isempty(start_night(runs, "--find"))
     end
+end
+
+"""
+What a script of the night prints, and whether it passes. `runs` are the states of the runs of the tests with their branches, `jobs` the jobs of a run of the night, and `files` the names of its files. Without
+`has_answer`, GitHub gives no answer. The program `sleep` ends at once and prints a line, and after `land_minutes` of them no land runs. The program `gh` also keeps the text of an issue in the file `issue`.
+"""
+function run_night_script(script, arguments...; runs = [], jobs = [], files = [], parts = [], has_answer = true, land_minutes = 1000)
+    mktempdir() do folder
+        write_list(name, items) = write(joinpath(folder, name), "[$(join(items, ", "))]")
+        write_list("runs", ["""{"status": "$status", "headBranch": "$branch"}""" for (status, branch) in runs])
+        write(joinpath(folder, "nights"), """[{"databaseId": 1, "headSha": "good"}]""")
+        write(joinpath(folder, "jobs"), """{"jobs": [$(join(jobs, ", "))]}""")
+        write(joinpath(folder, "artifacts"), """{"artifacts": [$(join(("{\"name\": \"$file\"}" for file in files), ", "))]}""")
+        write(joinpath(folder, "output.txt"), "seed 5: a difference\n")
+        write(joinpath(folder, "gh"), """
+            #!/bin/bash
+            [ $has_answer = true ] || exit 1
+            [ "\$(cat $folder/minutes 2> /dev/null | wc -l)" -lt $land_minutes ] || echo "[]" > $folder/runs
+            case "\$*" in
+              "run list"*tests.yml*) file=runs ;;
+              "run list"*) file=nights ;;
+              *"/jobs?"*) file=jobs ;;
+              *"/artifacts?"*) file=artifacts ;;
+              "issue create"*) while [ "\$1" != --body-file ]; do shift; done; cat "\$2"; exit ;;
+              "issue list"*) echo "[]"; exit ;;
+              *) exit ;;
+            esac
+            while [ "\$1" != --jq ]; do shift; done
+            jq -rc "\$2" $folder/\$file
+            """)
+        write(joinpath(folder, "sleep"), "#!/bin/bash\necho \"\$1\" >> $folder/minutes\n")
+        chmod.(joinpath.(folder, ["gh", "sleep"]), 0o755)
+        output = IOBuffer()
+        command = addenv(`$(joinpath(dirname(@__DIR__), ".github", script)) $(collect(arguments))`, "PATH" => "$folder:$(ENV["PATH"])", "GITHUB_REPOSITORY" => "a/b", "GITHUB_RUN_ID" => "7", "GITHUB_SHA" => "new",
+                         "GITHUB_SERVER_URL" => "https://example.org", "PARTS" => "[$(join(("{\"name\": \"$part\", \"kind\": \"$part\", \"skipped\": 0}" for part in parts), ", "))]")
+        process = run(pipeline(ignorestatus(Cmd(command; dir = folder)); stdout = output, stderr = output))
+        minutes = isfile(joinpath(folder, "minutes")) ? readlines(joinpath(folder, "minutes")) : String[]
+        (; text = strip(String(take!(output))), passes = success(process), minutes)
+    end
+end
+
+"A job of a night that runs. The number of a job is not its place in the list, and GitHub gives the time of a start in seconds."
+make_running_job(name, number; second = 0) = """{"name": "$name", "id": $number, "status": "in_progress", "started_at": "2027-01-02T02:17:$(lpad(second, 2, '0'))Z"}"""
+
+const LAND_RUNS = ["completed" => "queue/8-facts", "in_progress" => "queue/9-store"]
+
+@testset "a night has 4 machines beside a land, and 12 when it is alone" begin
+    keeps(part, jobs; runs = LAND_RUNS, options...) = run_night_script("share-night.sh", "keep", part; runs, jobs, options...).text
+    parts = ["part-$number" for number in 1:12]
+    # Twelve parts start in the same second, and each one sees all of them.
+    jobs = [make_running_job(part, 100 - number) for (number, part) in enumerate(parts)]
+    @test [part for part in parts if keeps(part, jobs) == "true"] == parts[9:12]
+    @test all(keeps(part, jobs; runs = ["completed" => "queue/8-facts", "in_progress" => "main", "queued" => "pull"]) == "true" for part in parts[[1, 12]])
+    # A part that starts later does not take the place of one that runs, also when its number is lower.
+    earlier = [make_running_job("early-$number", 50 + number) for number in 1:4]
+    late = make_running_job("late", 3; second = 9)
+    @test keeps("late", [late; earlier]) == "false"
+    @test keeps("late", [late; earlier[1:3]]) == "true"
+    @test all(keeps("early-$number", [late; earlier]) == "true" for number in 1:4)
+    # GitHub can show a job late, or give no answer. Then the part runs, so no check is lost.
+    @test keeps("unknown", earlier) == "true"
+    @test endswith(keeps("late", [late; earlier]; has_answer = false), "true")
+    # How many parts of the last list run at the same time, and the minutes before them.
+    wait_for_land(runs; options...) = (answer = run_night_script("share-night.sh", "wait"; runs, options...); @test all(==("60"), answer.minutes); (last(split(answer.text, '\n')), length(answer.minutes)))
+    @test wait_for_land([]) == wait_for_land(["completed" => "queue/8-facts", "in_progress" => "main"]) == ("12", 0)
+    @test wait_for_land(LAND_RUNS; land_minutes = 7) == wait_for_land(["queued" => "queue/test-facts"]; land_minutes = 7) == ("12", 7)
+    @test wait_for_land(LAND_RUNS; land_minutes = 120) == ("12", 120)
+    @test wait_for_land(LAND_RUNS) == ("4", 120)
+    @test wait_for_land(LAND_RUNS; has_answer = false) == ("12", 0)
+    @test contains(read(joinpath(dirname(@__DIR__), ".github", "workflows", "night.yml"), String), "max-parallel: 12\n")
+end
+
+@testset "a night is green only when each part has one result" begin
+    parts = ["store", "store 2", "forms"]
+    check(files...) = run_night_script("share-night.sh", "check"; parts, files)
+    rest(files...) = [found[1] for found in eachmatch(r"\"name\":\"([^\"]+)\"", run_night_script("share-night.sh", "rest"; parts, files).text)]
+    @test rest("gave back store", "causes of store 2", "causes of forms") == ["store"]
+    @test isempty(rest("causes of store", "causes of store 2", "causes of forms"))
+    @test check("causes of store", "causes of store 2", "causes of forms").passes
+    @test check("gave back store", "causes of store 2", "causes of forms", "causes of store in the last list").passes
+    # The job of a part that gave its machine back is green, so the missing result must make the night red.
+    missing = check("gave back store", "causes of store 2", "causes of forms")
+    @test !missing.passes && endswith(missing.text, "\nstore: 0 results")
+    @test endswith(check("causes of store", "causes of store 2", "causes of forms", "causes of store in the last list").text, "\nstore: 2 results")
+    @test !check("gave back store", "gave back store 2", "gave back forms").passes
+end
+
+@testset "a night stores no green work, so no land takes a part that gave its machine back as passed" begin
+    night = read(joinpath(dirname(@__DIR__), ".github", "workflows", "night.yml"), String)
+    # A run of the tests takes the green works from the files with the name `results` of all workflows.
+    @test contains(WORKFLOW, "actions/artifacts?name=results&") && contains(WORKFLOW, "\n          name: results\n")
+    steps = split(night, r"\n      - ")
+    files = [match(r"\n          name: (.*)", step)[1] => match(r"\n        if: (.*)", step)[1] for step in steps if startswith(step, "uses: actions/upload-artifact@")]
+    @test first.(files) == ["gave back \${{ env.JOB }}", "causes of \${{ env.JOB }}", "julia-tests"]
+    @test !contains(night, "choose-works.jl") && !contains(night, "results.tsv")
+    # Only a part that made its rounds has the file that counts as its result.
+    @test last(files[2]) == "\${{ !cancelled() && steps.rounds.outcome != 'skipped' }}"
+    rounds = only(step for step in steps if contains(step, "\n        id: rounds\n"))
+    @test contains(rounds, "\n        if: \${{ steps.machine.outputs.keeps != 'false' }}\n")
+end
+
+@testset "a part that gave its machine back did not pass in this night" begin
+    make_job(name, conclusion, rounds) = """{"name": "$name", "conclusion": "$conclusion", "steps": [{"name": "The rounds", "conclusion": "$rounds"}]}"""
+    gone, second = make_job("store", "success", "skipped"), make_job("store 2", "success", "success")
+    has_good_night(jobs...) = contains(run_night_script("report-night-fault.sh", "store", "output.txt", "store"; jobs).text, "The commits after the last run on `main` that passed all jobs of this kind")
+    @test has_good_night(make_job("store", "success", "success"), second)
+    @test !has_good_night(gone, second)
+    @test has_good_night(gone, second, make_job("store in the last list", "success", "success"))
+    @test !has_good_night(gone, second, make_job("store in the last list", "failure", "failure"))
 end
 
 @testset "a night has the tests of Julia, and a run by hand has them only by their name" begin

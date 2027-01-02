@@ -52,6 +52,7 @@ struct Executable
     fault::String
     start::Int                               # the slot of the start function
     parts::KeptBuild                         # the parts of the file for the next build
+    last_parts::KeptBuild                    # those of the last build, which the store has
 end
 
 # What the command says about the file.
@@ -79,11 +80,11 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     if executable.fault != ""
         refuse_request(store, executable.fault)
     end
-    has_readers = keep_build_answers!(bound, executable.parts, executable.build != 0)
+    has_readers = keep_build_answers!(bound, executable, executable.build != 0)
     while !try_write_build!(bound, executable, path, number, has_readers)
         wait_some_time(REPLACE_PAUSE)
     end
-    keep_build_parts!(bound, branch, executable.start, executable.parts)
+    keep_build_parts!(bound, branch, executable.start, executable.parts, has_readers)
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
@@ -116,7 +117,8 @@ end
 # Write the answers that a build made into the store as records, so that the next build makes only those that changed. No check asks for them, so an edit has no work with them. An edit inside of a
 # program with the compiler must find those that it changes, so with `lists_readers` the store also gets what each one read. Return whether the store has these rows for all answers of the build. A
 # build without new answers has the program of the last build, which wrote the rows: `keep_build_parts!` keeps no build whose rows a `collect` deleted.
-function keep_build_answers!(bound::BoundProgram, build::KeptBuild, lists_readers::Bool)
+# A second build of the same program has the same answers, so it writes only the rows of an answer that the store does not have yet.
+function keep_build_answers!(bound::BoundProgram, executable::Executable, lists_readers::Bool)
     program = bound.program
     store = program.store.store
     if program.store.safety_level >= 0
@@ -131,16 +133,19 @@ function keep_build_answers!(bound::BoundProgram, build::KeptBuild, lists_reader
         cancel_writing!(store)
         return false
     end
-    write_records!(program, true, lists_readers)
-    if lists_readers
-        write_code_rows!(program, build)
+    build = executable.parts
+    last = executable.last_parts
+    has_rows = last.has_readers && last.program == build.program
+    write_records!(program, true, lists_readers, has_rows)
+    if lists_readers && !has_rows
+        write_code_rows!(program, build, last)
     end
     end_writing!(store)
     return lists_readers
 end
 
 function refuse_executable(reason::String)
-    return Executable(UInt8[], 0, 0, 0, String[], "", reason, 0, make_no_build())
+    return Executable(UInt8[], 0, 0, 0, String[], "", reason, 0, make_no_build(), make_no_build())
 end
 
 # The executable that starts with a function of a program. The same program, function, options and processor give the same
@@ -160,6 +165,10 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     arguments = get_argument_types(shown)
     result_type = ask_function_answer(bound, start).result_type
     result = get_text(names, result_type)
+    if result == "Nothing"
+        # A function that ends with `return nothing` gives no byte, as one without a value.
+        result = "nothing"
+    end
     if (arguments != "" && arguments != "Vector{String}") || (result != "Int" && result != "nothing")
         advice = ""
         if is_open_type(program, result_type)
@@ -258,7 +267,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     end
     append_word!(bytes, list_place)
     append_text!(bytes, EXECUTABLE_MARK)
-    return Executable(bytes, build, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "", start, parts)
+    return Executable(bytes, build, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "", start, parts, kept)
 end
 
 # The functions for the texts of the values in `ended`, in the order of the numbers of the types: the number of the type, or 0 for each type, in the upper half, and the number of the function.
@@ -493,15 +502,20 @@ end
 # The errors that stop a run of a function: those of each definition that it reaches. An answer with no reason says that the function can run. `find_obstacles` looks at all wrong functions in one walk, so
 # this costs much less than `list_reached_faults` when one definition stops most functions of a program.
 function find_stop_of_function(bound::BoundProgram, start::Int)::StopOfFunction
-    definition = find_value(find_obstacles(bound, list_faults(bound)).error_slots, start)
+    return find_stop_of_function(bound, start, list_known_faults(bound))
+end
+
+function find_stop_of_function(bound::BoundProgram, start::Int, known_faults::Vector{Fault})::StopOfFunction
+    definition = find_value(find_obstacles(bound, select_counted_faults(bound, known_faults, false)).error_slots, start)
     stop = StopOfFunction("", ShownError[])
     if definition == 0
         return stop
     end
     search = make_caller_search(bound)
-    for fault in list_error_faults(bound)
+    circles = make_shown_circles()
+    for fault in select_counted_faults(bound, known_faults, true)
         if find_error_definition(bound.program, fault.slot) == definition || fault.is_function && can_reach!(search, start, fault.slot)
-            for shown in list_errors(bound, fault.slot, fault.is_function)
+            for shown in list_errors(bound, circles, fault.slot, fault.is_function)
                 push!(stop.errors, shown)
             end
         end

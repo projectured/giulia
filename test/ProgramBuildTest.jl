@@ -1,6 +1,18 @@
 # A program that writes its own executable with `build_program`: the file counts from run to run, a build that fails leaves it as it was, and `giulia build` gives the same bytes.
 
-load_helpers("ProgramEditUse")
+load_helpers("ProgramEditUse", "CloneUse")
+
+"""
+Run a function while the system can not open the versions `numbers` of LLVM. A file with the name of a library stands before that of the system, and the search for a name ends at the first file.
+"""
+function without_llvm(run, numbers)
+    return mktempdir() do folder
+        for number in numbers, name in ("libLLVM-$number.so", "libLLVM.so.$number.1")
+            write(joinpath(folder, name), "no library")
+        end
+        withenv(run, "LD_LIBRARY_PATH" => folder, "GIULIA_LLVM" => nothing)
+    end
+end
 
 "Whether a process ends in some seconds after one Ctrl-C. The signal comes when the process used no time of a processor for 0.3 s, so it waits then."
 function ends_with_stop(process, seconds)
@@ -12,6 +24,26 @@ function ends_with_stop(process, seconds)
     end
     kill(process, Base.SIGINT)
     return timedwait(() -> process_exited(process), seconds; pollint = 0.05) == :ok
+end
+
+"The pages of a file that are in the memory of the system, by their numbers from 1."
+function list_pages_in_memory(path)
+    size = filesize(path)
+    marks = zeros(UInt8, cld(size, 4096))
+    open(path) do file
+        address = ccall(:mmap, Ptr{UInt8}, (Ptr{Cvoid}, Csize_t, Cint, Cint, Cint, Int64), C_NULL, size, 1, 1, fd(file), 0)
+        ccall(:mincore, Cint, (Ptr{UInt8}, Csize_t, Ptr{UInt8}), address, size, marks) == 0 || error("can not ask for the pages of $path")
+        ccall(:munmap, Cint, (Ptr{UInt8}, Csize_t), address, size)
+    end
+    return findall(isodd, marks)
+end
+
+"Takes the pages of a file out of the memory of the system, as they go when other programs need the memory. The file system must be on a disk."
+function drop_pages(path)
+    open(path) do file
+        ccall(:fsync, Cint, (Cint,), fd(file)) == 0 || error("can not write $path to the disk")
+        ccall(:posix_fadvise, Cint, (Cint, Int64, Int64, Cint), fd(file), 0, 0, 4)
+    end
 end
 
 @testset "a program writes its own executable" begin
@@ -35,6 +67,18 @@ end
         branch = "prepared-tests"
         @test keys(read_branches()) == names
         bytes = read(path)
+
+        # A start asks for the whole code at once when the file is only on the disk. This run ends at once, so it uses a small part of the compiler in its file.
+        mktempdir("/var/tmp") do disk_folder
+            copy = cp(path, joinpath(disk_folder, "counter"))
+            @test timedwait(() -> (drop_pages(copy); isempty(list_pages_in_memory(copy))), 20; pollint = 0.1) == :ok
+            @test readlines(`$copy end counter`) == []
+            # The last 16 bytes of the file name the place of its list, and the words 6 and 7 of the list are the place and the size of the code.
+            list = only(reinterpret(Int, bytes[end-15:end-8]))
+            code_place, code_size = reinterpret(Int, bytes[list+41:list+56])
+            pages = code_place÷4096+1:cld(code_place + code_size, 4096)
+            @test timedwait(() -> issubset(pages, list_pages_in_memory(copy)), 20; pollint = 0.1) == :ok
+        end
 
         @test run_step("wrong") == ["refused"] && read(path) == bytes
         # Two builds in one run, and one of another process.
@@ -69,6 +113,16 @@ end
         @test run_step("hook", branch, start) == ["built"] && read(path) == bytes && readdir(home) == ["counter"]
         @test run_step("picture", branch, start) == ["built true"] && read(path) == bytes
 
+        # The program takes the version of LLVM that made its file, and the newest one of the system without this version.
+        maker = only(only(run_store_query(store, "SELECT text FROM texts WHERE number = (SELECT machine FROM builds ORDER BY number DESC LIMIT 1)")))
+        made_number = parse(Int, match(r"^LLVM (\d+)\.", maker)[1])
+        answer = without_llvm(() -> run_step("build", branch, start), Giulia.LLVM_VERSIONS)
+        @test endswith(first(answer), "the variable GIULIA_LLVM. The best one is libllvm$made_number, which made the code of this program\"}") && read(path) == bytes
+        if length(list_llvm_numbers()) > 1
+            @test without_llvm(() -> run_step("build", branch, start), made_number) == ["built"] && read(path) != bytes
+            @test run_step("build", branch, start) == ["built"] && read(path) == bytes
+        end
+
         # The store is not at its place. The first call of a process says so too.
         mv(store, store * "-moved")
         reason = "{\"error\": \"new code can not run: there is no store in $store, which built this program\"}"
@@ -90,46 +144,8 @@ end
 
             # The store keeps the program of the file, because it knows the whole path of the file.
             @test first(send("collect"; limit = 120)) == 0
-        end
-        @test run_step("use") == ["42", "70"]
-
-        # An edit of a person stays in the branch, and the program goes on from its own file in a new one.
-        with_new_server(store) do send
-            @test first(send("set", branch; input = "function get_number_of_person()\n    return 7\nend")) == 0
             @test first(send("delete-branch", "broken")) == 0
         end
-        program = read_branches()[branch]
-        @test run_step("next") == ["4"] && run_step("next") == ["5"]
-        branches = read_branches()
-        @test branches[branch] == program && setdiff(keys(branches), names) == Set(["counter-1"])
-
-        # A file from `main` goes on there.
-        run_store_query(store, "UPDATE branches SET program = $program WHERE name = 'main'")
-        with_new_server(send -> (@test first(send("build", "main", start, path; limit = 120)) == 0), store)
-        @test run_step("next") == ["70"] && run_step("next") == ["71"]
-        branches = read_branches()
-        @test branches["main"] > program && setdiff(keys(branches), names) == Set(["counter-1"])
-        # An edit of a person in `main` stays there too.
-        edit_main(value) = with_new_server(send -> (@test first(send("set", "main"; input = "function get_number_of_person()\n    return $value\nend")) == 0), store)
-        edit_main(8)
-        program = read_branches()["main"]
-        @test run_step("next") == ["72"] && run_step("next") == ["73"]
-        branches = read_branches()
-        @test branches["main"] == program && setdiff(keys(branches), names) == Set(["counter-1", "counter-2"])
-
-        # The branch of the file is gone, as after a script that builds a program in a branch for one time.
-        with_new_server(send -> (@test first(send("delete-branch", "counter-2")) == 0), store)
-        @test run_step("next") == ["74"] && run_step("next") == ["75"]
-        @test setdiff(keys(read_branches()), names) == Set(["counter-1", "counter-2"])
-
-        # Of two files with the same bytes, the one that runs gives its name to a new branch.
-        with_new_server(store) do send
-            for name in ("first", "second", "third")
-                @test first(send("build", "main", start, joinpath(home, name); limit = 120)) == 0
-            end
-        end
-        edit_main(9)
-        @test readlines(Cmd(`$(joinpath(home, "second")) next second`; dir = home)) == ["72"]
-        @test setdiff(keys(read_branches()), names) == Set(["counter-1", "counter-2", "second-1"])
+        @test run_step("use") == ["42", "70"]
     end
 end

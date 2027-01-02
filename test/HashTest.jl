@@ -373,6 +373,52 @@ end
     end
 end
 
+@testset "an own method of `hash`, `isequal` and `string` can give a value of an open type" begin
+    text = TEXT_FUNCTIONS * """
+        struct Own
+            code::Any
+            is_equal::Any
+            text::Any
+        end
+        function Base.hash(own::Own, seed::UInt)
+            return own.code
+        end
+        function Base.isequal(a::Own, b::Own)
+            return a.is_equal
+        end
+        function Base.string(own::Own)
+            return own.text
+        end
+        function run(argument::String)
+            own = Own(hash(argument), argument == "a", argument)
+            text = string(own)
+            return string(hash(own) == hash(argument), hash(own, UInt64(5)) == hash(argument), isequal(own, own), text, length(text))
+        end
+        function hash_number(argument::String)
+            return string(hash(Own(7, true, argument)))
+        end
+        function compare_number(argument::String)
+            return string(isequal(Own(7, 1, argument), 2))
+        end
+        function compare_own(argument::String)
+            own = Own(7, 1, argument)
+            return string(isequal(own, own))
+        end
+        function write_symbol(argument::String)
+            text = string(Own(7, 1, :a))
+            return text
+        end
+        """
+    for is_direct in (false, true)
+        @test find_differences(text, ["run" => "a", "run" => "bc", "compare_number" => "a"]; is_direct) == []
+        # Julia has no such test, and gives the value of the other type.
+        program = compile_program(text; is_direct)
+        @test find_errors(program.questions) == []
+        @test [(result.exception, result.text) for result in run_calls(program, ["hash_number" => "a", "compare_own" => "a", "write_symbol" => "a"])] ==
+              [("TypeError", "the value has the type $given, and its place needs a value of the type $expected") for (expected, given) in ("UInt64" => "Int64", "Bool" => "Int64", "String" => "Symbol")]
+    end
+end
+
 @testset "the hash of a special value" begin
     bodies = [
         "a, b = WeakRef(argument), WeakRef(\"a\")\nreturn string(a == b, isequal(a, b), hash(a) == hash(b), a == argument, argument == a, isequal(a, argument), hash([a]) == hash([argument]))",
@@ -459,8 +505,14 @@ end
     @test find_messages("function Base.hash(a::Name, seed::UInt64)\n    return 1\nend\n") == ["a method of `Base.hash` gives a UInt64, the value gives Int"]
     @test find_messages("function Base.hash(a::Name, seed::UInt64)::Int\n    return 1\nend\n") ==
           ["a method of `Base.hash` gives a UInt64; write `::UInt64` behind its arguments, and give such a value"]
-    @test find_messages("function Base.isequal(a::Name, b::Name)\n    return Any[1][1]\nend\n") == ["a method of `Base.isequal` gives a Bool, the value gives Any; write `::Bool` behind its arguments"]
+    # The run tests a value of an open type that can fit.
+    @test find_messages("function Base.isequal(a::Name, b::Name)\n    return Any[1][1]\nend\nfunction Base.hash(a::Name, seed::UInt64)\n    return Integer[1][1]\nend\n") == []
+    @test find_messages("function Base.isequal(a::Name, b::Name)\n    return AbstractString[\"a\"][1]\nend\n") == ["a method of `Base.isequal` gives a Bool, the value gives AbstractString"]
     @test find_messages("function Base.isequal(value)\n    return 1\nend\nfunction find_one(value)::Int\n    return isequal(value)\nend\n") == []
+    # `UInt` is another name of `UInt64`, and so are the names of C for it.
+    for type in ("UInt", "Csize_t", "Culong")
+        @test find_messages("function Base.hash(a::Name, seed::$type)::$type\n    return hash(1, seed)\nend\n") == []
+    end
     for arguments in ("a::Name", "a::Name, seed", "a::Name, seed::Int", "a::Name, seed::UInt64 = UInt64(1)", "a::Name, seed::UInt64, b::Int")
         @test_throws "a method of `Base.hash` has the value and then the seed with the type UInt64, as in `Base.hash(name::Name, seed::UInt64)`; `hash(name)` calls it" ask_about(
             structs * "function Base.hash($arguments)\n    return UInt64(1)\nend\n")

@@ -256,7 +256,8 @@ const LABELED_PROGRAMS = ["the example" => EXAMPLE; ["$FUNCTION_COUNT functions,
 Make the edit many times. The results: the time of `set`, which also runs the tests, its instructions, the time of the first edit, and how many
 functions compiled and how many tests ran. The server makes the program itself: after a load of a program with 10,000 functions from the store, each edit
 of it needs up to 52 % more instructions. In a large program, the largest process of the server is a copy of the first edit that makes machine code.
-This number guards the memory of the server. These programs are too small for the search before the copies (`prepare_copies` in `Holder.gl`), so it does not show the gain of that search.
+This number guards the memory of the server. The first edit of a large program makes more than 128 MB of garbage, so its process gives the garbage back
+before it makes the copies (`prepare_copies` in `Holder.gl`).
 """
 function measure_cycles(label, program)
     with_counted_server(; processor_count = EDIT_PROCESSOR_COUNT) do server
@@ -824,8 +825,9 @@ function measure_ring()
         for index in 1:warm_count+counted_count
             answer = measure_run!(() -> send_edit(server.folder, "set"; input = make_ring(index)), samples, server, index, warm_count)
         end
-        # The answer has no room for the texts of the errors, and gives their count.
-        occursin("\"errors\": $RING_SIZE}", answer) || push!(CHECK_FAILURES, "a function of the ring has no error")
+        # The answer has room for the texts of some errors only, and gives the count of the others.
+        shown, left_out = count("none of them has a written result type", answer), match(r"\"left_out\": \{[^}]*\"errors\": (\d+)\}", answer)
+        shown + (left_out === nothing ? 0 : parse(Int, left_out[1])) == RING_SIZE || push!(CHECK_FAILURES, "a function of the ring has no error")
         return make_request_results("a ring of $RING_SIZE functions without written result types", samples)
     end
 end
@@ -1227,7 +1229,9 @@ const FIXED_COMMIT = "2bb1785"
 function read_compiler_source(commit)
     read_committed(path) = read(`git -C $PROJECT show $commit:$path`, String)
     files = match(r"const FILES = \[(.*?)\]"s, read_committed("src/CompilerInJulia.jl"))[1]
-    return join((read_committed("compiler/$(found[1]).gl") for found in eachmatch(r"\"(\w+)\"", files)), "\n")
+    # The ending of a file can be another one in this commit.
+    paths = readlines(`git -C $PROJECT ls-tree --name-only $commit compiler/`)
+    return join((read_committed(only(filter(startswith("compiler/$(found[1])."), paths))) for found in eachmatch(r"\"(\w+)\"", files)), "\n")
 end
 
 """

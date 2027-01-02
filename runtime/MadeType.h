@@ -13,8 +13,8 @@
 // - TYPE_FORM_MADE_TUPLE: the type number of `Tuple`; the number of the parts, and their forms. The last one can be a `TYPE_FORM_REPEATED` or a `TYPE_FORM_COUNTED`.
 //
 // The block `forms Box` says how a type with the name `Box` looks. It is a list of words of 8 bytes: the kind of a value of such a type as an `enum ValueKind`, the slot with the calls of the type itself or 0, where
-// `VALUE_OPEN` is an abstract type; whether the program can call such a value; the number of the type parameters, and the form of the limit of each one; the number of the
-// types above the type, and their forms; the number of the fields, and the form of the type of each one; and the numbers of the fields in the order of the memory, from 1 on.
+// `VALUE_OPEN` is an abstract type; whether the program can call such a value; the number of the type parameters, and the form of the limit of each one, with the
+// name of the type parameter as a `TYPE_FORM_SYMBOL` before a limit other than `Any`; the number of the types above the type, and their forms; the number of the fields, and the form of the type of each one; and the numbers of the fields in the order of the memory, from 1 on.
 // `compiler/MadeType.gl` writes it.
 
 enum { TYPE_FORM_MADE = TYPE_FORM_REPEATED + 1, TYPE_FORM_MADE_TUPLE };
@@ -54,6 +54,7 @@ typedef struct {
     FormTypes above;                    // the types above the type, or the members of a union
     FormTypes fields;                   // the types of the fields or of the parts, or of the elements of an array
     const int64_t *order;               // the numbers of the fields in the order of the memory in this block, or NULL for a tuple, whose parts have the order of the text
+    Text *text;                         // of a type that only an exception shows, such as the `T<:Item` of a `TypeError`: its name, and it has nothing else. Or NULL
 } MadeType;
 
 static MadeType *made_types;            // the type with the number `SLOT_LIMIT + 1` has the place 0
@@ -70,7 +71,7 @@ void refuse_made_types(const char *reason) { made_type_refusal = reason; }
 static bool is_program_fixed(void) { return !made_type_refusal; }
 
 // What makes a type the same type: words that `write_type_key` gives. The kind is one of these.
-enum { KEY_BRACES = 1, KEY_UNION, KEY_TUPLE, KEY_NAMED_TUPLE, KEY_OPEN_TUPLE };
+enum { KEY_BRACES = 1, KEY_UNION, KEY_TUPLE, KEY_NAMED_TUPLE, KEY_OPEN_TUPLE, KEY_SHOWN };
 typedef struct {
     int64_t count, room, *words;
 } TypeKey;
@@ -97,7 +98,9 @@ static MadeType *get_made_type(int64_t type) { return &made_types[type - SLOT_LI
 // The place with the names of the fields of a type: a struct that the run made has those of its block `forms Box`.
 static int64_t get_names_place(int64_t type) { return is_made_type(type) && get_made_type(type)->forms_slot ? get_made_type(type)->forms_slot : type; }
 
-static bool is_union(const MadeType *type) { return type->kind == VALUE_OPEN && type->parts.count == 0 && !type->is_open_tuple; }
+static bool is_shown_type(int64_t type) { return is_made_type(type) && get_made_type(type)->text; }
+
+static bool is_union(const MadeType *type) { return type->kind == VALUE_OPEN && type->parts.count == 0 && !type->is_open_tuple && !type->text; }
 
 // The type that the server knows for a type of the run: a made type has the name before its braces.
 static int64_t get_program_type(int64_t type) { return is_made_type(type) ? get_made_type(type)->family : type; }
@@ -118,20 +121,28 @@ static void sort_words(int64_t *words, int64_t count) {
     }
 }
 
-static void add_names_words(TypeKey *key, const JuliaPart *part, bool has_open_part) {
-    const Text *names = get_part_names(part);
-    add_word(key, has_open_part);
-    add_word(key, names->count);
-    for (int64_t place = 0; place < names->count; place += 8) {
+static void add_text_words(TypeKey *key, const Text *text) {
+    add_word(key, text->count);
+    for (int64_t place = 0; place < text->count; place += 8) {
         int64_t word = 0;
-        memcpy(&word, names->bytes + place, names->count - place < 8 ? names->count - place : 8);
+        memcpy(&word, text->bytes + place, text->count - place < 8 ? text->count - place : 8);
         add_word(key, word);
     }
+}
+
+static void add_names_words(TypeKey *key, const JuliaPart *part, bool has_open_part) {
+    add_word(key, has_open_part);
+    add_text_words(key, get_part_names(part));
 }
 
 // Writes what makes a made type the same type.
 static void write_made_key(const MadeType *type, TypeKey *key) {
     key->count = 0;
+    if (type->text) {
+        add_word(key, KEY_SHOWN);
+        add_text_words(key, type->text);
+        return;
+    }
     const FormTypes *parts = type->kind == VALUE_TUPLE || type->kind == VALUE_NAMED_TUPLE || type->kind == VALUE_ARRAY ? &type->fields : &type->parts;
     if (type->is_open_tuple || is_union(type)) {
         add_word(key, type->is_open_tuple ? KEY_OPEN_TUPLE : KEY_UNION);
@@ -156,11 +167,12 @@ bool has_long_names(void) { return made_name_bytes > KEPT_NAME_LIMIT; }
 // no fault can end the run: a record without room for a type counts as one that can not name it.
 //
 // The server describes each type of the record again at each request that asks whether the result still holds, and the time grows with the bytes of the names: `Two{T,T}` in itself 20
-// times has names of many MB. So a run with more bytes than `KEPT_NAME_LIMIT` has no record, and the test runs again.
+// times has names of many MB. So a run with more bytes than `KEPT_NAME_LIMIT` has no record, and the test runs again. A type that only an exception shows selects no method, so it has no row.
 void record_made_types(void) {
     static TypeKey key;
     if (has_unnamed || has_long_names()) return;
     for (int64_t index = 0; index < made_count; index++) {
+        if (made_types[index].text) continue;
         write_made_key(&made_types[index], &key);
         int64_t form = key.words[0], start = form == KEY_BRACES ? 2 : form == KEY_NAMED_TUPLE ? 3 + (key.words[2] + 7) / 8 : 1;
         bool has_marks = form != KEY_UNION && form != KEY_OPEN_TUPLE;
@@ -285,6 +297,7 @@ static void free_made_type(MadeType *type) {
     free(type->parts.items);
     free(type->above.items);
     free(type->fields.items);
+    free(type->text);
 }
 
 #ifdef CHECK_MADE_TYPES
@@ -481,10 +494,21 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
     return (FormType){is_open, type};
 }
 
+// The name of a type parameter with a limit, which stands before the form of the limit as `TYPE_FORM_SYMBOL`, and the word after it in `form`. NULL for a type parameter that takes each type.
+static const int64_t *read_limited_name(const int64_t **form) {
+    const int64_t *name = *form;
+    if (*name != TYPE_FORM_SYMBOL) return NULL;
+    *form += 2 + name[1];
+    return name;
+}
+
 // Reads the types above a type with braces and the types of its fields from the block of its name.
 static void read_type_parts(char **table, MadeType *made, int64_t type) {
     const int64_t *word = made->limits;
-    for (int64_t index = 0; index < made->parts.count; index++) word = skip_made_form(word);
+    for (int64_t index = 0; index < made->parts.count; index++) {
+        read_limited_name(&word);
+        word = skip_made_form(word);
+    }
     for (int64_t count = *word++; count > 0; count--) {
         FormType above = read_type_form(table, &word, made->parts.items);
         // The type `AbstractBox` with each part open is the name alone, which stands behind it in the list.
@@ -895,10 +919,22 @@ static int64_t find_constructors(char **table, const MadeType *type) {
     return given && type->partial_calls[given - 1] > 0 ? type->partial_calls[given - 1] : 0;
 }
 
+static Text *copy_name(const char *bytes, int64_t count) {
+    Text *name = allocate(1, sizeof *name + count + 1);
+    name->count = count;
+    memcpy(name->bytes, bytes, count);
+    return name;
+}
+
 // The name that `get_julia_type_name` of the compiler gives a type.
 static Text *write_made_name(char **table, const MadeType *type) {
     check_type_stack(table);
     Text **names = get_machine(table)->names;
+    if (type->text) {
+        check_name_room(table, &type->parts);
+        made_name_bytes += type->text->count;
+        return copy_name(type->text->bytes, type->text->count);
+    }
     sort_members(table, type);
     bool has_members = is_union(type), is_tuple = is_inline_tuple_kind(type->kind);
     const FormTypes *parts = has_members || type->is_open_tuple ? &type->above : is_tuple || type->kind == VALUE_ARRAY ? &type->fields : &type->parts;
@@ -932,9 +968,7 @@ static Text *write_made_name(char **table, const MadeType *type) {
             append_name(&bytes, "}", 1);
         }
     }
-    Text *name = allocate(1, sizeof *name + bytes.count + 1);
-    name->count = bytes.count;
-    memcpy(name->bytes, bytes.words, bytes.count);
+    Text *name = copy_name((const char *)bytes.words, bytes.count);
     free(bytes.words);
     made_name_bytes += name->count;
     return name;
@@ -1092,17 +1126,28 @@ static void add_limit_types(char **table, int64_t place) {
     int64_t count = form ? made_types[place].parts.count : 0;
     FormType types[count > 0 ? count : 1];
     memcpy(types, made_types[place].parts.items, count * sizeof *types);
-    for (int64_t index = 0; index < count; index++) read_form(table, &form, types);
+    for (int64_t index = 0; index < count; index++) {
+        read_limited_name(&form);
+        read_form(table, &form, types);
+    }
 }
 
-// Whether the types in the braces of a new type are below the limits of its type parameters.
-static bool fits_limits(char **table, const MadeType *type) {
+// A type in the braces of a new type that is not below the limit of its type parameter.
+typedef struct {
+    const int64_t *name;                // the name of the type parameter: `read_limited_name`
+    FormType part;
+    int64_t limit;
+} RefusedPart;
+
+// Looks for the first such type. Returns whether there is one.
+static bool find_refused_limit(char **table, const MadeType *type, RefusedPart *refused) {
     const int64_t *form = type->limits;
     for (int64_t index = 0; form && index < type->parts.count; index++) {
-        FormType limit = read_form(table, &form, type->parts.items);
-        if (!is_type_below(table, type->parts.items[index].type, limit.type, NULL)) return false;
+        const int64_t *name = read_limited_name(&form);
+        *refused = (RefusedPart){name, type->parts.items[index], read_form(table, &form, type->parts.items).type};
+        if (!is_type_below(table, refused->part.type, refused->limit, NULL)) return true;
     }
-    return true;
+    return false;
 }
 
 // The type of a part of a new tuple with names that is neither open nor the type of a value, such as `Tuple{Any,Int}`, or 0. A tuple with names in the place of an open type
@@ -1231,6 +1276,52 @@ void rename_made_types(void) {
         if (!program->names[SLOT_LIMIT + 1 + place]) program->names[SLOT_LIMIT + 1 + place] = write_made_name(program->table, &made_types[place]);
 }
 
+static void complete_new_types(char **table);
+
+static RARE int64_t find_name_symbol(char **table, const char *name, int64_t count) {
+    _Alignas(Text) char room[sizeof(Text) + count + 1];
+    Text *text = (Text *)room;
+    text->count = count;
+    memcpy(text->bytes, name, count);
+    return (int64_t)find_symbol(table, text);
+}
+
+// The number of a type that has only a name. Equal names have one number, so an exception that a program throws again and again adds none.
+static int64_t find_shown_type(char **table, Text *name) {
+    bool is_new;
+    int64_t type = find_or_add_type(table, &(MadeType){.kind = VALUE_OPEN, .text = name}, &is_new);
+    if (is_new) complete_new_types(table);
+    return type;
+}
+
+// Throws the `TypeError` of Julia for a type in braces outside of the limit of its type parameter: `func` is the name before the braces, and `context` is that of the type parameter. Julia puts a `TypeVar` into
+// `expected`, and here a type with its print stands there. The new types go before the throw. So a new type in the braces is in the exception as a type with the same name.
+_Noreturn static void throw_limit_error(char **table, int64_t type, const RefusedPart *refused) {
+    Text *const *names = get_machine(table)->names;
+    const MadeType *made = get_made_type(type);
+    const int64_t name_size = refused->name[2];
+    const char *name = (const char *)(refused->name + 3), *family = name_type(table, made->family), *module = strrchr(family, '.'), *limit = name_type(table, refused->limit);
+    // Julia puts parentheses around a limit such as `Vector{<:Item}`.
+    const bool is_open = strchr(limit, '{') && is_type_of_many(table, refused->limit);
+    TypeKey bytes = {0};
+    append_name(&bytes, name, name_size);
+    append_name(&bytes, is_open ? "<:(" : "<:", is_open ? 3 : 2);
+    append_name(&bytes, limit, strlen(limit));
+    append_name(&bytes, ")", is_open);
+    Text *expected = copy_name((const char *)bytes.words, bytes.count), *got = NULL;
+    const int64_t part = refused->part.type;
+    const bool is_lasting = is_part_value(part) || part <= SLOT_LIMIT + ready_count;
+    if (is_lasting && !is_part_value(part)) mark_type(table, part);
+    if (!is_lasting) got = copy_name(names[part]->bytes, names[part]->count);
+    free(bytes.words);
+    refused_limit.func = (const Text *)find_name_symbol(table, module ? module + 1 : family, strlen(module ? module + 1 : family));
+    refused_limit.parameter = (const Text *)find_name_symbol(table, name, name_size);
+    forget_new_types(table);
+    refused_limit.expected = find_shown_type(table, expected);
+    refused_limit.got = is_lasting ? part : find_shown_type(table, got);
+    stop(table, FAULT_TYPE, 0, 0);
+}
+
 // Gives each new type its name, its description and the names of its fields.
 static void complete_new_types(char **table) {
     Machine *run = get_machine(table);
@@ -1243,18 +1334,15 @@ static void complete_new_types(char **table) {
         if (run->field_names && !made_types[place].forms_slot) run->field_names[type] = find_made_fields(&made_types[place]);
     }
     for (int64_t place = ready_count; place < made_count; place++) {
-        const char *start = "the type ", *end = ", whose type parameter is outside of its limit,";
-        int64_t refused = SLOT_LIMIT + 1 + place;
-        if (fits_limits(table, &made_types[place])) {
-            refused = find_refused_part(table, &made_types[place]);
-            if (refused) {
-                start = "a part with the type ";
-                end = " in the type of a tuple with names";
-            } else if ((refused = find_shortened_braces(table, &made_types[place]))) {
-                end = SHORTENED_UNION_END;
-            } else {
-                continue;
-            }
+        RefusedPart refused_part;
+        if (find_refused_limit(table, &made_types[place], &refused_part)) throw_limit_error(table, SLOT_LIMIT + 1 + place, &refused_part);
+        const char *start = "a part with the type ", *end = " in the type of a tuple with names";
+        int64_t refused = find_refused_part(table, &made_types[place]);
+        if (!refused) {
+            refused = find_shortened_braces(table, &made_types[place]);
+            if (!refused) continue;
+            start = "the type ";
+            end = SHORTENED_UNION_END;
         }
         char reason[300];
         snprintf(reason, sizeof reason, "%s%.200s%s", start, name_type(table, refused), end);

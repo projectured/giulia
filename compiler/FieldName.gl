@@ -267,6 +267,8 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
         place = find_number_place(layout.field_names, name.name)
         if place == 0 && !is_bound
             place = find_shown_field!(checker, name, struct_type, layout)
+        elseif place != 0 && is_bound
+            note_read_argument!(checker, name)
         end
         if place < 0
             return false

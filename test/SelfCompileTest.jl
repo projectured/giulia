@@ -71,4 +71,7 @@ end
     @test_throws ErrorException("the index 0 is outside, the number of elements is $count") Compiler.get_text(names, 0)
     @test Compiler.get_text(names, count) == names.texts[count]
     @test_throws ErrorException("a value can not hold a value of another region") Compiler.make_program().names = names
+    # The text of an `error(...)` in the source of the compiler.
+    message = "this version of Giulia can not read the definition `const A = 1` of the program: it is not one definition"
+    @test_throws ErrorException(message) Compiler.read_source(Compiler.make_program(), "const A = 1\n\nconst B = 2")
 end

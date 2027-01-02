@@ -238,7 +238,7 @@ function check_same_uses(ask, uses, answer, field)
     before, lost = Set(list_open_slots(uses)), Set(use.slot for use in get_listed_uses(answer, "open_uses"))
     for slot in setdiff(lost, before)
         shown = ask("show", "main", slot)
-        shown["blocked_by"] !== nothing || !isempty(shown["errors"]) || error("the new name of $field has an open use in $slot, which has no error, and `uses` does not give it")
+        !isempty(shown["blocked_by"]) || !isempty(shown["errors"]) || error("the new name of $field has an open use in $slot, which has no error, and `uses` does not give it")
     end
     name = last(split(field, '.'))
     # The message about an exact code starts with its method, such as `get_exact_first(T) with T = W1`. Another error can stand at the line of the use, as in `if item.x2` when only fields with an `Int`

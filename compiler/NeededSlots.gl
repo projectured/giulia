@@ -14,7 +14,7 @@ function is_needed_code(reached::ReachedLists, slot::Int)
         return true
     end
     needed = program.store.needed_slots
-    if needed.change_count != program.change_count
+    if needed.state != SLOTS_KNOWN
         # The search looks at each function of the program. So it starts only for a code that no definition names on a short way, and whose error is not one of each call. Both answers are those of the search, so the
         # questions before this one do not change the answer.
         if is_named_by_definition(reached, slot)
@@ -23,9 +23,7 @@ function is_needed_code(reached::ReachedLists, slot::Int)
             # A function that calls `spread draw(Tuple)` has the error itself when `draw` needs a keyword, and code without a tree has a stop there. So no answer names the slot.
             return false
         end
-        needed.slots = find_needed_slots!(program)
-        # The search can answer questions too, but it changes no answer that it read.
-        needed.change_count = program.change_count
+        keep_made_slots!(needed, program, false)
     end
     return find_value(needed.slots, slot) != 0
 end
@@ -73,10 +71,8 @@ function is_checked_code(reached::ReachedLists, slot::Int)
         return true
     end
     checked = program.store.checked_slots
-    if checked.change_count != program.change_count
-        checked.slots = find_checked_slots!(program)
-        # The search can answer questions too, but it changes no answer that it read.
-        checked.change_count = program.change_count
+    if checked.state != SLOTS_KNOWN
+        keep_made_slots!(checked, program, true)
     end
     return find_value(checked.slots, slot) != 0
 end
@@ -100,23 +96,53 @@ function leads_to_slot(program::Program, selection::Int, slot::Int)
     return false
 end
 
+# Search for the slots, and keep them. The search can answer questions too, but it changes no answer that it read. An answer about a slot that comes after the search read this slot leaves the
+# state `SLOTS_UNKNOWN`, and then the next caller searches again.
+function keep_made_slots!(kept::NeededSlots, program::Program, has_reads::Bool)
+    kept.slots = make_number_map()
+    kept.state = SLOTS_IN_SEARCH
+    find_made_slots!(kept.slots, program, has_reads)
+    if kept.state == SLOTS_IN_SEARCH
+        kept.state = SLOTS_KNOWN
+    end
+end
+
+# Note that a question has an answer now, and whether it had another one before. A search asks for each answer that it needs, so it never read one that comes for the first time, and a large request can ask thousands of
+# new questions between two callers. Only the search for the checked slots also looks which questions about a slot have an answer, without a question of its own (`list_read_made_slots`).
+function note_answer!(program::Program, question::Question, is_changed::Bool)
+    needed = program.store.needed_slots
+    checked = program.store.checked_slots
+    if is_changed && needed.state == SLOTS_KNOWN
+        needed.state = SLOTS_UNKNOWN
+    end
+    if is_changed && checked.state == SLOTS_KNOWN ||
+       checked.state != SLOTS_UNKNOWN && is_read_without_question(question.kind) && find_value(checked.slots, question.name) == SLOT_IS_READ
+        checked.state = SLOTS_UNKNOWN
+    end
+end
+
+# Whether `list_read_made_slots` reads the answers of a kind only when they are there.
+function is_read_without_question(kind::Int)
+    return kind == ASK_RESULT_TYPE || kind == ASK_FUNCTION || kind == ASK_CODE || is_body_kind(kind)
+end
+
 function find_needed_slots!(program::Program)
-    return find_made_slots!(program, false)
+    return find_made_slots!(make_number_map(), program, false)
 end
 
 # The slots without a definition that the check of the program asks about: also those that only a read of a result type leads to. An error can end a function before its answer names such a slot.
 function find_checked_slots!(program::Program)
-    return find_made_slots!(program, true)
+    return find_made_slots!(make_number_map(), program, true)
 end
 
-function find_made_slots!(program::Program, has_reads::Bool)
+# Put the slots into `needed`, which is empty, and return it.
+function find_made_slots!(needed::NumberMap, program::Program, has_reads::Bool)
     names = program.names
-    needed = make_number_map()
     waiting = Int[]
     for group in read_lines(program, ask(program, ASK_METHOD_GROUPS, NAME_MODULE))
         # The methods that give the values of the constants stand here too. The compiler makes them, and the program needs each one, also when no function reads the constant.
         for method in read_lines(program, ask(program, ASK_GROUP_METHODS, group))
-            set_value!(needed, method, 1)
+            set_value!(needed, method, SLOT_WAITS)
             push!(waiting, method)
         end
     end
@@ -141,6 +167,7 @@ function find_made_slots!(program::Program, has_reads::Bool)
                 add_needed_slot!(needed, waiting, blocks, program, slot, called)
             end
         end
+        set_value!(needed, slot, SLOT_IS_READ)
         if length(waiting) == 0
             release_type_blocks!(blocks, names, needed, waiting)
         end
@@ -275,8 +302,10 @@ function read_needed_made_slots(program::Program, text::String, form::Int)
             push!(needed, value)
         end
     end
-    if answer.obstacle != 0 && is_exact_slot(names, answer.obstacle)
-        push!(needed, answer.obstacle)
+    for obstacle in list_obstacle_definitions(program, answer.obstacles)
+        if is_exact_slot(names, obstacle)
+            push!(needed, obstacle)
+        end
     end
     return needed
 end
@@ -339,7 +368,7 @@ function add_needed_slot!(needed::NumberMap, waiting::Vector{Int}, blocks::TypeB
     if find_value(needed, called) == 0
         traits = find_slot_traits!(program, called)
         if (traits & CAN_BE_TYPE_BLOCK) == 0 || !keep_type_block!(blocks, program.names, caller, called)
-            set_value!(needed, called, 1)
+            set_value!(needed, called, SLOT_WAITS)
             if (traits & IS_C_SLOT) == 0
                 push!(waiting, called)
             end

@@ -108,6 +108,7 @@ mutable struct NewCode
     branch::String                           # the branch with the edits of this process, or "" before the first one
     edited::Int                              # the last program that an edit of this process made, or 0
     written::WrittenStates                   # the states that the edits of this process wrote
+    faults::KnownFaults                      # what the next edit asks first
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the open store
@@ -120,12 +121,15 @@ function open_new_code()
         close_own_store!(own)
         error(combine_texts(["new code can not run: ", reason]))
     end
-    statement = prepare_statement(own.database, "SELECT hash, settings FROM compilers WHERE number = ?")
+    statement = prepare_statement(own.database, "SELECT compilers.hash, compilers.settings, texts.text FROM compilers, texts WHERE compilers.number = ? AND texts.number = ?")
     bind_number!(statement, 1, own.compiler)
+    bind_number!(statement, 2, own.machine)
     hash = ""
+    llvm_version = ""
     if next_row!(statement)
         hash = read_text_column(statement, 1)
         own.settings = read_text_column(statement, 2)
+        llvm_version = read_llvm_version(read_text_column(statement, 3))
     end
     ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
     end_reading_own_store!(own)
@@ -133,11 +137,12 @@ function open_new_code()
         close_own_store!(own)
         error("new code can not run: the program has the compiler of another version of Giulia than the server that built it")
     end
-    open_llvm()
+    # The code of the store that the process uses comes from this version, and so does each file that the program builds.
+    open_best_llvm(llvm_version, "program")
     ccall((:add_missing_entries, RUNTIME), Cvoid, ())
     return NewCode(own, make_store(), make_no_version(), make_no_version(), make_code_machine(find_processor()), make_text_table(), make_process_code(),
                    make_text_table(), Int[], Int[], RequestCode[], make_number_map(), Any[], false, false, nothing, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
-                   ChangeFacts(0, 0, 0, 0), 0, "", 0, make_written_states())
+                   ChangeFacts(0, 0, 0, 0), 0, "", 0, make_written_states(), KnownFaults(0, 0, Int[]))
 end
 
 function make_process_code()
@@ -758,7 +763,7 @@ end
 function add_process_slots!(new_code::NewCode, table::CodeTable, slots::Vector{Int}, called::Int)
     process = new_code.process
     if called != 0 && !has_slot_code(new_code.open.bound.program, find_slot_code!(new_code.open.bound.program, called))
-        stop = find_stop_of_function(new_code.open.bound, called)
+        stop = find_stop_of_slot(new_code.open.bound, called)
         if stop.reason == ""
             names = new_code.open.bound.program.names
             error(combine_texts(["there is no code for ", show_names(new_code.open.bound, get_text(names, get_selected_call(names, called)))]))
@@ -958,13 +963,13 @@ function find_missing_call!(new_code::NewCode, table::CodeTable, slot::Int, numb
 end
 
 # What the version that the compiler works on has for an entry such as `called f(Any)`, or for the block with the questions about the calls of `f`. A version that has the function without a method for this
-# count of values refuses the call. `NO_CODE` says that it does not have the function, the closure or the struct: then an old value goes on in the version that had it. A closure with another code has
-# another number.
+# count of values refuses the call. An entry that an error stops waits, and its call gives the error. `NO_CODE` says that the version does not have the function, the closure or the struct: then an old value
+# goes on in the version that had it. A closure with another code has another number.
 function find_call_code!(new_code::NewCode, slot::Int, number::Int)::Int
     program = new_code.open.bound.program
     if get_process_number!(new_code, slot) != number
         return NO_CODE
-    elseif find_slot_code!(program, slot) != ""
+    elseif find_slot_code!(program, slot) != "" || is_stopped_slot(new_code.open.bound, slot)
         return WAITING_CODE
     elseif find_slot_code!(program, get_called_type_slot(program, slot)) != ""
         return get_refused_code!(new_code.process, program, slot)

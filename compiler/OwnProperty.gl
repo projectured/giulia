@@ -228,7 +228,7 @@ function compute_property_body(program::Program, slot::Int)
         return ""
     end
     drop_written_type!(tree)
-    return write_checker_answer(program, slot, check_tree(program, slot, tree, false, false))
+    return write_checker_answer(program, slot, check_tree(program, slot, tree, false, has_unknown_struct(program, slot)))
 end
 
 # --------------------------------------------------------------------------------------------------------------------------------- the check
@@ -271,7 +271,7 @@ function find_property_type!(checker::FunctionChecker, node::Node, type::Int, va
         return find_method_result_type!(checker, node, method)
     end
     name.type = NAME_NOTHING_TYPE
-    if checker.obstacle != 0
+    if length(checker.obstacles) > 0
         add_call!(checker, node, code)
         return 0
     elseif result == NEVER_RESULT && !runs_exact_code(checker) && find_number_place(get_layout!(checker, struct_type).field_names, field) == 0
@@ -304,6 +304,9 @@ function find_property_field!(checker::FunctionChecker, name::Node, struct_type:
     names = checker.program.names
     layout = get_layout!(checker, struct_type)
     if find_number_place(layout.field_names, name.name) != 0
+        if is_thing_number(get_text(names, name.name))
+            note_read_argument!(checker, name)
+        end
         return name.name
     elseif is_thing_number(get_text(names, name.name))
         add_field_use!(checker, name, 0)

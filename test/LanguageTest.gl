@@ -1144,6 +1144,31 @@ function test_language_run_signs_for_a_terminal()
     return text == "\x1b[7ma\x1b[0m\x07\x08\x0c\x0b'" && long_text == "\x1b[1ma'\n" && '\e' == '\x1b' && repr(text) == "\"\\e[7ma\\e[0m\\a\\b\\f\\v'\""
 end
 
+# A text and a character can have a `\` before a backtick, as in Julia.
+function test_language_run_a_backtick_after_a_backslash()
+    long_text = """
+        \`name\`
+        """
+    return "a\`b" == "a`b" && long_text == "`name`\n" && '\`' == '`' && ncodeunits("\`") == 1
+end
+
+struct SeededName
+    text::String
+end
+
+function Base.:(==)(a::SeededName, b::SeededName)
+    return a.text == b.text
+end
+
+# The seed has the type `UInt64`, and `UInt` is another name of this type.
+function Base.hash(name::SeededName, seed::UInt)
+    return hash(name.text, seed)
+end
+
+function test_language_run_an_own_hash_with_a_seed_of_the_type_uint()
+    return hash(SeededName("a")) == hash(SeededName("a")) && hash(SeededName("a"), UInt(3)) == hash("a", UInt64(3))
+end
+
 # The lines of a long text lose their common spaces, and the lines of a value keep theirs.
 function test_language_run_values_in_long_text()
     name = "a\n    b"

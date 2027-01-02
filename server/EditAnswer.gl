@@ -251,6 +251,7 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
                 push!(sources, edited)
             end
             answer = start_change_answer(bound, list_edited_things(bound, changes, given), sources, room)
+            store_stopped_tests!(bound, new_number)
             end_writing!(store)
             if !try_candidate!(store, branch, known, bound, new_number, answer.lost_uses, room)
                 return make_refused_edit(end_edit_answer(answer, bound, kept_numbers, true, room))

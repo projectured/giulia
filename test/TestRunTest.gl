@@ -439,12 +439,11 @@ function test_stopped_functions_need_one_search_for_the_needed_codes()
     program = bound.program
     faults = list_faults(bound)
     needed = program.store.needed_slots
-    needed.slots = find_needed_slots!(program)
-    needed.change_count = program.change_count
+    keep_made_slots!(needed, program, false)
     first_count = program.change_count
     first_slots = needed.slots
     obstacles = compute_obstacles(bound, faults)
-    is_kept = needed.slots === first_slots && needed.change_count == program.change_count
+    is_kept = needed.slots === first_slots && needed.state == SLOTS_KNOWN
     newest = find_needed_slots!(program)
     is_same = newest.count == first_slots.count
     for slot in newest.keys

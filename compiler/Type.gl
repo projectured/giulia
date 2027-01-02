@@ -263,6 +263,117 @@ function find_called_type_end(text::String, first::Int)
     return 0
 end
 
+# The marks of a list in a message whose entries have no order in the program, such as the methods that a call fits. The compiler does not know the names of the program, so it can not sort
+# the entries, and `show_lists` does it when the text gets its names. The first mark stands before the text between two entries, and `SHORT_LIST_MARK` is the one of a list that shows only its
+# first `SHOWN_ENTRY_COUNT` entries. `CIRCLE_MARK` stands before the slot of the method that keeps the list of its circle, and before the method that the message is about: `write_circle_lists`
+# and `show_circle_lists!` put the list there. The marks are the last letters that Unicode keeps for private use, which no font for icons takes. `runtime/Machine.c` writes the same marks.
+const LIST_MARK = "\U10fff0"
+const SHORT_LIST_MARK = "\U10fff1"
+const ENTRY_MARK = "\U10fff2"
+const LIST_END_MARK = "\U10fff3"
+const CIRCLE_MARK = "\U10fff4"
+const SHOWN_ENTRY_COUNT = 10
+
+# A list of names or of other texts for a message, in no order. `separator` stands between two entries.
+function make_shown_list(texts::Vector{String}, separator::String)
+    return make_marked_list(LIST_MARK, texts, separator)
+end
+
+# The same for a list that can be long: a person reads its first entries and the count of the others.
+function make_short_list(texts::Vector{String}, separator::String)
+    return make_marked_list(SHORT_LIST_MARK, texts, separator)
+end
+
+function make_marked_list(mark::String, texts::Vector{String}, separator::String)
+    if length(texts) < 2
+        return join_texts(texts, separator)
+    end
+    parts = [mark, separator]
+    for text in texts
+        push!(parts, ENTRY_MARK)
+        push!(parts, text)
+    end
+    push!(parts, LIST_END_MARK)
+    return combine_texts(parts)
+end
+
+# A text in which each list between the marks has the order of its entries. A text of a program can have such a letter too, so a mark without a whole list behind it stays.
+function show_lists(text::String)
+    if find_byte(text, get_byte(LIST_MARK, 1)) == 0
+        return text
+    end
+    bytes = UInt8[]
+    reader = TextReader(text, 1)
+    while reader.place <= ncodeunits(text)
+        place = reader.place
+        shown = ""
+        if is_at_list(reader)
+            shown = read_shown_list!(reader)
+        end
+        if shown == ""
+            push!(bytes, codeunit(text, place))
+            reader.place = place + 1
+        else
+            append_text!(bytes, shown)
+        end
+    end
+    return make_text(bytes)
+end
+
+function is_at_list(reader::TextReader)
+    return has_text_at(reader.text, reader.place, LIST_MARK) || has_text_at(reader.text, reader.place, SHORT_LIST_MARK)
+end
+
+# The list at the place of the reader, or `""` when it is not whole. The reader stands behind the text then.
+function read_shown_list!(reader::TextReader)::String
+    is_short = has_text_at(reader.text, reader.place, SHORT_LIST_MARK)
+    reader.place = reader.place + ncodeunits(LIST_MARK)
+    separator = read_list_part!(reader)
+    entries = String[]
+    while has_text_at(reader.text, reader.place, ENTRY_MARK)
+        reader.place = reader.place + ncodeunits(ENTRY_MARK)
+        push!(entries, read_list_part!(reader))
+    end
+    if length(entries) == 0 || !has_text_at(reader.text, reader.place, LIST_END_MARK)
+        reader.place = ncodeunits(reader.text) + 1
+        return ""
+    end
+    reader.place = reader.place + ncodeunits(LIST_END_MARK)
+    sort_texts!(entries)
+    left_count = 0
+    while is_short && length(entries) > SHOWN_ENTRY_COUNT
+        pop!(entries)
+        left_count = left_count + 1
+    end
+    return join_first_entries(entries, separator, left_count)
+end
+
+# The first entries of a list, and the count of those that the text leaves out.
+function join_first_entries(entries::Vector{String}, separator::String, left_count::Int)
+    if left_count == 0
+        return join_texts(entries, separator)
+    elseif left_count == 1
+        return combine_texts([join_texts(entries, separator), " and 1 other"])
+    end
+    return combine_texts([join_texts(entries, separator), " and ", make_number_text(left_count), " others"])
+end
+
+# The text up to the next mark of the list around it, with each list in it.
+function read_list_part!(reader::TextReader)::String
+    bytes = UInt8[]
+    while reader.place <= ncodeunits(reader.text)
+        if has_text_at(reader.text, reader.place, ENTRY_MARK) || has_text_at(reader.text, reader.place, LIST_END_MARK)
+            return make_text(bytes)
+        elseif is_at_list(reader)
+            append_text!(bytes, read_shown_list!(reader))
+        else
+            push!(bytes, codeunit(reader.text, reader.place))
+            reader.place = reader.place + 1
+        end
+    end
+    return make_text(bytes)
+end
+
 # A text in which each type of a function is as a person reads it: `closure 1 of f(Int)` for `Closure {1, f(Int)}`, `closure 1 of a request` for a closure of a
 # request, `typeof(width)` for `Typeof {width}`, `Colon` for `Typeof {:}`, and `@NamedTuple{width::Int}` for `NamedTuple{:width,Tuple{Int}}`. Each slot of a method of a value is as
 # Julia writes it. A text of a program, such as that of an `error`, can have the start of such a type without its end.

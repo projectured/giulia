@@ -80,6 +80,25 @@ function eltype₇₁₉₃(items::SkipMissing{A}) where {T, A<:AbstractVector{T
     return nonmissingtype(T)
 end
 
+# The exception for an item that is `missing` where a program needs its value.
+struct MissingException₅₉₁₃₁ <: Exception
+    msg₅₉₁₃₂::AbstractString
+end
+
+function Base.showerror(io::IO, exception::MissingException)::Nothing
+    print(io, "MissingException: ", exception.msg)
+    return nothing
+end
+
+# The item at a place of the list. The places are those of the list with each `missing`.
+function Base.getindex(items::SkipMissing{A}, place::I) where {A<:AbstractVector, I}
+    item = items.x[place]
+    if item === missing
+        throw(MissingException(string("the value at index ", (place,), " is missing")))
+    end
+    return item
+end
+
 # Whether each item is `missing`.
 function isempty₆(items::SkipMissing{A})::Bool where {A<:AbstractVector}
     return iterate(items) === nothing

@@ -126,7 +126,8 @@ the store must prove that they fit. [OwnStore.gl](../../../server/OwnStore.gl) h
 - **In the file,** the build writes a part between the code and the end: the path of the folder of the store, its size, the number of the build, and the 8 bytes `giulia:s`. The number is a
   hash of all bytes before the part. Only a program that calls `open_own_store` gets the part, and each other file has no byte more. The run process does not know the part: the program
   reads the last bytes of `/proc/self/exe`, which is its own file also after another file took its path.
-- **In the store,** the table `builds` has a row with the same number, the path of the file, the program and the compiler. The table goes away together with the table `slots`, because a new
+- **In the store,** the table `builds` has a row with the same number, the path of the file, the program, the compiler, and what made the machine code. The program opens the version of LLVM that this row names
+  ([decision 417](../../design/architecture-decisions.md#417-a-server-takes-the-version-of-llvm-that-made-its-code)), so it makes the same code as its server. The table goes away together with the table `slots`, because a new
   table `slots` gives other numbers.
 - **`collect` keeps the program of the last build of each path,** with its answers and its machine code, while the path has a file. It deletes the other rows.
 
@@ -253,10 +254,14 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
 ## The start and the end of a run
 
 The start is in [Executable.c](../../../runtime/Executable.c). The function `main` of the small run process, in `runtime/ExecutableMain.c`, looks at the end of its own file.
-Without the mark, it writes `this file has no program` and ends with exit code 1. With the mark, it maps the code, fills the program table, and calls the start function with the arguments of the command line, without the name
+Without the mark, it writes `this file has no program` and ends with exit code 1. With the mark, it asks the system to read the code, maps it, fills the program table, and calls the start function with the arguments of the command line, without the name
 of the file. The array and the texts of the arguments lie outside of the region of memory. They have the numbers of their types before them, as each value of the program, so `isa`, the print and a call with values of open types know them. The region has the size of the memory of the machine, the stack has 8 MB,
 and there is no time limit. When the system gives fewer addresses, because of `ulimit -v` or of `vm.overcommit_memory = 2`, the region gets the half of
 the largest size that the system gives. The other half is for the stack, the C libraries and the memory of C.
+
+**The request for the code** (`request_file_part` in [Program.c](../../../runtime/Program.c)) makes the first start after a while as fast as the next ones. The file is then only on the disk. A start of a large program uses code from each part of the
+file, and without the request it waits for the disk at each such page. The system reads at most its own read ahead for one request, which is 128 kB as a rule, so there is a request for each piece of this size. The run process does not wait for the pieces. A piece
+that is in the memory already costs only a look at its pages.
 
 | How the run ends | Exit code and lines |
 | --- | --- |

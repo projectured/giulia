@@ -34,7 +34,6 @@ struct ExecutableFile
     numbers::Vector{Int}                     # the slot of each block, and the place of the block in the code
     places::Vector{Int}
     branch::String
-    start_slot::Int                          # the number of the slot of the function that the file starts with
 end
 
 function answer_fault_place(store::Store, path::String, input::String)
@@ -216,18 +215,31 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the file
 
-# Read the list and the source of an executable. `Build.gl` describes the parts of the file.
-function read_executable(file::Int)
-    none = ExecutableFile(file, 0, 0, "", 0, 0, Int[], Int[], "", 0)
+# The place of the list in an executable, or -1 for a file of another kind. `Build.gl` describes the parts of the file.
+function find_executable_list(file::Int)::Int
     size = get_file_size(file)
     if size < EXECUTABLE_END_SIZE
-        return none
+        return 0 - 1
     end
     last = read_at(file, size - EXECUTABLE_END_SIZE, EXECUTABLE_END_SIZE)
     if read_bytes_text(last, 8, 8) != EXECUTABLE_MARK
-        return none
+        return 0 - 1
     end
-    place = read_number(last, 0, 8)
+    return read_number(last, 0, 8)
+end
+
+# The number of the slot of the function that an executable starts with, or 0 for a file of another kind.
+function read_start_slot(file::Int)::Int
+    place = find_executable_list(file)
+    return place < 0 ? 0 : read_number(read_at(file, place, EXECUTABLE_HEADER_SIZE), 2 * 8, 8)
+end
+
+# Read the list and the source of an executable.
+function read_executable(file::Int)
+    place = find_executable_list(file)
+    if place < 0
+        return ExecutableFile(file, 0, 0, "", 0, 0, Int[], Int[], "")
+    end
     header = read_at(file, place, EXECUTABLE_HEADER_SIZE)
     block_count = read_number(header, 8, 8)
     place = place + EXECUTABLE_HEADER_SIZE
@@ -250,7 +262,7 @@ function read_executable(file::Int)
     program = read_source_word(lines, "program ")
     level = read_source_word(lines, "safety ")
     return ExecutableFile(file, read_integer(program, 1, ncodeunits(program)), read_integer(level, 1, ncodeunits(level)), read_source_word(lines, "processor "),
-                          read_number(header, 5 * 8, 8), read_number(header, 6 * 8, 8), numbers, places, read_source_word(lines, "branch "), read_number(header, 2 * 8, 8))
+                          read_number(header, 5 * 8, 8), read_number(header, 6 * 8, 8), numbers, places, read_source_word(lines, "branch "))
 end
 
 # The text of the line of the source that starts with a word.

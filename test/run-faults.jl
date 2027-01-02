@@ -73,7 +73,7 @@ function compile_fault(name, text)
     (; result_type) = read_answer()
     set_function_text!(COMPILER_PROGRAM, name, text)
     answer, blocks = read_answer(), Pair{Int,Vector{UInt8}}[]
-    if isempty(answer.error_nodes) && answer.obstacle == 0 && answer.result_type == result_type
+    if isempty(answer.error_nodes) && isempty(answer.obstacles) && answer.result_type == result_type
         try
             update_parts!((index, llvm_text) -> push!(blocks, index => make_block(llvm_text)))
         catch exception
@@ -128,12 +128,12 @@ const COMPILER_PARTS = [
     "the names of the fields" => (["FieldName", "FieldNumber"], ["TestProgramTest", "FieldNameTest", "FieldNumberTest", "OpenNameTest", "OpenFieldTest", "NamedTupleTest"]),
     "the own properties" => (["OwnProperty", "OpenProperty"], ["TestProgramTest", "OwnPropertyTest", "PropertyTest", "OpenFieldTest"]),
     "the questions about types" => (["TypeQuestion"], ["TypeQuestionTest", "TypeQuestionServerTest"]),
-    "the calls of types" => (["TypeCall"], ["CalledTypeTest", "PartialTypeCallTest", "CalledTypeServerTest"]),
+    "the calls of types" => (["TypeCall"], ["CalledTypeTest", "CalledTypeListTest", "PartialTypeCallTest", "CalledTypeServerTest"]),
     "the questions about methods" => (["MethodQuestion", "Signature"], ["MethodQuestionTest", "MethodQuestionServerTest", "RandomMethodTest"]),
     "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest", "DefaultClosureTest", "ListClosureTest", "OperatorValueTest", "ClosureFieldTest", "ClosurePlaceTest", "ClosurePlaceTypeTest"]),
     "the scoped values" => (["ScopedValue", "ComputedConstant"], ["TestProgramTest", "ScopedValueTest", "ComputedConstantTest"]),
     "the values of blocks" => (["BlockValue"], ["TestProgramTest", "BlockValueTest"]),
-    "the calls with a dot" => (["DottedCall"], ["TestProgramTest", "DottedCallTest", "DottedUseTest"]),
+    "the calls with a dot" => (["DottedCall"], ["TestProgramTest", "DottedCallTest", "DottedUseTest", "DottedCheckTest"]),
     "the labels and the jumps" => (["Jump"], ["TestProgramTest", "JumpTest"]),
     "the values of places" => (["PlacedValue"], ["TestProgramTest", "ConvertTest", "ConvertPlaceTest"]),
     "the open arenas" => (["Arena"], ["TestProgramTest", "ArenaTest", "ArenaReportTest", "ArenaInstanceTest"]),
@@ -143,7 +143,7 @@ const COMPILER_PARTS = [
     "the random numbers" => (["Random"], ["TestProgramTest", "RandomTest", "TestRunTest"]),
     "the files" => (["File"], ["TestProgramTest", "FileTest"]),
     "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "ListCall", "LlvmTuple"], ["TestProgramTest", "ListPushTest", "LanguageListTest", "TupleTest", "NamedTupleTest", "PairTest"]),
-    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "PrecompileLine", "StructStep", "Cycle", "Bound", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "KeptBoundTest", "QuestionTest", "MergeTest"]),
+    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "PrecompileLine", "StructStep", "Cycle", "Bound", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "KeptBoundTest", "KeptCycleTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "MadeType", "ArrayType", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "StructCheckTest", "TextLengthTest", "OpenArrayTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."

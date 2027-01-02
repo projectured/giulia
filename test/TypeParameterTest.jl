@@ -639,9 +639,146 @@ end
     @test answer.text == Base.invokelatest(getglobal(define_in_julia(text), :name_all), "a")
 end
 
+# The type parameter `K` names the types of two arguments, so some calls of the first method do not fit the second one. Julia compares each argument alone, and the first method wins.
+@testset "a method wins when its type at each place is the same or below" begin
+    text = """
+        function hide(value)::Any
+            return value
+        end
+        struct Entry{K,V}
+            key::K
+            value::V
+        end
+        struct Keeper{K,V}
+            entries::Vector{Entry{K,V}}
+        end
+        function set_value(keeper::Keeper{String,V}, value, key::AbstractString) where {V}
+            return string("text ", key)
+        end
+        function set_value(keeper::Keeper{K,V}, value, key::K) where {K,V}
+            return string("key ", key)
+        end
+        function set_all(text::String)
+            texts = Keeper{String,Any}(Entry{String,Any}[])
+            numbers = Keeper{Int,Any}(Entry{Int,Any}[])
+            return string(set_value(texts, 1, text), ", ", set_value(numbers, 1, 2), ", ", set_value(hide(texts), hide(1), hide(text)), ", ", set_value(hide(numbers), 1, hide(2)))
+        end
+        """
+    answer = only(run_calls(compile_program(text), ["set_all" => "a"]))
+    @test answer.text == Base.invokelatest(getglobal(define_in_julia(text), :set_all), "a")
+end
+
+"Draws the two heads in turn."
+function make_two_heads(heads)
+    drawn = 0
+    return function (_, name, _)
+        drawn += 1
+        return replace(heads[mod1(drawn, 2)], "f(" => "$name("; count = 1)
+    end
+end
+
+"The differences from Julia for two methods, and how many of the two win against the other one."
+compare_two_heads(heads) = compare_winners(Xoshiro(1), 1, make_two_heads(heads))
+
+# In the first pair, a call with a `UInt8` fits only the first method, and its type at each place is below. In the second pair, `T` without a limit is below `Any` in Julia. In the third pair, the type at each
+# place is below an open union, which decides nothing in Julia. In the last two pairs, the type parameter with two places wins at one place, inside of a tuple or as a limit, so none of the two methods wins.
+@testset "the place where a type parameter names two arguments decides as in Julia" begin
+    pairs = [("f(::Slot{Int,S}, ::Integer) where {S}", "f(::Slot{T,S}, ::T) where {T,S}") => 1,
+             ("f(::Any, ::Int)", "f(::T, ::T) where {T}") => 0,
+             ("f(::Vector{<:T}, ::Vector{<:T}) where {T<:Int}", "f(::Vector{S}, ::Vector{S}) where {S<:Union{Int,String}}") => 0,
+             ("f(::Vector{Int}, ::Tuple{T}) where {T}", "f(::Vector{T}, ::Tuple{T}) where {T}") => 0,
+             ("f(::Vector, ::Vector, ::Vector)", "f(::T, ::Vector{<:T}, ::T) where {T}") => 0,
+             # Two types with one name, and an open union in the braces of one of them.
+             ("f(::Vector{Union{Missing,T}}, ::Item...) where {T}", "f(::Vector, ::Int...)") => 0,
+             ("f(::Vector{Vector{T}}, ::AbstractVector...) where {T<:Integer}", "f(::Vector{<:S}, ::Int...) where {T<:Integer,S<:Union{Nothing,Vector{T}}}") => 0,
+             ("f(::Box{T}, ::Int...) where {T<:Item}", "f(::Box{T}, ::Box{Int}...) where {T<:Union{Nothing,Item}}") => 0,
+             ("f(::Box{T}, ::Int...) where {T<:Item}", "f(::Box{T}, ::Int) where {T<:Union{Nothing,Item}}") => 0,
+             ("f(::Box{T}, ::Int...) where {T<:Item}", "f(::Box{T}, ::Int) where {T}") => 1,
+             ("f(::Box{T}, ::Int...) where {T<:Union{Int,String}}", "f(::Box, ::Int)") => 1,
+             ("f(::Box{Int}, ::Int...)", "f(::Box{T}, ::Int) where {T<:Union{Int,String}}") => 1]
+    for (heads, winner_count) in pairs
+        differences, order_count = compare_two_heads(heads)
+        @test differences == []
+        @test order_count == winner_count
+    end
+end
+
+# In Julia, a member below another member is no member of the union, when none of the two names a type parameter. So `Union{Box{Int},Holder{Int}}` is `Holder{Int}`, which does not win against `Box`.
+@testset "a union wins against a type only with a member that is below no other member" begin
+    pairs = [("f(::Union{AbstractVector{<:Item},Tuple{Item,Vararg{Item}}})", "f(::AbstractVector{T}) where {T}") => 1,
+             ("f(::Union{Box{Int},Holder{String}})", "f(::Holder{<:T}) where {T}") => 1,
+             ("f(::Union{AbstractVector{<:Item},Tuple{Item,Vararg{Item}}})", "f(::A) where {A<:AbstractVector}") => 1,
+             ("f(::typeof(vcat), ::Union{AbstractVector{<:Item},Tuple{Item,Vararg{Item}}})", "f(::F, ::A) where {F,A<:AbstractVector}") => 1,
+             ("f(::Union{Box{<:Item},Nothing})", "f(::A) where {A<:Box{<:Union{Int,Item}}}") => 0,
+             ("f(::Union{Box{Int},Holder{Int}})", "f(::A) where {A<:Box}") => 0,
+             ("f(::Union{Box{Label},Holder{Int}})", "f(::Box)") => 1,
+             ("f(::Union{Box{Int},Holder{Int}})", "f(::Box)") => 0,
+             ("f(::Union{Holder{T},Box{T},Label}) where {T<:Item}", "f(::Box)") => 1,
+             ("f(::Union{Box{Int},Holder{<:Integer}})", "f(::Holder{<:T}) where {T<:Union{Int,String}}") => 0,
+             ("f(::Union{Vector{Int},AbstractVector{Int}})", "f(::Vector{T}) where {T}") => 0,
+             ("f(::Union{NamedHolder{T,Int},Label}) where {T}", "f(::NamedHolder{T,T}) where {T}") => 0,
+             ("f(::Union{Nothing,Box{T}}) where {T<:Item}", "f(::Box{T}) where {T<:Union{Int,Item}}") => 0,
+             ("f(::Union{Nothing,Box{T}}) where {T<:Item}", "f(::Box{T}) where {T}") => 1,
+             ("f(::Union{Box{<:Item},Nothing})", "f(::Box{<:Union{Int,Item}})") => 0,
+             ("f(::Union{Box{<:Item},Nothing})", "f(::Box{T}) where {T<:Union{Int,Item}}") => 0,
+             ("f(::Box{<:Item}, ::Int...)", "f(::Box{T}, ::Box{Int}...) where {T<:Union{Nothing,Item}}") => 0,
+             ("f(::Box{<:Item}, ::Int...)", "f(::Box{<:Union{Nothing,Item}}, ::Box{Int}...)") => 0,
+             # A member has the name of the other type, and what stands in the braces decides.
+             ("f(::Union{AbstractVector,Vector{String}})", "f(::AbstractArray{String})") => 1,
+             ("f(::Union{AbstractVector{Int},Nothing})", "f(::AbstractArray{String})") => 0,
+             ("f(::Union{Holder{<:Union{Int,String}},Holder{Int}})", "f(::Holder{<:Integer})") => 1,
+             ("f(::Union{Holder{<:Integer},Holder{Int}})", "f(::Holder{<:Union{Int,String}})") => 0,
+             ("f(::Union{Holder{<:Item},Holder{Label}})", "f(::Holder{<:Union{Label,Int}})") => 0,
+             ("f(::Box{Label}, ::AbstractVector{<:Item}...)", "f(::Box{<:Item}, ::AbstractArray{String}...)") => 1,
+             ("f(::Union{Box{<:Item},Box{Label}}, ::AbstractVector{Int}...)", "f(::Box, ::AbstractVector{<:Item}...)") => 1,
+             ("f(::Holder{Int}, ::Box{<:Item}...)", "f(::Holder, ::Union{Box{Int},Nothing}...)") => 1,
+             ("f(::Box{Label}, ::Holder{<:Integer}...)", "f(::Box, ::Holder{<:Union{Int,String}}...)") => 0,
+             ("f(::Box{Int}, ::AbstractVector{<:Union{Int,Item}}...)", "f(::Box, ::AbstractVector{<:Item}...)") => 1,
+             ("f(::Union{Vector{Int},AbstractArray{String}})", "f(::Vector)") => 1,
+             ("f(::Union{Box{Label},Holder{<:Item}}...)", "f(::Holder{<:Union{Int,Item}})") => 0]
+    for (heads, winner_count) in pairs
+        differences, order_count = compare_two_heads(heads)
+        @test differences == []
+        @test (heads, order_count) == (heads, winner_count)
+    end
+end
+
+# Each of the two unions at the last place has a member that is preferred to one of the other union, so this place gives no order, and the place before decides.
+@testset "a method with a union at a place that repeats does not surely lose when each union has a preferred member" begin
+    for heads in (("f(::Union{Vector{String},Box{Int}}, ::Union{AbstractArray{String},Holder{<:Integer},Vector{Int}}...)", "f(::Union{Holder,Track,AbstractArray{String}}, ::Union{Holder{Int},AbstractArray{String}}...)"),
+                  ("f(::Int, ::Union{Track,Box,Holder{Int}}...)", "f(::Integer, ::Union{Box,Holder{Int}}...)"))
+        @test first(compare_sure_losses(Xoshiro(1), 1; make_head = make_two_heads(heads))) == []
+    end
+end
+
+# Julia runs the method with `Box` for both calls, because the name `Box` is below `Holder`. Here, two types whose braces accept different types have no order, so the call is refused and no method runs silently.
+@testset "a call that fits two methods which have an order in Julia only by their names is refused" begin
+    for type in ("Union{Box{Int},Holder{Int}}", "Holder{Int}")
+        text = """
+            abstract type Holder{T} end
+            struct Box{T} <: Holder{T}
+                value::T
+            end
+            function f(::$type)
+                return 1
+            end
+            function f(::Box)
+                return 2
+            end
+            function call_box()
+                return f(Box(1))
+            end
+            """
+        message = "the call f(Box{Int}) fits f(Box) and f($type), and none of them accepts fewer types; write a method for f(Box{Int}), or make one of them narrower"
+        @test last.(find_errors(ask_about(text))) == [message]
+        @test Base.invokelatest(getglobal(define_in_julia(text), :call_box)) == 2
+    end
+end
+
 # A type parameter with two places takes a type such as `Box{S}` only when its limit accepts more types than `Box`.
 @testset "the method that wins in the compiler wins in Julia" begin
-    for (seed, count, make_head, least_count) in ((1, 100, make_repeated_head, 500), (2, 50, make_random_method, 10), (3, 100, make_union_head, 500), (4, 60, make_list_head, 300), (5, 60, make_limited_head, 300))
+    for (seed, count, make_head, least_count) in ((1, 100, make_repeated_head, 500), (2, 50, make_random_method, 10), (3, 100, make_union_head, 500), (4, 60, make_list_head, 300), (5, 60, make_limited_head, 300),
+                                                  (6, 60, make_open_union_head, 300))
         differences, order_count = compare_winners(Xoshiro(seed), count, make_head)
         @test differences == []
         @test order_count > least_count
@@ -651,6 +788,7 @@ end
     @test reduce(vcat, first.(found)) == []
     @test sum(last, found) > 200
     @test reduce(vcat, first(compare_sure_losses(Xoshiro(seed), 5; make_head = make_list_constructor)) for seed in 1:10) == []
+    @test first(compare_sure_losses(Xoshiro(7), 40; make_head = make_open_union_head)) == []
 end
 
 # In Julia, the type in the braces is the place before the first value of a constructor. It decides nothing when two constructors make the same types.

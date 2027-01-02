@@ -11,7 +11,7 @@ This guide explains what Giulia needs from your machine, how to start a server f
 | Linux on x86-64 | everything | Other operating systems and processors are not supported. |
 | a C compiler called `cc` | everything | It compiles the program `giulia`. |
 | SQLite 3 | the server | The library `libsqlite3.so.0`, in the Ubuntu package `libsqlite3-0`. |
-| LLVM 20 to 23 | the server | In the Ubuntu packages `libllvm20` to `libllvm23`. To use another library, set the variable `GIULIA_LLVM`. |
+| LLVM 20 to 23 | the server | In the Ubuntu packages `libllvm20` to `libllvm23`. Version 22 makes the first start of a clone much faster, because the machine code in the repository was made with it. To use another library, set the variable `GIULIA_LLVM`. |
 | `git` and `sh` | `load`, git branches that follow a branch, and building Giulia | |
 | Julia 1.14 | the tests of Giulia, and the server in Julia | You do not need Julia to use Giulia. |
 | SDL2 | the test that opens a window | The library `libSDL2-2.0.so.0`, in the Ubuntu package `libsdl2-2.0-0`. The test is skipped if it is missing. |
@@ -75,7 +75,7 @@ store/giulia load <giulia>/library library
 store/giulia merge library main
 ```
 
-`load` reads the whole git history of the clone, so it can take one to two minutes. Its answer lists many old commits under `skipped`; you can ignore them.
+`load` reads the whole git history of the clone, so it can take about one minute. Its answer lists many old commits under `skipped`; you can ignore them.
 
 ## A program for the command line
 

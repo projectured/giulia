@@ -51,7 +51,7 @@ minute; later starts take about 0.1 seconds. A script can wait for the server li
 until store/giulia instances > /dev/null 2>&1; do sleep 0.2; done
 ```
 
-Do not use `giulia branches` for this check: it counts the tests of every branch, which can take up to a minute in a large program with errors.
+Do not use `giulia branches` for this check: it counts the tests of every branch, which takes some seconds in a large program. The first call in a store of an older version can take some minutes when a program has errors.
 
 Without a running server, every command prints `no server has this store open` and exits with status 100.
 

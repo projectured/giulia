@@ -388,7 +388,7 @@ function compute_changed_reads(program::Program, slot::Int)
         return ""
     end
     checker = check_function(program, slot, tree)
-    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || length(checker.obstacles) > 0
         return ""
     end
     given = list_given_reads(checker)

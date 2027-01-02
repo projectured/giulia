@@ -100,7 +100,8 @@ const CONSTRUCTOR_CALLS = [
     "Frame{Int,String}(1, hide(2)).second", "Frame{Int,Int}(1, 2).second", "Frame{Int,String}([3]...).second", "Frame{Int,String}((hide(1), 2)...).second",
     "fill_frame(1).second", "fill_frame(hide(1)).second", "fill_frame(1, 2, 3)", "fill_frame()", "Shelf{Int}().cells", "Shelf{Int}(1).cells", "Shelf{Int}(1, 2, 3).cells",
     "Shelf{String}(\"a\", \"b\").cells", "Shelf{Int}(\"a\").cells", "Shelf{Any}(1, \"a\").cells", "Shelf{Int}(hide(1), 2).cells",
-    "Shelf{Int}(hide(1), hide(\"a\")).cells", "Shelf{Int}((1, 2)...).cells", "fill_shelf(1).cells", "fill_shelf(1, 2).cells", "fill_shelf(\"a\", 2).cells",
+    "Shelf{Int}(hide(1), hide(\"a\")).cells", "Shelf{Int}((1, 2)...).cells", "Shelf{Int}([1, 2]...).cells", "Shelf{Any}(Int[]...).cells",
+    "Shelf{Int}([\"a\"]...).cells", "Frame{Int,String}([1, 2]...).second", "Span{Bool}([1, 2, 3]...).count", "fill_shelf(1).cells", "fill_shelf(1, 2).cells", "fill_shelf(\"a\", 2).cells",
     "fill_shelf(hide(1), 2).cells", "fill_shelf(hide(\"a\"), \"b\").cells", "fill_shelf(hide(1), \"b\").cells", "fill_type(Int, 1).cells",
     "fill_type(String, \"a\").cells", "fill_type(Any, hide(1)).cells", "fill_type(typeof(hide(1)), 4).cells", "fill_type(Int, \"a\").cells", "make_empty(String).cells",
     "make_empty(typeof(hide(1))).cells", "Count{Int}().value", "Count{Int}(1).value", "Count{Int}(1, 2, 3).value", "Count{Int}(hide(1), hide(2)).value",
@@ -116,9 +117,7 @@ end
 
 const CONSTRUCTOR_ERRORS = [
     "Count{Int}(\"a\")" => "there is no Count{Int}(String); Count{Int} exists as Count{Int}(Vararg{Int})",
-    "Count{String}(1)" => "there is no Count{String}(Int); Count{String} exists as Count{Int}(Vararg{Int})",
-    "Shelf{Int}([1, 2]...)" => "the call of Shelf{#1}(Vararg{Any}) with a list whose count only the run knows is not in the language yet: the method has a type parameter or an argument for " *
-                               "one type"]
+    "Count{String}(1)" => "there is no Count{String}(Int); Count{String} exists as Count{Int}(Vararg{Int})"]
 
 @testset "the errors of a call of a constructor with types in braces" begin
     @test [body => found for (body, expected) in CONSTRUCTOR_ERRORS for found in [find_body_errors(body, CONSTRUCTOR_METHODS)] if found != [expected]] == []
@@ -426,7 +425,8 @@ const OWN_CONSTRUCTOR_CALLS = [
 
 @testset "methods beside the constructor of a struct whose type only the run knows" begin
     # With a hidden value, the run selects the method that makes the struct, so its code does not know the type in the braces.
-    known = ["string(Total{Float64}(hide(3)), Total{Float64}(hide(3), hide(4)), Total{Any}(hide(\"a\")))", "string(Many{Int}(hide([1, 2])).items)"]
+    known = ["string(Total{Float64}(hide(3)), Total{Float64}(hide(3), hide(4)), Total{Any}(hide(\"a\")))", "string(Many{Int}(hide([1, 2])).items)",
+             "show_cell(Cell{String}(Label(3), 4, \"b\"))", "show_cell(Cell{String}(Label(3), 4, hide(\"b\")))", "show_cell(Cell{Vector{Int}}(Label(3), hide(4), \"b\"))", "show_cell(Cell{Float64}(Label(3), 4, \"b\"))"]
     hidden = [replace(call, r"(make_\w+)\(((?:[^(){},]|\{[^{}]*\}|\([^()]*\))+)," => s"\1(hide(\2),") for call in OWN_CONSTRUCTOR_CALLS]
     @test all(contains("hide("), hidden)
     @test find_call_differences(CONSTRUCTORS_START * OWN_CONSTRUCTORS, [OWN_CONSTRUCTOR_CALLS; hidden; known]) == []

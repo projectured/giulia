@@ -25,13 +25,18 @@ function check_clone(folder)
         # A seed of this source: the compiler of the clone gives the same text for LLVM for each function, also when the machine code came from the seed and
         # when this system has another library of C.
         git_seed = joinpath(ROOT_FOLDER, "seed")
-        @test read_seed_version(git_seed).major == SEED_LLVM
+        made_version = read_seed_version(git_seed)
+        @test contains(read(joinpath(ROOT_FOLDER, "server", "make-seed.sh"), String), "llvm=libLLVM-$(made_version.major).so\n")
+        @test read_code_version(git_seed) == string(made_version)
         use = match(r"^The seed gave (\d+) of (\d+) blocks of machine code\. LLVM (\S+) made the seed(?:, and LLVM (\S+) compiled the other blocks)?\.\n$", read(joinpath(clone, "errors"), String))
         @test use !== nothing
         if read_seed_program(git_seed) == read_seed_program(written_seed)
             @test read_texts_hash(written_seed) == read_texts_hash(git_seed)
             # With the version of LLVM that made the seed, LLVM compiles nothing.
             use[4] in (nothing, use[3]) && @test use[1] == use[2]
+            # A system with this version and newer ones takes this version. The server of an older seed can take another one.
+            used_version = VersionNumber(read_code_version(joinpath(store, "server")))
+            haskey(ENV, "GIULIA_LLVM") || @test used_version.major == (made_version.major in list_llvm_numbers() ? made_version.major : maximum(list_llvm_numbers()))
         end
     end
     @test fault == ""
@@ -61,6 +66,6 @@ end
 # The seed in git can be older than the source. It only must compile it. A change that needs a new seed fails here.
 @testset "the seed in git starts a clone of this commit" begin
     mktempdir() do folder
-        withenv(() -> check_clone(folder), choose_seed_llvm())
+        check_clone(folder)
     end
 end

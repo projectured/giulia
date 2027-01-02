@@ -4,6 +4,18 @@ function get_byte(text::String, index::Int)
     return Int(codeunit(text, index))
 end
 
+# The 8 bytes of a text that come after its first `start` bytes, as the whole number that the processor reads there. A byte after the end of the text is 0.
+function join_eight_bytes(text::String, start::Int)
+    word = 0
+    for place in 1:8
+        index = start + place
+        if index <= ncodeunits(text)
+            word = word | (get_byte(text, index) << (8 * (place - 1)))
+        end
+    end
+    return word
+end
+
 # The byte at a place, or -1 after the end of the text.
 function peek_byte(text::String, index::Int)
     if index > ncodeunits(text)

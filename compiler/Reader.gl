@@ -35,6 +35,7 @@ const GIVEN_VALUE = 1
 const GIVEN_FUNCTION = 2
 const GIVEN_LATER = 3                        # the scope has a `local` with this name, and the text up to now does not
 const GIVEN_NOW = 4                          # the text is in the value of the `local` with this name
+const GIVEN_KEYWORDS = 5                     # it is the argument `options...` behind a `;`, which keeps its value
 
 # A label of a function, for the rules of the paths (`Jump.gl`).
 mutable struct PathLabel
@@ -321,7 +322,7 @@ end
 
 # Give the nodes their numbers, and each definition its notes.
 function read_notes!(reading::Reading, comments::Vector{Token})
-    reader = NoteReader(reading.text, comments, 1, Note[], false, false)
+    reader = NoteReader(reading.text, reading.names, comments, 1, Note[], false, false)
     reading.comment = take_text_comment!(reader, reading.definitions[1].tree)
     for definition in reading.definitions
         number_nodes!(definition.tree, 1)
@@ -739,7 +740,8 @@ end
 
 # A method of a function of the language takes no call that the language computes, so no edit changes what `1 + 2` or `values[1]` means. A method that accepts only structs and abstract
 # types of the program, or functions, at one place or more takes none: each function that is a value comes from a program, and the language has an operation for none. An `AbstractVector{T}` counts
-# too for the functions of `keeps_method_of_arrays`. Each other method takes only types for which the language computes nothing, such as `isless(a::String, b::String)` and `f ∘ g`.
+# too for the functions of `keeps_method_of_arrays`, and for a `write` into each `IO`. Each other method takes only types for which the language computes nothing, such as
+# `isless(a::String, b::String)` and `f ∘ g`.
 function check_language_method!(reading::Reading, node::Node)
     if node.name == NAME_DECLARE
         check_value_method!(reading, node)
@@ -752,7 +754,7 @@ function check_language_method!(reading::Reading, node::Node)
     parameters = get_type_parameters(node)
     has_own_place = false
     accepted = [NAME_FUNCTION_TYPE]
-    if keeps_method_of_arrays(node.name)
+    if keeps_method_of_arrays(node.name) || node.name == NAME_WRITE && writes_into_each_output(node, parameters)
         push!(accepted, NAME_ABSTRACT_ARRAY)
     end
     count = 0
@@ -837,6 +839,26 @@ function keeps_method_of_arrays(name::Int)
            name == NAME_EACHINDEX
 end
 
+# Whether the first argument of a method of `write` takes each `IO`. Such a method for an `AbstractVector{T}` takes no array of bytes, because the language has
+# `write(io::IO, bytes::Vector{UInt8})`, whose second type is more exact. A method for an `IOContext` only would fit `write(context, UInt8[1, 2])` as well as the one of the language.
+function writes_into_each_output(node::Node, parameters::Vector{Node})
+    arguments = node.children[1].children
+    if length(arguments) == 0
+        return false
+    elseif is_open_argument(arguments[1], parameters)
+        return true
+    elseif arguments[1].kind != NODE_TYPED_NAME
+        return false
+    end
+    type = arguments[1].children[1]
+    for parameter in parameters
+        if type.kind == NODE_NAME && parameter.name == type.name
+            return is_plain_name(parameter.children[1], NAME_IO)
+        end
+    end
+    return is_plain_name(type, NAME_IO)
+end
+
 # Whether each argument of a method takes each value: `items`, `items::Any`, or `items::I` with `where {I}`.
 function has_open_arguments(node::Node, parameters::Vector{Node})
     for argument in node.children[1].children
@@ -897,10 +919,10 @@ function has_list_form(names::TextTable, node::Node, parameters::Vector{Node})
 end
 
 # Whether the arguments of a method of `hash` are a value and a seed. In Julia, `hash(x)` calls `hash(x, seed)`, so a method with one argument gives a value two hashes. A
-# seed of another type is ambiguous there with the `hash(x::Any, seed::UInt)` that Julia has for each value.
+# seed of another type is ambiguous there with the `hash(x::Any, seed::UInt)` that Julia has for each value. `UInt` is a name of `UInt64` in both languages.
 function takes_seed(arguments::Vector{Node}, count::Int)
     return count == 2 && length(arguments[1].children) == 1 && arguments[2].kind == NODE_TYPED_NAME && length(arguments[2].children) == 1 &&
-           arguments[2].children[1].kind == NODE_NAME && arguments[2].children[1].name == NAME_UINT64
+           arguments[2].children[1].kind == NODE_NAME && get_c_meaning(arguments[2].children[1].name) == NAME_UINT64
 end
 
 # A method of `convert` has a type and a value. The language gives back a value that has the type, and it changes a number, a `Bool` and a character into each other one. So a method between two
@@ -1290,9 +1312,9 @@ end
 
 # Whether a name is a function that a form of the text calls and whose methods the library has: `vcat` and `typed_vcat` for `[a; b]` and `T[a; b]`, and the functions of a matrix from values, as
 # `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`, `parse` and `tryparse` of a type or of a value that the compiler does not know, and the functions of a call with a dot, as `f.(items)`, and of the
-# letters `≈`, `⊼`, `⊽` and `∉`. For a check and for the machine code, it is a function as each one of a program. In a store, it has no number in its name, because the form has no place for a number.
+# letters `≈`, `⊼`, `⊽` and `∉`, and of the value `options` in the body of `f(; options...)`. For a check and for the machine code, it is a function as each one of a program. In a store, it has no number in its name, because the form has no place for a number.
 function is_form_name(name::Int)
-    return name >= NAME_JOIN_LISTS && name <= NAME_STORED_SHAPE || name == NAME_NTUPLE || name >= NAME_NOT_ELEMENT && name <= NAME_IS_APPROXIMATE
+    return name >= NAME_JOIN_LISTS && name <= NAME_STORED_SHAPE || name == NAME_NTUPLE || name >= NAME_NOT_ELEMENT && name <= NAME_PAIR_KEYWORDS
 end
 
 # Whether a name is a function of the library that a call with a dot or an assignment with a dot calls. The library calls it by its name too.
@@ -2093,6 +2115,7 @@ function check_function_definition!(reading::Reading, node::Node)
             check_variable_name!(reading, typed.name, typed.line)
         end
         add_path_variable!(reader, assigned, typed.name, true)
+        note_other_keywords!(reader, argument)
     end
     block = node.children[3]
     for argument in arguments
@@ -2115,33 +2138,46 @@ function check_function_definition!(reading::Reading, node::Node)
     if check_body_paths!(reader, node, first, assigned, false) && reader.gives_value && !reading.is_in_code
         add_error!(reading, node.line, combine_texts(["a path through ", get_text(reading.names, node.name), " ends without `return`"]))
     end
-    check_last_keyword!(reading, arguments, node.children[3])
+    read_keyword_tuples!(node.children[3])
 end
 
-# Check the uses of the last keyword in the body of a function, when it is `options...`.
-function check_last_keyword!(reading::Reading, arguments::Vector{Node}, block::Node)
-    if length(arguments) > 0 && arguments[length(arguments)].kind == NODE_KEYWORD && arguments[length(arguments)].name == NAME_DOTS
-        check_other_keywords!(reading, block, get_argument(arguments[length(arguments)]).name)
+# The keyword `options...` is a variable that keeps its value.
+function note_other_keywords!(reader::PathReader, argument::Node)
+    if argument.kind == NODE_KEYWORD && argument.name == NAME_DOTS
+        reader.given[length(reader.given)] = GIVEN_KEYWORDS
     end
 end
 
-# Check the uses of `options` in the body of `draw(text; options...)`. Julia has a `Base.Pairs` there, and the language has a tuple with names. Both give the same keywords to a call and
-# have the same length, but a loop and a field differ.
-function check_other_keywords!(reading::Reading, node::Node, name::Int)
-    if node.kind == NODE_NAME && node.name == name
-        text = get_text(reading.names, name)
-        add_code_error!(reading, node, combine_texts(["a method can only give its other keywords to a call, as `", text, "...` behind a `;`, and count them with `length(", text, ")`"]))
-        return
+# Whether a node reads the variable `options` in the body of `draw(text; options...)`.
+function reads_other_keywords(reader::PathReader, node::Node)
+    if node.kind != NODE_NAME || reader.reading.is_in_code
+        return false
+    end
+    variable = find_variable(reader, node.name)
+    return variable != 0 && reader.given[variable] == GIVEN_KEYWORDS
+end
+
+# The variable `options` in the body of `draw(text; options...)` is a tuple with names, and its value in the text is the `Base.Pairs` of this tuple, as in Julia. So the tree has a call
+# there, which the printer writes as `options`.
+function make_keyword_pairs!(node::Node)
+    node.children = [Node(NODE_NAME, node.name, Node[], node.first, node.last, node.line, 0, 0, 0)]
+    node.kind = NODE_CALL
+    node.name = NAME_PAIR_KEYWORDS
+end
+
+# The values `options...` behind a `;`, `length(options)` and `@isdefined(options)` are the same for the tuple as for its pairs, so they read the tuple.
+function read_keyword_tuples!(node::Node)
+    for child in node.children
+        read_keyword_tuples!(child)
     end
     value = node
     if is_list_of_names(node)
         value = node.children[1]
     end
-    if (value.kind == NODE_SPLAT && node.kind == NODE_KEYWORD || node.kind == NODE_CALL && node.name == NAME_LENGTH && length(node.children) == 1) && value.children[1].kind == NODE_NAME
-        return
-    end
-    for child in node.children
-        check_other_keywords!(reading, child, name)
+    if value.kind == NODE_SPLAT && node.kind == NODE_KEYWORD || node.kind == NODE_IS_DEFINED || node.kind == NODE_CALL && node.name == NAME_LENGTH && length(node.children) == 1
+        if is_keyword_pairs(value.children[1])
+            value.children[1] = value.children[1].children[1]
+        end
     end
 end
 
@@ -2722,6 +2758,8 @@ function give_value!(reader::PathReader, name::Int, node::Node)
     variable = find_variable(reader, name)
     if reader.given[variable] == GIVEN_FUNCTION
         add_code_error!(reader.reading, node, combine_texts([get_text(reader.reading.names, name), " is a local function here, so it gets no other value"]))
+    elseif reader.given[variable] == GIVEN_KEYWORDS
+        add_code_error!(reader.reading, node, combine_texts([get_text(reader.reading.names, name), " has the other keywords of the call and keeps them, so give the new value another name"]))
     else
         reader.given[variable] = GIVEN_VALUE
     end
@@ -2955,7 +2993,7 @@ function check_local_function!(reader::PathReader, node::Node, assigned::Vector{
     name = get_text(reading.names, node.name)
     if reader.given[variable] == GIVEN_FUNCTION
         add_code_error!(reading, node, combine_texts(["a local function has one method, and ", name, " has one before this one"]))
-    elseif reader.given[variable] == GIVEN_VALUE
+    elseif reader.given[variable] == GIVEN_VALUE || reader.given[variable] == GIVEN_KEYWORDS
         add_code_error!(reading, node, combine_texts([name, " has a value before this place, so a local function needs another name"]))
     end
     reader.given[variable] = GIVEN_FUNCTION
@@ -3090,6 +3128,7 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool}, 
             check_variable_name!(reading, typed.name, typed.line)
         end
         add_path_variable!(reader, inner, typed.name, true)
+        note_other_keywords!(reader, argument)
     end
     for argument in arguments
         if has_part_names(argument)
@@ -3119,7 +3158,7 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool}, 
         end
         add_code_error!(reading, node, combine_texts(["a path through ", name, " ends without `return`"]))
     end
-    check_last_keyword!(reading, arguments, node.children[3])
+    read_keyword_tuples!(node.children[3])
     reader.gives_value = outer.gives_value
     reader.loops = outer.loops
     reader.catches = outer.catches
@@ -3281,8 +3320,17 @@ end
 function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.kind == NODE_EMPTY_ARRAY
         read_index!(reader, node)
+    elseif node.kind == NODE_CALL && node.name == NAME_COLON_TYPE && length(node.children) == 0 && !reader.reading.is_in_code
+        # As in Julia, `Colon()` is the function `:`.
+        node.kind = NODE_NAME
+        node.name = NAME_COLON
     end
-    if node.kind == NODE_NAME
+    if is_keyword_pairs(node) && reads_other_keywords(reader, node.children[1])
+        # Another path through the function read this value before.
+        return
+    elseif reads_other_keywords(reader, node)
+        make_keyword_pairs!(node)
+    elseif node.kind == NODE_NAME
         check_used_name!(reader.reading, node.name, node.line)
         check_condition_name!(reader.reading, node.name, node.line)
         # A name that is no variable can be a constant or a type, and only the checker knows those of the program.
@@ -3686,10 +3734,11 @@ function has_list(node::Node)
     return false
 end
 
-# Whether a call is the one of a tuple type with a count, as `NTuple{4,UInt8}(values)`.
+# Whether a call is the one of a tuple type with a count, as `NTuple{4,UInt8}(values)`. As in Julia, it takes no keyword.
 function calls_tuple_type(node::Node)
     type = node.children[1]
-    return type.kind == NODE_PARAMETERS && type.name == NAME_NTUPLE && length(type.children) == 2 && length(node.children) == 2
+    return type.kind == NODE_PARAMETERS && type.name == NAME_NTUPLE && length(type.children) == 2 && length(node.children) == 2 &&
+           node.children[2].kind != NODE_KEYWORD && !is_assigned_keyword(node.children[2])
 end
 
 # `NTuple{4,UInt8}(values)` takes the first 4 values of a collection and converts each one. The library takes them, and a tuple of another length is an error of the `convert`. So
@@ -3855,7 +3904,7 @@ function invokes_hash_of_each_value(reader::PathReader, node::Node)
         return false
     end
     types = node.children[2].children
-    return length(types) == 2 && types[1].kind == NODE_NAME && types[1].name == NAME_ANY && types[2].kind == NODE_NAME && types[2].name == NAME_UINT64 &&
+    return length(types) == 2 && types[1].kind == NODE_NAME && types[1].name == NAME_ANY && types[2].kind == NODE_NAME && get_c_meaning(types[2].name) == NAME_UINT64 &&
            !is_keyword_or_list(node.children[3]) && !is_keyword_or_list(node.children[4])
 end
 

@@ -1,4 +1,4 @@
-# Calls with a list from a rule without brackets, such as `sum(x * x for x in items if x > 1)`, for `GeneratorTest`, `GeneratorValueTest` and `GeneratorPairTest`. Stock Julia runs the same programs with its own functions.
+# Calls with a list from a rule without brackets, such as `sum(x * x for x in items if x > 1)`, for `GeneratorTest`, `GeneratorTextTest`, `GeneratorErrorTest`, `GeneratorValueTest` and `GeneratorPairTest`. Stock Julia runs the same programs with its own functions.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 

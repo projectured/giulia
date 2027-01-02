@@ -1,0 +1,106 @@
+# Tests of the type that joins the types of some values: the type of a variable, of a result or of an `if` with values of more than one type (`join_mixed_types`).
+# The types are those of `typejoin` of stock Julia, with `Nothing` beside the type of the other values.
+
+const JOINED_PROGRAM = """
+abstract type Shape end
+abstract type Round <: Shape end
+struct Circle <: Round
+    size::Int
+end
+struct Ring <: Round
+    size::Int
+end
+struct Square <: Shape
+    size::Int
+end
+abstract type Holder{T} end
+struct Box{T} <: Holder{T}
+    content::T
+end
+struct Crate{T} <: Holder{T}
+    content::T
+end
+struct Two{A,B}
+    first::A
+    second::B
+end
+struct Note
+end
+"""
+
+# Some types, and the type that joins them in each order.
+struct JoinCase
+    types::Vector{String}
+    joined::String
+end
+
+function join_named_types(program::Program, types::Vector{String})::String
+    joined = 0
+    for type in types
+        joined = join_mixed_types(program, joined, get_number!(program.names, type))
+    end
+    return get_text(program.names, joined)
+end
+
+# Each order of some types.
+function list_orders(types::Vector{String})::Vector{Vector{String}}
+    if length(types) < 2
+        return [types]
+    end
+    orders = Vector{String}[]
+    for place in 1:length(types)
+        others = String[]
+        for index in 1:length(types)
+            if index != place
+                push!(others, types[index])
+            end
+        end
+        for order in list_orders(others)
+            whole = [types[place]]
+            for type in order
+                push!(whole, type)
+            end
+            push!(orders, whole)
+        end
+    end
+    return orders
+end
+
+# The first order of the types of a case that gives another type, or "".
+function find_wrong_join(cases::Vector{JoinCase})::String
+    program = check_text(JOINED_PROGRAM).program
+    for case in cases
+        for order in list_orders(case.types)
+            joined = join_named_types(program, order)
+            if joined != case.joined
+                return combine_texts([join_texts(order, ", "), ": ", joined, ", not ", case.joined])
+            end
+        end
+    end
+    return ""
+end
+
+function test_join_of_numbers()
+    return find_wrong_join([JoinCase(["Int", "Float64"], "Real"), JoinCase(["Int", "Int8"], "Signed"), JoinCase(["Int", "Bool"], "Integer"), JoinCase(["Float32", "Float64"], "AbstractFloat"),
+                            JoinCase(["Int", "UInt8", "Float64"], "Real"), JoinCase(["Int", "Int"], "Int")]) == ""
+end
+
+function test_join_of_structs()
+    return find_wrong_join([JoinCase(["Circle", "Square"], "Shape"), JoinCase(["Circle", "Ring"], "Round"), JoinCase(["Circle", "Ring", "Square"], "Shape"), JoinCase(["Circle", "Shape"], "Shape"),
+                            JoinCase(["Circle", "Note"], "Any"), JoinCase(["Circle", "Square", "Int"], "Any")]) == ""
+end
+
+function test_join_of_types_without_a_common_one()
+    return find_wrong_join([JoinCase(["Int", "String"], "Any"), JoinCase(["Symbol", "Char", "String"], "Any"), JoinCase(["Int", "Any"], "Any"), JoinCase(["Int", "Missing"], "Any"),
+                            JoinCase(["Int", "Tuple{Int}"], "Any")]) == ""
+end
+
+function test_join_with_nothing()
+    return find_wrong_join([JoinCase(["Int", "Nothing"], "Union{Nothing,Int}"), JoinCase(["Int", "Nothing", "Float64"], "Union{Nothing,Real}"), JoinCase(["Circle", "Nothing", "Square"], "Union{Nothing,Shape}"),
+                            JoinCase(["Int", "Nothing", "String"], "Any"), JoinCase(["Union{Nothing,Int}", "Float64"], "Union{Nothing,Real}")]) == ""
+end
+
+function test_join_of_types_in_braces()
+    return find_wrong_join([JoinCase(["Box{Int}", "Box{String}"], "Box"), JoinCase(["Box{Int}", "Crate{Int}"], "Holder{Int}"), JoinCase(["Box{Int}", "Crate{Bool}"], "Holder"), JoinCase(["Two{Int,String}", "Two{Int,Bool}"], "Two{Int}"),
+                            JoinCase(["Two{Int,String}", "Two{Bool,String}"], "Two{<:Any,String}"), JoinCase(["Vector{Int}", "Vector{String}"], "Vector"), JoinCase(["Vector{Int}", "Matrix{Int}"], "Array{Int}")]) == ""
+end

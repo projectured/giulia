@@ -639,6 +639,22 @@ function test_printer_breaks_each_long_line()
     return print_text(make_long_text()) == make_broken_text()
 end
 
+# The left value of each `+` has all values before it. A print of each one in one line, to see that it does not fit, needs many seconds for this sum, and a test has one second.
+function test_printer_breaks_a_sum_of_7680_calls()
+    values = String[]
+    for index in 1:7680
+        push!(values, "f(x)")
+    end
+    made = print_text(combine_texts(["function f(x::Int)\n    return ", join_texts(values, " + "), "\nend"]))
+    # Each line has room for 12 calls.
+    line = join_texts(["f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)"], " + ")
+    lines = String[]
+    for index in 1:640
+        push!(lines, line)
+    end
+    return made == combine_texts(["function f(x::Int)\n    return ", join_texts(lines, " +\n           "), "\nend\n"])
+end
+
 function test_printer_moves_a_comment_behind_end_into_the_block()
     return print_text("function f(a::Int)\n if a == 1 # one\n else return 2 # two\n end # three\n return 0\nend") ==
            "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
@@ -777,7 +793,9 @@ function test_printer_keeps_a_number_with_another_base()
                FormPair("0o200000", "UInt32(65536)"), FormPair("0o37777777777", "UInt32(4294967295)"), FormPair("0o40000000000", "UInt64(4294967296)"),
                FormPair("0o1777777777777777777777", "reinterpret(UInt64, -1)")]
     for number in numbers
-        for place in ["VALUE", "-VALUE", "VALUE ^ 2", "-(VALUE ^ VALUE)", "(-VALUE) ^ 2", "f(VALUE; z = VALUE)", "x[VALUE] + VALUE * 2", "(VALUE)::UInt8", "(VALUE)[1]", "(VALUE).size", "\"a\$(VALUE)\""]
+        # A `+` directly before the number is a part of it.
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = a + +", number.short])), wrap_statement(combine_texts(["x = a + ", number.long]))))
+        for place in ["VALUE", "-VALUE", "+(VALUE)", "(+(VALUE)).size", "VALUE ^ 2", "-(VALUE ^ VALUE)", "(-VALUE) ^ 2", "f(VALUE; z = VALUE)", "x[VALUE] + VALUE * 2", "(VALUE)::UInt8", "(VALUE)[1]", "(VALUE).size", "\"a\$(VALUE)\""]
             short = combine_texts(["x = ", replace_text(place, "VALUE", number.short)])
             long = combine_texts(["x = ", replace_text(place, "VALUE", number.long)])
             push!(pairs, FormPair(wrap_statement(short), wrap_statement(long)))
@@ -785,6 +803,17 @@ function test_printer_keeps_a_number_with_another_base()
         # The number in the middle of a chain stands two times in the tree.
         push!(pairs, FormPair(wrap_statement(combine_texts(["x = 1 < ", number.short, " < 0x2"])),
                               wrap_statement(combine_texts(["x = 1 < ", number.long, " && ", number.long, " < UInt8(2)"]))))
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+# As in Julia, `:true` is the value `true`. Behind the `:` of a range, it stands in parentheses.
+function test_printer_keeps_a_value_behind_a_colon()
+    pairs = FormPair[]
+    for value in ["true", "false"]
+        for place in ["x = VALUE", "x = f(VALUE, !VALUE)", "x = [VALUE]", "x = y ? VALUE : 1", "x = VALUE == y", "x = 1:(VALUE)", "x = VALUE:y", "return VALUE", "x = \"a\$(VALUE)\""]
+            push!(pairs, FormPair(wrap_statement(replace_text(place, "VALUE", combine_texts([":", value]))), wrap_statement(replace_text(place, "VALUE", value))))
+        end
     end
     return find_wrong_pair(pairs) == ""
 end
@@ -1326,10 +1355,21 @@ end
 
 # A pattern and the text of a change come back as they were written, also in the code of a text.
 function test_printer_keeps_each_form_of_a_pattern()
-    literals = ["r\"\"", "r\"[a-z]+\"", "r\"a\"i", "r\"\\\"\\\\\"imsx", "r\"\$a \$(b) \\\$\"m", "r\" # é😀 \"", "s\"\\1 \\g<name>\"", "s\"\\\\\\\"\"", "(r\"a\").pattern", "\"\$(r\"a\\\"b\"i) c\"", "f(r\"a\" => s\"b\"; c = r\"d\"i)"]
+    literals = ["r\"\"", "r\"[a-z]+\"", "r\"a\"i", "r\"\\\"\\\\\"imsx", "r\"\$a \$(b) \\\$\"m", "r\" # é😀 \"", "s\"\\1 \\g<name>\"", "s\"\\\\\\\"\"", "(r\"a\").pattern", "\"\$(r\"a\\\"b\"i) c\"", "f(r\"a\" => s\"b\"; c = r\"d\"i)",
+                "r\"\"\"a \"b\" c\"\"\"i", "r\"\"\"\"\"\"", "r\"a\nb\"", "r\"\"\"^([a-z]+)   # a word\n          [0-9]+     # a number\n\n        \"\"\"x", "f(a, s\"\"\"\n        \\1\n          \\2\"\"\", b)"]
     for literal in literals
         text = wrap_statement(combine_texts(["x = ", literal]))
         if print_text(text) != combine_texts([text, "\n"])
+            return false
+        end
+    end
+    return true
+end
+
+# A new line beside a pattern is no line of the pattern: one in the parentheses around it, and one before the next sign. So the pattern gets no note for three quotes.
+function test_printer_reads_no_line_of_a_pattern_beside_it()
+    for value in ["(r\"a\"\n\n# c1\n\n).pattern == x", "(\n  # c1\n  s\"a\").substitution", "f(r\"a\"i # c1\n => s\"b\", x)", "f((r\"\"\"a\"\"\"\n), r\"a\nb\" # c1\n)"]
+        if find_printer_fault(wrap_statement(combine_texts(["x = ", value]))) != ""
             return false
         end
     end
@@ -1437,6 +1477,39 @@ function test_printer_keeps_the_notes_of_a_call_with_a_dot()
     text = make_lines(["function f(a, b)", "    # The first one.", "    g.(a)",
                        "    @inbounds g.(b)                          # behind the call", "    c = @inbounds a .+ b                     # the sum",
                        "    @inbounds a[1:2] .= b                    # the list of a", "    a.b[g(1)] .-= g.(b)", "    b .= a .= 1", "    return c .* 2                            # two times", "end"])
+    return print_text(text) == text
+end
+
+# The places of an assignment in a function. `VALUE` is the assignment.
+const ASSIGNMENT_PLACES = ["is_on && (VALUE)", "is_on || (VALUE)", "is_on && a[1] == 5 && (VALUE)", "is_on || a[1] == 9 || (VALUE)", "(is_on || a[1] == 9) && (VALUE)", "is_on && a[1] == 5 || (VALUE)",
+    "is_on && @inbounds VALUE", "is_on && (@inbounds VALUE)", "is_on || @inbounds(VALUE)", "@inbounds VALUE", "VALUE", "(VALUE)", "if is_on\n VALUE\nend", "for i in (VALUE)\n push!(b, i)\nend", "b .= (VALUE)",
+    "c = (VALUE)\nb .+= c", "is_on ? (VALUE) : (b .= 0)", "a[1] = (VALUE)[1] + 1", "return is_on ? (VALUE) : 0", "return VALUE", "return (VALUE) .+ 1", "return 1 .+ (VALUE)", "return sum((VALUE))", "return (VALUE)[1]",
+    "return ((VALUE), 1)", "return [(VALUE), a]", "return (() -> (VALUE))()", "return (() -> VALUE)()", "return \"\$((VALUE))\"", "return max((VALUE)...)", "return (VALUE)::Any", "return (VALUE) == b", "return 1 => (VALUE)",
+    "return 1 in (VALUE)", "return sort(a; rev = (VALUE) == b)", "return Any[(VALUE)]", "return let d = (VALUE)\n d\nend", "return Ref((VALUE))[]", "return abs.((VALUE))", "return string((VALUE), 1)", "return is_on && (VALUE)",
+    "return map(x -> is_on || (VALUE), a)"]
+
+# The first place where the printer changes an assignment, such as `a .= b` and `n += 1`, with the reason, or "".
+function find_changed_assignment()::String
+    for place in ASSIGNMENT_PLACES
+        for assignment in ["a .= b", "a .+= b", "a[1:2] .-= abs.(b)", "a .= b .= 1", "n += 1"]
+            text = combine_texts(["function f(a, b, n, is_on)\n", replace_text(place, "VALUE", assignment), "\nend"])
+            fault = find_printer_fault(text)
+            if fault != ""
+                return combine_texts([text, ": ", fault])
+            end
+        end
+    end
+    return ""
+end
+
+function test_printer_keeps_an_assignment_in_each_place()
+    return find_changed_assignment() == ""
+end
+
+# Behind `&&` and `||`, an assignment with a dot is in parentheses as each other assignment. One with a mark has none, because the mark takes the rest of the line.
+function test_printer_puts_an_assignment_with_a_dot_behind_a_guard_into_parentheses()
+    text = make_lines(["function f(a, b, c)", "    b && (a .= 1)", "    b || (a .+= c)", "    b && c && (a[1:2] .-= g.(c))", "    b || c || (a .= b .= 1)", "    (b || c) && (a .= 1)",
+                       "    b && @inbounds a .= c", "    return a", "end"])
     return print_text(text) == text
 end
 

@@ -4,7 +4,7 @@
 load_helpers("CallDepths", "Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomMacro", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
-const LANGUAGE_RULES = r"has the type `Union\{\}`, and no value has this type|in the braces of a type that only the run knows|`typeof` of a variable|is a value in braces, as in|a type parameter, and `typeof|before it has a value|so that it does not hide an exception|give the variable another name|can never run|two times|the function has (no|another) label|stands in no block that gives a value|starts with a jump into it|no jump leaves a `try`|a `finally` block has no `@label`|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|is a method of it, so it has the name|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|can not be a limit|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|names a struct of the program|of a struct with type parameters is not|write `object\[index\]` for|write `Vector\{T\}\(undef|a method of `Base|a whole number in the braces of a type is from"
+const LANGUAGE_RULES = r"^a name can not be in quotes; the number of a thing stands behind its name$|has the type `Union\{\}`, and no value has this type|in the braces of a type that only the run knows|`typeof` of a variable|is a value in braces, as in|a type parameter, and `typeof|before it has a value|so that it does not hide an exception|give the variable another name|can never run|two times|the function has (no|another) label|stands in no block that gives a value|starts with a jump into it|no jump leaves a `try`|a `finally` block has no `@label`|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|is a method of it, so it has the name|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|can not be a limit|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|names a struct of the program|of a struct with type parameters is not|write `object\[index\]` for|write `Vector\{T\}\(undef|a method of `Base|a whole number in the braces of a type is from"
 # It also rejects some forms on purpose: a name with other letters than those of ASCII, a text or a character with other signs after `\\`, a
 # symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
 # line, and a value right after a number or a text, which Julia reads as a product. A closure stands in no condition.
@@ -12,7 +12,7 @@ const LANGUAGE_RULES = r"has the type `Union\{\}`, and no value has this type|in
 # Before the `[` of a list from a rule stands a type and no call, as in `typeof(x)[y for y in z]`.
 # A condition has one value and its level, and a declaration has the name of a fact and its values. `a:b:<(c)` is an error as `a:<(c)`, though Julia
 # accepts it with its old parser after an error in the new one.
-const FORM_RULES = r"only a type can stand before the `\[` of a list|write a keyword of a call as|as a number from 0 to 100, as in|write the code of a macro call as|write `@label name` as|write `@goto name` with|no shell reads a command|write a pattern in one line|is missing after the `catch`|write a closure after an operator in parentheses|(in|of|before a backtick in) a command|a command (has|can)|write a space between|when another letter, a digit|of a range in parentheses|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|hold no call with a dot|hold no `@isdefined`|takes no keyword|write the value before `\.\.\.` in parentheses|can change a variable of the list, and only the last one|no operator takes a list with|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop (as|in a loop)|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|the values of a fact stand in parentheses|a fact without a value has no parentheses|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|write a task as|can not stand in an index|stand only between two values|the name of a field is no keyword|a text stands only above|right before a method|stands only right before a `for`|only at an argument of a method|write each field as|whole number of up to 64 bits as|each part of a tuple with names has a name|write `(Task|schedule|sleep|errormonitor|Base\.(Condition|isempty|_wait2))\(|takes no value|a method of the call of a value|write a method of a function|write what each value of a struct keeps as|with a list is not in the language|with a list, such as|write a list in a tuple with a|a part that repeats is the last one|a value is missing before `\.\.\.`|takes each other value of a call|with keywords from a value is not in the language|give its other keywords to a call|write a list of names behind|missing before this `\$`|write the call of a macro as|Julia gives a macro the values around|are the last part of the call of a macro|start another value of the macro|a `quote` in a `quote`|write a value in a `quote` as|in the line of the `\.` or of the `::` before it|holds no value of the macro|Julia reads a text above a statement|write the whole name as one value of the `quote`|Julia gives this `\$` to a `quote`|write a macro as|a macro can not have the name|write `test \\? value : other` with a space|write an assignment that gives its value here as|assigns no variable, and|makes no variable; write|makes a new variable of a function|a `local` is a statement, so|hold no block and no|the test of a `while` holds|a definition in the call of a macro is one of the program|write the restrictions of a method as"
+const FORM_RULES = r"only a type can stand before the `\[` of a list|write a keyword of a call as|as a number from 0 to 100, as in|write the code of a macro call as|write `@label name` as|write `@goto name` with|no shell reads a command|the text of a pattern holds no byte 0|is missing after the `catch`|write a closure after an operator in parentheses|(in|of|before a backtick in) a command|a command (has|can)|write a space between|when another letter, a digit|of a range in parentheses|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|hold no call with a dot|hold no `@isdefined`|takes no keyword|write the value before `\.\.\.` in parentheses|can change a variable of the list, and only the last one|no operator takes a list with|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop (as|in a loop)|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|the values of a fact stand in parentheses|a fact without a value has no parentheses|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|write a task as|can not stand in an index|stand only between two values|the name of a field is no keyword|a text stands only above|right before a method|stands only right before a `for`|only at an argument of a method|write each field as|whole number of up to 64 bits as|each part of a tuple with names has a name|write `(Task|schedule|sleep|errormonitor|Base\.(Condition|isempty|_wait2))\(|takes no value|a method of the call of a value|write a method of a function|write what each value of a struct keeps as|with a list is not in the language|with a list, such as|write a list in a tuple with a|a part that repeats is the last one|a value is missing before `\.\.\.`|takes each other value of a call|with keywords from a value is not in the language|give its other keywords to a call|write a list of names behind|missing before this `\$`|write the call of a macro as|Julia gives a macro the values around|are the last part of the call of a macro|start another value of the macro|a `quote` in a `quote`|write a value in a `quote` as|in the line of the `\.` or of the `::` before it|holds no value of the macro|Julia reads a text above a statement|write the whole name as one value of the `quote`|Julia gives this `\$` to a `quote`|write a macro as|a macro can not have the name|write `test \\? value : other` with a space|write an assignment that gives its value here as|assigns no variable, and|makes no variable; write|makes a new variable of a function|a `local` is a statement, so|hold no block and no|the test of a `while` holds|a definition in the call of a macro is one of the program|write the restrictions of a method as"
 # `in` and `isa` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` and the `-` of one value stand in the line of the value, `!` stands before no list, no line in an array or a struct and no first field starts with an operator, no value follows an `end` directly,
 # the parser of Julia loses the `@` of `@name...`, `x+=>` is no sum of `x` and the operator `=>`, an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator. `...` has no space in it. No name of a macro starts with a digit: Julia reads `@4(a, b)` as `4 * (a, b)`.
@@ -50,21 +50,27 @@ const LETTER_WITH_NEW_LINE = "'\n'"
 # the question.
 const HIDDEN_QUESTION = r"\b(hasmethod|invoke)\b(?!\()"
 
-# In a text or a command, `$in` and `$(in)` have one tree in Julia. The language refuses only the first one, so the tree does not say what the reader must do.
-const OPERATOR_IN_TEXT = r"\$\([\s(]*in[\s)]*\)"
+# In a text or a command, `$in` and `$(in)` have one tree in Julia, and so have `$isa` and `$(isa)`. The language refuses only the first one of each two, so the
+# tree does not say what the reader must do.
+const OPERATOR_IN_TEXT = r"\$\([\s(]*(in|isa)[\s)]*\)"
 
 """
-Whether a text has a method such as `function (limit::AtLeast)(value::Int)` that the parser of Julia reads as a function without a name. It looks a fixed number of tokens
-ahead, so its reading changes with the third new line before the first `)`. A line with only a comment has such a new line too.
+Whether a text has the head of a function that the parser of Julia reads in a wrong way. It looks a fixed number of tokens ahead, so its reading changes with the new lines before the first `)`.
+A line with only a comment has such a new line too. With the third one, it reads a method such as `function (limit::AtLeast)(value::Int)` as a function without a name. With two of them behind one argument, as in
+`function (x #= c =#` and a `)` in the next line, it takes a `(` at the start of a later line for the arguments of a method, and it refuses `(a, b) = x` there.
 """
 function has_misread_method(text)
     kinds = [kind for (_, kind) in split_kinds(text) if !(kind in ("Whitespace", "Comment"))]
     return any(findall(==("function"), kinds)) do start
         get(kinds, start + 1, "") == "(" || return false
-        depth = 0
+        depth, has_one_argument = 0, true
         for place in start+1:length(kinds)
             depth += (kinds[place] == "(") - (kinds[place] == ")")
-            depth == 0 && return get(kinds, place + 1, "") == "(" && place > 3 && all(==("NewlineWs"), kinds[place-3:place-1])
+            has_one_argument &= depth != 1 || !(kinds[place] in (",", ";"))
+            depth == 0 || continue
+            lines = place - 1 - something(findprev(!=("NewlineWs"), kinds, place - 1), 0)
+            next = findnext(!=("NewlineWs"), kinds, place + 1)
+            return next !== nothing && kinds[next] == "(" && (next == place + 1 ? lines >= 3 : lines == 2 && has_one_argument)
         end
         return false
     end
@@ -184,21 +190,24 @@ const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&"
 
 # The kinds of the token at each end of a text.
 const QUOTES = ("\"", "\"\"\"")
+# The kinds of the tokens before a name. In the code for a macro, a `$(…)` can be this name, and a name has no place for a new line.
+const NAME_STARTS = ("struct", "type", "::", "<:")
 
 "The tokens of a text, each with its kind as a text, such as `Comment`, `String`, `(` or `\"`."
 split_kinds(text) = [(String(codeunits(text)[token.range]), string(JuliaSyntax.kind(token))) for token in JuliaSyntax.tokenize(text)]
 
 """
-The lines of code that are too long and have a place for a new line. The code in a text has none, and the names in `for (a, b) in values` stay together. The target of
+The lines of code that are too long and have a place for a new line. The code in a text and in a name has none, and the names in `for (a, b) in values` stay together. The target of
 an assignment has a place only when the target itself is too long, because the value after it is on its own. A line `precompile` has none: its list of types
 stays in one line, as the text of a type does.
 """
 function find_wrong_lines(text)
     wrong_lines, line, has_place, previous = String[], "", false, ""
-    open_signs = String[]                    # the quotes and the parentheses around the token
+    open_signs = String[]                    # the quotes and the parentheses around the token, and a `name` for the parentheses of a name
+    last_kinds = ["", ""]                    # of the last two tokens that are no space
     for (token, kind) in [split_kinds(text); ("\n", "NewlineWs")]
         kind == "Comment" && continue
-        has_place = token != "in" && (has_place || previous in BREAK_TOKENS && token == " " && !any(in(QUOTES), open_signs))
+        has_place = token != "in" && (has_place || previous in BREAK_TOKENS && token == " " && !any(sign -> sign in QUOTES || sign == "name", open_signs))
         previous = token
         if kind == "=" && isempty(open_signs) && length(line) <= Compiler.LINE_LIMIT
             has_place = false
@@ -206,8 +215,9 @@ function find_wrong_lines(text)
         if kind in QUOTES && !isempty(open_signs) && last(open_signs) == kind || kind == ")" && !isempty(open_signs)
             pop!(open_signs)
         elseif kind in QUOTES || kind == "("
-            push!(open_signs, kind)
+            push!(open_signs, kind == "(" && last_kinds[1] in NAME_STARTS && last_kinds[2] == "\$" ? "name" : kind)
         end
+        kind in ("Whitespace", "NewlineWs") || (last_kinds = [last_kinds[2], kind])
         parts = split(token, '\n')
         line *= parts[1]
         for part in parts[2:end]

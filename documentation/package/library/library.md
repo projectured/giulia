@@ -82,9 +82,10 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/power.gl](../../../library/library/power.gl) | `x ^ y` with a float as the exponent | [two values of the type `Float64`](#the-power-of-two-floats), or one of them and an `Int` or a `Float32` |
 | | `log`, `log2`, `log10`, `exp10`, `cbrt` | [a `Float64` or an `Int`](#the-logarithms-and-the-power-of-10) |
 | | `fma` | three values of the type `Float64` |
-| [library/trigonometry.gl](../../../library/library/trigonometry.gl) | `sin`, `cos`, `atan`, `sind`, `cosd`, `tand`, `rad2deg`, `deg2rad` | [a `Float64` or an `Int`](#the-angles) |
+| [library/trigonometry.gl](../../../library/library/trigonometry.gl) | `sin`, `cos`, `sincos`, `atan`, `sind`, `cosd`, `tand`, `rad2deg`, `deg2rad` | [a `Float64` or an `Int`](#the-angles) |
 | | `atan(y, x)`, `hypot(x, y)` | two values of the type `Float64` or `Int` |
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the type of a number, `Bool` or `Char`. `typemax(Char)` has each bit set, as in Julia, so it is no character. |
+| | `sizeof(type)` | also the type of an address, and a struct or a tuple that can not change and has only numbers, addresses and such values in it: the bytes that C has for it |
 | | `bitcast` | a type and a value of an exact type with the same size: the bits of the value in this type, as `reinterpret`. Julia does not export it, so write `Base.bitcast` there. |
 | | `zero` | a number, or the type of one |
 | | `one` | a number, a text, or the type of one. A text gives the empty text. |
@@ -117,7 +118,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `range` | the start, the stop, the step and the length, each an `Int` or a `Float64`. The start and the stop can be other small whole numbers |
 | [library/range.gl](../../../library/library/range.gl) | `eachindex(items)` | each list and each tuple, and a text or a part of a text |
 | | `items[range]` | each list, a text, and a part of a text |
-| | `items[places]` | each list, with a list of places of the type `Int` |
+| | `items[places]` | each list, with a list of places of a type of whole numbers, such as `Int` or `UInt32` |
 | | `splice!` | a `Vector`, and a place or a range, alone or with the items that come there |
 | | `checkbounds` | each list or a text, and a place or a list of places; with `Bool` before them it gives an answer and throws nothing |
 | [library/generator.gl](../../../library/library/generator.gl) | `iterate`, `collect`, `first`, `last`, `only`, `in`, `isempty`, `any`, `all`, `count`, `unique`, `Set`, `Dict` | [a rule without brackets](#the-rules-without-brackets), such as `(f(x) for x in items if test(x))`, and each other collection of `library/iterator.gl`, such as `take(items, 3)` |
@@ -183,7 +184,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `extrema` | the smallest and the largest item of such a value, also with a function before it. `init` has the first value of both, such as `(0, 0)`. |
 | | `ifelse` | a `Bool` and two values of any types. A call computes both values. |
 | | `invokelatest` | a function or another value with a call, then its values and its keywords: `invokelatest(f, values...; options...)` is `f(values...; options...)`. Each call takes the newest methods, so the name is there only for programs from Julia. |
-| | `ntuple` | a function and the count of the parts |
+| | `ntuple` | a function and the count of the parts, which can also be the number in a `Val` |
 | | `NTuple{4,UInt8}(values)` | a collection, whose first 4 values it takes and converts, or a tuple with 4 parts |
 
 | | `map` | a function or a type, such as `Label`, and [a collection](#a-function-for-each-item), also with a second and a third one |
@@ -203,7 +204,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/core.gl](../../../library/library/core.gl) | `GlobalRef` with `mod`, `name`, `==` and `hash` | [a name of a module](#a-name-of-a-module), as in `GlobalRef(Core, :x)` of Julia |
 | | `svec`, `SimpleVector` with `length`, `isempty`, an index, a loop, `keys`, `eltype` and `==` | [a list that does not change](#a-list-that-is-no-tuple), as `Core.svec` of Julia makes it |
 | | `isnothing` | a value of each type |
-| [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing` | [a value that is not known](#missing), a type, one to four values, and a list |
+| [library/missing.gl](../../../library/library/missing.gl) | `missing`, `ismissing`, `nonmissingtype`, `coalesce`, `skipmissing`, `MissingException` | [a value that is not known](#missing), a type, one to four values, and a list |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `pair[1]`, `pair[2]`, `first(pair)`, `last(pair)`, `length`, `firstindex`, `lastindex`, `reverse`, the loop with `iterate`, `collect`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
 | [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a list whose items can change, with the keywords `lt`, `by`, `rev` and `order` |
 | | `searchsortedfirst`, `searchsortedlast` | a list in this order and a value, with the same keywords |
@@ -219,10 +220,11 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `in!`, `sizehint!` | a key and a set, and a set with a count of keys |
 | [library/joinedset.gl](../../../library/library/joinedset.gl) | `union`, `intersect`, `intersect!`, `symdiff`, `symdiff!` | a set and a second value with a loop, as for `union!`; it needs `library/type.gl`, and `library/set.gl` does not |
 | [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `IdDict{K,V}()`, `IdDict(a => b, c => d)`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `getkey` of a `Dict`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
-| | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names |
+| | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names, and a tuple with names and a list of pairs, such as a generator |
 | | `get!(Type, dictionary, key)` | the type of the value that comes into the dictionary when the key has none |
 | | `delete(tuple, name)` | a tuple with names: a new one without this name, or an equal one when it does not have the name. Julia has it as `Base.delete` |
-| [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
+| [library/pointer.gl](../../../library/library/pointer.gl) | `pointer(items)`, `pointer(items, index)`, `pointer(matrix)` | [the address of an array](../compiler/language.md#the-address-of-an-array) or of one of its elements, whose type C has too; `pointer(items, index)` needs `library/type.gl` |
+| [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value`, `isassigned(reference)` | an object that holds one value, also [for a call of C](#ref) |
 | | `number[]` | each number, which is [a value with one place](#a-value-without-a-place) |
 | [library/log.gl](../../../library/library/log.gl) | `log_message`, `with_logger`, `global_logger`, `current_logger`, `make_log_place` | [a line of the log](#the-log), and the logger that takes it. Julia has `@info` and `@warn` in the place of `log_message`. |
 | | `ConsoleLogger`, `SimpleLogger`, `NullLogger`, `AbstractLogger`, `LogLevel` with `Debug`, `Info`, `Warn`, `Error`, `BelowMinLevel` and `AboveMaxLevel` | the loggers and the levels of `Base.CoreLogging` |
@@ -231,7 +233,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/clock.gl](../../../library/library/clock.gl) | `strftime`, `TmStruct` | [the time of the machine as a text](#the-time-as-a-text), from the seconds of `time()` or from a `TmStruct`. Julia has them in the module `Base.Libc`. |
 | [library/date.gl](../../../library/library/date.gl) | `Date`, `DateTime` | [a day and a moment](#days-and-moments), from numbers, from a text, or from one of each other. Julia has the names of this group in the package `Dates`. |
 | | `Year`, `Month`, `Week`, `Day`, `Hour`, `Minute`, `Second`, `Millisecond` | a period, such as `Month(3)`. `time + period`, `period + time` and `time - period` move a day or a moment, and `time - time` is a period. |
-| | `format(time, text)` | a day or a moment as a text, with the codes `y`, `Y`, `m`, `u`, `d`, `H`, `M`, `S` and `s` |
+| | `DateFormat(text)` | [the form of a text](#days-and-moments) with a day or a moment, such as `DateFormat("yyyy-mm-dd")`, for many texts |
+| | `format(time, form)` | a day or a moment as a text. The form is a text or a `DateFormat`, with the codes `y`, `Y`, `m`, `u`, `d`, `H`, `M`, `S` and `s` |
 | | `year`, `month`, `day`, `yearmonthday`, `dayofweek`, `firstdayofweek`, `hour`, `minute`, `second`, `millisecond` | a part of a day or a moment; the last four only for a `DateTime` |
 | | `value`, `days`, `UTD`, `UTM`, `totaldays`, `isleapyear`, `daysinmonth` | the number of a day or a moment, and the time of such a number; the last three take numbers |
 | | `now()`, `now(UTC)`, `unix2datetime`, `datetime2unix` | the time of the machine, and the seconds since the start of the year 1970 |
@@ -270,7 +273,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `truncate`, `isreadable`, `iswritable`, `bytesavailable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
 | [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
 | | `write(stream, codeunits(text))`, `write(stream, view(bytes, 1:count))`, `write(stream, 1:3)` | the bytes of a text, a part of a list, and the numbers of a range: the groups `codeunits.gl`, `view.gl` and `write.gl` have them, for each `IO` too |
-| | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
+| | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)`, `write(stream, input)` | a number, a `Bool`, a symbol, a `Vector` of numbers, and another stream ([below](#the-writes-of-other-values)) |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
 | | `displaysize` | nothing, or an output: [the lines and the columns](#the-standard-streams) for a text |
 | | `atexit`, `exit` | [the end of a program](#the-end-of-a-program) |
@@ -381,7 +384,7 @@ chopsuffix("photo.jpg", r"\.\w+")                       # "photo"
 | a call of a group or of the whole pattern, a condition | `(?R)`, `(?1)`, `(?(1)a)` |
 | a group that counts its numbers again, a look that keeps its ways | `(?\|a\|b)`, `(?*a)` |
 | another word for the engine of PCRE2, or a word behind the start | `(*SKIP)`, `(*NOTEMPTY)a`, `a(*CRLF)` |
-| other escapes | `\K`, `\G`, `\N`, `\h`, `\cA`, `(?P=name)`, `\Q` in a set |
+| other escapes | `\K`, `\G`, `\N`, `\h`, `\cA`, `(?P=name)` |
 | the sets `ascii`, `blank`, `cntrl`, `graph`, `print`, `punct` and `xdigit` by their names | `[[:punct:]]` |
 | a text before a place, when its length has a limit but is not fixed | `(?<=a{1,2})` |
 | the flag `a` | `r"a"a` |
@@ -518,7 +521,7 @@ end
   Then the last bit differs for about 30 cosines of a million, and Julia has two results for the same call. The library has only the first one.
 - **`pi` is missing.** In Julia it is a value of the type `Irrational{:π}`. The language has no constant with the value of a struct, and only `Val` takes a symbol in its braces. In an operation with an `Int` or a `Float64`,
   the number `3.141592653589793` gives the same bits.
-- **Also missing:** `tan`, `asin`, `acos`, `sincos`, the functions for a `Float32`, and `hypot` with three values.
+- **Also missing:** `tan`, `asin`, `acos`, the functions for a `Float32`, and `hypot` with three values.
 
 ## The bytes of a text
 
@@ -738,12 +741,14 @@ count of days from the last day before the year 1, and a `DateTime` is the count
 
 - **A period that ends on a day that does not exist** ends on the last day of the month: `Date(2026, 1, 31) + Month(1)` is `Date("2026-02-28")`.
 - **`format` and the read of a text have nine codes.** The codes `U`, `e`, `E`, `I`, `p` and `n` of Julia are an error that names the codes that are there. So no such letter goes into a text as it is. The names of the months are English. The code `y` writes only the last digits of the year, and it keeps the sign of a negative one: the year -4 is `-0004` with `yyyy`, as in Julia since 1.14.0-rc2.
+- **A form for many texts is a `DateFormat`:** `form = DateFormat("yyyy-mm-dd")`, and then `Date(text, form)`, `DateTime(text, form)` and `format(time, form)`. The program reads the text of the form one time. In Julia, the type has two parameters, as in
+  `DateFormat{S,T}`. Here it has none, so write `DateFormat` as the type of an argument or of a field. Two forms with the same text are equal, as in Julia, but not the same object (`===`).
 - **A `Date` with the code of an hour** is an `ArgumentError`. Julia throws a `MethodError` there.
 - **Two periods with different units compare as counts,** as in Julia: `Week(1) == Day(7)` is `true`. A count of years or months and one of days have no order, so `Month(1) < Day(31)` is an `ArgumentError`, and `==` gives `true` for them only when both counts are 0. Julia throws a `MethodError` for the order.
 - **A period that is too long for a comparison** is an `OverflowError`, as `Week(typemax(Int)) == Day(1)`. Julia throws an `InexactError`.
 - **The print of an array of days, moments or periods shows the type,** as `Date[Date("2026-11-24")]` and `Hour[Hour(3)]`. Julia leaves the type out before the bracket.
 - **`now()` depends on the clock and on the time zone of the machine,** so a kept test must declare `outside_effect` to call it.
-- **What is missing:** the types `Time`, `Timestamp` and `CompoundPeriod`, the periods `Quarter`, `Microsecond` and `Nanosecond`, `DateFormat` and `dateformat"…"`, `today`, the arithmetic of two periods, ranges of days, the functions that round a time, a period or a time that is made from other periods, such as `Day(Week(1))` and `Date(Year(2026), Month(1))`, `typemin` and `typemax` of a time,
+- **What is missing:** the types `Time`, `Timestamp` and `CompoundPeriod`, the periods `Quarter`, `Microsecond` and `Nanosecond`, `dateformat"…"`, the language of a `DateFormat`, `today`, the arithmetic of two periods, ranges of days, the functions that round a time, a period or a time that is made from other periods, such as `Day(Week(1))` and `Date(Year(2026), Month(1))`, `typemin` and `typemax` of a time,
   and the other functions that find a day, such as `lastdayofmonth`.
 - **`format` and `value` are common names.** A program with functions of these names for its own types calls its own ones, and the ones of the library stay beside them.
 
@@ -1114,9 +1119,10 @@ What differs from Julia, and what is missing:
 - **`coalesce(value, other)`** gives the first value that is not `missing`. For a value of a union, the run selects the method, so the result has an open type: write `coalesce(size, 400)::Int` where a function needs the type.
 - **`nonmissingtype(T)`** gives the type without `Missing`: `Int` for `Union{Missing,Int}`, and `Union{}` for `Missing`.
 - **`skipmissing(items)`** gives the items of a list that are not `missing`, for a loop, for `collect`, for `eltype` and for `isempty`. It makes no new list, and an item of a loop over a `Vector{Union{Missing,Int}}` has the type `Int`.
+  `skipmissing(items)[3]` is the item at the place 3 of `items`, and it throws a `MissingException` when this item is `missing`.
 - **`min`, `max`, `minimum`, `maximum` and `extrema`** give `missing` in Julia when one of two different values is `missing`, so [the run ends](../compiler/language.md#missing-a-value-that-is-not-known). `argmin` gives the place of the first `missing`, as in Julia.
 - **What is missing:** `in` and `==(x)` where Julia gives `missing`: `2 in [1, missing]`, `missing in [1]` and `any(==(2), [1, missing])` stop the run with an error that names `==`, and `1 in [1, missing]` is `true`;
-  `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum` and `maximum` of a `skipmissing`, and `coalesce` with more than four values.
+  `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum`, `maximum`, `keys` and `eachindex` of a `skipmissing`, and `coalesce` with more than four values.
 
 ## The methods of `convert`
 
@@ -1274,13 +1280,13 @@ ccall((:SDL_GetWindowSize, SDL), Cvoid, (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cint}), wind
 width[] + height[]                           # what C wrote
 ```
 
-- **It is ordinary code:** a struct with one field and three methods. Only the call of C is a rule of the compiler ([language.md](../compiler/language.md)), and it knows the struct by its name and its form.
+- **It is ordinary code:** a struct with one field, its two ways to make one, and three methods. Only the call of C is a rule of the compiler ([language.md](../compiler/language.md)), and it knows the struct by its name and its form.
   So a rename of `Ref` gives an error at each call of C that takes one.
 - **`Ref{T}()` starts with zeros** when `T` is a type of numbers, an address, or a struct with only such fields. In Julia its bytes can be of any value. For another type, such as `String`,
-  the call throws an `UndefRefError`. Julia throws it at the first read. The library does not use [a field without a value](../compiler/language.md#a-field-without-a-value) yet.
+  it is empty until the first write, as [a field without a value](../compiler/language.md#a-field-without-a-value): `isassigned(reference)` is `false`, and a read throws an `UndefRefError`.
 - **A place can take a function of the method**, as in `later[] = () -> length(text)` with `later = Ref{Any}(nothing)`. The method `setindex!` of `Ref` says its result, the `Ref` itself, so the
   compiler knows the result for such a function too.
-- **What is missing:** `Ref(values, 2)`, the `Ref` of an element of an array, `isassigned`, and `Ref` as an abstract type with structs of the program below it.
+- **What is missing:** `Ref(values, 2)`, the `Ref` of an element of an array, and `Ref` as an abstract type with structs of the program below it.
 
 ## A name of a module
 
@@ -1486,7 +1492,7 @@ end
 - **A pipe and a terminal** have no position, so `position` and `seek` throw a `SystemError`.
 - **Where stock Julia is wrong, Giulia gives the right bytes.** After a read, `truncate` of Julia to a size before the position leaves a wrong size of its buffer, so later reads give other bytes or end Julia. And `readuntil(file, byte)`
   keeps a byte from 128 on when the buffer did not have it yet. The random comparison leaves out both cases, and [StreamTest.jl](../../../test/StreamTest.jl) has them with fixed values.
-- **What is missing:** `readbytes!`, `read!`, `readavailable`, `bytesavailable`, `countlines`, `fd`, the other types of numbers and `Char` in `read(file, Type)`, and the keyword `lock` of `open`.
+- **What is missing:** `readbytes!`, `read!`, `countlines`, `fd`, the other types of numbers and `Char` in `read(file, Type)`, and the keyword `lock` of `open`.
 
 ### A new file that nobody needs later
 
@@ -1539,12 +1545,19 @@ end
 | a `Char`, a `Symbol` | those of its text |
 | a number | the bytes that it has in memory, the lowest one first. `write(io, 1)` writes 8 bytes. |
 | a `Bool` | one byte, 0 or 1 |
-| a `Vector` of numbers | those of each number |
+| a list or a matrix of numbers, a view, a range, an own list type | those of each number |
+| a list of `Bool` | one byte for each item |
+| a list of `Char` | 4 bytes for each item, which are those of its place in the memory and not those of its text |
+| a `BitVector`, a `BitMatrix` | 8 bytes for each 64 flags |
+| another stream | all bytes that it still has |
 | several values | those of each value, one after the other |
 
 - **An own type below `IO`** needs only a `write` of a byte, and gets all of these.
 - **`flush(io)`** gives `nothing` for an `IOBuffer` and for an own type, and a program can add a method for its own type. For an `IOContext` it is an error, because the library does not know the output inside. In Julia, it reaches this output. So call `flush` with the output itself.
-- **What is missing:** a `write` of a struct, of a `Vector{Bool}` or a `Vector{Char}`, and of a tuple.
+- **An own type below `IO` that a `write` reads** needs an `eof` and a `readavailable`, as in Julia.
+- **An own list type** needs only its `size` and its `getindex` ([decision 415](../../design/architecture-decisions.md#415-write-takes-each-list)). Its items can have each type of the table. A list with another type of items, such as
+  `Any[]` or `["a"]`, throws the error of Julia.
+- **What is missing:** a `write` of a struct, of a tuple, and of a list of these. The run ends with a message that names the missing form.
 
 ### The standard streams
 
@@ -1907,7 +1920,7 @@ These tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.
 [AddedItemsTest.jl](../../../test/AddedItemsTest.jl) and [PrependedItemsTest.jl](../../../test/PrependedItemsTest.jl) for the items of each collection that `append!` and `prepend!` add,
 [SeveralAddedItemsTest.jl](../../../test/SeveralAddedItemsTest.jl) for several collections and items in one call of `append!`, `prepend!` and `pushfirst!`,
 [DeepCopyTest.jl](../../../test/DeepCopyTest.jl) and [DeepCopyStructTest.jl](../../../test/DeepCopyStructTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form,
-[EscapeFunctionTest.jl](../../../test/EscapeFunctionTest.jl) for the marks before the special characters of a text, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ComposedPrintTest.jl](../../../test/ComposedPrintTest.jl) for the text of `f ∘ g` and `!f`, [NewestMethodTest.jl](../../../test/NewestMethodTest.jl) for `invokelatest`, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, [DateTest.jl](../../../test/DateTest.jl) for days and moments, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
+[EscapeFunctionTest.jl](../../../test/EscapeFunctionTest.jl) for the marks before the special characters of a text, [OperatorFunctionTest.jl](../../../test/OperatorFunctionTest.jl) for the operators and their classes, [ComposedPrintTest.jl](../../../test/ComposedPrintTest.jl) for the text of `f ∘ g` and `!f`, [NewestMethodTest.jl](../../../test/NewestMethodTest.jl) for `invokelatest`, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, [DateTest.jl](../../../test/DateTest.jl) for days and moments, [DateTextTest.jl](../../../test/DateTextTest.jl) for their texts with a format, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
 values for each function of an angle.
 
 [PatternTest.jl](../../../test/PatternTest.jl) compares the regular expressions with stock Julia: 100 patterns of the editor with 102 texts each, 4,000 random patterns with 8 texts each, and wrong patterns.

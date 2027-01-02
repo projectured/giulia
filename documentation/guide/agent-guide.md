@@ -74,6 +74,8 @@ store/giulia help [<command>]
 | see which changes can affect the result of a function | `store/giulia compare main agent-a --reached-by get_total` |
 | list the older versions of a definition, and read one | `store/giulia versions agent-a get_total`, `store/giulia show agent-a get_total --version 2` |
 
+The field `callers` in the output of `show` and `set` leaves out a method with a type parameter that no function calls yet; `store/giulia uses agent-a get_total` gives the complete list.
+
 ## Change
 
 ```
@@ -156,7 +158,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   The answer of `set` does not show what a test prints. `explain` shows it for a test that does not pass, and `evaluate` for every call.
 - The library has `isempty`, `startswith`, `endswith`, `occursin`, `join`, `repeat`, `lowercase`, `uppercase`, `lpad` and `rpad` for texts, and `max`, `min`, `clamp`, `abs`, `sign`,
   `mod`, `floor` and `ceil` for numbers. If `store/giulia list agent-a` does not show the group `library/text.gl`, add the library with two commands, where `<giulia>` is the clone of Giulia that contains this guide:
-  `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`. The first command can take one to two minutes, and prints a long list of old commits under `skipped`;
+  `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`. The first command can take about one minute, and prints a long list of old commits under `skipped`;
   ignore the list.
 - `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)` and `parse(Int, part)`.
   `strip`, `replace` and `findfirst` work as in Julia.
@@ -188,4 +190,5 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - To call a C library, write `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
   `unsafe_string` read and write C memory, and a wrong address stops the run. A test that writes there needs `declares(outside_effect)`.
   `Ref` comes from the library: pass `count = Ref{Cint}(0)` where C expects a `Ptr{Cint}` to write to, and read the value with `count[]`.
+  For an address inside an array, use `pointer(items, index)` from the library, and keep the array alive while the address is in use: `GC.@preserve items f(pointer(items, index))`.
 - A comment above a definition belongs to it, and the store keeps it.

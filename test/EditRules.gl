@@ -122,6 +122,7 @@ mutable struct EditCounts
     with_errors::Int                         # the edits that bring an error
     new_needs::Int                           # of these, those where code had its error before the edit and the program did not need it
     searches::Int                            # the edits whose errors need a search over the whole program
+    kept_searches::Int                       # the results of such a search that were still there and that a new search checked
 end
 
 function draw_place!(state::Vector{UInt64}, count::Int)::Int
@@ -193,7 +194,7 @@ function compare_edit!(server::TestServer, counts::EditCounts, text::String, fou
     newest = store_program!(edited, [number], changes, BoundProgram[])
     broken = Int[]
     divide_definitions!(broken, Int[], list_error_definitions(edited), before)
-    if edited.program.store.needed_slots.change_count == edited.program.change_count
+    if edited.program.store.needed_slots.state == SLOTS_KNOWN
         counts.searches = counts.searches + 1
     end
     old_faults = list_known_faults(open_program(store, number))
@@ -271,7 +272,7 @@ function compare_kept_slots!(counts::EditCounts, seed::Int, count::Int)::String
     holder.socket = 0                        # a holder in a server has a socket, and then a request leaves its program in the holder
     number = find_branch(store, "main")
     take_held_program!(holder, open_program(store, number), number)
-    difference = find_slots_difference(holder.programs[1])
+    difference = find_slots_difference(counts, holder.programs[1])
     index = 0
     while index < count && difference == ""
         index = index + 1
@@ -301,7 +302,7 @@ function compare_kept_slots!(counts::EditCounts, seed::Int, count::Int)::String
             counts.edits = counts.edits + 1
             number = newest
             take_held_program!(holder, holder.programs[1], number)
-            difference = find_slots_difference(holder.programs[1])
+            difference = find_slots_difference(counts, holder.programs[1])
         end
         if length(list_faults(holder.programs[1])) > 0
             counts.with_errors = counts.with_errors + 1
@@ -315,9 +316,43 @@ function compare_kept_slots!(counts::EditCounts, seed::Int, count::Int)::String
     return difference
 end
 
+# Whether the two searches over the whole program that the memory keeps give the slots of new ones. They stay from the request before, or from the start of this function, when only questions came that they did not
+# read. So the callers of each method come first, because they ask many such questions.
+function has_kept_searches(counts::EditCounts, program::Program)::Bool
+    needed = program.store.needed_slots
+    checked = program.store.checked_slots
+    for is_last in [false, true]
+        if needed.state == SLOTS_KNOWN
+            counts.kept_searches = counts.kept_searches + 1
+            if !has_same_values(needed.slots, find_needed_slots!(program))
+                return false
+            end
+        end
+        if checked.state == SLOTS_KNOWN
+            counts.kept_searches = counts.kept_searches + 1
+            if !has_same_values(checked.slots, find_checked_slots!(program))
+                return false
+            end
+        end
+        if !is_last
+            keep_made_slots!(needed, program, false)
+            keep_made_slots!(checked, program, true)
+            for group in read_lines(program, ask(program, ASK_METHOD_GROUPS, NAME_MODULE))
+                for method in read_lines(program, ask(program, ASK_GROUP_METHODS, group))
+                    find_method_callers!(make_reached_lists(program), method)
+                end
+            end
+        end
+    end
+    return true
+end
+
 # What the tables of a program change in the searches for the needed codes and for the functions that an error stops, or "".
-function find_slots_difference(bound::BoundProgram)::String
+function find_slots_difference(counts::EditCounts, bound::BoundProgram)::String
     program = bound.program
+    if !has_kept_searches(counts, program)
+        return "a kept search that is not the same as a new one"
+    end
     faults = list_faults(bound)
     needed = find_needed_slots!(program)
     stopped = compute_obstacles(bound, faults).error_slots
@@ -354,8 +389,10 @@ function find_slots_difference(bound::BoundProgram)::String
                     return combine_texts([show_name(bound, slot), " needs also ", show_name(bound, called)])
                 end
             end
-            if calls.obstacle != 0 && is_exact_slot(program.names, calls.obstacle) && !has_number(listed, calls.obstacle)
-                return combine_texts([show_name(bound, slot), " needs also the code that blocks it, ", show_name(bound, calls.obstacle)])
+            for obstacle in calls.obstacles
+                if is_exact_slot(program.names, obstacle) && !has_number(listed, obstacle)
+                    return combine_texts([show_name(bound, slot), " needs also the code that blocks it, ", show_name(bound, obstacle)])
+                end
             end
         end
     end

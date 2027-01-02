@@ -6,7 +6,7 @@ load_helpers("LibraryCalls")
 
 const DATE_LIBRARY = CALL_LIBRARY * read_groups("clock.gl", "date.gl")
 const DATE_HEAD = """
-    using Dates: Dates, AbstractDateTime, AbstractTime, Date, DatePeriod, DateTime, Day, Hour, Millisecond, Minute, Month, Period, Second, TimePeriod, TimeType, UTC, Week, Year
+    using Dates: Dates, AbstractDateTime, AbstractTime, Date, DateFormat, DatePeriod, DateTime, Day, Hour, Millisecond, Minute, Month, Period, Second, TimePeriod, TimeType, UTC, Week, Year
     using Dates: UTD, UTM, datetime2unix, day, dayofweek, days, daysinmonth, firstdayofweek, format, hour, isleapyear, millisecond, minute, month, now, second, totaldays, unix2datetime, value, year, yearmonthday
     # `format` writes the sign of a negative year since Julia 1.14.0-rc2. An older Julia gets this method, so that each Julia gives the texts of the newest one.
     format(Date(-4), "yyyy") == "-0004" || @eval function Dates.format(io, part::Dates.DatePart{'y'}, time)
@@ -14,6 +14,11 @@ const DATE_HEAD = """
         print(io, year(time) < 0 ? "-" : "", last(digits, part.width))
     end
     """
+
+"The bodies with another result than in stock Julia. `functions` are the functions that they call. Julia writes a name of a package with its module, as `Dates.Date(\"2026-11-24\")`, and Giulia has no modules. The message of an `InexactError` has another form."
+compare_dates(functions, bodies) = compare_bodies(DATE_LIBRARY, functions, bodies; julia_head = DATE_HEAD, forget = text -> replace(text, "Dates." => "", r"InexactError: .*" => "InexactError"))
+"A body that joins the texts of a call for each value of a list. `names` are the names of a value in the call."
+write_loop(call, names, list) = "lines = String[]\nfor $names in $list\n    push!(lines, $call)\nend\nreturn join(lines, \"\\n\")"
 
 # A call has a line for each time: the kind of the line, and its arguments with a `\1` between them. The result has a `\2` between the results of the lines.
 const DATE_PROGRAM = """
@@ -68,6 +73,13 @@ const DATE_PROGRAM = """
             return string(format(moment, format_text), " ", format(Date(moment), format_text))
         elseif kind == "write moment"
             return format(DateTime(UTM(parse(Int, first))), format_text)
+        elseif kind == "write with a form"
+            form = DateFormat(format_text)
+            return string(form, " ", format(DateTime(UTM(parse(Int, first))), form))
+        elseif kind == "read day with a form"
+            return string(Date(first, DateFormat(format_text)))
+        elseif kind == "read moment with a form"
+            return string(DateTime(first, DateFormat(format_text)))
         elseif kind == "read day"
             if format_text == ""
                 return string(Date(first))
@@ -164,13 +176,15 @@ end
 
 "A line with a time and a format, or with a text. `day_formats` and `moment_formats` are the formats that it can have."
 function draw_time_text_line(random, day_formats, moment_formats)
-    number, choice = draw_moment_number(random), rand(random, 1:5)
+    number, choice = draw_moment_number(random), rand(random, 1:8)
     moment = Dates.DateTime(Dates.UTM(number))
     choice == 1 && return ("write", number, rand(random, day_formats))
     choice == 2 && return ("write moment", number, rand(random, moment_formats))
     choice == 3 && return (rand(random, ("read day", "read moment")), spoil_text(random, string(rand(random, Bool) ? moment : Dates.Date(moment))), "")
-    format = rand(random, choice == 4 ? day_formats : moment_formats)
-    return (choice == 4 ? "read day" : "read moment", spoil_text(random, Dates.format(moment, format)), format)
+    choice == 6 && return ("write with a form", number, rand(random, moment_formats))
+    format = rand(random, choice in (4, 7) ? day_formats : moment_formats)
+    kind = (choice in (4, 7) ? "read day" : "read moment") * (choice > 5 ? " with a form" : "")
+    return (kind, spoil_text(random, Dates.format(moment, format)), format)
 end
 
 "Run `count` random lines of each kind in Giulia and in stock Julia, and return the number of the lines, and of those with another result."

@@ -72,6 +72,9 @@ git add -A && git commit
 - **A commit can have a program that the store has already,** because it saved it. This is the one with the same hash that was made from the programs of all parents.
 - **Only the files that differ are read.** Then the compiler prints the new program, and compares its files with those of the commit. When another file differs, because a name in it
   means another thing now, the load reads this file too. So each load ends with equal files, or it is refused.
+- **A commit with the files of its parent gets the program of this parent.** In a repository with other files, most commits are such ones. The load reads only the object of the folder from git for
+  them, and needs no process of its own. A commit whose files are no program stays apart: each commit behind it with the same files is in `skipped` too, with the same reason. The load compiles such
+  files again only after it made another program, because the files can be this program.
 - **A long number can go to another thing.** Two stores can give the same long number to different things, such as a method and a field, and a merge of git then has a file `numbers` with it. The load
   reads all files of such a commit, and nothing of the old program stays but the places.
 - **A long number belongs to one definition.** When the file `numbers` gives one to two definitions, the load is refused and names the number and both. It happens when two servers with the same
@@ -200,7 +203,7 @@ A fault of git refuses no move. The branch moves, its entry waits, and the answe
 | [BranchSetting.gl](../../../server/BranchSetting.gl) | `branch-settings` and `branches` |
 | [Sha1.gl](../../../server/Sha1.gl) | the number that git gives to a file, so the server knows which files differ |
 
-The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../test/LoadTest.jl), [SavedOriginsTest.jl](../../../test/SavedOriginsTest.jl) and
+The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../test/LoadTest.jl), [LoadServerTest.jl](../../../test/LoadServerTest.jl), [SavedOriginsTest.jl](../../../test/SavedOriginsTest.jl) and
 [GitBranchTest.jl](../../../test/GitBranchTest.jl), and the random comparisons `loads`, `exchange`, `git-merges` and `git-moves`
 ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
@@ -225,5 +228,5 @@ The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../t
 - A hook of git that does not end stops the moves of the branch.
 - When somebody kills git in the middle, git can leave a file `fast_import_crash_<number>` in the repository. Nobody deletes it.
 - **`load` takes only files with the text that this version of Giulia writes.** An older version can write a definition in another way, such as `div(a, b)` for `a ÷ b`. The new version then says that another program
-  would come from the file. To change such files, load them with the older version, and save the branch with the new one from the same store.
+  would come from the file, and it shows the first other line of each of the first three files, as the file has it and as this version writes it. To change such files, load them with the older version, and save the branch with the new one from the same store.
 - The files `numbers` and `hash` change in many commits, so a person who reads a commit sees them beside the definitions.

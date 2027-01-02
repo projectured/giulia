@@ -2,7 +2,7 @@
 
 using Giulia: run_branch_tests!
 
-load_helpers("Example", "KeptObjects", "NamedProgram", "QuestionComparison", "ServerUse")
+load_helpers("CircleComparison", "Example", "KeptObjects", "NamedProgram", "QuestionComparison", "ServerUse")
 
 "What a change made the system do: the functions that it analysed and compiled, and the tests that it ran."
 function run_change!(change, server)
@@ -318,6 +318,38 @@ const TYPES_TO_EDIT = [
         @test last(answers) != answers[end-1]
     end
     @test last(answers) == first(answers) && length(first(answers)) == 4 && all(answer -> answer[3] == [] && answer[4] != "", first(answers))
+end
+
+# The edit gives `find_place` a call that can select each of the three methods, and two of them call `find_place`. So all four functions wait for each other then, and only one of them has another text.
+# In the first programs, nothing is in a circle before the edit. In the others, the method for an `Apple` calls itself before it, and its circle becomes larger. `find_part` has the same call and is in
+# no circle, so the program has an answer about the call before the edit.
+@testset "an edit puts each function that waits for itself into the circle, in each order of the questions" begin
+    names = ["Apple", "Berry", "Cherry", "find_place"]
+    call, call_of_place = "return use_rule(get_rule(place), place, number)", "return find_place(place, number)"
+    make_rule(name, body) = "function use_rule(rule::$name, place, number)\n    $body\nend\n"
+    make_place(body) = "function find_place(place, number)\n    $body\nend\n"
+    orders = [[names[place] for place in places] for places in Iterators.product(1:4, 1:4, 1:4, 1:4) if allunique(places)]
+    @test length(orders) == 24
+    for body in (call_of_place, call), caller in ("", "function find_part(place, number)::Any\n    $call\nend\n")
+        text = CIRCLE_START * make_rule("Apple", body) * make_rule("Berry", call_of_place) * make_rule("Cherry", call_of_place) * caller
+        program = ask_about(text * make_place(call))
+        expected = find_circle_errors(program, names)
+        free_program!(program)
+        @test first.(expected) == names
+        for asked in (String[], names)
+            wrong = filter(orders) do order
+                program = ask_about(text * make_place("return 1"))
+                find_circle_errors(program, asked)
+                # The first update after the first answers looks at each question again. So the edit comes after it, as in a program with older edits.
+                Compiler.update_program!(program)
+                edit_circle!(program, make_place(call))
+                found = find_circle_errors(program, order)
+                free_program!(program)
+                return found != expected
+            end
+            @test isempty(wrong)
+        end
+    end
 end
 
 @testset "an edit makes a list of the methods that can fit a call again only when it can change the list" begin

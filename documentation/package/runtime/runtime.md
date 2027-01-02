@@ -138,8 +138,9 @@ description has the supertypes of its type, so a program where a struct has anot
 process reads the block that the compiler wrote: a method fits when it accepts the type at each place, and the method wins that accepts fewer
 types than each other one that fits ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When no method fits, or two fit without a winner, the process gives
 a function of its own in place of the method. The code calls it with the values, as it calls a method, and the function throws the `MethodError` with these values and with a reason that
-names the call and the methods. So a call that finds its method pays nothing for the values of the exception. Without a winner, these are the first two methods that fit and that no other method that fits beats, as
-the compiler names them for exact types. The code of an executable asks for a selection only when its own tests of the types find no method
+names the call and the methods. So a call that finds its method pays nothing for the values of the exception. Without a winner, these are all methods that fit and that no other method that fits beats, in the order of their names, as
+the compiler names them for exact types. A block with the long numbers of the things has no names, so the reason has the marks of a list then, and the server makes the order when it writes the names. When the
+names need more than about 3,800 bytes, the reason has the count of the methods that it does not name. The code of an executable asks for a selection only when its own tests of the types find no method
 ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
 
@@ -231,7 +232,9 @@ with the name `Box` looks: the calls of its values, the limits of the type param
 - **The table of the program has room** for 65,536 made types behind the slots. The system gives a page of this room only when the process writes it. The next type ends the run as a limit of the language.
 - **The names of the made types have at most 16 MB together,** because the name of `Two{T,T}` is two times as long as that of `T`, and the memory of these names is outside of the memory limit of a run. The name that
   passes this limit ends the run in the same way. The reason says which of the two limits it is: "the run made more than 65536 types" or "the run made types whose names have more than 16 MB".
-- **A type parameter outside of its limit** stops the run with "not in the language yet", where Julia throws a `TypeError`.
+- **A type parameter outside of its limit** throws the `TypeError` of Julia (`throw_limit_error`). The new types of this work go before the throw, so a program that throws it again and again makes no more types. Julia puts
+  a `TypeVar` into the field `expected`. Giulia has no `TypeVar`, and a program can not read this field. So a type that has only the name `T<:Item` stands there for the print, and equal names have one number. A new type in
+  the field `got` is such a type too.
 - **A made type stays** until the process ends. Only a run whose program never changes can make one: that of a test, of a call, of a profile and of an executable. The run of a program with `giulia run`
   and a request of an instance end there with "not in the language yet", and the request changes no variable.
 - **A version of a program with [new code](../parser/run-code.md#how-it-works) can name a type that the run made before,** for example in a new method `(wrap::Wrap{Float64})(size)`. The type keeps its number and its first description, and

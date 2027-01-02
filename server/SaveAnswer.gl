@@ -144,7 +144,7 @@ function compute_list_hash(names::Vector{String}, hashes::Vector{String})
 end
 
 function is_program_file(name::String)
-    return ends_with(name, ".gl") || name == NUMBERS_FILE || name == ORIGINS_FILE || name == HASH_FILE
+    return has_group_ending(name) || name == NUMBERS_FILE || name == ORIGINS_FILE || name == HASH_FILE
 end
 
 # Add the files of an open folder that belong to a program, with `start` before their names. A folder such as `.git` has none, and a folder that is a link is none of the save.

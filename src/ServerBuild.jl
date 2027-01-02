@@ -95,6 +95,7 @@ function write_server(folder::String)
     write_slot_names(table_bytes, [type_names; block_names; field_names; call_names])
     write_file!(joinpath(folder, "seed", "code"), code)
     write_file!(joinpath(folder, "seed", "table"), take!(table_bytes))
+    write_file!(joinpath(folder, "seed", "llvm-version"), codeunits(string(get_llvm_version())))
     block_source = bytes2hex(sha256(join(read(joinpath(ROOT_FOLDER, name), String) for name in BLOCK_FILES)))
     # The tests never start the server of a clone from this seed, so it names the build as its maker.
     head = "program $(bytes2hex(sha256(source)))\nmaker the build of the tests\nblocks $block_source\n"

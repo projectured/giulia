@@ -123,20 +123,24 @@ function check_listed_name!(checker::FunctionChecker, node::Node)
     if node.name == 0 || is_language_name(node.name) || names_unknown_type(names, node.name) || length(list_methods(program, node.name)) > 0
         return true
     elseif stands_for_type(program, node.name) && is_wrong_type(program, node.name)
-        set_obstacle!(checker, node.name, node)
+        add_obstacle!(checker, node.name, node)
     else
         add_missing_function!(checker, node, get_slot!(names, node.name, [make_repeated_part(names, NAME_ANY)]))
     end
     return false
 end
 
-# The type of a tuple with names without the closures of its parts.
+# The type of a tuple with names without the closures of its parts. A type of values whose types only the run knows stays one.
 function hide_part_closures(names::TextTable, type::Int)
     types = Int[]
     for part in get_part_types(names, type)
         push!(types, hide_closure_type(names, part))
     end
-    return make_named_tuple_type(names, get_part_names(names, type), make_tuple_type(names, types))
+    parts = make_tuple_type(names, types)
+    if has_parts_limit(names, type)
+        parts = make_limit(names, parts)
+    end
+    return make_named_tuple_type(names, get_part_names(names, type), parts)
 end
 
 # The call that a slot stands for: `count_cells(String, Cell; width::Int)` for `spread count_cells(Tuple{String,Cell}; width::Int)`.
@@ -413,8 +417,8 @@ function can_end_without_value(program::Program, slot::Int)::Bool
     return length(methods) == 0
 end
 
-# The methods that the call with all values in a slot `default f(Int)` can select. Only the check of this call knows the types of the default values, and each one
-# fits the written type of its argument.
+# The methods that the call with all values in a slot `default f(Int)` can select. Only the check of this call knows the types of the default values. A literal fits the written type of its argument. Each
+# other default value can have an open type, and then the run can select a method with another type at this place.
 function list_methods_of_default_values(program::Program, slot::Int)
     names = program.names
     call = get_general_slot(names, get_positional_slot(names, slot))
@@ -423,6 +427,12 @@ function list_methods_of_default_values(program::Program, slot::Int)
         return Int[]
     end
     types = copy_first_types(find_widest_types(program, method), count_fixed_arguments(names, get_slot_types(names, method)))
+    arguments = ask_tree(program, method).children[1].children
+    for index in (length(get_slot_types(names, call)) + 1):length(types)
+        if !is_literal(get_argument(arguments[index]).children[2])
+            types[index] = NAME_ANY
+        end
+    end
     return find_possible_methods(program, get_slot!(names, find_method_name(program, call), types))
 end
 
@@ -597,21 +607,28 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
             push!(counted, make_winner_stop(program, combine_texts(["the call ", get_text(names, get_positional_slot(names, slot))]), selected))
         elseif can_have_method || find_language_method(names, name, types) != LANGUAGE_NONE
             fitting = find_possible_methods(program, slot)
+            chosen = fitting
+            if length(selected) == 1
+                # The types select this method, so the keywords of the others mean nothing for this count.
+                chosen = selected
+            end
             push!(counts, count)
-            push!(throwing, throw_for_keywords(program, fitting))
+            push!(throwing, throw_for_keywords(program, chosen))
             push!(counted, make_part_call(program, call, count))
             add_numbers!(called, fitting)
         end
     end
-    methods = list_repeated_methods(program, opened, parts)
+    methods = sort_methods(program, list_repeated_methods(program, opened, parts))
+    codes = Int[]                            # the slot that the tree calls for each of the methods
     for method in methods
-        if has_type_parameters(ask_tree(program, method)) || takes_named_type(names, get_method_types(program, method))
+        code = find_braces_code(program, name, method)
+        push!(codes, code)
+        if code == method && has_type_parameters(ask_tree(program, method)) || takes_named_type(names, get_method_types(program, code))
             return make_node(NODE_OTHER, get_number!(names, combine_texts(["the call of ", get_text(names, method),
                 " with a list whose count only the run knows is not in the language yet: the method has a type parameter or an argument for one type"])), Node[])
         end
     end
-    methods = sort_methods(program, methods)
-    add_numbers!(called, methods)
+    add_numbers!(called, codes)
     is_certain = have_certain_ends(program, opened, called)
     gives_value = is_certain || have_results(program, called)
     for method in methods
@@ -636,13 +653,13 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
         push!(statements, make_node(NODE_IF, 0, [test, make_last_block(counted[index], gives_value), make_node(NODE_BLOCK, 0, Node[])]))
     end
     for index in 1:length(methods)
-        body = make_last_block(make_body_call(program, call, opened, methods[index], can_fit && throwing[length(counts) + index]), gives_value)
-        body.children = join_nodes(make_rival_stops(program, methods, index), body.children)
-        if is_subtype(program, tuple_type, make_tuple_type(names, get_method_types(program, methods[index])))
+        body = make_last_block(make_body_call(program, call, opened, codes[index], can_fit && throwing[length(counts) + index]), gives_value)
+        body.children = join_nodes(make_rival_stops(program, methods, codes, index), body.children)
+        if is_subtype(program, tuple_type, make_tuple_type(names, get_method_types(program, codes[index])))
             # Each list that is left fits this method.
             return make_list_call_tree(names, is_certain, make_spread_arguments(names, call, tuple_type), join_nodes(statements, body.children))
         end
-        push!(statements, make_node(NODE_IF, 0, [make_list_test(program, methods[index]), body, make_node(NODE_BLOCK, 0, Node[])]))
+        push!(statements, make_node(NODE_IF, 0, [make_list_test(program, codes[index]), body, make_node(NODE_BLOCK, 0, Node[])]))
     end
     open_types = Int[]
     for type in parts.types
@@ -732,7 +749,7 @@ function make_push_tree(program::Program, call::Int, tuple_type::Int)
             taken = make_body_call(program, call, call, methods[index], false)
         end
         body = make_last_block(taken, gives_value)
-        body.children = join_nodes(make_rival_stops(program, methods, index), body.children)
+        body.children = join_nodes(make_rival_stops(program, methods, methods, index), body.children)
         if is_subtype(program, tuple_type, make_tuple_type(names, types))
             return make_list_call_tree(names, false, arguments, join_nodes(statements, body.children))
         end
@@ -943,7 +960,8 @@ function make_operator_tree(program::Program, call::Int, tuple_type::Int)
 end
 
 # The lines of such a text for a list with one value, which Julia gives back: a number, or for `|`, `&` and `xor` a whole number. `+(true)` is the `Int` 1, and `*` takes a text or a character too.
-# Julia also takes `missing` and some arrays there, and throws a `MethodError` for each other value. Here the run ends for all of them.
+# When a method of the program for one value can take the value, such as `*(length::Length)`, the last line calls it. Julia also takes `missing` and some arrays there, and throws a `MethodError`
+# for each other value. Without such a method, the run ends for all of them.
 function list_one_value_lines(program::Program, name::Int, type::Int)
     lines = String[]
     if name == NAME_PLUS && is_subtype(program, type, NAME_BOOL)
@@ -968,6 +986,10 @@ function list_one_value_lines(program::Program, name::Int, type::Int)
             end
         end
     end
+    if length(find_possible_methods(program, get_slot!(program.names, name, [type]))) > 0
+        push!(lines, combine_texts(["return (", get_text(program.names, name), ")(value)"]))
+        return lines
+    end
     push!(lines, combine_texts(["stop_at_missing_form(\"the call of `", get_text(program.names, name), "` with a list of one value that is no number is not in the language yet\")"]))
     return lines
 end
@@ -986,12 +1008,12 @@ function has_changed_value(program::Program, parts::TupleParts)::Bool
     return parts.repeated != 0 && !is_subtype(program, parts.repeated, element)
 end
 
-# The ends of the run for the methods that take the same list as the method at a place, where none wins.
-function make_rival_stops(program::Program, methods::Vector{Int}, index::Int)
+# The ends of the run for the methods that take the same list as the method at a place, where none wins. `codes` has the slot of each method whose types a test reads.
+function make_rival_stops(program::Program, methods::Vector{Int}, codes::Vector{Int}, index::Int)
     stops = Node[]
     for other in find_rivals(program, methods, index)
         stop = make_winner_stop(program, "a list", [methods[index], other])
-        push!(stops, make_node(NODE_IF, 0, [make_list_test(program, other), make_node(NODE_BLOCK, 0, [stop]), make_node(NODE_BLOCK, 0, Node[])]))
+        push!(stops, make_node(NODE_IF, 0, [make_list_test(program, codes[find_number_place(methods, other)]), make_node(NODE_BLOCK, 0, [stop]), make_node(NODE_BLOCK, 0, Node[])]))
     end
     return stops
 end
@@ -1026,7 +1048,7 @@ function make_winner_stop(program::Program, start::String, methods::Vector{Int})
     for method in methods
         push!(texts, get_text(program.names, get_shown_method(program.names, method)))
     end
-    stop = make_node(NODE_STOP, get_number!(program.names, combine_texts(["the language does not know which method Julia takes: ", start, " fits ", join_texts(texts, " and "),
+    stop = make_node(NODE_STOP, get_number!(program.names, combine_texts(["the language does not know which method Julia takes: ", start, " fits ", make_shown_list(texts, " and "),
         ", and none of them accepts fewer types"])), Node[])
     stop.target = STOP_NOT_YET
     return stop
@@ -1133,6 +1155,24 @@ function list_repeated_methods(program::Program, call::Int, parts::TupleParts)
         return keep_keyword_methods(program, methods)
     end
     return methods
+end
+
+# The code of a method for the types that the braces of a call give, as in `Shelf{Int}(items...)`, or the method itself when they do not give each type parameter.
+function find_braces_code(program::Program, name::Int, method::Int)
+    names = program.names
+    if !has_braces(names, name) || names_unknown_type(names, name)
+        return method
+    end
+    signature = ask_signature(program, method)
+    if length(signature.parameters) == 0
+        return method
+    end
+    made = MethodSignature([signature.types[length(signature.types)]], signature.parameters)
+    found = find_parameter_types(program, [get_vector_type(names, name)], made, Int[], false)
+    if length(found) == 0 || has_number(found, 0)
+        return method
+    end
+    return make_exact_slot(names, method, found)
 end
 
 # Whether a method has an argument such as `::Type{Int}`. In a tuple, the type of the value `Int` is `DataType`, so a test of the tuple does not find it.
@@ -1306,7 +1346,7 @@ function compute_spread_result_type(program::Program, slot::Int)
     answer = read_function_answer(program, text)
     if length(answer.error_messages) > 0
         return make_call_error([answer.error_messages[1]])
-    elseif answer.obstacle != 0
+    elseif length(answer.obstacles) > 0
         return ""
     elseif answer.result_type == NAME_NOTHING && is_spread_without_end(program, slot, tree, answer)
         return NEVER_RESULT

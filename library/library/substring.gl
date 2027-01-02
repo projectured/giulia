@@ -129,24 +129,40 @@ end
 
 function split₇₁₉₇ end
 
+# The byte where a character starts first in the bytes from `place` to `last` of a text, or 0. A byte below 128 is always a character of its own. Each other
+# character is compared where its first byte starts a character.
+function find_character_place₅₉₀₅₀(text::String, character::Char, place::Int, last::Int)::Int
+    is_byte = character <= Char(127)
+    first = is_byte ? UInt8(Int(character)) : codeunit(string(character), 1)
+    for next in place:last
+        if codeunit(text, next) == first &&
+           (is_byte || isvalid(text, next) && text[next] == character)
+            return next
+        end
+    end
+    return 0
+end
+
 # The parts of a text between the places of a character. With a `limit`, the last part has the rest of the text.
 function split₇₁₉₇(text::S, separator::Char; limit::Int = 0,
                    keepempty::Bool = true)::Vector{SubString{String}} where {S<:AbstractString}
+    part = SubString(text, 1)
+    whole = part.string
+    last = part.offset + part.ncodeunits
     parts = SubString{String}[]
-    first = 1
-    place = 1
-    while place <= ncodeunits(text) && length(parts) != limit - 1
-        next = nextind(text, place)
-        if text[place] == separator
-            if keepempty || first < place
-                push!(parts, SubString(text, first, prevind(text, place)))
-            end
-            first = next
+    first = part.offset + 1
+    while length(parts) != limit - 1
+        place = find_character_place(whole, separator, first, last)
+        if place == 0
+            break
         end
-        place = next
+        if keepempty || first < place
+            push!(parts, SubString(whole, first, prevind(whole, place)))
+        end
+        first = nextind(whole, place)
     end
-    if keepempty || first <= ncodeunits(text)
-        push!(parts, SubString(text, first, thisind(text, ncodeunits(text))))
+    if keepempty || first <= last
+        push!(parts, SubString(whole, first, thisind(whole, last)))
     end
     return parts
 end

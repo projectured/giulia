@@ -961,7 +961,8 @@ function read_set!₈₆₆₀(reader::PatternReader)::PatternNode
         throw_pattern_error("POSIX collating elements are not supported", next - 1)
     end
     maker = make_set_maker()
-    is_negated = peek_byte(reader) == 94
+    is_quoted = skip_quote_signs!(reader, false)
+    is_negated = !is_quoted && peek_byte(reader) == 94
     if is_negated
         reader.place = reader.place + 1
     end
@@ -970,39 +971,41 @@ function read_set!₈₆₆₀(reader::PatternReader)::PatternNode
     has_one_character = false
     names_line_end = reader.names_line_end
     while true
+        is_quoted = skip_quote_signs!(reader, is_quoted)
         if is_at_end(reader)
             throw_pattern_error("missing terminating ] for character class", reader.place - 1)
         end
         character = take_character!(reader)
-        if character == 93 && !is_first
+        if character == 93 && !is_first && !is_quoted
             break
         end
         is_first = false
         item_count = item_count + 1
-        if character == 91 && read_named_set!(reader, maker)
-            refuse_range_of_kinds!(reader)
+        if !is_quoted && character == 91 && read_named_set!(reader, maker)
+            is_quoted = skip_quote_signs!(reader, false)
+            refuse_range_of_kinds!(reader, is_quoted)
             continue
-        elseif character == 92
-            if has_next(reader, "Q") || has_next(reader, "E")
-                throw_missing_form("[\\Q")
-            end
+        elseif !is_quoted && character == 92
             character = read_set_escape!(reader)
             if character < 0
                 add_kinds!(maker, -character)
-                refuse_range_of_kinds!(reader)
+                is_quoted = skip_quote_signs!(reader, false)
+                refuse_range_of_kinds!(reader, is_quoted)
                 continue
             end
         end
         last = character
-        if starts_range(reader)
+        is_quoted = skip_quote_signs!(reader, is_quoted)
+        if !is_quoted && starts_range(reader)
             reader.place = reader.place + 1
+            is_quoted = skip_quote_signs!(reader, false)
             last = take_character!(reader)
-            if last == 92
+            if !is_quoted && last == 92
                 last = read_set_escape!(reader)
                 if last < 0
                     throw_pattern_error("invalid range in character class", reader.place - 1)
                 end
-            elseif last == 91 && find_named_set(reader)[2] > 0
+            elseif !is_quoted && last == 91 && find_named_set(reader)[2] > 0
                 throw_pattern_error("invalid range in character class",
                                     find_named_set(reader)[2] - 1)
             end
@@ -1022,10 +1025,26 @@ function read_set!₈₆₆₀(reader::PatternReader)::PatternNode
     return add_set!(reader, maker, is_negated)
 end
 
-# Whether a `-` stands here that makes a range with the character behind it.
+# Go past each `\E` and each `\Q` here, which are no characters of a set, and return whether the next character stands between the two. A `\Q` between them is text.
+function skip_quote_signs!₅₉₁₂₀(reader::PatternReader, is_quoted::Bool)::Bool
+    while has_next(reader, "\\E") || !is_quoted && has_next(reader, "\\Q")
+        is_quoted = has_next(reader, "\\Q")
+        reader.place = reader.place + 2
+    end
+    return is_quoted
+end
+
+# Whether a `-` stands here that makes a range with the character behind it. A `]` between `\Q` and `\E` is such a character too.
 function starts_range₈₅₆₇(reader::PatternReader)::Bool
-    return peek_byte(reader) == 45 && peek_byte(reader, 1) != 93 &&
-           reader.place < ncodeunits(reader.text)
+    if peek_byte(reader) != 45
+        return false
+    end
+    start = reader.place
+    reader.place = start + 1
+    is_quoted = skip_quote_signs!(reader, false)
+    has_end = !is_at_end(reader) && (is_quoted || peek_byte(reader) != 93)
+    reader.place = start
+    return has_end
 end
 
 # The character of an escape in a set, or the kinds of a class such as `\w` with a minus before them.
@@ -1620,11 +1639,12 @@ function note_character!₅₅₄₂₆(reader::PatternReader, character::Int)::
 end
 
 # Throws when a range starts behind characters such as `\w`, which can not be the start of one. A wrong escape behind the `-` has its own error.
-function refuse_range_of_kinds!₅₅₄₂₇(reader::PatternReader)::Nothing
-    if starts_range(reader)
+function refuse_range_of_kinds!₅₅₄₂₇(reader::PatternReader, is_quoted::Bool)::Nothing
+    if !is_quoted && starts_range(reader)
         offset = reader.place
-        if has_next(reader, "-\\") && !has_next(reader, "-\\Q") && !has_next(reader, "-\\E")
-            reader.place = reader.place + 2
+        reader.place = offset + 1
+        if !skip_quote_signs!(reader, false) && has_next(reader, "\\")
+            reader.place = reader.place + 1
             read_set_escape!(reader)
         end
         throw_pattern_error("invalid range in character class", offset)

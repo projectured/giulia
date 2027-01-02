@@ -578,6 +578,10 @@ function ntuple₈₃₀₈(make::F, count::Int)::Tuple where {F}
     return (results...,)
 end
 
+function ntuple₈₃₀₈(make::F, ::Val{N})::Tuple where {F, N}
+    return ntuple(make, N)
+end
+
 # The values of `NTuple{4,UInt8}(values)`, which the call then converts to the type: the first ones of a collection, and all of a tuple, whose count must be right.
 function Base.NTuple(::Type{T}, values::V, count::Int)::Tuple where {T, V<:Union{NamedTuple,Tuple}}
     return (values...,)

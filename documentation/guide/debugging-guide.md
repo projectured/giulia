@@ -49,7 +49,9 @@ Executables cannot be profiled yet ([profile.md](../package/runtime/profile.md#l
 | `the path of the store is too long: …`, exit status 100 | The path of the file `socket` in the store has more than 107 bytes, which is the limit of the system. | Start the store in a folder with a shorter path. |
 | `another server has this store open` | You started a second server for the same store. | Use the one that is running. |
 | `the store has the form …` | The store belongs to another version of Giulia. | See [setup-guide.md](setup-guide.md#a-store-of-another-version). |
+| `this version of Giulia can not read the definition …` | Another version of Giulia stored this program, and the current one rejects the definition. The message gives the line and the reason. | Open the store with the server it came with, or load the program into a new store. See [setup-guide.md](setup-guide.md#a-store-of-another-version). |
 | `the system has no library of LLVM …` | LLVM 20 to 23 is not installed. | Install it, or set `GIULIA_LLVM`. |
+| `LLVM … made the code of this store, and the system does not have this version any more. …` | The version of LLVM that the store uses was removed from the system. The server uses the newest version instead. | Nothing. The first requests take longer, because every function that they need is compiled again. |
 | a field without a name in a struct, such as `₀::Int` | The program in the store has no name for the field. | Find all such fields with `giulia list <branch> "₀"`. Send the whole struct again with `set`, starting from the newest program. Each field then gets its name and a new number. |
 
 A command that is not used correctly prints its page of the help. `giulia help <command>` prints the same page.

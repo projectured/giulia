@@ -218,7 +218,7 @@ end
 # The calls in the description of a type of values.
 function list_value_calls(program::Program, type::Int)
     names = program.names
-    if is_function_type(names, type) || is_own_type(names, type) && !is_union_type(names, type) && ask_tree_kind(program, type) != NODE_ABSTRACT_TYPE
+    if is_function_type(names, type) || is_own_type(names, type) && !is_union_type(names, type) && ask_type_kind(program, type) != NODE_ABSTRACT_TYPE
         return list_called_calls(program, type)
     end
     return Int[]
@@ -340,7 +340,7 @@ function add_method_question!(checker::FunctionChecker, words::Vector{String}, l
         for type in get_slot_types(names, call)
             push!(lists, "0")
         end
-    elseif find_question_obstacle(program, call) != 0
+    elseif length(list_question_obstacles(program, call)) > 0
         push!(words, "0")
         push!(words, make_number_text(TAKES_AFTER_ERROR))
     else
@@ -361,7 +361,7 @@ function add_method_question!(checker::FunctionChecker, words::Vector{String}, l
         has_keyword = has_keyword || has_keywords(tree)
         add_keyword_names!(names, texts, tree)
     end
-    if !has_keyword || find_question_obstacle(program, call) != 0
+    if !has_keyword || length(list_question_obstacles(program, call)) > 0
         push!(words, "0")
         push!(words, "0")
         return

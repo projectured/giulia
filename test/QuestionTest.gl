@@ -109,7 +109,7 @@ function describe_checked_edit(program::Program, text::String)::String
         check = check_definition(program, definition)
         if !is_valid_check(check)
             if length(check.errors) == 0
-                push!(errors, describe_slot_error(make_blocked_slot(check.slot, check.blocked_by)))
+                push!(errors, describe_slot_error(make_blocked_slot(check.slot, join_texts(check.blocked_by, ", "))))
             end
             for found in check.errors
                 push!(errors, describe_slot_error(SlotError(check.slot, found.line, found.message)))
@@ -3491,13 +3491,13 @@ function test_question_comparison_of_a_record_looks_at_the_functions_of_the_comp
     try_answer!(program, parts)
     record = [get_question!(program, ASK_BODY, get_number!(program.names, "waits(Int)")), 0, parts, program.questions[parts].answer]
     # The same functions: the comparison asks the first question of the record, which has no answer yet.
-    if compare_reads!(program, make_open_question(1), record) != record[1]
+    if compare_reads!(program, make_open_question(1, 1), record) != record[1]
         return false
     end
     # Another version of a function: the record does not fit, and the comparison asks none of its questions.
     set_input!(program, ASK_COMPILER_PART, part, "2")
     update_program!(program)
-    return compare_reads!(program, make_open_question(1), record) == READS_DIFFER
+    return compare_reads!(program, make_open_question(1, 1), record) == READS_DIFFER
 end
 
 # A question with many reads
@@ -3519,7 +3519,7 @@ function test_question_comparison_continues_at_the_read_without_an_answer()
     second_input = make_setting_question!(program, "second")
     third_input = make_setting_question!(program, "third")
     waits = get_question!(program, ASK_BODY, get_number!(program.names, "waits(Int)"))
-    open = make_open_question(waits)
+    open = make_open_question(waits, 1)
     record = [first_input, get_answer_number_of(program, first_input), waits, get_answer_number_of(program, second_input),
               third_input, get_answer_number_of(program, third_input)]
     stopped = compare_reads!(program, open, record)
@@ -3881,10 +3881,13 @@ function test_question_answer_from_a_circle_is_a_text_that_its_readers_can_read(
     return length(answer.error_messages) >= 0
 end
 
-# In a circle, the summary of `f` is missing, and the one of `h` is known by chance. A computation of the circle gets no answer about `h`, but it still reads the text of `h`.
+# In a circle, the summary of `f` is missing, and the one of `h` is known by chance. A computation of the circle gets no answer about `h`, but it still reads the text of `h`. When it asks both questions
+# together, it reads both, because an edit of `h` can put `h` into the circle. A later question about the summary of `g` comes from the answers before it, so the computation does not read it.
 function test_question_circle_uses_no_answer_of_a_chain_after_the_first_missing_one()
-    program = make_program_of_text("function f(x::Int)\n return h(x)\nend\nfunction h(x::Int)\n return x + 1\nend\n")
+    program = make_program_of_text("function f(x::Int)\n return h(x)\nend\nfunction h(x::Int)\n return x + 1\nend\nfunction g(x::Int)\n return x + 2\nend\n")
     names = [get_number!(program.names, "f(Int)"), get_number!(program.names, "h(Int)")]
+    later = get_number!(program.names, "g(Int)")
+    find_answer!(program, get_question!(program, ASK_SUMMARY, later))
     missing = get_question!(program, ASK_SUMMARY, names[1])
     known = get_question!(program, ASK_SUMMARY, names[2])
     source = get_question!(program, ASK_TREE, names[2])
@@ -3894,12 +3897,13 @@ function test_question_circle_uses_no_answer_of_a_chain_after_the_first_missing_
     program.worker.is_in_circle = true
     program.worker.needed = missing
     texts = ask_each(program, ASK_SUMMARY, names)
+    push!(texts, ask(program, ASK_SUMMARY, later))
     tree = ask(program, ASK_TREE, names[2])
     program.worker.needed = 0
     program.worker.is_in_circle = false
     text = ask(program, ASK_SUMMARY, names[2])
     reads = end_computation!(program)
-    return join_texts(texts, "") == "" && tree != "" && text != "" && length(program.worker.also_needed) == 0 && length(reads) == 2 && reads[1] == source && reads[2] == known
+    return join_texts(texts, "") == "" && tree != "" && text != "" && length(program.worker.also_needed) == 0 && length(reads) == 3 && reads[1] == missing && reads[2] == known && reads[3] == source
 end
 
 # The kind and the supertype of a definition are the ones of its whole tree
@@ -3935,6 +3939,206 @@ function test_question_kind_and_supertype_of_a_definition_are_those_of_its_whole
     return join_texts([supertypes[2], supertypes[3], supertypes[4], supertypes[5]], ", ") == "Any, Shape, Round, Any"
 end
 
+# Which checks an edit of a struct starts
+
+# The check of a method with a type parameter compares it with each other method of its function. So `get_kind(Type{<:Ring})` needs the supertype of `Disc`, and no field of it.
+const DISC_METHODS = """
+    abstract type Shape end
+    abstract type Round <: Shape end
+    struct Ring <: Round
+        size::Int
+    end
+    function get_kind(type::Type{<:Ring})
+        return 1
+    end
+    function get_kind(type::Type{<:Disc})
+        return 2
+    end
+    function measure(disc::Disc)
+        return disc.size
+    end
+    function make_disc()
+        return Disc(1)
+    end
+    """
+
+# The methods whose bodies the compiler checks after an edit gives a slot another text, in a program with `struct Disc <: Shape` and its field `size`.
+function list_checks_of_edit(slot::String, text::String)::String
+    program = make_program_of_text(combine_texts([DISC_METHODS, "struct Disc <: Shape\n    size::Int\nend\n"]))
+    edit_slot!(program, slot, text)
+    return describe_computed(program, ASK_BODY)
+end
+
+# A new field starts no check of a method that needs only the supertype of the struct, and it can stand at each place.
+function test_question_new_field_starts_only_the_checks_that_need_the_fields()
+    return list_checks_of_edit("Disc", "struct Disc <: Shape\n    size::Int\n    name::String\nend") == "get_kind(Type{<:Disc}), make_disc(), measure(Disc)" &&
+           list_checks_of_edit("Disc", "struct Disc <: Shape\n    name::String\n    size::Int\nend") == "get_kind(Type{<:Disc}), make_disc(), measure(Disc)"
+end
+
+# The result type and the whole answer of each method of a program.
+function describe_method_answers(program::Program)::String
+    texts = String[]
+    for method in list_all_methods(program)
+        push!(texts, combine_texts([method, "\n", get_answer_of(program, ASK_RESULT_TYPE, method), "\n", get_answer_of(program, ASK_FUNCTION, method)]))
+    end
+    return join_texts(texts, "\n\n")
+end
+
+const DISC_AS_TYPE = "abstract type Disc <: Shape\nend"
+const DISC_AS_FUNCTION = "function Disc()\n    return 1\nend"
+const DISC_AS_STRUCT = "struct Disc <: Shape\n    size::Int\nend"
+
+# Functions that use the name `Disc` as a type. None of them calls it, so nothing but the definition of the name says what it is.
+const DISC_USERS = """
+    abstract type Shape end
+    function is_disc(value)
+        return value isa Disc
+    end
+    function get_kind(type::Type{<:Shape})
+        return 1
+    end
+    function get_kind(type::Type{<:Disc})
+        return 2
+    end
+    function measure(disc::Disc)
+        return 3
+    end
+    function measure(shape::Shape)
+        return 4
+    end
+    function measure_shape(shape::Shape)
+        return measure(shape)
+    end
+    """
+
+# A function has no second answer for its name, so the answers that ask whether it is a type read its empty tree. When the name becomes a type, or a type becomes a function, each answer is that of a new program.
+function test_question_name_that_becomes_a_type_or_a_function()
+    with_type = make_program_of_text(combine_texts([DISC_USERS, DISC_AS_TYPE, "\n"]))
+    with_function = make_program_of_text(combine_texts([DISC_USERS, DISC_AS_FUNCTION, "\n"]))
+    type_answers = describe_method_answers(with_type)
+    function_answers = describe_method_answers(with_function)
+    edit_slot!(with_type, "Disc", "")
+    edit_slot!(with_type, "Disc()", DISC_AS_FUNCTION)
+    edit_slot!(with_function, "Disc()", "")
+    edit_slot!(with_function, "Disc", DISC_AS_TYPE)
+    return describe_method_answers(with_type) == function_answers && describe_method_answers(with_function) == type_answers && type_answers != function_answers
+end
+
+# The questions with two records that do not begin with the same question, one in each line. The store finds the records of a question by the first question that it read, so it would not find one of the two.
+function list_questions_with_two_first_reads(program::Program)::String
+    texts = String[]
+    for question in program.questions
+        first_read = 0
+        for record in question.records
+            if length(record.reads) > 0
+                if first_read != 0 && first_read != record.reads[1]
+                    push!(texts, combine_texts([make_number_text(question.kind), " ", get_text(program.names, question.name)]))
+                end
+                first_read = record.reads[1]
+            end
+        end
+    end
+    sort_texts!(texts)
+    return join_texts(texts, "\n")
+end
+
+# A name that is a type, a function and a type again. Each question begins with the same question in each of these programs, also the code for a call of the name
+# as a value, which asks first whether the name is a type.
+function test_question_begins_with_the_same_question_in_each_program()
+    program = make_program_of_text(combine_texts([DISC_USERS, DISC_AS_STRUCT, "\n"]))
+    answer_method_and_value_questions(program)
+    edit_slot!(program, "Disc", "")
+    edit_slot!(program, "Disc(Int)", "function Disc(size::Int)\n    return size\nend")
+    answer_method_and_value_questions(program)
+    edit_slot!(program, "Disc(Int)", "")
+    answer_method_and_value_questions(program)
+    edit_slot!(program, "Disc", DISC_AS_STRUCT)
+    answer_method_and_value_questions(program)
+    return list_questions_with_two_first_reads(program) == ""
+end
+
+function answer_method_and_value_questions(program::Program)
+    describe_method_answers(program)
+    get_answer_of(program, ASK_CODE, "called Disc(Any)")
+end
+
+# A method whose result type is a struct with a type parameter. Nothing but the name says whether it is a type.
+const HOLD_USER = """
+    function hold(item::T)::Hold{T} where {T}
+        return Hold{T}(item)
+    end
+    """
+const HOLD_SLOTS = ["hold(Any)", "hold(Any) where {*}"]
+
+# What the answers about the method read: the kind and the name of each question.
+function describe_hold_reads(program::Program)::String
+    texts = String[]
+    for slot in HOLD_SLOTS
+        for kind in [ASK_RESULT_TYPE, ASK_FUNCTION]
+            get_answer_of(program, kind, slot)
+            question = program.questions[get_question!(program, kind, get_number!(program.names, slot))]
+            push!(texts, combine_texts([make_number_text(kind), " ", slot, ":"]))
+            index = 1
+            while index < length(question.reads)
+                read = program.questions[question.reads[index]]
+                push!(texts, combine_texts(["    ", make_number_text(read.kind), " ", get_text(program.names, read.name)]))
+                index = index + 2
+            end
+        end
+    end
+    return join_texts(texts, "\n")
+end
+
+# A struct becomes a constant and then goes away. A constant is no type either, so the answers from its time can hold without the name. They must have the reads of a new computation.
+function test_question_reads_the_same_after_the_name_was_a_constant()
+    program = make_program_of_text(combine_texts([HOLD_USER, "struct Hold{T}\n    item::T\nend\n"]))
+    describe_hold_reads(program)
+    edit_slot!(program, "Hold", "const Hold = \"a\"")
+    describe_hold_reads(program)
+    edit_slot!(program, "Hold", "")
+    return describe_hold_reads(program) == describe_hold_reads(make_program_of_text(HOLD_USER))
+end
+
+# The names in a program with a second answer: the definition without the fields.
+function list_names_with_signature(program::Program)::String
+    names = String[]
+    for question in program.questions
+        if question.kind == ASK_SIGNATURE && question.answer != 0
+            push!(names, get_text(program.names, question.name))
+        end
+    end
+    sort_texts!(names)
+    return join_texts(names, ", ")
+end
+
+# The tree of a constant says that it is no type, so the name of a constant gets no second answer.
+function test_constant_has_no_definition_without_fields()
+    program = make_program_of_text(combine_texts([HOLD_USER, "const Hold = \"a\"\n"]))
+    describe_hold_reads(program)
+    number = find_question(program, ASK_SIGNATURE, get_number!(program.names, "Hold"))
+    return number == 0 || program.questions[number].answer == 0
+end
+
+# A program has thousands of functions and few types, so the name of a function gets no second answer.
+function test_question_name_of_a_function_has_no_second_answer()
+    program = make_program_of_text("struct Disc\n    size::Int\nend\nfunction count_up(x::Int)\n    return x + 1\nend\nfunction measure(disc::Disc)\n    return count_up(disc.size)\nend\n")
+    describe_method_answers(program)
+    return list_names_with_signature(program) == "Disc"
+end
+
+# Another supertype, `mutable`, and a new method with a type in its signature start each check that depends on them.
+function test_question_new_supertype_starts_the_checks_that_compare_the_type()
+    return list_checks_of_edit("Disc", "struct Disc <: Round\n    size::Int\nend") == "get_kind(Type{<:Disc}), get_kind(Type{<:Ring}), make_disc(), measure(Disc)"
+end
+
+function test_question_new_kind_of_a_struct_starts_the_checks_that_compare_the_type()
+    return list_checks_of_edit("Disc", "mutable struct Disc <: Shape\n    size::Int\nend") == "get_kind(Type{<:Disc}), get_kind(Type{<:Ring}), make_disc(), measure(Disc)"
+end
+
+function test_question_new_method_for_a_type_starts_the_checks_that_compare_it()
+    return list_checks_of_edit("get_kind(Type{<:Round})", "function get_kind(type::Type{<:Round})\n    return 3\nend") == "get_kind(Type{<:Disc}), get_kind(Type{<:Ring}), get_kind(Type{<:Round})"
+end
+
 # Methods for types with other names
 
 # A function with one method for each struct. `Cup` has the supertype that a test gives.
@@ -3946,7 +4150,7 @@ function make_method_for_each_struct(supertype::String)::String
                        "function measure(x::Tuple{T}, y::T) where {T}", "    return 5", "end", "function measure(x::Function, y::Int)", "    return 6", "end"])
 end
 
-# The methods whose signatures an answer read, one in each line.
+# The methods whose signatures an answer read, one in each line. The signatures of the types are not in the list.
 function list_read_signatures(program::Program, kind::Int, name::String)::String
     get_answer_of(program, kind, name)
     found = String[]
@@ -3954,8 +4158,9 @@ function list_read_signatures(program::Program, kind::Int, name::String)::String
     place = 1
     while place < length(reads)
         question = program.questions[reads[place]]
-        if question.kind == ASK_SIGNATURE
-            push!(found, get_text(program.names, question.name))
+        slot = get_text(program.names, question.name)
+        if question.kind == ASK_SIGNATURE && get_byte(slot, ncodeunits(slot)) == 41
+            push!(found, slot)
         end
         place = place + 2
     end
@@ -4321,4 +4526,22 @@ function test_lines_of_numbers()
         end
     end
     return make_number_lines(Int[]) == ""
+end
+
+# The definitions of another version of Giulia
+
+function find_read_fault(source::String)::String
+    try
+        read_source(make_program(), source)
+    catch exception
+        return exception isa ErrorException ? exception.msg : "another exception"
+    end
+    return ""
+end
+
+# A store can hold a definition that this version can not read. The message names it and gives the reason, because the same text stands in the answer of each command that needs the program.
+function test_definition_that_can_not_be_read_is_named()
+    return starts_with(find_read_fault("# The half.\nfunction half(x::Int)\n    return x +\nend"), "this version of Giulia can not read the definition `function half(x::Int)` of the program: line ") &&
+           find_read_fault("const A = 1\n\nconst B = 2") == "this version of Giulia can not read the definition `const A = 1` of the program: it is not one definition" &&
+           find_read_fault("# One.\nconst A = 1") == ""
 end

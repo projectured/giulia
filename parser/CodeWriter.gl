@@ -151,7 +151,7 @@ function write_code_block!(writer::CodeWriter, code::Code)
     return
 end
 
-# Whether the statements of a block can stand as `(a; b)`. A definition of a program, which code for a macro can have, stands only in lines of its own. A function there is a local one: it has
+# Whether the statements of a block can stand as `(a; b)`. A definition of a program, which code for a macro can have, stands only in lines of its own, and so does a method with `@noinline`. A function there is a local one: it has
 # no argument with `...`, and its name has one method.
 function can_stand_in_line(statements::Vector{Any})::Bool
     names = Any[]
@@ -160,7 +160,7 @@ function can_stand_in_line(statements::Vector{Any})::Bool
             head = string(statement.head)
             if head == "struct" || head == "abstract" || head == "primitive" || head == "const" || head == "macro" || head == "function" && length(statement.args) == 1
                 return false
-            elseif ends_with_loop_task(statement)
+            elseif ends_with_loop_task(statement) || head == "macrocall" && statement.args[1] == Symbol("@noinline")
                 return false
             elseif head == "function"
                 call = get_signature_call(statement.args[1])
@@ -181,14 +181,14 @@ function can_stand_in_line(statements::Vector{Any})::Bool
     return length(statements) > 0
 end
 
-# Whether a statement ends with `@async for …` or `Threads.@spawn for …`, as in `task = @async for i in 1:2 … end`. Between brackets, the text `(@async for i in 1:2 …)` is a rule for a list and no loop.
+# Whether a statement ends with `@async for …`, `Threads.@spawn for …` or `GC.@preserve items for …`, as in `task = @async for i in 1:2 … end`. Between brackets, the text `(@async for i in 1:2 …)` is a rule for a list and no loop.
 function ends_with_loop_task(statement::Any)::Bool
     if !(statement isa Code) || length(statement.args) == 0
         return false
     end
     last_part = statement.args[length(statement.args)]
     if statement.head == :macrocall
-        is_task = statement.args[1] == Symbol("@async") && length(statement.args) == 2 || is_spawn_name(statement.args[1])
+        is_task = statement.args[1] == Symbol("@async") && length(statement.args) == 2 || is_spawn_name(statement.args[1]) || is_preserve_name(statement.args[1])
         return is_task && has_code_head(last_part, "for")
     end
     return (statement.head == Symbol("=") || statement.head == Symbol("return")) && ends_with_loop_task(last_part)
@@ -536,6 +536,9 @@ function write_code_macro_call!(writer::CodeWriter, code::Code)
         end
         write_code_task!(writer, code.args[length(code.args)])
         return
+    elseif is_preserve_name(name)
+        write_code_preserve!(writer, code)
+        return
     elseif !(name isa Symbol)
         refuse_code_head(code)
     end
@@ -587,6 +590,33 @@ function is_spawn_name(name::Any)::Bool
     end
     parts = (name::Code).args
     return parts[1] == :Threads && is_code_symbol(parts[2]) && (parts[2]::Code).args[1] == Symbol("@spawn")
+end
+
+# Whether the name of a macro is `GC.@preserve`.
+function is_preserve_name(name::Any)::Bool
+    if !has_code_head(name, ".") || length((name::Code).args) != 2
+        return false
+    end
+    parts = (name::Code).args
+    return parts[1] == :GC && is_code_symbol(parts[2]) && (parts[2]::Code).args[1] == Symbol("@preserve")
+end
+
+# `GC.@preserve items value`, where each part but the last one is the name of a variable.
+function write_code_preserve!(writer::CodeWriter, code::Code)
+    count = length(code.args)
+    add_code_text!(writer, "GC.@preserve ")
+    for index in 2:(count - 1)
+        if !(code.args[index] isa Symbol)
+            refuse_code_head(code)
+        end
+        write_code_name!(writer, code.args[index])
+        add_code_text!(writer, " ")
+    end
+    if count < 2
+        refuse_code_head(code)
+    end
+    write_code_form!(writer, code.args[count])
+    return
 end
 
 function is_atomic_name(name::Any)::Bool

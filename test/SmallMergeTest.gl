@@ -1436,6 +1436,60 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------ the methods and the fields that are used
 
+const ENDING_PROGRAM = "struct Broken <: Exception
+    code::Int
+end
+
+struct Other <: Exception
+    code::Int
+end
+
+function Base.showerror(io::IO, broken::Broken)
+    print(io, \"broken \", describe_code(broken.code))
+end
+
+function Base.showerror(io::IO, other::Other)
+    print(io, \"other \", other.code)
+end
+
+function describe_code(code::Int)
+    return code + 1
+end
+
+function run_ending()::Int
+    throw(Broken(3))
+end
+
+function run_open(value::Any)::Int
+    throw(value)
+end
+"
+
+# The run of a program calls the own `showerror` of the exception that ends it, and no text names this method. The merge of a start brings it with what it uses, so the executable of the target writes the
+# same text. The exception that the start never throws stays away. A start with an open argument has no executable, so it reaches what its text reaches.
+function test_small_merge_of_the_text_of_an_exception()
+    declares(outside_effect)
+    t = make_small_test(false)
+    make_small_branches(t, ["alice", "named"], "main")
+    set_small(t, "alice", ENDING_PROGRAM)
+    listed = ask_small(t, ["list", "alice", "--reached-by", "run_ending"])
+    check_small_part(listed, "\"showerror(IO, Broken)\"")
+    check_small_part(listed, "\"describe_code(Int)\"")
+    check_small_absent(listed, "Other")
+    check_small_absent(ask_small(t, ["list", "alice", "--reached-by", "run_open"]), "showerror")
+    # Without `--with-used`, the target has the start and not the exception that its text names.
+    answer = ask_small(t, ["merge", "alice", "named", "--only", "run_ending"])
+    check_small_part(answer, "{\"definition\": \"showerror(IO, Broken)\", \"used_by\": [\"run_ending()\"]}")
+    check_small_part(answer, "{\"slot\": \"run_ending()\", \"line\": 2, \"message\": \"Broken")
+    answer = merge_small(t, "alice", "main", ["--only", "run_ending", "--with-used"], "")
+    check_small_part(answer, "{\"slot\": \"showerror(IO, Broken)\", \"change\": \"added\"")
+    check_small_part(answer, "{\"slot\": \"describe_code(Int)\", \"change\": \"added\"")
+    check_small_part(answer, "\"missing\": [], ")
+    check_small_absent(show_small(t, "main"), "Other")
+    end_small_test(t)
+    return true
+end
+
 # A definition with what is missing without it, and how many definitions `--with-used` brings.
 struct SmallCase
     name::String

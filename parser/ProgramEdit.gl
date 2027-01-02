@@ -118,6 +118,43 @@ function compile_edit!(new_code::NewCode, edit::ProgramEdit)
     return
 end
 
+# The questions with a fault in the program that the last edit of this process made or started from. Most edits start from it, and the list of the store has each question with a fault at some time.
+struct KnownFaults
+    check::Int                               # the check of the program, which no write changes, or 0
+    collect_count::Int                       # of the store when the edit asked
+    questions::Vector{Int}                   # the numbers in the store
+end
+
+# The questions with a fault in a program of the store that nobody changed in the memory.
+function find_fault_questions!(new_code::NewCode, bound::BoundProgram)::Vector{Int}
+    link = bound.program.store
+    if !has_known_faults(new_code.faults, link)
+        new_code.faults = KnownFaults(link.check, link.collect_count, list_fault_questions(bound))
+    end
+    return new_code.faults.questions
+end
+
+function has_known_faults(known::KnownFaults, link::ProgramStore)::Bool
+    return known.check != 0 && known.check == link.check && known.collect_count == link.collect_count
+end
+
+# The questions with a fault after the write of an edit. A question that the edit did not write has the answer of the program before.
+function list_written_faults(known::KnownFaults, bound::BoundProgram)::Vector{Int}
+    link = bound.program.store
+    if !has_known_faults(known, link)
+        return list_fault_questions(bound)
+    end
+    questions = copy(known.questions)
+    for place in 2:4:length(link.written_states)
+        question = link.written_states[place]
+        kind = rem(question, KIND_ROOM)
+        if (kind == ASK_FUNCTION || kind == ASK_LAYOUT) && !has_number(known.questions, question)
+            push!(questions, question)
+        end
+    end
+    return select_fault_questions(bound, sort_numbers(questions))
+end
+
 # An edit in the program in which the caller read the text, before anybody writes it.
 struct MadeEdit
     from::Int
@@ -149,7 +186,8 @@ function write_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, 
     chance = draw_edit_seed(store)
     last_number = find_last_short_number(store)
     edited = open_program(store, from)
-    errors = list_error_definitions(edited)
+    known_faults = find_faults(edited, find_fault_questions!(new_code, edited))
+    errors = select_error_definitions(edited, select_counted_faults(edited, known_faults, true))
     start_edit!(edited, chance, last_number)
     make_edit!(edited, command)
     finish_edit!(edited)
@@ -215,7 +253,7 @@ function store_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, 
         if length(changes) == 0
             if base != version
                 # The edits of the others are new for this process.
-                check_reached_errors(store, targets[1].bound)
+                check_reached_errors(store, targets[1].bound, list_known_faults(targets[1].bound))
             end
             return ProgramEdit(base, 0, new_code.branch, taken, String[])
         end
@@ -233,6 +271,7 @@ function store_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, 
         if state.program == known && is_program_current(edit.edited)
             numbers = Int[]
             sources = BoundProgram[]
+            faults = Vector{Int}[]
             for target in targets
                 bound = target.bound
                 move_short_numbers!(bound, edit.last_number)
@@ -243,15 +282,19 @@ function store_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, 
                 end
                 push!(numbers, store_program!(bound, join_numbers([target.program], numbers), changes, sources))
                 push!(sources, bound)
-                check_new_errors(store, bound, target.errors)
+                questions = list_written_faults(new_code.faults, bound)
+                push!(faults, questions)
+                known_faults = find_faults(bound, questions)
+                check_new_errors(store, bound, known_faults, target.errors)
                 if length(numbers) == 1
-                    check_reached_errors(store, bound)
+                    check_reached_errors(store, bound, known_faults)
                 end
             end
             newest = numbers[length(numbers)]
             move_branch!(store, state, newest)
             made = numbers[1]
             disable_sigint(() -> end_own_edit!(new_code, store, before, state, made, newest))
+            new_code.faults = KnownFaults(find_check(store, made), sources[1].program.store.collect_count, faults[1])
             for index in 1:length(numbers)
                 keep_written_states!(new_code.written, sources[index].program.store, numbers[index])
             end
@@ -358,8 +401,10 @@ function check_branch_settings(store::Store, branch::String, state::BranchState)
 end
 
 # Refuse an edit that gives an error in a definition that had none before. The program is in the store now, so the transaction must not end.
-function check_new_errors(store::Store, bound::BoundProgram, before::ErrorDefinitions)
-    errors = list_error_definitions(bound)
+# `known_faults` is the answer of `list_known_faults`.
+function check_new_errors(store::Store, bound::BoundProgram, known_faults::Vector{Fault}, before::ErrorDefinitions)
+    faults = select_counted_faults(bound, known_faults, true)
+    errors = select_error_definitions(bound, faults)
     if length(errors.slots) == 0
         return
     end
@@ -369,9 +414,10 @@ function check_new_errors(store::Store, bound::BoundProgram, before::ErrorDefini
         return
     end
     found = ShownError[]
-    for fault in list_error_faults(bound)
+    circles = make_shown_circles()
+    for fault in faults
         if has_number(broken, fault.slot)
-            for shown in list_errors(bound, fault.slot, fault.is_function)
+            for shown in list_errors(bound, circles, fault.slot, fault.is_function)
                 push!(found, shown)
             end
         end
@@ -381,8 +427,8 @@ end
 
 # Refuse an edit whose version the process can not run, because its start reaches a definition with an error. The error was there before the edit: another agent left it, or only this edit calls the
 # definition. The program of the branch can have such an error, because this process does not change to it.
-function check_reached_errors(store::Store, bound::BoundProgram)
-    stop = find_stop_of_process(bound)
+function check_reached_errors(store::Store, bound::BoundProgram, known_faults::Vector{Fault})
+    stop = find_stop_of_process(bound, known_faults)
     if stop.reason != ""
         refuse_errors(store, combine_texts([stop.reason, "; an edit that also repairs it is good"]), stop.errors)
     end

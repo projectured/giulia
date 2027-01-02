@@ -423,11 +423,12 @@ end
 
 # Write the new records of the answers that the request asked, and of all that these read, without a state. So no check has these answers and no edit looks at them. Another request that asks the
 # same question finds the record and takes its answer when all reads are equal. With `lists_readers`, the table `build_readers` gets the reads of each of these answers, also of one whose record another
-# build wrote, because that build can have left them out. Each other record has its reads in `readers`, because the next edit can give it a state without a new record.
-function write_records!(program::Program, is_build::Bool, lists_readers::Bool)
+# build wrote, because that build can have left them out. With `has_rows` the table has the reads of all answers whose record is in the store, so a request without a new record writes nothing. Each other
+# record has its reads in `readers`, because the next edit can give it a state without a new record.
+function write_records!(program::Program, is_build::Bool, lists_readers::Bool, has_rows::Bool)
     link = program.store
     write = make_record_write(is_build)
-    for number in order_build_answers!(program, lists_readers)
+    for number in order_build_answers!(program, lists_readers && !has_rows)
         question = program.questions[number]
         if has_new_record(program, number)
             program.order_marks[number] = UInt8(MARK_RECORDED)

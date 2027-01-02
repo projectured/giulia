@@ -235,7 +235,8 @@ const BODY_QUESTIONS = (Compiler.ASK_FUNCTION, Compiler.ASK_BODY, Compiler.ASK_L
 """
 The answers about a checked program that read the name of a thing, and that must not. Only the fields of a struct give their names to an answer: to the answer about a
 use that has no number, and to `ASK_FIELD`, which finds a field by its name. The exact code of a method also asks the name of a field that the struct lost: stock Julia
-then reads another field with this name. Each other answer reads `ASK_NAME_ROLE`.
+then reads another field with this name. The code of a function has the names in the reason of a stop (decision 375), and it reads no other name. Each other answer reads
+`ASK_NAME_ROLE`.
 """
 function find_name_readers(checked)
     (; program) = Giulia.use_questions!(checked)
@@ -247,8 +248,22 @@ function find_name_readers(checked)
         fields = filter(startswith('.'), find_content_names(checked.program.definitions[program.names.texts[definition]]))
         return any(!startswith(".var\"~"), fields) || !isempty(fields) && contains(slot, " where {")
     end
+    # Whether the reason of a stop has each name that an answer reads.
+    function has_names_in_stops(question)
+        question.answer == 0 && return false
+        reasons = list_stop_reasons(Compiler.get_answer_text!(program, question.answer))
+        names = [Compiler.ask_shown_name(program, program.questions[number].name) for number in question.reads[1:2:end] if program.questions[number].kind == Compiler.ASK_NAME]
+        return all(name -> any(contains(Regex("(?<!\\w)\\Q$name\\E(?!\\w)")), reasons), names)
+    end
     return [(question.kind, slot) for question in program.questions if is_reader(question)
-            for slot in (program.names.texts[question.name],) if !(question.kind in BODY_QUESTIONS && has_open_field(slot))]
+            for slot in (program.names.texts[question.name],) if !(question.kind in BODY_QUESTIONS && (has_open_field(slot) || has_names_in_stops(question)))]
+end
+
+"The reasons of the stops in the code of a function. The code gives the address of such a text to the run process as a number, and that of no other text."
+function list_stop_reasons(code::AbstractString)
+    texts = Dict(String(found[1]) => found[2] for found in eachmatch(r"(@t\$0_\d+) = private unnamed_addr constant [^\n]* c\"([^\"\n]*)\\00\"", code))
+    numbers = unique(String(found[1]) for found in eachmatch(r"ptrtoint ptr getelementptr \(i8, ptr (@t\$0_\d+), i64 8\) to i64", code))
+    return [replace(texts[number], r"\\[0-9A-F]{2}" => byte -> string(Char(parse(UInt8, byte[2:3]; base = 16)))) for number in numbers if haskey(texts, number)]
 end
 
 "Choose a random command and its input for a program. The command has its name first."

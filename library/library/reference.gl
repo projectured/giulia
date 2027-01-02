@@ -2,12 +2,25 @@
 
 mutable struct Ref₅₇₉₇{T}
     x₅₇₉₈::T
+
+    # No value is there before the first write. A read then gives zeros when `T` is a type of numbers, an address, or a struct with only such fields, and it throws an
+    # `UndefRefError` for another type, such as `String`.
+    function Ref₅₇₉₇{T}() where {T}
+        return new{T}()
+    end
+
+    function Ref₅₇₉₇{T}(value) where {T}
+        return new{T}(value)
+    end
 end
 
-# The value is 0, or it has only zeros, when `T` is a type of numbers, an address, or a struct with only such fields. For another type, such as `String`, no such value
-# exists, and the call throws an `UndefRefError`. Julia throws it at the first read.
-function Ref₅₇₉₇{T}() where {T}
-    return Ref{T}(Vector{T}(undef, 1)[1])
+function Ref₅₇₉₇(value::T)::Ref{T} where {T}
+    return Ref{T}(value)
+end
+
+# Whether a read of `reference[]` gives a value. It is always `true` for a type of numbers.
+function isassigned₇₁₇₉(reference::Ref{T})::Bool where {T}
+    return isdefined(reference, :x)
 end
 
 function Base.getindex(reference::Ref{T}) where {T}

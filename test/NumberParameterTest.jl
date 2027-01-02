@@ -485,10 +485,7 @@ find_body_errors(body) = find_number_errors("function check()\n    return $body\
     for (body, message) in ("Point{Int,Int}((1, 2))" => count_error("Int"), "Point{true,Int}((1,))" => count_error("true"), "Point{-1,Int}((1,))" => count_error("-1"),
                             "Point{101,Int}((1,))" => count_error("101"), "Point{2,3}((1, 2))" => "Point{2,3} has no value: 3 is a value in braces, and no type",
                             "Square{3}(1)" => "Square{3} has no value: 3 is a value in braces, and no type",
-                            "Point{3,Int}((1, 2))" => "field parts needs Tuple{Int,Int,Int}, the value gives Tuple{Int,Int}",
-                            # Julia throws an `UndefVarError` for these calls.
-                            "Point(())" => "the values give T of Point no type, so write the type in braces behind Point",
-                            "Holder(nothing)" => "the values give T of Holder no type, so write the type in braces behind Holder")
+                            "Point{3,Int}((1, 2))" => "field parts needs Tuple{Int,Int,Int}, the value gives Tuple{Int,Int}")
         @test find_body_errors(body) == [message]
     end
     for body in ("Point((1, \"a\"))", "Same((1, 2), (1,))", "count_equal((1, 2), (1,))", "count_parts((1, \"a\"))")

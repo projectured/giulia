@@ -677,6 +677,32 @@ function test_functions_that_start_no_executable()
     return is_missing
 end
 
+# A function that ends with `return nothing` has the result `Nothing`, and one without a `return` has the result `nothing`. Each of them can start an executable.
+function test_start_function_that_returns_nothing()
+    declares(outside_effect)
+    server = make_build_server("""
+        function show_start()
+            println("started")
+            return nothing
+        end
+        function show_end()
+            println("ended")
+        end
+        function show_arguments(arguments::Vector{String})
+            println(length(arguments), " arguments")
+            return nothing
+        end
+        """)
+    build_file(server, "show_start()", "start", String[])
+    check_run([get_built_path(server, "start")], 0, "started\n", "")
+    build_file(server, "show_end()", "end", String[])
+    check_run([get_built_path(server, "end")], 0, "ended\n", "")
+    build_file(server, "show_arguments(Vector{String})", "arguments", String[])
+    check_run([get_built_path(server, "arguments"), "one", "two"], 0, "2 arguments\n", "")
+    end_test_server(server)
+    return true
+end
+
 # ---------------------------------------------------------------------------------------------------------------------------------- the ends of a run
 
 const ENDS_PROGRAM = """
@@ -760,6 +786,23 @@ const ENDS_PROGRAM = """
         return box.size
     end
 
+    function pick_part(first)::Int
+        return 0
+    end
+
+    function pick_part(first::Int, second)::Int
+        return 1
+    end
+
+    function pick_part(first, second::Int)::Int
+        return 2
+    end
+
+    # Only the run knows the count of the values. For two of them no method wins, and the code of this call has the text of this end.
+    function pick_listed_part(sizes::Vector{Int})::Int
+        return pick_part(sizes...)
+    end
+
     function make_shapes()
         shapes = Shape[]
         push!(shapes, Box(1))
@@ -797,6 +840,8 @@ const ENDS_PROGRAM = """
             return ccall((:strlen, LIBC), Int, (Int,), 0)
         elseif name == "greeting"
             return ccall((:give_seven, GREETING), Int, (Int,), 1)
+        elseif name == "list"
+            return pick_listed_part([1, 2])
         elseif name == "combine"
             shapes = make_shapes()
             return combine(shapes[1], shapes[1])
@@ -843,14 +888,9 @@ function test_ends_of_run()
     check_end(server, "stack", 1, "", "the stack is full")
     check_end(server, "measure", 1, "", "no method fits the call measure(Shape) with the types of its values")
     check_end(server, "greeting", 1, "", "could not load library \"libnothing.so\"\nlibnothing.so: cannot open shared object file: No such file or directory")
-    # The methods have the order of the long numbers of the things in their slots, which a new store draws by chance.
-    ended = run_program([get_built_path(server, "ends"), "combine"], UInt8[])
-    check_number(ended.code, 1)
-    first = "ends: the call combine(Shape, Shape) fits "
-    last = " with the types of its values, and none of them accepts fewer types\n"
-    if !has_text_at(ended.message, 1, combine_texts([first, "combine(Box, Shape) and combine(Shape, Box)", last]))
-        check_parts(ended.message, [combine_texts([first, "combine(Shape, Box) and combine(Box, Shape)", last])])
-    end
+    check_end(server, "combine", 1, "", "the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) with the types of its values, and none of them accepts fewer types")
+    check_end(server, "list", 1, "",
+              "the language does not know which method Julia takes: the call pick_part(Int, Int) fits pick_part(Any, Int) and pick_part(Int, Any), and none of them accepts fewer types")
     end_test_server(server)
     return true
 end

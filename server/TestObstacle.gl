@@ -1,0 +1,72 @@
+# The tests that an error stops. They are all tests that can reach a definition with an error, so the search for them goes over the callers of each error. In a large program with errors this takes seconds, so the
+# store keeps what it finds.
+
+# The tests of a program of the store that an error stops, in the order of `list_tests`.
+function find_stopped_tests!(bound::BoundProgram)::Vector{Int}
+    stored = read_stopped_tests(bound)
+    if length(stored) > 0
+        return stored[1]
+    end
+    link = bound.program.store
+    obstacles = find_newest_obstacles(bound)
+    tests = select_stopped_tests(bound.program, obstacles)
+    if length(obstacles.slots) > 0 && !is_read_only(link.store.database)
+        start_shared_writing!(link.store)
+        write_stopped_tests!(bound.program, tests, link.program, link.check)
+        end_shared_writing!(link.store)
+    end
+    return tests
+end
+
+# Store the stopped tests of an edited program, which has the number `number` in this transaction. The answer of the edit made the search already. A program in which no function is stopped gets no row, because
+# its search is short.
+function store_stopped_tests!(bound::BoundProgram, number::Int)
+    obstacles = find_newest_obstacles(bound)
+    if length(obstacles.slots) > 0
+        write_stopped_tests!(bound.program, select_stopped_tests(bound.program, obstacles), number, find_check(bound.program.store.store, number))
+    end
+end
+
+function select_stopped_tests(program::Program, obstacles::Obstacles)
+    tests = Int[]
+    if length(obstacles.slots) == 0
+        return tests
+    end
+    for test in list_tests(program)
+        if find_value(obstacles.error_slots, test) != 0
+            push!(tests, test)
+        end
+    end
+    return tests
+end
+
+function write_stopped_tests!(program::Program, tests::Vector{Int}, number::Int, check::Int)
+    store = program.store.store
+    numbers = store_names!(program, tests)
+    statement = prepare_shared_query!(store, QUERY_ADD_STOPPED_TESTS, "INSERT OR REPLACE INTO stopped_tests VALUES (?, ?, ?, ?)")
+    bind_number!(statement, 1, number)
+    bind_number!(statement, 2, check)
+    bind_number!(statement, 3, store.server)
+    bind_numbers!(statement, 4, numbers)
+    run_statement!(statement)
+end
+
+# The stopped tests that the store has for a program, or no list. A program never changes. But a new version of a library of C gives it a new check, and another server can find other tests.
+function read_stopped_tests(bound::BoundProgram)::Vector{Vector{Int}}
+    link = bound.program.store
+    statement = prepare_shared_query!(link.store, QUERY_STOPPED_TESTS, "SELECT tests FROM stopped_tests WHERE program = ? AND check_number = ? AND server = ?")
+    bind_number!(statement, 1, link.program)
+    bind_number!(statement, 2, link.check)
+    bind_number!(statement, 3, link.store.server)
+    found = Vector{Int}[]
+    if next_row!(statement)
+        numbers = read_numbers_column(statement, 1)
+        end_rows!(statement)
+        tests = Int[]
+        for number in numbers
+            push!(tests, load_name!(bound.program, number))
+        end
+        push!(found, tests)
+    end
+    return found
+end

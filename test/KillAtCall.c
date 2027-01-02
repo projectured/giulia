@@ -6,6 +6,7 @@
 //
 // An order can end a second process at the same time: the partner of the target. This is the process that made the target, and for a holder the copy that it
 // made for the request. The server stops at each of its system calls until this program lets it go on, so it finds both ends in the order of the signals.
+// The partner can also get the signal in the call that makes its next process. Then this process goes on without its maker.
 //
 // The calls of a new process count from its start. Those of a holder that was there count from the end of the `recvmsg` that gives it the request to the next
 // `recvmsg`. Before that, the holder can still end the request before the order, or search for free memory, and the number of these calls is not always the same.
@@ -38,7 +39,8 @@ struct Orders {
     volatile int64_t count;                      // the calls of the target until now
     volatile int64_t found;                      // the target of the order, or 0
     volatile int64_t finished;                   // the order whose target did its work and did not get the signal
-    volatile int64_t partner;                    // from the tests: 0 for no second signal, 1 for one after the signal of the target, 2 for one before it
+    volatile int64_t partner;                    // from the tests: 0 for no second signal, 1 for one after the signal of the target, 2 for one before it,
+                                                 // 3 for one when the partner makes its next process
     volatile int64_t second;                     // to the tests: the processes that got the request of the order after a holder made its copy for it
 };
 
@@ -47,11 +49,44 @@ struct Orders {
 enum Origin { UNKNOWN, FROM_ROOT, FROM_HOLDER, FROM_REQUEST, OTHER };
 static struct Process {
     bool is_known, is_waiting;               // it had its first stop; it waits after its first stop until the event of the process that made it
+    bool ends_in_fork;                       // it is a partner that gets the signal when it makes its next process
+    bool is_making;                          // it is in a system call that makes a process, before the event of this call
     enum Origin origin;
     int64_t order;                           // the last order before this process started
     int64_t call;                            // its last system call
     pid_t maker;
 } processes[PROCESS_ROOM];
+
+// The processes that are in a system call that makes a process, before the event of the call. A process that gets SIGKILL there gives no event.
+static int making_count;
+
+static bool makes_process(int64_t call) {
+    return call == SYS_clone || call == SYS_clone3 || call == SYS_fork || call == SYS_vfork;
+}
+
+static void set_making(pid_t process, bool is_making) {
+    making_count += is_making - processes[process].is_making;
+    processes[process].is_making = is_making;
+}
+
+// The processes that wait for the event of their maker.
+static pid_t waiting[64];
+static int waiting_count;
+
+static void forget_waiting(pid_t process) {
+    for (int index = 0; index < waiting_count; index++)
+        if (waiting[index] == process) waiting[index--] = waiting[--waiting_count];
+}
+
+// Lets each process that waits go on. When no process is in a call that makes one, the makers of all of them ended, and no event comes. Each of them has copies
+// of the files of its maker, so a process that waits for ever would keep a socket of the server open.
+static void release_waiting(void) {
+    for (int index = 0; index < waiting_count; index++) {
+        processes[waiting[index]].is_waiting = false;
+        ptrace(PTRACE_SYSCALL, waiting[index], 0, 0);
+    }
+    waiting_count = 0;
+}
 
 // Ends the target of the order, and its partner when the order asks for it and the partner lives.
 static void end_processes(pid_t target, pid_t partner, int64_t place) {
@@ -59,6 +94,7 @@ static void end_processes(pid_t target, pid_t partner, int64_t place) {
     if (has_partner && place == 2) kill(partner, SIGKILL);
     kill(target, SIGKILL);
     if (has_partner && place == 1) kill(partner, SIGKILL);
+    if (has_partner && place == 3) processes[partner].ends_in_fork = true;
 }
 
 static void read_name(pid_t process, char *name, size_t size) {
@@ -111,14 +147,22 @@ int main(int count, char **arguments) {
         }
         order = orders->order;
         if (WIFEXITED(status) || WIFSIGNALED(status)) {
+            set_making(process, false);
             processes[process] = (struct Process){0};
+            forget_waiting(process);
             if (orders->found == process && orders->done != order) orders->finished = order;
             if (process == root) return 0;
+            if (making_count == 0) release_waiting();
             continue;
         }
         if (!WIFSTOPPED(status)) continue;
         int stop_signal = WSTOPSIG(status), event = status >> 16, passed = 0;
         if (event == PTRACE_EVENT_FORK || event == PTRACE_EVENT_VFORK || event == PTRACE_EVENT_CLONE) {
+            if (processes[process].ends_in_fork) {
+                // As when the signal comes before this program sees the event: nobody reads it, and the new process waits for it.
+                kill(process, SIGKILL);
+                continue;
+            }
             unsigned long made = 0;
             ptrace(PTRACE_GETEVENTMSG, process, 0, &made);
             char name[32];
@@ -127,13 +171,16 @@ int main(int count, char **arguments) {
             enum Origin origin = process == root ? FROM_ROOT : !is_beside ? OTHER : !strcmp(name, "holder") ? FROM_HOLDER :
                                  !strcmp(name, "request") ? FROM_REQUEST : OTHER;
             bool is_waiting = processes[made].is_waiting;
-            processes[made] = (struct Process){is_waiting, false, origin, order, 0, process};
+            processes[made] = (struct Process){.is_known = is_waiting, .origin = origin, .order = order, .maker = process};
             if ((origin == FROM_HOLDER || origin == FROM_ROOT) && copied_order == order) orders->second++;
             if (origin == FROM_HOLDER) {
                 last_request = made;
                 copied_order = order;
             }
+            set_making(process, false);
+            forget_waiting(made);
             if (is_waiting) ptrace(PTRACE_SYSCALL, made, 0, 0);
+            if (making_count == 0) release_waiting();
         } else if (stop_signal == (SIGTRAP | 0x80)) {
             struct ptrace_syscall_info info;
             ptrace(PTRACE_GET_SYSCALL_INFO, process, sizeof info, &info);
@@ -166,10 +213,12 @@ int main(int count, char **arguments) {
                 if (!strcmp(name, "holder")) orders->found = process;
             }
             if (info.op == PTRACE_SYSCALL_INFO_ENTRY) processes[process].call = info.entry.nr;
+            set_making(process, info.op == PTRACE_SYSCALL_INFO_ENTRY && makes_process(info.entry.nr));
         } else if (stop_signal == SIGSTOP && !processes[process].is_known) {
             processes[process].is_known = true;
-            if (processes[process].origin == UNKNOWN) {
+            if (processes[process].origin == UNKNOWN && making_count > 0 && waiting_count < 64) {
                 processes[process].is_waiting = true;
+                waiting[waiting_count++] = process;
                 continue;
             }
         } else if (stop_signal != SIGTRAP) {

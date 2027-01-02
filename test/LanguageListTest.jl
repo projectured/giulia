@@ -21,6 +21,10 @@ const LANGUAGE_LIST_HEAD = """
     end
     Base.:(+)(one::Meter, other::Meter) = Meter(one.count + other.count)
     Base.:(+)(one::Length, other::Length) = Mile(1000 * one.count + other.count)
+    # A list with one value calls these methods for one value.
+    Base.:(*)(one::Length) = Mile(one.count)
+    Base.:(*)(one::Meter) = Meter(one.count + 1)
+    Base.:(*)(one::Length, other::Length) = Mile(one.count * other.count)
     # One function for each operator, with values of each type, and one for values of one type.
     join_plus(values...) = +(values...)
     join_times(values...) = *(values...)
@@ -34,6 +38,8 @@ const LANGUAGE_LIST_HEAD = """
     join_flags(first::Flags, second::Flags, flags::Flags...) = |(first, second, flags...)
     remove_flags(flags::UInt16, others...) = UInt16(flags & xor(0xffff, UInt16(|(others...))))
     add_lengths(lengths::Length...) = +(lengths...)
+    multiply_lengths(first::Length, lengths::Length...) = *(first, lengths...)
+    multiply_meters(lengths::Meter...) = *(lengths...)
     add_behind(flags::Flags, values::Vector{Int}) = +(flags, values...)
     call_with(func::F, values) where {F} = func(values...)
     add_flag(flag::UInt16, others::UInt16...) = |(flag, others...)
@@ -114,6 +120,7 @@ const LANGUAGE_LISTS = [
     "own_methods" => "return string(join_flags(Flags(1), Flags(size)).bits, join_flags(Flags(1), Flags(size), Flags(4), Flags(8)).bits, join_bars(Flags(1), Flags(size), Flags(16)).bits)",
     "parser" => "return string(remove_flags(0x00ff, 0x0001, 0x0010), remove_flags(0x00ff, 0x0001), remove_flags(0x00ff, 0x0001, 0x0002, 0x0004, 0x0100))",
     "selected_methods" => "return string(repr(add_lengths(Meter(1), Meter(size), Meter(3))), repr(add_lengths(Meter(1), Mile(size), Meter(3))), repr(add_lengths(Meter(1), Meter(size))))",
+    "one_own_value" => "return string(repr(join_times(Meter(size))), repr(join_times(Mile(size))), repr(multiply_lengths(Meter(size))), repr(multiply_lengths(Mile(size))), repr(multiply_lengths(Meter(size), Mile(3), Meter(4))), repr(multiply_meters(Meter(size))), join_times(size), join_times(text), repr(*((Meter(size),)...)))",
     "written_values" => "return string(add_behind(Flags(size), [1, 2, 3]).bits, add_behind(Flags(size), [1]).bits, +(1, (hide([1, 2]))...), *(size, 2, [3, 4]...))",
     "known_counts" => "return string(|((1, 2, 4)...), (&)((7, 6, size)...), xor((1, size, 8)...), +((size,)...), +((true,)...), *((text,)...), |(((1, 2)..., size)...), *(2, (3, size)..., 5))",
     "first_value" => "return string(add_flag(0x0001), add_flag(0x0001, 0x0002, 0x0010), *(text, hide([text, \"b\"])...), |(size, [8, 16]...))",
@@ -129,6 +136,8 @@ const LANGUAGE_LIST_ERRORS = [
     "no_value" => "return string(join_plus())",
     "no_number" => "return string(add_numbers())",
     "no_method" => "return string(join_plus(1, 2, text))",
+    "no_own_method" => "return string(join_times(Flags(1)))",
+    "no_method_for_one" => "return string(join_plus(Flags(1)))",
     "wrong_bits" => "return string(join_bars(1, 2, 2.5))",
     "no_word" => "return string(join_words())",
 ]
@@ -159,7 +168,7 @@ end
 end
 
 @testset "the values that an operator with a list does not take yet" begin
-    program = compile_program(CALL_LIBRARY * "\n" * LANGUAGE_LIST_HEAD * "function use(text::String)\n    return string(join_plus(Flags(1)))\nend\n")
+    program = compile_program(CALL_LIBRARY * "\n" * LANGUAGE_LIST_HEAD * "function use(text::String)\n    return string(add_lengths(Meter(1)))\nend\n")
     result = only(run_calls(program, ["use" => "ab"]))
     @test result.outcome == Giulia.stopped && contains(result.text, "with a list of one value that is no number is not in the language yet")
     # In Julia, the own method is not called here, and each run gives a number. The call of a value of an open type with two values has the same limit.

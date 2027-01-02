@@ -117,7 +117,7 @@ function find_foreign_program!(new_code::NewCode, program::Int)::String
             end
         end
     end
-    stop = find_stop_of_process(bound)
+    stop = find_stop_of_process(bound, list_known_faults(bound))
     if stop.reason != ""
         return combine_texts(["the program ", make_number_text(program), " can not run: ", describe_stop(stop)])
     end

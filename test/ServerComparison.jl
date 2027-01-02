@@ -128,6 +128,9 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                         references = choose_references(random, get_branch_state!(server, branch).checked)
                         isempty(references) || compare(["show", branch, references...])
                     end
+                    for name in branches
+                        counts[:different] += !compare_stopped_tests(counts, folder, name, get_branch_state!(server, name).checked)
+                    end
                     counts[:different] > 0 && return
                     if rand(random) < (spoils_tables ? 0.05 : 0.02)
                         kill(process, Base.SIGKILL)
@@ -159,6 +162,25 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
         end
     end
     return counts
+end
+
+"""
+Whether the row of `stopped_tests` of the newest program of a branch says the same as a new search of the server in Julia: the tests that can reach an error. A program without a row is right
+when nobody asked for it after a `load` or a start, so the counts say how many rows the run compared and how many programs with an error had none.
+"""
+function compare_stopped_tests(counts, folder, branch, checked)
+    rows = run_store_query(folder, "SELECT program, tests FROM stopped_tests WHERE program = (SELECT program FROM branches WHERE name = ?)", branch)
+    obstacles = Giulia.find_obstacles(checked)
+    if isempty(rows)
+        counts[:programs_without_row] = get(counts, :programs_without_row, 0) + !isempty(obstacles)
+        return true
+    end
+    program, bytes = only(rows)
+    texts = [only(only(run_store_query(folder, "SELECT text FROM texts WHERE number = ?", Int(number)))) for number in reinterpret(Int32, Vector{UInt8}(bytes))]
+    expected = [slot for slot in keys(checked.program.definitions) if Giulia.is_test(checked.program, slot) && haskey(obstacles, slot)]
+    counts[:stopped_rows] = get(counts, :stopped_rows, 0) + 1
+    counts[:stopped_tests] = get(counts, :stopped_tests, 0) + length(expected)
+    return compare_results("in the stopped tests of the program $program of $branch", sort!(texts), sort!(expected))
 end
 
 "Change the saved files of both servers in the same way, as a person or a merge of git can do."
@@ -254,11 +276,20 @@ count_made_again(folder, judged_records) = only(only(run_store_query(folder, """
     AND other.first_read = new.first_read AND other.first_answer = new.first_answer AND other.number > old.number AND other.number < new.number) < 8)""",
     judged_records[])))
 
-"Look at the records that the store got from a command. The compiler must make no answer that the store had."
+"""
+The number of the questions with a new record that does not begin with the same question as an older one. The store takes the first read of one record for all records of a question, so it can not
+find the others.
+"""
+count_changed_first_reads(folder, judged_records) = only(only(run_store_query(folder, """SELECT COUNT(DISTINCT new.question) FROM records AS new WHERE new.number > ?
+    AND new.first_read > 0 AND EXISTS (SELECT 1 FROM records AS old WHERE old.question = new.question AND old.first_read > 0 AND old.first_read <> new.first_read)""", judged_records[])))
+
+"Look at the records that the store got from a command. The compiler must make no answer that the store had, and each record of a question must begin with the same question."
 function check_new_records!(counts, folder, judged_records, arguments)
     made_again = count_made_again(folder, judged_records)
     made_again == 0 || println("after $(join(arguments, ' ')), the compiler made $made_again answers that the store had")
-    counts[:different] += made_again > 0
+    changed_first_reads = count_changed_first_reads(folder, judged_records)
+    changed_first_reads == 0 || println("after $(join(arguments, ' ')), $changed_first_reads questions read another question first than before")
+    counts[:different] += made_again > 0 || changed_first_reads > 0
     judged_records[] = only(only(run_store_query(folder, "SELECT COALESCE(MAX(number), 0) FROM records")))
 end
 

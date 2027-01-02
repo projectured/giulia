@@ -193,6 +193,7 @@ function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merge
         add_origin!(store, number, source, definition)
     end
     fields = start_reported_answer(bound, report, changed, [source_bound], room)
+    store_stopped_tests!(bound, number)
     end_writing!(store)
     return end_merge!(holder, branch, known, bound, number, fields, room)
 end

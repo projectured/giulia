@@ -338,7 +338,7 @@ function test_reader_takes_a_mark_before_a_statement_or_a_value()
         "@inbounds a[1] = 2; @inbounds a[1] += 2; @inline f(a, b); @inbounds return a[1]", "@inbounds for i in a\n @inbounds i == 1 && continue\n @inline break\nend",
         "@simd for i in a\n f(i, b)\nend\n@inbounds @simd ivdep for i = 1:2 a[i] = 1 end\n@simd for i in a\n for j in b\n end\nend", "@inbounds while a[1] > 2\n a[1] -= 1\nend\n@inbounds if a[1] == 1\nend",
         "x = @inbounds a[1] + 1, 2; x = @inbounds(a[1]) + 1; x = (@inbounds a[1]) + 1", "x = f(@inbounds(a[1]), @inbounds a[1]); x = a[@inline f(a, b)]", "x = @inbounds a[1] == 1; @async @inbounds a[1] = 2",
-        "a[1] == 1 && @inbounds a[1] = 2; a[1] == 1 || @inbounds return 1; return 2", "g(x) = @inbounds x[1]; @inline h(x) = x; map(x -> @inbounds(x[1]), a)",
+        "a[1] == 1 && @inbounds a[1] = 2; a[1] == 1 || @inbounds return 1; return 2", "g(x) = @inbounds x[1]; @inline h(x) = x; map(x -> @inbounds(x[1]), a)", "@inbounds(a[1] = 2); @inbounds(x = a[1]); a[1] == 1 && @inbounds(a[1] += 2)",
         "@inbounds begin\n a[1] = 2\nend\nx = @inbounds begin\n a[1]\nend", "x = @inline (f(a, b); 1)\ng = x -> @inbounds begin\n f(x, a)\n return x[1]\nend\nreturn g(a)", "@inline (f(a, b); f(b, a))", "x = @async @inbounds begin\n f(a, b)\nend",
         "g(x) = @inbounds begin\n f(x, a)\n return x[1]\nend\nreturn g(a)"]))
 end
@@ -586,7 +586,8 @@ function test_reader_takes_a_method_of_the_language_for_calls_without_a_meaning(
     for signature in ["Base.isless(a::String, b::String)", "Base.isless(a::Tuple, b::Tuple)", "Base.isless(a::Vector, b::Vector)", "Base.:<(a::Tuple, b::Tuple)", "Base.:<(a::String, b)",
                       "Base.eachindex(items::Tuple)", "Base.getindex(items::Vector{T}, places::AbstractVector{Int}) where {T}", "Base.getindex(items::Vector{Int}, a::Int, b::Int)",
                       "Base.length(x::Int; y::Row)", "Base.length(x::Union{Row,Nothing})", "Base.length(x::Val{:a})", "Base.length(::Type{Row})", "Base.:+(x::Union{Function,Nothing}, y)",
-                      "Base.:+(a::T, b::T) where {T<:AbstractString}", "Base.:^(x, y::Float64)", "Base.String(x::Union{Symbol,Vector{Char}})", "Base.:&(a::Float64, b::Real)"]
+                      "Base.:+(a::T, b::T) where {T<:AbstractString}", "Base.:^(x, y::Float64)", "Base.String(x::Union{Symbol,Vector{Char}})", "Base.:&(a::Float64, b::Real)",
+                      "Base.write(io::IO, items::AbstractArray)", "Base.write(io::T, items::V) where {T<:IO,V<:AbstractVector{Bool}}", "Base.write(io, items::AbstractVector{T}) where {T}"]
         push!(texts, make_signature_text(signature))
     end
     return are_read(texts)
@@ -597,7 +598,8 @@ function test_reader_refuses_a_method_of_the_language_for_a_call_with_a_meaning(
     for signature in ["Base.isless(a::Real, b::Real)", "Base.isless(a, b)", "Base.isless(a::Char, b::Union{Char,String})", "Base.:<(a::T, b::T) where {T}", "Base.eachindex(items::Vector)",
                       "Base.eachindex(items)", "Base.iterate(items::Vector{Int})", "Base.iterate(item::Int)", "Base.getindex(items::Vector{T}, place) where {T}", "Base.getindex(items::Tuple, place::Int)",
                       "Base.String(x::Vector)", "Base.String(x::Vector{UInt8})", "Base.:^(x::Int, y::Real)", "Base.:&(a::Integer, b::Real)", "Base.:+(a::Ptr{UInt8}, b::Int)", "Base.:-(a::AbstractChar, b::AbstractChar)",
-                      "Base.length(items::Tuple{Int,Int})", "Base.length(items::NamedTuple)", "Base.isless(a::String, b::String = \"\")"]
+                      "Base.length(items::Tuple{Int,Int})", "Base.length(items::NamedTuple)", "Base.isless(a::String, b::String = \"\")",
+                      "Base.write(io::IOContext, items::AbstractVector)", "Base.write(io::IOBuffer, items::AbstractArray)", "Base.write(io::IO, items::Vector{UInt8})", "Base.write(io::IO, items)"]
         push!(cases, make_refused_signature(signature, "needs an argument that takes only structs"))
     end
     return are_refused(cases)
@@ -1096,7 +1098,7 @@ function test_reader_refuses_a_bad_block_value()
         make_refused_return("a ? return 1 : 2", "the `:` of a `?` is missing"),
         make_refused_body("return begin\n return 1\nend", 2, path), make_refused_return("a ? (return 1) : (return 2)", path), make_refused_body("x = if a\n error(a)\nelse\n return 2\nend\nreturn x", 2, path),
         make_refused_body("(b for b in a)\nreturn 1", 2, unused), make_refused_body("x = ((b for b in a); 1)\nreturn x", 2, unused), make_refused_return("(b for b in a; 1)", "this is not in the language"),
-        make_refused_body("x = if a\n 1\n 2\nend\nreturn x", 3, unused), make_refused_body("x = (1; 2)\nreturn x", 2, unused), make_refused_body("(a; f(b))\nreturn 1", 2, unused), make_refused_body("a ? f(b) : 1\nreturn 1", 2, unused),
+        make_refused_body("x = if a\n 1\n 2\nend\nreturn x", 3, unused), make_refused_body("x = (1; 2)\nreturn x", 2, unused), make_refused_body("(a; f(b))\nreturn 1", 2, unused), make_refused_body("a.b\nreturn 1", 2, unused), make_refused_body("x = 1\na.b.c\nreturn x", 3, unused), make_refused_body("a ? f(b) : 1\nreturn 1", 2, unused),
         make_refused_body("while (a ? break : b)\nend\nreturn 1", 2, "the test of a `while` holds no `break`"),
         make_refused_body("for i in a\n for j in (i == 1 && break; a)\n end\nend", 3, "the values of a `for` hold no `break`"), make_refused_body("for i in a, j in (i == 1 && continue; a)\nend", 2, "the values of a `for` hold no `break`"),
         make_refused_body("f(a ? b : a...)\nreturn 1", 2, "write the value before `...` in parentheses"), make_refused_body("x = a ? @async f(b) : 2", 2, "is missing"), make_refused_body("requires(a ? b : true)\nreturn 1", 2, "hold no block and no `?`"), RefusedText("function f(a, b = (c = 1; c))\n    return 1\nend", 1, "assigns no variable, and this one assigns c"),
@@ -1119,13 +1121,15 @@ function test_reader_refuses_a_bad_number()
     return are_refused([
         make_refused_return("0b2", "decimal digits"), make_refused_return("0o8", "decimal digits"), make_refused_return("0x", "decimal digits"),
         make_refused_return("0x1g", "decimal digits"), make_refused_return("0x1_", "decimal digits"), make_refused_return("0x1__2", "decimal digits"), make_refused_return("0x1f.a", "decimal digits"),
-        make_refused_return("0x1p3", "decimal digits"), make_refused_return("(0x1f)(2)", "write `*`"),
+        make_refused_return("0x1.8", "decimal digits"), make_refused_return("0x1p", "decimal digits"), make_refused_return("0x.p3", "decimal digits"), make_refused_return("(0x1f)(2)", "write `*`"),
+        make_refused_return("0x1p2000", "does not fit into a `Float64`"),
         make_refused_return("0x1ffffffffffffffff", "up to 64 bits"), make_refused_return("0x00000000000000001", "up to 64 bits"), make_refused_return("0o2000000000000000000000", "up to 64 bits"),
         make_refused_return("0b10000000000000000000000000000000000000000000000000000000000000000", "up to 64 bits"),
         make_refused_return("1e309", "does not fit into a `Float64`"), make_refused_return("-1e309", "does not fit into a `Float64`"),
         make_refused_return("1f39", "does not fit into a `Float32`"),
         make_refused_return("0b1.5", "write `*`"), make_refused_return("2._1", "a digit after the point"),
         make_refused_return("1.+a", "a digit after the point"),
+        make_refused_return("2e-a", "write a digit behind `e-`"), make_refused_return("1.5f+ 1", "write a digit behind `e-`"), make_refused_return("2E- (a)", "write a digit behind `e-`"),
         make_refused_return("1.5.a", "no point right after"), make_refused_return("1e5.a", "no point right after"),
         make_refused_return("-1.5f0.a", "no point right after"), make_refused_return("1.5.", "no point right after"),
         make_refused_return("9223372036854775808", "64 bits"), make_refused_return("-9223372036854775809", "64 bits")])
@@ -1137,6 +1141,7 @@ function test_reader_refuses_a_call_of_the_language_with_a_wrong_count_of_values
         make_refused_return("length()", "`length` needs a value"), make_refused_return("Int()", "`Int` needs a value"),
         make_refused_return("Ptr{UInt8}()", "`Ptr{UInt8}` needs 1 value"), make_refused_return("Ptr{UInt8}(a, a)", "`Ptr{UInt8}` needs 1 value"),
         make_refused_return("Ptr{UInt8}(a; b = 1)", "`Ptr{UInt8}` takes no keyword"),
+        make_refused_return("NTuple{4,Int}(c = a)", NOT_IN_LANGUAGE), make_refused_return("NTuple{4,Int}(; c = a)", NOT_IN_LANGUAGE), make_refused_return("NTuple{4,Int}(a; c = 1)", NOT_IN_LANGUAGE),
         make_refused_return("objectid()", "`objectid` needs 1 value"), make_refused_return("objectid(a, b)", "`objectid` needs 1 value"),
         make_refused_return("eachindex()", "`eachindex` needs a value"), make_refused_return("enumerate()", "`enumerate` needs a value"), make_refused_return("zip()", "`zip` needs a value"),
         make_refused_return("ismutable()", "`ismutable` needs 1 value"), make_refused_return("isbits(a, b)", "`isbits` needs 1 value"),
@@ -1202,7 +1207,7 @@ function test_reader_refuses_a_bad_form_of_a_value()
         make_refused_return("a[begin]", "`1` for `begin`"),
         make_refused_return("a[1, b = 2]", ""),
         make_refused_return("Cvoid", "a type is"),
-        make_refused_return(":true", "a symbol has the form"), make_refused_return(":==", "a value is missing before `:=`"), make_refused_return(":(end)", "a value is missing before `end`"),
+        make_refused_return(":==", "a value is missing before `:=`"), make_refused_return(":(end)", "a value is missing before `end`"),
         make_refused_return(":≤", "a symbol has the form"), make_refused_return(":(≤)", "a symbol has the form"), make_refused_return(":1", "a symbol has the form"),
         make_refused_return("-:+a", "write `*`"), make_refused_return("getfield(a, :end)", "the name of a field is no keyword"), make_refused_return("getfield(a, :(===))", "the name of a field is no keyword"),
         make_refused_return("≤(a, 1)", "stand only between two values"), make_refused_return("f(≥, a)", "stand only between two values"), make_refused_return("≠", "stand only between two values"),
@@ -1237,7 +1242,7 @@ function test_reader_refuses_a_bad_sign_for_a_value_in_a_text()
     one_value = "`\$(…)` holds one value"
     return are_refused_parts([
         RefusedPart("\$", "\$", sign), RefusedPart("\$1", "\$", sign), RefusedPart("\$end", "\$end", sign), RefusedPart("\$in", "\$in", sign),
-        RefusedPart("\$aé", "\$a", name), RefusedPart("\$a→", "\$a", name),
+        RefusedPart("\$aé", "\$a", name), RefusedPart("\$aπ", "\$a", name),
         RefusedPart("\$()", "()", one_value), RefusedPart("\$(a, b)", "(a, b)", one_value), RefusedPart("\$(a; b)", "(a; b)", one_value),
         RefusedPart("\$(a...)", "(a...)", one_value), RefusedPart("\$(x for x in a)", "(x for x in a)", one_value),
         RefusedPart("\$(a #= b =#)", "(a #= b =#)", "write the comment outside of the text"),
@@ -2600,7 +2605,7 @@ end
 # A text with an error gives each error with its line
 
 function test_reader_gives_each_error_with_its_line()
-    return has_error_lines("# a comment\nstruct A\n x::Dict{}\nend\n\nfunction f()\n return 0x1p3\nend\n", [3, 7])
+    return has_error_lines("# a comment\nstruct A\n x::Dict{}\nend\n\nfunction f()\n return 0b2\nend\n", [3, 7])
 end
 
 function test_reader_gives_the_line_of_a_bad_statement()
@@ -2677,18 +2682,19 @@ end
 # A `\` stands for itself in a pattern, and a `$` has no value behind it. The names in it are no names of the program.
 function test_reader_takes_a_pattern_as_a_value()
     return are_read(["const WORD = r\"\\w+\"", "f(a) = match(r\"[a-z]+\"i, a)", "f(a) = replace(a, r\"(b)\" => s\"\\1\", r\"\\\"\\\\\"m => \"\")", "f(a) = r\"\$(\".pattern", "f(r, s) = r + s",
-                     "f(a) = \"\$(r\"a\"i)\"", "f(a) = [r\"a\", r\"b\"][1]", "f(a::Regex = r\"\") = a"])
+                     "f(a) = \"\$(r\"a\"i)\"", "f(a) = [r\"a\", r\"b\"][1]", "f(a::Regex = r\"\") = a", "f(a) = r\"\"\"a \"b\" \\\"\"\"\"i", "f(a) = s\"\"\"a\"\"\"", "f(a) = r\"a\nb\"",
+                     "f(a) = r\"\"\"\n    a # one\n      b\n    \"\"\"x", "f(a) = r\"a\rb\"i", "f(a) = r\"\"\"\r\n    a\r\n    b\"\"\"", "f(a) = s\"a\r\nb\""])
 end
 
 function test_reader_refuses_a_pattern_that_it_can_not_keep()
     return are_refused([
-        make_refused_return("r\"\"\"a\"\"\"", PATTERN_FORM),
-        make_refused_return("(r\"\"\"a\"\"\"m)", PATTERN_FORM),
-        make_refused_return("r\"a\nb\"i", PATTERN_FORM),
-        make_refused_return("s\"\"\"a\"\"\"", PATTERN_FORM),
-        make_refused_return("r\"a\nb\"", PATTERN_FORM),
+        make_refused_return("r\"a$(Char(0))b\"i", PATTERN_FORM),
+        make_refused_return("r\"\"\"a\n$(Char(0))b\"\"\"", PATTERN_FORM),
+        make_refused_return("s\"\"\"a\\\rb\"\"\"", PATTERN_FORM),
         make_refused_return("r\"a\"I", PATTERN_FLAGS_FORM),
         make_refused_return("r\"a\"i2", PATTERN_FLAGS_FORM),
+        make_refused_return("r\"a\"true", PATTERN_FLAGS_FORM),
+        make_refused_return("r\"a\"false", PATTERN_FLAGS_FORM),
         make_refused_return("s\"a\"i", CHANGE_FLAGS_FORM),
         make_refused_return("raw\"a\"", NOT_IN_LANGUAGE),
         make_refused_return("Base.r\"a\"", NOT_IN_LANGUAGE),

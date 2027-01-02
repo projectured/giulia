@@ -35,6 +35,7 @@ struct OldValues
     type::String
     count::Int
     places::Vector{String}
+    doubt::String                            # why nothing says whether a closure is the same one in the newer program, or ""
 end
 
 # Give an instance the newest program of its branch, or of another branch, to which it belongs from then on. A value that can not stay in this program
@@ -369,35 +370,144 @@ function find_closure_fault(bound::BoundProgram, type::String)
         return find_run_obstacle(program, find_obstacles(bound, list_faults(bound)), method)
     end
     text = find_question_text!(program, ASK_BODY, method)
-    if text == "" || read_function_answer(program, text).obstacle == 0
+    if text == "" || length(read_function_answer(program, text).obstacles) == 0
         return ""
     end
-    return combine_texts(["the request calls ", get_text(program.names, read_function_answer(program, text).obstacle), ", which can not run"])
+    return describe_blocked_request(program.names, list_obstacle_definitions(program, read_function_answer(program, text).obstacles))
 end
 
-# Whether the number of a closure belongs to another closure of its method in a newer program. The type of a closure has only its number in the text of
-# the method, so a value of it would run the code of the other one. A closure whose text is at its number is the same one. A closure whose text is at
-# another number moved. When the text is gone, an edit changed it, and the closure is the same one only when the method has as many closures as before.
-function is_other_closure(old::Program, type::Int, new::Program, new_type::Int)
-    number = get_closure_number(old.names, type)
-    old_texts = list_closure_texts(old, get_closure_method(old.names, type))
-    new_texts = list_closure_texts(new, get_closure_method(new.names, new_type))
-    if new_texts[number] == old_texts[number]
-        return false
+# Whether a closure of a program is not the one with its number in a newer program.
+function is_other_closure(old::Program, type::Int, new::Program, new_type::Int)::Bool
+    return find_closure_doubt(old, type, new, new_type) != 0
+end
+
+const CLOSURE_IS_OTHER = -1
+
+# 0 when a closure of a program is the one with its number in a newer program, or `CLOSURE_IS_OTHER`, or the number of another closure of the method that changed too. The type of a closure has only
+# its number in the text of the method, so a value of it would run the code of the other one. A closure inside of another one is the same one only when that one is.
+#
+# The type also has the types of the type parameters in the order of the `where`. So a closure keeps its types only when each name has the same place there and in the types of the arguments.
+function find_closure_doubt(old::Program, type::Int, new::Program, new_type::Int)::Int
+    method = get_closure_method(old.names, type)
+    new_method = get_closure_method(new.names, new_type)
+    if write_type_head(old, method) != write_type_head(new, new_method)
+        return CLOSURE_IS_OTHER
     end
-    return length(new_texts) != length(old_texts) || has_text(new_texts, old_texts[number])
+    before = list_method_closures(old, method)
+    after = list_method_closures(new, new_method)
+    number = get_closure_number(old.names, type)
+    while number != 0
+        doubt = compare_closure(before, after, number)
+        if doubt != 0
+            return doubt
+        end
+        number = before.owners[number]
+    end
+    return 0
 end
 
-# The text of each closure of a method in the order of their numbers, without comments and places.
-function list_closure_texts(program::Program, method::Int)
+# The answer of `find_closure_doubt` about one closure, without those around it.
+#
+# A closure whose text is at its number is the same one. Another one is the same one only when an edit changed no more than one closure of the method, this one or one inside of it, and the text of
+# that one is new, too. When two changed together, nothing says which new closure is which old one. An edit of a closure does not count as a change of the closure around it.
+function compare_closure(before::MethodClosures, after::MethodClosures, number::Int)::Int
+    if before.owners[number] != after.owners[number]
+        return CLOSURE_IS_OTHER
+    elseif before.texts[number] == after.texts[number]
+        return 0
+    elseif length(before.texts) != length(after.texts)
+        return CLOSURE_IS_OTHER
+    end
+    count = 0
+    other = 0
+    for index in 1:length(before.texts)
+        if before.own_texts[index] != after.own_texts[index]
+            if has_text(after.own_texts, before.own_texts[index]) || has_text(before.own_texts, after.own_texts[index])
+                return CLOSURE_IS_OTHER
+            end
+            count = count + 1
+            if index != number
+                other = index
+            end
+        end
+    end
+    return count == 1 ? 0 : other
+end
+
+# Why nothing says whether a closure is the same one in a newer program, or "" for each other type.
+function explain_closure_doubt(old::Program, type::Int, new::Program)::String
+    new_type = get_number!(new.names, get_text(old.names, type))
+    if !is_closure_type(old.names, type) || !has_function(new, new_type)
+        return ""
+    end
+    other = find_closure_doubt(old, type, new, new_type)
+    if other <= 0
+        return ""
+    end
+    return combine_texts(["closure ", make_number_text(other), " of the method changed too, and nothing says which new closure is which old one; change one of them, update the instance, and then change the other one"])
+end
+
+# The closures of a method in the order of their numbers.
+struct MethodClosures
+    texts::Vector{String}                    # without comments and places
+    own_texts::Vector{String}                # the same with a mark in the place of each closure inside
+    owners::Vector{Int}                      # the number of the closure around each one, or 0
+end
+
+function list_method_closures(program::Program, method::Int)::MethodClosures
     find_question_text!(program, ASK_TREE, method)
-    texts = String[]
+    closures = MethodClosures(String[], String[], Int[])
     for use in scan_closures(program.names, ask_tree(program, method)).uses
         bytes = UInt8[]
         append_tree!(bytes, program.names, use.closure)
-        push!(texts, make_text(bytes))
+        push!(closures.texts, make_text(bytes))
+        push!(closures.owners, use.owner)
     end
-    return texts
+    for number in 1:length(closures.texts)
+        push!(closures.own_texts, cut_inner_closures(closures, number))
+    end
+    return closures
+end
+
+# The text of a closure with a mark in the place of each closure inside.
+function cut_inner_closures(closures::MethodClosures, number::Int)::String
+    text = closures.texts[number]
+    parts = String[]
+    start = 1
+    for inner in 1:length(closures.texts)
+        if closures.owners[inner] == number
+            place = find_part(text, closures.texts[inner], start)
+            if place != 0
+                push!(parts, get_text_part(text, start, place - 1))
+                start = place + ncodeunits(closures.texts[inner])
+            end
+        end
+    end
+    push!(parts, get_text_part(text, start, ncodeunits(text)))
+    return join_texts(parts, "closure")
+end
+
+# The types of the arguments and the `where` of a method with type parameters as a text, or "" for each other method. The code for some types and the code of a default value come from the text of
+# a method that has them.
+function write_type_head(program::Program, method::Int)::String
+    slot = find_made_method(program, method)
+    if slot == 0
+        slot = method
+    end
+    find_question_text!(program, ASK_TREE, slot)
+    tree = ask_tree(program, slot)
+    if !has_type_parameters(tree)
+        return ""
+    end
+    bytes = UInt8[]
+    for argument in tree.children[1].children
+        append_tree!(bytes, program.names, get_argument(argument).children[1])
+    end
+    if has_name_braces(tree)
+        append_tree!(bytes, program.names, tree.children[4])
+    end
+    append_tree!(bytes, program.names, tree.children[find_type_parameters(tree)])
+    return make_text(bytes)
 end
 
 # Whether a struct has the same fields in two programs: the same flag `mutable`, and the same names and types in the same order. The order in memory is also the same: `Cell{Int}` has the
@@ -648,18 +758,18 @@ function take_old_values!(reader::InstanceReader, comparison::TypeComparison, st
     found = OldValues[]
     named = String[]
     for index in 1:take_instance_number!(reader)
-        type = get_text(program.names, get_slot_type(program.names, find_slot_of_number(program, take_instance_number!(reader))))
+        number = get_slot_type(program.names, find_slot_of_number(program, take_instance_number!(reader)))
         count = take_instance_number!(reader)
         places = String[]
         for way in 1:take_instance_number!(reader)
             push!(places, take_place!(reader, program, state))
             push!(named, places[length(places)])
         end
-        push!(found, OldValues(type, count, places))
+        push!(found, OldValues(get_text(program.names, number), count, places, explain_closure_doubt(program, number, comparison.new.program)))
     end
     for index in lost
         if !has_text(named, state.names[index])
-            push!(found, OldValues(state.types[index], 1, [state.names[index]]))
+            push!(found, OldValues(state.types[index], 1, [state.names[index]], ""))
         end
     end
     return found
@@ -678,6 +788,9 @@ function write_old_values!(writer::JsonWriter, bound::BoundProgram, old_values::
         write_text_field!(writer, "struct", show_names(bound, values.type))
         write_number_field!(writer, "count", values.count)
         write_texts_field!(writer, "places", places)
+        if values.doubt != ""
+            write_text_field!(writer, "reason", values.doubt)
+        end
         close_object!(writer)
     end
     close_list!(writer)

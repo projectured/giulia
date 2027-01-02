@@ -113,6 +113,12 @@ end
     @test filter(startswith("make_"), codes) == sort!(["make_named(Any; text::Any) where {Int}"; ["$maker(Any) where {Int}" for maker in makers]])
 end
 
+# No argument gives the type parameter a type, so the code of the line has none for it, and the run finds none.
+@testset "a line for a method whose type parameter has no type" begin
+    definitions = "function get_length(text::String) where {P<:Int}\n    return ncodeunits(text)\nend\n"
+    @test compare_calls_with_lines(LINE_PROGRAM * definitions, ["precompile(get_length, (String,))\n"], ["string(get_length(hide(\"ab\")))"]) == ([], ["get_length(String) where {_}"])
+end
+
 # The run selects a code of a line without the types in a tuple, so it knows only `Tuple` for the `T` of a value `(1, 2)`. A code for `Tuple` would show another type than Julia where the method uses `T` itself.
 @testset "a line for a tuple" begin
     types = ["Tuple{Int,Int}", "@NamedTuple{a::Int}"]
@@ -170,7 +176,7 @@ end
     # An error of the method blocks the line, as it blocks each caller.
     program = ask_about(LINE_PROGRAM * "function broken(cell::Cell{T}) where {T}\n    return missing_function(cell)\nend\nprecompile(broken, (Cell{Int},))\n")
     @test first.(find_errors(program)) == ["broken(Cell)"]
-    @test program.names.texts[read_function(program, "precompile(broken, Cell{Int})").obstacle] == "broken(Cell)"
+    @test program.names.texts[read_function(program, "precompile(broken, Cell{Int})").obstacles] == ["broken(Cell)"]
     @test get_answer(program, Compiler.ASK_LINE_CALLS, "broken(Cell)") == ""
     # With a written result type, the caller of a function with an error is not blocked, and neither is the line. The function has the error, and the line has no warning about it.
     program = ask_about(LINE_PROGRAM * "function broken(value::Int)\n    return missing_function(value)\nend\nfunction describe(cell::Cell{T})::String where {T}\n    return broken(cell.value)\nend\n" *

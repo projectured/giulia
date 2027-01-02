@@ -15,7 +15,7 @@ function find_wrong_edit(program::String, edits::Vector{ErrorEdit})::String
     wrong = ""
     for edit in edits
         found = String[]
-        difference = compare_edit!(server, EditCounts(0, 0, 0, 0), edit.text, found)
+        difference = compare_edit!(server, EditCounts(0, 0, 0, 0, 0), edit.text, found)
         if wrong == "" && (difference != "" || join_texts(sort_shown_texts(found), ", ") != edit.errors)
             wrong = combine_texts([edit.text, "\nbrings [", join_texts(found, ", "), "] ", difference])
         end
@@ -39,9 +39,60 @@ function test_need_through_first_call_of_open_type()
     declares(outside_effect)
     program = combine_texts([EDITED_PROGRAM, "\nfunction Queue{T}(first::T, size::Int = 4) where {T}\n    queue = Queue{T}(size)\n    push!(queue.values, first)\n    return queue\nend\n\nfunction get_kind()\n    return Queue\nend\n"])
     call(result) = combine_texts(["function fill_braces(kind, part, value)\n    return ", result, "\nend"])
-    errors = "Queue{#1}(#1, Int) where {*}, default Queue{#1}(#1) where {*}"
+    errors = "Queue{#1}(#1, Int) where {*}, Queue{#1}(Int) where {*}, default Queue{#1}(#1) where {*}"
     edits = [ErrorEdit(call("kind"), ""), ErrorEdit(call("kind{part}(value)"), errors), ErrorEdit(call("kind"), ""), ErrorEdit("function get_other()\n    return 1\nend", ""), ErrorEdit(call("kind{part}(value)"), errors)]
     return check_text(find_wrong_edit(program, edits), "")
+end
+
+# The errors of three methods that call each other name the same circle after each edit. An edit changes an answer that only one of the methods reads, so the program must find the others of its circle.
+function test_circle_after_edit_of_one_method()
+    declares(outside_effect)
+    server = make_test_server()
+    types = ["Page", "Row", "Table"]
+    texts = String[]
+    for type in types
+        push!(texts, combine_texts(["struct ", type, "\n    items\nend\nfunction count_", type, "()\n    return 1\nend\nfunction count_all(part::", type, ")\n    return count_all(part.items) + count_", type, "()\nend\n"]))
+    end
+    set_main(server, combine_texts(texts))
+    for edited in types
+        set_main(server, combine_texts(["function count_", edited, "()\n    return 1.5\nend\n"]))
+        for type in types
+            others = String[]
+            for other in types
+                if other != type
+                    push!(others, combine_texts(["count_all(", other, ")"]))
+                end
+            end
+            message = combine_texts(["\"message\": \"count_all(", type, ") calls itself through ", join_texts(others, ", "), ", and none of them has a written result type\""])
+            check_parts(ask_server(server, ["show", "main", combine_texts(["count_all(", type, ")"])]), [message])
+        end
+    end
+    end_test_server(server)
+    return true
+end
+
+# A call with a list can select each of three methods, and each of them has this call. The numbers of the things give the order of the methods in the made tree of the call, and still each method has the error.
+function test_circle_through_call_with_list()
+    declares(outside_effect)
+    types = ["Page", "Row", "Table"]
+    texts = String[]
+    for type in types
+        push!(texts, combine_texts(["struct ", type, "\n    items\nend\nfunction walk(part::", type, ", state...)\n    return walk(part.items, state...)\nend\n"]))
+    end
+    expected = String[]
+    for type in types
+        others = ["walk(Any, Vararg{Any})"]
+        for other in types
+            if other != type
+                push!(others, combine_texts(["walk(", other, ", Vararg{Any})"]))
+            end
+        end
+        push!(expected, combine_texts(["walk(", type, ", Vararg{Any}): walk(", type, ", Vararg{Any}) calls itself through ", join_texts(others, ", "), ", and none of them has a written result type"]))
+    end
+    server = make_test_server()
+    check_text(show_errors(set_main(server, combine_texts(texts))), join_texts(expected, "\n"))
+    end_test_server(server)
+    return true
 end
 
 # The check of `row.items` reads the result type of `count_down`. Then it drops the call, because the call is there only for the name `big`. So the program needs no code of `count_down` for a call that selects in
@@ -70,7 +121,7 @@ function test_error_behind_keywords_needs_no_search()
                              "\n\nfunction draw(item::Line; scale::Int = 1)::Int\n    return item.size\nend\n\nfunction draw_each(items::Vector{Any})\n    for item in items\n        draw(item; scale = 2)\n    end\n    return\nend\n"])
     server = make_test_server()
     set_main(server, program)
-    counts = EditCounts(0, 0, 0, 0)
+    counts = EditCounts(0, 0, 0, 0, 0)
     for text in [fill("missing_name"), fill("size"), draw("fill_disc(item.size, scale)"), draw("fill_disc(item.size)")]
         check_text(compare_edit!(server, counts, text, String[]), "")
     end
@@ -80,7 +131,7 @@ function test_error_behind_keywords_needs_no_search()
 end
 
 function check_random_edits(seed::Int)::Bool
-    counts = EditCounts(0, 0, 0, 0)
+    counts = EditCounts(0, 0, 0, 0, 0)
     check_text(compare_random_edits!(counts, seed, 40), "")
     if counts.new_needs < 2
         error(combine_texts(["only ", make_number_text(counts.new_needs), " of ", make_number_text(counts.edits), " edits give a need to an older error"]))
@@ -100,10 +151,12 @@ end
 
 # The process of a branch keeps the slots of the answers from one edit to the next, and each search finds the same with them as without them.
 function check_kept_slots(seed::Int)::Bool
-    counts = EditCounts(0, 0, 0, 0)
+    counts = EditCounts(0, 0, 0, 0, 0)
     check_text(compare_kept_slots!(counts, seed, 60), "")
     if counts.edits < 30 || counts.with_errors < 10
         error(combine_texts(["only ", make_number_text(counts.edits), " of 60 requests change the program, and ", make_number_text(counts.with_errors), " leave an error"]))
+    elseif counts.kept_searches < counts.edits
+        error(combine_texts(["only ", make_number_text(counts.kept_searches), " searches stayed in ", make_number_text(counts.edits), " edits"]))
     end
     return true
 end

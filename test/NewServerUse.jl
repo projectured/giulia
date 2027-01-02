@@ -101,6 +101,15 @@ read_new_parts(folder, number) = Set(run_store_query(folder, """
 "An answer without the versions of the definitions, which the server in Julia does not number, and which can differ in two stores."
 remove_versions(text) = replace(text, r", \"(?:function_|type_)?version\": (?:\d+|\{[^}]*\})" => "")
 
+"The text of an answer of a server in the language."
+ask_text(send, arguments...; input = "") = remove_versions(last(send(arguments...; input)))
+
+"Whether two servers in the language give the same text and the same numbers for the branch `main`. The numbers of the programs can differ."
+has_same_main(one, other) = all(([], ["--numbers"])) do words
+    show(send) = replace(ask_text(send, "show", "main", words...), r"^# program \d+" => "# program")
+    return show(one) == show(other)
+end
+
 # The names of a list in an answer, and the field with the count of them when they do not fit.
 const COUNTED_LISTS = ["callers" => "caller_count", "used" => "used_count", "calls" => "call_count"]
 
@@ -131,6 +140,12 @@ read_struct_number(folder, program, name) = only(row[1] for row in read_new_part
 
 "The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
 const KIND_ROOM = 64
+
+"What the answers in a store read, as pairs of a question and its reader, like the rows of `build_readers`. `condition` chooses the records."
+function list_record_reads(folder, condition = "1")
+    rows = run_store_query(folder, "SELECT question, reads FROM records WHERE $condition")
+    return Set((Int(read), Int(reader)) for (reader, reads) in rows for read in reinterpret(Int32, Vector{UInt8}(reads))[1:2:end])
+end
 
 """
 The answer of each question in the newest check of a program in a store of the server in the language, by the text of the name of the question and its kind. The

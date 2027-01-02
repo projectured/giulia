@@ -70,15 +70,29 @@ text made ([decision 391](../../design/architecture-decisions.md#391-a-first-sta
 - **The hash leaves out the version of a C library.** The text of a C function starts with a comment that has the hash of its library, because the result of a test can depend on the library. The machine code does
   not depend on it. The server calls 88 functions of `libc.so.6` and 21 of SQLite, and most computers have other files
   of these libraries than the one that wrote the seed.
+- **A clone with changed functions takes almost all blocks.** With another body of a few functions, the seed gave 7,368 of 7,372 blocks. But a new definition moves the numbers of other slots, which stand in the texts.
+  So a clone with two new constants took only 142 of 7,373 blocks, and LLVM compiled the others.
 - **A damaged file gives no block.** The file `blocks` starts with a hash of itself and of the file `code`. When it does not fit, or when the file is missing, LLVM compiles each function.
 - **What a first start shows:** the compiler of the seed can compile the source, and the compiler of the result gives the same texts again.
 - **What it does not show:** that LLVM of this computer makes the blocks of the seed from these texts. A store of a computer with the same version of LLVM runs the blocks that the writer of the seed made. To make
   each block on this computer, delete the file `seed/blocks` before the first start.
-- **LLVM 22 makes the seed in git,** because Ubuntu 26.04 and GitHub have this version. The first start on a computer with another version compiles each function, as without the file. The number behind the first dot and
+- **LLVM 22 makes the seed in git,** because Ubuntu 26.04 and GitHub have this version. The first start takes [the version that made the seed](#the-version-of-llvm) when the system has it. On a computer without it, it compiles each function, as without the file. The number behind the first dot and
   the one behind the second dot count too, so a seed of 22.1.2 gives nothing to 22.1.3. This start compares the two versions first and computes no hash of a text, because no block can fit.
 - **The blocks of a seed are for each x86-64 processor** ([decision 83](../../design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). The code for the processor of this computer, which the tests and the runs
   use, always comes from LLVM.
 - **The first start says what it did,** in one line of its error output: `The seed gave 7347 of 7347 blocks of machine code. LLVM 22.1.2 made the seed.` With another version, the line ends with the version that compiled the other blocks.
+
+## The version of LLVM
+
+A block of machine code holds only for the version of LLVM that made it. So a server opens the version that made its own code ([Llvm.gl](../../../server/Llvm.gl),
+[decision 417](../../design/architecture-decisions.md#417-a-server-takes-the-version-of-llvm-that-made-its-code)). The file `llvm-version` beside this code says which one it is, for example `22.1.2`:
+
+- **In the seed in git,** `write-seed` writes the file. So the first start of a clone takes LLVM 22 and gets the blocks of the seed, also on a computer that has LLVM 23 too.
+- **In the folder `server` of a store,** each start that makes new code for the server writes the file. So a store keeps its version when the system gets a newer one, and it compiles nothing again.
+- **The variable `GIULIA_LLVM` is stronger.** When another version makes the code of the server, the store keeps this one from then on, also without the variable.
+- **When the system does not have the version any more,** the server takes the newest one from 20 to 23, and each function gets its code again when a request needs it. For a store, the start says so in one line.
+- **A program that makes new code** opens the version that made its file ([executable.md](../runtime/executable.md#the-own-store-of-a-program)). The variable is stronger here too, and without this version the program takes the newest one.
+- **A store without the file** takes the newest version. It is a store of a server before decision 417, and this version made its code.
 
 ## The program `giulia` of a store
 
@@ -95,7 +109,7 @@ The code of a server calls functions of the program `giulia`, and it reads the r
 ## What a seed holds
 
 The program of the server is a loop of two functions: `make_state()` prepares the server, and each call of `advance` waits for one event. A seed has the code of each function that these
-two reach, in four files ([decision 81](../../design/architecture-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)):
+two reach, in five files ([decision 81](../../design/architecture-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)):
 
 | File | What it holds |
 | --- | --- |
@@ -103,6 +117,7 @@ two reach, in four files ([decision 81](../../design/architecture-decisions.md#8
 | `table` | the header, the slot and the place of each block, and the names of the types and of the methods |
 | `source` | the hash of the program, of the compiler and machine that made the code, and of the code that makes a block. Then a line for each function of the compiler: its name as `show` writes it, and the hash of its text for LLVM. |
 | `blocks` | for each block of `code` the hash of what made it, which covers the hash of its text for LLVM, and what a store keeps behind a block: the sizes of its frames and the table of its calls. The folder `server` of a store and the seed of the tests do not have this file. |
+| `llvm-version` | [the version of LLVM](#the-version-of-llvm) that made the code |
 
 With `--profile`, `write-seed` also puts the table of its calls behind each block, and writes a file `slots` in place of `blocks`, with the name of each function in the store. This server can take samples of itself ([profile.md](../runtime/profile.md#the-profile-of-the-server)).
 
@@ -144,6 +159,7 @@ folder `build/` has no `server/groups`, so a store of a test has no branch `serv
 | --- | --- |
 | [Seed.gl](../../../server/Seed.gl) | writes a seed, and does the rounds of the first start |
 | [SeedBlocks.gl](../../../server/SeedBlocks.gl) | the file `blocks`: writes it, checks it, and finds the block for a text |
+| [Llvm.gl](../../../server/Llvm.gl) | opens the library of LLVM, and reads the file `llvm-version` |
 | [make-seed.sh](../../../server/make-seed.sh) | makes a new seed for git with LLVM 22 |
 | [Server.c](../../../runtime/Server.c) | loads the code from the folder `server` of the store, or from the seed beside the program |
 | [ServerBuild.jl](../../../src/ServerBuild.jl), [build.jl](../../../server/build.jl) | the build of the server with the Julia package, for the tests |

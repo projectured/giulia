@@ -144,9 +144,14 @@ const PATTERN_TEXT_PROGRAM = """
     end
     """
 
-compile_patterns(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM); starts = RUN_FUNCTIONS, settings...)
+"Literals between three quotes and literals with more than one line."
+const PATTERN_LITERALS = ["r\"\"\"a \"b\" c\"\"\"", "r\"\"\"^([a-z]+) [ ]+   # 1. word\n    ([0-9]+)   # 2. number\n    \"\"\"x", "r\"\"\"\n    a\n      b\\n\n    \"\"\"", "r\"a\n    b\"",
+                          "r\"[a-z] # one\n    \\d\"x", "r\"\"\"\\\"c\\\\\\\\\"\"\"", "r\"\"\"\"a\" \"\"\"", "r\"\"\"\n    \"\"\"", "r\"\"\"(A) \$x|\\\$\"\"\"i"]
+const LITERAL_PROGRAM = join("run_literal_$index(text::String)::String = describe_match(match($literal, text))\n" for (index, literal) in enumerate(PATTERN_LITERALS))
+
+compile_patterns(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM, LITERAL_PROGRAM); starts = RUN_FUNCTIONS, settings...)
 compile_pattern_texts(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_TEXT_PROGRAM); starts = RUN_FUNCTIONS, settings...)
-const STOCK_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM))
+const STOCK_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM, LITERAL_PROGRAM))
 const EXACT_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXACT_EXPRESSION, PATTERN_PROGRAM))
 const EXACT_PATTERN_TEXTS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXACT_EXPRESSION, PATTERN_TEXT_PROGRAM))
 
@@ -166,7 +171,8 @@ end
 const SMALL_ITEMS = [("a", ["a"]), ("b", ["b"]), ("ab", ["ab"]), ("k", ["k", "K", "\u212a"]), ("é", ["é", "É"]), ("0", ["0"]), (" ", [" "]), ("-", ["-"]), ("\\.", ["."]), ("\\n", ["\n"]), ("\\x41", ["A", "a"]), (".", ["a", "é", "\r", "😀"]),
                      ("\\w", ["a", "Z", "_", "9", "é", "日"]), ("\\W", [" ", "-", "÷"]), ("\\d", ["0", "7", "٣"]), ("\\D", ["a", "."]), ("\\s", [" ", "\t", "\n", "\u85", "\u2028"]), ("\\S", ["a", "é", "."]), ("\\R", ["\n", "\r\n", "\r", "\u2028"]),
                      ("[ab]", ["a", "b"]), ("[^a]", ["b", "\n", "é", "😀"]), ("[a-k]", ["c", "k", "K"]), ("[^\\s:]", ["a", "é", "-"]), ("[\\w-]", ["a", "-", "é"]), ("[é-ü]", ["é", "ö", "Ö"]), ("[0-9]", ["3"]), ("[]a]", ["]", "a"]), ("[^\"\\\\]", ["a", "é"]),
-                     ("[[:alpha:]_]", ["a", "é", "_"]), ("[^[:lower:]]", ["A", "0"]), ("[\\W\\d]", ["1", " "]), ("\\Qa.b\\E", ["a.b"])]
+                     ("[[:alpha:]_]", ["a", "é", "_"]), ("[^[:lower:]]", ["A", "0"]), ("[\\W\\d]", ["1", " "]), ("\\Qa.b\\E", ["a.b"]),
+                     ("[\\Qa-k]\\E0]", ["a", "-", "]", "0"]), ("[a-\\Qk.\\E]", ["c", "k", "."]), ("[^\\Q^a\\E-c\\E]", ["d", "é", "-"])]
 const PLACES = ["^", "\$", "\\b", "\\B", "\\A", "\\z", "\\Z", "(?i)", "(?m)", "(?s)", "(?<=a)", "(?<!a)", "(?<=\\s|ab)", "(?<![\\w!])", "(?=b)", "(?!b)", "(?=.*a)", "(?!\\d+)", "(?#a note)", "(?<=(?:ab){2}|^)"]
 const REPEATS = [("*", 0:4), ("+", 1:4), ("?", 0:1), ("{2}", 2:2), ("{1,3}", 1:3), ("{,2}", 0:2), ("{2,}", 2:4)]
 const LETTERS = ["a", "b", "ab", "k", "A", "K", "0", "9", " ", "\t", "\n", "\r", "_", "-", ".", ":", "\"", "\\", "(", "]", "é", "ß", "÷", "日", "٣", "\u2028", "\u212a", "😀"]

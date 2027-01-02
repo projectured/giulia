@@ -1,7 +1,7 @@
 # The commands of the instances in the server in the language: `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop`
 # and `instances`.
 
-load_helpers("InstanceUse", "NewServerUse")
+load_helpers("InstanceUse", "NewServerUse", "InstanceClosureCases")
 
 const INSTANCE_COMMAND_PROGRAM = """
     mutable struct Table
@@ -1454,24 +1454,28 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
                 @test (answer["code"], answer["program"] == newest) == (isempty(old_values) ? 0 : 1, isempty(old_values))
                 return old_values
             end
-            first_cell, second_cell = [("closure $index of make_cells(Scale, Int)", 1, ["cells[$index].compute"]) for index in 1:2]
+            moved = [("closure $index of make_cells(Scale, Int)", 1, ["cells[$index].compute"]) for index in 1:2]
             @test ask_values() == ["12", "14", "1"]
+            # When two closures of a method change together, nothing says which new one is which old one.
+            first_change, second_change = "value * scale.factor" => "value * scale.factor + 1", "value + count" => "value - count"
+            @test update_program(replace(text, first_change, second_change)) == moved
             # The code of a closure can change, and its variables keep their values, also a shared one.
-            text = replace(text, "value * scale.factor" => "value * scale.factor + 1", "value + count" => "value - count", "count + step" => "count + 10 * step")
+            text = replace(text, first_change, "count + step" => "count + 10 * step")
+            @test update_program(text) == []
+            text = replace(text, second_change)
             @test update_program(text) == [] && ask_values() == ["13", "-6", "11"]
             # A comment changes no closure, and a closure behind the others moves none.
             text = replace(text, "        count = count + 10" => "        # The next number.\n        count = count + 10",
                            "    return [Cell(first), Cell(second)]" => "    third = (value::Int) -> value\n    return [Cell(first), Cell(second), Cell(third)]")
             @test update_program(text) == [] && ask_values() == ["13", "-6", "21"]
             # A closure before the others moves them.
-            moved = [first_cell, second_cell]
             @test update_program(replace(text, "    first = " => "    zero = (value::Int) -> 0\n    first = ")) == moved
             # Two closures that change places.
             first, second = "    first = (value::Int) -> value * scale.factor + 1\n", "    second = (value::Int) -> value - count\n"
             @test contains(text, first * second)
             @test update_program(replace(text, first * second => second * first)) == moved
             # A closure that uses another variable, and a shared variable with another type.
-            @test update_program(replace(text, "value - count" => "value - scale.factor")) == [second_cell]
+            @test update_program(replace(text, "value - count" => "value - scale.factor")) == moved[2:2]
             @test update_program(replace(text, "count = 0\n" => "count = 0.5\n", "(step::Int)::Int" => "(step::Int)::Float64", "10 * step" => "Float64(step)")) ==
                   [("closure 1 of make_counter()", 1, ["counter.compute"])]
             # A method with an error, or with a call of one, has no closures to compare.
@@ -1499,6 +1503,14 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "counter.compute(1)")["value"] == "51"
+        end
+    end
+
+    @testset "an update gives a closure only its own new code" begin
+        with_instance_server(; program = "function do_nothing()\n    return\nend") do send, server, folder
+            for (index, case) in enumerate(CLOSURE_CASES)
+                @test (case.title, run_closure_case(send, "case-$index", case)...) == (case.title, case.is_refused, case.answers)
+            end
         end
     end
 
@@ -2014,8 +2026,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_cells() == ["8", "14", "8", "\"{(, x\""]
             # The errors of a closure, and the fault of one.
             @test ask_errors("keep((x::Int) -> other, values)") == ["there is no variable or constant other"]
-            @test ask_errors("count = 1\nkeep(values) do x::Int\n    count = \"a\"\n    return true\nend") ==
-                  ["count is Int, the value gives String; write `count::Any = …` at its first value"]
+            @test ask_errors("keep(values) do x::Int\n    size::Int = 2\n    size = \"a\"\n    return true\nend") == ["size is Int, the value gives String"]
             @test ask_json(send, "evaluate", "a", "visit((x::Int) -> error(\"no\"), values)")["reason"] == "no"
             # An update gives each closure the code of the newer program.
             set_program!(send, replace(text, "2 * value" => "20 * value"))

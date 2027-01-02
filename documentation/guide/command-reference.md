@@ -13,7 +13,7 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | --- | --- |
 | **Read a program** | |
 | `giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...] [--all]` | List the groups, the definitions in some groups, or the definitions that contain a text. |
-| `giulia show <branch> [<thing>...] [--numbers]` | Print the whole program, a group, or single definitions with their result types and callers. With `--numbers`, print the number of every definition and field. |
+| `giulia show <branch> [<thing>...] [--numbers]` | Print the whole program, a group, or single definitions with their result types and callers. `callers` leaves out a method with a type parameter that no function calls yet; `giulia uses <branch> <thing>` gives the complete list. With `--numbers`, print the number of every definition and field. |
 | `giulia show <branch> <definition> --version <number>` | Print an older version of a definition, with the names that everything has now ([details](#the-versions-of-a-definition)). |
 | `giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...] [--all]` | List every definition that uses a thing, with the lines of the uses. |
 | `giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...] [--names\|--counts] [--all]` | Show how the second branch differs from the first, in the whole program or in a part of it: with the lines that changed, with only the names, or with only the counts ([details](#a-comparison-of-two-branches)). |
@@ -102,7 +102,7 @@ long lists of names are replaced by numbers:
 
 | Instead of | The answer has | In |
 | --- | --- | --- |
-| `callers` | `caller_count` | a change to a function or a computed constant whose result type changed |
+| `callers` | `caller_count` | a change to a function or a computed constant whose result type changed. As in `show`, a method with a type parameter that no function calls yet is not among them; `giulia uses` gives the complete list |
 | `used`, `calls`, `tasks` | `used_count`, `call_count`, `task_count` | a problem of a test |
 | `compiled`, `ran` | `compiled_count`, `ran_count` | the answer of `test` |
 
@@ -175,6 +175,14 @@ listed even if its methods changed in the same way.
 ### `show`
 
 `show` has no limit, because its output is meant to be changed and sent back. See [the edits by text](#the-edits-by-text) for its form.
+
+For a single definition, the answer has the fields `errors` and `blocked_by`. `errors` lists the errors of the definition itself. If it has none but cannot run because of an error elsewhere, `blocked_by`
+lists every definition with such an error, sorted by name. Otherwise the list is empty.
+
+```
+$ giulia show main draw_all
+{"program": 4, "slot": "draw_all(Shape)", "group": "main.gl", "text": "…", "result": null, "callers": [], "errors": [], "blocked_by": ["draw(Ball)", "draw(Box)"]}
+```
 
 ### The versions of a definition
 
@@ -267,8 +275,10 @@ giulia list main --reached-by advance
 {"program": 2, "definitions": [{"slot": "State", "kind": "struct"}, {"slot": "wrap(Int)", "result": "Int", "comment": "The point stays on the screen."}, {"slot": "advance(State)", "result": "State"}]}
 ```
 
-No definition that a run can need is missing, but for one: **the text that an exception prints when it ends the program.** No call names the own `showerror` of an exception that the code throws, so neither `--reached-by` nor
-`giulia merge … --with-used` finds it. A program without this method prints the exception as a value. To bring it, name it too: `--only read_size 'showerror(IO, SizeError)' --with-used`.
+No definition that a run can need is missing. So the part also has the own `showerror` of an exception that can end the run, although no text names this method. `giulia build` finds such a method from the code of the
+executable, and `--reached-by` and `giulia merge … --with-used` ask the same question for each definition whose arguments have exact types, such as `read_size(text::String)`. **One case stays open:** a definition
+with an argument of an open type, with a type parameter or with an error has no executable. For such a definition, name the method too: `--only read_size 'showerror(IO, SizeError)' --with-used`. A program without
+this method prints the exception as a value.
 
 The part can have more than one run uses:
 
@@ -338,6 +348,7 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
   one with a written value, such as `const LIMIT = 640`, does not. If the type changed, `callers` lists the definitions that use the function or the constant.
 - **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well. The list also has an error in a method that
   no call names, if a call can select the method while the program runs: for example, a method that the program stores as a function in a field of type `Any`.
+- **A message that lists names** lists them alphabetically. A long list stops after ten names and ends with the number of names left out, such as `and 24 others`.
 - **`compiled_count` and `ran_count`** are only numbers, because agents seldom need the names. `giulia test` prints them.
 - **`move`** runs no tests, because it changes no code.
 - **`rename`** runs tests only if [a field is found while the program runs](../package/compiler/language.md#a-field-of-a-value-of-an-open-type), by the old or new name or by a name that is a value. A new name
