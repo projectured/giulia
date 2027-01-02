@@ -1380,15 +1380,10 @@ function add_circle_error!(checker::FunctionChecker)
         end
     elseif length(takers) > 0
         texts = String[]
-        is_walk = false
         for taker in takers
             push!(texts, get_text(names, get_written_call(names, taker)))
-            is_walk = is_walk || find_function_name(program, taker) == NAME_ITERATE
         end
         message = combine_texts([get_method_text(checker), " gives a closure of its own to ", make_short_list(texts, ", "), ", which needs a written result type"])
-        if is_walk
-            message = combine_texts([message, "; a list from a rule needs its brackets here, as in `for y in [x + 1 for x in items]`"])
-        end
     elseif has_others && checker.tree.children[2].kind != NODE_NONE
         # Nothing but a closure makes another method wait for a method with a written result type.
         message = combine_texts([get_method_text(checker), " gives a closure of its own to ", make_circle_list(program, own), ", which needs a written result type"])
@@ -2229,6 +2224,22 @@ function has_no_pass(checker::FunctionChecker, loop::Node)
     node = loop
     while node.kind == NODE_FOR || node.kind == NODE_IF
         if node.kind == NODE_FOR && goes_through_no_element(checker, node)
+            return true
+        end
+        statements = node.children[2].children
+        if length(statements) == 0
+            return false
+        end
+        node = statements[length(statements)]
+    end
+    return false
+end
+
+# Whether the first call of `iterate` of a loop of a list from a rule, or of a loop in it, never comes back.
+function has_loop_without_start(loop::Node)
+    node = loop
+    while node.kind == NODE_FOR || node.kind == NODE_IF
+        if has_iteration(node) && get_iteration(node).children[ITERATION_START].kind == NODE_CALL
             return true
         end
         statements = node.children[2].children
@@ -4292,8 +4303,8 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
             found = place_child!(checker, added, 1, found, element)
             check_placed_value!(checker, get_unplaced_value(added.children[1]), found, element, "this list")
         end
-    elseif has_stop(loop) && found == 0
-        # Each pass stops. Without a pass, the list is a `Union{}[]` in Julia, which the language does not have, so this value never comes (`write_list_rule!`).
+    elseif found == 0 && (has_stop(loop) || is_unseen && has_loop_without_start(loop))
+        # Each pass stops, or the first call of `iterate` never comes back. Without a pass, the list is a `Union{}[]` in Julia, which the language does not have, so this value never comes (`write_list_rule!`).
         checker.variable_types[variable] = get_vector_type(names, NAME_ANY)
         return NEVER
     elseif is_unseen && has_no_pass(checker, loop)

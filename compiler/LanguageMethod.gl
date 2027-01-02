@@ -614,8 +614,8 @@ function compute_language_result_type(program::Program, slot::Int)
         return make_call_error([answer.error_messages[1]])
     elseif length(answer.obstacles) > 0
         return ""
-    elseif answer.result_type == NAME_NOTHING && is_placed_slot(program.names, slot)
-        # The `convert` never comes back, so each `return` is in code that never runs.
+    elseif answer.result_type == NAME_NOTHING
+        # A method that the body calls never comes back, such as the own `isless` behind `a < b`. So each `return` is in code that never runs.
         return NEVER_RESULT
     end
     return get_text(program.names, answer.result_type)

@@ -150,6 +150,18 @@ mutable struct Round
     is_unknown::Bool                         # it needs an answer that no round knows yet
 end
 
+# What the exploration of a circle knows about one of its questions (`explore_circle!`).
+mutable struct ExploredQuestion
+    number::Int                              # the question
+    text::String                             # the answer that the other questions see
+    failure::String                          # the answer of a function with an error, which the others see after all other answers
+    state::Int                               # `ROUND_UNKNOWN`, `ROUND_KNOWN`, or `ROUND_ERROR` when the others see the error
+    has_error::Bool
+    readers::Vector{Int}                     # the places of the questions that read this answer
+    is_waiting::Bool                         # it has no computation yet, or an answer that it read changed
+    count::Int                               # how often its answer changed
+end
+
 function make_no_round()
     return Round(0, 0, 0, Int[], CircleMembers("", Int[], Int[], make_number_map()), Int[], false)
 end
@@ -181,12 +193,14 @@ mutable struct Worker
     circle_numbers::NumberMap                # for the name of the list of each one, its place in `known_circles`
     order_text::String                       # the last order of a round that this worker read, and its numbers
     order::Vector{Int}
+    explored::Vector{ExploredQuestion}       # what the explorations of the open circles know
+    explored_places::NumberMap               # for the number of a question, its place in `explored`
 end
 
 function make_worker()
     no_round = make_no_round()
     return Worker(Vector{Int}[], Int[], 0, 0, Int[], make_number_map(), Int[], ClosureTaker[], false, Int[], false, 0, OpenQuestion[], Int[], false, UInt8[], Int[], Int[], no_round, no_round, CircleMembers[],
-                  make_number_map(), "", Int[])
+                  make_number_map(), "", Int[], ExploredQuestion[], make_number_map())
 end
 
 # The questions about one program, which can change. After a change, `update_program!` finds the answers again.
@@ -570,7 +584,14 @@ function remove_open_questions!(program::Program, place::Int)
         if worker.open_places[number] != 0 && get_question_state(program, number) == STATE_NEW && program.questions[number].answer != 0
             add_waiting!(program, number)
         end
+        if worker.open_places[number] != 0 && find_value(worker.explored_places, number) != 0
+            set_value!(worker.explored_places, number, 0)
+        end
         worker.open_places[number] = 0
+    end
+    if length(worker.open) == 0 && length(worker.explored) > 0
+        worker.explored = place_beside(worker, ExploredQuestion[])
+        worker.explored_places = place_beside(worker, make_number_map())
     end
     while length(worker.path) > 0 && worker.path[length(worker.path)] >= place
         pop!(worker.path)
