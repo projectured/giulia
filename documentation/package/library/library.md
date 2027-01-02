@@ -82,7 +82,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/power.gl](../../../library/library/power.gl) | `x ^ y` with a float as the exponent | [two values of the type `Float64`](#the-power-of-two-floats), or one of them and an `Int` or a `Float32` |
 | | `log`, `log2`, `log10`, `exp10`, `cbrt` | [a `Float64` or an `Int`](#the-logarithms-and-the-power-of-10) |
 | | `fma` | three values of the type `Float64` |
-| [library/trigonometry.gl](../../../library/library/trigonometry.gl) | `sin`, `cos`, `atan`, `sind`, `cosd`, `tand`, `rad2deg`, `deg2rad` | [a `Float64` or an `Int`](#the-angles) |
+| [library/trigonometry.gl](../../../library/library/trigonometry.gl) | `sin`, `cos`, `sincos`, `atan`, `sind`, `cosd`, `tand`, `rad2deg`, `deg2rad` | [a `Float64` or an `Int`](#the-angles) |
 | | `atan(y, x)`, `hypot(x, y)` | two values of the type `Float64` or `Int` |
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the type of a number, `Bool` or `Char`. `typemax(Char)` has each bit set, as in Julia, so it is no character. |
 | | `bitcast` | a type and a value of an exact type with the same size: the bits of the value in this type, as `reinterpret`. Julia does not export it, so write `Base.bitcast` there. |
@@ -518,7 +518,7 @@ end
   Then the last bit differs for about 30 cosines of a million, and Julia has two results for the same call. The library has only the first one.
 - **`pi` is missing.** In Julia it is a value of the type `Irrational{:π}`. The language has no constant with the value of a struct, and only `Val` takes a symbol in its braces. In an operation with an `Int` or a `Float64`,
   the number `3.141592653589793` gives the same bits.
-- **Also missing:** `tan`, `asin`, `acos`, `sincos`, the functions for a `Float32`, and `hypot` with three values.
+- **Also missing:** `tan`, `asin`, `acos`, the functions for a `Float32`, and `hypot` with three values.
 
 ## The bytes of a text
 

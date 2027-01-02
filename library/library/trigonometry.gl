@@ -61,6 +61,34 @@ function cos₈₈₆₅(angle::Int)::Float64
     return cos(Float64(angle))
 end
 
+# The sine and the cosine of an angle in radians. The two share the work for a large angle.
+function sincos₅₉₁₃₀(angle::Float64)::Tuple{Float64,Float64}
+    size = abs(angle)
+    if size < 0.7853981633974483
+        return (sin(angle), cos(angle))
+    elseif angle != angle
+        return (angle, angle)
+    elseif size == Inf
+        throw(DomainError(angle, "`sincos(x)` is only defined for finite `x`."))
+    end
+    quarters, rest, small_rest = divide_by_quarter_turn(angle)
+    sine = compute_sine(rest, small_rest)
+    cosine = compute_cosine(rest, small_rest)
+    quarter = quarters & 3
+    if quarter == 0
+        return (sine, cosine)
+    elseif quarter == 1
+        return (cosine, -sine)
+    elseif quarter == 2
+        return (-sine, -cosine)
+    end
+    return (-cosine, sine)
+end
+
+function sincos₅₉₁₃₀(angle::Int)::Tuple{Float64,Float64}
+    return sincos(Float64(angle))
+end
+
 # The polynomial of the sine behind its first two terms, for the square of an angle up to an eighth of a turn.
 function compute_sine_tail₈₈₆₆(square::Float64)::Float64
     start = fma(square, fma(square, 2.7557313707070068e-6, -0.0001984126982985795),
