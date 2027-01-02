@@ -374,7 +374,8 @@ and a method of default values the error of the call at its end.
 function make_made_check(questions::Questions, slot::String)
     (; program) = questions
     number = Compiler.get_number!(program.names, slot)
-    called_slots, value_slots = last(get_llvm_text(questions, slot)), String[]
+    # The text for LLVM names its own function too.
+    called_slots, value_slots = filter(!=(slot), last(get_llvm_text(questions, slot))), String[]
     if isempty(called_slots) && startswith(slot, Compiler.SELECT_SLOT_START)
         # A method with an error leaves the call without a code. The call still needs the codes of its other methods, and these can have errors of their own.
         codes = Compiler.find_possible_codes(program, Compiler.get_inner_slot(program.names, number))
@@ -398,7 +399,7 @@ function make_made_check(questions::Questions, slot::String)
     end
     definition = find_name(questions, Compiler.find_made_method(program, number))
     obstacles = isempty(errors) ? list_made_obstacles(questions, slot) : String[]
-    return FunctionCheck(result_type, filter(!=(slot), called_slots), errors, obstacles, warnings, value_slots, definition, code_definition != 0, nothing)
+    return FunctionCheck(result_type, called_slots, errors, obstacles, warnings, value_slots, definition, code_definition != 0, nothing)
 end
 
 """

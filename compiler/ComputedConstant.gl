@@ -158,11 +158,6 @@ function check_constant!(checker::FunctionChecker)
     program = checker.program
     statements = checker.tree.children[3].children
     value = statements[length(statements)].children[1]
-    if value.kind == NODE_STOP                # the check puts a stop in the place of a value that never comes
-        insert_check_error!(checker, value, combine_texts(["the computation of the constant ", get_text(program.names, get_constant_name(program, checker.slot)),
-            " never comes back, so the constant has no value"]))
-        return
-    end
     members = read_lines(program, ask(program, ASK_CYCLE, checker.slot))
     circle = Int[]
     if program.worker.needed == 0 && length(members) > 0
@@ -171,16 +166,17 @@ function check_constant!(checker::FunctionChecker)
     if program.worker.needed != 0
         return
     elseif has_number(circle, checker.slot)
-        needed = Int[]
-        for slot in circle
-            if has_slot_start(program.names, slot, CONSTANT_SLOT_START) && has_number(list_needed_slots(program, slot, members), checker.slot)
-                push!(needed, slot)
-            end
-        end
+        message = describe_constant_circle(program, checker.slot, circle)
         if program.worker.needed != 0
             return
         end
-        insert_check_error!(checker, checker.tree, describe_constant_circle(program, checker.slot, needed))
+        insert_check_error!(checker, checker.tree, message)
+    elseif value.kind == NODE_STOP            # the check puts a stop in the place of a value that never comes
+        insert_check_error!(checker, value, combine_texts(["the computation of the constant ", get_text(program.names, get_constant_name(program, checker.slot)),
+            " never comes back, so the constant has no value"]))
+    end
+    if value.kind == NODE_STOP
+        return
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
     if program.worker.needed != 0
@@ -212,14 +208,19 @@ function comes_from_constant(program::Program, slot::Int, fact::Int)
     return false
 end
 
-# The methods of a cycle that the method in a slot calls, also through others of them. A call that selects its method in the run is none, because it can select one that needs
-# nothing.
+# The methods of a cycle that the method in a slot calls, also through others of them, in the order of the calls. A call that selects its method in the run is none,
+# because it can select one that needs nothing.
 function list_needed_slots(program::Program, slot::Int, members::Vector{Int})
+    states = make_number_map()               # 1 for a method of the cycle, and 2 for one in the list
+    for member in members
+        set_value!(states, member, 1)
+    end
     found = Int[]
     next = [slot]
     while length(next) > 0
         for called in read_lines(program, ask(program, ASK_CALLS, pop!(next)))
-            if has_number(members, called) && !has_number(found, called) && !has_slot_start(program.names, called, SELECT_SLOT_START)
+            if find_value(states, called) == 1 && !has_slot_start(program.names, called, SELECT_SLOT_START)
+                set_value!(states, called, 2)
                 push!(found, called)
                 push!(next, called)
             end
@@ -231,19 +232,56 @@ function list_needed_slots(program::Program, slot::Int, members::Vector{Int})
     return found
 end
 
-# The error of a constant whose value needs the constant itself. `needed` has the slots of the values of the constants in the circle, and the slot of this one is among them.
-function describe_constant_circle(program::Program, slot::Int, needed::Vector{Int})
-    others = String[]
-    for other in needed
-        if other != slot
-            push!(others, get_text(program.names, get_constant_name(program, other)))
+# The methods of `slots` that call the method in a slot, also through others of them. Each of them has the value 1 in the map, as the method itself.
+function find_slots_with_need(program::Program, slots::Vector{Int}, slot::Int)
+    has_need = make_number_map()
+    set_value!(has_need, slot, 1)
+    is_changed = true
+    while is_changed
+        is_changed = false
+        for index in 1:length(slots)
+            # A method often calls the one behind it in the list.
+            other = slots[length(slots) + 1 - index]
+            if find_value(has_need, other) == 0 && calls_one_of(program, other, has_need)
+                set_value!(has_need, other, 1)
+                is_changed = true
+            end
+        end
+    end
+    return has_need
+end
+
+function calls_one_of(program::Program, slot::Int, slots::NumberMap)
+    for called in read_lines(program, ask(program, ASK_CALLS, slot))
+        if find_value(slots, called) != 0
+            return true
+        end
+    end
+    return false
+end
+
+# The error of a constant whose value needs the constant itself. `circle` has the methods that this value needs in each run, and the slot of the constant is among them. The message names the first
+# ones of the other constants in the circle.
+function describe_constant_circle(program::Program, slot::Int, circle::Vector{Int})
+    users = find_slots_with_need(program, circle, slot)
+    others = Int[]
+    for other in circle
+        if other != slot && has_slot_start(program.names, other, CONSTANT_SLOT_START) && find_value(users, other) != 0
+            push!(others, other)
         end
     end
     message = combine_texts(["the value of the constant ", get_text(program.names, get_constant_name(program, slot)), " needs the constant itself"])
     if length(others) == 0
         return message
     end
-    return combine_texts([message, " through ", join_texts(others, ", ")])
+    # A circle can have thousands of constants, and each of them has such a message.
+    texts = String[]
+    for other in others
+        if length(texts) < SHOWN_ENTRY_COUNT
+            push!(texts, get_text(program.names, get_constant_name(program, other)))
+        end
+    end
+    return combine_texts([message, " through ", join_first_entries(texts, ", ", length(others) - length(texts))])
 end
 
 # A write of the language that names the constant, such as `push!(NAMES, "a")` or `NAMES[1] = "a"`, is an error. The run finds each other write into the value of a

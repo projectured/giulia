@@ -716,6 +716,7 @@ end
 function open_empty_program(store::Store)
     program = make_program()
     program.order_seed = read_program_number(get_environment("GIULIA_ORDER_SEED"))
+    program.skips_walks = get_environment("GIULIA_SKIPS_WALKS") == "1"
     link = program.store
     link.store = store
     link.collect_count = read_collect_count(store)

@@ -27,12 +27,14 @@ Start the server of a folder. Return its process when it is ready. With a seed, 
 those of the compiler. With others than before, the server checks each program again. `search_each` is the count of new values between two searches for free
 memory, in the server and in its run processes. `server` is the path of the server, and `errors` gets what it prints about its own faults. With `has_one_processor`, the
 server and all its processes use one processor, so one process at a time makes machine code. An `order_seed` above 0 mixes the order in which the server finds its answers.
+With `skips_walks`, no walk looks for the questions of a circle, so the rounds find most of them late.
 With `late_code`, a run of the tests waits for a function at its first call when the store has no code for more functions than this number.
 """
 function start_new_server(folder; seed = 0, settings = get(ENV, "GIULIA_SETTINGS", ""), search_each = get(ENV, "GIULIA_SEARCH_EACH", nothing),
-                          server = get_server_program(), errors = stderr, has_one_processor = false, order_seed = 0, late_code = get(ENV, "GIULIA_LATE_CODE", nothing))
+                          server = get_server_program(), errors = stderr, has_one_processor = false, order_seed = 0, skips_walks = false,
+                          late_code = get(ENV, "GIULIA_LATE_CODE", nothing))
     place = has_one_processor ? `taskset -c $(first(list_processors()))` : ``
-    variables = ("GIULIA_SEED" => string(seed), "GIULIA_ORDER_SEED" => string(order_seed), "GIULIA_SETTINGS" => settings, "GIULIA_SEARCH_EACH" => search_each,
+    variables = ("GIULIA_SEED" => string(seed), "GIULIA_ORDER_SEED" => string(order_seed), "GIULIA_SKIPS_WALKS" => skips_walks ? "1" : nothing, "GIULIA_SETTINGS" => settings, "GIULIA_SEARCH_EACH" => search_each,
                  "GIULIA_LATE_CODE" => late_code === nothing ? nothing : string(late_code))
     process = open(pipeline(addenv(`$place $server start $folder`, variables...); stderr = errors))
     startswith(with_time_limit(() -> readline(process), process), "The server is ready.") || error("the server did not start")

@@ -163,7 +163,7 @@ const COMPARISONS = Dict(
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
     "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),
-    "circles" => (; helper = "CircleComparison", short = 16, night = 600, least = "circles" => 20, compare = random -> compare_circles(random, 200)),
+    "circles" => (; helper = "CircleComparison", short = 16, night = 600, least = "circles" => 20, compare = random -> compare_circle_round(random, 200, 12)),
     "lost-types" => (; helper = "QuestionComparison", short = 16, night = 600, least = "lost" => 20, compare = random -> compare_lost_types(random, 25)),
     "binder" => (; helper = "BinderComparison", short = 8, night = 500, compare = random -> check_random_edits(random, 1500)),
     "merges" => (; helper = "MergeComparison", short = 16, night = 800, compare = random -> compare_merges(random, 1000)),

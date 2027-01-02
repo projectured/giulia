@@ -11,12 +11,15 @@
 #   A late round follows when a function of the circle has an error at the end. In the rounds before, the others read the type that it had without the error. In a late round they read that it has none,
 #                as each function outside of the circle does. So no answer depends on whether a question is in the circle. A function with an error keeps its answer in the late rounds: the error can
 #                come from the type of a function that has no type because of this error.
+#   The walk     before the first round finds the questions of the circle (`explore_circle!`): those that wait for each other when the walk ends.
+#   A late       question waits for the circle and is not in its list. An early type can need it, such as the code of a call for a type that grows in the next round.
 #
 # Each answer of a round is a question with a record. Its name is `round 2 <circle> find_odd(Int)`, and its kind is that of the question of the circle. So an edit compares the records of the rounds as it
 # compares each other record: when the edited function gives the same answers in each round, no other function of the circle is checked again.
 #
-# The questions of a circle stand in the answer to `members <circle>`, and `<circle>` is a hash of this list. `circle <circle>` is the solution: how many rounds the circle needs, and which
-# questions of the circle each one reads. A circle with other reads can be another circle, so the record of each answer of a circle names the solution first.
+# The questions of a circle stand in the answer to `members <circle>`, and `<circle>` is a hash of this list. An answer of a round names them by their places in the list, and a late question by its kind and its name.
+# So no answer depends on the order in which the rounds find the late ones. `circle <circle>` is the solution: how many rounds the circle needs, which questions of the circle each one reads, and the late questions. A
+# circle with other reads can be another circle, so the record of each answer of a circle names the solution first.
 
 const ROUND_START = "round "
 const MEMBERS_START = "members "
@@ -31,6 +34,8 @@ const LAST_ROUND = 60
 # The first late round behind the round 4 has the number 4001.
 const LATE_ROUNDS = 1000
 const NO_SOLUTION = "none"
+# The place in the order of a round of a question that the order does not name.
+const BEHIND_ALL = 1000000000000
 
 # The state of an answer of a round.
 const ROUND_KNOWN = 0
@@ -80,44 +85,129 @@ function compute_circle_text(program::Program, kind::Int, name::Int)::String
     return ""
 end
 
-# The questions of a circle, in the order of their texts.
+# Whether a question is the solution of a circle whose list this program does not have. A record in the store can come from another branch, and then it can name a circle that this program does not have, or
+# not yet. Its solution has no answer before `store_members!` stores the list. So such a record does not fit, and no comparison asks for the solution.
+function is_unknown_solution!(program::Program, number::Int)
+    question = program.questions[number]
+    if question.kind != ASK_BODY || get_question_state(program, number) == STATE_VALID || !has_slot_start(program.names, question.name, SOLUTION_START)
+        return false
+    end
+    text = get_text(program.names, question.name)
+    members = get_number!(program.names, combine_texts([MEMBERS_START, get_text_part(text, ncodeunits(SOLUTION_START) + 1, ncodeunits(text))]))
+    return get_question_state(program, get_question!(program, ASK_BODY, members)) == STATE_NEW
+end
+
+# The questions of a circle, from its list.
 function find_members!(program::Program, circle::String)::CircleMembers
     worker = program.worker
     name = get_number!(program.names, combine_texts([MEMBERS_START, circle]))
     text = ask(program, ASK_BODY, name)
     place = find_value(worker.circle_numbers, name)
-    if place != 0
-        return worker.known_circles[place]
-    end
-    members = CircleMembers(circle, Int[], Int[], make_number_map())
-    reader = TextReader(text, 1)
-    while reader.place <= ncodeunits(text)
-        kind = read_number_field!(reader)
-        member = get_number!(program.names, read_field!(reader))
-        push!(members.kinds, kind)
-        push!(members.names, member)
-        set_value!(members.places, get_question!(program, kind, member), length(members.names))
-    end
-    if length(members.names) > 0
+    if place == 0
+        members = CircleMembers(circle, Int[], Int[], make_number_map(), 0, make_number_map(), 0)
+        if text == ""
+            return members
+        end
         members = place_beside(worker, members)
         push!(worker.known_circles, members)
-        set_value!(worker.circle_numbers, name, length(worker.known_circles))
+        place = length(worker.known_circles)
+        set_value!(worker.circle_numbers, name, place)
+        for number in read_questions!(program, TextReader(text, 1))
+            add_circle_member!(program, members, number)
+        end
+        members.count = length(members.names)
+    end
+    members = worker.known_circles[place]
+    if members.turn != worker.turn
+        load_waiting_questions!(program, members)
     end
     return members
 end
 
-# Store the list of the questions of a circle, and return its hash.
-function store_members!(program::Program, numbers::Vector{Int})::String
+# The place of a question in a circle. A question that the worker does not know there yet comes behind the others.
+function add_circle_member!(program::Program, members::CircleMembers, number::Int)
+    place = find_value(members.places, number)
+    if place == 0
+        question = program.questions[number]
+        push!(members.kinds, question.kind)
+        push!(members.names, question.name)
+        place = length(members.names)
+        set_value!(members.places, number, place)
+    end
+    return place
+end
+
+# The solution from before an edit names the late questions of the circle. They still wait for it, so no search must find this again.
+function load_waiting_questions!(program::Program, members::CircleMembers)
+    members.turn = program.worker.turn
+    members.waiting = place_beside(members, make_number_map())
+    answer = program.questions[get_question!(program, ASK_BODY, get_number!(program.names, combine_texts([SOLUTION_START, members.circle])))].answer
+    if answer != 0
+        for number in read_late_questions!(program, get_answer_text!(program, answer))
+            set_value!(members.waiting, number, 1)
+        end
+    end
+end
+
+# Say that some open questions wait for a circle. Return whether the worker did not know it for one of them.
+function add_waiting_questions!(members::CircleMembers, numbers::Vector{Int})
+    is_new = false
+    for number in numbers
+        if !is_in_list(members, number) && find_value(members.waiting, number) == 0
+            set_value!(members.waiting, number, 1)
+            is_new = true
+        end
+    end
+    return is_new
+end
+
+function is_in_list(members::CircleMembers, number::Int)
+    place = find_value(members.places, number)
+    return place != 0 && place <= members.count
+end
+
+# The place of a question in the circle for the computation of a round, or 0 when it has its normal answer there. A question outside of the list belongs to the circle as long as its answer waits for it.
+function find_member_place!(program::Program, members::CircleMembers, number::Int)
+    if is_in_list(members, number)
+        return find_value(members.places, number)
+    elseif find_value(members.waiting, number) == 0 || get_question_state(program, number) == STATE_VALID
+        return 0
+    end
+    return add_circle_member!(program, members, number)
+end
+
+# A list of questions, in the order of their texts.
+function describe_questions(program::Program, numbers::Vector{Int})::String
     texts = String[]
     for number in numbers
-        question = program.questions[number]
-        bytes = UInt8[]
-        append_number_field!(bytes, question.kind)
-        append_field!(bytes, get_text(program.names, question.name))
-        push!(texts, make_text(bytes))
+        push!(texts, describe_question(program, number))
     end
     sort_texts!(texts)
-    text = combine_texts(texts)
+    return combine_texts(texts)
+end
+
+# The kind and the name of a question.
+function describe_question(program::Program, number::Int)::String
+    question = program.questions[number]
+    bytes = UInt8[]
+    append_number_field!(bytes, question.kind)
+    append_field!(bytes, get_text(program.names, question.name))
+    return make_text(bytes)
+end
+
+# The questions of a list, from the place of the reader to the end of its text.
+function read_questions!(program::Program, reader::TextReader)
+    numbers = Int[]
+    while reader.place <= ncodeunits(reader.text)
+        kind = read_number_field!(reader)
+        push!(numbers, get_question!(program, kind, get_number!(program.names, read_field!(reader))))
+    end
+    return numbers
+end
+
+# Store the list of the questions of a circle, and return its hash.
+function store_members!(program::Program, numbers::Vector{Int})::String
+    text = describe_questions(program, numbers)
     circle = make_number_text(Int(compute_text_hash(text) >>> 2))
     number = get_question!(program, ASK_BODY, get_number!(program.names, combine_texts([MEMBERS_START, circle])))
     if get_question_state(program, number) != STATE_VALID || get_answer_text!(program, program.questions[number].answer) != text
@@ -139,10 +229,10 @@ function compute_round(program::Program, kind::Int, name::Int)::String
     circle = get_text_part(text, first, last - 1)
     member = get_number!(names, get_text_part(text, last + 1, ncodeunits(text)))
     members = find_members!(program, circle)
-    if length(members.names) == 0
+    if members.count == 0
         return ""
     end
-    round = start_round!(program, number, members, kind, find_value(members.places, get_question!(program, kind, member)))
+    round = start_round!(program, number, members, kind, add_circle_member!(program, members, get_question!(program, kind, member)))
     value = ""
     if kind == ASK_RESULT_TYPE
         value = NEVER_RESULT
@@ -186,7 +276,7 @@ function compute_round(program::Program, kind::Int, name::Int)::String
         end
     end
     bytes = UInt8[]
-    append_field!(bytes, describe_member_reads(round))
+    append_field!(bytes, describe_member_reads(program, round))
     append_number_field!(bytes, state)
     append_number_field!(bytes, number)
     append_field!(bytes, value)
@@ -224,7 +314,7 @@ function keeps_round_before!(program::Program, round::Round, text::String)
     before = get_round_before(round.number)
     if is_late_round(round.number)
         result = find_question(program, ASK_RESULT_TYPE, name)
-        if result != 0 && find_value(round.members.places, result) != 0
+        if result != 0 && find_member_place!(program, round.members, result) != 0
             answer = ask(program, ASK_RESULT_TYPE, get_round_name!(program, before, round.members.circle, name))
             if program.worker.needed != 0
                 return false
@@ -234,9 +324,7 @@ function keeps_round_before!(program::Program, round::Round, text::String)
         end
     end
     round_before = start_round!(program, before, round.members, round.kind, round.place)
-    reader = TextReader(read_field!(TextReader(text, 1)), 1)
-    while reader.place <= ncodeunits(reader.text)
-        place = read_number_field!(reader)
+    for place in read_member_reads!(program, round.members, text)
         if program.worker.needed != 0 || find_seen_text!(program, round, place) != find_seen_text!(program, round_before, place)
             return false
         end
@@ -263,89 +351,213 @@ end
 
 # The round that has the answer of a question of the circle for a computation in a round, or 0 for none. The first round has no order yet: there a result type reads its body, and a body reads nothing.
 function get_read_round(round::Round, kind::Int, place::Int)
-    if round.number == 1 && round.kind != ASK_BODY && kind != ASK_RESULT_TYPE || round.number > 1 && round.order[place] < round.order[round.place]
+    if round.number == 1 && round.kind != ASK_BODY && kind != ASK_RESULT_TYPE || round.number > 1 && get_order_place(round, place) < get_order_place(round, round.place)
         return round.number
     end
     return get_round_before(round.number)
 end
 
-# The order of the questions of a circle in a round: for each of them, its place in the order.
+# The place of a question of the circle in the order of a round. One that no question read in the round before stands behind all others, so each of these reads only the answers of the round before.
+function get_order_place(round::Round, place::Int)
+    if place > length(round.order) || round.order[place] == 0
+        return BEHIND_ALL
+    end
+    return round.order[place]
+end
+
+# The order of the questions of a circle in a round: for each of them, its place in the order. Most questions of a round also look at the order of the round before (`keeps_round_before!`), so the
+# worker keeps two.
 function find_order!(program::Program, number::Int, members::CircleMembers)::Vector{Int}
     worker = program.worker
-    text = ask(program, ASK_BODY, get_number!(program.names, combine_texts([ORDER_START, make_number_text(number), " ", members.circle])))
+    name = get_number!(program.names, combine_texts([ORDER_START, make_number_text(number), " ", members.circle]))
+    text = ask(program, ASK_BODY, name)
     if worker.needed != 0 || text == ""
         return Int[]
-    elseif text != worker.order_text
-        order = Int[]
-        reader = TextReader(text, 1)
-        while reader.place <= ncodeunits(text)
-            push!(order, read_number_field!(reader))
-        end
-        worker.order_text = place_beside(worker, text)
-        worker.order = place_beside(worker, order)
     end
+    if worker.order_turn != worker.turn
+        # A write into the store can give the answers other numbers.
+        worker.order_turn = worker.turn
+        worker.order_question = 0
+        worker.other_order_question = 0
+    end
+    question = get_question!(program, ASK_BODY, name)
+    answer = program.questions[question].answer
+    if question == worker.order_question && answer == worker.order_answer
+        return worker.order
+    elseif question == worker.other_order_question && answer == worker.other_order_answer
+        return worker.other_order
+    end
+    order = Int[]
+    reader = TextReader(text, 1)
+    while reader.place <= ncodeunits(text)
+        if length(order) < members.count
+            push!(order, read_number_field!(reader))
+        else
+            kind = read_number_field!(reader)
+            place = add_circle_member!(program, members, get_question!(program, kind, get_number!(program.names, read_field!(reader))))
+            while length(order) < place
+                push!(order, 0)
+            end
+            order[place] = read_number_field!(reader)
+        end
+    end
+    worker.other_order_question = worker.order_question
+    worker.other_order_answer = worker.order_answer
+    worker.other_order = worker.order
+    worker.order_question = question
+    worker.order_answer = answer
+    worker.order = place_beside(worker, order)
     return worker.order
 end
 
-# The order of a round: a walk through what each question read in the round before, where a question comes behind the ones that it read. The walk starts at the first question of the list.
+# The order of a round: a walk through what each question read in the round before, where a question comes behind the ones that it read. The walk starts at the first question of the list. The text has the number of each
+# question of the list, and then the kind, the name and the number of each late question that one of them needs.
 function compute_order(program::Program, name::Int)::String
     text = get_text(program.names, name)
     first = find_byte(text, 32) + 1
     last = find_next_space(text, first)
     before = get_round_before(read_integer(text, first, last - 1))
     members = find_members!(program, get_text_part(text, last + 1, ncodeunits(text)))
-    count = length(members.names)
-    readers = TextReader[]
-    for place in 1:count
+    if members.count == 0
+        return ""
+    end
+    places = list_places(members.count)
+    lists = Vector{Int}[]
+    indexes = copy(places)                   # for each place of the circle, its index in `places`, or 0
+    while length(lists) < length(places)
+        place = places[length(lists) + 1]
         text = ask(program, members.kinds[place], get_round_name!(program, before, members.circle, members.names[place]))
         if program.worker.needed != 0
             return ""
         end
-        push!(readers, TextReader(read_field!(TextReader(text, 1)), 1))
+        reads = read_member_reads!(program, members, text)
+        push!(lists, reads)
+        while length(indexes) < length(members.names)
+            push!(indexes, 0)
+        end
+        for read in reads
+            if indexes[read] == 0
+                push!(places, read)
+                indexes[read] = length(places)
+            end
+        end
     end
-    order = make_zeros(count)
-    is_found = make_zeros(count)
+    order = make_zeros(length(places))
+    next = make_zeros(length(places))        # for each question of the walk, the index of its next read, or 0 before the walk came to it
     path = Int[]
     done = 0
-    for start in 1:count
-        if is_found[start] == 0
-            is_found[start] = 1
+    for start in 1:members.count
+        if next[start] == 0
+            next[start] = 1
             push!(path, start)
         end
         while length(path) > 0
-            reader = readers[path[length(path)]]
-            if reader.place > ncodeunits(reader.text)
+            index = path[length(path)]
+            if next[index] > length(lists[index])
                 done = done + 1
                 order[pop!(path)] = done
             else
-                place = read_number_field!(reader)
-                if is_found[place] == 0
-                    is_found[place] = 1
-                    push!(path, place)
+                read = indexes[lists[index][next[index]]]
+                next[index] = next[index] + 1
+                if next[read] == 0
+                    next[read] = 1
+                    push!(path, read)
                 end
             end
         end
     end
     bytes = UInt8[]
-    for place in order
-        append_number_field!(bytes, place)
+    for index in 1:members.count
+        append_number_field!(bytes, order[index])
     end
-    return make_text(bytes)
+    late = String[]
+    for index in (members.count + 1):length(places)
+        number = UInt8[]
+        append_number_field!(number, order[index])
+        push!(late, combine_texts([describe_question(program, get_member_question!(program, members, places[index])), make_text(number)]))
+    end
+    sort_texts!(late)
+    return combine_texts([make_text(bytes), combine_texts(late)])
 end
 
-# The places of the questions of the circle that a computation read, each one time and in their order.
-function describe_member_reads(round::Round)
-    is_read = make_zeros(length(round.members.names))
-    for place in round.reads
-        is_read[place] = 1
+function list_places(count::Int)
+    places = Int[]
+    for place in 1:count
+        push!(places, place)
     end
-    bytes = UInt8[]
-    for place in 1:length(is_read)
-        if is_read[place] == 1
-            append_number_field!(bytes, place)
+    return places
+end
+
+function get_member_question!(program::Program, members::CircleMembers, place::Int)
+    return get_question!(program, members.kinds[place], members.names[place])
+end
+
+# What a computation read of the circle: a list of the late questions, and then the places of the others, each one time and in their order.
+function describe_member_reads(program::Program, round::Round)
+    places = copy(round.reads)
+    sort_numbers!(places)
+    late = Int[]
+    numbers = UInt8[]
+    for index in 1:length(places)
+        if index == 1 || places[index] != places[index - 1]
+            if places[index] <= round.members.count
+                append_number_field!(numbers, places[index])
+            else
+                push!(late, get_member_question!(program, round.members, places[index]))
+            end
         end
     end
-    return make_text(bytes)
+    bytes = UInt8[]
+    append_field!(bytes, describe_questions(program, late))
+    return combine_texts([make_text(bytes), make_text(numbers)])
+end
+
+# The places of the questions of the circle that the answer of a round read.
+function read_member_reads!(program::Program, members::CircleMembers, text::String)
+    places = Int[]
+    reader = TextReader(text, 1)
+    first = skip_field!(reader)
+    last = reader.place
+    if first < last
+        reader = TextReader(text, first)
+        late = read_field!(reader)
+        while reader.place < last
+            push!(places, read_number_field!(reader))
+        end
+        if late != ""
+            for number in read_questions!(program, TextReader(late, 1))
+                push!(places, add_circle_member!(program, members, number))
+            end
+        end
+    end
+    return places
+end
+
+# The list of the late questions that the answer of a round read.
+function read_late_reads(text::String)::String
+    reader = TextReader(text, 1)
+    first = skip_field!(reader)
+    if first == reader.place
+        return ""
+    end
+    return read_field!(TextReader(text, first))
+end
+
+# Sort a list of numbers: each pass moves the numbers in steps of half the size of the steps before, and the last pass has steps of one place.
+function sort_numbers!(numbers::Vector{Int})
+    step = div(length(numbers), 2)
+    while step > 0
+        for index in (step + 1):length(numbers)
+            number = numbers[index]
+            place = index
+            while place > step && numbers[place - step] > number
+                numbers[place] = numbers[place - step]
+                place = place - step
+            end
+            numbers[place] = number
+        end
+        step = div(step, 2)
+    end
 end
 
 function read_round_state(text::String)
@@ -384,7 +596,7 @@ function ask_in_round!(program::Program, kind::Int, name::Int)::String
     place = 0
     number = find_question(program, kind, name)
     if number != 0
-        place = find_value(round.members.places, number)
+        place = find_member_place!(program, round.members, number)
     end
     if place != 0
         push!(round.reads, place)
@@ -452,35 +664,55 @@ function ask_round_result!(program::Program, members::CircleMembers, round::Int,
     return read_field!(TextReader(body, 1))
 end
 
-# The solution of a circle: the number of its last round, and a hash of what each question of the circle read in each round.
+# The solution of a circle: the number of its last round, a hash of what each question of the circle read in each round, and the list of its late questions.
 function compute_solution(program::Program, name::Int)::String
     text = get_text(program.names, name)
-    circle = get_text_part(text, find_byte(text, 32) + 1, ncodeunits(text))
-    members = find_members!(program, circle)
+    members = find_members!(program, get_text_part(text, find_byte(text, 32) + 1, ncodeunits(text)))
+    if program.worker.needed != 0
+        return ""
+    elseif members.count == 0
+        return NO_SOLUTION
+    end
+    places = list_places(members.count)
     reads = UInt8[]
     texts = String[]
     round = 1
     last = LAST_ROUND
     while round <= last
-        found = String[]
-        has_error = false
-        has_unknown = false
-        answers = ask_round!(program, members, round)
+        answers = ask_round!(program, members, round, places)
         if program.worker.needed != 0
             return ""
         end
-        for text in answers
-            append_field!(reads, read_field!(TextReader(text, 1)))
+        found = String[]
+        late = String[]
+        has_error = false
+        has_unknown = false
+        for index in 1:length(answers)
+            text = answers[index]
+            if index <= members.count
+                append_field!(reads, read_field!(TextReader(text, 1)))
+            else
+                push!(late, combine_texts([describe_question(program, get_member_question!(program, members, places[index])), " ", read_field!(TextReader(text, 1))]))
+            end
             has_unknown = has_unknown || read_round_state(text) == ROUND_UNKNOWN
             has_error = has_error || read_round_state(text) == ROUND_ERROR || read_round_state(text) == ROUND_LARGER
             push!(found, read_round_text(text, is_late_round(round)))
         end
+        sort_texts!(late)
+        append_field!(reads, combine_texts(late))
+        note_round(program, members, round, places, answers, texts)
         is_last = has_equal_texts(found, texts)
         texts = found
-        if is_last && has_unknown
-            return NO_SOLUTION
-        elseif is_last && (is_late_round(round) || !has_error)
-            return combine_texts([make_number_text(round), " ", make_number_text(Int(compute_text_hash(make_text(reads)) >>> 2))])
+        if is_last && (is_late_round(round) || !has_error)
+            late_numbers = Int[]
+            for index in (members.count + 1):length(places)
+                push!(late_numbers, get_member_question!(program, members, places[index]))
+            end
+            start = combine_texts([make_number_text(round), " ", make_number_text(Int(compute_text_hash(make_text(reads)) >>> 2))])
+            if has_unknown
+                start = combine_texts([NO_SOLUTION, " ", make_number_text(round)])
+            end
+            return combine_texts([start, " ", describe_questions(program, late_numbers)])
         elseif is_last
             round = round * LATE_ROUNDS
             last = round + LAST_ROUND
@@ -490,16 +722,68 @@ function compute_solution(program::Program, name::Int)::String
     return NO_SOLUTION
 end
 
-# The answers of all questions of a circle in a round. When some of them are missing, the search looks for each of them before the solution goes on. An answer can wait for a question that belongs to the
-# circle and is not in its list yet. So the search finds all such questions of the round, and the circle starts again one time for all of them.
-function ask_round!(program::Program, members::CircleMembers, round::Int)
-    searches_inside = program.worker.searches_inside
-    program.worker.searches_inside = false
-    answers = String[]
-    for place in 1:length(members.names)
-        push!(answers, ask_also(program, members.kinds[place], get_round_name!(program, round, members.circle, members.names[place])))
+function note_round(program::Program, members::CircleMembers, round::Int, places::Vector{Int}, answers::Vector{String}, texts::Vector{String})
+    changed = 0
+    bytes = 0
+    note_reads = 0
+    note_records = 0
+    for index in 1:length(places)
+        bytes = bytes + ncodeunits(answers[index])
+        if index > length(texts) || read_round_text(answers[index], is_late_round(round)) != texts[index]
+            changed = changed + 1
+        end
+        question = program.questions[get_question!(program, members.kinds[places[index]], get_round_name!(program, round, members.circle, members.names[places[index]]))]
+        note_reads = note_reads + length(question.reads)
+        note_records = note_records + length(question.records)
     end
-    program.worker.searches_inside = searches_inside
+    note_bytes = 0
+    for index in 1:length(program.names.texts)
+        note_bytes = note_bytes + ncodeunits(program.names.texts[index])
+    end
+    write_note(combine_texts(["round ", make_number_text(round), " of ", make_number_text(length(answers)), " questions, late ", make_number_text(length(places) - members.count), ", changed ", make_number_text(changed),
+                              ", bytes ", make_number_text(bytes), ", reads ", make_number_text(note_reads), ", records ", make_number_text(note_records), ", names ", make_number_text(length(program.names.texts)), " with bytes ",
+                              make_number_text(note_bytes), ", type parts ", make_number_text(length(program.names.type_parts)), ", all questions ", make_number_text(length(program.questions))]))
+end
+
+# The late questions in the text of a solution.
+function read_late_questions!(program::Program, text::String)
+    if text == NO_SOLUTION || text == ""
+        return Int[]
+    end
+    return read_questions!(program, TextReader(text, find_next_space(text, find_next_space(text, 1) + 1) + 1))
+end
+
+# The answers of all questions of a circle in a round. `places` has the questions of the list and the late ones of the rounds before, and it gets those that this round finds. When some of the answers are missing, the
+# search looks for each of them before the solution goes on. An answer can wait for a question that waits for the circle itself, and that no round named yet. So the search finds all such questions of the round, and the
+# solution goes on one time for all of them.
+function ask_round!(program::Program, members::CircleMembers, round::Int, places::Vector{Int})
+    worker = program.worker
+    searches_inside = worker.searches_inside
+    worker.searches_inside = false
+    is_asked = make_number_map()
+    for index in (members.count + 1):length(places)
+        set_value!(is_asked, places[index], 1)
+    end
+    answers = String[]
+    while length(answers) < length(places)
+        place = places[length(answers) + 1]
+        text = ask_also(program, members.kinds[place], get_round_name!(program, round, members.circle, members.names[place]))
+        push!(answers, text)
+        late = ""
+        if text != ""
+            late = read_late_reads(text)
+        end
+        if late != ""
+            for number in read_questions!(program, TextReader(late, 1))
+                read = add_circle_member!(program, members, number)
+                if find_value(is_asked, read) == 0
+                    set_value!(is_asked, read, 1)
+                    push!(places, read)
+                end
+            end
+        end
+    end
+    worker.searches_inside = searches_inside
     return answers
 end
 
@@ -537,16 +821,6 @@ function has_body_question(program::Program, numbers::Vector{Int})
     return false
 end
 
-# Whether one of some questions is about a constant with a computed value.
-function has_constant_question(program::Program, numbers::Vector{Int})
-    for number in numbers
-        if has_slot_start(program.names, program.questions[number].name, CONSTANT_SLOT_START)
-            return true
-        end
-    end
-    return false
-end
-
 function get_open_question(worker::Worker, number::Int)
     requires(worker.open_places[number] >= 1)
     return worker.open[worker.open_places[number]]
@@ -557,7 +831,12 @@ function keep_open_questions!(program::Program, place::Int, numbers::Vector{Int}
     worker = program.worker
     kept = OpenQuestion[]
     for number in numbers
-        push!(kept, get_open_question(worker, number))
+        if worker.open_places[number] == 0
+            # A late question whose answer no search needed yet.
+            push!(kept, place_beside(worker, make_open_question(number, place)))
+        else
+            push!(kept, get_open_question(worker, number))
+        end
     end
     for number in numbers
         # It stays, so it does not wait for the end of the search.
@@ -575,26 +854,48 @@ function keep_open_questions!(program::Program, place::Int, numbers::Vector{Int}
     push!(worker.path, place)
 end
 
-# Let the search find the solution of a circle, or first a question that the exploration of the circle needs. Return whether it can: a circle without a solution gets answers that say so.
+# Let the search find the solution of a circle, or first a question that the exploration of the circle needs. Return whether it can: a circle whose answers change in each round gets answers that say so.
+# When the rounds of a circle wait for a question that waits for the circle itself, this question is a late one, and the rounds go on.
 function start_rounds!(program::Program, place::Int, numbers::Vector{Int})::Bool
     worker = program.worker
     before = worker.open[place].solution
     keep_open_questions!(program, place, numbers)
-    needed = explore_circle!(program, numbers)
-    if worker.is_handed
-        # A search inside the exploration put the question and those on the way to it behind the circle.
-        worker.is_handed = false
-        return true
-    elseif needed != 0
-        push!(worker.open[place].named, needed)
+    worker.open[place].solution = before
+    write_note(combine_texts(["walk starts with ", make_number_text(length(numbers)), " questions, solution before ", make_number_text(before)]))
+    if !program.skips_walks && !explore_circle!(program, place, numbers)
+        write_note(combine_texts(["walk waits with ", make_number_text(length(worker.open) - place + 1), " questions"]))
         return true
     end
-    circle = store_members!(program, numbers)
-    solution = get_question!(program, ASK_BODY, get_number!(program.names, combine_texts([SOLUTION_START, circle])))
+    found = list_plain_questions(program, list_open_numbers(worker, place))
+    write_note(combine_texts(["walk ends with ", make_number_text(length(found)), " questions"]))
+    if before != 0
+        if !add_waiting_questions!(find_solved_members!(program, before), found)
+            return false
+        end
+        keep_open_questions!(program, place, found)
+        worker.open[place].solution = before
+        push!(worker.open[place].named, before)
+        return true
+    end
+    listed = found
+    if !program.skips_walks
+        listed = list_closed_questions(program, found)
+    end
+    solution = get_question!(program, ASK_BODY, get_number!(program.names, combine_texts([SOLUTION_START, store_members!(program, listed)])))
     is_valid = get_question_state(program, solution) == STATE_VALID
-    if before == solution && !is_valid || is_valid && get_answer_text!(program, program.questions[solution].answer) == NO_SOLUTION
+    if is_valid && get_answer_text!(program, program.questions[solution].answer) == NO_SOLUTION
+        keep_open_questions!(program, place, found)
         return false
     end
+    add_waiting_questions!(find_solved_members!(program, solution), found)
+    write_note(combine_texts(["list with ", make_number_text(length(listed)), " questions, solved ", make_number_text(Int(is_valid))]))
+    kept = [found[1]]
+    for number in listed
+        if number != found[1]
+            push!(kept, number)
+        end
+    end
+    keep_open_questions!(program, place, kept)
     worker.open[place].solution = solution
     if !is_valid
         push!(worker.open[place].named, solution)
@@ -602,49 +903,97 @@ function start_rounds!(program::Program, place::Int, numbers::Vector{Int})::Bool
     return true
 end
 
-# The exploration. The code behind a call is reached only when the call comes back. So a round can find a function that belongs to the circle and is not in its list, and then all rounds start again with the
-# longer list. A function with a hundred such calls, one behind the other, would need a hundred starts. So a cheap walk finds the questions first: it computes each question of the circle with the newest
-# answers of the others, and again only when one of these answers changed. A new question comes into the walk while it runs. The answers of the walk depend on its order, so no answer of the program comes
-# from them, and the rounds begin from nothing. They start again when the walk missed a question.
+# The questions of a walk that wait for each other at its end, and for no other one. The first question is one of them, or it waits for them. The walk also finds questions that only an early type needs, and which ones it
+# finds depends on its order. None of these is here, so the list of a circle does not depend on the order.
+function list_closed_questions(program::Program, numbers::Vector{Int})::Vector{Int}
+    worker = program.worker
+    indexes = make_zeros(length(worker.explored))
+    for index in 1:length(numbers)
+        indexes[find_value(worker.explored_places, numbers[index])] = index
+    end
+    lists = Vector{Int}[]
+    for number in numbers
+        list = Int[]
+        for read in worker.explored[find_value(worker.explored_places, number)].reads
+            if indexes[read] != 0
+                push!(list, indexes[read])
+            end
+        end
+        push!(lists, list)
+    end
+    indexes = find_closed_members(lists, 1)
+    if length(indexes) == 1 && !has_number(lists[indexes[1]], indexes[1])
+        return numbers                       # it waits for no question at the end of the walk, and the rounds say what it needs
+    end
+    closed = Int[]
+    for index in indexes
+        push!(closed, numbers[index])
+    end
+    return closed
+end
+
+# The exploration. The code behind a call is reached only when the call comes back. So a search finds only a part of the circle: a function with a hundred such calls, one behind the other, shows one of them in each
+# round. So a cheap walk finds the questions first: it computes each question of the circle with the newest answers of the others, and again only when one of these answers changed. A new question comes into the walk
+# while it runs. The answers of the walk depend on its order, so no answer of the program comes from them, and the rounds begin from nothing.
 
 const EXPLORED_ROUND = -1                    # the number of the round for a computation of the walk
 # How often a question can get another answer in the walk. A result type can grow without an end. A body gets a longer answer behind each call whose result comes, and a function can have hundreds of them.
 const EXPLORED_LIMIT = 12
 const EXPLORED_BODY_LIMIT = 2000
 
-# Explore the questions of a circle, from the place where the walk stopped. Return 0 at the end, or a question outside of the circle whose answer the walk needs: it gets its answer, or it waits for the
-# circle and belongs to it. Then the walk goes on.
-function explore_circle!(program::Program, numbers::Vector{Int})::Int
+# Explore the questions of a circle, which stand in `Worker.open` from a place on. Return whether the walk came to its end. An open question behind the circle waits for the circle, so it belongs to the
+# circle, and the walk takes it too. A question that still compares a record can lose its place in the circle. The search looks at such a question first, and then the walk goes on from where it stopped.
+function explore_circle!(program::Program, place::Int, numbers::Vector{Int})::Bool
     worker = program.worker
+    first = worker.open[place]
+    is_complete = true
     waiting = Int[]
     for number in numbers
-        place = find_value(worker.explored_places, number)
-        if place == 0
-            place = add_explored!(program, number)
+        explored_place = find_value(worker.explored_places, number)
+        if explored_place == 0
+            explored_place = add_explored!(program, number)
         end
-        if worker.explored[place].is_waiting
-            push!(waiting, place)
+        if worker.explored[explored_place].is_waiting
+            push!(waiting, explored_place)
         end
     end
     while true
         while length(waiting) > 0
             # The questions behind the others in the list are the ones that the others asked first.
-            place = pop!(waiting)
-            explored = worker.explored[place]
-            text = compute_explored!(program, place)
+            explored_place = pop!(waiting)
+            explored = worker.explored[explored_place]
+            text = compute_explored!(program, explored_place)
             needed = worker.needed
             worker.needed = 0
             clear_also_needed!(program)
-            if needed != 0 && find_value(worker.explored_places, needed) == 0
-                return needed
-            end
-            explored.is_waiting = false
-            if needed == 0 && take_explored_text!(program, explored, text)
-                add_explored_readers!(worker, waiting, explored)
+            if needed == 0 || find_value(worker.explored_places, needed) != 0
+                explored.is_waiting = false
+                if needed == 0 && take_explored_text!(program, explored, text)
+                    add_explored_readers!(worker, waiting, explored)
+                end
+            elseif search_for_walk!(program, needed)
+                push!(waiting, explored_place)
+            elseif worker.open_places[needed] >= place && get_open_question(worker, needed).record == NO_RECORD
+                push!(waiting, explored_place)
+                push!(waiting, add_explored!(program, needed))
+            else
+                if worker.open_places[needed] < place
+                    push!(first.named, needed)
+                end
+                is_complete = false
             end
         end
-        for number in numbers
-            explored = worker.explored[find_value(worker.explored_places, number)]
+        if !is_complete
+            return false
+        end
+        for number in list_plain_questions(program, list_open_numbers(worker, place))
+            explored_place = find_value(worker.explored_places, number)
+            if explored_place == 0
+                # It stands on the way to another question, and no question of the walk needs it.
+                explored_place = add_explored!(program, number)
+                push!(waiting, explored_place)
+            end
+            explored = worker.explored[explored_place]
             if explored.has_error && explored.state != ROUND_ERROR
                 explored.state = ROUND_ERROR
                 explored.text = explored.failure
@@ -652,14 +1001,26 @@ function explore_circle!(program::Program, numbers::Vector{Int})::Int
             end
         end
         if length(waiting) == 0
-            return 0
+            return true
         end
     end
 end
 
+# Look for the answer of a question that the walk needs. Return whether it is there. Without an answer, the question and those on the way to it can stand behind the circle now.
+function search_for_walk!(program::Program, number::Int)
+    worker = program.worker
+    searches_inside = worker.searches_inside
+    worker.searches_inside = true
+    worker.is_handed = false
+    is_found = find_inside!(program, number)
+    worker.is_handed = false
+    worker.searches_inside = searches_inside
+    return is_found
+end
+
 function add_explored!(program::Program, number::Int)
     worker = program.worker
-    explored = place_beside(worker, ExploredQuestion(number, "", "", ROUND_UNKNOWN, false, Int[], true, 0))
+    explored = place_beside(worker, ExploredQuestion(number, "", "", ROUND_UNKNOWN, false, Int[], Int[], true, 0))
     if program.questions[number].kind == ASK_RESULT_TYPE
         explored.text = NEVER_RESULT
         explored.state = ROUND_KNOWN
@@ -673,6 +1034,7 @@ end
 function compute_explored!(program::Program, place::Int)::String
     worker = program.worker
     question = program.questions[worker.explored[place].number]
+    worker.explored[place].reads = place_beside(worker, Int[])
     searches_inside = worker.searches_inside
     round = worker.round
     worker.round = place_beside(worker, Round(EXPLORED_ROUND, question.kind, place, Int[], worker.no_round.members, Int[], false))
@@ -747,6 +1109,10 @@ function ask_explored!(program::Program, kind::Int, name::Int)::String
     if count == 0 || explored.readers[count] != round.place
         push!(explored.readers, round.place)
     end
+    reads = worker.explored[round.place].reads
+    if length(reads) == 0 || reads[length(reads)] != place
+        push!(reads, place)
+    end
     if explored.state == ROUND_UNKNOWN
         return stop_round!(worker, number)
     end
@@ -768,57 +1134,120 @@ function find_explored_result!(program::Program, slot::Int)
     return get_number!(program.names, known)
 end
 
-# The circle of the open questions from a place on has its solution. Give each question its answer, when each one waits for each other one. Otherwise some of them wait for none
-# of the others: they are a smaller circle, or a single question that now can get its answer alone.
+# The circle of the open questions from a place on has its solution, or none. What each question read in the rounds says which of them wait for each other: the first question waits for a group whose
+# questions wait for nothing outside of it. This group gets its answers from the rounds, or an error when one of its questions has no answer there. The first question then tries again, when it is not in the
+# group, and the others do so when it needs them. A group of one question that does not wait for itself is no circle, so this question gets its answer alone.
+#
+# The walk before the rounds can find a question that no round reads, and an edit before can leave some in the circle. So the group gets no rounds of its own: its walk could find the same question again.
+# Only when a type grew for too many rounds, the group has its own rounds one time. Which type is `Any` then depends on the order of the questions.
 function finish_circle!(program::Program, place::Int)
+    write_note(combine_texts(["finish with ", make_number_text(length(program.worker.open) - place + 1), " open questions"]))
     worker = program.worker
-    numbers = list_open_numbers(worker, place)
-    solution = worker.open[place].solution
-    if get_answer_text!(program, program.questions[solution].answer) == NO_SOLUTION
-        answer_with_errors!(program, place, numbers)
-        return
-    end
+    first = worker.open[place]
+    solution = first.solution
+    first.solution = 0
     round = read_last_round!(program, solution)
-    members = find_solved_members!(program, solution)
-    reads = list_member_reads!(program, members, round)
-    closed = find_closed_members(reads)
-    for member in closed
-        if worker.open_places[get_question!(program, members.kinds[member], members.names[member])] < place
-            # One of them got its answer alone while the others waited for the solution.
-            worker.open[place].solution = 0
-            worker.open[place].has_news = true
-            return
-        end
-    end
-    if is_closed_circle(members, closed, numbers)
-        for number in numbers
-            write_circle_answer!(program, number, solution, members, round)
-        end
+    if round == 0
+        answer_with_errors!(program, place, list_open_numbers(worker, place))
         return
     end
+    members = find_solved_members!(program, solution)
+    places = list_solved_places!(program, members, solution)
+    reads = list_member_reads!(program, members, round, places)
+    remove_known_members!(program, members, reads, places)
+    start = find_solved_place(worker, members, places, place)
+    if start == 0
+        answer_with_errors!(program, place, list_open_numbers(worker, place))
+        return
+    end
+    closed = find_closed_members(reads, start)
     kept = Int[]
     for member in closed
         push!(kept, get_question!(program, members.kinds[member], members.names[member]))
     end
+    write_note(combine_texts(["closed group of ", make_number_text(length(kept)), " questions"]))
     if length(kept) == 1 && !has_number(reads[closed[1]], closed[1])
         keep_open_questions!(program, place, kept)
         worker.open[place].has_news = true
-    elseif !start_rounds!(program, place, kept)
-        answer_with_errors!(program, place, kept)
+        return
+    elseif has_unbounded_type(round) && length(kept) < length(places) && !first.is_cut && is_each_open(worker, kept)
+        for number in kept
+            get_open_question(worker, number).is_cut = true
+        end
+        if start_rounds!(program, place, kept)
+            return
+        end
+        answer_with_errors!(program, place, copy(kept))
+    elseif has_failed_member(program, members, closed, round)
+        answer_with_errors!(program, place, copy(kept))
+    else
+        for number in kept
+            write_circle_answer!(program, number, solution, members, round)
+        end
+    end
+    if get_question_state(program, first.number) != STATE_VALID
+        remove_open_questions!(program, place + 1)
+        first.has_news = true
+        first.first = place
     end
 end
 
-# Whether some open questions are exactly those of a circle that read each other. A question that waits for the circle can stand beside them.
-function is_closed_circle(members::CircleMembers, closed::Vector{Int}, numbers::Vector{Int})
-    if length(closed) != length(numbers)
-        return false
+# The place in the circle of the first open question that belongs to it, or 0. The search can begin at a question that only waits for the circle.
+function find_solved_place(worker::Worker, members::CircleMembers, places::Vector{Int}, first::Int)
+    for index in first:length(worker.open)
+        place = find_value(members.places, worker.open[index].number)
+        if place != 0 && (place <= members.count || has_number(places, place))
+            return place
+        end
     end
+    return 0
+end
+
+function is_each_open(worker::Worker, numbers::Vector{Int})
     for number in numbers
-        if !has_number(closed, find_value(members.places, number))
+        if worker.open_places[number] == 0
             return false
         end
     end
     return true
+end
+
+# Take the questions that have their answer out of the lists of what each question of a circle read. One of them can get its answer alone, while the others wait for the solution.
+function remove_known_members!(program::Program, members::CircleMembers, reads::Vector{Vector{Int}}, places::Vector{Int})
+    is_known = make_zeros(length(members.names))
+    for place in places
+        if get_question_state(program, get_member_question!(program, members, place)) == STATE_VALID
+            is_known[place] = 1
+        end
+    end
+    for place in places
+        others = Int[]
+        for read in reads[place]
+            if is_known[place] == 0 && is_known[read] == 0
+                push!(others, read)
+            end
+        end
+        reads[place] = others
+    end
+end
+
+# Whether a result type of a circle could grow for more rounds than `LAST_GROWING_ROUND`, from the number of its last round.
+function has_unbounded_type(round::Int)
+    if is_late_round(round)
+        return div(round, LATE_ROUNDS) > LAST_GROWING_ROUND
+    end
+    return round > LAST_GROWING_ROUND
+end
+
+# Whether one of some questions of a circle has no answer in the last round.
+function has_failed_member(program::Program, members::CircleMembers, places::Vector{Int}, round::Int)
+    for member in places
+        text = get_answer_text!(program, program.questions[find_round_answer!(program, members, round, member)].answer)
+        if read_round_state(text) == ROUND_UNKNOWN
+            return true
+        end
+    end
+    return false
 end
 
 function list_open_numbers(worker::Worker, place::Int)
@@ -829,9 +1258,15 @@ function list_open_numbers(worker::Worker, place::Int)
     return numbers
 end
 
-# The number of the last round of a circle, from the answer about its solution.
+# The number of the last round of a circle, from the answer about its solution, or 0 when the answers change in each round.
 function read_last_round!(program::Program, solution::Int)
     text = get_answer_text!(program, program.questions[solution].answer)
+    if text == NO_SOLUTION
+        return 0
+    elseif starts_with(text, NO_SOLUTION)
+        first = ncodeunits(NO_SOLUTION) + 2
+        return read_integer(text, first, find_next_space(text, first) - 1)
+    end
     return read_integer(text, 1, find_byte(text, 32) - 1)
 end
 
@@ -839,11 +1274,6 @@ end
 function find_solved_members!(program::Program, solution::Int)
     text = get_text(program.names, program.questions[solution].name)
     circle = get_text_part(text, find_byte(text, 32) + 1, ncodeunits(text))
-    name = get_number!(program.names, combine_texts([MEMBERS_START, circle]))
-    place = find_value(program.worker.circle_numbers, name)
-    if place != 0
-        return program.worker.known_circles[place]
-    end
     push!(program.worker.open_reads, place_beside(program, Int[]))
     push!(program.worker.open_marks, start_mark!(program))
     members = find_members!(program, circle)
@@ -872,28 +1302,42 @@ function list_rounds(last::Int)
     return rounds
 end
 
-# For each question of a circle, the places of those that it read in the rounds. All rounds count: a question that waits for another one reads it in the first round, also when the end does not need it.
-function list_member_reads!(program::Program, members::CircleMembers, last::Int)
+# The places of the questions of a circle with a solution: those of its list, and the late ones.
+function list_solved_places!(program::Program, members::CircleMembers, solution::Int)
+    places = list_places(members.count)
+    for number in read_late_questions!(program, get_answer_text!(program, program.questions[solution].answer))
+        push!(places, add_circle_member!(program, members, number))
+    end
+    return places
+end
+
+# For each place of a circle, the places of those that the question there read in the rounds. All rounds count: a question that waits for another one reads it in the first round, also when the end does not need it.
+function list_member_reads!(program::Program, members::CircleMembers, last::Int, places::Vector{Int})
     lists = Vector{Int}[]
-    for member in 1:length(members.names)
+    for place in 1:length(members.names)
+        push!(lists, Int[])
+    end
+    reader_marks = make_zeros(length(members.names))
+    rounds = list_rounds(last)
+    for place in places
         list = Int[]
-        for round in list_rounds(last)
-            number = find_round_answer!(program, members, round, member)
-            reader = TextReader(read_field!(TextReader(get_answer_text!(program, program.questions[number].answer), 1)), 1)
-            while reader.place <= ncodeunits(reader.text)
-                read = read_number_field!(reader)
-                if !has_number(list, read)
+        for round in rounds
+            number = find_round_answer!(program, members, round, place)
+            for read in read_member_reads!(program, members, get_answer_text!(program, program.questions[number].answer))
+                if reader_marks[read] != place
+                    reader_marks[read] = place
                     push!(list, read)
                 end
             end
         end
-        push!(lists, list)
+        lists[place] = list
     end
     return lists
 end
 
-# Some questions of a circle that read each other and none of the rest.
-function find_closed_members(reads::Vector{Vector{Int}})::Vector{Int}
+# Some questions of a circle that read each other and none of the rest. The question at the place `start` is one of them, or it waits for them.
+function find_closed_members(reads::Vector{Vector{Int}}, start::Int)::Vector{Int}
+    requires(start >= 1 && start <= length(reads))
     readers = Vector{Int}[]
     for place in 1:length(reads)
         push!(readers, Int[])
@@ -903,7 +1347,7 @@ function find_closed_members(reads::Vector{Vector{Int}})::Vector{Int}
             push!(readers[read], place)
         end
     end
-    first = 1
+    first = start
     while true
         reached = list_reached_members(reads, first)
         back = make_zeros(length(reads))
@@ -950,8 +1394,8 @@ end
 function write_round_answers!(program::Program, solution::Int)
     members = find_solved_members!(program, solution)
     round = read_last_round!(program, solution)
-    for member in 1:length(members.names)
-        number = get_question!(program, members.kinds[member], members.names[member])
+    for place in list_solved_places!(program, members, solution)
+        number = get_member_question!(program, members, place)
         if get_question_state(program, number) != STATE_VALID
             write_circle_answer!(program, number, solution, members, round)
         end
@@ -978,10 +1422,8 @@ function write_circle_answer!(program::Program, number::Int, solution::Int, memb
     if read_first_round(text) != round
         source = find_round_answer!(program, members, read_first_round(text), find_value(members.places, number))
     end
-    reader = TextReader(read_field!(TextReader(text, 1)), 1)
-    while reader.place <= ncodeunits(reader.text)
-        place = read_number_field!(reader)
-        read = get_question!(program, members.kinds[place], members.names[place])
+    for place in read_member_reads!(program, members, text)
+        read = get_member_question!(program, members, place)
         if read != number
             push!(reads, read)
             push!(reads, 0)
