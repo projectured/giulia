@@ -668,15 +668,17 @@ end
     @test answer.text == Base.invokelatest(getglobal(define_in_julia(text), :set_all), "a")
 end
 
-"The differences from Julia for two methods, and how many of the two win against the other one."
-function compare_two_heads(heads)
+"Draws the two heads in turn."
+function make_two_heads(heads)
     drawn = 0
-    function draw_head(_, name, _)
+    return function (_, name, _)
         drawn += 1
         return replace(heads[mod1(drawn, 2)], "f(" => "$name("; count = 1)
     end
-    return compare_winners(Xoshiro(1), 1, draw_head)
 end
+
+"The differences from Julia for two methods, and how many of the two win against the other one."
+compare_two_heads(heads) = compare_winners(Xoshiro(1), 1, make_two_heads(heads))
 
 # In the first pair, a call with a `UInt8` fits only the first method, and its type at each place is below. In the second pair, `T` without a limit is below `Any` in Julia. In the third pair, the type at each
 # place is below an open union, which decides nothing in Julia. In the last two pairs, the type parameter with two places wins at one place, inside of a tuple or as a limit, so none of the two methods wins.
@@ -705,17 +707,71 @@ end
 @testset "a union wins against a type only with a member that is below no other member" begin
     pairs = [("f(::Union{AbstractVector{<:Item},Tuple{Item,Vararg{Item}}})", "f(::AbstractVector{T}) where {T}") => 1,
              ("f(::Union{Box{Int},Holder{String}})", "f(::Holder{<:T}) where {T}") => 1,
+             ("f(::Union{AbstractVector{<:Item},Tuple{Item,Vararg{Item}}})", "f(::A) where {A<:AbstractVector}") => 1,
+             ("f(::typeof(vcat), ::Union{AbstractVector{<:Item},Tuple{Item,Vararg{Item}}})", "f(::F, ::A) where {F,A<:AbstractVector}") => 1,
+             ("f(::Union{Box{<:Item},Nothing})", "f(::A) where {A<:Box{<:Union{Int,Item}}}") => 0,
+             ("f(::Union{Box{Int},Holder{Int}})", "f(::A) where {A<:Box}") => 0,
              ("f(::Union{Box{Label},Holder{Int}})", "f(::Box)") => 1,
              ("f(::Union{Box{Int},Holder{Int}})", "f(::Box)") => 0,
              ("f(::Union{Holder{T},Box{T},Label}) where {T<:Item}", "f(::Box)") => 1,
              ("f(::Union{Box{Int},Holder{<:Integer}})", "f(::Holder{<:T}) where {T<:Union{Int,String}}") => 0,
              ("f(::Union{Vector{Int},AbstractVector{Int}})", "f(::Vector{T}) where {T}") => 0,
              ("f(::Union{NamedHolder{T,Int},Label}) where {T}", "f(::NamedHolder{T,T}) where {T}") => 0,
-             ("f(::Union{Vector{Int},AbstractArray{String}})", "f(::Vector)") => 0]
+             ("f(::Union{Nothing,Box{T}}) where {T<:Item}", "f(::Box{T}) where {T<:Union{Int,Item}}") => 0,
+             ("f(::Union{Nothing,Box{T}}) where {T<:Item}", "f(::Box{T}) where {T}") => 1,
+             ("f(::Union{Box{<:Item},Nothing})", "f(::Box{<:Union{Int,Item}})") => 0,
+             ("f(::Union{Box{<:Item},Nothing})", "f(::Box{T}) where {T<:Union{Int,Item}}") => 0,
+             ("f(::Box{<:Item}, ::Int...)", "f(::Box{T}, ::Box{Int}...) where {T<:Union{Nothing,Item}}") => 0,
+             ("f(::Box{<:Item}, ::Int...)", "f(::Box{<:Union{Nothing,Item}}, ::Box{Int}...)") => 0,
+             # A member has the name of the other type, and what stands in the braces decides.
+             ("f(::Union{AbstractVector,Vector{String}})", "f(::AbstractArray{String})") => 1,
+             ("f(::Union{AbstractVector{Int},Nothing})", "f(::AbstractArray{String})") => 0,
+             ("f(::Union{Holder{<:Union{Int,String}},Holder{Int}})", "f(::Holder{<:Integer})") => 1,
+             ("f(::Union{Holder{<:Integer},Holder{Int}})", "f(::Holder{<:Union{Int,String}})") => 0,
+             ("f(::Union{Holder{<:Item},Holder{Label}})", "f(::Holder{<:Union{Label,Int}})") => 0,
+             ("f(::Box{Label}, ::AbstractVector{<:Item}...)", "f(::Box{<:Item}, ::AbstractArray{String}...)") => 1,
+             ("f(::Union{Box{<:Item},Box{Label}}, ::AbstractVector{Int}...)", "f(::Box, ::AbstractVector{<:Item}...)") => 1,
+             ("f(::Holder{Int}, ::Box{<:Item}...)", "f(::Holder, ::Union{Box{Int},Nothing}...)") => 1,
+             ("f(::Box{Label}, ::Holder{<:Integer}...)", "f(::Box, ::Holder{<:Union{Int,String}}...)") => 0,
+             ("f(::Box{Int}, ::AbstractVector{<:Union{Int,Item}}...)", "f(::Box, ::AbstractVector{<:Item}...)") => 1,
+             ("f(::Union{Vector{Int},AbstractArray{String}})", "f(::Vector)") => 1,
+             ("f(::Union{Box{Label},Holder{<:Item}}...)", "f(::Holder{<:Union{Int,Item}})") => 0]
     for (heads, winner_count) in pairs
         differences, order_count = compare_two_heads(heads)
         @test differences == []
-        @test order_count == winner_count
+        @test (heads, order_count) == (heads, winner_count)
+    end
+end
+
+# Each of the two unions at the last place has a member that is preferred to one of the other union, so this place gives no order, and the place before decides.
+@testset "a method with a union at a place that repeats does not surely lose when each union has a preferred member" begin
+    for heads in (("f(::Union{Vector{String},Box{Int}}, ::Union{AbstractArray{String},Holder{<:Integer},Vector{Int}}...)", "f(::Union{Holder,Track,AbstractArray{String}}, ::Union{Holder{Int},AbstractArray{String}}...)"),
+                  ("f(::Int, ::Union{Track,Box,Holder{Int}}...)", "f(::Integer, ::Union{Box,Holder{Int}}...)"))
+        @test first(compare_sure_losses(Xoshiro(1), 1; make_head = make_two_heads(heads))) == []
+    end
+end
+
+# Julia runs the method with `Box` for both calls, because the name `Box` is below `Holder`. Here, two types whose braces accept different types have no order, so the call is refused and no method runs silently.
+@testset "a call that fits two methods which have an order in Julia only by their names is refused" begin
+    for type in ("Union{Box{Int},Holder{Int}}", "Holder{Int}")
+        text = """
+            abstract type Holder{T} end
+            struct Box{T} <: Holder{T}
+                value::T
+            end
+            function f(::$type)
+                return 1
+            end
+            function f(::Box)
+                return 2
+            end
+            function call_box()
+                return f(Box(1))
+            end
+            """
+        message = "the call f(Box{Int}) fits f(Box) and f($type), and none of them accepts fewer types; write a method for f(Box{Int}), or make one of them narrower"
+        @test last.(find_errors(ask_about(text))) == [message]
+        @test Base.invokelatest(getglobal(define_in_julia(text), :call_box)) == 2
     end
 end
 

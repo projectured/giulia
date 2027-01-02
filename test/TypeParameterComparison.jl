@@ -873,7 +873,8 @@ end
 
 "Types where many are below or above another one, or share its name. So two members of a union can have an order with the type beside it, and one of them can be above it."
 const RELATED_TYPES = ["Vector{Int}", "Vector{String}", "Vector", "AbstractVector{Int}", "AbstractVector{<:Item}", "AbstractVector", "AbstractArray{String}", "AbstractArray", "Score", "Track{Int}", "Track", "Box{Int}", "Box{Label}",
-                       "Box{<:Item}", "Box", "Holder{Int}", "Holder{<:Integer}", "Holder{<:Union{Int,String}}", "Holder"]
+                       "Box{<:Item}", "Box", "Holder{Int}", "Holder{<:Integer}", "Holder{<:Union{Int,String}}", "Holder", "Box{<:Union{Nothing,Item}}", "Box{<:Union{Int,Item}}", "Holder{<:Union{Int,Item}}", "Holder{<:Item}",
+                       "AbstractVector{<:Union{Int,Item}}", "AbstractVector{<:Union{Label,Int}}"]
 
 "The head of a random method without type parameters, where each second argument has a union, and the last argument can repeat."
 function make_union_head(random, name, count)
@@ -885,11 +886,12 @@ end
 "The types of methods where a union stands beside a type with a type parameter that is above a member of the union."
 const UNION_MEMBERS = ["Score", "Score", "Track", "Track{T}", "Track{Int}", "Track{<:T}", "Vector{T}", "Vector{Int}", "Array{T,S}", "Array{Int,S}", "Grid{T}", "Block{S}", "Box", "Box{T}", "Box{Int}", "Box{<:Item}", "Shelf{T}", "Shelf",
                        "Slot{T,S}", "Slot{Int,T}", "Slot{T,T}", "ItemBox", "ItemBox{T}", "Tray", "Tray", "Label", "Image", "Int", "String", "Nothing", "Nothing", "Item", "Integer", "Holder{T}", "AbstractVector{T}",
-                       "AbstractVector{Int}", "AbstractVector{<:Item}", "AbstractVector{<:T}", "Holder{<:Integer}", "NamedHolder{T,Int}", "T", "Tuple{T,Int}", "Tuple{Item,Vararg{Item}}", "Type{T}", "Any"]
+                       "AbstractVector{Int}", "AbstractVector{<:Item}", "AbstractVector{<:T}", "Holder{<:Integer}", "NamedHolder{T,Int}", "T", "Tuple{T,Int}", "Tuple{Item,Vararg{Item}}", "Type{T}", "Any", "Box{<:Item}", "Box{<:Union{Int,Item}}",
+                       "AbstractVector{<:Union{Int,Item}}", "Holder{<:Item}"]
 const TYPES_ABOVE_MEMBERS = ["AbstractVector{T}", "AbstractVector{T}", "AbstractVector", "AbstractVector{Int}", "AbstractVector{<:T}", "AbstractArray{T}", "AbstractArray{T,2}", "AbstractArray{T,S}", "AbstractArray", "Holder{T}",
                              "Holder{T}", "Holder", "Holder{Int}", "Holder{Vector{T}}", "Holder{<:T}", "NamedHolder{T,S}", "NamedHolder{T,T}", "NamedHolder{T,Int}", "NamedHolder", "Item", "T", "S", "Any", "Int",
-                             "Box{T}", "Vector{T}", "Track{T}", "Tuple", "Tuple{T,Int}", "Type{T}"]
-const MEMBER_LIMITS = ["", "", "", "<:Item", "<:Integer", "<:Real", "<:Holder", "<:AbstractVector", "<:Union{Int,String}", "<:Vector"]
+                             "Box{T}", "Vector{T}", "Track{T}", "Tuple", "Tuple{T,Int}", "Type{T}", "Box{<:Union{Int,Item}}", "AbstractVector{<:Union{Int,Item}}", "Box{<:T}"]
+const MEMBER_LIMITS = ["", "", "", "<:Item", "<:Integer", "<:Real", "<:Holder", "<:AbstractVector", "<:Union{Int,String}", "<:Vector", "<:Union{Int,Item}", "<:Union{Nothing,Item}"]
 
 "The head of a random method where a type is often a union, such as `f(::Union{Track{T},Nothing}, ::Holder{S}) where {T,S}`. Some heads have a last argument that takes each number of values."
 function make_open_union_head(random, name, count)
