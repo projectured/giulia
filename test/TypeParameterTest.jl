@@ -639,6 +639,31 @@ end
     @test answer.text == Base.invokelatest(getglobal(define_in_julia(text), :name_all), "a")
 end
 
+# The type parameter `K` names the types of two arguments, so some calls of the first method do not fit the second one. Julia compares each argument alone, and the first method wins.
+@testset "a method wins when its type at each place is the same or below" begin
+    text = """
+        function hide(value)::Any
+            return value
+        end
+        struct Keeper{K,V}
+            values::Vector{Pair{K,V}}
+        end
+        function set_value(keeper::Keeper{String,V}, value, key::AbstractString) where {V}
+            return string("text ", key)
+        end
+        function set_value(keeper::Keeper{K,V}, value, key::K) where {K,V}
+            return string("key ", key)
+        end
+        function set_all(text::String)
+            texts = Keeper{String,Any}(Pair{String,Any}[])
+            numbers = Keeper{Int,Any}(Pair{Int,Any}[])
+            return string(set_value(texts, 1, text), ", ", set_value(numbers, 1, 2), ", ", set_value(hide(texts), hide(1), hide(text)), ", ", set_value(hide(numbers), 1, hide(2)))
+        end
+        """
+    answer = only(run_calls(compile_program(text), ["set_all" => "a"]))
+    @test answer.text == Base.invokelatest(getglobal(define_in_julia(text), :set_all), "a")
+end
+
 # A type parameter with two places takes a type such as `Box{S}` only when its limit accepts more types than `Box`.
 @testset "the method that wins in the compiler wins in Julia" begin
     for (seed, count, make_head, least_count) in ((1, 100, make_repeated_head, 500), (2, 50, make_random_method, 10), (3, 100, make_union_head, 500), (4, 60, make_list_head, 300), (5, 60, make_limited_head, 300))
