@@ -17,7 +17,7 @@ function get_exact_name(bound::BoundProgram, index::Int)::String
     end
     size = ncodeunits(name)
     if is_group_name(name)
-        size = size - 3
+        size = ncodeunits(remove_group_ending(name))
     end
     bytes = UInt8[]
     append_text!(bytes, get_text_part(name, 1, size))
