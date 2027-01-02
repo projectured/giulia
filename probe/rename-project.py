@@ -17,7 +17,8 @@ import collections, hashlib, os, re, subprocess
 
 STEADY_WORDS = ["Julia", "julia", "JULIA"]
 DATA_ENDINGS = (".tsv", ".svg", ".patch")         # a program reads the spaces of these files, so they have no columns
-KEPT_FILES = ["the-project-gets-a-new-name.md"]   # it compares the names, so its sentences are wrong with one name in the place of the other
+# The plan compares the names, and the patch has the one sentence of the README about the old name. So their sentences are wrong with one name in the place of the other.
+KEPT_FILES = ["the-project-gets-a-new-name.md", "repairs-after-the-new-name.patch"]
 GAP = 2                                           # so many spaces make a column
 
 def stop(text):
