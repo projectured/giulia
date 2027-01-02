@@ -7,12 +7,13 @@ repository=$GITHUB_REPOSITORY commit=$GITHUB_SHA
 title="The night run of \`$kind\` does not pass"
 body=$(mktemp)
 
-# The commit of the last run on `main` in which all jobs of this kind passed.
+# The commit of the last run on `main` in which all jobs of this kind passed. A job that gave its machine back to a land is green, but it made no rounds. So it does not count, and its part needs a job in the last list.
 find_good_commit() {
   gh run list -R "$repository" --workflow night.yml --branch main --limit 30 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"' |
     while read -r run sha; do
-      passed=$(gh api "repos/$repository/actions/runs/$run/jobs?per_page=100" \
-        --jq "[.jobs[] | select(.name == \"$kind\" or (.name | startswith(\"$kind \"))) | .conclusion] | length > 0 and all(. == \"success\")")
+      passed=$(gh api --paginate "repos/$repository/actions/runs/$run/jobs?per_page=100" \
+        --jq ".jobs[] | select(.name == \"$kind\" or (.name | startswith(\"$kind \"))) | {name, conclusion, gave_back: ([.steps[]? | select(.name == \"The rounds\" and .conclusion == \"skipped\")] | length > 0)}" |
+        jq -s 'map(select(.gave_back | not)) as $real | ($real | length > 0 and all(.conclusion == "success")) and (map(select(.gave_back) | "\(.name) in the last list") - ($real | map(.name)) == [])')
       if [ "$passed" = true ]; then echo "$sha"; break; fi
     done
 }

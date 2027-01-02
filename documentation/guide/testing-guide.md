@@ -322,6 +322,10 @@ and four digits, such as `202612230000`, so each night does new work.
 - **A timer on the machine of the owner starts the run at 02:17,** so that it ends before the lands of the morning. The timer calls
   [start-night.sh](../../.github/start-night.sh). GitHub also starts the run by itself, but often about six hours late. This is the reserve for a night in which the
   machine is off: when the day has a run, the second one ends after its first job.
+- **The night leaves machines to a land.** It takes 12 machines when it is alone, and 4 while a land or the tests of a branch run. Each part of the night looks at its start. When a
+  land runs and four jobs of the night started before it, the part gives its machine back. A last list makes these parts when the others ended. It waits until no land runs, at most two hours, and
+  then it runs 12 of them at the same time, or 4 when a land still runs. They do not look again. A part that runs already goes to its end, so a land can wait for a machine for up to an hour. GitHub shows a part that gave its machine back as green, because it has no state
+  for it. So the job `one result for each part` is red when a part has no result or two. [share-night.sh](../../.github/share-night.sh) makes each of these decisions.
 - **A comparison ends itself after 45 minutes,** and says how many of its rounds it made. The rounds that ran then do not count. It passes when no round found a difference
   and it made at least the rounds of its short comparison. So a kind that needs more time for all its rounds opens no issue, and a kind that nearly stopped does.
   The report of the faults ends itself in the same way, and says for each part of the compiler how many faults have no result. Another part comes first in each night, so

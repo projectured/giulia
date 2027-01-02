@@ -77,31 +77,53 @@ jobs:
       issues: write
     strategy:
       fail-fast: false
-      # The account has 20 runners, and a land at night needs up to 5 of them.
+      # The account has 20 runners. While a land runs, each part looks at its start whether it gives its machine back (`share-night.sh`).
       max-parallel: 12
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
-    env:
+    env: &part-settings
       KIND: ${{ matrix.kind }}
       COUNT: ${{ inputs.count }}
       FIRST_SEED: ${{ needs.plan.outputs.seed }}
       SKIPPED: ${{ matrix.skipped }}
-      JOB: ${{ matrix.name }}
-    steps:
+      JOB: ${{ matrix.is_last && format('{0} in the last list', matrix.name) || matrix.name }}
+    steps: &part-steps
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # GitHub has no state for a part that did nothing, so its job is green. The job `complete` counts the results and not the colors.
+      - name: The machine for a land
+        id: machine
+        if: ${{ !matrix.is_last }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          keeps=$(.github/share-night.sh keep "$JOB")
+          echo "keeps=$keeps" >> "$GITHUB_OUTPUT"
+          if [ "$keeps" = false ]; then echo "A land runs, so \`$JOB\` gave its machine back and runs in the last list." | tee -a "$GITHUB_STEP_SUMMARY" gave-back.txt; fi
+      - uses: actions/upload-artifact@v7
+        if: ${{ steps.machine.outputs.keeps == 'false' }}
+        with:
+          name: gave back ${{ env.JOB }}
+          path: gave-back.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
       - uses: julia-actions/setup-julia@v3
+        if: ${{ steps.machine.outputs.keeps != 'false' }}
         with:
           version: '~1.14.0-rc1'
       - name: The libraries
+        if: ${{ steps.machine.outputs.keeps != 'false' }}
         run: .github/install-libraries.sh
       - name: The build
+        if: ${{ steps.machine.outputs.keeps != 'false' }}
         run: julia --project -e 'include("test/Workers.jl"); build_package()'
       # A comparison and the report of the faults end themselves after 45 minutes, and say how many rounds or faults they made. The step ends before its job, so that a comparison that hangs still gives its issue.
       # A round of a comparison has 600 s, as before a land.
       - name: The rounds
         id: rounds
+        if: ${{ steps.machine.outputs.keeps != 'false' }}
         shell: bash
         timeout-minutes: 50
         run: |
@@ -130,7 +152,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.rounds.outcome != 'skipped' }}
         with:
-          name: causes of ${{ matrix.name }}
+          name: causes of ${{ env.JOB }}
           path: causes.txt
           if-no-files-found: error
           overwrite: true
@@ -141,6 +163,74 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/report-night-fault.sh "$KIND" output.txt "$JOB"
+
+  # The parts that gave their machine back, and how many of them run at the same time. This job waits for the end of a land, because 4 parts at a time need some hours more than 12.
+  rest:
+    needs: [plan, work]
+    if: ${{ !cancelled() && needs.plan.outputs.jobs != '' && needs.plan.outputs.jobs != '[]' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 150
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      parts: ${{ steps.rest.outputs.parts }}
+      count: ${{ steps.rest.outputs.count }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The parts of the last list
+        id: rest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ needs.plan.outputs.jobs }}
+        run: |
+          parts=$(.github/share-night.sh rest | jq -c 'map(. + {is_last: true})')
+          count=12
+          if [ "$parts" != '[]' ]; then count=$(.github/share-night.sh wait); fi
+          { echo "parts=$parts"; echo "count=$count"; } | tee -a "$GITHUB_OUTPUT"
+
+  # These parts do not look for a land, so the night always ends.
+  again:
+    needs: [plan, rest]
+    if: ${{ !cancelled() && needs.rest.outputs.parts != '' && needs.rest.outputs.parts != '[]' }}
+    name: ${{ matrix.name }} in the last list
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.rest.outputs.count) }}
+      matrix:
+        include: ${{ fromJSON(needs.rest.outputs.parts) }}
+    env: *part-settings
+    steps: *part-steps
+
+  # A part that gave its machine back has a green job and no result. So this job, and no color, says whether each part ran one time.
+  complete:
+    needs: [plan, work, rest, again]
+    if: ${{ !cancelled() && needs.plan.outputs.jobs != '' && needs.plan.outputs.jobs != '[]' }}
+    name: one result for each part
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The results
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ needs.plan.outputs.jobs }}
+        run: .github/share-night.sh check 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The tests of Julia for the language, one time and with no seed. The report has the share that passes, and what changed since the night before. The job is red for a check that gives another
   # result than in Julia without a known cause, and for one that passed in the night before and does not pass now.
@@ -196,7 +286,7 @@ jobs:
 
   # A round whose cause has a line in `test/known-differences.tsv` is not red. This job says how many there are, and which line nobody needs any more.
   known:
-    needs: [plan, work]
+    needs: [plan, work, again]
     if: ${{ !cancelled() && needs.plan.outputs.jobs != '' && needs.plan.outputs.jobs != '[]' }}
     name: the known causes
     runs-on: ubuntu-26.04
