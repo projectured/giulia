@@ -641,7 +641,8 @@ end
 
 # A type parameter with two places takes a type such as `Box{S}` only when its limit accepts more types than `Box`.
 @testset "the method that wins in the compiler wins in Julia" begin
-    for (seed, count, make_head, least_count) in ((1, 100, make_repeated_head, 500), (2, 50, make_random_method, 10), (3, 100, make_union_head, 500), (4, 60, make_list_head, 300), (5, 60, make_limited_head, 300))
+    for (seed, count, make_head, least_count) in ((1, 100, make_repeated_head, 500), (2, 50, make_random_method, 10), (3, 100, make_union_head, 500), (4, 60, make_list_head, 300), (5, 60, make_limited_head, 300),
+                                                  (6, 60, make_open_union_head, 300))
         differences, order_count = compare_winners(Xoshiro(seed), count, make_head)
         @test differences == []
         @test order_count > least_count
@@ -651,6 +652,7 @@ end
     @test reduce(vcat, first.(found)) == []
     @test sum(last, found) > 200
     @test reduce(vcat, first(compare_sure_losses(Xoshiro(seed), 5; make_head = make_list_constructor)) for seed in 1:10) == []
+    @test first(compare_sure_losses(Xoshiro(7), 40; make_head = make_open_union_head)) == []
 end
 
 # In Julia, the type in the braces is the place before the first value of a constructor. It decides nothing when two constructors make the same types.

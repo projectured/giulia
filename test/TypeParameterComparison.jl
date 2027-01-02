@@ -877,6 +877,28 @@ function make_union_head(random, name, count)
     return string(name, "(", join(("::" * draw_type() for _ in 1:count), ", "), rand(random, 1:4) == 1 ? "...)" : ")")
 end
 
+"The types of methods where a union stands beside a type with a type parameter that is above a member of the union."
+const UNION_MEMBERS = ["Score", "Score", "Track", "Track{T}", "Track{Int}", "Track{<:T}", "Vector{T}", "Vector{Int}", "Array{T,S}", "Array{Int,S}", "Grid{T}", "Block{S}", "Box", "Box{T}", "Box{Int}", "Box{<:Item}", "Shelf{T}", "Shelf",
+                       "Slot{T,S}", "Slot{Int,T}", "Slot{T,T}", "ItemBox", "ItemBox{T}", "Tray", "Tray", "Label", "Image", "Int", "String", "Nothing", "Nothing", "Item", "Integer", "Holder{T}", "AbstractVector{T}",
+                       "AbstractVector{Int}", "NamedHolder{T,Int}", "T", "Tuple{T,Int}", "Type{T}", "Any"]
+const TYPES_ABOVE_MEMBERS = ["AbstractVector{T}", "AbstractVector{T}", "AbstractVector", "AbstractVector{Int}", "AbstractVector{<:T}", "AbstractArray{T}", "AbstractArray{T,2}", "AbstractArray{T,S}", "AbstractArray", "Holder{T}",
+                             "Holder{T}", "Holder", "Holder{Int}", "Holder{Vector{T}}", "Holder{<:T}", "NamedHolder{T,S}", "NamedHolder{T,T}", "NamedHolder{T,Int}", "NamedHolder", "Item", "T", "S", "Any", "Int",
+                             "Box{T}", "Vector{T}", "Track{T}", "Tuple", "Tuple{T,Int}", "Type{T}"]
+const MEMBER_LIMITS = ["", "", "", "<:Item", "<:Integer", "<:Real", "<:Holder", "<:AbstractVector", "<:Union{Int,String}", "<:Vector"]
+
+"The head of a random method where a type is often a union, such as `f(::Union{Track{T},Nothing}, ::Holder{S}) where {T,S}`. Some heads have a last argument that takes each number of values."
+function make_open_union_head(random, name, count)
+    while true
+        types = [rand(random, 1:5) < 4 ? string("Union{", join((rand(random, UNION_MEMBERS) for _ in 1:rand(random, 2:3)), ","), "}") : rand(random, TYPES_ABOVE_MEMBERS) for _ in 1:count]
+        rand(random, Bool) && (types[rand(random, 1:count)] = rand(random, TYPES_ABOVE_MEMBERS))
+        rand(random, 1:3) == 1 && (types = [replace(type, r"\bT\b" => rand(random, ["T", "S"])) for type in types])
+        parameters = [string(parameter, rand(random, MEMBER_LIMITS)) for parameter in ("T", "S") if any(type -> occursin(Regex("\\b$parameter\\b"), type), types)]
+        head = string(name, "(", join(("::" * type for type in types), ", "), rand(random, 1:6) == 1 ? "...)" : ")", isempty(parameters) ? "" : string(" where {", join(parameters, ","), "}"))
+        reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), Compiler.make_program().names)
+        isempty(reading.error_messages) && return head
+    end
+end
+
 """
 The head of a random method of `make_random_method` with 0 to 3 arguments, whose last one often takes each number of values. The language refuses some heads, such as `f(::T, ::T, ::Vector{T}...)`, so the
 function draws another one then.
@@ -1664,15 +1686,17 @@ function compare_type_parameters(random, count)
     tuple_differences, tuple_counts = compare_tuple_selections(random, count ÷ 5)
     open_tuple_differences, open_tuple_counts = compare_open_tuple_selections(random, count ÷ 3)
     lost_tuple_differences, _ = compare_sure_losses(random, count ÷ 3; make_head = make_tuple_head)
+    union_differences, union_count = compare_winners(random, count ÷ 3, make_open_union_head)
+    lost_union_differences, _ = compare_sure_losses(random, count ÷ 3; make_head = make_open_union_head)
     called_differences, called_counts = compare_called_types(random, count ÷ 3)
     differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; value_differences; run_value_differences;
                           run_type_differences; empty_differences; sure_differences; apart_differences; val_differences; function_differences;
-                          number_differences; tuple_differences; open_tuple_differences; lost_tuple_differences; called_differences])
+                          number_differences; tuple_differences; open_tuple_differences; lost_tuple_differences; union_differences; lost_union_differences; called_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"], without_julia = made["no answer of Julia"], selected_in_run = run_selections["a call"],
             types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count, apart = apart_count, calls_with_val = val_counts["a call"],
             calls_with_function = function_counts["a call"], calls_with_number = number_counts["calls"], calls_with_tuple = tuple_counts["a call"] - tuple_counts["refused"],
-            calls_with_open_tuple = open_tuple_counts["a call"], calls_of_types = called_counts["a call"])
+            calls_with_open_tuple = open_tuple_counts["a call"], calls_of_types = called_counts["a call"], won_by_unions = union_count)
 end

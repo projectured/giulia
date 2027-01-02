@@ -1610,7 +1610,8 @@ end
 # `f(::Box...)` wins against `f(::Any)` for `f(Box(1))`. Julia compares the types from the first place on, and a part that repeats has the type of a value at each place:
 #
 # - At each place, the type of the method that wins is the same as the other one or below it, and it is below at one place. A union with a member below the other type counts as below
-#   it (`is_preferred_union`), so `f(::Box, ::Union{Box,Nothing})` wins against `f(::Shape, ::Shape)` and against `f(::Shape...)`.
+#   it (`is_preferred_union`), so `f(::Box, ::Union{Box,Nothing})` wins against `f(::Shape, ::Shape)` and against `f(::Shape...)`. So it does when one of the two types names type parameters
+#   (`is_preferred_open_union`), so `f(::Union{Score,Nothing})` wins against `f(::AbstractVector{T}) where {T}`.
 # - When both have a part that repeats, the types there matter behind a place that decides only when Julia prefers the type of the other method. So `f(::Union{Int,String}...)` wins against
 #   `f(::Any, ::String...)` for `f("a")`.
 # - The method whose arguments end first wins, also when the types at all places are the same, and so does the one with more arguments before two parts that repeat.
@@ -1665,14 +1666,17 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
             end
             single = MethodSignature([type], signature.parameters)
             other_single = MethodSignature([other_type], other.parameters)
-            if !is_covered(program, single, other_single)
-                return false
-            end
             is_same = is_covered(program, other_single, single)
-            if is_same && type == NAME_ANY && is_union_type(names, other_type)
+            if is_covered(program, single, other_single)
+                if is_same && type == NAME_ANY && is_union_type(names, other_type)
+                    return false
+                end
+                is_below = is_below || !is_same && !stands_for_union(names, other, other_type)
+            elseif !is_same && is_preferred_open_union(program, signature, type, other, other_type)
+                is_below = true
+            else
                 return false
             end
-            is_below = is_below || !is_same && !stands_for_union(names, other, other_type)
         elseif is_subtype(program, type, other_type)
             is_below = is_below || !is_subtype(program, other_type, type) && !is_union_type(names, other_type)
         elseif is_preferred_union(program, type, other_type)
@@ -1843,6 +1847,23 @@ function is_preferred_union(program::Program, type::Int, other::Int)
     for member in get_member_types(names, type)
         if is_subtype(program, member, other) && !is_member_type(names, member, other)
             return true                      # it is not the other type itself, which is not below the union
+        end
+    end
+    return false
+end
+
+# Whether `is_preferred_union` is true for the types of two signatures, where one of them names a type parameter: `Union{Score,Nothing}` beside `AbstractVector{T}`, and
+# `Union{Track{T},Nothing}` beside `AbstractVector`. Each type parameter counts as all types below its limit. The member that decides has another name than the other type.
+function is_preferred_open_union(program::Program, signature::MethodSignature, type::Int, other::MethodSignature, other_type::Int)
+    names = program.names
+    if !is_union_type(names, type) || !has_one_name(program, other_type, other) || holds_tuples(names, other_type)
+        return false
+    end
+    opened = open_parameter_type(names, other_type, other.parameters)
+    for member in get_member_types(names, type)
+        if has_one_name(program, member, signature) && !holds_tuples(names, member) && get_type_name(names, member) != get_type_name(names, other_type) &&
+           is_subtype(program, open_parameter_type(names, member, signature.parameters), opened)
+            return true
         end
     end
     return false
