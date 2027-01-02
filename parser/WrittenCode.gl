@@ -29,7 +29,7 @@ function parse_written_code(text::String)::Code
     for comment in lexer.comments
         push!(is_taken, false)
     end
-    maker = WrittenMaker(reading.names, Node[], NoteReader(text, lexer.comments, 1, Note[], false, false), is_taken)
+    maker = WrittenMaker(reading.names, Node[], NoteReader(text, reading.names, lexer.comments, 1, Note[], false, false), is_taken)
     places = Int[]
     trees = read_written_statements!(reading, lexer.tokens, places)
     codes = make_statement_codes(maker, reading, lexer.tokens, places, trees)

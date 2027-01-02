@@ -27,6 +27,7 @@ end
 # Gives each comment to a node. The comments are in the order of the text, and the walk through the tree has the same order.
 mutable struct NoteReader
     text::String
+    names::TextTable
     comments::Vector{Token}
     next::Int                                # the first comment that has no node yet
     notes::Vector{Note}
@@ -241,7 +242,7 @@ function read_spellings!(reader::NoteReader, node::Node)
                 push!(reader.notes, Note(node.number, NOTE_TEXT, written))
             end
         end
-    elseif kind == NODE_PATTERN && has_line_end(reader.text, node.first, node.last)
+    elseif kind == NODE_PATTERN && has_pattern_lines(get_text(reader.names, node.name))
         push!(reader.notes, Note(node.number, NOTE_TEXT, "\"\"\""))
     elseif kind == NODE_BOOL && get_byte(reader.text, node.first) == 58
         push!(reader.notes, Note(node.number, NOTE_FORM, ":"))
@@ -933,14 +934,9 @@ function has_new_line(text::String, first::Int, last::Int)
     return false
 end
 
-# Whether a pattern has more than one line. In its text, a carriage return is the end of a line too.
-function has_line_end(text::String, first::Int, last::Int)
-    for place in first:last
-        if get_byte(text, place) == 10 || get_byte(text, place) == 13
-            return true
-        end
-    end
-    return false
+# Whether the literal of a pattern has more than one line. The place of its node in the text can be larger, because it has the parentheses around the pattern and the comments in them.
+function has_pattern_lines(literal::String)
+    return has_new_line(literal, 1, ncodeunits(literal))
 end
 
 # Whether an empty line is at this place of a text, which is after a comment.
