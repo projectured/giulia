@@ -6,7 +6,8 @@ load_helpers("QuestionComparison")
 # Three small rounds. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "a kept answer of the compiler is the one of a new computation" begin
     # One round has few of some cases, so the counts of all rounds together say that each case is there. The kept answers of a longer round need too much memory.
-    counts = map(+, (compare_questions(MersenneTwister(seed), 9; largest_memory = 3 * 2^28) for seed in (7607, 7608, 7614))...)
+    # The seeds are the first three from 7601, in the order of their numbers, whose counts together are at least 1.4 times each limit. A change of the random programs can need other ones.
+    counts = map(+, (compare_questions(MersenneTwister(seed), 9; largest_memory = 3 * 2^28) for seed in (7604, 7607, 7615))...)
     @test counts.different == 0
     # The edits give the two facts each value, also a yes and a no that come from a declaration.
     @test counts.changes >= 10 && counts.effects >= 30 && counts.unknown >= 30 && counts.functions >= counts.unknown + 500
