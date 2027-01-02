@@ -6,8 +6,9 @@
 #   julia --project=comparison comparison/compare.jl --time 2400             each comparison for its part of 2,400 s, with at least one round
 #   julia --project=comparison comparison/compare.jl reader --time 300 --processes 3    the same in three processes, each one with seeds of its own
 #   julia --project=comparison comparison/compare.jl reader --land --processes 3        the rounds of a land, which are the same ones in each run
+#   julia --project=comparison comparison/compare.jl library --land --processes 3 --part 1/2    one half of these rounds, for a machine that shares them with another one
 #
-# With the option `--rounds-only`, no chosen program runs. Only the first one of the processes runs them.
+# With the option `--rounds-only`, no chosen program runs. Only the first one of the processes runs them, and only in the first part.
 #
 # With `--land`, a process makes the rounds that the field `land` of its kind names, so two runs of a commit test the same seeds. A `--time` is then only a second limit: when it ends
 # first, the output says how many rounds ran, and this is no difference. A land does not look for new seeds. The night does.
@@ -76,6 +77,8 @@ const NO_CHOSEN_PROGRAMS, ROUNDS_OF_A_LAND = "--rounds-only", "--land"
 const REST_ARGUMENTS = filter(!in((NO_CHOSEN_PROGRAMS, ROUNDS_OF_A_LAND)), ARGS)
 const TESTS_FOLDER = abspath(take_option!(REST_ARGUMENTS, "--folder", joinpath(ROOT_FOLDER, "build", "julia-tests"), String))
 const ONLY_TEST = take_option!(REST_ARGUMENTS, "--only", nothing, String)
+# The part of the rounds of a land that this command makes, such as "1/2", or `nothing` for all of them.
+const PART = take_option!(REST_ARGUMENTS, "--part", nothing, String)
 const NIGHT_OF_TESTS, TESTS_BEFORE = take_option!(REST_ARGUMENTS, "--night", nothing, String), take_option!(REST_ARGUMENTS, "--before", nothing, abspath)
 
 "The kinds, the count of the rounds or `nothing`, the first seed, the seconds for each kind or `nothing`, and the number of processes."
@@ -85,6 +88,7 @@ function read_arguments(arguments)
     counts = tryparse.(Int, filter(!in(KINDS), arguments))
     length(counts) <= (time_limit === nothing && !(ROUNDS_OF_A_LAND in ARGS)) && !(nothing in counts) ||
         error("say kinds of $(join(KINDS, ", ")), --seed with a number, and a count of rounds, --time with seconds or --land")
+    PART === nothing || ROUNDS_OF_A_LAND in ARGS || error("only the rounds of a land have parts, so say --land with --part")
     isempty(kinds) && (kinds = collect(DEFAULT_KINDS))
     return kinds, isempty(counts) ? nothing : only(counts), seed, time_limit === nothing ? nothing : time_limit / length(kinds), process_count
 end
@@ -144,11 +148,12 @@ end
 """
 Run the rounds of a comparison, each one with a seed of its own, and print what they counted. A round that ends with an error found a difference, as one that counted some.
 A round whose causes are all in `test/known-differences.tsv` passes, and it has a line with the causes.
-A new round starts until `end_time`, and the first one always runs. `count` is the largest number of rounds, or `nothing`.
+A new round starts until `end_time`, and the first one always runs. `seeds` has the seed of each round, or it is `nothing` when only the time ends them.
 """
-function compare_rounds(kind, compare, count, end_time)
-    seed, known_differences = FIRST_SEED, read_known_differences()
-    while (count === nothing || seed < FIRST_SEED + count) && (seed == FIRST_SEED || time() < end_time)
+function compare_rounds(kind, compare, seeds, end_time)
+    made, known_differences = 0, read_known_differences()
+    for seed in something(seeds, Iterators.countfrom(FIRST_SEED))
+        made == 0 || time() < end_time || break
         counts, text = run_round(compare, seed)
         println("$kind, seed $seed: ", join(("$name $number" for (name, number) in pairs(counts)), ", "))
         causes = find_known_causes(known_differences, kind, text, counts.different)
@@ -158,31 +163,34 @@ function compare_rounds(kind, compare, count, end_time)
         else
             show_known_causes(kind, seed, causes)
         end
-        seed += 1
+        made += 1
     end
-    made = seed - FIRST_SEED
-    if count === nothing || made == count
-        println("$kind: $made rounds from seed $FIRST_SEED")
+    rounds = "rounds$(PART === nothing ? "" : " of the part $PART") from seed $FIRST_SEED"
+    if seeds === nothing || made == length(seeds)
+        println("$kind: $made $rounds")
     else
         # GitHub shows a line with this mark at the top of the page of a run.
         mark = get(ENV, "GITHUB_ACTIONS", "") == "true" ? "::warning::" : ""
-        println("$(mark)$kind: only $made of $count rounds from seed $FIRST_SEED, because the time of $(round(Int, TIME_LIMIT)) s ended. ",
-                "This is no difference, but the seeds $seed to $(FIRST_SEED + count - 1) did not run.")
+        println("$(mark)$kind: only $made of $(length(seeds)) $rounds, because the time of $(round(Int, TIME_LIMIT)) s ended. ",
+                "This is no difference, but these seeds did not run: $(join(seeds[(made + 1):end], ", ")).")
     end
 end
 
-"The number of rounds of this process for a kind, or `nothing` when only the time ends them."
-function get_round_count((; rounds, land))
-    ROUNDS_OF_A_LAND in ARGS && return land[NO_CHOSEN_PROGRAMS in ARGS ? 2 : 1]
-    return TIME_LIMIT === nothing ? something(ROUND_COUNT, rounds) : nothing
+"The seeds of the rounds of this process for a kind, or `nothing` when only the time ends them."
+function list_seeds((; rounds, land))
+    TIME_LIMIT === nothing || ROUNDS_OF_A_LAND in ARGS || return nothing
+    seeds = range(FIRST_SEED; length = !(ROUNDS_OF_A_LAND in ARGS) ? something(ROUND_COUNT, rounds) : land[NO_CHOSEN_PROGRAMS in ARGS ? 2 : 1])
+    return PART === nothing ? seeds : select_part(seeds, PART)
 end
+
+PART === nothing || load_test_definitions("Workers", "read_part", "select_part")
 
 @testset "Giulia and stock Julia" begin
     @testset "$kind" for kind in CHOSEN_KINDS
         (; file, compare_chosen, compare) = COMPARISONS[Symbol(kind)]
         end_time = time() + something(TIME_LIMIT, Inf)
         include_comparison(file)
-        NO_CHOSEN_PROGRAMS in ARGS || Base.invokelatest(with_logger, compare_chosen, NullLogger())
-        compare === nothing || Base.invokelatest(compare_rounds, kind, compare, get_round_count(COMPARISONS[Symbol(kind)]), end_time)
+        NO_CHOSEN_PROGRAMS in ARGS || !startswith(something(PART, "1/1"), "1/") || Base.invokelatest(with_logger, compare_chosen, NullLogger())
+        compare === nothing || Base.invokelatest(compare_rounds, kind, compare, list_seeds(COMPARISONS[Symbol(kind)]), end_time)
     end
 end

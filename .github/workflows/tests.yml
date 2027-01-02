@@ -194,7 +194,7 @@ jobs:
             IFS=: read -r kind part <<< "$work"
             part=${part:-1/1}
             if [ "$kind" = test-files ]; then command=(--project test/runtests.jl ${parts[${part%/*} - 1]} --limit 360 --results results.tsv)
-            elif grep -q "^    $kind = (; file" comparison/compare.jl; then command=(--project=comparison comparison/compare.jl "$kind" --land --time 600 --processes 3)
+            elif grep -q "^    $kind = (; file" comparison/compare.jl; then command=(--project=comparison comparison/compare.jl "$kind" --land --time 600 --processes 3 --part "$part")
             else command=(--project test/run-comparisons.jl "$kind" --part "$part" --limit 600); fi
             start=$SECONDS
             if ! julia "${command[@]}" 2>&1 | tee -a tests.txt; then code=1

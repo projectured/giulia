@@ -289,6 +289,8 @@ the same run has 40 jobs, and the longest one has 629 s. A recorded time always 
   about one minute earlier.
 - **The three long jobs** are `language` with 691 s, `library` with 662 s and the part of the test files with the prepared store and `servers` with 622 s. `language` and `library` have no parts. Their medians are 629 s and 582 s. The medians
   of the next five entries decide if `language` gets parts.
+- **`library` has parts since 2027-01-02.** In the run 53226177395 it needed 846 s, and each of its three processes made only 4 of its 6 rounds before its 600 s ended. Almost all of its time goes to the rounds, so two or three jobs share the
+  same 18 rounds and the same seeds. `language` still has none: its chosen programs need much of its time, and only one process makes them.
 - **The general processor costs nothing.** One round of `language` on this machine needed 154.5 s with `x86-64-v3` and 154.9 s with the code for its own processor.
 
 **The owner approved the land and the push** on 2026-12-30: "Yes to all 3", with 363 against 310 machine minutes and the condition that the run at GitHub is green. The step is done when five entries with all kinds keep the measures of
