@@ -40,6 +40,12 @@ function run_step(arguments::Vector{String})
             end
         end
         println(run_code(parse_code("begin\n    push!(starts, true)\n    while length(results) == 0\n    end\n    results[1]\nend"), (; starts, results); hook))
+    elseif step == "picture"
+        # The hook of the code around the build has calls during the build.
+        pictures = Int[]
+        branch, start = arguments[3], arguments[4]
+        hook = () -> length(pictures) == 0 || push!(pictures, 1)
+        println(run_code(parse_code("begin\n    push!(pictures, 0)\n    describe_build(branch, start, path)\nend"), (; pictures, branch, start, path); hook), " ", length(pictures) > 3)
     elseif step == "use"
         println(run_code(parse_code("20 + 22")))
         edit = edit_program(make_number_edit(70))

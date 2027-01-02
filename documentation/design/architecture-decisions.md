@@ -7213,7 +7213,7 @@ Julia keeps the global logger in a variable of the process. Giulia has no such v
 - **Without the place,** a line goes to `stderr` as in Julia. `global_logger(logger)` and a line with `maxlog` throw an error that names the line to write, because nothing could keep the change. A silent loss of the change was no choice.
 - **Not chosen: a scoped value whose first value each run computes for itself.** A program would then need no line at its start, as in Julia. But it changes [decision 48](#48-scoped-values-and-no-other-global-state): each program could keep a state that no argument shows.
 - **Rejected: the logger in the environment of the process,** as `ENV` is outside of the program. The environment holds only texts, and a test that logs would need `declares(outside_effect)`.
-- **Shown by:** [LogTest.jl](../../test/LogTest.jl), with the texts and the loggers beside stock Julia.
+- **Shown by:** [LogTest.jl](../../test/LogTest.jl), with the texts beside stock Julia, and [LogProgramTest.jl](../../test/LogProgramTest.jl), with the loggers of a program.
 
 ## 296. A call that a run repeats finds its row with numbers
 

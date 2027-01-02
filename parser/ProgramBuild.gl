@@ -16,17 +16,24 @@ end
 function build_program(branch::String, function_text::String, path::String)
     process = get_process_number()
     new_code = get_code_for_build(process)
-    own = new_code.own
     whole_path = path
     if !starts_with(path, "/")
         # The store keeps the path, and its server has another working folder.
         whole_path = combine_texts([get_working_folder(), "/", path])
     end
+    call_hook_before_compiler(new_code, nothing)
+    run_after_first_call(() -> build_with_own_store!(new_code, branch, function_text, whole_path, process), new_code)
+    return
+end
+
+# Write the file with a second connection to the store.
+function build_with_own_store!(new_code::NewCode, branch::String, function_text::String, path::String, process::Int)
+    own = new_code.own
     store = make_own_connection(own, open_store(combine_texts([own.folder, "/"])))
     new_code.is_editing = true
     try
         start_reading!(store)
-        write_program_file!(store, branch, function_text, whole_path)
+        write_program_file!(store, branch, function_text, path)
     catch exception
         refuse_build(exception, process)
         rethrow()
