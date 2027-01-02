@@ -119,7 +119,7 @@ edit_program("function get_step()\n    return 7\nend"; from = 415)
 
 - **An edit without `from` is good,** because the version of this process then has only its own edits.
 - **An edit with `from` that also has a good text of the definition is good.** `edit_program` can not delete a definition, so only the other agent can take it away.
-- **An error that the program does not reach refuses nothing,** as in `giulia build`. When an old value or a new code calls such a function, the call throws an exception with the error.
+- **An error that the program does not reach refuses nothing,** as in `giulia build`. When an old value or a new code calls such a function, the call throws an exception with the error. The same is true for an object that is called, for a constructor and for a closure.
 - **A method of a function of the language is almost always reached.** A call with an open value can select each method, so an error in a `length(::Pebble)` stops each function that asks for the length of an open value.
 
 ## How it works

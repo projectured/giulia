@@ -205,7 +205,55 @@ end
     return "no exception"
 end
 
-const REACHED_ERROR_CHECKS = Any[check_error_in_own_function, check_errors_in_methods_of_the_language, check_error_that_nothing_reaches, check_old_value_with_an_error, check_deleted_error,
+const VALUE_FORMS = """
+struct Maker
+    size::Int
+    Maker(size::Any) = new(7)
+end
+
+struct Presser
+    size::Int
+end
+
+function (presser::Presser)(count::Any)
+    return 8
+end
+
+@noinline function get_mixed(count::Int)
+    return 9
+end
+
+@noinline function get_mixed(count::String)
+    return 10
+end
+"""
+
+const VALUE_CALLS = ["Any[Maker][1](3)", "Any[Presser(1)][1](3)", "Any[get_mixed][1](3)", "Any[get_mixed][1](\"a\")"]
+const VALUE_RESULTS = ["Maker(7)", "8", "9", "10"]
+
+@noinline function check_value_calls(results::Vector{String})
+    for index in 1:length(VALUE_CALLS)
+        check_problem(run_text(string("string(", VALUE_CALLS[index], ")"), Cell[], 0), [results[index]])
+    end
+    return
+end
+
+# A constructor, an object and a function with two methods as values, in a version with an error in their text. Nothing of the program calls them, so only the call finds the error. It is no `MethodError`, which
+# says that the program has no method.
+function check_values_with_an_error()
+    good = change_to_text(VALUE_FORMS)
+    check_value_calls(VALUE_RESULTS)
+    broken = set_as_other_agent(replace_text(replace_text(replace_text(VALUE_FORMS, "new(7)", "new(missing_name)"), "return 8", "return missing_name"), "return 9", "return missing_name"))
+    change_program(broken)
+    for round in 1:2
+        check_value_calls(["missing_name", "missing_name", "missing_name", "missing_name"])
+    end
+    change_and_check(good)
+    check_value_calls(VALUE_RESULTS)
+    return check_text(find_wrong_code(), "")
+end
+
+const REACHED_ERROR_CHECKS = Any[check_values_with_an_error, check_error_in_own_function, check_errors_in_methods_of_the_language, check_error_that_nothing_reaches, check_old_value_with_an_error, check_deleted_error,
                                  check_build_with_an_error]
 
 function run_reached_error_checks()
