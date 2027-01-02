@@ -39,7 +39,7 @@ These places are more than text:
 | Place | Why it needs care |
 |---|---|
 | the command `giulia`, and its copy in the folder of each store | Scripts, tests and the CI of ProjecturEd call it. |
-| `giulia:1`, the last 8 bytes of an executable ([Build.gl](../../server/Build.gl), [Executable.c](../../runtime/Executable.c)) | The mark must stay 8 bytes long. An executable of before is refused. |
+| `giulia:1`, the last 8 bytes of an executable (`server/Build.gl`, `runtime/Executable.c`) | The mark must stay 8 bytes long. An executable of before is refused. |
 | `giulia_…` and `__start_giulia_entries` in C | Machine code in the seed calls these names. So the C code, the server and the seed change together. |
 | the variables `GIULIA_…` | The timers, the CI and the tests set them. |
 | the package `Giulia` with its `uuid` | More than 1,000 places in the tests write `Giulia.`. |
@@ -189,7 +189,7 @@ The files with a conflict have the same text too, without the lines of git aroun
 Two things for each session:
 
 - **Repair `library/hash` before the script,** when the merge with `before-new-name` changed the library.
-- **Delete what git does not see** in the checkout: `Manifest.toml`, the program `giulia` and the folder `build/`.
+- **Delete the program `giulia` in the checkout,** because git does not ignore this name any more. An old `Manifest.toml` still works, and the tests make the folder `build/` again.
 
 ### 8.4 The links to other repositories
 
