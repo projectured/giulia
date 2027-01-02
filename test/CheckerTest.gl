@@ -1634,6 +1634,21 @@ function test_checker_refuses_an_open_value_without_a_test_with_isa()
     return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
 end
 
+# Behind an `if` that tests a variable, the variable has the type of both paths, and never a wider one than before the `if`: two structs of a union have only `Any` above both.
+function test_checker_gives_a_variable_its_union_behind_a_test()
+    describe_type(type) = combine_texts(["Ptr{UInt8} needs a value of an exact type, x gives ", type, "; test it with `isa` first"])
+    union = describe_type("Union{Box,Circle}")
+    cases = [
+        make_error_case("function f(x::Union{Box,Circle})\n if x isa Box\n  print(1)\n end\n return Ptr{UInt8}(x)\nend", "f(Union{Box,Circle})", 5, union),
+        make_error_case("function f(x::Union{Box,Circle})\n if x isa Box\n  print(1)\n else\n  print(2)\n end\n return Ptr{UInt8}(x)\nend", "f(Union{Box,Circle})", 7, union),
+        make_error_case("function f(x::Union{Box,Circle})\n x isa Box && print(1)\n return Ptr{UInt8}(x)\nend", "f(Union{Box,Circle})", 3, union),
+        make_error_case("function f(x::Union{Box,Circle})\n while true\n  if x isa Box\n   print(1)\n  end\n  return Ptr{UInt8}(x)\n end\nend", "f(Union{Box,Circle})", 6, union),
+        make_error_case("function f(x::Union{Box,Circle,Int})\n if x isa Box\n  print(1)\n elseif x isa Int\n  return 0\n end\n return Ptr{UInt8}(x)\nend", "f(Union{Box,Circle,Int})", 7, describe_type("Shape")),
+        make_error_case("function f(x)\n if x isa Box\n  print(1)\n elseif !(x isa Circle)\n  return 0\n end\n return Ptr{UInt8}(x)\nend", "f(Any)", 7, describe_type("Shape")),
+        make_valid_case("struct Ring\n size::Int\nend\nfunction f(x::Union{Box,Ring})\n if x isa Ring\n  print(1)\n end\n return Ptr{UInt8}(x.size)\nend")]
+    return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
+end
+
 # The cases with the same text before each program.
 function add_text_before(start::String, cases::Vector{CheckCase})::Vector{CheckCase}
     longer = CheckCase[]
