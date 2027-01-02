@@ -84,6 +84,11 @@ using Random: MersenneTwister
         texts = ["function f(a, b)\n return Vector{$part}[]\nend" for part in ("g(a)", "a <: b", "K <: Item", "Base.length", "a.b", "a && b", "Int", "<:Item", "@async a")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
     end
+    @testset "the call of a union or of a tuple type is refused only when the text shows the type" begin
+        texts(parts) = ["function f(a, b)\n return $type{$part}(b)\nend" for type in ("Union", "Tuple") for part in parts]
+        @test compare_readers(texts(("a", "g(a)", "Nothing,Vector{g(a, 1)}"))) == (; accepted = 6, rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(texts(("Int", "Nothing,Vector{Int}"))) == (; accepted = 0, rejected = 4, stricter = 0, different = 0)
+    end
     @testset "a number with a base as the last part of a guard is a call" begin
         texts = ["macro m(x)\n return quote\n a $sign $number\n b\n end\nend" for number in ("0x1f", "(0x0102)", "0xffffffffffffffff", "0b1", "c && 0x1f") for sign in ("&&", "||")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
