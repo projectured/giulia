@@ -4133,7 +4133,6 @@ difference, and "no decision yet" stands where nobody accepted it.
 | `hash` of a struct with an own `==` and without an own `hash` throws a `MethodError`, also when the struct is a key. | [A key: `isequal` and `hash`](#a-key-isequal-and-hash) | [52](../../design/architecture-decisions.md#52-a-dictionary-gives-its-entries-in-the-order-of-the-program), [190](../../design/architecture-decisions.md#190-hash-and-isequal-are-functions-of-the-language-and-a-struct-with-its-own-equality-has-no-hash) |
 | `args` of a `MethodError` has only the values of the program: no keywords, and no `RoundingMode`. | [The exceptions of the faults](#the-exceptions-of-the-faults) | [196](../../design/architecture-decisions.md#196-the-call-that-finds-no-method-gives-its-values-to-the-exception) |
 | `i` of a `BoundsError` of a text is an `Int`, and `val` of a `DomainError` for a whole number too. Julia keeps the type, such as `Int8`. | [The exceptions of the faults](#the-exceptions-of-the-faults) | no decision yet |
-| `Ref{String}()` throws its `UndefRefError` at once. Julia throws it at the first read. | [library.md, `Ref`](../library/library.md#ref) | no decision yet |
 | `==(1)()` throws a `MethodError`. Julia 1.14 throws an `ArgumentError`. | [Limits of today](#limits-of-today) | no decision yet |
 | `iterate(text, state)` with a state inside of a character throws a `StringIndexError`. | [A loop over a value of the program: `iterate`](#a-loop-over-a-value-of-the-program-iterate) | no decision yet |
 | `Tuple(items)` takes a value with an own `iterate` and no `length`. Julia throws a `MethodError`. | [Tuples of each length](#tuples-of-each-length) | no decision yet |
@@ -4313,7 +4312,7 @@ end
   read the table itself.
 - An address has no `<`, a program can not write `n + address` or `address - address`, and `Ptr{T}(n)` of a number does not exist.
   Julia has all of them. `pointer` takes an array of numbers, of addresses or of plain structs, and no text, no part of an array (`view`) and no array of other values.
-- `Ref{T}()` throws the `UndefRefError` for a type such as `String`, where Julia throws it at the first read. `Ref` is a struct and no abstract type, so `string(Ref(3))` gives `Ref{Int64}(3)`,
+- `Ref` is a struct and no abstract type, so `string(Ref(3))` gives `Ref{Int64}(3)`,
   and an index of an array gives no `Ref`: `Ref(values, 2)` does not exist. An address is no `Ref` either: `C_NULL isa Ref` is false, and `f(value::Ref{T}) where {T}` takes no `Ptr{T}`. In Julia, `Ptr{T}` is below `Ref{T}`.
 - `WeakRef(value)` needs a value. Julia also has `WeakRef()`, which is empty from the start: `WeakRef(nothing)` is the same.
 - `==`, `isequal` and `hash` of a `WeakRef` need a value whose type the compiler knows. For a value of an open type, the run ends.
