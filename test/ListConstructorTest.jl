@@ -101,7 +101,7 @@ const CONSTRUCTOR_CALLS = [
     "fill_frame(1).second", "fill_frame(hide(1)).second", "fill_frame(1, 2, 3)", "fill_frame()", "Shelf{Int}().cells", "Shelf{Int}(1).cells", "Shelf{Int}(1, 2, 3).cells",
     "Shelf{String}(\"a\", \"b\").cells", "Shelf{Int}(\"a\").cells", "Shelf{Any}(1, \"a\").cells", "Shelf{Int}(hide(1), 2).cells",
     "Shelf{Int}(hide(1), hide(\"a\")).cells", "Shelf{Int}((1, 2)...).cells", "Shelf{Int}([1, 2]...).cells", "Shelf{Any}(Int[]...).cells",
-    "Shelf{Int}([\"a\"]...).cells", "Frame{Int,String}(collect(1:2)...).second", "Span{Bool}([1, 2, 3]...).count", "fill_shelf(1).cells", "fill_shelf(1, 2).cells", "fill_shelf(\"a\", 2).cells",
+    "Shelf{Int}([\"a\"]...).cells", "Frame{Int,String}([1, 2]...).second", "Span{Bool}([1, 2, 3]...).count", "fill_shelf(1).cells", "fill_shelf(1, 2).cells", "fill_shelf(\"a\", 2).cells",
     "fill_shelf(hide(1), 2).cells", "fill_shelf(hide(\"a\"), \"b\").cells", "fill_shelf(hide(1), \"b\").cells", "fill_type(Int, 1).cells",
     "fill_type(String, \"a\").cells", "fill_type(Any, hide(1)).cells", "fill_type(typeof(hide(1)), 4).cells", "fill_type(Int, \"a\").cells", "make_empty(String).cells",
     "make_empty(typeof(hide(1))).cells", "Count{Int}().value", "Count{Int}(1).value", "Count{Int}(1, 2, 3).value", "Count{Int}(hide(1), hide(2)).value",
