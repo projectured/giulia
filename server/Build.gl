@@ -502,14 +502,18 @@ end
 # The errors that stop a run of a function: those of each definition that it reaches. An answer with no reason says that the function can run. `find_obstacles` looks at all wrong functions in one walk, so
 # this costs much less than `list_reached_faults` when one definition stops most functions of a program.
 function find_stop_of_function(bound::BoundProgram, start::Int)::StopOfFunction
-    definition = find_value(find_obstacles(bound, list_faults(bound)).error_slots, start)
+    return find_stop_of_function(bound, start, list_known_faults(bound))
+end
+
+function find_stop_of_function(bound::BoundProgram, start::Int, known_faults::Vector{Fault})::StopOfFunction
+    definition = find_value(find_obstacles(bound, select_counted_faults(bound, known_faults, false)).error_slots, start)
     stop = StopOfFunction("", ShownError[])
     if definition == 0
         return stop
     end
     search = make_caller_search(bound)
     circles = make_shown_circles()
-    for fault in list_error_faults(bound)
+    for fault in select_counted_faults(bound, known_faults, true)
         if find_error_definition(bound.program, fault.slot) == definition || fault.is_function && can_reach!(search, start, fault.slot)
             for shown in list_errors(bound, circles, fault.slot, fault.is_function)
                 push!(stop.errors, shown)

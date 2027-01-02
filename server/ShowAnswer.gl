@@ -702,17 +702,18 @@ struct Fault
 end
 
 function list_faults(bound::BoundProgram)
-    return select_counted_faults(bound, false)
+    return select_counted_faults(bound, list_known_faults(bound), false)
 end
 
 # Only the definitions with an error. This list does not ask whether the program needs the other code, which can start a search over the whole program.
 function list_error_faults(bound::BoundProgram)
-    return select_counted_faults(bound, true)
+    return select_counted_faults(bound, list_known_faults(bound), true)
 end
 
-function select_counted_faults(bound::BoundProgram, only_errors::Bool)
+# Those of the faults of `list_known_faults` that count. The walk over the store takes long when many answers had an error at some time, so a caller with more than one question makes it once.
+function select_counted_faults(bound::BoundProgram, known_faults::Vector{Fault}, only_errors::Bool)
     faults = Fault[]
-    for fault in list_known_faults(bound)
+    for fault in known_faults
         if (fault.has_errors || !only_errors) && (!fault.is_function || is_needed_slot(bound, fault.slot))
             push!(faults, fault)
         end

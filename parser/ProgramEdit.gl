@@ -215,7 +215,7 @@ function store_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, 
         if length(changes) == 0
             if base != version
                 # The edits of the others are new for this process.
-                check_reached_errors(store, targets[1].bound)
+                check_reached_errors(store, targets[1].bound, list_known_faults(targets[1].bound))
             end
             return ProgramEdit(base, 0, new_code.branch, taken, String[])
         end
@@ -243,9 +243,10 @@ function store_own_edit!(new_code::NewCode, store::Store, before::BranchBefore, 
                 end
                 push!(numbers, store_program!(bound, join_numbers([target.program], numbers), changes, sources))
                 push!(sources, bound)
-                check_new_errors(store, bound, target.errors)
+                known_faults = list_known_faults(bound)
+                check_new_errors(store, bound, known_faults, target.errors)
                 if length(numbers) == 1
-                    check_reached_errors(store, bound)
+                    check_reached_errors(store, bound, known_faults)
                 end
             end
             newest = numbers[length(numbers)]
@@ -358,8 +359,10 @@ function check_branch_settings(store::Store, branch::String, state::BranchState)
 end
 
 # Refuse an edit that gives an error in a definition that had none before. The program is in the store now, so the transaction must not end.
-function check_new_errors(store::Store, bound::BoundProgram, before::ErrorDefinitions)
-    errors = list_error_definitions(bound)
+# `known_faults` is the answer of `list_known_faults`.
+function check_new_errors(store::Store, bound::BoundProgram, known_faults::Vector{Fault}, before::ErrorDefinitions)
+    faults = select_counted_faults(bound, known_faults, true)
+    errors = select_error_definitions(bound, faults)
     if length(errors.slots) == 0
         return
     end
@@ -370,7 +373,7 @@ function check_new_errors(store::Store, bound::BoundProgram, before::ErrorDefini
     end
     found = ShownError[]
     circles = make_shown_circles()
-    for fault in list_error_faults(bound)
+    for fault in faults
         if has_number(broken, fault.slot)
             for shown in list_errors(bound, circles, fault.slot, fault.is_function)
                 push!(found, shown)
@@ -382,8 +385,8 @@ end
 
 # Refuse an edit whose version the process can not run, because its start reaches a definition with an error. The error was there before the edit: another agent left it, or only this edit calls the
 # definition. The program of the branch can have such an error, because this process does not change to it.
-function check_reached_errors(store::Store, bound::BoundProgram)
-    stop = find_stop_of_process(bound)
+function check_reached_errors(store::Store, bound::BoundProgram, known_faults::Vector{Fault})
+    stop = find_stop_of_process(bound, known_faults)
     if stop.reason != ""
         refuse_errors(store, combine_texts([stop.reason, "; an edit that also repairs it is good"]), stop.errors)
     end

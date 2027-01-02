@@ -253,15 +253,16 @@ function find_stop_of_slot(bound::BoundProgram, slot::Int)::StopOfFunction
 end
 
 # The errors that stop a run of this process in a program, from the function that its file starts with. A program without this function gives no reason: nothing of it says what the process can still call.
-function find_stop_of_process(bound::BoundProgram)::StopOfFunction
-    if length(list_error_faults(bound)) > 0
+# `known_faults` is the answer of `list_known_faults`.
+function find_stop_of_process(bound::BoundProgram, known_faults::Vector{Fault})::StopOfFunction
+    if length(select_counted_faults(bound, known_faults, true)) > 0
         file = open_file(OWN_FILE, OPEN_READ)
         if file >= 0
             number = read_start_slot(file)
             close_file(file)
             start = find_slot_of_number(bound.program, number)
             if start != 0
-                return find_stop_of_function(bound, start)
+                return find_stop_of_function(bound, start, known_faults)
             end
         end
     end
