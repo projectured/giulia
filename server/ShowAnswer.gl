@@ -702,17 +702,18 @@ struct Fault
 end
 
 function list_faults(bound::BoundProgram)
-    return select_counted_faults(bound, false)
+    return select_counted_faults(bound, list_known_faults(bound), false)
 end
 
 # Only the definitions with an error. This list does not ask whether the program needs the other code, which can start a search over the whole program.
 function list_error_faults(bound::BoundProgram)
-    return select_counted_faults(bound, true)
+    return select_counted_faults(bound, list_known_faults(bound), true)
 end
 
-function select_counted_faults(bound::BoundProgram, only_errors::Bool)
+# Those of the faults of `list_known_faults` that count. The walk over the store takes long when many answers had an error at some time, so a caller with more than one question makes it once.
+function select_counted_faults(bound::BoundProgram, known_faults::Vector{Fault}, only_errors::Bool)
     faults = Fault[]
-    for fault in list_known_faults(bound)
+    for fault in known_faults
         if (fault.has_errors || !only_errors) && (!fault.is_function || is_needed_slot(bound, fault.slot))
             push!(faults, fault)
         end
@@ -722,25 +723,45 @@ end
 
 # The same definitions, and also the code that the compiler made and that no definition of now needs.
 function list_known_faults(bound::BoundProgram)
+    return find_faults(bound, list_fault_questions(bound))
+end
+
+# The numbers in the store of the questions whose answer has a fault in the program. The store has one list of all questions whose answer had a fault at some time, so this takes long for a large program.
+function list_fault_questions(bound::BoundProgram)::Vector{Int}
+    return select_fault_questions(bound, read_list(bound.program.store.store, LIST_ERRORS))
+end
+
+# Those of some questions of the store whose answer has a fault in the program.
+function select_fault_questions(bound::BoundProgram, questions::Vector{Int})::Vector{Int}
     program = bound.program
-    link = program.store
-    faults = Fault[]
-    for item in read_list(link.store, LIST_ERRORS)
+    selected = Int[]
+    for item in questions
         slot = load_name!(program, div(item, KIND_ROOM))
-        is_function = rem(item, KIND_ROOM) == ASK_FUNCTION
         # The layout of another slot is that of a type with its parameters, whose errors are those of its definition.
-        if is_function || is_thing_number(get_text(program.names, slot)) || has_slot_start(program.names, slot, FUNCTION_SET_SLOT_START)
+        if rem(item, KIND_ROOM) == ASK_FUNCTION || is_thing_number(get_text(program.names, slot)) || has_slot_start(program.names, slot, FUNCTION_SET_SLOT_START)
             number = load_stored_question!(program, item)
             question = program.questions[number]
             if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_fault(program, question)
-                has_errors = count_errors(bound, slot, is_function) > 0
-                # An error in a method of the language is an error of each call. The errors of another slot that the compiler makes are those of the
-                # definition that it makes the slot from, when they are not its own.
-                if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
-                    has_own = has_errors && (find_made_definition(program, slot) == 0 || has_own_errors(program, slot) || has_slot_start(program.names, slot, CONSTANT_SLOT_START))
-                    push!(faults, Fault(slot, is_function, has_own))
-                end
+                push!(selected, item)
             end
+        end
+    end
+    return selected
+end
+
+# The faults of the questions that `select_fault_questions` gives.
+function find_faults(bound::BoundProgram, questions::Vector{Int})::Vector{Fault}
+    program = bound.program
+    faults = Fault[]
+    for item in questions
+        slot = load_name!(program, div(item, KIND_ROOM))
+        is_function = rem(item, KIND_ROOM) == ASK_FUNCTION
+        has_errors = count_errors(bound, slot, is_function) > 0
+        # An error in a method of the language is an error of each call. The errors of another slot that the compiler makes are those of the
+        # definition that it makes the slot from, when they are not its own.
+        if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
+            has_own = has_errors && (find_made_definition(program, slot) == 0 || has_own_errors(program, slot) || has_slot_start(program.names, slot, CONSTANT_SLOT_START))
+            push!(faults, Fault(slot, is_function, has_own))
         end
     end
     return faults

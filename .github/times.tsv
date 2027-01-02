@@ -316,7 +316,9 @@ ProcessTest	96
 ProfileTest	35
 ProgramBuildTest	103
 ProgramChangeTest	150
-ProgramEditTest	114
+ProgramEditAgentsTest	25
+ProgramEditComparisonTest	100
+ProgramEditTest	65
 ProgramQuestionTest	97
 ProgramRunTest	67
 ProofTest	113

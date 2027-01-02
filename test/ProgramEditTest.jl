@@ -1,4 +1,4 @@
-# A program that edits itself with `edit_program`: its versions are those of `giulia set`, its edits go into the branch of its file or into one that the caller names, and no edit of another agent goes away.
+# A program that edits itself with `edit_program`: its edits go into the branch of its file or into one that the caller names, each edit says which functions it modifies, and it computes what `giulia set` computes.
 
 load_helpers("ProgramEditUse")
 
@@ -86,21 +86,6 @@ list_branch_names(send) = [found[1] for found in eachmatch(r"\"branch\": \"([^\"
             end
             own, expected = list_computed.(stores[1:2], counts)
             @test !isempty(own) && isempty(setdiff(own, expected)) || (println(length(own), " answers, and `giulia set` computes ", length(expected)); false)
-        end
-        renew_stores()
-        @testset "each version is that of giulia set" begin
-            faults = []
-            counts, _ = compare_program_edits(MersenneTwister(1), 40, path, stores; base = SERVER_BRANCH, show_fault = (text...) -> push!(faults, string(text...)))
-            @test isempty(faults)
-            @test counts["versions"] > 15 && counts["refused"] > 5
-            # A program does not know which functions of the compiler made an answer, so each record names the whole compiler.
-            numbers = [row[1] for row in run_store_query(stores[1], "SELECT number FROM texts WHERE text = ?", "$WHOLE_COMPILER\n")]
-            @test length(numbers) == 1
-        end
-        renew_stores()
-        @testset "no edit of another agent goes away" begin
-            counts = compare_agents(MersenneTwister(1), 15, path, stores[1]; base = SERVER_BRANCH)
-            @test counts["lost"] == 0 && counts["agent"] >= 15 && counts["program"] >= 15
         end
     end
 end
