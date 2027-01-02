@@ -190,4 +190,5 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - To call a C library, write `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
   `unsafe_string` read and write C memory, and a wrong address stops the run. A test that writes there needs `declares(outside_effect)`.
   `Ref` comes from the library: pass `count = Ref{Cint}(0)` where C expects a `Ptr{Cint}` to write to, and read the value with `count[]`.
+  For an address inside an array, use `pointer(items, index)` from the library, and keep the array alive while the address is in use: `GC.@preserve items f(pointer(items, index))`.
 - A comment above a definition belongs to it, and the store keeps it.

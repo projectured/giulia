@@ -52,6 +52,22 @@ const DATE_FUNCTIONS = """
         end
     end
 
+    function read_day_with_form(text::String, form::String)::String
+        try
+            return string(Date(text, DateFormat(form)))
+        catch exception
+            return sprint(showerror, exception)
+        end
+    end
+
+    function read_moment_with_form(text::String, form::String)::String
+        try
+            return string(DateTime(text, DateFormat(form)))
+        catch exception
+            return sprint(showerror, exception)
+        end
+    end
+
     function compare_periods(one::Period, periods::Vector{Period})::String
         results = String[]
         for other in periods
@@ -112,7 +128,9 @@ const FORMATS = ["yyyy-mm-dd", "d u HH:MM", "d u", "HH:MM", "yyyy", "yyyy-mm", "
                  "yyyy-mm-dd HH:MM", "yyyy y", "\\dd", "d\\"]
 const FORMAT_MOMENTS = ["DateTime(2026, 1, 2, 3, 4, 5, 60)", "DateTime(2026, 11, 24, 23, 59, 59, 7)", "DateTime(-5, 3, 1)", "DateTime(12345, 6, 7, 0, 0, 0, 500)"]
 
-const WRITTEN_TIMES = [[write_loop("format($moment, form)", "form", repr(FORMATS)) for moment in FORMAT_MOMENTS]; write_body("format(Date(2026, 1, 2), \"yyyy-mm-dd u d\")")]
+const WRITTEN_TIMES = [[write_loop("string(format($moment, form), \" \", DateFormat(form), \" \", format($moment, DateFormat(form)))", "form", repr(FORMATS)) for moment in FORMAT_MOMENTS]; write_body("format(Date(2026, 1, 2), \"yyyy-mm-dd u d\")");
+                       "a = DateFormat(\"yyyy-mm-dd\")\nb = DateFormat(SubString(\"yyyy-mm-dd HH\", 1, 10))\nc = DateFormat(\"yyyy\")\n" *
+                       write_body("(a == b, a == c, isequal(a, b), hash(a) == hash(b)), a, repr(b), [format(Date(2026, m), c) for m in 1:2], Date(\"2026-11-24\", a), Dict(a => 1)[b], a isa DateFormat")]
 
 const MOMENT_TEXTS = ["2026-10-22T07:12:00", "2026-13-22T07:12:00", "yesterday", "2026-10-22", "2026-10-22T07", "2026-10-22T", "2026-10-22T07:12:00Z", "2026-10-22T07:12:00.5", "2026-10-22T07:12:00.1234", "2026-10-22T07:12:00.1230",
                       "2026-2-3T4:5:6", "2026-002-3", "", "2026", "-2026-01-01", "+2026-01-01", "-", "20é6-01-01", "2026-10-22 07:12:00", "2026-02-29", "99999999999999999999-01-01", "2026-10-22T24:00:00", "2026-10-22T24:00:01", "２０２６"]
@@ -120,7 +138,7 @@ const TEXTS_AND_FORMATS = [[("22 Oct 2026", "d u y"), ("22 oct 2026", "d u y"), 
                            ("7;5", "H:M"), ("1.5", "S.s"), ("1.05", "S.s"), ("1.0505", "S.s"), ("1.0500", "S.s"), ("10512", "SSsss"), ("day 5", "\\d\\a\\y d"), ("dau 5", "\\d\\a\\y d"), ("5é7", "déH"), ("5", "d d"), ("5 6", "d d"), ("+5-1", "y-m"),
                            ("1 2", "m m")]; [(text, "yyyy-mm-ddTHH:MM:SS") for text in MOMENT_TEXTS]; [(text, "") for text in MOMENT_TEXTS]]
 
-const READ_TIMES = [[write_loop("$name(text, form)", "(text, form)", repr(TEXTS_AND_FORMATS)) for name in ("read_moment", "read_day")]; write_body("DateTime(rstrip(\"2026-10-22T07:12:00Z\", 'Z'), \"yyyy-mm-ddTHH:MM:SS\")")]
+const READ_TIMES = [[write_loop("string($name(text, form), \" | \", $(name)_with_form(text, form))", "(text, form)", repr(TEXTS_AND_FORMATS)) for name in ("read_moment", "read_day")]; write_body("DateTime(rstrip(\"2026-10-22T07:12:00Z\", 'Z'), \"yyyy-mm-ddTHH:MM:SS\")")]
 
 const COMPARED_TIMES = ["a = Date(2026, 11, 24)\nb = Date(1950, 1, 2)\nc = DateTime(2026, 11, 24)\ne = DateTime(2026, 11, 24, 0, 0, 0, 1)\n" * write_body(call) for call in (
     "(a == b, a == c, c == a, a == e, a != b, isequal(a, c), hash(a) == hash(c), a === Date(2026, 11, 24))", "(a < b, b < a, a < c, a < e, e > a, a <= c, isless(b, e))", "[string(x) for x in sort([a, b])], [string(x) for x in sort([e, c])]",
@@ -160,6 +178,7 @@ const OWN_FUNCTIONS = """
 const OTHER_RESULTS = ["return string(Year(1) < Day(1))" => "throws ArgumentError: a count of months and a count of days have no order: `1 year` and `1 day`",
                        "return string(Week(typemax(Int)) == Day(1))" => "throws OverflowError: the period `9223372036854775807 weeks` is too long for a comparison with `1 day`",
                        (body => "throws ArgumentError: the library has no code `E` for a time; use y, Y, m, u, d, H, M, S or s, or write `\\E` for the letter" for body in ("return format(Date(2026), \"E d\")", "return string(Date(\"Monday\", \"E\"))"))...,
+                       "return format(Date(2026), DateFormat(\"E d\"))" => "throws ArgumentError: the library has no code `E` for a time; use y, Y, m, u, d, H, M, S or s, or write `\\E` for the letter",
                        "return format(Date(2026), \"HH\")" => "throws ArgumentError: a `Date` has no value for the code `H` of a time; use a `DateTime`",
                        # Julia leaves out the type of the array here.
                        "return string([Date(2026)], \" \", [Hour(3)])" => "Date[Date(\"2026-01-01\")] Hour[Hour(3)]",

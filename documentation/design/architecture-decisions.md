@@ -2980,14 +2980,15 @@ approved with the plan.**
 - **Shown by:** [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl), which checks that each program writes the same lines in both
   systems and in C, and the check of each run of the times that a round from 2R to 4R costs what a round from R to 2R costs.
 
-## 128. An address comes only from C, and `Ptr{T}` is a type as `Vector{T}` is
+## 128. `Ptr{T}` is a type as `Vector{T}` is, and a program makes no address from a number
 
 **Built** in step 2 of [the plan of the window](../../plan/done/a-program-opens-a-window.md) ([Type.gl](../../compiler/Type.gl),
 [Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl), [CFunction.gl](../../compiler/CFunction.gl)). **Proposals** 1 to 4 and 7 of
 the plan, which the owner approved on 2026-12-22. The other points are proposals of the assistant in the work on the step.
 
-- **The value.** An address is `C_NULL`, a result of a C function, a value in the memory of C, or another address with a number added. A program can make none
-  from a number or from its own array.
+- **The value.** An address is `C_NULL`, a result of a C function, a value in the memory of C, the address of an own array
+  ([decision 382](#382-a-program-can-take-the-address-of-its-own-array-with-pointer-and-gcpreserve)), or another address with a number added. A program can make none
+  from a number.
 - **The type.** `Ptr{T}` has the name of `T` in its text, so a rename of a struct changes no use of `Ptr{Row}`. `T` is a type of numbers, `Cvoid`, another
   address, or a plain struct: a struct that can not change and has only fields of these types and other plain structs. The checker finds this from the trees of
   the structs and not from their layouts, so a struct can hold an address of its own type.
@@ -2995,18 +2996,18 @@ the plan, which the owner approved on 2026-12-22. The other points are proposals
   `Ptr{Cvoid}` is `Ptr{Nothing}`, as in Julia.
 - **The operations** are those of Julia: `address + n` counts bytes for each type, `==` compares two addresses of two types, and `Ptr{T}(address)` changes only
   the type. `Int(address)` gives its bits without a check. `===` of addresses of two types is always `false`, and the checker refuses it with the way around it.
-- **Why only from C:** the store keeps the result of a test that reached no C function without the pure declaration. An own array has another address in each
-  run. So `pointer(values)` could give such a test another result each time, and the store would keep the first one. With this rule, the record of a test
-  needs no new part. A test can still make an address from `C_NULL` and a number, so a read of the memory has a mark of its own
+- **Why only from a C function:** the store keeps the result of a test that reached no C function without the pure declaration. An own array has another address in each
+  run, so a test that sees it can have another result each time. `pointer(items)` of the library calls a C function without this declaration, so the store keeps no result of such a test, and the record of
+  a test needs no new part. A test can still make an address from `C_NULL` and a number, so a read of the memory has a mark of its own
   ([decision 147](#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
 - **Why the names of C are only names:** Julia has one type with two names too. Each part of the compiler that compares two types then knows one of them.
-- **Rejected:** `pointer(values)` and `Ptr{T}(n)`, for the reason above. Also rejected: a type `Ptr` without a target, because `unsafe_load` needs the type of the
+- **Rejected:** `Ptr{T}(n)`, because a wrong number ends the run, and no program needs it yet. Also rejected: a type `Ptr` without a target, because `unsafe_load` needs the type of the
   value. Also rejected: a mark at a struct that C knows, because the layout of a plain struct is that of C already. Also rejected: a struct by value in a call
   of C. The rules of the processor for it are long, and the editor has one such call, with a struct of 4 bytes, which is a `UInt32` for C.
 - **Cost:** a C function that wants a place for a struct gets an array with one element until the program has `Ref`. The names of C hold only for Linux on an
   x86-64 processor, where `Cchar` is `Int8` and `Clong` is `Int`.
 - **Shown by:** the functions `run_addresses`, `run_address_places`, `run_c_types` and `run_c_arrays` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which
-  give the results of stock Julia, the test "an address comes only from C, and `===` of two types of addresses is always false" of
+  give the results of stock Julia, the test "no address comes from a number, and `===` of two types of addresses is always false" of
   [CheckerTest.gl](../../test/CheckerTest.gl), the test "a struct behind an address of C" of [BinderTest.jl](../../test/BinderTest.jl), and
   [WindowTest.jl](../../test/WindowTest.jl).
 
@@ -3611,7 +3612,7 @@ approved on 2026-12-22, and proposals of the assistant in the work on the step.
   read or a write there for code that never runs: it can remove the test before it, and the run then goes on with a wrong result.
 - **The slot.** Each function has a slot with its name, such as `unsafe_load`. It counts as the slot of a C function without the pure declaration, so the result of a test
   that reached it can be old.
-- **Why a slot:** the store does not see what lies in the memory of C. [Decision 128](#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is) says that an
+- **Why a slot:** the store does not see what lies in the memory of C. [Decision 128](#128-ptrt-is-a-type-as-vectort-is-and-a-program-makes-no-address-from-a-number) says that an
   address comes from C, but `C_NULL + 8` is an address that no C function gave, and a pure C function can give one too. A test could read memory with it, and
   the store would keep its result. The mark is an exact rule for each such case, and the record of a test needs no new part.
 - **Where the mark is:** at the start of the function that uses the memory. A mark at each read is a write in a loop, and LLVM then makes no vector instructions. So a test that
@@ -4681,7 +4682,7 @@ end
 - **An `IOBuffer` is a struct with an array of bytes.** Only the code of the language reads its field. A program gets the bytes with `Base.take!`. The name has the `Base.`, so a library can have a function `take!` for its own types.
 - **`return print(…)` is a print and then the end of the function.** The editor has this form in many methods of `show`. A print still gives no value, so `x = print(…)` is an error.
 - **Rejected:** a call of `write` for each value of a print, as in Julia. It costs a call and a copy for each value, and only an own method of `write` sees the difference.
-- **Rejected:** an address and a count as the values of the one function, as `unsafe_write` in Julia. An address comes only from C ([decision 128](#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
+- **Rejected:** an address and a count as the values of the one function, as `unsafe_write` in Julia. A program has no address of a text, and that of an array needs [`pointer` and `GC.@preserve`](#382-a-program-can-take-the-address-of-its-own-array-with-pointer-and-gcpreserve).
 - **Cost:** `IO`, `IOBuffer` and `write` are names of the language, so a program can not have a struct or a function with such a name. The checker does not assume that the first value of `write` is an `IO`, because a path can stand there later.
 - **Shown by:** [WriteTest.jl](../../test/WriteTest.jl), which compares each form with stock Julia, and has the errors, the facts, the tests that an edit repeats and the answer of `explain`.
 
@@ -7396,7 +7397,7 @@ The other points below are proposals of the assistant.
   call that selects its method in the run knows no type before it.
 - **Rejected: a list in the place of the rule,** as the converter of ProjecturEd writes it. It computes the items behind the one at which `any` or `first` stops, and it takes memory for all of them.
 - **Rejected: a loop that the compiler writes for `sum`, `any` and each other known function.** A function of a program that takes a rule would need the value all the same.
-- **Shown by:** [GeneratorTest.jl](../../test/GeneratorTest.jl), [GeneratorErrorTest.jl](../../test/GeneratorErrorTest.jl), [GeneratorValueTest.jl](../../test/GeneratorValueTest.jl) and [GeneratorPairTest.jl](../../test/GeneratorPairTest.jl), 232 calls with several lists each beside stock Julia, 21 of them with the order in which the rule and the call compute.
+- **Shown by:** [GeneratorTest.jl](../../test/GeneratorTest.jl), [GeneratorTextTest.jl](../../test/GeneratorTextTest.jl), [GeneratorErrorTest.jl](../../test/GeneratorErrorTest.jl), [GeneratorValueTest.jl](../../test/GeneratorValueTest.jl) and [GeneratorPairTest.jl](../../test/GeneratorPairTest.jl), 232 calls with several lists each beside stock Julia, 21 of them with the order in which the rule and the call compute.
 
 ## 308. A number is a part of the type of a struct, and the definitions say what a type parameter stands for
 
@@ -8714,6 +8715,33 @@ get_key_type()                        # UndefVarError: `K` not defined in static
 - **Rejected: an error of the edit with a second method as the way out.** Packages have methods such as `OrderedDict(pairs::Pair{K,V}...)`, and Julia takes them without a second method.
 - **The exception has the scope `:static_parameter` at each use.** Stock Julia gives `:local` at some of them, when its optimizer moved the test of the type.
 - **Shown by:** [TypeParameterListTest.jl](../../test/TypeParameterListTest.jl), which compares each form of a use with stock Julia, and [LateReadTest.jl](../../test/LateReadTest.jl) for the warnings.
+
+## 382. A program can take the address of its own array, with `pointer` and `GC.@preserve`
+
+**Built** in [Parser.gl](../../compiler/Parser.gl) (`parse_preserve!`), [BlockValue.gl](../../compiler/BlockValue.gl) (`make_preserve_steps`), [LlvmOperation.gl](../../compiler/LlvmOperation.gl) (`write_preserve!`) and
+[pointer.gl](../../library/library/pointer.gl) (`pointer`) on the branch `address-of-an-array`. **The user** decided on 2027-01-01: to the question "Can a program take the address of its own array with `pointer` and `GC.@preserve`, as in
+Julia?", the answer was "yes, as in Julia". It changes [decision 128](#128-ptrt-is-a-type-as-vectort-is-and-a-program-makes-no-address-from-a-number), which refused `pointer(values)`. The window of ProjecturEd reads and writes the events
+of SDL in an array of bytes, and the structs for a picture of many points, and C wants an address inside of such an array. The points below are proposals of the assistant.
+
+```julia
+GC.@preserve events begin
+    event = Ptr{UInt8}(pointer(events, index))
+    unsafe_load(Ptr{UInt32}(event + 4))
+end
+```
+
+- **`pointer` is a function of the library,** and no form of the language. It gives the array to a C function that gives back its first argument (`memmove` with a count of 0). So three rules hold without more code: the array gets the bit of C and
+  does not move ([decision 96](#96-a-value-whose-address-c-saw-does-not-move)), a test that reaches it needs `declares(outside_effect)`, and the store keeps no result of such a test, because the address is another one in each run.
+- **`GC.@preserve` is a form of the language,** because the library has no macro that the compiler runs before the check. Its tree is a block with the variables and the last part, so the block is no scope, and its value is that of the last part.
+- **The values lie in the frame of the function while the last part runs.** A search reads the whole stack, so it finds them. This costs two writes for each variable and no call. **Rejected:** `fix_address!` and `free_address!` around
+  the last part. They cost two calls and a list, an exception would need a `try`, and `free_address!` also takes the bit of C away from a value whose address C still has.
+- **A jump out of the block,** such as a `return`, leaves the place filled, and it goes away with the frame. So a value can live until the end of the function, and never shorter than in Julia.
+- **The store can not see that two values are the same memory.** A write through an address changes the array, and `unsafe_store!` counts as a write of the memory of C and of the program already
+  ([decision 147](#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
+- **Rejected: `pointer` of a text and of a `view`.** Julia has both. The question was about arrays, and a write through the address of a text would change a value that the compiler takes for one that never changes.
+- **Cost:** the page of an array whose address the program took once does not move any more, as after a call of C.
+- **Shown by:** [ArrayAddressTest.jl](../../test/ArrayAddressTest.jl), which compares each form with stock Julia, runs it with a search after each step, and looks when an array becomes free, and the texts with `GC.@preserve` in the comparisons
+  `reader` and `printer` of [LanguageText.gl](../../test/LanguageText.gl).
 
 ## 384. Values of two types have the type of `typejoin`, and a warning
 

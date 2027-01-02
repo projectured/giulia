@@ -704,7 +704,9 @@ end
 
 # Whether a child of a node is a `begin` block or another construct with an `end` in the place of a value. The other blocks belong to a construct.
 function is_block_value(node::Node, child::Node)
-    if child.kind != NODE_BLOCK
+    if is_preserve_block(node)
+        return has_own_lines(child)
+    elseif child.kind != NODE_BLOCK
         return (child.kind == NODE_IF || child.kind == NODE_TRY || child.kind == NODE_LET) && has_own_lines(child)
     end
     if node.kind == NODE_IF || node.kind == NODE_WHILE || node.kind == NODE_FOR

@@ -116,7 +116,7 @@ function DateTime₉₄₉₅(text::S) where {S<:AbstractString}
 end
 
 function DateTime₉₄₉₅(text::S, format::F) where {S<:AbstractString, F<:AbstractString}
-    return make_moment(read_time_parts(String(text), split_format(String(format))))
+    return DateTime(text, DateFormat(format))
 end
 
 function DateTime₉₄₉₅(time::DateTime)
@@ -142,8 +142,7 @@ struct Date₉₄₉₆ <: TimeType
 end
 
 function Date₉₄₉₆(text::S, format::F = "yyyy-mm-dd") where {S<:AbstractString, F<:AbstractString}
-    parts = read_time_parts(String(text), split_format(String(format)))
-    return Date(parts[1], parts[2], parts[3])
+    return Date(text, DateFormat(format))
 end
 
 function Date₉₄₉₆(day::Date)
@@ -498,13 +497,8 @@ function split_format₉₅₂₉(format::String)::Vector{FormatPart}
     return parts
 end
 
-# A time as a text of the form `format`, such as `format(day, "yyyy-mm-dd")`. The library has the codes y, Y, m, u, d, H, M, S and s.
-function format₉₅₃₀(time::T, format::S)::String where {T<:TimeType, S<:AbstractString}
-    io = IOBuffer()
-    for part in split_format(String(format))
-        write_time_part(io, part, time)
-    end
-    return String(take!(io))
+function format₉₅₃₀(time::T, text::S)::String where {T<:TimeType, S<:AbstractString}
+    return format(time, DateFormat(text))
 end
 
 function write_time_part₉₅₃₁(io::IO, part::FormatPart, time::T)::Nothing where {T<:TimeType}
@@ -804,4 +798,45 @@ end
 
 function datetime2unix₉₅₄₉(time::DateTime)::Float64
     return (value(time) - UNIX_START) / 1000.0
+end
+
+# The form of a time as a value, such as `DateFormat("yyyy-mm-dd")`. A program reads the text of the form only when it makes the value.
+struct DateFormat₅₉₀₃₁
+    text₅₉₀₃₂::String
+    parts₅₉₀₃₃::Vector{FormatPart}
+end
+
+function DateFormat₅₉₀₃₁(text::S)::DateFormat where {S<:AbstractString}
+    return DateFormat(String(text), split_format(String(text)))
+end
+
+function Base.:(==)(one::DateFormat, other::DateFormat)::Bool
+    return one.text == other.text
+end
+
+function Base.hash(form::DateFormat, seed::UInt64)::UInt64
+    return hash(form.text, seed)
+end
+
+function Base.show(io::IO, form::DateFormat)::Nothing
+    print(io, "dateformat\"", form.text, '"')
+    return nothing
+end
+
+function DateTime₉₄₉₅(text::S, form::DateFormat) where {S<:AbstractString}
+    return make_moment(read_time_parts(String(text), form.parts))
+end
+
+function Date₉₄₉₆(text::S, form::DateFormat) where {S<:AbstractString}
+    parts = read_time_parts(String(text), form.parts)
+    return Date(parts[1], parts[2], parts[3])
+end
+
+# A time as a text of a form, such as `format(day, "yyyy-mm-dd")`. The library has the codes y, Y, m, u, d, H, M, S and s.
+function format₉₅₃₀(time::T, form::DateFormat)::String where {T<:TimeType}
+    io = IOBuffer()
+    for part in form.parts
+        write_time_part(io, part, time)
+    end
+    return String(take!(io))
 end

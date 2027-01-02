@@ -283,6 +283,8 @@ function make_node_code(maker::M, node::Node)::Any where {M<:CodeMaker}
         return make_code("call", add_fact_codes!(Any[Symbol("restrictions")], maker, node.children))
     elseif is_enclosed_assignment(node)
         return make_code(maker, node.children[1])
+    elseif is_preserve_block(node)
+        return make_preserve_code(maker, node)
     end
     return make_code(get_simple_head(kind), make_codes(maker, node.children))
 end
@@ -568,6 +570,13 @@ function make_call_code(maker::M, node::Node) where {M<:CodeMaker}
         return make_code("call", Any[called, make_code(maker, typed.children[1])])
     end
     return make_code("call", add_argument_codes!(Any[make_path_code(maker, node.name)], maker, node.children, true))
+end
+
+# `GC.@preserve items value`.
+function make_preserve_code(maker::M, node::Node) where {M<:CodeMaker}
+    values = add_codes!(Any[make_member_code("GC", "@preserve")], maker, node.children[1].children)
+    push!(values, make_code(maker, node.children[2]))
+    return make_code("macrocall", values)
 end
 
 # The code of `f.(x; size = 2)` and of `in.(a, b)` is a `.` with the function and a tuple of the values, and the code of `a .+ b` is a call of the operator with its dot, as in Julia.
