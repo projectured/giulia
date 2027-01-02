@@ -1454,6 +1454,39 @@ function test_printer_keeps_the_notes_of_a_call_with_a_dot()
     return print_text(text) == text
 end
 
+# The places of an assignment in a function. `VALUE` is the assignment.
+const ASSIGNMENT_PLACES = ["is_on && (VALUE)", "is_on || (VALUE)", "is_on && a[1] == 5 && (VALUE)", "is_on || a[1] == 9 || (VALUE)", "(is_on || a[1] == 9) && (VALUE)", "is_on && a[1] == 5 || (VALUE)",
+    "is_on && @inbounds VALUE", "is_on && (@inbounds VALUE)", "is_on || @inbounds(VALUE)", "@inbounds VALUE", "VALUE", "(VALUE)", "if is_on\n VALUE\nend", "for i in (VALUE)\n push!(b, i)\nend", "b .= (VALUE)",
+    "c = (VALUE)\nb .+= c", "is_on ? (VALUE) : (b .= 0)", "a[1] = (VALUE)[1] + 1", "return is_on ? (VALUE) : 0", "return VALUE", "return (VALUE) .+ 1", "return 1 .+ (VALUE)", "return sum((VALUE))", "return (VALUE)[1]",
+    "return ((VALUE), 1)", "return [(VALUE), a]", "return (() -> (VALUE))()", "return (() -> VALUE)()", "return \"\$((VALUE))\"", "return max((VALUE)...)", "return (VALUE)::Any", "return (VALUE) == b", "return 1 => (VALUE)",
+    "return 1 in (VALUE)", "return sort(a; rev = (VALUE) == b)", "return Any[(VALUE)]", "return let d = (VALUE)\n d\nend", "return Ref((VALUE))[]", "return abs.((VALUE))", "return string((VALUE), 1)", "return is_on && (VALUE)",
+    "return map(x -> is_on || (VALUE), a)"]
+
+# The first place where the printer changes an assignment, such as `a .= b` and `n += 1`, with the reason, or "".
+function find_changed_assignment()::String
+    for place in ASSIGNMENT_PLACES
+        for assignment in ["a .= b", "a .+= b", "a[1:2] .-= abs.(b)", "a .= b .= 1", "n += 1"]
+            text = combine_texts(["function f(a, b, n, is_on)\n", replace_text(place, "VALUE", assignment), "\nend"])
+            fault = find_printer_fault(text)
+            if fault != ""
+                return combine_texts([text, ": ", fault])
+            end
+        end
+    end
+    return ""
+end
+
+function test_printer_keeps_an_assignment_in_each_place()
+    return find_changed_assignment() == ""
+end
+
+# Behind `&&` and `||`, an assignment with a dot is in parentheses as each other assignment. One with a mark has none, because the mark takes the rest of the line.
+function test_printer_puts_an_assignment_with_a_dot_behind_a_guard_into_parentheses()
+    text = make_lines(["function f(a, b, c)", "    b && (a .= 1)", "    b || (a .+= c)", "    b && c && (a[1:2] .-= g.(c))", "    b || c || (a .= b .= 1)", "    (b || c) && (a .= 1)",
+                       "    b && @inbounds a .= c", "    return a", "end"])
+    return print_text(text) == text
+end
+
 # A test of a list that makes a variable stands in a `let` that the text does not have. The mark is that of the test.
 function test_printer_keeps_the_mark_of_a_test_with_a_variable()
     return print_text("f(a) = [x for x in a if @inline((y = x; y > 1))]") == "f(a) = [x for x in a if @inline((y = x; y > 1))]\n" &&
