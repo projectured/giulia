@@ -40,6 +40,42 @@ const CHARACTER_CALLS = ["'a' in \"plan\""; "'x' in \"plan\""; "'é' in SubStrin
 const SEARCH_CALLS = [["contains(text, $part)" for part in ("\"b\"", "'b'", "\"\"", "SubString(\"xb\", 2)")];
                       ["$name($part)(text)" for name in ("contains", "startswith", "endswith") for part in ("\"a\"", "'c'", "\"\"", "SubString(\"xa\", 2)")];
                       ["filter($name($part), [\"abc\", string(text), \"cba\", \"\"])" for name in ("contains", "startswith", "endswith") for part in ("\"a\"", "'c'")]]
+# The search for one character, which compares bytes: from each place of each text, with characters of one byte and of more bytes, and with bytes that are no character.
+const CHARACTER_SEARCH_BODIES = ["""
+    result = ""
+    for text in $texts
+        for character in [',', 'b', '\\n', '\\x00', 'é', '€', '😀', '\\xff', '\\xc3', '\\x80', '\\xbf']
+            for place in -1:12
+                try
+                    found = (findnext(==(character), text, place), findnext(isequal(character), text, place), findnext(character, text, place))
+                    result = string(result, found, " ")
+                catch exception
+                    result = string(result, nameof(typeof(exception)), " ")
+                end
+            end
+            result = string(result, findfirst(character, text), ";")
+        end
+    end
+    return result""" for texts in TEXT_LISTS]
+# The split at one character, which compares bytes too: the same characters, with a limit and without the empty parts.
+const CHARACTER_SPLIT_BODIES = ["""
+    result = ""
+    for text in $texts
+        for character in [',', 'b', '\\n', '\\x00', 'é', '€', '😀', '\\xff', '\\xc3', '\\x80', '\\xbf']
+            for limit in 0:3
+                result = string(result, split(text, character; limit), split(text, character; limit, keepempty = false), " ")
+            end
+        end
+    end
+    return result""" for texts in TEXT_LISTS]
+"The lines of a part of a large text. A search that copies the rest of the text for each line does not end in the time of this file."
+const LARGE_PART_BODY = """
+    part = SubString(repeat("a\\n", 1000000), 3)
+    count = 0
+    for line in eachsplit(part, '\\n')
+        count += ncodeunits(line)
+    end
+    return string(count)"""
 const INDEX_CALLS = ["collect(eachindex(text))", "length(eachindex(text))", "first(eachindex(text))", "last(eachindex(text))"]
 
 "The characters that `isprint` knows, for the code points of the first two planes, for some of the last ones, and for bytes that are no character."
@@ -190,11 +226,11 @@ const STYLE_CALLS = [["style_values(io -> printstyled(io, \"ab\", 1; color = $co
                      ["style_values(io -> printstyled(io), true)", "sprint(io -> printstyled(io, 1.23456789; color = :red); context = :compact => true)", "string(printstyled(IOBuffer(), 1))"]]
 
 @testset "the bytes, the lines and the parts of a text" begin
-    bodies = [[write_text_body(call, texts) for call in TEXT_CALLS for texts in TEXT_LISTS]; write_body.([BYTE_CALLS; CHARACTER_CALLS]); COUNT_BODIES; PLACE_BODIES]
+    bodies = [[write_text_body(call, texts) for call in TEXT_CALLS for texts in TEXT_LISTS]; write_body.([BYTE_CALLS; CHARACTER_CALLS]); COUNT_BODIES; PLACE_BODIES; LARGE_PART_BODY]
     @test compare_bodies(CALL_LIBRARY * read_groups("codeunits.gl", "eachsplit.gl"), "function open_count(count::Integer)::Integer\n    return count\nend\n", bodies; julia_head = "using Base: ismalformed, isoverlong\n", forget = forget_differences) == []
 end
 
 @testset "the search with a function that waits for its text, the places of a text, and the keys and the styles of an output" begin
-    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; INDEX_BODY; PRINT_BODY; write_body.([KEY_CALLS; STYLE_CALLS])]
+    bodies = [[write_text_body(call, texts) for call in [SEARCH_CALLS; INDEX_CALLS] for texts in TEXT_LISTS]; CHARACTER_SEARCH_BODIES; CHARACTER_SPLIT_BODIES; INDEX_BODY; PRINT_BODY; write_body.([KEY_CALLS; STYLE_CALLS])]
     @test compare_bodies(CALL_LIBRARY, OUTPUT_TEXT * STYLE_TEXT, bodies) == []
 end

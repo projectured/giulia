@@ -2090,6 +2090,7 @@ zip(Any, Any, Any) in7jtsh2i4
 8251 kdyhbxbh7r
 8251(String, Int) ohsskzug8e
 8252 jvgym491q6
+8252(8302{<:Union{Typeof {==},Typeof {isequal}},Char}, Union{String,7195{String}}, Int) of41lrvaxk
 8252(8572, Union{String,7195{String}}, Int) yahyg1naa4
 8252(8683{#1<:Union{String,7195{String}}}, #1, Int) vx0w7ujsic
 8252(Char, Union{String,7195{String}}, Int) powazs7tyq
@@ -5097,3 +5098,5 @@ zip(Any, Any, Any) in7jtsh2i4
 59048(Vector{Int}, Vector{Int}) mfresqqsz3
 59049 omphcsqqae
 59049(Int, Int) zilnytnfhr
+59050 dki2s93hfo
+59050(String, Char, Int, Int) nw4rvp03l2
