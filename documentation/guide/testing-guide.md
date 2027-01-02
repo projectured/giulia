@@ -83,7 +83,7 @@ store before the files, in a process of its own ([prepare-store.jl](../../test/p
 
 A new test file that needs the whole server or compiler as a program loads `PreparedStore` and calls `test_programs_after_server`.
 
-**A second store has a program after the merge of the compiler** ([PreparedMerge.jl](../../test/PreparedMerge.jl)), for `RunCodeBuildTest`. It stays in `build/merge-store`, and the run shows it as `the store with the merge: 15.4 s, made with 126 G instructions`.
+**A second store has a program after the merge of the compiler** ([PreparedMerge.jl](../../test/PreparedMerge.jl)), for `RunCodeBuildTest` and `NewValueTest`. It stays in `build/merge-store`, and the run shows it as `the store with the merge: 15.4 s, made with 126 G instructions`.
 It has no limit of its own, because `RunCodeProgramTest` makes the same merge as a person does, and the limit of this file holds for it. Its key has all that the merge reads: the seed of the server, the files beside the program `giulia`
 that `parser/groups` and `parser/compiler-groups` name, the settings and the text of the program. Both stores use [KeptStore.jl](../../test/KeptStore.jl).
 
@@ -115,7 +115,7 @@ again. On 2026-12-31 one such branch needed 555 G instructions with the old seed
 
 **The merge of the compiler into a program and the build of this program are in two files.** `RunCodeProgramTest` has the merge and `RunCodeBuildTest` the build, which starts with a copy of [the second store](#the-prepared-store). On 2027-01-01
 they needed 30 % and 64 % of the limit, and one file with both needed 90 %. Both parts grow with the compiler: on 2026-12-31 the merge needed 138 G for the check of the compiler with its new names, and the build 229 G for the machine code of its 6,600 functions.
-A build with `--safety 0` is not cheaper.
+`NewValueTest` gives its own program to a copy of the same store, so it has no merge either. A build with `--safety 0` is not cheaper.
 
 When a file comes near its limit, make its tests cheaper, move random rounds to the [random comparison](#the-random-comparisons) of the part, or divide the file. Only the owner
 changes a limit, in a commit of its own.
@@ -423,7 +423,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `KeptObjects.jl` | the check in stock Julia that the result and the arguments of a call hold only what the summary of the method says, random programs of objects for it, and the check that the machine code of a method takes memory only where the fact "makes nothing" says so, and no more bytes than the facts of the method say |
 | `KeptStore.jl` | a store that a run makes one time before the test files: its key, its lock and the copy for a file |
 | `CompilerMerge.jl` | a program that takes the compiler from the branch `giulia-compiler`, for `RunCodeProgramTest` and for the store with the merge |
-| `PreparedMerge.jl` | the store with this program after the merge, for `RunCodeBuildTest` |
+| `PreparedMerge.jl` | the store with this program after the merge, for `RunCodeBuildTest` and `NewValueTest` |
 | `OpenPartPrograms.jl` | the library and the comparison with stock Julia for the two files about the use of a name of an open value, `OpenPartTest` and `OpenPartTypeTest` |
 | `StepProcess.jl`, `StepSamples.c` | the run process that stops after each instruction, and compares the list of a sample with the calls and the returns that ran |
 | `MemorySearch.c` | a process without a program that leaves the addresses of dead values on the stack and searches. `MemorySearchTest.jl` compiles it with `build_test_process` of `StepProcess.jl` |

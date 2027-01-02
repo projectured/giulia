@@ -1,5 +1,5 @@
 # A store whose program took the compiler from the branch `giulia-compiler`, before its build. `RunCodeProgramTest` makes the same merge and checks it, so the limit of this file holds for the merge, and the store
-# has no limit of its own. `RunCodeBuildTest` starts with a copy.
+# has no limit of its own. `RunCodeBuildTest` and `NewValueTest` start with a copy.
 
 load_helpers("CompilerMerge", "KeptStore")
 
