@@ -384,7 +384,7 @@ chopsuffix("photo.jpg", r"\.\w+")                       # "photo"
 | a call of a group or of the whole pattern, a condition | `(?R)`, `(?1)`, `(?(1)a)` |
 | a group that counts its numbers again, a look that keeps its ways | `(?\|a\|b)`, `(?*a)` |
 | another word for the engine of PCRE2, or a word behind the start | `(*SKIP)`, `(*NOTEMPTY)a`, `a(*CRLF)` |
-| other escapes | `\K`, `\G`, `\N`, `\h`, `\cA`, `(?P=name)`, `\Q` in a set |
+| other escapes | `\K`, `\G`, `\N`, `\h`, `\cA`, `(?P=name)` |
 | the sets `ascii`, `blank`, `cntrl`, `graph`, `print`, `punct` and `xdigit` by their names | `[[:punct:]]` |
 | a text before a place, when its length has a limit but is not fixed | `(?<=a{1,2})` |
 | the flag `a` | `r"a"a` |
