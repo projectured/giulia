@@ -344,7 +344,7 @@ const SQLITE_DBCONFIG_LOOKASIDE = 1001
 const POOL_PLACE_SIZE = 1200
 const POOL_PLACE_COUNT = 200
 
-const LOG_LIMIT = "PRAGMA journal_size_limit = 16777216"
+const LOG_SIZE_SETTING = "PRAGMA journal_size_limit = 16777216"
 
 # Open a connection to the store in a folder, whose path ends with a `/`, or in the working folder for "".
 function open_store(folder::String)
@@ -363,7 +363,7 @@ end
 # than 16 MB. Most requests only read, and do not need this.
 function prepare_to_write!(store::Store)
     if !store.can_write
-        run_commands!(store.database, LOG_LIMIT)
+        run_commands!(store.database, LOG_SIZE_SETTING)
         store.can_write = true
     end
 end
@@ -490,7 +490,7 @@ function start_shared_writing!(store::Store)
     end
     if store.second_database == 0
         store.second_database = open_store(store.folder)
-        run_commands!(store.second_database, LOG_LIMIT)
+        run_commands!(store.second_database, LOG_SIZE_SETTING)
         store.second_statements = make_zeros(QUERY_COUNT)
     end
     leave_second_state!(store)
