@@ -414,7 +414,9 @@ const OTHER_KEYWORD_CALLS = [
     "pass_all()", "choose(\"s\"; E...)", "choose(\"s\"; O...)", "choose(1; E...)", "choose(1; O...)", "later(1)", "later(1; M...)", "fill_up(1)", "fill_up(1; O...)", "fill_up(1, 3; q = 2)",
     "keep(1; q = 2)", "keep(1; O..., q = 3)", "call_action(; action = x -> x + 1)", "call_action(; action = x -> x + 1, other = x -> x)", "pass_action(; action = x -> x + 1, other = x -> x, O...)",
     "show_leaf(Leaf(\"a\"))", "show_leaf(Leaf(\"a\"; size = 3))", "show_leaf(Leaf(\"a\"; open = \"(\"))", "show_leaf(Leaf(\"a\"; open = \"\", E...))", "show_leaf(Leaf(hide(\"a\"); size = 3))", "show_leaf(Leaf(5; size = 3))",
-    "show_leaf(Leaf(; value = 5))", "show_leaf(Leaf(\"a\"; O...))", "show_leaf(Leaf(\"a\"; size = \"b\"))"]
+    "show_leaf(Leaf(; value = 5))", "show_leaf(Leaf(\"a\"; O...))", "show_leaf(Leaf(\"a\"; size = \"b\"))",
+    # The value of a keyword is a tuple with names, and only the run knows the type of one of its parts.
+    "pass(1; w = (p = \"a\", q = hide(3)), M...)", "pass(1; w = (q = hide(nothing),), v = hide(\"z\"), O...)", "later(1; w = (q = hide([1]),), M...)", "fill_up(1; w = (q = hide(1.5),), T...)"]
 
 # The compiler refuses these calls when it knows the names.
 const REFUSED_OTHER_KEYWORD_CALLS = [

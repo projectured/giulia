@@ -130,13 +130,17 @@ function check_listed_name!(checker::FunctionChecker, node::Node)
     return false
 end
 
-# The type of a tuple with names without the closures of its parts.
+# The type of a tuple with names without the closures of its parts. A type of values whose types only the run knows stays one.
 function hide_part_closures(names::TextTable, type::Int)
     types = Int[]
     for part in get_part_types(names, type)
         push!(types, hide_closure_type(names, part))
     end
-    return make_named_tuple_type(names, get_part_names(names, type), make_tuple_type(names, types))
+    parts = make_tuple_type(names, types)
+    if has_parts_limit(names, type)
+        parts = make_limit(names, parts)
+    end
+    return make_named_tuple_type(names, get_part_names(names, type), parts)
 end
 
 # The call that a slot stands for: `count_cells(String, Cell; width::Int)` for `spread count_cells(Tuple{String,Cell}; width::Int)`.
