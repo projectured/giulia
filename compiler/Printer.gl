@@ -425,7 +425,7 @@ function print_unmarked_construct!(printer::Printer, node::Node)
         print_try!(printer, node)
     elseif node.kind == NODE_LET
         print!(printer, "let")
-        print_new_variables!(printer, get_new_variables(node))
+        print_new_variables!(printer, get_new_variables(node), 0)
         print_body!(printer, node, node.children[2])
     elseif node.kind == NODE_FOR
         print!(printer, "for ")
@@ -607,13 +607,13 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
             print!(printer, " ")
             print_assignment!(printer, node.children[1], false, rest)
         else
-            print_new_variables!(printer, node.children)
+            print_new_variables!(printer, node.children, rest)
         end
     elseif node.kind == NODE_RETURN
         print!(printer, "return")
         if length(node.children) > 0
             print!(printer, " ")
-            print_value!(printer, node.children[1], false, 0)
+            print_value!(printer, node.children[1], false, rest)
         end
     elseif node.kind == NODE_FUNCTION_NAME && has_function_set(node)
         print!(printer, "keeps(")
@@ -654,13 +654,13 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         print_list!(printer, node.children, 1, 1)
         print!(printer, ")")
     else
-        print_value!(printer, node, false, 0)
+        print_value!(printer, node, false, rest)
     end
 end
 
 # Print the new variables of a `let` or of a `local` behind the word, with a `,` between them. The first one stands in the line of the word. The type `Any` stands there when the text has it,
-# though an argument is without it.
-function print_new_variables!(printer::Printer, variables::Vector{Node})
+# though an argument is without it. `rest` letters after them must fit into the last line.
+function print_new_variables!(printer::Printer, variables::Vector{Node}, rest::Int)
     if length(variables) > 0
         parts = Node[]
         for variable in variables
@@ -673,17 +673,16 @@ function print_new_variables!(printer::Printer, variables::Vector{Node})
         print!(printer, " ")
         column = get_next_column(printer)
         for index in 1:length(parts)
+            size = 1
             if index == length(parts)
-                rest = 0
-            else
-                rest = 1
+                size = rest
             end
             is_enclosed = index < length(parts) && ends_with_async(printer, parts[index])
             if index == 1
-                print_value!(printer, parts[index], is_enclosed, rest)
+                print_value!(printer, parts[index], is_enclosed, size)
             else
                 print!(printer, ",")
-                print_next_value!(printer, parts[index], is_enclosed, rest, " ", column)
+                print_next_value!(printer, parts[index], is_enclosed, size, " ", column)
             end
         end
     end

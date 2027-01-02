@@ -76,8 +76,14 @@ using Random: MersenneTwister
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
         @test compare_readers(["function f(where)\n return \"\$where\"\nend", "function f(where)\n return \"b \$where c\"\nend", "function f(where)\n return where\nend"]) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
     end
+    @testset "the call of a tuple type takes one value, also in the code for a macro" begin
+        make_texts(values) = [text for value in values for text in ("f(a) = $value", "macro m(a)\n return quote\n  f($value)\n end\nend", "f(a) = :($value)", "@m $value")]
+        taken, refused = make_texts(["NTuple{4,Int}(a)", "NTuple{2,UInt8}((a, 1))"]), make_texts(["NTuple{4,Int}(b = a)", "NTuple{4,Int}(; b = a)", "NTuple{4,Int}(; a)", "NTuple{4,Int}(a; b = a)", "NTuple{4,Int}(a, a)", "NTuple{4,Int}(a...)"])
+        @test compare_readers(taken) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(refused) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+    end
     @testset "a form where the language is stricter than the parser of Julia" begin
-        texts = ["@m struct A\n \"text\"\rvalue::Bool\nend", "@m struct A\n \"text\" value::Bool\nend", "const A = 26 === : # text", "@count(a, begin\n 1\nend ::T )"]
+        texts = ["@m struct A\n \"text\"\rvalue::Bool\nend", "@m struct A\n \"text\" value::Bool\nend", "const A = 26 === : # text", "@count(a, begin\n 1\nend ::T )", "f(a) = [\"b\",var\"lock\"]"]
         @test compare_readers(texts) == (; accepted = 0, rejected = 0, stricter = length(texts), different = 0)
     end
     @testset "a computed type before the brackets of an empty list" begin
@@ -499,6 +505,13 @@ using Random: MersenneTwister
     @test all(has_misread_method, misread) && all(text -> find_printer_fault(text) === nothing, misread)
     @test compare_readers(misread) == (; accepted = 0, rejected = 0, stricter = 0, different = 0)
     @test all(text -> JuliaReader.describe_definitions(text) != JuliaReader.describe_definitions(write_method("")), misread)
+    # So do two new lines behind one argument without a name of a function, when the next line starts with a `(`. Julia then refuses the text.
+    write_closure(arguments; rest = "\n(a, b) = x") = "function f(a)\n return g(function ($arguments)$rest\n return a\n end)\nend"
+    refused = [write_closure("x$gap") for gap in ("\n\n", "\n#= c =#\n", "\n # c\n", "::Int\n\n")]
+    @test all(has_misread_method, refused) && all(text -> JuliaReader.describe_definitions(text) === nothing && find_printer_fault(text) === nothing, refused)
+    @test compare_readers(refused) == (; accepted = 0, rejected = 0, stricter = 0, different = 0)
+    closures = [[write_closure("x$gap") for gap in ("", "\n", "\n\n\n", "#= c =#\n")]; write_closure("x, y\n\n"); write_closure("x\n\n"; rest = "\na = x")]
+    @test !any(has_misread_method, closures) && compare_readers(closures) == (; accepted = length(closures), rejected = 0, stricter = 0, different = 0)
     # The printer writes a `return` in a closure as `x -> value`, and the tree of Julia has no block for `x -> (value;)`.
     closures = ["f(a) = x -> begin\n return $value\nend" for value in ("(a = 2x;)", "(a = :(b);)", "(2x;)", "(a = 2x; a)")]
     @test all(text -> find_printer_fault(text) === nothing, closures)
@@ -572,6 +585,14 @@ using Random: MersenneTwister
              "(@atomic x.a), y = 1, 2", "@inbounds @atomic x.a", "@atomic @inbounds x.a", "f(@atomic x.a = 1)", "@atomic x.a::Int", "z = @atomic :release x.a", "@atomic :acquire x.a = 1", "@atomic :unordered x.a += 1", "z = @atomic :not_atomic x.a", "z = @atomic :other x.a",
              "@atomicswap x.a", "@atomicswap x.a += 1", "@atomicswap x = 1", "@atomicswap", "z = @atomicswap :unordered x.a = 1", "z = @atomic :acquire", "z = @atomic(:acquire, x.a, 1)"]
     @test compare_readers("function f(x, y)\n $use\n return x\nend" for use in wrong) == (; accepted = 0, rejected = length(wrong), stricter = 0, different = 0)
+end
+
+@testset "a long line is wrong only when it has a place for a new line" begin
+    write_line(start, rest) = "macro m(a)\n    return quote\n        $start\$(join_names($("n"^50), \"$("t"^50)\"))$rest\n    end\nend\n"
+    # The printer gives the value of a name no new line.
+    names = [write_line(start, " <: State\n            x::Int\n        end") for start in ("struct ", "mutable struct ")]
+    @test all(text -> isempty(find_wrong_lines(text)) && find_printer_fault(text) === nothing, names)
+    @test all(text -> length(find_wrong_lines(text)) == 1, [write_line("x = ", ""), write_line("struct A <: State{a} end; x = ", ""), write_line("f(a, ", ")")])
 end
 
 @testset "the letters that can stand behind a name in a text are those of Julia" begin

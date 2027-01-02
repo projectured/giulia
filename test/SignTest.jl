@@ -112,6 +112,28 @@ end
         text = "function f(first::Int)\n    return first $sign $name\nend\n"
         @test (print_text(text) == text) == (length == Compiler.LINE_LIMIT)
     end
+    # So do a local function and a `return` between two statements in parentheses, and the sign behind each one is the `;`.
+    write_statement(start, count) = in_two_numbers("x = f((local $start = first_function($("n"^count), b - a); 2a))")
+    write_return(count) = "macro m(a, b)\n return quote\n  f((return first_function($("n"^count), a - b); 2a))\n end\nend"
+    texts = [[write_statement(start, count) for start in ("g(y)", "g", "g::Int", "g(y)::Int") for count in 1:80]; write_return.(1:80)]
+    @test [text => fault for (text, fault) in zip(texts, map(find_printer_fault, texts)) if fault !== nothing] == []
+end
+
+"The values that can stand directly behind a sign. The first ones have a number before another value, and Julia multiplies these two."
+const SIGNED_PRODUCTS = ["2b", "2(b)", "2f(b)", "2b[1]", "2(b)[1]", "2b^2", "2(b)^2", "2b.c", "1.5b", "0x1f(b)", "-2b", "2^2b"]
+const SIGNED_VALUES = ["2", "b", "f(b)", "b[1]", "2[1]", "b^2", "2^b", "b.c", "(2b)", "(2)", "-2", "-b"]
+
+@testset "a sign before a number with a value behind it stands before the number alone" begin
+    make_texts(signs, values) = [in_two_numbers(text) for sign in signs for value in values for text in ("x = $sign$value", "x = a + $sign$value * b", "x = f($sign$value, a)")]
+    values = [SIGNED_PRODUCTS; SIGNED_VALUES]
+    # The signs of `.--2` are `.--`, which is no operator.
+    texts = filter(!contains(".--"), make_texts([".-", ".+", ".~", ".!", ".-.-", ".~.-"], values))
+    @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+    @test [text => fault for (text, fault) in zip(texts, map(find_printer_fault, texts)) if fault !== nothing] == []
+    @test print_text(in_two_numbers("x = .~2b")) == print_text(in_two_numbers("x = (.~2) * b"))
+    # Without a dot, the language wants the `*`, but `-2b` is the product of a number with its sign.
+    @test compare_readers(make_texts(["-", "+", "~", "!", "- ", "~-", "!.-", "-.~"], values)).different == 0
+    @test only(find_messages(in_two_numbers("x = ~2b"))) |> contains("write `*` between these two values")
 end
 
 const SIGN_TEXT = """

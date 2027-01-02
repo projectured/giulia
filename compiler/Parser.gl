@@ -2144,7 +2144,7 @@ function parse_prefix!(parser::Parser)::Node
     end
     if starts_power(parser)
         value = parse_power!(parser, value_start, value)
-    elseif is_product_without_sign(parser.text, value) && value.children[1].first == value_start.first
+    elseif is_product_behind_sign(parser, value, value_start)
         # Julia reads `- 2x` and `!2x` as `(-2) * x` and `(!2) * x`.
         return finish_other(parser, start, PRODUCT_FORM)
     end
@@ -2234,8 +2234,24 @@ function parse_dotted_prefix!(parser::Parser, start::Token)::Node
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     elseif starts_power(parser)
         value = parse_power!(parser, value_start, value)
+    elseif is_product_behind_sign(parser, value, value_start)
+        # As in Julia, `.-2x` is `(.-2) * x`.
+        number = value.children[1]
+        signed = finish_dotted_call(parser, start, Node(NODE_CALL, start.name, [number], start.first, number.last, start.line, 0, 0, 0))
+        signed.last = number.last
+        return finish_node(parser, start, NODE_CALL, NAME_TIMES, [signed, value.children[2]])
     end
     return finish_dotted_call(parser, start, finish_node(parser, start, NODE_CALL, start.name, [value]))
+end
+
+# Whether the value behind a sign is a product without a `*`, as in `-2x` and `-.-2x`. Julia gives the sign only the first value of this product. `first` is the first token behind the sign, and the
+# product of `-(2x)` starts behind it.
+function is_product_behind_sign(parser::Parser, value::Node, first::Token)::Bool
+    if value.kind != NODE_CALL || value.name != NAME_TIMES || length(value.children) != 2 || value.children[1].first != first.first
+        return false
+    end
+    next = get_byte(parser.text, value.children[1].last + 1)
+    return next == 40 || is_name_start(next)
 end
 
 # Whether a sign starts a value by itself, and is not an operator before a value.
