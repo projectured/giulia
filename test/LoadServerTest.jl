@@ -55,6 +55,36 @@ load_helpers("Example", "GitUse", "NewServerUse", "NewStoreUse")
         end
     end
 
+    @testset "load gives a commit with the files of its parent the program of this parent" begin
+        with_new_stores(2) do folder, (one, other)
+            files = joinpath(folder, "library")
+            save_edit(text) = (ask_text(one, "set", "main"; input = text), ask_text(one, "save", "main", files), commit_folder(folder))
+            change_other_file(text) = (write(joinpath(folder, "README.md"), text); commit_folder(folder))
+            # The first commits do not have the folder.
+            change_other_file("first"), change_other_file("second")
+            save_edit("const A = 1")
+            unchanged = [change_other_file("text $number") for number in 1:3]
+            # One side changes the program, and the other side another file. The merge has the files of the first side, and its second parent an older program.
+            git(folder, "checkout", "-q", "-b", "side"), write(joinpath(folder, "side.md"), "side"), commit_folder(folder), git(folder, "checkout", "-q", "main")
+            save_edit("const A = 2")
+            git(folder, "merge", "-q", "--no-edit", "side")
+            @test ask_text(other, "load", files, "main") == make_load_answer(3, 9) && has_same_main(one, other)
+            for commit in unchanged
+                @test ask_text(other, "load", files, "old", commit) == make_load_answer(2, 0; branch = "old")
+            end
+            # A commit whose files are no program is in the list `skipped`, and so is each later commit with the same files.
+            path = joinpath(files, "main.gl")
+            text = read(path, String)
+            write(path, replace(text, "2" => "3"))
+            faulty = [commit_folder(folder), change_other_file("fourth")]
+            write(path, text)
+            commit_folder(folder), change_other_file("fifth")
+            answer = ask_text(other, "load", files, "main")
+            found = collect(eachmatch(r"\"commit\": \"(\w+)\", \"error\": \"the files of the commit (\w+)( [^\"]+)\"", answer))
+            @test contains(answer, "\"program\": 3, \"commits\": 4") && getindex.(found, 1) == getindex.(found, 2) == faulty && allequal(getindex.(found, 3))
+        end
+    end
+
     @testset "load refuses files that are no program, and skips them in an older commit" begin
         with_new_stores(2) do folder, (one, other)
             function refuse(arguments...)

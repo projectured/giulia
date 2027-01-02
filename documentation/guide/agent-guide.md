@@ -158,7 +158,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   The answer of `set` does not show what a test prints. `explain` shows it for a test that does not pass, and `evaluate` for every call.
 - The library has `isempty`, `startswith`, `endswith`, `occursin`, `join`, `repeat`, `lowercase`, `uppercase`, `lpad` and `rpad` for texts, and `max`, `min`, `clamp`, `abs`, `sign`,
   `mod`, `floor` and `ceil` for numbers. If `store/giulia list agent-a` does not show the group `library/text.gl`, add the library with two commands, where `<giulia>` is the clone of Giulia that contains this guide:
-  `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`. The first command can take one to two minutes, and prints a long list of old commits under `skipped`;
+  `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`. The first command can take about one minute, and prints a long list of old commits under `skipped`;
   ignore the list.
 - `split(text, ',')` splits at a character, `split(text, ", ")` at a text, and `split(text)` at spaces. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)` and `parse(Int, part)`.
   `strip`, `replace` and `findfirst` work as in Julia.

@@ -75,7 +75,7 @@ store/giulia load <giulia>/library library
 store/giulia merge library main
 ```
 
-`load` reads the whole git history of the clone, so it can take one to two minutes. Its answer lists many old commits under `skipped`; you can ignore them.
+`load` reads the whole git history of the clone, so it can take about one minute. Its answer lists many old commits under `skipped`; you can ignore them.
 
 ## A program for the command line
 
