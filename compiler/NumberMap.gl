@@ -184,12 +184,19 @@ function add_answer_slots!(table::AnswerSlots, answer::Int, form::Int, slots::Ve
 end
 
 # The slots without a definition that the definitions of a program need now, directly or through each other. An edit can leave the answer about another one in the store, with
-# its errors. The memory of the program keeps the slots until an answer of the compiler changes.
+# its errors. The memory of the program keeps the slots until an answer changes that the search read (`note_answer!`).
 mutable struct NeededSlots
-    change_count::Int
-    slots::NumberMap
+    state::Int
+    slots::NumberMap                         # each one with `SLOT_WAITS` or `SLOT_IS_READ`
 end
 
+const SLOTS_UNKNOWN = 0
+const SLOTS_IN_SEARCH = 1
+const SLOTS_KNOWN = 2
+
+const SLOT_WAITS = 1                         # the search found it, and did not read its answers. It reads none of a C function
+const SLOT_IS_READ = 2
+
 function make_needed_slots()
-    return NeededSlots(-1, make_number_map())
+    return NeededSlots(SLOTS_UNKNOWN, make_number_map())
 end
