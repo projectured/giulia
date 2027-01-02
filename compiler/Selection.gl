@@ -530,7 +530,7 @@ function list_call_methods(program::Program, name::Int, count::Int)
 end
 
 # The methods of `list_call_methods` for a call with some types. For a function for properties, those that can take no value of the first type are not among them. For a `map` over a tuple
-# with names, those that leave it to the language are not among them.
+# with names, those that leave it to the language are not among them. When only the run knows that a value is such a tuple, the method of the language is one of them.
 function list_reachable_methods(program::Program, name::Int, types::Vector{Int})
     if length(types) > 0 && is_property_function(name)
         # The search for the callers of a method looks among the readers of this question (`list_name_questions!`).
@@ -539,6 +539,10 @@ function list_reachable_methods(program::Program, name::Int, types::Vector{Int})
     end
     methods = list_call_methods(program, name, length(types))
     if !has_mapped_tuple(program, name, types)
+        open_map = find_open_map_method(program, name, types, methods)
+        if open_map != 0
+            push!(methods, open_map)
+        end
         return methods
     end
     kept = Int[]

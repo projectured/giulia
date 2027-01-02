@@ -9,7 +9,7 @@
 #
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute, with
 # `CALLED_MARK` for a call whose first value is the called struct, with `MADE_MARK` for the call of a type in braces, whose type stands behind the types of the
-# values, with `FEWER_MARK` for a call of a type of `FEWER_NAMES`, and with `MAP_MARK` for a call of `map` that can get a tuple with names; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type numbers of `DataType`, `UnionAll`, `Union`, `Core.TypeofBottom` and `Val` follow. Then for each method: the slot of its entry, or in
+# values, and with `FEWER_MARK` for a call of a type of `FEWER_NAMES`; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type numbers of `DataType`, `UnionAll`, `Union`, `Core.TypeofBottom` and `Val` follow. Then for each method: the slot of its entry, or in
 # the block `has f(T)` the place of the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it
 # accepts each value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each method
 # has other numbers after its entry: how many type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at
@@ -42,9 +42,6 @@ const HIDDEN_WINNER_MARK = 68719476736
 # The bit there, when a method has a type such as `Type{Label}` or `Val{:dark}`. A value of the call that is a type then has the address of its description as its key, with `TYPE_VALUE_MARK`.
 const TYPES_MARK = 137438953472
 const TYPE_VALUE_MARK = 4611686018427387904
-# The bit there, when the call can be `map(f, size)` for a tuple with names (`can_map_named_tuple`). A run that finds no method for such values ends. The words before the methods then have the
-# bit of each method that leaves such a tuple to the language (`leaves_named_tuple`).
-const MAP_MARK = 274877906944
 
 # The bit there, when the block has exact codes of its methods. They stand behind the rows of the methods: the place of the method, the entry, and the type of each type
 # parameter. The last word of the block is the count of the words before it that they need.
@@ -540,8 +537,7 @@ function find_direct_calls(program::Program, call::Int)
     names = program.names
     types = get_selecting_types(names, call)
     possible = find_possible_methods(program, call)
-    if length(possible) > DIRECT_CALL_LIMIT || needs_forms(program, possible) || has_type_key(program, call) || selects_by_parts(program, call, possible) ||
-       can_map_named_tuple(program, call)
+    if length(possible) > DIRECT_CALL_LIMIT || needs_forms(program, possible) || has_type_key(program, call) || selects_by_parts(program, call, possible)
         return DirectCalls(Int[], Int[], 0)
     end
     slots = Int[]
@@ -870,7 +866,7 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     elseif length(methods) == 0
         return ""
     end
-    if length(methods) == 1 && !needs_forms(program, methods) && !can_map_named_tuple(program, call)
+    if length(methods) == 1 && !needs_forms(program, methods)
         return compute_tested_code(program, slot, methods[1], is_traced)
     end
     result = find_known_result_type(program, make_selection_slot(names, SELECT_SLOT_START, call))
@@ -1441,10 +1437,6 @@ function compute_methods_block(program::Program, slot::Int)
     if has_key
         count = count + MADE_MARK
     end
-    can_map = !is_question && can_map_named_tuple(program, call)
-    if can_map
-        count = count + MAP_MARK
-    end
     if !is_question && binds_by_values(program, call)
         count = count + WRITTEN_MARK
     end
@@ -1459,13 +1451,6 @@ function compute_methods_block(program::Program, slot::Int)
             push!(words, add_type_word!(checker, type_of_types))
         end
         push!(words, add_type_word!(checker, NAME_VAL))
-    end
-    if can_map
-        leaving = Bool[]
-        for method in methods
-            push!(leaving, leaves_named_tuple(program, method))
-        end
-        append_bit_rows!(words, [leaving])
     end
     for index in 1:length(methods)
         method = methods[index]

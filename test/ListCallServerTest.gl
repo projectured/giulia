@@ -312,7 +312,7 @@ function test_callers_of_method_with_default_values()
         check_parts(changed, ["\"slot\": \"wrap(Any, Any)\"", "\"callers\": []"])
 end
 
-# `map(f, size)` of a tuple with names whose type only the run knows. Each test passes when the call throws a `MethodError`.
+# `map(f, size)` of a tuple with names whose type only the run knows. The language has this method for the function with the name `map`, also when no method of the program takes two values.
 const MAP_TEXT = """
     function map(change, items::Tuple)
         return change(items[1])
@@ -327,22 +327,12 @@ const MAP_TEXT = """
     end
 
     function test_names()
-        try
-            map(add_one, get_open((width = 1, height = 2)))
-        catch exception
-            return exception isa MethodError
-        end
-        return false
+        return map(add_one, get_open((width = 1, height = 2))) === (width = 2, height = 3)
     end
 
     function test_list()
         items = Any[add_one, (width = 1, height = 2)]
-        try
-            map(items...)
-        catch exception
-            return exception isa MethodError
-        end
-        return false
+        return map(items...) === (width = 2, height = 3)
     end
 
     function test_plain()
@@ -350,9 +340,8 @@ const MAP_TEXT = """
     end
     """
 
-# Julia makes a tuple with the same names. Only the name of the function says so, and the tests run again after another name.
-function is_map_stopped(text::String)::Bool
-    limit = "`map` needs a tuple whose names the compiler knows"
+# After another name of the function, no method takes the tuple, and the tests run again.
+function makes_named_tuple(text::String)::Bool
     server = make_test_server()
     errors = show_errors(set_list_program(server, text))
     first = ask_server(server, ["test", "main", "--all"])
@@ -361,23 +350,17 @@ function is_map_stopped(text::String)::Bool
     change_main(server, "rename", ["change_first", "map", "--all"], "")
     back = ask_server(server, ["test", "main", "--all"])
     end_test_server(server)
-    check_text(errors, "")
-    for answer in [first, back]
-        check_parts(list_field_values(answer, "test"), ["test_list()", "test_names()"])
-        check_text(list_field_values(answer, "reason"), combine_texts([limit, "\n", limit]))
-    end
-    return check_parts(renamed, ["\"passed\": 3,", "\"problems\": []"])
+    return check_text(errors, "") && check_parts(first, ["\"passed\": 3,", "\"problems\": []"]) && check_parts(back, ["\"passed\": 3,", "\"problems\": []"]) &&
+        check_text(list_field_values(renamed, "test"), "test_list()\ntest_names()") && check_parts(list_field_values(renamed, "reason"), ["no method fits the call change_first(Any, Any)"])
 end
 
 function test_map_of_open_names()
     declares(outside_effect)
-    return is_map_stopped(MAP_TEXT)
+    return makes_named_tuple(MAP_TEXT)
 end
 
-# No method takes two values, so the call with a list finds no code for its count.
 function test_map_of_open_names_with_other_count()
     declares(outside_effect)
     text = replace_text(MAP_TEXT, "map(change, items::Tuple)", "map(change, items::Tuple, rest)")
-    text = replace_text(text, "map(add_one, get_open((1, 2)))", "map(add_one, (1, 2), 3)")
-    return is_map_stopped(replace_text(text, "map(add_one, get_open((width = 1, height = 2)))", "map(Any[add_one, (width = 1, height = 2)]...)"))
+    return makes_named_tuple(replace_text(text, "map(add_one, get_open((1, 2)))", "map(add_one, (1, 2), 3)"))
 end
