@@ -1,7 +1,7 @@
 # The project gets a new name
 
 > **Status (2027-01-02):** the owner decided the name and the ending, and step 2 is in work on the branch `one-script-renames-the-project`.
-> The near tests passed with the old and with the new name. `CloneTest`, the new seed and the exact measures did not run with the new name yet.
+> The near tests passed with the old and with the new name, and so did a trial of the new seed with `CloneTest`. The seven `Server…ProgramTest` files and the complete exact measures did not run with the new name yet.
 > The name (decision 431), exact words: "I'd like to start an agent with the project rename plan, it's mostly automated. I accept the planned name Leia (leia)".
 > The ending (decision 432), exact words: "use .leia".
 > The land of step 3, each push and the rename on GitHub need a word of the owner.
@@ -247,9 +247,26 @@ This is the state of 2027-01-02. Nobody changes a place before the day of the la
 
 The tools in `~/workspace/bin`, the settings of the shell and of git, and the other projects of the owner do not have the name.
 
+### 8.7 The trial of the new seed
+
+It ran on 2027-01-02 in a fresh clone with the script and the patch, in a job with 4 GB and 4 cores. The peak was 2.9 GB.
+
+| Part | Time | Result |
+|---|---|---|
+| `make-seed.sh` with the seed of before | 9 s | It stops, as expected: "`compiler/Text.leia` is no name of a group, such as `motion.gl`". |
+| the server from Julia, `server/build.jl` | 171 s | It starts. Julia compiled the package in 140 s of this time. |
+| `make-seed.sh` with the seed of this server | 91 s | Round 2 gave the seed that it started with: 7,574 functions, 8,572,102 bytes. |
+| `make-seed.sh` again, with the new seed | 37 s | All four files are equal to the first seed, byte by byte. |
+| `CloneTest`, `DocumentationTest`, `SeedTest`, `SeedBlocksTest` | 41 s | All passed, 492 checks. So a fresh clone starts with the new seed, and no file has the old name. |
+
+**One fault came up beside it.** The exact measures compile the source of the old commit 2bb1785, and after the script they looked for files with the new ending there. The near tests and GitHub do not run these
+measures. `test/run-measures.jl` finds the files of this commit with any ending now. The probe `conditions-of-50-methods.jl` reads files of an old commit by their ending too. Its work is done, so it
+stays as it is.
+
 ## 9. The day of the rename
 
-The times are of 2026-12-31 to 2027-01-02. A time with "about" is an estimate, and nobody measured it. Steps 5 to 12 stop all other lands for about 2 to 3 hours. The owner has three things to do:
+The times are measured on 2026-12-31 to 2027-01-02. A time with "about" is an estimate. Steps 5 to 12 stop all other lands for 75 to 135 minutes, or for 50 to 110 minutes when steps 10 and 11 run at the same
+time. This is the sum of their times, when the patch applies and no test is red. The owner has three things to do:
 the word for the day (step 4), the name at GitHub (step 13), and the word for the land of ProjecturEd (step 20). Step 24 is optional.
 
 "The session of the rename" is the one that wrote the script. It works in the worktree `../giulia-the-new-name`, if a step names no other place.
@@ -264,8 +281,9 @@ the word for the day (step 4), the name at GitHub (step 13), and the word for th
    - Who: the session of the rename. Time: 1 minute, and 10 minutes to read the report.
    - Right when: the exit code is 0, a second run changes 0 lines, and the patch applies.
    - Back: delete the clone.
-3. **A trial of the new seed, in the same clone.** The old seed can not start the renamed source. This comes from the code, and no run showed it. So this step is the one with the largest risk.
-   - Who: the session of the rename, when the coordinator gives the time. Time: about 15 minutes.
+3. **A trial of the new seed, in a fresh clone.** It passed on 2027-01-02, on the head of `joined-7-group-4` 04d1f848e with this branch. [Section 8.7](#87-the-trial-of-the-new-seed) has the results. It runs again
+   only when the last head changes the seed, the start of a server or `make-seed.sh`.
+   - Who: the session of the rename. Time: 6 minutes, with 4 GB.
    - Right when: `CloneTest` passes in the clone.
    - Back: delete the clone.
 4. **The word for the day.**
@@ -296,13 +314,19 @@ the word for the day (step 4), the name at GitHub (step 13), and the word for th
    - Right when: `DocumentationTest` names only `seed/code`.
    - Back: `git reset --hard new-name`
 9. **The new seed**, with a first server from Julia.
-   - Who: the session of the rename. Time: about 15 minutes.
-   - Do: [the three steps for a seed with a new form](../../documentation/guide/build-guide.md#a-new-seed).
-   - Right when: `DocumentationTest` and `CloneTest` are green.
-   - Back: `git reset --hard HEAD~1`
+   - Who: the session of the rename. Time: 5 minutes: 171 s for the server from Julia, 91 s for `make-seed.sh`, and 41 s for the tests.
+   - Do:
+
+     ```sh
+     julia --project --threads auto server/build.jl
+     rm seed/* && cp build/seed/* seed/ && sh server/make-seed.sh /var/tmp/leia-new-seed
+     rm seed/* && cp /var/tmp/leia-new-seed/seed/* seed/ && git add seed && git commit -m "the first seed with the new name"
+     ```
+   - Right when: `DocumentationTest`, `CloneTest`, `SeedTest` and `SeedBlocksTest` are green.
+   - Back: `git reset --hard HEAD~1`, and delete `/var/tmp/leia-new-seed`.
 10. **The tests and the exact measures on this computer.**
     - Who: the session of the rename. Time: 18 minutes for 57 test files with 8 GB, and 6 minutes for the measures.
-    - Do: the near tests with the seven `Server…ProgramTest` files, then `julia --project test/run-measures.jl exact`
+    - Do: the near tests with the seven `Server…ProgramTest` files, then `julia --project test/run-measures.jl exact`. Step 11 can start at the same time.
     - Right when: all pass, and no row is more than 0.5 % worse.
     - Back: as in step 9. Nothing left this computer until now.
 11. **GitHub tests the branch, and nothing lands.**
@@ -364,7 +388,8 @@ Now the other lands can go on.
       cd ~/.local/state && cp giulia-measures/history.tsv history-before-the-new-name.tsv && mv giulia-measures leia-measures && ln -s leia-measures giulia-measures
       sed -i -E 's/giulia/leia/g; s/Giulia/Leia/g; s/\.gl([^A-Za-z0-9_]|$)/.leia\1/g' leia-measures/history.tsv
       ```
-    - Right when: `julia --project test/run-measures.jl report` shows the rows of before.
+    - Right when: `julia --project test/run-measures.jl report` shows a value for the row "the highest minor version of the C library 2 that `leia` needs". On a copy of the file, 110 of 319 rows had no value
+      without this step, and 42 with it. After a run of the renamed program, this row had the new value and the 778 older ones in one report.
     - Back: `rm giulia-measures && mv leia-measures giulia-measures && mv history-before-the-new-name.tsv giulia-measures/history.tsv`
 18. **The scripts of the coordinator that are in use.**
     - Who: the coordinator. Time: about 15 minutes.
