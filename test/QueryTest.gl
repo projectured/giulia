@@ -453,8 +453,8 @@ function test_uses_counts_a_struct_in_a_condition_for_its_condition()
     return true
 end
 
-# Only a run selects the constructor of the box, so it has a general code and no exact one. `show` names it as a caller of the condition, and so does `uses`.
-function test_uses_counts_a_general_constructor_for_the_condition_of_its_struct()
+# Only a run selects the constructors of these structs. `show` names each one as a caller of the condition of its struct, and so does `uses`.
+function test_uses_counts_a_constructor_that_only_a_run_selects()
     declares(outside_effect)
     server = make_query_server()
     change_query_shop(server, """
@@ -471,9 +471,53 @@ function test_uses_counts_a_general_constructor_for_the_condition_of_its_struct(
         function make_box(content::Any)
             return Box{Int}(content)
         end
+
+        struct Pack{T}
+            items::Vector{T}
+            count::Int
+
+            function Pack(items::Vector{T}) where {T}
+                return new{T}(items, 1)
+            end
+        end
+
+        maintains(Pack, pack -> pack.count == 1)
+
+        function make_pack(items::Any)
+            return Pack(items)
+        end
+
+        struct Label
+            size::Int
+        end
+
+        struct Crate
+            size::Int
+        end
+
+        struct Holder{T}
+            size::Int
+
+            function Holder{T}(content::T) where {T}
+                return new(content.size)
+            end
+        end
+
+        function make_holder(content::Any)
+            return Holder{Label}(content)
+        end
         """)
+    # The braces of the call give the type of the content, so a run selects the exact code for it. Without them it selects the general code.
     check_parts(ask_server(server, ["show", "main", "maintains(Box)"]), ["\"callers\": [\"Box{#1}(#1)\"]"])
     check_text(find_query_users(server, "maintains(Box)"), "Box{#1}(#1)")
+    check_parts(ask_server(server, ["show", "main", "maintains(Pack)"]), ["\"callers\": [\"Pack(Vector)\"]"])
+    check_text(find_query_users(server, "maintains(Pack)"), "Pack(Vector)")
+    # The exact code knows the type of the object, so the field is no use of the other struct.
+    check_text(find_query_users(server, "Label.size"), "Holder{#1}(#1)")
+    check_text(find_query_users(server, "Crate.size"), "")
+    # The facts are those of the code that the run selects.
+    check_parts(ask_server(server, ["explain", "main", "Box{#1}(#1)", "--facts"]), ["\"method\": \"Box{#1}(#1) where {Int}\", \"facts\": {\"!writes\": {\"value\": \"yes\"}"])
+    check_parts(ask_server(server, ["explain", "main", "Pack(Vector)", "--facts"]), ["\"method\": \"Pack(Vector) where {*}\", \"facts\": {\"!writes\": {\"value\": \"yes\"}"])
     end_test_server(server)
     return true
 end
