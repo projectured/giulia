@@ -144,7 +144,8 @@ edit_program("function get_step()\n    return 7\nend"; from = 415)
 
 | Test | What it checks |
 | --- | --- |
-| [ProgramEditTest.jl](../../../test/ProgramEditTest.jl) | the names, the conflicts, the refused edits, the modified functions, and small rounds of the comparison below |
+| [ProgramEditTest.jl](../../../test/ProgramEditTest.jl) | the names, the conflicts, the refused edits, and the modified functions |
+| [ProgramEditComparisonTest.jl](../../../test/ProgramEditComparisonTest.jl), [ProgramEditAgentsTest.jl](../../../test/ProgramEditAgentsTest.jl) | small rounds of the two parts of the comparison below |
 | [QuestionChecks.gl](../../../test/QuestionChecks.gl) | the questions: each command that is refused, a question after an edit, no write into the store, a version with an error of another agent, and the two cases without a right check. [ProgramQuestionTest.jl](../../../test/ProgramQuestionTest.jl) runs them |
 | [ReachedErrorChecks.gl](../../../test/ReachedErrorChecks.gl) | an error of another agent in the branch: the refused edit and the refused change, the repair from inside, and an error that the program does not reach. [ReachedErrorTest.jl](../../../test/ReachedErrorTest.jl) runs them |
 | [ChangeChecks.gl](../../../test/ChangeChecks.gl) | the hook, a stop at each moment of an edit, and a stop after another agent built on the edit |
