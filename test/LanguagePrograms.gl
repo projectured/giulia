@@ -391,3 +391,12 @@ end
 function change_mixed_dataless(mixed::MixedDataless)
     return MixedDataless(pass_dataless_pair(mixed.pair, mixed.value), ignore_dataless_pair(mixed.value) + 1, Dataless())
 end
+
+# The text of a `Ref` without a value, and of the same one after a write. Stock Julia has another word for the type, so the text here starts at the braces.
+function show_empty_reference()
+    reference = Ref{String}()
+    empty = sprint(show, reference)
+    reference[] = "a"
+    filled = sprint(show, reference)
+    return string(empty[findfirst('{', empty):end], " ", filled[findfirst('{', filled):end])
+end

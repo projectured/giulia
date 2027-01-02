@@ -483,10 +483,8 @@ const REFERENCE_PROGRAM = """
         parts = [read_first_name(waiting), describe(isassigned(waiting.names)), describe(isassigned(waiting.count)), describe(isassigned(open)), describe(isassigned(Ref(text)))]
         waiting.names[] = [text, "b"]
         open[] = 7
-        push!(parts, read_first_name(waiting), describe(isassigned(waiting.names)), describe(isassigned(open)), describe(open[]::Int), describe(isassigned(Ref{Rect}())))
-        # Stock Julia has another word for the type, and the same one for the field without a value.
-        push!(parts, describe(endswith(sprint(show, Ref{String}()), "{String}(#undef)")))
-        return join_texts(parts, ",")
+        later = [read_first_name(waiting), describe(isassigned(waiting.names)), describe(isassigned(open)), describe(open[]::Int), describe(isassigned(Ref{Rect}()))]
+        return join_texts([join_texts(parts, ","), join_texts(later, ",")], ";")
     end
     """
 const KEEPER_SOURCE = """

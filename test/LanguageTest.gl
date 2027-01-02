@@ -1425,3 +1425,7 @@ function test_language_structs_without_data()
     end
     return change_mixed_dataless(changed).value == 4 && pass_dataless_pair(changed.pair, 5) === changed.pair && Dataless() === Dataless()
 end
+
+function test_language_text_of_an_empty_reference()
+    return show_empty_reference() == "{String}(#undef) {String}(\"a\")"
+end
