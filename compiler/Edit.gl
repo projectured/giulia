@@ -129,10 +129,18 @@ function has_short_number(reference::String)
     return find_short_number(remove_group_ending(reference)) != 0
 end
 
+# The end of each name of a group, because a group becomes a file in git.
+const GROUP_ENDING = ".gl"
+
+function has_group_ending(name::String)
+    size = ncodeunits(name)
+    start = size - ncodeunits(GROUP_ENDING)
+    return start > 0 && get_text_part(name, start + 1, size) == GROUP_ENDING
+end
+
 function remove_group_ending(reference::String)
-    size = ncodeunits(reference)
-    if size > 3 && get_text_part(reference, size - 2, size) == ".gl"
-        return get_text_part(reference, 1, size - 3)
+    if has_group_ending(reference)
+        return get_text_part(reference, 1, ncodeunits(reference) - ncodeunits(GROUP_ENDING))
     end
     return reference
 end
@@ -325,12 +333,11 @@ end
 
 # A group has the name of a file. Its folders, if it has any, are in the name too.
 function is_group_name(name::String)
-    size = ncodeunits(name)
-    if size < 4 || get_text_part(name, size - 2, size) != ".gl"
+    if !has_group_ending(name)
         return false
     end
     before = 47
-    for index in 1:(size - 3)
+    for index in 1:(ncodeunits(name) - ncodeunits(GROUP_ENDING))
         byte = get_byte(name, index)
         if byte == 47 && before == 47 || byte != 47 && byte != 45 && !is_name_start(byte) && !is_digit(byte)
             return false
