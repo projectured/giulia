@@ -339,6 +339,45 @@ function load_old_things!(bound::BoundProgram, part::Int, version::Int)
     return things
 end
 
+# Whether `load_word_things!` can find the things with a word. The name in a `quote` of a macro can mean a thing of another program, whose users are not in the table.
+function can_find_words(bound::BoundProgram)
+    return bound.program.store.program != 0 && length(bound.quoted_programs) == 0
+end
+
+# The things whose name, content or side parts had a word in any program, and the users and the methods of those with such a name: a content has the number of a thing in
+# the place of its name. What the last edit changed is there too, because the store can lack it.
+function load_word_things!(bound::BoundProgram, word::String)
+    named = copy(bound.changed_things)
+    add_things_with_word!(named, bound, PART_NAME, PART_NAME, word)
+    things = Int[]
+    add_things_with_word!(things, bound, PART_CONTENT, PART_CONTENT, word)
+    add_things_with_word!(things, bound, PART_REQUIRES, PART_KEEPS, word)
+    for index in named
+        push!(things, index)
+        if load_thing!(bound, index).kind != KIND_GROUP
+            for user in load_users!(bound, index)
+                push!(things, user)
+            end
+            for member in load_members!(bound, index)
+                push!(things, member)
+            end
+        end
+    end
+    return things
+end
+
+# Add the things that had a word in one of some parts.
+function add_things_with_word!(things::Vector{Int}, bound::BoundProgram, first_part::Int, last_part::Int, word::String)
+    statement = prepare_query!(bound.program.store.store, QUERY_THINGS_WITH_WORD, "SELECT DISTINCT thing FROM changes JOIN texts ON texts.number = changes.version
+                               WHERE part BETWEEN ? AND ? AND instr(text, ?) > 0")
+    bind_number!(statement, 1, first_part)
+    bind_number!(statement, 2, last_part)
+    bind_text!(statement, 3, word)
+    for name in load_names!(bound.program, take_numbers!(statement))
+        push!(things, get_thing!(bound, name))
+    end
+end
+
 function load_named_things!(bound::BoundProgram, name::Int)
     program = bound.program
     link = program.store
