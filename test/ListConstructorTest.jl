@@ -425,7 +425,8 @@ const OWN_CONSTRUCTOR_CALLS = [
 
 @testset "methods beside the constructor of a struct whose type only the run knows" begin
     # With a hidden value, the run selects the method that makes the struct, so its code does not know the type in the braces.
-    known = ["string(Total{Float64}(hide(3)), Total{Float64}(hide(3), hide(4)), Total{Any}(hide(\"a\")))", "string(Many{Int}(hide([1, 2])).items)"]
+    known = ["string(Total{Float64}(hide(3)), Total{Float64}(hide(3), hide(4)), Total{Any}(hide(\"a\")))", "string(Many{Int}(hide([1, 2])).items)",
+             "show_cell(Cell{String}(Label(3), 4, \"b\"))", "show_cell(Cell{String}(Label(3), 4, hide(\"b\")))", "show_cell(Cell{Vector{Int}}(Label(3), hide(4), \"b\"))", "show_cell(Cell{Float64}(Label(3), 4, \"b\"))"]
     hidden = [replace(call, r"(make_\w+)\(((?:[^(){},]|\{[^{}]*\}|\([^()]*\))+)," => s"\1(hide(\2),") for call in OWN_CONSTRUCTOR_CALLS]
     @test all(contains("hide("), hidden)
     @test find_call_differences(CONSTRUCTORS_START * OWN_CONSTRUCTORS, [OWN_CONSTRUCTOR_CALLS; hidden; known]) == []

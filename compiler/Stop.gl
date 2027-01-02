@@ -1006,10 +1006,31 @@ function makes_plain_struct(checker::FunctionChecker, name::Int)
     return !is_language_function && has_layout(checker.program, name) && length(ask_methods(checker.program, name)) == 0
 end
 
-# The struct whose fields get the values of a call one after the other: that of `new`, or of a name that has only the default constructor. It is 0 for each other call.
+# Whether a call gives its values to the default constructor in each case: the struct has no other method, or none of them can take these values.
+function calls_default_constructor(checker::FunctionChecker, node::Node)
+    program = checker.program
+    if makes_plain_struct(checker, node.name)
+        return true
+    elseif node.kind != NODE_CALL || has_keyword_argument(node) || !has_layout(program, node.name)
+        return false
+    end
+    constructor = find_default_constructor(program, node.name)
+    types = list_value_types(node.children)
+    if constructor == 0 || has_number(types, 0) || has_number(types, NEVER)
+        return false
+    end
+    for method in find_possible_methods(program, get_slot!(program.names, node.name, types))
+        if method != constructor
+            return false
+        end
+    end
+    return true
+end
+
+# The struct whose fields get the values of a call one after the other: that of `new`, or of a call of its default constructor. It is 0 for each other call.
 function find_filled_struct(checker::FunctionChecker, node::Node)
     if !is_name_of_new(checker.program.names, node.name)
-        if makes_plain_struct(checker, node.name)
+        if calls_default_constructor(checker, node)
             return node.name
         end
         return 0
