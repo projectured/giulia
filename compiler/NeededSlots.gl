@@ -178,7 +178,7 @@ function list_read_made_slots(program::Program, slot::Int)
     return found
 end
 
-# Add the slots without a definition whose result type or body the answer of a question read.
+# Add the slots without a definition whose result type or body the answer of a question read. The answer of a function of a circle names the questions about the other slots beside its rounds.
 function add_read_made_slots!(slots::Vector{Int}, program::Program, number::Int)
     if get_question_state(program, number) != STATE_VALID
         return
@@ -188,7 +188,7 @@ function add_read_made_slots!(slots::Vector{Int}, program::Program, number::Int)
     index = 1
     while index < length(reads)
         read = program.questions[reads[index]]
-        if (read.kind == ASK_RESULT_TYPE || is_body_kind(read.kind)) && is_made_slot(program.names, read.name)
+        if (read.kind == ASK_RESULT_TYPE || is_body_kind(read.kind)) && !is_circle_name(program.names, read.name) && is_made_slot(program.names, read.name)
             add_number!(slots, read.name)
         end
         index = index + 2
