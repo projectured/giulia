@@ -3986,6 +3986,7 @@ end
 
 const DISC_AS_TYPE = "abstract type Disc <: Shape\nend"
 const DISC_AS_FUNCTION = "function Disc()\n    return 1\nend"
+const DISC_AS_STRUCT = "struct Disc <: Shape\n    size::Int\nend"
 
 # Functions that use the name `Disc` as a type. None of them calls it, so nothing but the definition of the name says what it is.
 const DISC_USERS = """
@@ -4021,6 +4022,81 @@ function test_question_name_that_becomes_a_type_or_a_function()
     edit_slot!(with_function, "Disc()", "")
     edit_slot!(with_function, "Disc", DISC_AS_TYPE)
     return describe_method_answers(with_type) == function_answers && describe_method_answers(with_function) == type_answers && type_answers != function_answers
+end
+
+# The questions with two records that do not begin with the same question, one in each line. The store finds the records of a question by the first question that it read, so it would not find one of the two.
+function list_questions_with_two_first_reads(program::Program)::String
+    texts = String[]
+    for question in program.questions
+        first_read = 0
+        for record in question.records
+            if length(record.reads) > 0
+                if first_read != 0 && first_read != record.reads[1]
+                    push!(texts, combine_texts([make_number_text(question.kind), " ", get_text(program.names, question.name)]))
+                end
+                first_read = record.reads[1]
+            end
+        end
+    end
+    sort_texts!(texts)
+    return join_texts(texts, "\n")
+end
+
+# A name that is a type, a function and a type again. Each question begins with the same question in each of these programs, also the code for a call of the name
+# as a value, which asks first whether the name is a type.
+function test_question_begins_with_the_same_question_in_each_program()
+    program = make_program_of_text(combine_texts([DISC_USERS, DISC_AS_STRUCT, "\n"]))
+    answer_method_and_value_questions(program)
+    edit_slot!(program, "Disc", "")
+    edit_slot!(program, "Disc(Int)", "function Disc(size::Int)\n    return size\nend")
+    answer_method_and_value_questions(program)
+    edit_slot!(program, "Disc(Int)", "")
+    answer_method_and_value_questions(program)
+    edit_slot!(program, "Disc", DISC_AS_STRUCT)
+    answer_method_and_value_questions(program)
+    return list_questions_with_two_first_reads(program) == ""
+end
+
+function answer_method_and_value_questions(program::Program)
+    describe_method_answers(program)
+    get_answer_of(program, ASK_CODE, "called Disc(Any)")
+end
+
+# A method whose result type is a struct with a type parameter. Nothing but the name says whether it is a type.
+const HOLD_USER = """
+    function hold(item::T)::Hold{T} where {T}
+        return Hold{T}(item)
+    end
+    """
+const HOLD_SLOTS = ["hold(Any)", "hold(Any) where {*}"]
+
+# What the answers about the method read: the kind and the name of each question.
+function describe_hold_reads(program::Program)::String
+    texts = String[]
+    for slot in HOLD_SLOTS
+        for kind in [ASK_RESULT_TYPE, ASK_FUNCTION]
+            get_answer_of(program, kind, slot)
+            question = program.questions[get_question!(program, kind, get_number!(program.names, slot))]
+            push!(texts, combine_texts([make_number_text(kind), " ", slot, ":"]))
+            index = 1
+            while index < length(question.reads)
+                read = program.questions[question.reads[index]]
+                push!(texts, combine_texts(["    ", make_number_text(read.kind), " ", get_text(program.names, read.name)]))
+                index = index + 2
+            end
+        end
+    end
+    return join_texts(texts, "\n")
+end
+
+# A struct becomes a constant and then goes away. A constant is no type either, so the answers from its time can hold without the name. They must have the reads of a new computation.
+function test_question_reads_the_same_after_the_name_was_a_constant()
+    program = make_program_of_text(combine_texts([HOLD_USER, "struct Hold{T}\n    item::T\nend\n"]))
+    describe_hold_reads(program)
+    edit_slot!(program, "Hold", "const Hold = \"a\"")
+    describe_hold_reads(program)
+    edit_slot!(program, "Hold", "")
+    return describe_hold_reads(program) == describe_hold_reads(make_program_of_text(HOLD_USER))
 end
 
 # The names in a program with a second answer: the definition without the fields.
