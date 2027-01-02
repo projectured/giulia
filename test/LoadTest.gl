@@ -1663,3 +1663,58 @@ function test_load_folder_of_agent()
     end_test_server(server)
     return true
 end
+
+# A name that is a struct and a function in one program, and only a function in the next one. The test of both calls it as a value, and the code for such a call asks first whether the name is a type.
+const TYPE_IN_LOAD = """
+    struct Disc
+        size::Int
+        weight::Int
+    end
+    """
+
+const FUNCTION_IN_LOAD = """
+    function Disc(size::Int)
+        return size
+    end
+
+    function list_makers()
+        return Any[Disc, 2]
+    end
+
+    function test_call_maker()
+        return list_makers()[1](1) == 1
+    end
+    """
+
+# The questions whose records do not all begin with the same question, and the records with the reads and the answer of an older one. The store finds the records of a question by the first read of one of them.
+function describe_lost_records(server::TestServer)::String
+    use_load_store(server)
+    changed = count_in_store(server, "SELECT COUNT(*) FROM (SELECT question FROM records WHERE first_read > 0 GROUP BY question HAVING MIN(first_read) < MAX(first_read))")
+    again = count_in_store(server, "SELECT COUNT(*) FROM records AS new JOIN records AS old USING (question, first_read, first_answer, answer) WHERE first_read > 0 AND new.reads IS old.reads AND new.number > old.number")
+    return combine_texts([make_number_text(changed), " questions with two first reads, ", make_number_text(again), " records made again"])
+end
+
+# A merge makes the name a struct again in one store, and a load does it in another one. Each store has the answers about the struct, so the compiler makes none of them again.
+function test_merge_and_load_make_a_function_a_type_again()
+    declares(outside_effect)
+    good = "0 questions with two first reads, 0 records made again"
+    one = make_test_server()
+    folder = make_load_repository(one)
+    ask_load(one, ["set", "main", "main.gl", "--whole"], combine_texts([TYPE_IN_LOAD, "\n", FUNCTION_IN_LOAD]))
+    commits = [commit_load_program(one, folder, "a struct")]
+    ask_load(one, ["branch", "typed", "main"], "")
+    ask_load(one, ["set", "main", "main.gl", "--whole"], FUNCTION_IN_LOAD)
+    push!(commits, commit_load_program(one, folder, "only a function"))
+    check_parts(ask_load(one, ["merge", "typed", "main", "--only", "Disc", "--replace"], ""), ["\"errors\": []", "\"passed\": 1"])
+    check_text(describe_lost_records(one), good)
+    ask_load(one, ["set", "main"], "const A = 1")
+    push!(commits, commit_load_program(one, folder, "a struct again"))
+    other = make_test_server()
+    for commit in commits
+        ask_load(other, ["load", folder, "main", commit], "")
+        check_text(describe_lost_records(other), good)
+    end
+    end_test_server(other)
+    end_test_server(one)
+    return true
+end
