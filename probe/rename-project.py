@@ -73,12 +73,12 @@ def find_columns(line, is_code):
             columns.append((found.start(), found.end()))
     return columns
 
-# Where each part of a line stands in the new line, when each gap keeps its count of spaces.
+# The parts of a line and the gaps between them.
 def split_line(line, columns):
     edges = [0, *(edge for column in columns for edge in column), len(line)]
     return [line[first:last] for first, last in zip(edges, edges[1:])]        # a part, a gap, a part, ...
 
-# Give the lines new names, and move the second parts that stood in one column into one column again. `moved` gets the lines whose column moved, `count` the column of a part.
+# Give the lines new names, and move the second parts that stood in one column into one column again.
 def rename_lines(lines, is_code):
     parts = [split_line(line, find_columns(line, is_code)) if PLACE.search(line) else None for line in lines]
     if not any(line_parts and len(line_parts) > 1 for line_parts in parts):
