@@ -235,7 +235,7 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
       the land and the push with these three rows and the one above on 2026-12-30.** Another row over 2 % needs a new question.
 - [ ] **Step 4: the known places of the code.** The kept build knows the place of each block, so the build does not ask the store for each one, and it reads the blocks together. *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
 
-- [ ] **Step 5: the log of the store stays small,** on the branch `log-of-the-store` ([section 5.1](#51-the-builds-of-the-converted-editor)). The coordinator of the sessions gave the order on 2027-01-02. *Done when* the log is below 64 MB a few seconds after a `load`, and after the end of a request that reads an old state.
+- [ ] **Step 5: the log of the store stays small,** on the branch `log-of-the-store` ([section 5.1](#51-the-builds-of-the-converted-editor)). *Done when* the log is below 64 MB a few seconds after a `load`, and after the end of a request that reads an old state. **It waits:** the proof run did not show that a large log makes a build slow. Its sure gain is the space on the disk: 1.5 GB after a `load` of the editor, until the next edit.
   - The keeper tried to make the log empty only after 64 MB more. A `load` writes its program in one transaction, so each try before its end failed, and no try came after it.
   - Now the keeper tries again after each second while the log has 64 MB. Such a try waits for nobody, and it comes only when the database has all of the log.
 - [ ] **Step 6: a build writes only the rows that changed,** on the branch `rows-of-a-build`. The coordinator gave the order on 2027-01-02. *Done when* a build after an edit writes the same rows and the same bytes as a complete build, also after an edit that leaves a function out, after a merge and on another branch.
@@ -258,13 +258,14 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
 
 | The build | Time |
 | --- | --- |
-| a build after an edit of one function, while the log of the store has 3 GB | 10.6 to 11.2 s |
-| the same, while the log is small | 5.7 to 7.3 s |
-| a build without an edit, behind a complete build, with the large log | 15.1 s |
+| a build after an edit of one function, in one run | 10.6 to 11.2 s |
+| the same, in two other runs | 5.7 to 7.3 s |
+| a build without an edit, behind a complete build | 15.1 s |
 
-**A large log makes each read slow.** SQLite has a table of the pages for each 4,096 pages of the log. It looks for a page in each of these tables first, and a log of 3 GB has about 177 of them.
+**Why one run is twice as slow as another one is not known.** The first idea was the log of the store, which had 3 GB in the slow run. A proof run of 2027-01-02 did not confirm it: with an empty log, two builds needed 11.1 and 11.0 s. After the log was emptied by hand, three builds needed 9.0, 9.5 and 7.5 s.
+The measures run in a job with a limit of 8 GB, which holds the pages of the store too. So the builds can wait for the disk, and a measure of these waits comes next.
 
-The parts of a build of 5.65 s after an edit, with a small log:
+The parts of a build of 5.65 s after an edit, from a profile of one of the fast runs:
 
 | The part | Time | The step that makes it smaller |
 | --- | --- | --- |
@@ -278,7 +279,7 @@ The parts of a build of 5.65 s after an edit, with a small log:
 | the start and the end of the request | 0.2 s | |
 | LLVM | below 0.05 s | |
 
-**Calculated from these tables:** with the steps 5 and 6, a build after an edit needs about 4 s in place of 11 s. With step 7 it needs about 3 s. The goal of 2 s needs step 4 too.
+**Calculated from this table:** with step 6, this build needs about 4 s in place of 5.65 s. With step 7 it needs about 3 s. The goal of 2 s needs step 4 too.
 
 ### 5.2 A design: the search starts from what the edits changed
 
@@ -309,7 +310,7 @@ The parts of a build of 5.65 s after an edit, with a small log:
 
 **What it saves:** at most 0.80 s of the build, less the time of the search in `states`. The names of the slots (0.40 s) stay, because the next steps of the build need them.
 
-**The recommendation:** build it only after the steps 5 and 6 and after step 4. Step 4 saves about the same time, and a fault in it can not give a file with old code. When a build after an edit then still needs more than 2 s, this design is the next one.
+**The recommendation:** build it only after step 6 and after step 4. Step 4 saves about the same time, and a fault in it can not give a file with old code. When a build after an edit then still needs more than 2 s, this design is the next one.
 
 ## 6. The first edit after a load
 
