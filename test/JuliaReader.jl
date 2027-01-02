@@ -1850,8 +1850,15 @@ function has_value_mark(text)
     return false
 end
 
+"Whether a method with `@noinline` in the code for a macro is one without `function`. Such a method of the program itself starts the text."
+has_short_method_in_code(text) = any(start -> start > 1 && has_value_mark(SubString(text, start)), first.(findall("(noinline (function ", text)))
+
+"Whether the description of a method with `@noinline` in code gives the one statement of its block as a value."
+const HAS_SHORT_METHODS = Ref(false)
+
 "The trees of the compiler. Where the parser of Julia gives a method the one statement of its block as a value, the method has it here too."
 function describe_trees(names, trees, expected)
+    HAS_SHORT_METHODS[] = expected !== nothing && any(has_short_method_in_code, expected)
     has_value(index) = expected !== nothing && length(expected) == length(trees) && has_value_mark(expected[index])
     return [JuliaReader.number_kept_values(describe_node(names, tree; has_value = has_value(index))) for (index, tree) in enumerate(trees)]
 end
@@ -1869,7 +1876,7 @@ function describe_node(names, node; has_value = false)
     join_parts = JuliaReader.join_parts
     if kind == Compiler.NODE_FUNCTION && (value = find_only_block(children[3])) !== nothing && length(value.children) > 1
         parts[3] = describe_path(names, value, true)
-    elseif has_value && kind == Compiler.NODE_FUNCTION && length(children[3].children) == 1
+    elseif (has_value || HAS_SHORT_METHODS[] && Compiler.has_noinline(node)) && kind == Compiler.NODE_FUNCTION && length(children[3].children) == 1
         parts[3] = join_parts(JuliaReader.VALUE_MARK, describe_closure_block(names, children[3]))
     end
     kind == Compiler.NODE_STRUCT && return join_parts("struct", name, parts...)
