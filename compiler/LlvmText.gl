@@ -1520,11 +1520,7 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
                 return false
             end
             note_node!(writer, node)
-            can_map = 0
-            if has_map_name(writer.checker.program, get_block_call(writer.checker.program.names, writer.checker.called_slots[node.children[1].target]))
-                can_map = 1
-            end
-            write_refused_call!(writer, REFUSED_LIST, block, add_value!(writer, ["ptrtoint ptr ", tuple, " to i64"]), can_map, String[])
+            write_refused_call!(writer, REFUSED_LIST, block, add_value!(writer, ["ptrtoint ptr ", tuple, " to i64"]), 0, String[])
             return false
         end
         values = String[]

@@ -2392,7 +2392,7 @@ The parts of a tuple can have names. The type has the names and the types of the
   result type of a function. With `size::NamedTuple`, the run makes it, and the result has the type `NamedTuple`. The types of the parts can be open. A method of `map` that takes only tuples with names, such as `map(change, size::NamedTuple)`, goes before this rule, and
   a method that also takes other values, such as `map(change, items)`, does not. With a closure, as in `map(part -> part + 1, size)`, the compiler knows
   only the names of the new parts: `map(part -> part + 1, size).width` has the type `Any`, and `typeof` in the run gives the type of its value. With a function that has a name, it knows the type of each part.
-  An argument without a type and the parameter of a closure are open, so `map(f, size)` of such a variable ends the run, also when its value has names. An error in the call of the function, such as a closure that takes
+  An argument without a type and the parameter of a closure are open. `map(f, size)` of such a variable calls the same method when its value has names. An error in the call of the function, such as a closure that takes
   two values, is an error of the call of `map`.
 - **A name that no part has** is an error of the edit when the compiler knows the type of the tuple and the name. Else it throws a `FieldError`, as in Julia, whose field `type` is the exact type of the tuple. In `giulia run` and in an
   instance, it ends the run, and no `catch` takes this end.
@@ -3946,7 +3946,6 @@ end
 | `` `NamedTuple{names}` needs a tuple of symbols, …`` | `NamedTuple{name}((3,))`, where `name` is a symbol. The names of one part are `(name,)` |
 | ``the list of `NamedTuple{names}` needs a tuple, a pair, …`` | `NamedTuple{(name,)}(nothing)` |
 | ``a part of a tuple with the name `a,b` is not in the language yet, …`` | the reason of a run that ended at a name with a `,` |
-| ``` `map` needs a tuple whose names the compiler knows, …``` | `map(f, options)` with `options::Any`, when the value has names in the run |
 | `` `nameof` needs a type, label gives Label`` | a value in the place of a type, also for the other [questions about a type](#the-questions-about-a-type) and for `label <: Item` |
 | `` `nameof` has no name for a closure; …`` | `nameof(x -> x)` |
 | `` `supertype` takes no Vector{Int}, because the type above it in Julia is a `DenseVector`, …`` | `supertype(Vector{Int})`, `supertype(Matrix{Int})`, `supertype(DataType)` |

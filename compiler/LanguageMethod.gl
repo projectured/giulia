@@ -328,11 +328,18 @@ function has_mapped_tuple(program::Program, name::Int, types::Vector{Int})::Bool
     return length(types) == 2 && (types[2] == NAME_NAMED_TUPLE || is_named_tuple_type(program.names, types[2])) && is_map_name(program, name)
 end
 
-# Whether a call can be `map(f, size)` for a value of an open type that is a tuple with names. The selection has no row for the method of the language, so a run that finds no other method for such
-# values ends.
-function can_map_named_tuple(program::Program, call::Int)::Bool
-    types = get_selecting_types(program.names, call)
-    return length(types) == 2 && can_meet(program, types[2], NAME_NAMED_TUPLE) && has_map_name(program, call)
+# The method `map(Any, NamedTuple)` of the language for a call whose second value has an open type and can be a tuple with names, or 0. A method that takes each such tuple goes before it.
+function find_open_map_method(program::Program, name::Int, types::Vector{Int}, methods::Vector{Int})::Int
+    if length(types) != 2 || !can_meet(program, types[2], NAME_NAMED_TUPLE) || !is_map_name(program, name)
+        return 0
+    end
+    for method in methods
+        taken = find_widest_types(program, method)
+        if taken[1] == NAME_ANY && taken[2] == NAME_NAMED_TUPLE
+            return 0
+        end
+    end
+    return make_selection_slot(program.names, LANGUAGE_SLOT_START, get_slot!(program.names, name, [NAME_ANY, NAME_NAMED_TUPLE]))
 end
 
 # Whether the function of a slot has the name `map` now.

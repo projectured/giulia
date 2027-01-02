@@ -91,7 +91,7 @@ const LIST_CLOSURE_TEXT = """
     end
     """
 
-# `map(f, size)` of a tuple with names whose type only the run knows. Each test passes when the call throws a `MethodError`.
+# `map(f, size)` of a tuple with names whose type only the run knows. The language has this method for the function with the name `map`, also when no method of the program takes two values.
 const MAP_TEXT = """
     function map(change, items::Tuple)
         return change(items[1])
@@ -106,22 +106,12 @@ const MAP_TEXT = """
     end
 
     function test_names()
-        try
-            map(add_one, get_open((width = 1, height = 2)))
-        catch exception
-            return exception isa MethodError
-        end
-        return false
+        return map(add_one, get_open((width = 1, height = 2))) === (width = 2, height = 3)
     end
 
     function test_list()
         items = Any[add_one, (width = 1, height = 2)]
-        try
-            map(items...)
-        catch exception
-            return exception isa MethodError
-        end
-        return false
+        return map(items...) === (width = 2, height = 3)
     end
 
     function test_plain()
@@ -191,9 +181,8 @@ const CRATE_TEXT = """
     end
     """
 
-# The same, where no method takes two values, so that the call with a list finds no code for its count.
-const LONG_MAP_TEXT = replace(MAP_TEXT, "map(change, items::Tuple)" => "map(change, items::Tuple, rest)", "map(add_one, get_open((1, 2)))" => "map(add_one, (1, 2), 3)",
-                              "map(add_one, get_open((width = 1, height = 2)))" => "map(Any[add_one, (width = 1, height = 2)]...)")
+# The same, where no method of the program takes two values.
+const LONG_MAP_TEXT = replace(MAP_TEXT, "map(change, items::Tuple)" => "map(change, items::Tuple, rest)", "map(add_one, get_open((1, 2)))" => "map(add_one, (1, 2), 3)")
 
 "The outcome and the text of each test in an answer that did not pass."
 read_problems(answer) = [String(match[1]) => (String(match[2]), String(match[3])) for match in
@@ -279,16 +268,16 @@ read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for
             @test find_callers("wrap(Any, Any)", ask("set"; input = "function wrap(x, y = 3)\n    return \"b\"\nend\n")) == [""]
         end
 
-        # Julia makes a tuple with the same names. Only the name of the function says so, and the tests run again after another name.
+        # After another name of the function, no method takes the tuple, and the tests run again.
         @testset "map of a tuple with names whose type only the run knows" begin
-            limit = ("stopped", "`map` needs a tuple whose names the compiler knows")
             for text in (MAP_TEXT, LONG_MAP_TEXT)
                 @test read_errors(set_program(ask, text)) == []
-                @test sort(read_problems(ask("test", "--all"))) == ["test_list()" => limit, "test_names()" => limit]
-                ask("rename", "map", "change_first", "--all")
                 @test read_problems(ask("test", "--all")) == []
+                ask("rename", "map", "change_first", "--all")
+                @test [slot for (slot, (outcome, reason)) in sort(read_problems(ask("test", "--all"))) if outcome == "stopped" && startswith(reason, "no method fits the call change_first(")] ==
+                      ["test_list()", "test_names()"]
                 ask("rename", "change_first", "map", "--all")
-                @test sort(read_problems(ask("test", "--all"))) == ["test_list()" => limit, "test_names()" => limit]
+                @test read_problems(ask("test", "--all")) == []
             end
         end
     end

@@ -1003,8 +1003,7 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 //
 // With the address of a text, the number `called` says what the text of `showerror` names: the slot of the block of the call, or minus the slot of the type of a called
 // value that has no method. For `REFUSED_CONVERSION` it is the slot of the type into which Julia can not change the value. For `REFUSED_LIST` it is the
-// address of the open tuple with the values of the call, `first` is the slot of the block, and `count` is 1 for a function with the name `map`, and else 0. It is 0 for the two
-// others.
+// address of the open tuple with the values of the call, and `first` is the slot of the block. The `count` of these three is 0.
 //
 // `REFUSED_KEYWORDS` is for the call of a value with keywords. `first` is the address of the list of the values, the called one first, `count` is their count, and `called` is the address
 // of the tuple with the keywords, or 0 for a call without keywords that a closure with an argument such as `rest...` refuses. `CALL_WITH_KEYWORDS` has the same numbers and asks for the entry
