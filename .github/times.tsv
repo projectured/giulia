@@ -293,6 +293,7 @@ OutsideTest	38
 OwnCollectionTest	122
 OwnComparisonTest	57
 OwnEntryTest	101
+OwnFoldTest	46
 OwnPrintTest	22
 OwnPropertyTest	122
 OwnStoreTest	12

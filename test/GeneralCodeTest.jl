@@ -215,11 +215,10 @@ const GENERAL_OPERATION_CALLS = [["$name(hide($value), hide($other))" for value 
                                                                                    for other in OPERATION_VALUES]]
 
 @testset "an operation, and the call of a struct value, select a method with type parameters" begin
-    # Julia has some operations that Giulia does not have, such as `[1] + [1]`. For two values of `Box{Any}`, it prefers one of two methods where none accepts fewer types,
-    # so the run stops.
+    # Julia has some operations that Giulia does not have, such as `[1] + [1]`. For two values of `Box{Any}`, two methods of `+` fit, and none accepts fewer types. Both take the one for two boxes,
+    # because a `Box{T}` at the last place is more exact than a `T`.
     differences = filter(!startswith("Giulia has no ") ∘ last, find_call_differences(GENERAL_OPERATIONS, GENERAL_OPERATION_CALLS))
-    @test first.(differences) == ["add(hide(Box{Any}(1)), hide(Box{Any}(1)))"]
-    @test contains(last(only(differences)), NO_WINNER_FACT)
+    @test differences == []
 end
 
 # In Julia, these methods would replace those of Base in the process of the test, so no comparison runs them there.
