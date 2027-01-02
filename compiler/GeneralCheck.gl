@@ -30,11 +30,11 @@ function check_general_method(program::Program, slot::Int, tree::Node)
     put_unknown_types!(program, tree)
     checker = check_tree(program, slot, tree, false, true)
     for index in 1:length(lost_nodes)
-        add_check_error!(checker, lost_nodes[index], lost_messages[index])
+        insert_check_error!(checker, lost_nodes[index], lost_messages[index])
     end
     parameter = find_hidden_braces(program, ask_signature(program, slot))
     if parameter != 0
-        add_check_error!(checker, tree, combine_texts([get_text(program.names, parameter), " is the type of two arguments, and stands in braces only in an argument with `...`. ",
+        insert_check_error!(checker, tree, combine_texts([get_text(program.names, parameter), " is the type of two arguments, and stands in braces only in an argument with `...`. ",
             "A call without a value there is not in the language yet; write another argument with ", get_text(program.names, parameter), " in braces, or a method for this call"]))
     end
     return checker
@@ -71,25 +71,35 @@ function check_parameter_limits!(checker::FunctionChecker)
     end
 end
 
+# Whether one of some obstacles is a method with type parameters in the circle of `Worker.circle`.
+function waits_for_general_method(program::Program, obstacles::Vector{Int})
+    for obstacle in obstacles
+        if find_value(program.worker.circle_places, obstacle) != 0 && has_type_parameters(ask_tree(program, obstacle))
+            return true
+        end
+    end
+    return false
+end
+
 # The answer about a method with type parameters: the errors of its own check. It has no code of its own, because a call runs an exact code of it.
 function write_general_method(program::Program, slot::Int)
     names = program.names
     checker = check_general_method(program, slot, ask_tree(program, slot))
     if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
-    elseif program.worker.needed != 0 && has_number(program.worker.circle, checker.obstacle) && has_type_parameters(ask_tree(program, checker.obstacle))
+    elseif program.worker.needed != 0 && waits_for_general_method(program, checker.obstacles)
         # This method waits for a selection that waits for it, or for another method with type parameters that does. No other check says so: a method without type
         # parameters says it itself, and an exact code as the obstacle blocks nothing.
-        checker.obstacle = 0
+        checker.obstacles = Int[]
         add_circle_error!(checker)
     end
     type = NAME_ANY
-    if length(checker.error_nodes) > 0 || checker.obstacle != 0
+    if length(checker.error_nodes) > 0 || length(checker.obstacles) > 0
         type = 0                             # the answer about a function that is not valid has no type
     end
-    answer = FunctionAnswer(type, checker.error_nodes, checker.error_messages, checker.obstacle, remove_unknown_names(names, checker.called_slots), make_function_code(),
+    answer = FunctionAnswer(type, checker.error_nodes, checker.error_messages, checker.obstacles, remove_unknown_names(names, checker.called_slots), make_function_code(),
                             checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[],
-                            remove_unknown_names(names, checker.value_slots))
+                            remove_unknown_names(names, checker.value_slots), Int[])
     return write_function_answer(program, answer)
 end
 
@@ -127,7 +137,7 @@ function describe_lost_name(names::TextTable, struct_name::Int, parameter::Int)
 end
 
 # The answer about an exact code whose method is not valid, or "": the method is the obstacle. While the check of the method waits, the answer is "" too.
-# A method whose obstacle is an exact code blocks nothing: the check of each exact code finds this obstacle itself, or it is the obstacle and has the error. A method
+# A method whose obstacles are exact codes blocks nothing: the check of each exact code finds this obstacle itself, or it is the obstacle and has the error. A method
 # with another obstacle and no error of its own blocks only an exact code whose body is valid. Else the body names the error or the obstacle: it can be the reason
 # for the obstacle of the method, as in a circle of `f(x::T)` and `s(1)`, and the method would hide its error.
 function write_blocked_code(program::Program, slot::Int)
@@ -140,7 +150,7 @@ function write_blocked_code(program::Program, slot::Int)
         return ""
     end
     answer = read_function_answer(program, text)
-    if is_function_valid(answer) || length(answer.error_nodes) == 0 && answer.obstacle != 0 && is_exact_slot(program.names, answer.obstacle)
+    if is_function_valid(answer) || length(answer.error_nodes) == 0 && has_only_exact_slots(program.names, list_obstacle_definitions(program, answer.obstacles))
         return ""
     elseif length(answer.error_nodes) == 0
         text = ask(program, ASK_BODY, slot)
@@ -148,7 +158,16 @@ function write_blocked_code(program::Program, slot::Int)
             return ""
         end
     end
-    return write_function_answer(program, FunctionAnswer(0, Int[], String[], definition, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[]))
+    return write_function_answer(program, FunctionAnswer(0, Int[], String[], [definition], Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[], Int[]))
+end
+
+function has_only_exact_slots(names::TextTable, slots::Vector{Int})
+    for slot in slots
+        if !is_exact_slot(names, slot)
+            return false
+        end
+    end
+    return length(slots) > 0
 end
 
 # Whether an exact code stops, and its method has an error of its own. Then the error can be the reason of the stop, so a call of the exact code has no result type, as
@@ -411,7 +430,7 @@ end
 # Take each error and the field of each use out of a check that its second check does not find. While a function waits for an answer, the compiler checks it again later.
 function drop_unsure_answers!(checker::FunctionChecker)
     program = checker.program
-    has_obstacle = checker.obstacle != 0
+    has_obstacle = length(checker.obstacles) > 0
     has_errors = length(checker.error_nodes) > 0
     if checker.hides_types || !has_obstacle && !has_errors || program.worker.needed != 0 && length(program.worker.circle) == 0
         return

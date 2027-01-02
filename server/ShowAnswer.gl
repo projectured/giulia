@@ -313,7 +313,11 @@ end
 
 # The number of the answer about a body before the edit, for a reader with a number of the store, or 0 for each other question and for the body of a closure.
 function find_old_body_answer!(program::Program, reader::Int)
-    if !is_body_kind(rem(reader, KIND_ROOM)) || is_closure_slot(program.names, load_name!(program, div(reader, KIND_ROOM)))
+    if !is_body_kind(rem(reader, KIND_ROOM))
+        return 0
+    end
+    name = load_name!(program, div(reader, KIND_ROOM))
+    if is_circle_name(program.names, name) || is_closure_slot(program.names, name)
         return 0
     end
     return read_state(program.store, reader).answer
@@ -473,7 +477,7 @@ function read_caller!(search::CallerSearch, reader::Int)
     end
     program = search.bound.program
     question = program.questions[reader]
-    if !is_body_kind(question.kind) || get_question_state(program, reader) != STATE_VALID || !is_program_function(program.names, question.name)
+    if !is_checked_body(program, reader) || !is_program_function(program.names, question.name)
         return false
     end
     set_value!(search.read_answers, reader, 1)
@@ -753,29 +757,32 @@ function list_known_faults(bound::BoundProgram)
     return faults
 end
 
-# The errors of the definition in a slot: their nodes, their messages, and the other definition whose error stops this one, or 0.
+# The errors of the definition in a slot: their nodes, their messages, and the other definitions whose errors stop this one.
 struct DefinitionErrors
     nodes::Vector{Int}
     messages::Vector{String}
-    obstacle::Int
+    obstacles::Vector{Int}
 end
 
 # The errors of a function, or those of another definition. A computed constant has those of its method. A definition that an edit took away has none, and a walk can still come to it: the
-# store keeps the answers about the slots that the compiler made for it, such as `call(Any) where {Closure {1, value TABLE()}}`.
+# store keeps the answers about the slots that the compiler made for it, such as `call(Any) where {Closure {1, value TABLE()}}`. The slot of a selection has no error, and what blocks it.
 function ask_errors(bound::BoundProgram, slot::Int, is_function::Bool)
+    if has_slot_start(bound.program.names, slot, SELECT_SLOT_START)
+        return DefinitionErrors(Int[], String[], list_selection_obstacles(bound.program, slot))
+    end
     if !is_function
         code_slot = find_code_slot(bound.program, slot)
         if code_slot == slot
             if !is_layout_known(bound.program, slot)
-                return DefinitionErrors(Int[], String[], 0)
+                return DefinitionErrors(Int[], String[], Int[])
             end
             layout = ask_layout(bound.program, slot)
-            return DefinitionErrors(layout.error_nodes, layout.error_messages, layout.obstacle)
+            return DefinitionErrors(layout.error_nodes, layout.error_messages, layout.obstacles)
         end
         slot = code_slot
     end
     answer = ask_function_answer(bound, slot)
-    return DefinitionErrors(answer.error_nodes, answer.error_messages, answer.obstacle)
+    return DefinitionErrors(answer.error_nodes, answer.error_messages, answer.obstacles)
 end
 
 function count_errors(bound::BoundProgram, slot::Int, is_function::Bool)
@@ -788,10 +795,10 @@ struct ShownError
     message::String
 end
 
-# The errors of the definition in a slot. The lines are those of the text that an agent reads.
-function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
+# The errors of the definition in a slot. The lines are those of the text that an agent reads. `circles` keeps the names of the circles of functions that the messages name.
+function list_errors(bound::BoundProgram, circles::ShownCircles, slot::Int, is_function::Bool)
     if is_function && has_own_errors(bound.program, slot)
-        return show_exact_messages(bound, list_made_errors(bound, slot))
+        return show_exact_messages(bound, circles, list_made_errors(bound, slot))
     end
     found = ask_errors(bound, slot, is_function)
     nodes = found.nodes
@@ -806,17 +813,25 @@ function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
     if length(nodes) > 0 && thing != 0
         lines = find_shown_lines(bound, thing, nodes)
         for index in 1:length(nodes)
-            push!(errors, ShownError(show_name(bound, slot), lines[index], show_names(bound, messages[index])))
+            push!(errors, ShownError(show_name(bound, slot), lines[index], show_names(bound, show_circle_lists!(circles, bound, messages[index]))))
+            # Two errors at one node, such as those of two members of a union, have no order in the program, so they get the one of their texts.
+            place = index
+            while place > 1 && nodes[place - 1] == nodes[index] && is_before(errors[place].message, errors[place - 1].message)
+                moved = errors[place]
+                errors[place] = errors[place - 1]
+                errors[place - 1] = moved
+                place = place - 1
+            end
         end
     end
     return errors
 end
 
 # The messages about a code without a text, which stand at definitions.
-function show_exact_messages(bound::BoundProgram, messages::Vector{ExactMessage})
+function show_exact_messages(bound::BoundProgram, circles::ShownCircles, messages::Vector{ExactMessage})
     shown = ShownError[]
     for message in messages
-        push!(shown, ShownError(show_name(bound, message.slot), message.line, show_names(bound, message.message)))
+        push!(shown, ShownError(show_name(bound, message.slot), message.line, show_names(bound, show_circle_lists!(circles, bound, message.message))))
     end
     return shown
 end
@@ -832,31 +847,89 @@ function find_error_definition(program::Program, slot::Int)
     return get_shown_slot(program.names, slot)
 end
 
-# The definition whose error stops a function that is not valid. A slot that the compiler makes stands for the definition that blocks it. The call with the default
-# values at the end of `default f(Int)` can have an error that no definition on the way has. The walk then ends at the method with these default values: the way
-# has no other slot, or it comes back to a slot. A method that calls itself can be its own obstacle, and then the walk ends at a method without an error.
-function find_error_slot(bound::BoundProgram, slot::Int)
-    names = bound.program.names
-    visited = Int[]
-    while true
-        if is_exact_slot(names, slot) && count_errors(bound, slot, true) > 0
-            return find_error_definition(bound.program, slot)
+# The definitions whose errors stop a function that is not valid: each one where a walk from the function over the obstacles ends. A slot that the compiler makes stands for the definitions
+# that block it. The call with the default values at the end of `default f(Int)` can have an error that no definition on the way has. A walk without an error ends at the method with these
+# default values: the way has no other slot, or it comes back to a slot. A method that calls itself can be its own obstacle, and then the walk ends at a method without an error. Such an end
+# counts only when no walk comes to an error. `steps` has the steps of the walks before.
+function list_error_slots(bound::BoundProgram, steps::ErrorSteps, slot::Int)
+    found = Int[]
+    ends = Int[]
+    found_places = make_number_map()         # a call can have thousands of methods with an error
+    visited = make_number_map()
+    waiting = [slot]
+    while length(waiting) > 0
+        step = find_error_step!(steps, bound, pop!(waiting))
+        for definition in step.found
+            if find_value(found_places, definition) == 0
+                set_value!(found_places, definition, 1)
+                push!(found, definition)
+            end
         end
-        definition = find_answered_obstacle(bound.program, slot)
-        if definition != 0
-            slot = definition
+        for index in 1:length(step.definitions)
+            definition = step.definitions[index]
+            if find_value(visited, definition) != 0 || length(step.obstacles[index]) == 0
+                add_number!(ends, find_error_definition(bound.program, definition))
+            else
+                set_value!(visited, definition, 1)
+                for obstacle in step.obstacles[index]
+                    push!(waiting, obstacle)
+                end
+            end
         end
-        is_function = find_function_name(bound.program, slot) != 0
-        if has_number(visited, slot) || count_errors(bound, slot, is_function) > 0
-            return find_error_definition(bound.program, slot)
-        end
-        push!(visited, slot)
-        obstacle = ask_errors(bound, slot, is_function).obstacle
-        if obstacle == 0
-            return find_error_definition(bound.program, slot)
-        end
-        slot = obstacle
     end
+    if length(found) == 0
+        return ends
+    end
+    return found
+end
+
+# What a walk to the errors finds at a slot: the definitions with an error of their own, and each other definition with its obstacles.
+struct ErrorStep
+    found::Vector{Int}
+    definitions::Vector{Int}
+    obstacles::Vector{Vector{Int}}
+end
+
+# The steps of the walks of one search. Many functions can wait for the same methods, and each step reads the answers about its slot.
+struct ErrorSteps
+    places::NumberMap                        # the place of a slot in `steps`
+    steps::Vector{ErrorStep}
+end
+
+function make_error_steps()
+    return ErrorSteps(make_number_map(), ErrorStep[])
+end
+
+function find_error_step!(steps::ErrorSteps, bound::BoundProgram, slot::Int)
+    place = find_value(steps.places, slot)
+    if place == 0
+        push!(steps.steps, compute_error_step(bound, slot))
+        place = length(steps.steps)
+        set_value!(steps.places, slot, place)
+    end
+    return steps.steps[place]
+end
+
+function compute_error_step(bound::BoundProgram, slot::Int)
+    step = ErrorStep(Int[], Int[], Vector{Int}[])
+    if is_exact_slot(bound.program.names, slot) && count_errors(bound, slot, true) > 0
+        push!(step.found, find_error_definition(bound.program, slot))
+        return step
+    end
+    definitions = list_answered_obstacles(bound.program, slot)
+    if length(definitions) == 0
+        definitions = [slot]
+    end
+    for definition in definitions
+        errors = ask_errors(bound, definition, find_function_name(bound.program, definition) != 0)
+        if length(errors.nodes) > 0
+            push!(step.found, find_error_definition(bound.program, definition))
+        else
+            push!(step.definitions, definition)
+            push!(step.obstacles, errors.obstacles)
+        end
+    end
+    return step
 end
 
 # The functions that can not run, each with the definition whose error stops it. A function can not run when a run of it can reach a function that is
@@ -914,13 +987,16 @@ function compute_obstacles(bound::BoundProgram, faults::Vector{Fault})
     stopped_slots = Vector{Int}[]
     places = make_number_map()
     error_definitions = make_number_map()     # for a function with an error in its own text, the definition with this text
+    steps = make_error_steps()
     for index in 1:length(faults)
         fault = faults[index]
-        if fault.is_function
-            definition = own_definitions[index]
-            if !has_own_error[index]
-                definition = find_error_slot(bound, fault.slot)
-            end
+        reasons = Int[]
+        if fault.is_function && has_own_error[index]
+            reasons = [own_definitions[index]]
+        elseif fault.is_function
+            reasons = list_error_slots(bound, steps, fault.slot)
+        end
+        for definition in reasons
             place = find_value(places, definition)
             if place == 0
                 push!(definitions, definition)
@@ -984,11 +1060,12 @@ end
 
 # Add the errors of the slots that the compiler makes from a method, each one in the order of `make_error_key`. The own check of the method does not find them.
 function add_made_errors!(errors::Vector{ShownError}, bound::BoundProgram, method::Int)
+    circles = make_shown_circles()
     found = ShownError[]
     keys = String[]
     for fault in list_error_faults(bound)
         if fault.is_function && has_own_errors(bound.program, fault.slot) && find_message_definition(bound.program, fault.slot) == method
-            for error in list_errors(bound, fault.slot, true)
+            for error in list_errors(bound, circles, fault.slot, true)
                 push!(found, error)
                 push!(keys, make_error_key(error))
             end
@@ -1008,6 +1085,7 @@ end
 
 function list_program_faults(bound::BoundProgram)
     faults = list_faults(bound)
+    circles = make_shown_circles()
     errors = ShownError[]
     keys = String[]
     own_count = 0
@@ -1016,7 +1094,7 @@ function list_program_faults(bound::BoundProgram)
             own_count = own_count + 1
         end
         if fault.has_errors
-            for error in list_errors(bound, fault.slot, fault.is_function)
+            for error in list_errors(bound, circles, fault.slot, fault.is_function)
                 push!(errors, error)
                 push!(keys, make_error_key(error))
             end
@@ -1047,7 +1125,7 @@ function list_slot_warnings(bound::BoundProgram, callers::ExactCallers, slot::In
     warnings = ShownError[]
     thing = find_slot_thing(bound, slot)
     if is_exact_slot(bound.program.names, slot)
-        return show_exact_messages(bound, list_exact_warnings(bound, callers, slot))
+        return show_exact_messages(bound, make_shown_circles(), list_exact_warnings(bound, callers, slot))
     elseif thing == 0
         return warnings                      # a made slot, such as a call with keywords, has the warnings of its method, which the method names
     end
@@ -1222,20 +1300,20 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
     code_slot = find_thing_code(bound, index)
     # A constant has a check only when it is computed, a set of restrictions, a name for a type or a scoped value. The line of a function comes here only with a set.
     has_other_answer = !is_function && (ask(bound.program, ASK_LAYOUT, thing.slot) != "" || code_slot != 0)
-    obstacle = 0
+    obstacles = Int[]
     if code_slot != 0
         answer = ask_function_answer(bound, code_slot)
-        obstacle = answer.obstacle
+        obstacles = answer.obstacles
         write_open_field!(writer, "result", show_name(bound, answer.result_type))
         write_texts_field!(writer, "callers", show_sorted_names(bound, find_method_callers!(make_reached_lists(bound.program), code_slot).definitions))
     end
     if has_other_answer
-        obstacle = ask_errors(bound, thing.slot, false).obstacle
+        obstacles = ask_errors(bound, thing.slot, false).obstacles
     end
     write_key!(writer, "errors")
     open_list!(writer)
     if is_function || has_other_answer
-        errors = list_errors(bound, thing.slot, is_function)
+        errors = list_errors(bound, make_shown_circles(), thing.slot, is_function)
         if is_function
             tree = ask_tree(bound.program, thing.slot)
             if has_type_parameters(tree) || has_default_values(tree)
@@ -1250,5 +1328,9 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
         end
     end
     close_list!(writer)
-    write_open_field!(writer, "blocked_by", show_name(bound, obstacle))
+    blocking = Int[]
+    for obstacle in list_obstacle_definitions(bound.program, obstacles)
+        add_number!(blocking, get_shown_slot(bound.program.names, obstacle))
+    end
+    write_texts_field!(writer, "blocked_by", show_sorted_names(bound, blocking))
 end

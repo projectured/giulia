@@ -69,8 +69,8 @@ mutable struct FunctionChecker
     error_nodes::Vector{Int}
     error_messages::Vector{String}
     result_type::Int                         # 0 when it is not known
-    obstacle::Int                            # the first definition that gives this function no answer, or 0
-    obstacle_node::Int
+    obstacles::Vector{Int}                   # the definitions that give this function no answer: those of the first call or type that waits for one
+    obstacle_node::Int                       # and the node of this call or type
     blocked_nodes::Vector{Int}               # the calls that select a method in the run and wait for the general code of a method, which has an error or an obstacle
     blocking_codes::Vector{Int}              # and this code for each one
     field_nodes::Vector{Int}                 # the uses of fields that the binder or the printer must know about
@@ -132,7 +132,7 @@ mutable struct FunctionAnswer
     result_type::Int                         # 0 when the function has an error or an obstacle
     error_nodes::Vector{Int}
     error_messages::Vector{String}
-    obstacle::Int
+    obstacles::Vector{Int}                   # the definitions whose error stops this function, in no order
     called_slots::Vector{Int}
     code::FunctionCode
     field_nodes::Vector{Int}
@@ -141,6 +141,7 @@ mutable struct FunctionAnswer
     warning_messages::Vector{String}
     closures::Vector{String}                 # for each closure of a valid method, the answer to `ASK_CLOSURE`
     value_slots::Vector{Int}                 # the slots that its closures call, the slot `type Typeof {f}` of each function `f` that it has as a value, and the tree of a comparison `f`
+    circle::Vector{Int}                      # the methods of a circle of functions that wait for each other; only the answer of the first function of the circle has them
 end
 
 # The type that the function in a slot gives, or "" when an error hides it. `NO_FUNCTION` says that the slot has no function. A method with type parameters has
@@ -310,11 +311,24 @@ function has_type(program::Program, type::Int)::Bool
 end
 
 # The answer about the body of the function in a slot, as a text, or "" when there is none. It has no error of a rule that needs facts, so the
-# result type of a method and the calls of a method come from it, and the facts can read them.
+# result type of a method and the calls of a method come from it, and the facts can read them. The answer of the first function of a circle also keeps the methods of the circle.
 function compute_body(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
+    text = write_body_answer(program, slot)
+    circle = program.worker.circle
+    if length(circle) == 0 || circle[1] != slot || text == ""
+        return text
+    end
+    answer = read_function_answer(program, text)
+    answer.circle = program.worker.circle_methods
+    return write_function_answer(program, answer)
+end
+
+function write_body_answer(program::Program, slot::Int)
     if is_request_method(program.names, slot)
         return write_checked_request(program, slot)
+    elseif has_slot_start(program.names, slot, SELECT_SLOT_START)
+        return write_blocked_selection(program, slot)
     end
     tree = ask_tree(program, slot)
     if tree.kind != NODE_FUNCTION
@@ -350,8 +364,8 @@ function compute_function(program::Program, slot::Int)
     if program.worker.needed != 0 && length(program.worker.circle) > 0
         # The questions wait for each other, so the answer is that of the check in the circle.
         return compute_body(program, slot)
-    elseif program.worker.needed != 0 || body == ""
-        return ""
+    elseif program.worker.needed != 0 || body == "" || has_slot_start(program.names, slot, SELECT_SLOT_START)
+        return ""                            # a selection has only the list of what blocks it, and it is no function
     end
     function_name = find_function_name(program, slot)
     if function_name == NAME_PRECOMPILE
@@ -397,7 +411,7 @@ function compute_function(program::Program, slot::Int)
     elseif program.worker.needed == 0
         check_conditions!(checker)
     end
-    if program.worker.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+    if program.worker.needed == 0 && length(checker.error_nodes) == 0 && length(checker.obstacles) == 0
         if is_test
             check_test_effect!(checker)
         end
@@ -407,12 +421,12 @@ function compute_function(program::Program, slot::Int)
             check_declared_facts!(checker, is_test)
         end
     end
-    is_blocked = checker.obstacle == 0 && is_restricted && !is_layout_valid(ask_layout(program, get_function_set_slot(program.names, function_name)))
+    is_blocked = length(checker.obstacles) == 0 && is_restricted && !is_layout_valid(ask_layout(program, get_function_set_slot(program.names, function_name)))
     if is_blocked
         # An error in the line of the function stands there, and no method of the function can run before it is right.
-        checker.obstacle = get_function_set_slot(program.names, function_name)
+        push!(checker.obstacles, get_function_set_slot(program.names, function_name))
     end
-    if program.worker.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+    if program.worker.needed == 0 && length(checker.error_nodes) == 0 && length(checker.obstacles) == 0
         check_kept_facts!(checker)
     end
     if program.worker.needed != 0 && length(program.worker.circle) == 0
@@ -420,8 +434,8 @@ function compute_function(program::Program, slot::Int)
     elseif program.worker.needed != 0
         return body
     elseif is_blocked || length(checker.error_nodes) > error_count
-        answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
-                                checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[], checker.value_slots)
+        answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacles, checker.called_slots, make_function_code(),
+                                checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[], checker.value_slots, Int[])
         return write_function_answer(program, answer)
     elseif length(checker.warning_nodes) > warning_count
         answer = read_function_answer(program, body)
@@ -447,11 +461,11 @@ function write_general_function(program::Program, slot::Int, body::String)
         return body
     end
     answer = read_function_answer(program, body)
-    if answer.obstacle != 0
+    if length(answer.obstacles) > 0
         return body
     end
     answer.result_type = 0
-    answer.obstacle = set
+    answer.obstacles = [set]
     return write_function_answer(program, answer)
 end
 
@@ -528,28 +542,30 @@ function write_checker_answer(program::Program, slot::Int, checker::FunctionChec
     if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
     end
-    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
-                            checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[], checker.value_slots)
+    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacles, checker.called_slots, make_function_code(),
+                            checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[], checker.value_slots, Int[])
     if program.worker.needed != 0
-        answer.obstacle = 0
         answer.called_slots = Int[]
         answer.value_slots = Int[]
-        if has_slot_start(program.names, slot, LANGUAGE_SLOT_START) || has_slot_start(program.names, slot, SPREAD_SLOT_START)
-            answer.obstacle = find_circle_method(program)
-        else
+        if !has_slot_start(program.names, slot, LANGUAGE_SLOT_START) && !has_slot_start(program.names, slot, SPREAD_SLOT_START)
+            # The error of the circle belongs to the methods of the program, because an agent can edit only them. A method that the language makes keeps the functions that it waits for, and
+            # `list_blocking_methods` follows them.
+            answer.obstacles = Int[]
             add_circle_error!(checker)
         end
-    elseif length(checker.error_nodes) == 0 && checker.obstacle == 0
+    elseif length(checker.error_nodes) == 0 && length(checker.obstacles) == 0
         answer.result_type = checker.result_type
-        answer.code = write_function_code(checker, false)
-        answer.closures = list_closure_answers(checker)
+        if !checker.has_unknown_types
+            answer.code = write_function_code(checker, false)
+            answer.closures = list_closure_answers(checker)
+        end
     end
     return write_function_answer(program, answer)
 end
 
 # An answer that holds only the errors of a check.
 function make_answer_without_code(checker::FunctionChecker)
-    return FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
+    return FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacles, checker.called_slots, make_function_code(), Int[], Int[], Int[], String[], String[], Int[], Int[])
 end
 
 # The answer about a method of a macro. No macro runs, so its code has no check.
@@ -572,7 +588,7 @@ function write_function_answer(program::Program, answer::FunctionAnswer)
     bytes = UInt8[]
     append_name_field!(bytes, program, answer.result_type)
     append_errors!(bytes, answer.error_nodes, answer.error_messages)
-    append_name_field!(bytes, program, answer.obstacle)
+    append_name_fields!(bytes, program, answer.obstacles)
     append_name_fields!(bytes, program, answer.called_slots)
     append_name_fields!(bytes, program, answer.value_slots)
     append_field!(bytes, answer.code.constants)
@@ -596,6 +612,7 @@ function write_function_answer(program::Program, answer::FunctionAnswer)
     for closure in answer.closures
         append_field!(bytes, closure)
     end
+    append_name_fields!(bytes, program, answer.circle)
     return make_text(bytes)
 end
 
@@ -638,7 +655,7 @@ function make_field_use_reader(text::String)
     reader = TextReader(text, 1)
     skip_field!(reader)                      # the result type
     skip_fields!(reader, 2)                  # the errors
-    skip_field!(reader)                      # the obstacle
+    skip_fields!(reader, 1)                  # the obstacles
     skip_fields!(reader, 1)                  # the called slots
     skip_fields!(reader, 1)                  # the slots of values
     skip_field!(reader)                      # the three parts of the code
@@ -674,14 +691,14 @@ end
 # The answer in a text. The text is empty for a slot without a tree, such as the exact code of a method for a type with too many types inside each other. A function with an error
 # in another call names such a slot all the same, so each walk from a function to those that it calls can come to one. Its answer has no result type and no calls.
 function read_function_answer(program::Program, text::String)
-    answer = FunctionAnswer(0, Int[], String[], 0, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
+    answer = FunctionAnswer(0, Int[], String[], Int[], Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[], Int[])
     if text == ""
         return answer
     end
     reader = TextReader(text, 1)
     answer.result_type = read_name_field!(reader, program)
     read_errors!(reader, answer.error_nodes, answer.error_messages)
-    answer.obstacle = read_name_field!(reader, program)
+    read_name_fields!(reader, program, answer.obstacles)
     read_name_fields!(reader, program, answer.called_slots)
     read_name_fields!(reader, program, answer.value_slots)
     answer.code.constants = read_field!(reader)
@@ -705,6 +722,7 @@ function read_function_answer(program::Program, text::String)
     for index in 1:count
         push!(answer.closures, read_field!(reader))
     end
+    read_name_fields!(reader, program, answer.circle)
     return answer
 end
 
@@ -712,7 +730,7 @@ end
 struct FunctionCalls
     result_type::Int
     error_messages::Vector{String}
-    obstacle::Int
+    obstacles::Vector{Int}
     called_slots::Vector{Int}
     value_slots::Vector{Int}
 end
@@ -720,13 +738,14 @@ end
 # Read what stands before the code. The code can be long, and a walk from function to function needs only the calls and the errors.
 function read_function_calls(program::Program, text::String)
     if text == ""
-        return FunctionCalls(0, String[], 0, Int[], Int[])
+        return FunctionCalls(0, String[], Int[], Int[], Int[])
     end
     reader = TextReader(text, 1)
     result_type = read_name_field!(reader, program)
     messages = String[]
     read_errors!(reader, Int[], messages)
-    calls = FunctionCalls(result_type, messages, read_name_field!(reader, program), Int[], Int[])
+    calls = FunctionCalls(result_type, messages, Int[], Int[], Int[])
+    read_name_fields!(reader, program, calls.obstacles)
     read_name_fields!(reader, program, calls.called_slots)
     read_name_fields!(reader, program, calls.value_slots)
     return calls
@@ -736,13 +755,9 @@ end
 # code after them.
 function make_call_reader(text::String)
     reader = TextReader(text, 1)
-    skip_field!(reader)
-    count = read_number_field!(reader)
-    for index in 1:count
-        skip_field!(reader)
-        skip_field!(reader)
-    end
-    skip_field!(reader)
+    skip_field!(reader)                      # the result type
+    skip_fields!(reader, 2)                  # the errors
+    skip_fields!(reader, 1)                  # the obstacles
     return reader
 end
 
@@ -815,12 +830,12 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
         type = find_function_name(program, slot)
         closure_number = get_closure_number(program.names, type)
         closure_method = get_closure_method(program.names, type)
-    elseif has_unknown_types
-        # Each exact code of the method has closures of its own, so the types of the closures in the own check of the method are unknown types.
+    elseif has_unknown_types && !is_exact_slot(program.names, slot)
+        # Each exact code of the method has closures of its own, so the types of the closures in the own check of the method are unknown types. An exact slot with unknown types names them itself.
         closure_method = make_exact_slot(program.names, slot, [get_hidden_type(program.names)])
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Bool[], Int[], Int[], Layout[], Int[], Int[],
-                           String[], 0, 0, 0, Int[], Int[], Int[], Int[], is_request, 0, tree, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], Bool[], Bool[], Bool[], Node[], 0,
+                           String[], 0, Int[], 0, Int[], Int[], Int[], Int[], is_request, 0, tree, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], Bool[], Bool[], Bool[], Node[], 0,
                            CheckedClosure[], Int[], has_unknown_types, has_unknown_types, Int[], Int[], 0, Node[], false, StructStep[], Node[], Int[], true, Int[], CheckedLabel[], OpenLabel[], MixedValue[])
 end
 
@@ -832,7 +847,7 @@ function check_function(program::Program, slot::Int, tree::Node)
     if drops_written_type(program, slot, tree)
         drop_written_type!(tree)
     end
-    return check_tree(program, slot, tree, false, false)
+    return check_tree(program, slot, tree, false, has_unknown_struct(program, slot))
 end
 
 # The same for the code of a function or of a request, or for the own check of a method with type parameters.
@@ -1031,11 +1046,14 @@ function check_function_once!(checker::FunctionChecker)
     end
     add_early_variables!(checker, checker.base_scope)
     check_statements!(checker, tree.children[3])
+    if program.worker.round.number != 0 && tree.children[2].kind == NODE_NONE && needed_result == 0 && has_result(tree.children[3])
+        add_known_result!(checker)
+    end
     note_missed_labels!(checker)
     # Each result can be in code that never runs. Then each path ends with `error` or never ends.
     if checker.hides_types
         checker.result_type = hide_missing_type(checker, checker.result_type)
-    elseif checker.result_type == 0 && tree.children[2].kind == NODE_NONE && length(checker.error_nodes) == 0 && checker.obstacle == 0
+    elseif checker.result_type == 0 && tree.children[2].kind == NODE_NONE && length(checker.error_nodes) == 0 && length(checker.obstacles) == 0
         checker.result_type = NAME_NOTHING
     end
     check_result_conditions!(checker)
@@ -1064,19 +1082,23 @@ function check_open_places!(checker::FunctionChecker, tree::Node)
     program = checker.program
     names = program.names
     count = length(get_slot_types(names, get_positional_slot(names, checker.slot)))
-    below = 0
+    below = Int[]                            # the types of the last argument that has such a type
     for index in 1:count
         type = checker.argument_types[index]
+        found = Int[]
         if type != 0
             for member in get_member_types(names, type)
                 is_own_array = !is_array_type(names, member) && is_subtype(program, member, NAME_ABSTRACT_ARRAY)
                 if is_own_type(names, member) && find_supertype_of_language(program, member) != 0 || is_own_array && compares_arrays(tree.name)
-                    below = member
+                    push!(found, member)
                 end
             end
         end
+        if length(found) > 0
+            below = found
+        end
     end
-    if below == 0
+    if length(below) == 0
         return
     end
     writes_value = tree.name == NAME_WRITE || is_shown_name(tree.name)
@@ -1087,16 +1109,19 @@ function check_open_places!(checker::FunctionChecker, tree::Node)
         argument = tree.children[1].children[index]
         type = checker.argument_types[index]
         if type != 0 && is_open_type(program, type) && !is_abstract_array_type(names, type) && (is_union_type(names, type) || !is_own_type(names, type))
-            supertype = find_supertype_of_language(program, below)
-            if supertype == 0
-                supertype = NAME_ABSTRACT_ARRAY
+            texts = String[]
+            for member in below
+                supertype = find_supertype_of_language(program, member)
+                if supertype == 0
+                    supertype = NAME_ABSTRACT_ARRAY
+                end
+                push!(texts, combine_texts([" for the types below ", get_text(names, supertype), ", and ", get_text(names, member), " is one"]))
             end
             shown_name = make_number_text(index)     # an argument such as `::Any` has no name
             if get_argument(argument).name != 0
                 shown_name = get_text(names, get_argument(argument).name)
             end
-            add_check_error!(checker, argument, combine_texts(["Julia has methods of `", get_method_name(names, tree.name), "` for the types below ",
-                get_text(names, supertype), ", and ", get_text(names, below), " is one, so the argument ",
+            add_check_error!(checker, argument, combine_texts(["Julia has methods of `", get_method_name(names, tree.name), "`", make_shown_list(texts, ", and"), ", so the argument ",
                 shown_name, " needs an exact type or an abstract type of the program, it has ", get_text(names, type)]))
         end
     end
@@ -1324,78 +1349,46 @@ function get_method_text(checker::FunctionChecker)
     return get_text(names, get_shown_method(names, get_positional_slot(names, checker.slot)))
 end
 
-# The next method of the program in `program.worker.circle`, for a method that the language makes, such as `language <(Color, Color)`. The error of the circle
-# belongs to the methods of the program, because an agent can edit only them.
-function find_circle_method(program::Program)
-    for index in 2:length(program.worker.circle)
-        if !has_slot_start(program.names, program.worker.circle[index], LANGUAGE_SLOT_START) && !has_slot_start(program.names, program.worker.circle[index], SPREAD_SLOT_START)
-            return program.worker.circle[index]
-        end
-    end
-    return 0
+# The other methods of the circle in `Worker.circle`, for the message about the method `own`. The list can have thousands of methods, and each of them has such a message. So only the
+# answer of the first function of the circle keeps the list (`compute_body`), and the message names this function.
+function make_circle_list(program::Program, own::Int)
+    return combine_texts([CIRCLE_MARK, get_text(program.names, program.worker.circle[1]), ENTRY_MARK, get_text(program.names, own), LIST_END_MARK])
 end
 
-# The slots of a list as an error names them, with a comma between them.
-function join_slots(names::TextTable, slots::Vector{Int})
-    texts = String[]
-    for slot in slots
-        push!(texts, get_text(names, get_written_call(names, slot)))
-    end
-    return join_texts(texts, ", ")
-end
-
-# Whether a method takes a value whose type names a closure of the method `owner`. An exact code has this type behind its arguments, as in
-# `apply(Any) where {Closure {1, f(Int)}}`.
-function takes_closure_of(names::TextTable, slot::Int, owner::Int)
-    types = get_slot_types(names, slot)
-    for type in get_exact_types(names, slot)
-        push!(types, type)
-    end
-    for type in types
-        if type != 0 && names_closure_of(names, type, owner)
-            return true
-        end
-    end
-    return false
-end
-
-# Say that the functions in `program.worker.circle` wait for each other. The error is at the call that closes the circle for this function,
+# Say that the functions in `Worker.circle` wait for each other. The error is at the first call of this function whose type waits for the circle,
 # and it goes between the other errors in the order of the nodes.
 #
 # The variables of a closure come from the check of the whole method around it, also when this method has a written result type. So a method that takes the closure
 # waits for the method around it, and only a written result type of the method that takes it ends the circle.
 function add_circle_error!(checker::FunctionChecker)
     program = checker.program
-    own = get_shown_method(program.names, get_positional_slot(program.names, checker.slot))
-    methods = Int[]
+    names = program.names
+    methods = program.worker.circle_methods
+    own = get_shown_method(names, get_positional_slot(names, checker.slot))
+    has_others = length(methods) > 1 || length(methods) == 1 && methods[1] != own
     takers = Int[]                           # the methods that take a closure of this method
-    for index in 2:length(program.worker.circle)
-        slot = program.worker.circle[index]
-        method = get_shown_method(program.names, get_positional_slot(program.names, slot))
-        if method != own && !has_number(methods, method)
-            push!(methods, method)
+    for taker in program.worker.closure_takers
+        if taker.owner == checker.closure_method && taker.method != own
+            add_number!(takers, taker.method)
         end
-        if method != own && !has_number(takers, method) && takes_closure_of(program.names, slot, checker.closure_method)
-            push!(takers, method)
-        end
-    end
-    if length(takers) == 0 && checker.tree.children[2].kind != NODE_NONE
-        takers = methods                     # nothing but a closure makes another method wait for a method with a written result type
     end
     message = combine_texts([get_method_text(checker), " calls itself and has no written result type"])
-    if has_slot_start(program.names, checker.slot, CONSTANT_SLOT_START)
+    if has_slot_start(names, checker.slot, CONSTANT_SLOT_START)
         message = combine_texts(["the constant ", get_method_text(checker), " needs itself and has no written type"])
-        if length(methods) > 0
-            message = combine_texts(["the constant ", get_method_text(checker), " needs itself through ", join_slots(program.names, methods), ", and none of them has a written type"])
+        if has_others
+            message = combine_texts(["the constant ", get_method_text(checker), " needs itself through ", make_circle_list(program, own), ", and none of them has a written type"])
         end
     elseif length(takers) > 0
-        message = combine_texts([get_method_text(checker), " gives a closure of its own to ", join_slots(program.names, takers), ", which needs a written result type"])
-        if find_function_name(program, takers[1]) == NAME_ITERATE
-            message = combine_texts([message, "; a list from a rule needs its brackets here, as in `for y in [x + 1 for x in items]`"])
+        texts = String[]
+        for taker in takers
+            push!(texts, get_text(names, get_written_call(names, taker)))
         end
-    elseif length(methods) > 0
-        message = combine_texts([get_method_text(checker), " calls itself through ", join_slots(program.names, methods),
-                                 ", and none of them has a written result type"])
+        message = combine_texts([get_method_text(checker), " gives a closure of its own to ", make_short_list(texts, ", "), ", which needs a written result type"])
+    elseif has_others && checker.tree.children[2].kind != NODE_NONE
+        # Nothing but a closure makes another method wait for a method with a written result type.
+        message = combine_texts([get_method_text(checker), " gives a closure of its own to ", make_circle_list(program, own), ", which needs a written result type"])
+    elseif has_others
+        message = combine_texts([get_method_text(checker), " calls itself through ", make_circle_list(program, own), ", and none of them has a written result type"])
     end
     push!(checker.error_nodes, checker.obstacle_node)
     push!(checker.error_messages, message)
@@ -1409,19 +1402,48 @@ function add_circle_error!(checker::FunctionChecker)
     checker.error_messages[place] = message
 end
 
-# The obstacle is a definition: for a slot that the compiler makes, the definition that blocks it. While a function waits for an answer, the compiler
-# checks it again later, so the slot stays.
-function set_obstacle!(checker::FunctionChecker, slot::Int, node::Node)
+# The call or the type at a node waits for a slot without an answer. An obstacle is a definition: for a slot that the compiler makes, the definitions that block it. The
+# lines of a function have an order, so only its first such node counts. The methods of a call and the members of a union have none, so the function names each one that this node
+# waits for, and so does a made tree whose calls stand for the methods of one call. While a function waits for an answer, the compiler checks it again later, so the slot stays.
+function add_obstacle!(checker::FunctionChecker, slot::Int, node::Node)
+    add_obstacles!(checker, [slot], node)
+end
+
+function add_obstacles!(checker::FunctionChecker, slots::Vector{Int}, node::Node)
     program = checker.program
-    if checker.obstacle == 0 && !(checker.hides_types && find_unknown_name(get_text(program.names, slot), 1) != 0)
+    has_each = stands_for_one_call(checker)
+    if length(checker.obstacles) > 0 && checker.obstacle_node != node.number && !has_each
+        return
+    end
+    circle_count = length(program.worker.circle)
+    known = make_number_map()                # a call can have thousands of methods
+    for obstacle in checker.obstacles
+        set_value!(known, obstacle, 1)
+    end
+    for slot in slots
+        if checker.hides_types && find_unknown_name(get_text(program.names, slot), 1) != 0
+            continue
+        end
+        if length(checker.obstacles) == 0
+            checker.obstacle_node = node.number
+        end
+        if has_each && circle_count > 0 && find_value(program.worker.circle_places, slot) == 0
+            # In a circle, whether this method has its answer depends on the order of the work.
+            continue
+        end
+        definitions = Int[]
         if program.worker.needed == 0
-            definition = find_blocking_method(program, slot)
-            if definition != 0
-                slot = definition
+            definitions = list_blocking_methods(program, slot)
+        end
+        if length(definitions) == 0
+            definitions = [slot]
+        end
+        for definition in definitions
+            if find_value(known, definition) == 0
+                set_value!(known, definition, 1)
+                push!(checker.obstacles, definition)
             end
         end
-        checker.obstacle = slot
-        checker.obstacle_node = node.number
     end
 end
 
@@ -1515,13 +1537,13 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         return type
     elseif !is_closure_type(names, type) && !has_layout(program, type) && !is_abstract_type(program, type)
         if is_type_name(ask_tree(program, type))
-            set_obstacle!(checker, type, node)
+            add_obstacle!(checker, type, node)
         else
             add_check_error!(checker, node, describe_missing_thing(program, type, "there is no type ", "type"))
         end
         return 0
     elseif !is_layout_valid(get_layout!(checker, type))
-        set_obstacle!(checker, type, node)
+        add_obstacle!(checker, type, node)
         return 0
     end
     return type
@@ -1566,7 +1588,9 @@ function find_braces_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         add_check_error!(checker, node, combine_texts([get_text(names, type), " has no value: ", layout.error_messages[1]]))
         return 0
     elseif !is_layout_valid(layout)
-        set_obstacle!(checker, layout.obstacle, node)
+        for obstacle in layout.obstacles
+            add_obstacle!(checker, obstacle, node)
+        end
         return 0
     end
     return type
@@ -2211,6 +2235,22 @@ function has_no_pass(checker::FunctionChecker, loop::Node)
     return false
 end
 
+# Whether the first call of `iterate` of a loop of a list from a rule, or of a loop in it, never comes back.
+function has_loop_without_start(loop::Node)
+    node = loop
+    while node.kind == NODE_FOR || node.kind == NODE_IF
+        if has_iteration(node) && get_iteration(node).children[ITERATION_START].kind == NODE_CALL
+            return true
+        end
+        statements = node.children[2].children
+        if length(statements) == 0
+            return false
+        end
+        node = statements[length(statements)]
+    end
+    return false
+end
+
 # Check a block of a `try`. Return whether a path reaches its end.
 function check_scope!(checker::FunctionChecker, block::Node)::Bool
     variable_count = length(checker.variables)
@@ -2629,8 +2669,8 @@ function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
                 return true                        # the run process compares them
             end
             return is_run_type(checker, type) || is_run_type(checker, other) || is_same == (type == other)
-        elseif runs_exact_code(checker) && node.children[1].kind == NODE_SYMBOL && node.children[2].kind == NODE_SYMBOL
-            # In the code of a property method for one name, the name is a symbol.
+        elseif node.children[1].kind == NODE_SYMBOL && node.children[2].kind == NODE_SYMBOL && (runs_exact_code(checker) || has_unknown_struct(checker.program, checker.slot))
+            # In the code of a property method for one name, the name is a symbol, also when the struct has an unknown type.
             return is_same == (node.children[1].name == node.children[2].name)
         end
     elseif node.name == NAME_HASFIELD && runs_exact_code(checker) && node.children[2].kind == NODE_FIELD_NAME && node.type == NAME_BOOL &&
@@ -3413,6 +3453,27 @@ function check_result!(checker::FunctionChecker, node::Node)
     end
 end
 
+# The result type of a function of a circle only grows from round to round, so it has the values of the round before too.
+function add_known_result!(checker::FunctionChecker)
+    known = find_known_result!(checker.program, checker.slot)
+    if known == 0
+        return
+    elseif checker.result_type == 0
+        checker.result_type = known
+    else
+        if known == NAME_ANY && checker.result_type != NAME_ANY && !checker.hides_types && !is_late_round(checker.program.worker.round.number)
+            add_ordered_warning!(checker, checker.tree.number, describe_growing_result(get_method_text(checker)))
+        end
+        checker.result_type = join_value_types(checker, known, checker.result_type)
+        give_mixed_type!(checker, checker.tree, 0, 0, checker.result_type)
+    end
+end
+
+# The message about a function whose result type only the last round of a circle that grows gives (`LAST_GROWING_ROUND`): its own results do not give `Any`.
+function describe_growing_result(name::String)
+    return combine_texts([name, " gives a larger type each time that it calls itself, so its result type is Any; write a result type behind its arguments"])
+end
+
 # The start of the message about a result of another type than the written one, or than the results before it.
 function describe_two_results(checker::FunctionChecker, node::Node, type::Int)
     names = checker.program.names
@@ -3939,7 +4000,7 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         add_check_error!(checker, node, combine_texts([name, " is a scoped value; `", name, "[]` is its value"]))
         return 0
     elseif is_type_name(constant)
-        set_obstacle!(checker, node.name, node)
+        add_obstacle!(checker, node.name, node)
         return 0
     elseif is_computed_constant(constant)
         return find_constant_type!(checker, node)
@@ -4252,13 +4313,13 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
             found = place_child!(checker, added, 1, found, element)
             check_placed_value!(checker, get_unplaced_value(added.children[1]), found, element, "this list")
         end
-    elseif has_stop(loop) && found == 0
-        # Each pass stops. Without a pass, the list is a `Union{}[]` in Julia, which the language does not have, so this value never comes (`write_list_rule!`).
+    elseif found == 0 && (has_stop(loop) || is_unseen && has_loop_without_start(loop))
+        # Each pass stops, or the first call of `iterate` never comes back. Without a pass, the list is a `Union{}[]` in Julia, which the language does not have, so this value never comes (`write_list_rule!`).
         checker.variable_types[variable] = get_vector_type(names, NAME_ANY)
         return NEVER
     elseif is_unseen && has_no_pass(checker, loop)
         element = make_union_type(names, Int[])
-    elseif is_unseen && length(checker.error_nodes) == count && checker.obstacle == 0 && !checker.has_unknown_types && length(checker.never_calls) == never_count
+    elseif is_unseen && length(checker.error_nodes) == count && length(checker.obstacles) == 0 && !checker.has_unknown_types && length(checker.never_calls) == never_count
         add_check_error!(checker, node, "no pass of this list gives an element; write the type of the elements before the `[`, as in `Int[x + 1 for x in items]`")
     elseif found != 0 && !is_function_type(names, found) && !is_exact_type(program, found) && !is_empty_union(names, found)
         # The passes put the elements into an `Any[]`, and behind them the run process makes the list with the nearest type of the elements.
@@ -4460,9 +4521,16 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
                 add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, slot), ", and Julia needs one for ", values,
                     get_text(names, supertype), "; write `", get_method_name(names, name), "`"]))
                 return 0
-            elseif name == NAME_HASH && find_own_equality(program, types[1]) != 0
-                add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, slot), ", and two equal values need one hash: the program has the method ",
-                    get_text(names, get_shown_method(names, find_own_equality(program, types[1]))), "; write `Base.hash`, which uses only what this method compares"]))
+            elseif name == NAME_HASH && length(list_own_equalities(program, types[1])) > 0
+                texts = String[]
+                for method in list_own_equalities(program, types[1])
+                    push!(texts, get_text(names, get_shown_method(names, method)))
+                end
+                message = combine_texts([" the method ", texts[1], "; write `Base.hash`, which uses only what this method compares"])
+                if length(texts) > 1
+                    message = combine_texts([" the methods ", make_shown_list(texts, " and "), "; write `Base.hash`, which uses only what these methods compare"])
+                end
+                add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, slot), ", and two equal values need one hash: the program has", message]))
                 return 0
             end
             return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, slot))
@@ -4477,7 +4545,7 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
     elseif has_slot_start(names, method, LANGUAGE_SLOT_START)
         return NO_METHOD
     elseif is_ambiguous_for_array(program, slot, method)
-        add_ambiguous_method!(checker, node, slot, method)
+        add_ambiguous_methods!(checker, node, slot, [method])
         return 0
     end
     return find_method_result_type!(checker, node, method)
@@ -4512,7 +4580,7 @@ function add_missing_method!(checker::FunctionChecker, node::Node, slot::Int, ty
         end
     end
     if length(texts) > 0
-        add_check_error!(checker, node, combine_texts(["there is no ", get_text(names, slot), "; the methods for these values are ", join_texts(texts, ", ")]))
+        add_check_error!(checker, node, combine_texts(["there is no ", get_text(names, slot), "; the methods for these values are ", make_shown_list(texts, ", ")]))
     end
     return length(texts) > 0
 end
@@ -4580,18 +4648,26 @@ end
 
 # Refuse a call that Julia finds ambiguous for an array, because it has its own method for each one. Return whether there is no such method of the program.
 function check_ambiguous_method!(checker::FunctionChecker, node::Node, slot::Int)
-    ambiguous = find_ambiguous_method(checker.program, slot)
-    if ambiguous != 0
-        add_ambiguous_method!(checker, node, slot, ambiguous)
+    ambiguous = list_ambiguous_methods(checker.program, slot)
+    if length(ambiguous) > 0
+        add_ambiguous_methods!(checker, node, slot, ambiguous)
     end
-    return ambiguous == 0
+    return length(ambiguous) == 0
 end
 
-function add_ambiguous_method!(checker::FunctionChecker, node::Node, slot::Int, method::Int)
+function add_ambiguous_methods!(checker::FunctionChecker, node::Node, slot::Int, methods::Vector{Int})
     names = checker.program.names
+    texts = String[]
+    for method in methods
+        push!(texts, get_text(names, method))
+    end
+    verb = " takes"
+    if length(texts) > 1
+        verb = " take"
+    end
     add_check_error!(checker, node, combine_texts(["Julia has a method of `", get_text(names, find_function_name(checker.program, slot)), "` for each array, and it finds the call ",
-        get_text(names, get_shown_call(names, slot)), " ambiguous for an array, because ", get_text(names, method),
-        " takes other values too; write a method for arrays only, or give the first argument a type that holds no array"]))
+        get_text(names, get_shown_call(names, slot)), " ambiguous for an array, because ", make_shown_list(texts, " and "), verb,
+        " other values too; write a method for arrays only, or give the first argument a type that holds no array"]))
 end
 
 # Whether the array or the index of a call that is an instruction has an open type. The new value of an element is the second value of `push!` and `setindex!`.
@@ -5620,12 +5696,12 @@ function find_slot_call_type!(checker::FunctionChecker, node::Node)
     add_call!(checker, node, node.name)
     if has_slot_start(program.names, node.name, METHODS_SLOT_START)
         return NAME_METHOD_ERROR
-    elseif checker.obstacle != 0
+    elseif asks_no_other_call(checker)
         return 0
     end
-    result = ask(program, ASK_RESULT_TYPE, node.name)
+    result = ask_call_result(checker, node.name)
     if result == ""
-        set_obstacle!(checker, node.name, node)
+        add_obstacle!(checker, node.name, node)
         return 0
     elseif result == NEVER_RESULT || is_call_error(result)
         return NEVER                             # a method that does not take the keywords throws, and the caller of the made code has the error
@@ -5694,7 +5770,7 @@ end
 function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     select = make_selection_slot(program.names, SELECT_SLOT_START, call)
-    if checker.obstacle != 0
+    if asks_no_other_call(checker)
         if !has_possible_method(program, call)
             add_missing_function!(checker, node, get_positional_slot(program.names, get_shown_call(program.names, call)))
         else
@@ -5702,7 +5778,7 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
         end
         return 0
     end
-    result = ask(program, ASK_RESULT_TYPE, select)
+    result = ask_call_result(checker, select)
     if result == NO_FUNCTION
         add_missing_function!(checker, node, get_positional_slot(program.names, get_shown_call(program.names, call)))
         return 0
@@ -5715,15 +5791,7 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     end
     add_call!(checker, node, select)
     if result == ""
-        # Also a call that gets an error here can close a circle, and its node is the place of the error of the circle.
-        obstacle = find_select_obstacle(program, call, select)
-        set_obstacle!(checker, obstacle, node)
-        if is_general_code(program.names, obstacle)
-            # The selection has no code that names the general code, and the servers find the error of this code by its slot.
-            add_slot!(checker, obstacle)
-            push!(checker.blocked_nodes, node.number)
-            push!(checker.blocking_codes, obstacle)
-        end
+        add_select_obstacles!(checker, node, call, select)
     end
     add_winner_warning!(checker, node, call, "the call ")
     if result == ""
@@ -5743,7 +5811,7 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     return find_type!(checker, type, node)
 end
 
-# A warning at a call with values of open types, or at a `hasmethod` that the run process answers, when a list of types that its values can have fits
+# A warning at a call with values of open types, or at a `hasmethod` that the run process answers, when some lists of types that its values can have fit
 # two methods and none of them accepts fewer types. The run stops for such values, so the agent reads the warning before a test runs into it.
 function add_winner_warning!(checker::FunctionChecker, node::Node, call::Int, start::String)
     program = checker.program
@@ -5752,50 +5820,176 @@ function add_winner_warning!(checker::FunctionChecker, node::Node, call::Int, st
     if found == ""
         return
     end
-    slot = get_number!(names, found)
-    texts = String[]
-    for method in ask_selected_methods(program, slot)
-        push!(texts, get_text(names, get_shown_method(names, method)))
-    end
-    text = get_text(names, get_positional_slot(names, slot))
+    message = combine_texts([start, get_text(names, get_shown_call(names, call))])
     push!(checker.warning_nodes, node.number)
-    push!(checker.warning_messages, combine_texts([start, get_text(names, get_shown_call(names, call)), " fits ", join_texts(texts, " and "), " for values of the types ",
-        get_text_part(text, find_slot_byte(text, 40), ncodeunits(text)), ", and none of them accepts fewer types, so the run stops for them; ",
-        "write a method for ", text, ", or make one of them narrower"]))
+    if found == TOO_MANY_LISTS
+        push!(checker.warning_messages, combine_texts([message, " can have more than ", make_number_text(MEET_LIST_LIMIT), " lists of types that fit two methods, and the compiler did not look at each of ",
+            "them; the run stops for a list when none of its methods accepts fewer types"]))
+        return
+    end
+    slots = read_lines(program, found)
+    texts = String[]
+    for slot in slots
+        methods = String[]
+        for method in ask_selected_methods(program, slot)
+            push!(methods, get_text(names, get_shown_method(names, method)))
+        end
+        text = get_text(names, get_positional_slot(names, slot))
+        push!(texts, combine_texts([make_shown_list(methods, " and "), " for values of the types ", get_text_part(text, find_slot_byte(text, 40), ncodeunits(text))]))
+    end
+    advice = "write a method for each of these lists of types, or make one of the methods narrower"
+    if length(slots) == 1
+        advice = combine_texts(["write a method for ", get_text(names, get_positional_slot(names, slots[1])), ", or make one of them narrower"])
+    end
+    push!(checker.warning_messages, combine_texts([message, " fits ", make_short_list(texts, ", "), ", and none of them accepts fewer types, so the run stops for them; ", advice]))
 end
 
-# The method or the tree of a comparison that hides the result type of a call with open values, or the slot of the call while a method waits for an answer. The one that hides the
-# type of `a == b` hides that of `isequal(a, b)`, which calls it. In a circle, no other check follows, so the obstacle is a method, first one of the circle: the slot of the call has
-# no definition, and nobody can read an error there.
-function find_select_obstacle(program::Program, call::Int, select::Int)::Int
+# Add what blocks a call with open values, whose methods hide its result type. The answer about the selection has the list of them (`write_blocked_selection`), and the slot of the selection
+# stands for this list here: thousands of callers can call a function with hundreds of methods, and each caller reads only the general codes. A function in a circle names the methods of the
+# circle itself. So does the check of a method with type parameters for a call with a type that it does not know, because no other function has the slot of such a call.
+# Also a call that gets an error here can close a circle, and its node is the place of the error of the circle.
+function add_select_obstacles!(checker::FunctionChecker, node::Node, call::Int, select::Int)
+    program = checker.program
+    text = ""
+    if program.worker.needed == 0 && (!checker.hides_types || find_unknown_name(get_text(program.names, select), 1) == 0)
+        text = ask(program, ASK_BODY, select)
+    end
+    obstacles = [select]
+    codes = Int[]
+    if text != ""
+        read_name_fields!(make_call_reader(text), program, codes)
+    else
+        obstacles = list_select_obstacles(program, call, select)
+        codes = list_general_codes(program.names, obstacles)
+    end
+    add_obstacles!(checker, obstacles, node)
+    for code in codes
+        # The selection has no code that names the general code, and the servers find the error of this code by its slot.
+        add_slot!(checker, code)
+        push!(checker.blocked_nodes, node.number)
+        push!(checker.blocking_codes, code)
+    end
+end
+
+function list_general_codes(names::TextTable, slots::Vector{Int})
+    codes = Int[]
+    for slot in slots
+        if is_general_code(names, slot)
+            push!(codes, slot)
+        end
+    end
+    return codes
+end
+
+# The answer about `select f(T)` when methods with an error hide the result type of the call: the definitions that block it as its obstacles, and the general codes that do as the slots that it
+# calls. It is "" for each other selection, and for one that only waits for itself.
+function write_blocked_selection(program::Program, select::Int)
+    result = ask(program, ASK_RESULT_TYPE, select)
+    if program.worker.needed != 0 || result != ""
+        return ""
+    end
+    slots = list_select_obstacles(program, get_inner_slot(program.names, select), select)
+    obstacles = Int[]
+    known = make_number_map()                # a call can have thousands of methods
+    for slot in slots
+        definitions = list_blocking_methods(program, slot)
+        if program.worker.needed != 0 || slot == select
+            return ""
+        elseif length(definitions) == 0
+            definitions = [slot]
+        end
+        for definition in definitions
+            if find_value(known, definition) == 0
+                set_value!(known, definition, 1)
+                push!(obstacles, definition)
+            end
+        end
+    end
+    return write_function_answer(program, FunctionAnswer(0, Int[], String[], obstacles, list_general_codes(program.names, slots), make_function_code(), Int[], Int[], Int[], String[], String[],
+                                                         Int[], Int[]))
+end
+
+# The definitions that the obstacles in an answer name. The slot of a selection stands for the obstacles in its own answer, and one of these can be the slot of another selection.
+function list_obstacle_definitions(program::Program, obstacles::Vector{Int})::Vector{Int}
+    definitions = Int[]
+    known = make_number_map()
+    waiting = Int[]
+    push_reversed!(waiting, obstacles)
+    while length(waiting) > 0
+        obstacle = pop!(waiting)
+        if find_value(known, obstacle) != 0
+            continue
+        end
+        set_value!(known, obstacle, 1)
+        others = Int[]
+        if has_slot_start(program.names, obstacle, SELECT_SLOT_START)
+            others = list_selection_obstacles(program, obstacle)
+        end
+        if length(others) == 0
+            push!(definitions, obstacle)
+        end
+        push_reversed!(waiting, others)
+    end
+    return definitions
+end
+
+# The obstacles in the answer about a selection. A reader of the answers stands outside of the questions, so the answer can wait for its first reader.
+function list_selection_obstacles(program::Program, select::Int)
+    if length(program.worker.open_reads) == 0
+        find_answer!(program, get_question!(program, ASK_BODY, select))
+    end
+    text = ask(program, ASK_BODY, select)
+    if text == ""
+        return Int[]
+    end
+    return read_function_answer(program, text).obstacles
+end
+
+function push_reversed!(numbers::Vector{Int}, others::Vector{Int})
+    for index in 1:length(others)
+        push!(numbers, others[length(others) + 1 - index])
+    end
+end
+
+# The methods that hide the result type of a call with open values, or the tree of a comparison that does, or the slot of the call while a method waits for an answer. Those that hide the
+# type of `a == b` hide that of `isequal(a, b)`, which calls it. In a circle, no other check follows, so the obstacles are the methods of the circle: the slot of the call has
+# no definition, and nobody can read an error there. The numbers of the things give the order of the methods, so the list has each one.
+function list_select_obstacles(program::Program, call::Int, select::Int)::Vector{Int}
+    obstacles = Int[]
     if program.worker.needed != 0
         methods = find_possible_methods(program, call)
         if length(program.worker.circle) == 0 || length(methods) == 0
-            return select
+            return [select]
         end
         for method in methods
-            if has_number(program.worker.circle, method)
-                return method
+            if find_value(program.worker.circle_places, method) != 0
+                push!(obstacles, method)
             end
         end
-        return methods[1]
+        if length(obstacles) == 0
+            return methods
+        end
+        return obstacles
     end
     equality = find_called_equality(program, call)
     if equality != 0 && ask(program, ASK_RESULT_TYPE, equality) == ""
-        return find_select_obstacle(program, get_inner_slot(program.names, equality), equality)
+        return list_select_obstacles(program, get_inner_slot(program.names, equality), equality)
     end
-    question = find_hash_obstacle(program, call)
-    if question != 0
-        return question
+    obstacles = list_hash_obstacles(program, call)
+    if length(obstacles) > 0
+        return obstacles
     end
     tree = find_open_tree(program, call)
     if tree != 0 && ask_tree_result(program, call, tree) == ""
-        return tree
+        return [tree]
     end
     for method in find_possible_codes(program, call)
         if ask(program, ASK_RESULT_TYPE, method) == ""
-            return method
+            push!(obstacles, method)
         end
+    end
+    if length(obstacles) > 0
+        return obstacles
     end
     # Each code has a result type, but the selection waited for the own check of a method with type parameters. The error of the circle is at this method.
     for method in find_possible_codes(program, call)
@@ -5803,13 +5997,16 @@ function find_select_obstacle(program::Program, call::Int, select::Int)::Int
         if definition != 0 && definition != method && ask_tree(program, definition).children[2].kind == NODE_NONE
             text = ask(program, ASK_BODY, definition)
             if program.worker.needed != 0
-                return select
+                return [select]
             elseif text != "" && !is_valid_answer(text)
-                return definition
+                add_number!(obstacles, definition)
             end
         end
     end
-    return select
+    if length(obstacles) == 0
+        return [select]
+    end
+    return obstacles
 end
 
 # The type of a call of a function of the language that takes methods of a program, such as `length(x)` and `Int(x)`.
@@ -6746,12 +6943,31 @@ function find_address_conversion_type!(checker::FunctionChecker, node::Node)
     return find_type!(checker, node.name, node)
 end
 
+# Whether the calls of a function stand for the methods that one call can select, as those in the made tree of a call with a list (`ListCall.gl`). The numbers of the things give the order
+# of two such methods.
+function stands_for_one_call(checker::FunctionChecker)::Bool
+    return is_in_list_tree(checker) || is_in_certain_tree(checker)
+end
+
+# Whether a function asks for no other result type. The lines of a function have an order, so after its first obstacle it waits for no other call. A made tree waits for each of its calls.
+function asks_no_other_call(checker::FunctionChecker)::Bool
+    return length(checker.obstacles) > 0 && !stands_for_one_call(checker)
+end
+
+# The answer about the result type of the function that a call calls. A made tree also asks for it after a missing answer, so a circle has each of the methods.
+function ask_call_result(checker::FunctionChecker, slot::Int)::String
+    program = checker.program
+    if program.worker.needed != 0 && stands_for_one_call(checker)
+        return ask_also(program, ASK_RESULT_TYPE, slot)
+    end
+    return ask(program, ASK_RESULT_TYPE, slot)
+end
+
 # A call calls the method with the types of its slot when there is one, and else the method that the selection gives. So a new method
-# changes only the calls where it wins. After its first obstacle, a function asks for no other result type. So a function waits for one
-# other function at most.
+# changes only the calls where it wins.
 function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
     program = checker.program
-    if checker.obstacle != 0
+    if asks_no_other_call(checker)
         method = slot
         if !has_number(ask_methods(program, node.name), slot) || ask(program, ASK_SIGNATURE, slot) != ""
             method = select_method!(checker, node, slot)
@@ -6762,7 +6978,7 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
         return 0
     end
     method = slot
-    result = ask(program, ASK_RESULT_TYPE, slot)
+    result = ask_call_result(checker, slot)
     if result == NO_FUNCTION
         method = select_method!(checker, node, slot)
         if method == 0
@@ -6778,18 +6994,18 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
             end
             return find_struct_type!(checker, node, made, get_slot_types(program.names, slot))
         end
-        result = ask(program, ASK_RESULT_TYPE, method)
+        result = ask_call_result(checker, method)
     end
     return use_method!(checker, node, method, result)
 end
 
 # The type of a call of a function of the language that calls the method in a slot.
 function find_method_result_type!(checker::FunctionChecker, node::Node, method::Int)
-    if checker.obstacle != 0
+    if asks_no_other_call(checker)
         add_call!(checker, node, method)
         return 0
     end
-    return use_method!(checker, node, method, ask(checker.program, ASK_RESULT_TYPE, method))
+    return use_method!(checker, node, method, ask_call_result(checker, method))
 end
 
 # Let a node call a method, and find its type from `result`, the answer about the result type of the method.
@@ -6802,12 +7018,12 @@ function use_method!(checker::FunctionChecker, node::Node, method::Int, result::
     add_call!(checker, node, method)
     if is_default && takes_unfit_type(checker.program, method)
         # Such a type has no layout, so the call has no code.
-        set_obstacle!(checker, method, node)
+        add_obstacle!(checker, method, node)
         return 0
     elseif is_call_error(result)
         return NAME_NOTHING
     elseif result == ""
-        set_obstacle!(checker, method, node)
+        add_obstacle!(checker, method, node)
         return 0
     elseif result == NEVER_RESULT
         return NEVER
@@ -6852,20 +7068,24 @@ function find_question_type!(checker::FunctionChecker, node::Node)
         end
     end
     slot = get_slot!(program.names, name, types)
+    is_refused = false
     for method in find_possible_methods(program, slot)
         if has_unchecked_type(program, method)
-            set_obstacle!(checker, method, node)
-            return NAME_BOOL
+            add_obstacle!(checker, method, node)
+            is_refused = true
         end
+    end
+    if is_refused
+        return NAME_BOOL
     end
     if is_run_question(program, node)
         if !check_tuple_selection!(checker, node, slot)
             return NAME_BOOL
         end
         check_no_written_union!(checker, node, "a hasmethod", "ask for each member of ")
-        obstacle = find_question_obstacle(program, slot)
-        if obstacle != 0
-            set_obstacle!(checker, obstacle, node)
+        obstacles = list_question_obstacles(program, slot)
+        if length(obstacles) > 0
+            add_obstacles!(checker, obstacles, node)
             return NAME_BOOL
         end
         node.target = add_slot!(checker, make_selection_slot(program.names, HAS_SLOT_START, slot))
@@ -6886,7 +7106,7 @@ function find_question_type!(checker::FunctionChecker, node::Node)
             push!(texts, get_text(program.names, get_shown_method(program.names, method)))
         end
         call = get_text(program.names, slot)
-        add_check_error!(checker, node, combine_texts(["the question for ", call, " fits ", join_texts(texts, " and "),
+        add_check_error!(checker, node, combine_texts(["the question for ", call, " fits ", make_shown_list(texts, " and "),
             ", and none of them accepts fewer types; write a method for ", call, ", or make one of them narrower"]))
     end
     return NAME_BOOL
@@ -7177,13 +7397,19 @@ function select_method!(checker::FunctionChecker, node::Node, slot::Int)
         return methods[1]
     elseif length(methods) == 0
         add_missing_function!(checker, node, get_positional_slot(program.names, slot))
+    elseif has_unchecked_type(program, methods[1])
+        # The checker refuses a type of each of these methods, so each one is an obstacle.
+        for method in methods
+            add_slot!(checker, method)
+            add_obstacle!(checker, method, node)
+        end
     else
         texts = String[]
         for method in methods
             push!(texts, get_text(program.names, get_shown_method(program.names, method)))
         end
         call = get_text(program.names, get_positional_slot(program.names, slot))
-        add_check_error!(checker, node, combine_texts(["the call ", call, " fits ", join_texts(texts, " and "), ", and none of them accepts fewer types; ",
+        add_check_error!(checker, node, combine_texts(["the call ", call, " fits ", make_shown_list(texts, " and "), ", and none of them accepts fewer types; ",
             describe_winner_advice(program, methods, call)]))
     end
     return 0
@@ -7258,7 +7484,7 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     elseif length(methods) == 0 && is_type_name(ask_tree(checker.program, node.name))
         meaning = put_type_meaning(checker.program, node.name, ask_type_names(checker.program))
         if meaning == node.name
-            set_obstacle!(checker, node.name, node)
+            add_obstacle!(checker, node.name, node)
         else
             add_check_error!(checker, node, combine_texts([name, " is a name for ", get_text(checker.program.names, meaning), ", which a call can not have; write the type itself here"]))
         end
@@ -7276,7 +7502,7 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
             push!(texts, get_text(checker.program.names, get_shown_method(checker.program.names, other)))
         end
         text = get_text(checker.program.names, slot)
-        add_sure_error!(checker, node, combine_texts(["there is no ", text, "; ", name, " exists as ", join_texts(texts, ", ")]))
+        add_sure_error!(checker, node, combine_texts(["there is no ", text, "; ", name, " exists as ", make_shown_list(texts, ", ")]))
     end
 end
 

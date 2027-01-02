@@ -487,14 +487,10 @@ function check_forms_without_result_type(name::String, half::Int)::Bool
     server = make_test_server()
     table = take_part(make_own_table(name), half, 2)
     base = make_own_base(name)
-    # The value in a `Box` can be a `Box`, so an own `==` that compares it can call itself. A call of `isequal` or `hash` has a written result type.
+    # The value in a `Box` can be a `Box`, so an own method that uses it can call itself. It has no error.
     answer = change_branch(server, "main", "set", ["--whole", "--all"], combine_texts(["# group main.gl\n", base, make_own_method(name, "Box{T}", "value", " where {T}"), write_forms(table)])).text
-    has_circle = has_text_part(show_errors(answer), "calls itself and has no written result type")
-    if has_circle != (name == "==")
+    if has_text_part(show_errors(answer), "calls itself")
         error(show_errors(answer))
-    end
-    if has_circle
-        check_parts(show_errors(answer), ["==(Box{#1}, Box{#1}): "])
     end
     check_text(check_form_program(server, table, base, NO_PROBLEMS), "")
     check_kept_results(server, table, NO_PROBLEMS)

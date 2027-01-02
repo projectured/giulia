@@ -14,7 +14,7 @@ function find_checked_closure(checker::FunctionChecker, type::Int)::CheckedClosu
             return closure
         end
     end
-    return CheckedClosure(0, 0, 0, Int[], 0, make_function_layout(), false, Int[], StructStep[], "")
+    return CheckedClosure(0, 0, 0, Int[], 0, make_function_layout(), false, false, 0, Int[], StructStep[], "")
 end
 
 # The text of a closure for the comparison of two passes of the check.
@@ -46,11 +46,13 @@ function list_closure_texts(checker::FunctionChecker)
     return texts
 end
 
-# Whether the check changed one of the closures that a pass knew at its start, whose texts are `texts`. Then the next pass sees the new one.
-# The check of a closure writes its text only at its end. So a pass inside this check sees no change of the closure around it.
+# Whether the check changed one of the closures that a pass knew at its start, whose texts are `texts`, or found a closure whose result type a call read before
+# it was known. Then the next pass sees the new one. The check of a closure writes its text only at its end. So a pass inside this check sees no change of the
+# closure around it.
 function has_changed_closure(checker::FunctionChecker, texts::Vector{String})
-    for index in 1:length(texts)
-        if checker.closures[index].text != texts[index]
+    for index in 1:length(checker.closures)
+        closure = checker.closures[index]
+        if index > length(texts) && closure.is_read_early || index <= length(texts) && closure.text != texts[index]
             return true
         end
     end
@@ -127,7 +129,7 @@ end
 
 # The type of a closure. The node gets a fourth child: a list with a name for each variable that the closure uses, whose values the code copies into the
 # closure. Of a shared variable, the closure gets the box, and the name has the type of the box. A local function can call itself in its block, so the check
-# knows its type and its written result type before it reads the block. `item_type` is the type of an argument whose type the text does not say.
+# knows its type before it reads the block, and its result type is the written one or that of the pass before. `item_type` is the type of an argument whose type the text does not say.
 function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int)
     program = checker.program
     names = program.names
@@ -177,6 +179,7 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
     end
     layout.fields_type = combine_texts(["{ ", join_texts(llvm_types, ", "), " }"])
     own_type = 0
+    is_written = node.children[2].kind != NODE_NONE
     closure = find_checked_closure(checker, type)
     if !has_error
         if closure.type == 0
@@ -192,7 +195,12 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
             end
         end
         closure.layout = layout
-        closure.result_type = node.children[2].name
+        if is_written
+            closure.result_type = node.children[2].name
+        elseif closure.text == ""
+            # As in the first round of a circle of methods, the first pass takes the paths without a call of the own name.
+            closure.result_type = NEVER
+        end
         closure.is_open = true
     end
     if checker.closure_uses[place].uses_itself && has_error
@@ -205,10 +213,22 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
     if has_error
         return 0
     end
-    closure.result_type = inner.result_type
-    if inner.result_type == NAME_NOTHING && node.children[2].kind == NODE_NONE && (never_gives_result(checker, node.children[3]) || stops_without_return(node.children[3]))
-        closure.result_type = NEVER
+    result_type = inner.result_type
+    if inner.result_type == NAME_NOTHING && !is_written && (never_gives_result(checker, node.children[3]) || stops_without_return(node.children[3]))
+        result_type = NEVER
     end
+    if closure.text != "" && !is_written && result_type != 0 && result_type != closure.result_type
+        closure.growth_count = closure.growth_count + 1
+        if closure.growth_count >= LAST_GROWING_ROUND && result_type != NAME_ANY
+            result_type = NAME_ANY
+            name = describe_closure_type(names, type)
+            if node.name != 0
+                name = get_text(names, node.name)
+            end
+            add_ordered_warning!(checker, node.number, describe_growing_result(name))
+        end
+    end
+    closure.result_type = result_type
     closure.is_open = false
     closure.called_slots = inner.called_slots
     closure.struct_steps = inner.struct_steps
@@ -251,7 +271,7 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
     end
     find_struct_steps!(inner)
     checker.uses_condition = inner.uses_condition
-    checker.obstacle = inner.obstacle
+    checker.obstacles = inner.obstacles
     checker.obstacle_node = inner.obstacle_node
     add_value_slots!(checker, inner.called_slots)
     add_value_slots!(checker, inner.value_slots)
@@ -283,7 +303,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     inner.blocking_codes = checker.blocking_codes
     inner.field_nodes = checker.field_nodes
     inner.field_names = checker.field_names
-    inner.obstacle = checker.obstacle
+    inner.obstacles = copy(checker.obstacles)
     inner.obstacle_node = checker.obstacle_node
     inner.closure_number = checker.closure_number
     inner.closure_method = checker.closure_method
@@ -354,7 +374,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     note_missed_labels!(inner)
     if checker.hides_types
         inner.result_type = hide_missing_type(checker, inner.result_type)
-    elseif inner.result_type == 0 && node.children[2].kind == NODE_NONE && length(inner.error_nodes) == error_count && inner.obstacle == 0
+    elseif inner.result_type == 0 && node.children[2].kind == NODE_NONE && length(inner.error_nodes) == error_count && length(inner.obstacles) == 0
         inner.result_type = NAME_NOTHING
     end
     return inner
@@ -595,7 +615,7 @@ function add_missing_value_method!(checker::FunctionChecker, node::Node, slot::I
         add_sure_error!(checker, node, combine_texts(["a call needs a function, ", describe_value(checker, node.children[1]), " gives ",
             get_text(names, types[1])]))
     else
-        add_sure_error!(checker, node, combine_texts(["there is no ", get_text(names, slot), "; the methods for this value are ", join_texts(texts, ", ")]))
+        add_sure_error!(checker, node, combine_texts(["there is no ", get_text(names, slot), "; the methods for this value are ", make_shown_list(texts, ", ")]))
     end
 end
 
@@ -699,7 +719,7 @@ function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int
     closure = find_called_closure(checker, type)
     slots = list_called_closure_slots(checker, type)
     if length(slots) == 0
-        set_obstacle!(checker, get_closure_method(names, type), node)
+        add_obstacle!(checker, get_closure_method(names, type), node)
         return 0
     end
     count = length(types) - count_keywords(node)
@@ -739,13 +759,12 @@ function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int
         return find_run_call_type!(checker, node)
     end
     result = closure.result_type
-    if closure.is_open && result == 0
-        add_check_error!(checker, node, combine_texts([describe_called_closure(checker, node), " calls itself and has no written result type"]))
-        return 0
-    elseif closure.type == 0 && checker.obstacle == 0
+    if closure.is_open && closure.text == "" && result == NEVER
+        closure.is_read_early = true
+    elseif closure.type == 0 && length(checker.obstacles) == 0
         text = ask(program, ASK_RESULT_TYPE, slot)
         if text == ""
-            set_obstacle!(checker, slot, node)
+            add_obstacle!(checker, slot, node)
         elseif text == NEVER_RESULT
             result = NEVER
         else
@@ -785,15 +804,6 @@ function open_rest_values!(node::Node)
             return
         end
     end
-end
-
-# The called closure as an error names it: the name of a local function, or the type.
-function describe_called_closure(checker::FunctionChecker, node::Node)
-    called = node.children[1]
-    if called.kind == NODE_NAME
-        return get_text(checker.program.names, called.name)
-    end
-    return get_text(checker.program.names, called.type)
 end
 
 # Whether a name is that of a function of the program, with or without a method. Before the macros run, a function without a method that a call of a macro defines is none.

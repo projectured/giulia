@@ -410,6 +410,8 @@ end
         @test find_errors(ask_about(text)) == [("use(Any)", 2, message)]
     end
     # A method that calls itself asks for its own result type while the check of the default value has no answer yet.
+    # This check asks the compiler, and no server: the server in Julia leaves out the warning that the server in the language gives for the stop of the default value, so one list of answers does
+    # not fit both servers.
     for result in ("", "::Int")
         text = "function use(x::P, step = missing_name)$result where {P}\n    return 1 + use(1.5)\nend\n"
         @test find_errors(ask_about(text)) == [("use(Any, Any)", 1, "there is no variable or constant missing_name")]

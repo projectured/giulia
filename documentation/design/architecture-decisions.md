@@ -34,7 +34,8 @@ that it means. This too is a decision of the **owner**.
   needs it.
 - **Rejected:** text files with a folder for each agent. The system would have to find out from the files
   what changed.
-- **Why the numbers:** a rename compiles nothing, and a merge can not change the meaning of a call.
+- **Why the numbers:** a rename compiles nothing but the functions whose own stop message names the thing ([decision 385](#385-the-code-of-a-function-can-hold-the-name-of-a-thing-in-its-stop-message)), and a merge can not change the
+  meaning of a call.
 - **Shown by:** a model with 105,583 random edits and merges, [bound-database-edits.jl](../../probe/bound-database-edits.jl), and
   [BinderTest.jl](../../test/BinderTest.jl) and [MergeTest.jl](../../test/MergeTest.jl) with the real commands.
 
@@ -954,11 +955,11 @@ Julia with many random arguments.
   slot whose answer is not valid as blocked by the definition, also when its caller has a type from a written result type. Its errors are those
   of the definition, and it does not count as a blocked function.
   The code of `default f(Shape)` ends with a call that selects its method, and this can be another method than the definition. So when the code has no
-  error of its own, the slot is blocked by the definition that the code needs (`find_blocking_method`), as a method of the language is. An example is a
+  error of its own, the slot is blocked by the definitions that the code needs (`list_blocking_methods`), as a method of the language is. An example is a
   valid `f(Shape, Int)` beside an `f(Box, Int)` with an error: `f(Box, Int)` blocks each caller of `f(shape)`.
   This call can also have an error that no definition has, for example when it fits two methods (`has_own_errors`). The error then stands at the first line of
-  the method with the default values, with the names of the arguments that the call leaves out, and only when a definition makes such a call. The walk to the error
-  (`find_error_slot`) ends at this method, also when it calls itself. A place at each call was rejected: one error would then stand many times, and an edit of the
+  the method with the default values, with the names of the arguments that the call leaves out, and only when a definition makes such a call. The walks to the errors
+  (`list_error_slots`) end at this method, also when it calls itself. A place at each call was rejected: one error would then stand many times, and an edit of the
   method corrects it.
   A default constructor `new Row(Int)` is made from its struct, so the struct is its definition (`find_made_definition`). Its check finds no error that the
   struct does not have. Without this rule, the walk asked for the answer about the slot of the constructor. No other question asks for it when no valid
@@ -2232,8 +2233,8 @@ assistant in "The design of part 5" of the plan.
   two methods and none of the methods that fit accepts fewer types than both, the run stops there.
 - **The search:** for each pair of methods that can fit the call and of which none accepts fewer types than the other, the meet of the call and the
   two methods at each place. A type has one chain of supertypes, so the meet of two types is the lower one, and a union gives the meets of its
-  members. The checker asks `ASK_SELECTION` for each list of meets, at most 64 for each call. The first list with two lines or more gives the
-  warning.
+  members. The checker asks `ASK_SELECTION` for each list of meets, at most 64 for each call. The warning names each list with two lines or more and its methods, and an answer shows
+  the first ten of them ([decision 375](#375-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order)). A call with more lists of meets gets a warning that says this and names none.
 - **Nothing is missed:** when a list of exact types has no winner, two of the methods that fit it are such a pair, and `ASK_SELECTION` of their
   meets has both of them. A warning can name meets where a third method wins for each list of exact types below them, as
   `Test.detect_ambiguities` of Julia reports a pair when no one method covers its meet.
@@ -2249,8 +2250,7 @@ assistant in "The design of part 5" of the plan.
 - **Cost:** each check of a call with values of open types looks at each pair of methods that can fit it. For most pairs, this is a look at the names of the types only: two names, such as those
   of two structs, share a value only when one of them is above the other, and what stands in braces does not matter. So the compiler makes the names above each type one time for each method
   (`list_name_chains` of [TypeMatch.gl](../../compiler/TypeMatch.gl)), and compares the types of a pair only when no place has two such names. The block of the methods for the run uses the same
-  look. In the first `set` of a converted editor with 5,515 definitions, where functions have hundreds of methods, this look saves 127 of 825 G instructions, and 8 of 42 s with 8 processors. A call
-  with more than 64 lists of meets gets no warning for the later ones.
+  look. In the first `set` of a converted editor with 5,515 definitions, where functions have hundreds of methods, this look saves 127 of 825 G instructions, and 8 of 42 s with 8 processors.
 - **Shown by:** the test "A warning for a call with open values that fits two methods without a winner" of
   [CheckerTest.gl](../../test/CheckerTest.gl), and the test "an edit gives a warning for a call that fits two methods without a winner, and the
   program runs" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
@@ -2456,8 +2456,8 @@ the type of `b`, and this answer is there.
   need the calls of all methods, so each method with a condition would stand in such a circle.
 - **The reach of an edit:** an edit that changes a fact of a method computes again only `ASK_FUNCTION` of each method whose condition reads the
   fact. `ASK_BODY` of that method keeps its answer, so its result type and the answers of its callers stay.
-- **A circle of types stays an error:** when no method of a cycle of calls has a written result type, `ASK_BODY` gives each one the error. A
-  rule that needs facts adds no error to an answer from such a circle.
+- **A circle of types has answers of its own:** when no method of a cycle of calls has a written result type, their types come from rounds ([decision 413](#413-the-compiler-finds-the-result-types-of-functions-that-call-each-other)). A
+  rule that needs facts adds no error to an answer from a circle that stays an error.
 - **A record of a compiler before the two layers:** in such a record, a result type read the answer about a method. The comparison of a record
   asked its questions in their order, and the versions of the functions of the compiler were its last question. So a server that checked a
   stored program again asked the answer about a method for a result type, this answer asked the facts, and the facts asked the result type: a
@@ -2565,7 +2565,7 @@ finds each of them, one after the other, and then starts the computation again.
   closure also when no step needs it. This answer is a part of the answer about the body, so it changes only when the body changes.
 - **Only when the names do not come from the answers:** a computation that continues after a missing answer can ask a question that the real
   computation never asks. So `ask_each` gets its names before it asks, and `ask` alone names one question, as before.
-- **The chain stays:** `open` has the questions that wait for each other, so the loop sees a circle as before. The other questions that a
+- **The chain stays:** `Worker.open` has the questions that wait for an answer, so the loop sees a circle as before. The other questions that a
   computation named stand in a list beside its question, and are no part of the chain until the loop starts one of them.
 - **Rejected:** `update_program!` finds the calls of each changed slot before a question asks for the cycles. Each place that finds the answers of
   a program in an order of its own then needs the same step, such as the check of a stored program by another compiler, and the facts of a cycle
@@ -6097,8 +6097,8 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **The stack:** the check of this text uses 172 kB of the stack of 8 MB, and 164 kB without a loop inside a computation. The worst case is a chain of functions whose calls stand deep in an expression. With
   400 levels in each function, 16 loops use 1.35 MB, so 0.42 kB for each level. Another walk of the compiler needs 2 kB for each level already in one function. So, by calculation, one function fills the
   stack at about 4,000 levels, as before, and eight functions in a row at about 2,400 levels in each one.
-- **Circles:** all questions of a circle must stand in one list. A loop inside a computation that meets an open question of an outer loop ends, and hands its open questions to the loop around it. So the loop that has this
-  question gets the whole circle in one list, the same one as without loops inside of computations. A program with circles needs the same work as before: from 11.7 % less to 0.3 % more instructions in 15 programs with 100 to
+- **Circles:** one loop must answer all questions of a circle. A loop inside a computation that meets an open question of an outer loop ends, and the loop around it goes on with its open questions. So the loop that has this
+  question gets the whole circle, the same one as without loops inside of computations ([decision 360](#360-a-circle-of-questions-gets-its-answers-when-it-is-complete)). A program with circles needs the same work as before: from 11.7 % less to 0.3 % more instructions in 15 programs with 100 to
   1,500 functions.
 - **Rejected: a loop that gives up its questions.** The next loop then walks over the same chain again, and so do up to 16 loops. A ring of 300 functions without written result types needed two times as many instructions. The language
   refuses such a ring, but an agent waits for the error.
@@ -8279,6 +8279,48 @@ run(isa, (1, Int), ())     # true
 - **Rejected: the reader changes `===` as a value to a closure `(a, b) -> a === b`.** The print, the type and `===` of the value would then differ from Julia.
 - **Shown by:** [OperatorValueTest.jl](../../test/OperatorValueTest.jl), whose calls have the results and the exceptions of stock Julia.
 
+## 360. A circle of questions gets its answers when it is complete
+
+**Built** ([Question.gl](../../compiler/Question.gl)). **A proposal of the assistant,** a part of the plan that the owner approved on 2026-12-22 with the rule "the compiler names all reasons and never picks one".
+It adds to [decision 27](#27-a-question-that-waits-stops-and-a-loop-continues). Here `area` calls itself through two other functions, and each of these calls has its own way back:
+
+```julia
+function area(x::Int)
+    return side(x) + edge(x)
+end
+function side(x::Int)
+    return area(x)
+end
+function edge(x::Int)
+    return area(x)
+end
+```
+
+All three wait for each other. A search that closes the first circle that it meets gives the error to `area` and `side` only: `edge` reads an answer that is there, so it gets no error of its own.
+A search that begins at `edge` gives other errors for the same program. The numbers of the methods decide where such a search begins, and the numbers come from the history of a store.
+
+- **The rule:** a question that needs an open one waits. The search goes on with all other answers that the questions of the circle need. When none of them can come further, all of them get their answers together. So the
+  circle has each question that waits for itself through the others, which is a property of the program and not of the order.
+- **How:** the search of Tarjan for the sets of points that reach each other, as the cycles of calls have it. Each open question knows how far back it waits (`OpenQuestion.first`), and a computation starts again only when
+  an answer came that it needed (`OpenQuestion.has_news`).
+- **The error** of a function in a circle names all others in the order of their names, and it is at the first call whose type waits for the circle.
+- **The list of the circle is in one answer.** With a list in each error, a circle of 1,000 functions has a million names. So only the answer of the first function of the circle has the
+  list (`FunctionAnswer.circle`), and each error has a mark that names this function and its own one (`make_circle_list`). When a person or a test reads the error, `write_circle_lists` puts the list in its place.
+- **A method that the language makes,** such as `>(Color, Color)`, gets no error, because an agent can not edit it. It keeps the functions that it waits for, and `list_blocking_methods` follows them to a
+  method of the program.
+- **A result type of a call that selects in the run** names the questions of all its methods together (`ask_each`), so all of its methods are in the circle.
+- **An answer from outside of a circle is there before.** So the check of a function in a circle never meets an answer that is there only because another search asked for it.
+- **After an edit, the circle is the same as in a new program.** A question from before the edit compares its old record first, and this comparison names only the first answer that is missing. So before a
+  circle gets its answers, each such question starts its computation, which names all of them (`compute_compared_questions!`). The computation of a question of a circle skips the answers after the first missing one,
+  but its record has them (`ask_also`). So an edit that puts one of these functions into the circle reaches the circle.
+- **Rejected: the search closes the first circle, and sorts its names.** The names then have a fixed order, but the set of the functions still depends on the start.
+- **Rejected: a question of its own for the list of a circle.** All answers of a circle come from one computation, so none of them has a record, and nothing would say when this answer is old.
+- **Rejected: a list only for a small circle, and a count for a large one.** The first ten names of a large circle then need the names of the things, which the compiler does not know.
+- **Rejected: a walk over all calls of the program before the check.** A call of a method with a type parameter is known only after the check of the method that calls it.
+- **Shown by:** "gives the error to each method of a circle" in [CheckerTest.gl](../../test/CheckerTest.gl), where random methods have the errors that a simple model expects for each order of the questions,
+  [same-answers.jl](../../probe/same-answers.jl), which gives one program to stores with other numbers, and the comparison `circles` ([CircleComparison.jl](../../test/CircleComparison.jl)), which edits random programs and gives their
+  types other names.
+
 ## 361. A question about the methods of a function takes each function that is a value
 
 **Built** on the branch `questions-about-methods`. The plan is
@@ -8538,6 +8580,33 @@ add((a, (b, c)) = (1, (2, 3)), d = 4) = a + b + c + d
 - **Rejected: a slot for each part.** Then `add((a, b))` and `add(a, b)` have the same slots, and a call with a list of two values finds no method.
 - **Shown by:** [ArgumentPartsTest.jl](../../test/ArgumentPartsTest.jl), which compares with stock Julia, and random methods in the comparisons `reader`, `printer` and `language`.
 
+## 375. A message names each thing of a list, and the server makes the order
+
+**Built** ([Type.gl](../../compiler/Type.gl), [Machine.c](../../runtime/Machine.c)). The owner approved on 2026-12-22 that a message names all reasons, that the server makes the order, and that an answer shows the first
+ten names of a group. The marks are **a proposal of the assistant.** This call fits three methods, and none of them accepts fewer types than the two others:
+
+```
+the call pick(Shape) fits pick(Union{Ball,Box}) and pick(Union{Ball,Cube}) and pick(Union{Ball,Disk}), and none of them accepts fewer types
+```
+
+- **The problem:** the compiler knows the numbers of the things and not their names. An order of the numbers comes from the history of a store, so two stores with the same program gave two texts. A text with only the
+  first two names of such an order named other methods in each store.
+- **The rule:** the compiler puts all entries of such a list into the message, between marks (`make_shown_list`). When a message gets its names, `show_lists` sorts the entries and takes the marks away. So the answer that
+  the store keeps does not depend on a name, and a new name checks no caller again.
+- **A long list** can name the first ten entries and the count of the others (`make_short_list`): the functions of a circle, and the lists of types of a warning. The kept answer has all of them.
+- **The text of a stop** in the code of a function gets the names and the order from the compiler (`show_stop_reason`), because an executable has no server that shows it. So a new name computes the code of such a
+  function again. These functions are few: each one has a call that the checker refuses, or a call with a list of values without a winner.
+- **The marks** are five letters at the end of the part of Unicode for private use. A text of a program can have such a letter too, so a mark without a whole list behind it stays as it is.
+- **A run** names each method that fits and that no other one beats, with the same marks when the block of the methods has numbers. A process that has the names sorts them itself. Its text has room for about 3,800
+  bytes of names. Methods that do not fit into it are a count.
+- **`blocked_by`** in the answer of `show` is a list with each definition that has an error of its own and stops this one. It is empty when nothing stops the definition.
+- **What blocks a call with open values** stands one time in the store: in the answer about the selection. The answer about a caller names the selection, and a reader puts the list in its place
+  (`list_obstacle_definitions`). With the list in each caller, a new method with an error computed and stored all methods of the function again for each caller. A function in a circle still names the
+  methods of the circle, because the selection has no answer while it waits for them.
+- **Rejected: the compiler asks for the names and sorts them.** Each new name would then compute the answer again, also for the callers.
+- **Rejected: a list of texts beside each message.** An error is a node and a text everywhere, in both servers and in the store, and a message can have two lists, one in the other.
+- **Shown by:** "the text of a stop does not depend on the order of the methods" in [LanguageTest.jl](../../test/LanguageTest.jl), and [same-answers.jl](../../probe/same-answers.jl).
+
 ## 376. `load` refuses a definition with a name of the language, and later an own definition hides it
 
 **Built** in [Load.gl](../../compiler/Load.gl) (`check_written_name!`) and [Edit.gl](../../compiler/Edit.gl) (`find_name_fault`) on the branch `load-refuses-taken-names` ([git.md](../package/server/git.md)). **The user** decided on 2027-01-01: "it's ok to do option A now and
@@ -8620,6 +8689,22 @@ make_shape(is_round) = is_round ? Circle(1.0) : Square(2.0)      # the result ha
   the executable of the compiler is 0.3 % larger. Each other executable of the measures has the same size.
 - **Shown by:** [JoinedTypeTest.gl](../../test/JoinedTypeTest.gl), [VariableTypeTest.jl](../../test/VariableTypeTest.jl), and the random programs of the comparisons `types` and `language`, which compare the types and the values with stock Julia.
 
+## 385. The code of a function can hold the name of a thing in its stop message
+
+**Built** in [Stop.gl](../../compiler/Stop.gl) (`show_stop_reason`) with [decision 375](#375-a-message-names-each-thing-of-a-list-and-the-server-makes-the-order). **The user** decided it on 2027-01-01 with the words "yes, a rename may compile such a function again".
+
+```julia
+function show_area(shape)          # the call fits two methods, and none of them accepts fewer types
+    return area(shape)             # the code has the text: the call area(Shape) fits area(Union{Ball,Box}) and area(Union{Ball,Cube}), and none of them accepts fewer types
+end
+```
+
+- **The machine code of such a function holds the text of its stop, with the names of the things.** An executable has no server and no store, so nothing else can give it these names.
+- **A rename of a thing compiles each function again whose own stop message names this thing.** Each other function keeps its machine code: a call, a type and a field stand in it by their numbers.
+- **These functions are few.** Each one has a call that the checker refuses, or a call with a list of values without a winner.
+- **Rejected: a table of the names in each executable, which the code reads.** A rename would then compile nothing, but each executable would carry the names of all things that a stop can name.
+- **Shown by:** the random comparison `binder`, which checks after each new name that only such a function gets new code.
+
 ## 388. A program that makes the text of another one names its numbers
 
 **Built** (`--numbers-of` in [Command.gl](../../server/Command.gl), `make_named_number!` in [Thing.gl](../../compiler/Thing.gl)). **The user** decided the goal on 2027-01-01 with the word "agreed": the store that the converter fills becomes the
@@ -8663,3 +8748,35 @@ end
 - **`Ref` is the box for one value.** In Julia, `Ref{T}` is an abstract type above `Base.RefValue{T}`, `Ptr{T}` and some others. Here it is the struct itself, and `RefValue` does not exist.
 - **So an address is no `Ref`:** `C_NULL isa Ref` is `false`, and a method with the argument `value::Ref{T}` takes no address.
 - **Rejected: the form of Julia.** It needs a new abstract type of the language above a struct and `Ptr`, for a question that no converted package asks. When one does, the decision opens again.
+
+## 413. The compiler finds the result types of functions that call each other
+
+**Built** ([Circle.gl](../../compiler/Circle.gl), `answer_circle!` in [Question.gl](../../compiler/Question.gl)). **A part of the plan** [the-language-takes-more-code-of-julia-as-it-is.md](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md), which the user approved. The points below are proposals of the assistant.
+
+```julia
+find_even(n::Int) = n < 0 ? nothing : n == 0 ? 0 : find_odd(n - 1)
+find_odd(n::Int) = n == 1 ? 1 : find_even(n - 1)
+```
+
+No one of the two can have its result type before the other. So the compiler finds them together, in rounds:
+
+| Round | `find_even(Int)` | `find_odd(Int)` |
+| --- | --- | --- |
+| before the first | no result is known | no result is known |
+| 1 | `Union{Nothing,Int}` | `Int` |
+| 2 | the same | `Union{Nothing,Int}` |
+| 3 | the same | the same: the end |
+
+- **The circle** is the one of [decision 360](#360-a-circle-of-questions-gets-its-answers-when-it-is-complete). So no order of the work changes it.
+- **A call without a known result ends its path,** as a call that never comes back. A function without a result at the end never comes back.
+- **A result only grows.** The new result is the one of the round before, joined with the one of this round (`join_mixed_types`, [decision 384](#384-values-of-two-types-have-the-type-of-typejoin-and-a-warning)). So the rounds come to an end. A type that
+  grows without an end, as that of `f(n) = n == 0 ? nothing : (f(n - 1),)`, is `Any` from the round 30 on, and the function gets a warning. Most such functions end earlier: with `0` in place of `nothing`, the type of both results is already `Any`.
+- **An error counts only at the end,** because an early round can lack an answer. When a function has an error at the end, more rounds follow in which it has no result type. So the others get the answer that they have outside of a circle.
+- **A question of a round reads the answers of the same round for the ones before it.** The order comes from what each one read in the round before, with a called function in front of its caller. So a ring of 300 functions needs 3 or 4 rounds, and not 300.
+- **Each answer of a round has a record,** as each other answer. So an edit in a large circle checks a function again only when a round gives it something new. Most edits keep the result type in each round, and then no other function is checked.
+- **Rejected: only the last round in the store.** It is smaller, but a comparison with it accepts a type that no round can give any more: two functions that give each other an old type would keep it after the edit that took the reason away.
+- **Rejected: an error that asks for a written type,** the rule before. Julia needs no such type, so each package of Julia had to get one.
+- **A constant that needs itself stays an error.** The run needs its value before it has one.
+- **A local function that calls itself follows the same rule in the passes of the check of the function around it.** In the first pass a call of its own name ends the path. Each later pass takes the result type of the pass
+  before, until no closure changes. After 30 passes with another type, the type is `Any`, with the same warning.
+- **Shown by:** the random programs of the comparison `circles`, which compare the errors and the types after a history of edits with those of a new program, in many orders.

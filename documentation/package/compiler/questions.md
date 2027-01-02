@@ -76,7 +76,7 @@ layer. `ASK_FUNCTION` adds the errors of the rules that need facts, and each rea
 | `ASK_PROPERTY_METHODS` | the own methods of `getproperty`, `setproperty!`, `hasproperty` and `propertynames` whose first type has a name, one in each line: under `Box` stands `getproperty(Box{Int}, Symbol)`. Under `Any` stands each method that its name alone does not find, as that for `Union{Circle,Square}`. It is an input. The layout of `Circle` reads the lists for `Circle`, for the types above it and for `Any`, and one answer of `ASK_TAKES_PROPERTY` for all names for types, so a new method for `Square` starts no other layout again ([decision 260](../../design/architecture-decisions.md#260-an-own-method-for-properties-stands-under-the-name-of-its-first-type)). |
 | `ASK_FIELD` | what the use of a field by its name finds in a value of a type, such as `size(Item)`: the type of the result. For a struct also the field and its place, and then the answer says what a run finds. For a closure it has the mark and the place of the variable, because two variables that take the names of each other change no code. For the number of a field it is the name of now of the field. For a type alone, such as `(Item)`, it is the list of the names of its fields: the key that a test holds when it asked for all names. The question about an open type asks the question about each struct that a value of the type can be, so a new struct with a field of the same type gives the same answer, and the compiler checks no method again. For an open type, the structs follow whose `maintains` reads the field, so a new condition starts the uses of its fields again. The last part says whether one of the fields can be without a value, for the facts of the method. |
 | `ASK_LINE_CALLS` | the calls that the lines `precompile` name for a method with type parameters, such as `peek(Cell{Int})`. A line with an error is not there. The code of a call that selects the method when the program runs asks it, so a new line for `peek` changes only the calls that can select this method. |
-| `ASK_BODY` | the result type, the called slots, the slots that its closures call, and the parts of the code of a function, or the errors of the check of its body; and its warnings, which block nothing: a call that can stop the run for two methods without a winner ([decision 112](../../design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)). The definition of a method with keywords, such as `draw(String)`, asks the answer of its body `draw(String; color::Int, size::Int)`, whose check finds the errors of the definition, so it is checked once. When the body is valid, the answer of the definition has the code of the small code for a call without keywords, and the warnings of the body. |
+| `ASK_BODY` | the result type, the called slots, the slots that its closures call, and the parts of the code of a function, or the errors of the check of its body; and its warnings, which block nothing: a call that can stop the run for two methods without a winner ([decision 112](../../design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)). The definition of a method with keywords, such as `draw(String)`, asks the answer of its body `draw(String; color::Int, size::Int)`, whose check finds the errors of the definition, so it is checked once. When the body is valid, the answer of the definition has the code of the small code for a call without keywords, and the warnings of the body. For a selection such as `select area(Shape)` that has no result type because methods with an error hide it, the answer has these methods (`write_blocked_selection`). The answer of a caller then has only the slot of the selection, so a function with 300 methods and an error in each one adds no list to each caller. For each other selection the answer is empty. |
 | `ASK_PROPERTY_BODY` | for the code of an own `getproperty` or `setproperty!` for one name, whose method has the written result type `Any`: the answer of `ASK_BODY` without this type, so that `document.title` has the type of its own result. It is empty when it waits for itself, as for a `depth` with `return next.depth + 1`. Then the written `Any` counts. It is also empty for each other slot. |
 | `ASK_TAKES_PROPERTY` | whether an own method can take a value of a type, for a slot such as `getproperty(Item)`: `1`, or an empty text for no. The other names are `setproperty!`, `hasproperty` and `propertynames`. The answer about a union is that of its members. For the function itself, such as `getproperty`, the answer has its own methods that stand under a name for a type, one in each line, or `1` when a type has such a name as the type above it. Only this question compares the type with the own methods, so a new `getproperty` for `Label` checks `item.size` again only when the answer for the type of `item` changes ([decision 253](../../design/architecture-decisions.md#253-each-type-asks-one-time-whether-an-own-method-for-properties-can-take-it)). |
 | `ASK_FUNCTION` | the answer of `ASK_BODY`, or, when a rule that needs facts finds an error, an answer with the errors of the body and of the rule, and without code. A method with a condition has such a rule: a condition keeps the set `condition` ([decision 186](../../design/architecture-decisions.md#186-a-condition-and-a-test-keep-a-set-of-the-language)). The rule solves the facts of the expression as those of a method whose arguments are the variables that it reads, and it accepts a promise. A test keeps the set `test` unless it declares `outside_effect`, and its rule reads the question about this one fact. A method with a `declares` has the rule of a declaration ([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)): a declared `!outside_effect` against an effect that the compiler finds is an error, and a `declares` that the compiler does not need adds a warning to the answer of the body. A method that declares `!writes` or `writes` has the same rule for what it changes ([decision 123](../../design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)): a step that changes what the declaration does not have is an error. A method that declares `ends` has the rule of its measure: the measure keeps the set `condition` too, and it calls no method of the cycle of calls of its method. A measure of a method in no cycle of calls adds a warning, and so does a measure in a cycle of calls that has a cycle without a measure. The measure of a `while` keeps this set too. So the answer about a method without an argument reads `ASK_NAME_ROLE`, and the answer about a test reads its `ASK_NO_OUTSIDE_EFFECT`. The definition of a method with keywords has the answer of the slot of its body when a rule finds an error there. A method with a `keeps` has the rule of its set, after the other rules: it asks the question of each fact of the set, and reads the summary only for the text of an error ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)). |
@@ -131,22 +131,43 @@ the definition is a check of its own, with an unknown type in the place of each 
 
 The type of a function can depend on the next function, and so on. So the questions from `ASK_RESULT_TYPE` to `ASK_CODE`, `ASK_LOCAL_FACTS`,
 `ASK_SUMMARY`, `ASK_BODY`, `ASK_PROPERTY_BODY`, `ASK_CLOSURE`, `ASK_GROUP_CALLS` and those from `ASK_CALLS` to `ASK_NO_OUTSIDE_EFFECT` and from `ASK_ENDS` to `ASK_FRESH_RESULT` do not call each other. When such an answer is missing, the computation stops. A loop, `search_answer!`, computes the missing answer and then starts the computation
-again ([decision 27](../../design/architecture-decisions.md#27-a-question-that-waits-stops-and-a-loop-continues)). The loop also sees a circle: the
-missing question waits already. An answer from a circle of functions that call each other has no record, so the compiler computes it again each
-time that an edit can reach it. Each answer from a circle is a text that its readers can read: the answer about a method is that of the check of
-its body in the circle, and a summary says that nothing is known. A circle with an `ASK_PROPERTY_BODY` is no error: this question
-gets its empty answer, and the other questions of the circle try again (`answer_property_circle!`). Each question waits for its first missing
-answer, so the same circles come out for each question that is the first one. The computation then goes on, but `ask` gives it no other answer of
-such a question: the order of the work decides which of them are known, and the answer must not depend on it (`Worker.is_in_circle`).
+again ([decision 27](../../design/architecture-decisions.md#27-a-question-that-waits-stops-and-a-loop-continues)).
+
+When the missing question waits already, the two are in one circle, with each question on the way between them. The circle gets its answers only when
+it is complete ([decision 360](../../design/architecture-decisions.md#360-a-circle-of-questions-gets-its-answers-when-it-is-complete)):
+
+1. The loop goes on with each other answer that a question of the circle needs. Such an answer can wait for the circle too, and then its question is in the circle.
+2. `OpenQuestion.first` says how far back in the list of the open questions a question waits. This is the search of Tarjan for the sets of points that reach each other, as `find_call_sets` has it.
+3. When a question waits for no question before it, and no question behind it can come further, all questions from its place on are the circle. `answer_circle!` gives each one its answer.
+
+So a circle has each question that waits for itself through the others, and the question that is the first one does not change it. Each answer from outside of the circle is there before.
+
+**The result types of a circle come from rounds** ([Circle.gl](../../../compiler/Circle.gl), [decision 413](../../design/architecture-decisions.md#413-the-compiler-finds-the-result-types-of-functions-that-call-each-other)).
+A round computes each question of the circle with the newest answers of the others, until a round gives each one the same answer as before. Each step is a question with a record of its own:
+
+| Name | Answer |
+| --- | --- |
+| `members <circle>` | the kinds and the names of the questions of the circle. `<circle>` is the hash of this list. |
+| `round 2 <circle> find_odd(Int)` | the answer of this question in the round 2, with the questions of the circle that it read. The kind is that of the question itself. |
+| `order 2 <circle>` | which question comes first in the round 2, from what each one read in the round 1 |
+| `circle <circle>` | the number of the last round, and a hash of what each question read |
+
+The record of an answer from a circle names `circle <circle>` first, then its own answer of the last round. So an edit compares these records as each other one, and checks only the functions whose rounds change. Behind these two, the record
+names each question that the function needs, with the answer 0. A walk over the callers of a function reads them, and a comparison does not.
+
+**A circle without rounds** has no body of a function, or it has a constant that needs itself. Each function of it gets an error, and the error names all others in the order of their names. Only the answer of the first function has the list
+of them (`FunctionAnswer.circle`), and each error names this function in a mark. The reader of an error puts the list in the place of the mark (`write_circle_lists`, `show_circle_lists!`). Such an answer has no record, so the compiler
+computes it again each time that an edit can reach it. It is a text that its readers can read: the answer about a method is that of the check of its body in the circle, and a summary says that nothing is known. A circle with an
+`ASK_PROPERTY_BODY` is no error: this question gets its empty answer, and the other questions of the circle try again (`answer_property_circle!`). A computation of a circle does not stop at a missing answer, but `ask` gives it no other
+answer of a question that can be in a circle: the order of the work decides which of them are known, and the answer must not depend on it (`Worker.is_in_circle`).
 
 The check of a body and the search for a result type do not stop at each missing answer: `find_inside!` starts the loop for this answer inside the
 computation, and the computation continues with the answer ([decision 256](../../design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)).
 In these cases the computation stops as described above, and the loop around it takes the same way:
 
 - At most 16 loops run inside each other (`INSIDE_LIMIT`), so a long chain of calls needs no deep stack.
-- The questions of a circle must stand in one list. A loop that meets an open question outside of its own list ends without an answer and hands its open questions over (`Worker.handed`). The computation around it
-  stops, and the next loop puts them behind its own ones. This goes on up to the loop with the question where the circle ends (`Worker.outer_circle`). Its list is then the same as without loops inside of computations, and
-  no loop goes over the circle again.
+- One loop must answer all questions of a circle. A loop that meets an open question of a loop around it ends without an answer (`Worker.is_handed`). All loops share one list, `Worker.open`, so the open questions
+  of this loop stay there. The computation around it stops, and its loop goes on with them. The list is then the same as without loops inside of computations, and no loop goes over the circle again.
 - A list of questions from `ask_each` goes to the loop, which chooses their order.
 
 A computation that reads many answers asks them with `ask_each`, which takes a list of names of one kind. When answers are missing, the
@@ -208,7 +229,7 @@ steps for each layer:
 2. The questions of the layer that wait look at their record. An equal answer stops the way. The readers of a changed answer wait, in the layer or
    in a later one. A question waits one time, although many answers that it read can change (`Program.is_waiting`). Without this, one edit of 36,000 definitions made a list with more than
    100 million numbers for 1.5 million questions.
-3. It computes again each marked answer from a circle.
+3. It computes again each marked answer from a circle without rounds.
 4. Each question of the layer that still has its mark is valid again.
 
 At the end it answers `ASK_LAYOUT`, or `ASK_FUNCTION` and `ASK_CODE`, for each slot that changed.
@@ -218,14 +239,14 @@ without the layers, each edit marks a question of each method of the program, an
 
 **A marked question that is only in the store stays there.** An edit of `getindex` for one type can reach 145,000 questions of a large program, and nearly all of them keep their answer. So
 `mark_readers!` walks over the numbers of the store, and keeps the number of each question that it reaches (`ProgramStore.marks`). `load_question!` gives the mark to the question when a computation
-asks for it. The memory keeps the numbers of the readers of a marked question (`get_kept_readers!`), so only the first edit of a process reads them from the store. An answer from a circle has no
+asks for it. The memory keeps the numbers of the readers of a marked question (`get_kept_readers!`), so only the first edit of a process reads them from the store. An answer from a circle without rounds has no
 record to compare, so its question comes into the memory at once. The marks of a layer go away at its end.
 
 The state of a question is `STATE_NEW`, `STATE_MARKED` or `STATE_VALID`. It is one byte in one list of the program, `states`. So the marks of
 an edit in a copy of a process write few pages of memory
 ([decision 94](../../design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
 
-`Program` has the questions and their answers. The state of the computations that run now, one inside the other, is in an object of its own, `Worker` (`Program.worker`): what they read, the first question without an answer, the open circle, and the marks of a
+`Program` has the questions and their answers. The state of the computations that run now, one inside the other, is in an object of its own, `Worker` (`Program.worker`): what they read, the questions that wait for an answer, the first question without an answer, the functions of a circle, and the marks of a
 walk over many questions. So an answer does not depend on the worker, and a second worker needs only a second object.
 
 The compiler lists the questions that it computed, those that got another record or another input, and those that its caller asked and no computation (`computed`, `answered` and `asked`). A question whose answer is not newer than the last write is not in `asked`. A question is there one time, also when the caller asks it again before the next walk of a write: the check of a whole program asks each question about 13 times. A server

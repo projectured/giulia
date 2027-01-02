@@ -350,10 +350,9 @@ end
     for body in ("return circle(1) + shape(2)", "return mixed(1)", "return other(1)", "return either(1, \"a\") + either(\"a\", 1)")
         @test find_call_errors(body) == []
     end
-    # An error after the one of a function that calls itself does not depend on the questions that the compiler asked before.
-    body = "again = f(circle, shape, plain, either, mixed, other)\n    shape(\"a\")\n    return again"
-    @test find_call_errors(body) == ["f(Circle, Shape, Plain, Either, Union{Nothing,Circle}, Any) calls itself and has no written result type",
-                                     "there is no ::(Shape, String); the methods for this value are ::(Shape, Int)"]
+    # An error in a function that calls itself does not depend on the questions that the compiler asked before.
+    body = "other === 1 && return 1\n    again = f(circle, shape, plain, either, mixed, other)\n    shape(\"a\")\n    return again"
+    @test find_call_errors(body) == ["there is no ::(Shape, String); the methods for this value are ::(Shape, Int)"]
     # The call of a struct makes a value when its method reads a field with a tuple of an open type, as the call of a function does.
     reads(type) = [message for (_, _, message) in find_errors(ask_about("""
         abstract type Shape end

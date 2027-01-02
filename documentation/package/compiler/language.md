@@ -76,8 +76,7 @@ the function, because Julia keeps only the later one of the two.
 
 When `f(a, b)` can select only its own method, the method `f(Int)` has the written result type of this method. So a function can give a closure of
 its own to `f(a::Int, b::Int = 2)::Int`, also when the call leaves out `b` and the closure calls the function again. When another method can fit too, as
-`f(a::Int, b::String)` beside `f(a::Int, b = 2)::Int`, the result of `f(Int)` comes from the call `f(a, b)`, as in Julia. A function that calls itself through such a
-method needs a written result type of its own.
+`f(a::Int, b::String)` beside `f(a::Int, b = 2)::Int`, the result of `f(Int)` comes from the call `f(a, b)`, as in Julia.
 
 A call gives a keyword as `draw(text; size = 14)`, as `draw(text, size = 14)` or as `draw(text; size)`, which gives the variable `size`. The
 name of a keyword is no variable of the method that calls, so `draw(text, size = size)` can give the constant `size`. The
@@ -221,8 +220,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **The default constructor of `Box{Int}`** changes a number to the type of its field, as in `Box{Float64}(3)`. When the value has the type `Any`, the run changes it. `Box(3)` changes nothing, because the
   value gives the type.
 - **An own method beside the default constructor,** such as `Box{T}(::Stop) where {T}` or `Box{Int}(text::String)`, takes the values for which it accepts fewer types, as in Julia. The default constructor takes the others. This is also
-  true for `Box{T}(value)` in a call whose `T` only the run knows. A method that calls `Box{T}(…)` with a value of an open type can then select itself, so it needs
-  a written result type, as each function that calls itself.
+  true for `Box{T}(value)` in a call whose `T` only the run knows.
 - **A call with values of open types** selects a method with type parameters when the program runs, with the rules of a call with exact types. The method then runs its
   [general code](machine-code.md#the-exact-codes-and-the-general-code-of-a-method). A type parameter can stand there as the type of an array, of a struct, of a test and of
   the result, as in `T[]`, `Box{T}(value)` and `value isa T`. It can be the type of a keyword and stand in the body of a closure, and `T` is a value, as in `type = T`, also when it is the type of a function. The [questions about a type](#the-questions-about-a-type) take it too, as in `T <: Number` and `T isa DataType`. This code does not have each form
@@ -2023,7 +2021,7 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
   the value needs that of the closure, as here, the closure reads a value of the type `Any`. Write the type at the first value to give it another one: `timer::Timer = start!(stop_at)`.
   Two local functions can call each other in the same way.
 - **A local function** is a closure with a name. It has one method, and its uses stand after it. When it calls itself, it needs a written result
-  type, as each method does: `function walk(part::Part)::Int`.
+  type: `function walk(part::Part)::Int`. A function of the program needs none.
 - **An argument** is `name`, `name::Type` or `::Type`. Without a type it is `Any`. Only the variable of [a rule without brackets](#a-rule-without-brackets) has the type of the items.
 - **A default value** stands after a named argument, as in `(text, place = Any) -> place`, and a call can leave this argument out. The value is computed at each call that does.
   It sees the variables around the closure and the arguments before it. It names no other argument, and no closure is in it.
@@ -2404,6 +2402,8 @@ end
   methods.
 - **A union wins against a type that is above one of its members,** as in Julia, when the types at the other places do not say the opposite. So `f(::List, ::Union{Nothing,List})` wins against `f(::Doc, ::Doc)` and against `f(::Doc...)`
   for two lists, with `List <: Doc`.
+- **A method wins when its type at each place is the same as the other one or below it,** as in Julia, also when a type parameter of the other method names the types of two arguments. So
+  `f(::Box{String,V}, ::AbstractString) where {V}` wins against `f(::Box{K,V}, ::K) where {K,V}` for `f(box, "a")`.
 - **A method wins only when it wins against each other method that fits,** as in Julia. Three methods with a part that repeats can have no winner although one of them loses against none.
 - **A list is what `(items...,)` takes:** each value that a `for` loop takes, such as a tuple, an array, a text, a [rule](#a-rule-without-brackets) or a value with an own [`iterate`](#a-loop-over-a-value-of-the-program-iterate). All values come from left to right, and then the code reads the lists.
 - **When the compiler knows the count of each list,** the call is the call with the values, with the same errors. Else the call selects its method when the program runs, and a call that no method takes throws a `MethodError`.
@@ -3926,6 +3926,7 @@ end
 | `` `getproperty` finds a field by its name; …`` | a number in a function that finds a field or a property, but for `getfield`, `isdefined` and `fieldtype`: `getproperty(label, 1)`, `setfield!(counter, 1, 5)` |
 | `` `getfield` takes no Task, because Julia has other fields there than the language; …`` | `getfield(task, :state)`, `fieldnames(Base.Condition)` |
 | ``limit is Int, the value gives String, so its type is Any; write `limit::Any = …` at its first value``, ``item is Int, text gives String, so its type is Any; give the new value another name`` | a warning: a second value of [a variable](#the-type-of-a-variable) has another type. An argument and the variable of a loop get the second message. The type of a loop variable is that of all items, also of those that the loop gets later in the function |
+| ``f(Int) gives a larger type each time that it calls itself, so its result type is Any; write a result type behind its arguments`` | a warning: `f(n::Int) = n == 0 ? nothing : (f(n - 1),)`, whose type is `Tuple{Tuple{…}}` with one more `Tuple` for each call |
 | ``the field total is Int, the value gives Float64; `setfield!` changes no value into the type of the field`` | `setfield!(counter, :total, 1.0)` |
 | `` `hasfield` needs a type, label gives Label`` | a value in the place of a type; `typeof(label)` gives its type |
 | ``Label has no field depth`` | `getfield(label, :depth)`, `fieldtype(Label, :depth)`, `fieldtype(Label, 3)`, and each symbol that held the number of a field which is gone |
@@ -3984,7 +3985,6 @@ end
 | ``` `typeof` takes no keyword``` | a keyword in a call of a function of the language that takes no own method |
 | ``the call gives the keyword b two times`` | the same keyword two times in one call |
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
-| ``g calls itself and has no written result type`` | a local function that uses its own name, such as `g(n) = g(n - 1)` |
 | ``…; a closure can change it at each call, so copy it into another variable, …`` | a use of a shared variable of an open type, also behind a test with `isa` |
 | ``sleep is a function of the language, which is no value; …`` | a function of the language that needs a value of an exact type, in the place of a value |
 | `` `typeof` as a value takes no 2 values`` | `kind = typeof` and then `kind(item, other)` |
@@ -4306,7 +4306,7 @@ end
 - `invoke` of a struct with the default constructor is refused.
 - In an `invoke`, the value at the place of `typeof(x)` is `x` itself, when `x` has an open type.
 - A warning for two methods without a winner comes from the meets of the call and two methods. It can name meets where a third method wins
-  for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call gets warnings for at most 64 lists of meets.
+  for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call with more than 64 lists of meets gets a warning that names none of them.
 - The print of a union names its members with `Missing` and `Nothing` first and the others in the order of their names. Julia puts the types without fields
   first, then the types whose values hold no pointer, and then the others, each group in the order of the names.
 - A variable with values of two types has the type of `typejoin`, such as `Real`, and no union, except one with `Nothing`. The compiler of Julia can know `Union{Float64,Int}` there. A program sees no difference in the values and their types. Only a place that

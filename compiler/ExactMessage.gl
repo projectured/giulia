@@ -141,7 +141,7 @@ function list_property_users(program::Program, code::Int)
     for read in list_call_questions!(program, get_general_slot(program.names, code))
         for reader in load_readers!(program, read)
             question = program.questions[reader]
-            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && !has_number(users, question.name) &&
+            if is_checked_body(program, reader) && !has_number(users, question.name) &&
                is_program_function(program.names, question.name) && has_number(list_used_codes(program, question.answer), code)
                 push!(users, question.name)
             end

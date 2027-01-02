@@ -20,7 +20,7 @@ struct LineMessage
     message::String
 end
 
-# What the compiler says about one slot. `blocked_by` is "" when no error in another slot blocks it.
+# What the compiler says about one slot. `blocked_by` has the other slots whose errors block it, in the order of their texts.
 struct SlotCheck
     slot::String
     is_function::Bool
@@ -28,7 +28,7 @@ struct SlotCheck
     result_type::String
     called_slots::Vector{String}
     errors::Vector{LineMessage}
-    blocked_by::String
+    blocked_by::Vector{String}
     warnings::Vector{LineMessage}
 end
 
@@ -90,11 +90,29 @@ function get_name_or_none(program::Program, name::Int)::String
     return get_text(program.names, name)
 end
 
+function list_sorted_names(program::Program, names::Vector{Int})::Vector{String}
+    texts = String[]
+    for name in names
+        push!(texts, get_text(program.names, name))
+    end
+    sort_texts!(texts)
+    return texts
+end
+
+# A message as the server shows it to a person.
+function show_message(program::Program, message::String)::String
+    shown = write_circle_lists(program, message)
+    while !has_each_answer!(program)
+        shown = write_circle_lists(program, message)
+    end
+    return show_lists(shown)
+end
+
 function make_line_messages(program::Program, slot::Int, nodes::Vector{Int}, messages::Vector{String})::Vector{LineMessage}
     lines = find_lines(program, slot, nodes)
     found = LineMessage[]
     for index in 1:length(messages)
-        push!(found, LineMessage(lines[index], messages[index]))
+        push!(found, LineMessage(lines[index], show_message(program, messages[index])))
     end
     return found
 end
@@ -108,14 +126,14 @@ function check_definition(program::Program, definition::Definition)::SlotCheck
     if code_slot != definition.slot
         answer = read_function_answer(program, get_answer_of(program, ASK_FUNCTION, get_text(program.names, code_slot)))
         return SlotCheck(slot, false, false, "", String[], make_line_messages(program, definition.slot, answer.error_nodes, answer.error_messages),
-                         get_name_or_none(program, answer.obstacle), LineMessage[])
+                         list_sorted_names(program, answer.obstacles), LineMessage[])
     elseif kind == NODE_CONSTANT && get_answer_of(program, ASK_LAYOUT, slot) == ""
-        return SlotCheck(slot, false, false, "", String[], LineMessage[], "", LineMessage[])
+        return SlotCheck(slot, false, false, "", String[], LineMessage[], String[], LineMessage[])
     end
     if kind != NODE_FUNCTION
         layout = read_layout(program, get_answer_of(program, ASK_LAYOUT, slot))
         return SlotCheck(slot, false, false, "", String[], make_line_messages(program, definition.slot, layout.error_nodes, layout.error_messages),
-                         get_name_or_none(program, layout.obstacle), LineMessage[])
+                         list_sorted_names(program, layout.obstacles), LineMessage[])
     end
     answer = read_function_answer(program, get_answer_of(program, ASK_FUNCTION, slot))
     called_slots = String[]
@@ -123,7 +141,7 @@ function check_definition(program::Program, definition::Definition)::SlotCheck
         push!(called_slots, get_text(program.names, name))
     end
     return SlotCheck(slot, true, false, get_name_or_none(program, answer.result_type), called_slots,
-                     make_line_messages(program, definition.slot, answer.error_nodes, answer.error_messages), get_name_or_none(program, answer.obstacle),
+                     make_line_messages(program, definition.slot, answer.error_nodes, answer.error_messages), list_sorted_names(program, list_obstacle_definitions(program, answer.obstacles)),
                      make_line_messages(program, definition.slot, answer.warning_nodes, answer.warning_messages))
 end
 
@@ -139,7 +157,7 @@ end
 # The check of a slot without a definition. An exact code of a method with type parameters has the errors that its types bring, a method of default values that of
 # the call at its end, and each other slot has none.
 # The called slots are those of its tree, and those of its code when the compiler makes no tree for it. When its answer is not empty and not valid, the slot
-# is blocked by the definition that `find_blocking_method` gives. The answer is empty for a slot that no method has, such as `h(Int; q::Int)` without a
+# is blocked by the definitions that `list_blocking_methods` gives. The answer is empty for a slot that no method has, such as `h(Int; q::Int)` without a
 # keyword `q`.
 function check_made_slot(program::Program, slot::String)::SlotCheck
     number = get_number!(program.names, slot)
@@ -167,12 +185,12 @@ function check_made_slot(program::Program, slot::String)::SlotCheck
             push!(called_slots, get_text(program.names, name))
         end
     end
-    blocked_by = ""
-    definition = find_blocking_method(program, number)
-    if length(errors) == 0 && definition != 0
+    blocked_by = String[]
+    definitions = list_obstacle_definitions(program, list_blocking_methods(program, number))
+    if length(errors) == 0 && length(definitions) > 0
         answer = get_answer_of(program, ASK_FUNCTION, slot)
         if answer != "" && !is_function_valid(read_function_answer(program, answer))
-            blocked_by = get_text(program.names, definition)
+            blocked_by = list_sorted_names(program, definitions)
         end
     end
     return SlotCheck(slot, true, true, "", called_slots, errors, blocked_by, warnings)
@@ -186,8 +204,8 @@ function find_slot_errors(checked::CheckedText)::Vector{SlotError}
             for found in check.errors
                 push!(errors, SlotError(check.slot, found.line, found.message))
             end
-        elseif check.blocked_by != ""
-            push!(errors, make_blocked_slot(check.slot, check.blocked_by))
+        elseif length(check.blocked_by) > 0
+            push!(errors, make_blocked_slot(check.slot, join_texts(check.blocked_by, ", ")))
         end
     end
     return errors

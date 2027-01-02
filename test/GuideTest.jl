@@ -16,7 +16,8 @@ write_guide_function(code, number) = replace(is_definition(code) ? code : "funct
 const MISSING_FORMS = [
     ("`test ? 1 : \"a\"` is an error", ["return flag ? 1 : \"a\""], "size = if flag\n    1\nelse\n    2\nend\nfirst = other = size\nreturn flag ? first : max((other = 1;), other)"),
     ("it cannot contain `\$name`", ["\"The size of \$name.\"\nfunction use_NUMBER()\n    return 1\nend"], "\"The size of a name.\"\nfunction use_NUMBER()\n    return 1\nend"),
-    ("A function that calls itself needs an explicit result type", ["function use_NUMBER(x::Int)\n    return use_NUMBER(x)\nend"], "function use_NUMBER(x::Int)::Int\n    return use_NUMBER(x)\nend"),
+    ("A local function that calls itself needs one", ["function use_NUMBER(x::Int)\n    function walk(n)\n        return n == 0 ? 0 : walk(n - 1)\n    end\n    return walk(x)\nend"],
+     "function use_NUMBER(x::Int)\n    function walk(n)::Int\n        return n == 0 ? 0 : walk(n - 1)\n    end\n    return x == 0 ? walk(x) : use_NUMBER(x - 1)\nend"),
     ("`push!(NAMES, \"a\")` is an error if `NAMES` is a constant", ["const NAMES_NUMBER = String[]\nfunction use_NUMBER()\n    push!(NAMES_NUMBER, \"a\")\nend"],
      "const NAMES_NUMBER = String[]\nfunction use_NUMBER()\n    push!(copy(NAMES_NUMBER), \"a\")\nend"),
     ("A `for` over such a rule needs the brackets", ["for y in (x + 1 for x in items)\n    println(y)\nend"],

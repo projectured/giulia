@@ -162,10 +162,10 @@ is_test(program::Program, slot::String) =
 
 abstract type Check end
 
-"What the compiler knows about a struct or a constant. `value_slot` is the slot of the method of a computed constant, such as `value WHITE()`, or `nothing`."
+"What the compiler knows about a struct or a constant. `blocked_by` has the other definitions whose errors stop it. `value_slot` is the slot of the method of a computed constant, such as `value WHITE()`, or `nothing`."
 struct StructCheck <: Check
     errors::Vector{CodeError}
-    blocked_by::Union{String,Nothing}
+    blocked_by::Vector{String}
     value_slot::Union{String,Nothing}
 end
 
@@ -181,7 +181,7 @@ struct FunctionCheck <: Check
     result_type::Union{String,Nothing}
     called_slots::Vector{String}
     errors::Vector{CodeError}
-    blocked_by::Union{String,Nothing}
+    blocked_by::Vector{String}
     warnings::Vector{CodeError}
     value_slots::Vector{String}
     definition::Union{String,Nothing}
@@ -192,7 +192,7 @@ end
 """
 Whether a definition has no error and needs no definition with an error for its types.
 """
-is_valid(check::Check) = isempty(check.errors) && check.blocked_by === nothing
+is_valid(check::Check) = isempty(check.errors) && isempty(check.blocked_by)
 
 """
 The functions that can not run, each with the definition whose error stops it. A function can not run
@@ -209,8 +209,7 @@ function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!, list_po
     listed = Set(find_error_definition(checks, slot) for (slot, check) in checks if !isempty(check.errors))
     for (slot, check) in checks
         check isa FunctionCheck || continue
-        if !is_valid(check)
-            definition = find_error_slot(checks, slot)
+        for definition in (is_valid(check) ? String[] : list_error_slots(checks, slot))
             push!(get!(() -> String[], stopped_slots, definition), slot)
             definition in listed && definition == find_error_definition(checks, slot) && (own_definitions[slot] = definition)
         end
@@ -244,20 +243,26 @@ function find_error_definition(checks::Dict{String,Check}, slot::String)
 end
 
 """
-The definition whose error stops a function that is not valid. The call with the default values at the end of `default f(Int)` can have an error that no
-definition on the way has. The walk then ends at the method with these default values, where the error stands: the slot has the error, the way has no other
-slot, or it comes back to a slot. A method that calls itself can be its own obstacle, and then the walk ends at a method without an error. The reason of a struct can be a type with its types
-in braces, such as `Box{Int}`, and its definition is the struct `Box`.
+The definitions whose errors stop a function that is not valid: each one where a walk from the function over `blocked_by` ends. The call with the default values at the end of
+`default f(Int)` can have an error that no definition on the way has. The walk then ends at the method with these default values, where the error stands: the slot has the error, the way
+has no other slot, or it comes back to a slot. A method that calls itself can be its own obstacle, and then the walk ends at a method without an error. Such an end counts only when no walk
+comes to an error. The reason of a struct can be a type with its types in braces, such as `Box{Int}`, and its definition is the struct `Box`.
 """
-function find_error_slot(checks::Dict{String,Check}, slot::String)
-    visited = Set{String}()
-    while isempty(checks[slot].errors) && !(slot in visited)
-        push!(visited, slot)
-        obstacle = checks[slot].blocked_by
-        obstacle === nothing && break
-        slot = haskey(checks, obstacle) ? obstacle : String(first(split(obstacle, '{'; limit = 2)))
+function list_error_slots(checks::Dict{String,Check}, slot::String)
+    found, ends, visited, waiting = String[], String[], Set{String}(), [slot]
+    while !isempty(waiting)
+        slot = pop!(waiting)
+        check = checks[slot]
+        if !isempty(check.errors)
+            push!(found, find_error_definition(checks, slot))
+        elseif slot in visited || isempty(check.blocked_by)
+            push!(ends, find_error_definition(checks, slot))
+        else
+            push!(visited, slot)
+            append!(waiting, haskey(checks, obstacle) ? obstacle : String(first(split(obstacle, '{'; limit = 2))) for obstacle in check.blocked_by)
+        end
     end
-    return find_error_definition(checks, slot)
+    return unique(isempty(found) ? ends : found)
 end
 
 """

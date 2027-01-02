@@ -323,9 +323,9 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
                 """for them; write a method for combine(Box, Box), or make one of them narrower"}]"""
         with_server() do server
             answer = ask_server(server, "set", "main"; input = program)
-            @test answer.is_good && contains(sort_selection_names(answer.text), warnings)
+            @test answer.is_good && contains(answer.text, warnings)
             answer = ask_server(server, "set", "main"; input = "function other()\n    return 1\nend\n")
-            @test answer.is_good && contains(sort_selection_names(answer.text), warnings)
+            @test answer.is_good && contains(answer.text, warnings)
             answer = ask_server(server, "set", "main"; input = "function combine(a::Box, b::Box)\n    return 3\nend\n")
             @test answer.is_good && !contains(answer.text, "warnings")
         end
@@ -388,9 +388,9 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             @test ask("show", "agent-a", "advance(State)") ==
                 (true, """{"program": 3, "slot": "advance(State)", "group": "main.gl", "text": "function advance(state::State)\\n    return State(wrap(state.position + state.speed), state.speed)\\nend", """ *
                        """"result": null, "callers": ["test_advance()", "test_second_step()"], """ *
-                       """"errors": [{"line": 2, "message": "field position needs Int, wrap(Int) gives String"}], "blocked_by": null}""")
+                       """"errors": [{"line": 2, "message": "field position needs Int, wrap(Int) gives String"}], "blocked_by": []}""")
             @test ask("show", "main", "State") ==
-                (true, """{"program": 2, "slot": "State", "group": "main.gl", "text": "struct State\\n    position::Int\\n    speed::Int\\nend", "errors": [], "blocked_by": null}""")
+                (true, """{"program": 2, "slot": "State", "group": "main.gl", "text": "struct State\\n    position::Int\\n    speed::Int\\nend", "errors": [], "blocked_by": []}""")
             @test hide_numbers(last(ask("delete", "agent-a", "wrap"))) == string(
                        """{"program": 4, "changes": [{"slot": "wrapₙ(Int)", "change": "removed", "result": {"old": "String", "new": null}, """,
                        """"callers": ["advance(State)", "test_wrap()"]}], "errors": [{"slot": "advance(State)", "line": 2, "message": "wrapₙ was deleted"}, """,
@@ -513,12 +513,12 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
                 requests = [("main", ["set", "main"], make_good(3)), ("main", ["load", files, "main"], ""), ("other", ["merge", "newer", "other"], ""),
                             ("main", ["merge", "newer", "main"], "")]
                 for (branch, arguments, input) in requests
-                    # The answer walks to the error of a blocked function. Here the definition with the error does not exist. The states are new, and that of the
+                    # The answer names the error of `bad`. Here the list of its errors has a place without an error, so the read of it throws. The states are new, and that of the
                     # branch is the last one, so the check of a program that comes from it does not make the check of `bad` again.
                     empty!(server.branches)
                     for (; checked) in [get_branch_state!(server, name) for name in ("newer", branch)]
                         slot = only(slot for (slot, check) in checked.checks if !isempty(check.errors))
-                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [], slot, true, nothing)
+                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], Vector{Giulia.CodeError}(undef, 1), [], [], [], slot, true, nothing)
                     end
                     answer = @test_logs (:error, r"^a request gave a fault in the server: ") ask(arguments...; input)
                     @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)
