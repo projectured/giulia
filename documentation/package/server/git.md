@@ -72,6 +72,9 @@ git add -A && git commit
 - **A commit can have a program that the store has already,** because it saved it. This is the one with the same hash that was made from the programs of all parents.
 - **Only the files that differ are read.** Then the compiler prints the new program, and compares its files with those of the commit. When another file differs, because a name in it
   means another thing now, the load reads this file too. So each load ends with equal files, or it is refused.
+- **A commit with the files of its parent gets the program of this parent.** In a repository with other files, most commits are such ones. The load reads only the object of the folder from git for
+  them, and needs no process of its own. A commit whose files are no program stays apart: each commit behind it with the same files is in `skipped` too, with the same reason. The load compiles such
+  files again only after it made another program, because the files can be this program.
 - **A long number can go to another thing.** Two stores can give the same long number to different things, such as a method and a field, and a merge of git then has a file `numbers` with it. The load
   reads all files of such a commit, and nothing of the old program stays but the places.
 - **A long number belongs to one definition.** When the file `numbers` gives one to two definitions, the load is refused and names the number and both. It happens when two servers with the same
