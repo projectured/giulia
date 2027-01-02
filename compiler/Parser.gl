@@ -944,6 +944,11 @@ function make_local_function(text::String, node::Node)::Node
         return node
     end
     arguments = Node(NODE_LIST, 0, target.children, target.first, target.last, target.line, 0, 0, 0)
+    # The `=` of a function stands before its value and gives it to no place, so an update there is the value of no assignment (`mark_inner_update!`).
+    value = open_assignment(node.children[2])
+    if value.kind == NODE_ASSIGNMENT
+        value.name = 0
+    end
     children = [arguments, result_type, make_value_block(text, node.children[2])]
     return Node(NODE_CLOSURE, target.name, children, node.first, node.last, node.line, 0, 0, 0)
 end

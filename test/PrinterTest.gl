@@ -750,6 +750,25 @@ function test_printer_keeps_the_short_form_of_a_method()
         FormPair("add(x, (a, b)::Tuple = (x, 2)) = a + b", "function add(x, (a, b)::Tuple = (x, 2))\n return a + b\nend")]) == ""
 end
 
+# The value of a local function can be an update, which is then no value of an assignment. So its short form has the tree of the long form.
+function test_printer_keeps_the_short_form_of_a_local_function()
+    pairs = FormPair[]
+    for value in ["x += 1", "x[1] += y", "x[] += 1", "x.size += 1", "x = 1", "z = x += 1"]
+        short = combine_texts(["function f(x, y)\n    add() = (", value, ")\n    return add()\nend"])
+        long = combine_texts(["function f(x, y)\n    function add()\n        return ", value, "\n    end\n    return add()\nend"])
+        push!(pairs, FormPair(short, long))
+    end
+    push!(pairs, FormPair("function f(x)\n    add()::Int = (x += 1)\n    return add()\nend", "function f(x)\n    function add()::Int\n        return x += 1\n    end\n    return add()\nend"))
+    push!(pairs, FormPair("function f(x)\n    let add() = (x += 1)\n        add()\n    end\nend", "function f(x)\n    let add() = x += 1\n        add()\n    end\nend"))
+    for pair in pairs
+        # The store takes a text only when its tree and that of its print have one key. Both texts have their names in one order, so the numbers of the names are the same.
+        if compute_tree_key(read_text(pair.short).definitions[1].tree) != compute_tree_key(read_text(pair.long).definitions[1].tree)
+            return false
+        end
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
 function test_printer_keeps_the_short_form_of_an_update()
     pairs = FormPair[]
     for sign in ["+", "-", "*", "/", "^", "%", "÷", "|", "&", "<<", ">>>"]
