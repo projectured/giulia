@@ -80,8 +80,9 @@ BinderTest	55
 BlockValueTest	103
 BranchRuleTest	19
 BuildTest	83
-ByteBufferTest	104
+ByteBufferTest	33
 ByteTextTest	39
+ByteWriteTest	72
 CallWithoutEndTest	50
 CallableStructMergeTest	7
 CalledTypeListTest	44
