@@ -38,3 +38,15 @@ end
     @test compare_circle_branches(MersenneTwister(790), 12).different == 0
     @test compare_circle_branches(MersenneTwister(791), 12; skips_walks = true).different == 0
 end
+
+# The rounds of these circles find most questions one after the other, or a function in the middle has an error, which hides what the functions behind it read. The work is for a chain that is four times as long about four times
+# as large. A pass over all rounds for each new question would make it sixteen times as large.
+@testset "the work for a circle grows with its size" begin
+    for skips_walks in (false, true), has_error in (false, true)
+        short, long = (count_circle_work(step_count; skips_walks, has_error) for step_count in (100, 400))
+        @test long.asks <= 5 * short.asks
+        @test long.lists <= 2
+        @test long.circles <= 2
+        @test long.type == short.type
+    end
+end

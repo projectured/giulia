@@ -1,5 +1,10 @@
 # The questions of a program in the store. `compiler/NoStore.gl` has the same functions for a program without one.
 
+# Write what a check says about a circle that came to a bound. The server puts it into its log at the end of the request (`finish_request`).
+function report_limit!(program::Program, text::String)
+    write_log(text)
+end
+
 # A state of a question in the store: its record and its answer.
 struct StoredState
     record::Int
@@ -448,5 +453,13 @@ end
 
 # A note of the probe.
 function write_note(text::String)
-    write_log(combine_texts(["note ", make_number_text(get_time()), " ", text, "\n"]))
+    path = get_environment("GIULIA_NOTES")
+    if path != ""
+        size_file = open_file("/proc/self/statm", OPEN_READ)
+        line = combine_texts(["note ", make_number_text(get_time()), " ", text, ", memory ", read_to_end(size_file)])
+        close_file(size_file)
+        file = open_file(path, OPEN_WRITE | OPEN_CREATE | 1024)
+        try_to_write(file, get_text_address(line), ncodeunits(line))
+        close_file(file)
+    end
 end

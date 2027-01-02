@@ -496,6 +496,8 @@ function finish_request(work::UnwatchedWork, connection::Int, fault::Int, proces
             text = "the process of the request ended"
         end
         send_fault(connection, text)
+    else
+        text = read_memory_file(fault)       # such as the line about a circle that came to a bound (`report_limit!`)
     end
     end_connection(connection)
     close_file(fault)
@@ -504,6 +506,8 @@ function finish_request(work::UnwatchedWork, connection::Int, fault::Int, proces
     # The server sends the signal 9 when the agent left, and then nobody reads the answer. The system sends it to a request with too much memory.
     if status != 0 && status != FIRST_SIGNAL_CODE + 9
         write_log(combine_texts([describe_fault(text), "\n"]))
+    elseif status == 0 && text != ""
+        write_log(text)
     end
 end
 
