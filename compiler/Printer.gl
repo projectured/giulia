@@ -589,6 +589,8 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         end
     elseif node.kind == NODE_MACRO_CALL
         print_line_call!(printer, node, rest)
+    elseif is_preserve_block(node)
+        print_preserve!(printer, node, rest)
     elseif node.kind == NODE_ASSIGNMENT
         print_assignment!(printer, node, false, rest)
     elseif node.kind == NODE_GLOBAL
@@ -1426,6 +1428,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif is_enclosed && node.kind == NODE_MARK && node.children[1].kind != NODE_ASSIGNMENT
         print!(printer, find_mark(printer, node))
         print_parts!(printer, node.children[1], true, rest)
+    elseif is_preserve_block(node) && has_preserved_loop(node)
+        print_preserve_call!(printer, node, rest)
     elseif is_colon_value(node)
         if printer.is_colon_in_list
             print!(printer, ":")
@@ -1847,12 +1851,28 @@ function print_preserve!(printer::Printer, node::Node, rest::Int)
         print!(printer, " ")
     end
     value = node.children[2]
-    print_mark!(printer, value)
-    if ends_with_jump(value)
-        print_unmarked_statement!(printer, value, rest)
+    if prints_own_mark(value)
+        print_simple_statement!(printer, value, rest)
     else
         print_value!(printer, value, false, rest)
     end
+end
+
+# Whether the value of a `GC.@preserve` is a loop `for`, also one with a mark.
+function has_preserved_loop(node::Node)
+    value = node.children[2]
+    return value.kind == NODE_FOR || value.kind == NODE_MARK && value.children[1].kind == NODE_FOR
+end
+
+# Print `GC.@preserve(items, for … end)`. In parentheses, in a call and in an array, Julia reads no `for` behind a space.
+function print_preserve_call!(printer::Printer, node::Node, rest::Int)
+    print!(printer, "GC.@preserve(")
+    for variable in node.children[1].children
+        print_name!(printer, variable.name)
+        print!(printer, ", ")
+    end
+    print_value!(printer, node.children[2], node.children[2].kind == NODE_MARK, rest + 1)
+    print!(printer, ")")
 end
 
 # Print the closure that a task runs as `@async value`, or as `@async begin … end` with its block in lines of its own.

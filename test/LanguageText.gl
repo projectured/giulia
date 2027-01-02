@@ -859,6 +859,8 @@ function make_pieces()::Vector{String}
         "GC.@preserve x return f(x)", "GC.@preserve", "GC.@preserve x", "GC.@preserve()", "GC.@preserve f(x)", "GC.@preserve x.y f(x)", "GC.@preserve x, y f(x)", "GC.@preserve 1 f(x)", "@preserve x f(x)",
         "GC .@preserve x f(x)", "x.@preserve y f(y)", "GC.@preserve(x, y = 1)", "GC.@preserve(x; y)", "GC.@preserve x\nf(x)", "(GC.@preserve x f(y) for y in x)", "GC.@preserve x GC.@preserve y f(x, y)",
         "GC.@preserve x # c\n", "GC.@preserve x f(x) # c\n", "GC.@preserve x \"a\"", "GC.@preserve x :a", "GC.@preserve x @inbounds y[1]", "GC.@preserve x let y = x\n y\nend",
+        "GC.@preserve(x, for y in x f(y) end)", "GC.@preserve x @inbounds for y in x f(y) end", "GC.@preserve(x, @inbounds(for y = x f(y) end))", "GC.@preserve x @inbounds return y[1]",
+        "@inbounds(for y in x f(y) end)", "@inbounds(for y = x, z in y f(z) end)", "for a in x @inbounds(for y in a f(y) end) end",
         "rand()", "rand(1:6)", "rand(1:6, 3)", "rand(x, 3)", "rand(1:2:9)", "Random.seed!(1)", " Random.seed!", "Random.rand(1)",
         # The forms that are another spelling of the same tree.
         "x += 1", " += 1", " -= x", "x ÷= 2", "x.y += 1", "x[1] += 1", "x[f(x)] *= 2", "(x += 1)", "x += 1, 2", "x += y += 1", "x < y < 1",

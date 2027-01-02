@@ -446,6 +446,12 @@ end
 function get_loop_form(reader::NoteReader, loop::Node)
     form = ""
     first = find_code_start(reader, loop)
+    if loop.first > 0 && peek_byte(reader.text, loop.first) == 64
+        # `@inbounds(for item in items … end)`
+        while get_byte(reader.text, first) == 40
+            first = find_next_code(reader, first + 1)
+        end
+    end
     if !has_loop_word(reader.text, first) && !is_list_loop(loop)
         form = ","
     end
