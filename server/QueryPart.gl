@@ -131,11 +131,14 @@ function make_reached_parts(bound::BoundProgram, has_waiting::Bool)
 end
 
 # The definitions that some definitions reach: these, what they use, what this uses, and so on. `list_direct_uses!` says what a definition uses. No definition that a run
-# can need is missing, so a definition also reaches each method that it can call in a way that the checker does not know.
+# can need is missing, so a definition also reaches each method that it can call in a way that the checker does not know, and what `list_executable_definitions` says.
 function find_reached_definitions(bound::BoundProgram, starts::Vector{Int})
     reached = make_reached_parts(bound, false)
     for index in starts
         add_open_thing!(reached, index)
+    end
+    for index in list_executable_definitions(bound, starts)
+        add_number!(reached.things, index)
     end
     follow_uses!(reached)
     return reached.things.numbers
@@ -151,7 +154,54 @@ function find_fitting_definitions(bound::BoundProgram, starts::Vector{Int})
         add_open_thing!(reached, index)
     end
     follow_uses!(reached)
+    # These come last, so each definition that a text uses has this user. No text uses the others, and only one start can name their user.
+    if length(starts) == 1
+        reached.user = starts[1]
+    else
+        reached.user = 0
+    end
+    count = length(reached.things.numbers)
+    for index in list_executable_definitions(bound, starts)
+        add_fitting_thing!(reached, index)
+    end
+    if length(reached.things.numbers) > count
+        follow_uses!(reached)
+    end
     return reached
+end
+
+# The definitions with a function in an executable that starts with one of some definitions. The run of a program needs some of them without a use in any text: the own `showerror` of an exception that
+# ends the run. This is the question of `giulia build`, so what a merge brings is enough for the build. A start with an open type or a type parameter has no executable, because nobody says which values
+# it gets, and neither has one that reaches an error.
+function list_executable_definitions(bound::BoundProgram, starts::Vector{Int})
+    program = bound.program
+    names = program.names
+    slots = Int[]
+    for index in starts
+        thing = load_thing!(bound, index)
+        if thing.kind == NODE_FUNCTION
+            tree = ask_tree(program, thing.slot)
+            is_closed = is_written_function(tree) && !has_type_parameters(tree) && !has_open_type(program, get_slot_types(names, thing.slot))
+            if is_closed && find_stop_of_function(bound, thing.slot).reason == ""
+                push!(slots, thing.slot)
+            end
+        end
+    end
+    things = make_distinct_numbers()
+    if length(slots) == 0
+        return things.numbers
+    end
+    for slot in find_executable_slots(program, slots).reached
+        method = find_made_method(program, slot)
+        if method == 0
+            method = slot
+        end
+        index = find_slot_thing(bound, method)
+        if index != 0 && load_thing!(bound, index).kind == NODE_FUNCTION
+            add_number!(things, index)
+        end
+    end
+    return things.numbers
 end
 
 # Follow the uses of the things and of the codes of a search until nothing is new.
