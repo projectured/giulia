@@ -307,10 +307,12 @@ function describe_type(type)
     return string(nameof(type))
 end
 
-"Julia finds the union of the types of two values, and the compiler finds the type above them, as `typejoin` gives it. `Nothing` stays beside it."
+"The type above the types of a union, without `Nothing`, as `typejoin` gives it."
+join_union(type) = typejoin(filter(!=(Nothing), Base.uniontypes(type))...)
+
+"Julia finds the union of the types of two values, and the compiler finds the type above them. `Nothing` stays beside it."
 function describe_union(type)
-    others = filter(!=(Nothing), Base.uniontypes(type))
-    joined = describe_type(typejoin(others...))
+    joined = describe_type(join_union(type))
     return Nothing <: type && joined != "Any" ? "Union{Nothing,$joined}" : joined
 end
 
@@ -340,8 +342,28 @@ function end_with_nothing(definition)
     return Expr(:function, head, Expr(:block, body.args..., nothing))
 end
 
+"""
+The definition of a method whose callers know only the type above the types of its values, as in the language, where Julia gives them the union of these types. `joined_types` has this type for
+each name of such a method.
+"""
+function hide_union(definition, joined_types)
+    Meta.isexpr(definition, :function, 2) && Meta.isexpr(definition.args[1], :call) || return definition
+    head, body = definition.args
+    haskey(joined_types, head.args[1]) || return definition
+    return Expr(:function, head, Expr(:block, :(return Base.inferencebarrier($(Expr(:->, Expr(:tuple), body))())::$(joined_types[head.args[1]]))))
+end
+
+"The type above the types of its values for each method whose result is a union of them in Julia, by the name of the method."
+function find_joined_types(program)
+    unions = filter(((_, type),) -> type isa Union && count(!=(Nothing), Base.uniontypes(type)) > 1, find_julia_types(program))
+    return Dict(Symbol(first(split(slot, '('))) => Nothing <: type ? Union{Nothing,join_union(type)} : join_union(type) for (slot, type) in unions)
+end
+
 "The result type that Julia finds for each function of a program, by slot. A function that never ends has none. `change` changes each definition first."
-function find_julia_result_types(program; change = identity)
+find_julia_result_types(program; change = identity) =
+    Dict(slot => type === Union{} ? "no result" : describe_type(type) for (slot, type) in find_julia_types(program; change))
+
+function find_julia_types(program; change = identity)
     julia_module = load_in_julia(program; change = change ∘ end_with_nothing)
     return Base.invokelatest(() -> Dict(slot => find_julia_result_type(julia_module, slot) for slot in list_functions(program)))
 end
@@ -350,14 +372,14 @@ function find_julia_result_type(julia_module, slot)
     name, types... = (Core.eval(julia_module, part) for part in Meta.parse(slot).args)
     # A method for fewer types can take a part of these calls, and Julia then gives a type for each of the two.
     methods_of_calls = methods(name, Tuple{types...})
-    type = Base.return_types(name, Tuple{types...})[findfirst(==(which(name, Tuple{types...})), collect(methods_of_calls))]
-    return type === Union{} ? "no result" : describe_type(type)
+    return Base.return_types(name, Tuple{types...})[findfirst(==(which(name, Tuple{types...})), collect(methods_of_calls))]
 end
 
 """
 Make `count` random changes of the example. For each program that the compiler accepts, Julia must find the same types. For an operation with a value of an open type,
 such as `wrap == 0`, Julia finds a wider type, because it counts `missing` and the methods of others. For a call such as `wrap(1)` of a method with an open argument, Julia finds the
-type for an `Int`, and the compiler has one type for all calls of `wrap`. So `Any` in place of a type of Julia is right only when Julia finds `Any` too with one type for each method.
+type for an `Int`, and the compiler has one type for all calls of `wrap`. A method with values of two types gives its callers the type above both, and Julia gives them the
+union. So `Any` in place of a type of Julia is right only when Julia finds `Any` too with one type for each method, and with the type above in place of each union.
 """
 function compare_random_types(random, count)
     tokens = split_tokens(EXAMPLE)
@@ -373,7 +395,8 @@ function compare_random_types(random, count)
         others = filter(slot -> !(julia_types[slot] in (types[slot], wider_types...)), collect(keys(types)))
         isempty(others) && continue
         if all(slot -> types[slot] == "Any", others)
-            single_types = find_julia_result_types(program; change = give_one_type)
+            joined_types = find_joined_types(program)
+            single_types = find_julia_result_types(program; change = definition -> give_one_type(hide_union(definition, joined_types)))
             all(slot -> single_types[slot] == "Any", others) && continue
         end
         different += 1
