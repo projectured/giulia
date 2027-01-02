@@ -1228,7 +1228,9 @@ const FIXED_COMMIT = "2bb1785"
 function read_compiler_source(commit)
     read_committed(path) = read(`git -C $PROJECT show $commit:$path`, String)
     files = match(r"const FILES = \[(.*?)\]"s, read_committed("src/CompilerInJulia.jl"))[1]
-    return join((read_committed("compiler/$(found[1]).gl") for found in eachmatch(r"\"(\w+)\"", files)), "\n")
+    # The ending of a file can be another one in this commit.
+    paths = readlines(`git -C $PROJECT ls-tree --name-only $commit compiler/`)
+    return join((read_committed(only(filter(startswith("compiler/$(found[1])."), paths))) for found in eachmatch(r"\"(\w+)\"", files)), "\n")
 end
 
 """

@@ -1,0 +1,108 @@
+diff --git a/README.md b/README.md
+index 8642eb5a9..12dc6d061 100644
+--- a/README.md
++++ b/README.md
+@@ -10,6 +10,8 @@ this takes about 0.1 seconds. Many agents can work on the same program at once,
+ > **Status: experimental.** Agents can write, test and run small programs with Leia today. The language is incomplete, commands may change, and only Linux on x86-64 is
+ > supported. Try it on a new program, not on work that you cannot afford to lose. If something fails, please [open an issue](https://github.com/projectured/leia/issues).
+ 
++The project had the name Giulia until January 2027.
++
+ [Why](#why-leia) · [Example](#an-example) · [How it works](#how-it-works) · [What works today](#what-works-today) · [Quick start](#quick-start) · [Set up your agents](#set-up-your-agents) ·
+ [Measurements](#measurements) · [What is missing](#what-is-missing-and-what-comes-later) · [Documentation](#documentation)
+ 
+diff --git a/documentation/design/architecture-decisions.md b/documentation/design/architecture-decisions.md
+index 111a13ca1..5a8ea0468 100644
+--- a/documentation/design/architecture-decisions.md
++++ b/documentation/design/architecture-decisions.md
+@@ -1070,6 +1070,7 @@ temporary folder, and what is in it is no input.
+ 
+ - **Why:** Leia moves away from Julia. While both languages are in the project, the ending says which one a file has.
+ - **Rejected:** the ending `.jl`, which each tool knows. It does not show whether stock Julia or Leia compiles a file.
++- **The ending has the whole name of the language** since the project has its name ([decision 431](#431-the-project-has-the-name-leia-and-its-files-end-in-leia)). Before, it had two letters.
+ - **Cost:** no tool knows `.leia`. The files `.gitattributes` and `.vscode/settings.json` give it the colors of Julia on GitHub and in VS Code.
+ - **Shown by:** [BinderTest.jl](../../test/BinderTest.jl), where a group with another ending is refused.
+ 
+@@ -5649,7 +5650,6 @@ proposals of the assistant, which the owner approved with the steps of the plan.
+ | --- | --- |
+ | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
+ | Must an accepted program still give the result of stock Julia when the editor runs in Leia? | Yes, with the exceptions of [decision 1](#1-a-subset-of-julia-with-the-same-result) |
+-| Which name has the project in public? | `leia`, which is close to the name of another tool for agents |
+ | How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
+ | How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |
+ 
+@@ -8876,3 +8876,15 @@ that 589 of 590 tests can reach, each call of the command took 106 s and 453 G i
+ - **Rejected: a count in place of the tests.** The answers need the names, and a list of numbers is small: 4 bytes for each test, 2.4 kB for the 589 tests of ProjecturEd.
+ - **The cost:** an edit beside an error that stops the tests of 2,000 functions needs 0.49 % more instructions. In a store from before the table, the first `leia branches` searches once more: 113 s and 456 G in the store above.
+ - **Shown by:** [TestObstacleTest.leia](../../test/TestObstacleTest.leia), and the random comparison `servers`, which compares each row with a new search after each command.
++
++## 431. The project has the name Leia, and its files end in `.leia`
++
++**Built** by a script, with [the plan of the new name](../../plan/pending/the-project-gets-a-new-name.md). **The owner** decided the name and the ending (decision 432) on 2027-01-02.
++
++- **Why:** a person who hears the name of before can not tell it from "Julia", and one sentence often has both names.
++- **One script makes the whole rename,** and its commit has nothing else. So an open branch gets the name from the same script, and a merge adds no conflict.
++- **Rejected:** the old command, the old variables and the old stores beside the new ones. Nobody outside of the team uses them.
++- **Rejected:** the ending of before with the new name. Nobody could say later what its two letters mean.
++- **Cost:** the things of the branches `leia-parser` and `leia-compiler` have other numbers than before, because their numbers come from the name of the branch. A program that took the compiler before
++  the rename needs a new one from a text, and not from a merge.
++- **Shown by:** "no file has the name of before" in [DocumentationTest.jl](../../test/DocumentationTest.jl).
+diff --git a/test/DocumentationTest.jl b/test/DocumentationTest.jl
+index 51136846e..ee602b2cd 100644
+--- a/test/DocumentationTest.jl
++++ b/test/DocumentationTest.jl
+@@ -44,6 +44,28 @@ end
+     end
+ end
+ 
++# The name that the project had before, and the ending of its files. The parts keep this file out of the list.
++const FORMER_NAME = "giu" * "lia"
++const FORMER_ENDING = Regex("\\.g" * "l(?![A-Za-z0-9_])")
++
++has_former_name(text::AbstractString) = any(form -> occursin(form, text), (FORMER_NAME, uppercasefirst(FORMER_NAME), uppercase(FORMER_NAME)))
++
++"The lines of a file with the name of before or with the ending of before. A file with a zero byte has no lines, and only the name counts there."
++function find_former_lines(path::String)
++    text = read(joinpath(PROJECT_FOLDER, path), String)
++    '\0' in text && return has_former_name(text) ? [path] : String[]
++    return ["$path:$number" for (number, line) in enumerate(eachsplit(text, '\n')) if has_former_name(line) || occursin(FORMER_ENDING, line)]
++end
++
++# A branch from before the new name brings the old one back. The plan of the new name compares both names, and the README has one sentence about the old one.
++@testset "no file has the name of before" begin
++    paths = filter!(!isempty, split(read(`git -C $PROJECT_FOLDER ls-files -z`, String), '\0'))
++    @test filter(path -> has_former_name(path) || occursin(FORMER_ENDING, path), paths) == []
++    lines = [line for path in paths if basename(path) != "the-project-gets-a-new-name.md" && isfile(joinpath(PROJECT_FOLDER, path)) for line in find_former_lines(String(path))]
++    @test filter(!startswith("README.md:"), lines) == []
++    @test count(startswith("README.md:"), lines) == 1
++end
++
+ @testset "the help of the command line" begin
+     pages = Dict(Pair(split(page, '\n'; limit = 2)...) for page in split(chopprefix(read(joinpath(PROJECT_FOLDER, "runtime", "Help.txt"), String), "== "), "\n== "))
+     commands = setdiff(keys(pages), ["leia"])
+diff --git a/test/ParseCodeTest.jl b/test/ParseCodeTest.jl
+index a14f54d88..8bd36108a 100644
+--- a/test/ParseCodeTest.jl
++++ b/test/ParseCodeTest.jl
+@@ -33,7 +33,7 @@ repr_code(code) = code isa Expr ? string("Code(", repr(code.head), ", Any[", joi
+             @test first(send("build", "main", "print_code(Vector{String})", path)) == 0
+             @test read(`$path "limit + 1"`, String) == "Code(:call, Any[:+, :limit, 1])\n"
+             # `RunCodeProgramTest` checks the same number in the branch `leia-compiler`. So a program can take things from both branches.
+-            @test read_struct_number(folder, find_branch_program(send, "leia-parser"), "Code") == "~mpczwxw0sc"
++            @test read_struct_number(folder, find_branch_program(send, "leia-parser"), "Code") == "~yilavimbbv"
+             # A second merge gives the branch no new program, and a new branch has the same things. So neither of them brings anything.
+             number, things = find_branch_program(send, "leia-parser"), read_parser_things(send, folder)
+             code, answer = send(MERGE_OF_PARSER...)
+diff --git a/test/RunCodeProgramTest.jl b/test/RunCodeProgramTest.jl
+index 9e9af008f..b48f0e7f1 100644
+--- a/test/RunCodeProgramTest.jl
++++ b/test/RunCodeProgramTest.jl
+@@ -12,7 +12,7 @@ load_helpers("CompilerMerge")
+             @test has_good_merge(merged)
+             has_good_merge(merged) || (println(last(merged)); return)
+             # `ParseCodeTest` checks the same number in the branch `leia-parser`. So a program can take things from both branches.
+-            @test read_struct_number(store, find_branch_program(send, "leia-compiler"), "Code") == "~mpczwxw0sc"
++            @test read_struct_number(store, find_branch_program(send, "leia-compiler"), "Code") == "~yilavimbbv"
+         end
+     end
+ end
