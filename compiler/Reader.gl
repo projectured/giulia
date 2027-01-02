@@ -3713,10 +3713,11 @@ function has_list(node::Node)
     return false
 end
 
-# Whether a call is the one of a tuple type with a count, as `NTuple{4,UInt8}(values)`.
+# Whether a call is the one of a tuple type with a count, as `NTuple{4,UInt8}(values)`. As in Julia, it takes no keyword.
 function calls_tuple_type(node::Node)
     type = node.children[1]
-    return type.kind == NODE_PARAMETERS && type.name == NAME_NTUPLE && length(type.children) == 2 && length(node.children) == 2
+    return type.kind == NODE_PARAMETERS && type.name == NAME_NTUPLE && length(type.children) == 2 && length(node.children) == 2 &&
+           node.children[2].kind != NODE_KEYWORD && !is_assigned_keyword(node.children[2])
 end
 
 # `NTuple{4,UInt8}(values)` takes the first 4 values of a collection and converts each one. The library takes them, and a tuple of another length is an error of the `convert`. So

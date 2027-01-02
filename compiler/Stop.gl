@@ -641,6 +641,10 @@ function make_error_stop(checker::FunctionChecker, stopped::Node, message::Strin
     else
         stop.type = find_refused_type(checker, call, target)
     end
+    if target >= STOP_CONVERSION && call.kind == NODE_CALL && is_name_of_new(names, call.name)
+        # `new` changes each value into the type of its field before it computes the next one.
+        parts = copy_nodes(parts, 1, target - STOP_CONVERSION + 1)
+    end
     stop.children = parts
     if length(called) > 0
         return make_call_stop(node, join_nodes(called, [stop]))
@@ -901,7 +905,7 @@ function find_method_stop(checker::FunctionChecker, node::Node)::Int
             end
         end
         return find_method_stop(checker, node.children[1])
-    elseif node.kind == NODE_CALL && makes_plain_struct(checker, node.name) && !is_layout_valid(get_layout!(checker, node.name))
+    elseif node.kind == NODE_CALL && find_filled_struct(checker, node) != 0 && !is_layout_valid(get_layout!(checker, find_filled_struct(checker, node)))
         return 0                             # a type such as `Box{3}` has no value, and Julia throws another exception than a `MethodError`
     elseif node.kind == NODE_CALL && !has_keyword_argument(node)
         types = list_value_types(node.children)
@@ -912,8 +916,8 @@ function find_method_stop(checker::FunctionChecker, node::Node)::Int
             return 0
         elseif asks_for_no_value(program, node, types)
             return STOP_CONVERSION + 1
-        elseif makes_plain_struct(checker, node.name) && length(get_layout!(checker, node.name).field_types) == length(types)
-            fields = get_layout!(checker, node.name).field_types
+        elseif takes_field_values(checker, node)
+            fields = get_layout!(checker, find_filled_struct(checker, node)).field_types
             for index in 1:length(types)
                 if has_no_conversion(program, types[index], fields[index])
                     return STOP_CONVERSION + index - 1
@@ -973,7 +977,7 @@ function find_refused_type(checker::FunctionChecker, node::Node, target::Int)
     elseif node.kind == NODE_CALL && node.name == NAME_CONVERT
         type = get_type_of_value(names, list_selecting_types(checker.program, NAME_CONVERT, node.children, list_value_types(node.children))[1])
     elseif node.kind == NODE_CALL
-        type = get_layout!(checker, node.name).field_types[target - STOP_CONVERSION + 1]
+        type = get_layout!(checker, find_filled_struct(checker, node)).field_types[target - STOP_CONVERSION + 1]
     end
     if !is_union_type(names, type)
         return type
@@ -1000,6 +1004,31 @@ end
 function makes_plain_struct(checker::FunctionChecker, name::Int)
     is_language_function = name >= FIRST_SIGN && name <= LAST_SIGN || name >= FIRST_FUNCTION && name <= LAST_FUNCTION || takes_methods(name)
     return !is_language_function && has_layout(checker.program, name) && length(ask_methods(checker.program, name)) == 0
+end
+
+# The struct whose fields get the values of a call one after the other: that of `new`, or of a name that has only the default constructor. It is 0 for each other call.
+function find_filled_struct(checker::FunctionChecker, node::Node)
+    if !is_name_of_new(checker.program.names, node.name)
+        if makes_plain_struct(checker, node.name)
+            return node.name
+        end
+        return 0
+    end
+    name = find_new_name(checker, node)
+    if name == 0 || !has_layout(checker.program, name)
+        return 0
+    end
+    return name
+end
+
+# Whether a call gives such a struct its values: one for each field, or with `new` also fewer.
+function takes_field_values(checker::FunctionChecker, node::Node)
+    name = find_filled_struct(checker, node)
+    if name == 0
+        return false
+    end
+    count = length(get_layout!(checker, name).field_types)
+    return length(node.children) == count || length(node.children) < count && is_name_of_new(checker.program.names, node.name)
 end
 
 # Whether a stop throws a `MethodError`.
