@@ -57,7 +57,7 @@ function find_dotted_differences(random; is_open)
 end
 
 # The calls that end a request. The request keeps the value of its last statement, and a call with a dot is a row of steps with values of their own: some have the layout of the result, and some another one.
-const DOTTED_REQUESTS = ["UInt8.((1, 2))", "UInt8.([1, 2])", "(1, 2) .+ 1", "string.((1, 2))", "twice.([1.5, 2.5])", ".-[1, 2]", "twice.(3)", "UInt8.((1, 300))", "abs.((-1, 2))", "sqrt.((4.0, -1.0))", "abs.((-1, 2)) .+ 1",
+const DOTTED_REQUESTS = ["UInt8.((1, 2))", "UInt8.([1, 2])", "(1, 2) .+ 1", "string.((1, 2))", "twice.([1.5, 2.5])", ".-[1, 2]", "twice.(3)", "UInt8.((1, 300))", ".~2(3)", "2 .+ .~2(3)^2", ".-2(3)", "abs.((-1, 2))", "sqrt.((4.0, -1.0))", "abs.((-1, 2)) .+ 1",
                          "root = sqrt.((4.0, -1.0))", "items = [1, 2]\nitems .= items .+ 5", "abs.((-1, 2)) .+ (1, 2, 3)", "items",
                          # The other forms whose value the compiler makes with hidden steps.
                          "fetch(@async string(\$(1 + 1)))", "count = 3\nfetch(@async string(\$count, count))", "NTuple{2,UInt8}([1, 2, 3])", "NTuple{2,UInt8}([1, 300])",

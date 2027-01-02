@@ -1547,7 +1547,8 @@ function describe_value(value)
         end
         family === :NamedTuple && return describe_computed_names(args)
         if family === :NTuple && length(args[1].args) == 3 && length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters, :...))
-            # `NTuple{4,UInt8}(values)` takes the values and converts them to the type.
+            # `NTuple{4,UInt8}(values)` takes the values and converts them to the type. The code for a macro keeps the call.
+            IS_IN_CODE[] && return join_parts(describe_value(args[1]), describe_value(args[2]))
             return join_parts("convert", describe_value(args[1]), join_parts("NTuple", describe_value(args[1].args[3]), describe_value(args[2]), describe_value(args[1].args[2])))
         end
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.

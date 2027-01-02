@@ -64,6 +64,10 @@ function parse_pattern!(parser::Parser, start::Token)::Node
         if get_byte(parser.text, start.first) == 115
             return finish_other(parser, start, CHANGE_FLAGS_FORM)
         end
+        if is_keyword(flags, NAME_TRUE) || is_keyword(flags, NAME_FALSE)
+            # In Julia, these two are values and no letters.
+            return finish_other(parser, start, PATTERN_FLAGS_FORM)
+        end
         for place in flags.first:flags.last
             if !is_small_letter(get_byte(parser.text, place))
                 return finish_other(parser, start, PATTERN_FLAGS_FORM)

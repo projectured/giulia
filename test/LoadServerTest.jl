@@ -55,6 +55,43 @@ load_helpers("Example", "GitUse", "NewServerUse", "NewStoreUse")
         end
     end
 
+    @testset "a file with the text of another version is refused with its first other line" begin
+        with_new_stores(2) do folder, (one, other)
+            long = "s"^300
+            for (name, number) in zip(["a.gl", "b.gl", "c.gl", "d.gl", "e.gl"], 1:5)
+                ask_text(one, "set", "main", name; input = "const ONE$number = 1\n\nconst TWO$number = 2\n\nconst LONG$number = \"$long é $long\"")
+            end
+            ask_text(one, "save", "main", folder), commit_folder(folder), ask_text(other, "load", folder, "main")
+            # Another version of Giulia can write such a text. `write_hash` gives the files their right hash. The files have small digits behind each name, which the answer leaves out here.
+            function refuse_change(names, change)
+                for name in names
+                    path = joinpath(folder, name)
+                    text = read(path, String)
+                    @test text != replace(text, change)
+                    write(path, replace(text, change))
+                end
+                write_hash(folder), commit_folder(folder)
+                answer = ask_text(other, "load", folder, "main")
+                git(folder, "reset", "-q", "--hard", "HEAD~1")
+                return replace(only(match(r"^{\"error\": \"the files of the commit \w+ are no program: (.*)\"}\n$", answer).captures), "\\n" => "\n", "\\\"" => "\"", r"[₀-₉]+" => "")
+            end
+            describe(name, number) = "$name, line 2: the file has `const TWO$number  =  2`, this version writes `const TWO$number = 2`"
+            start = "another program would come from "
+            wide = r"^(const TWO\d[₀-₉]*) = "m => s"\1  =  "
+            @test refuse_change(["c.gl"], wide) == start * describe("c.gl", 3)
+            @test refuse_change(["a.gl", "b.gl", "c.gl"], wide) == start * join([describe("a.gl", 1), describe("b.gl", 2), describe("c.gl", 3)], "\n")
+            @test refuse_change(["a.gl", "b.gl", "c.gl", "d.gl", "e.gl"], wide) == start * join([describe("a.gl", 1), describe("b.gl", 2), describe("c.gl", 3), "and 2 more"], "\n")
+            # The file ends with other lines than the text of this version.
+            @test refuse_change(["a.gl"], r"\n$" => "") == start * "a.gl: only the end of its last line is another one"
+            @test refuse_change(["a.gl"], r"\n$" => "\n\n\n") == start * "a.gl, line 4: the file has ``, this version writes no such line"
+            # A long line has a part around the first other letter, and no letter is cut.
+            answer = refuse_change(["a.gl"], "$long é $long\"" => "$long é $long\"  ")
+            @test startswith(answer, start * "a.gl, line 3: the file has `…sss") && isvalid(answer) && ncodeunits(answer) < 600 && contains(answer, "s\"  `, this version writes `…") && endswith(answer, "s\"`")
+            answer = refuse_change(["a.gl"], r"^(const LONG1[₀-₉]*) = "m => s"\1  = ")
+            @test startswith(answer, start * "a.gl, line 3: the file has `const LONG1  = \"ss") && isvalid(answer) && endswith(answer, "sss…`") && ncodeunits(answer) < 600
+        end
+    end
+
     @testset "load gives a commit with the files of its parent the program of this parent" begin
         with_new_stores(2) do folder, (one, other)
             files = joinpath(folder, "library")
@@ -111,7 +148,7 @@ load_helpers("Example", "GitUse", "NewServerUse", "NewStoreUse")
             # Files with the right hash that fit to no program.
             for (name, old, new, fault) in (("main.gl", "B", "B₁", "main.gl has a definition of"), ("main.gl", "const B", "const B + ", "main.gl, line 2: "),
                                             ("numbers", "\n", "x\n", "numbers has a wrong line: "), ("numbers", r"^\d+"m => "7", "", "numbers has a wrong line: "),
-                                            ("main.gl", " = 1", "  =  1", "another program would come from main.gl"))
+                                            ("main.gl", " = 1", "  =  1", "another program would come from main.gl, line 1: the file has `"))
                 path = joinpath(folder, name)
                 text = read(path, String)
                 write(path, old isa Pair ? replace(text, old) : replace(text, old => new)), write_hash(folder), commit_folder(folder)
