@@ -670,14 +670,7 @@ function add_text_words!(words::Vector{String}, text::String)
     count = ncodeunits(text)
     push!(words, make_number_text(count))
     for start in 0:div(count, 8)
-        word = 0
-        for place in 1:8
-            index = 8 * start + place
-            if index <= count
-                word = word | (get_byte(text, index) << (8 * (place - 1)))
-            end
-        end
-        push!(words, make_number_text(word))
+        push!(words, make_number_text(join_eight_bytes(text, 8 * start)))
     end
 end
 
