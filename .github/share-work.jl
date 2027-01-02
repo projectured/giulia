@@ -64,7 +64,8 @@ make_jobs(count) = [(; works = String[], seconds = Ref(0)) for _ in 1:count]
 
 """
 Share some test files between parts, so that the parts have about the same seconds: the longest file first, each one to the part with the least seconds. Each machine with a file that
-uses the prepared store makes this store, so these files are in one part when they fit there, and in two when they do not. Inside a part, the files have the order of `TEST_FILES`.
+uses the prepared store makes this store, so these files are in one part when they fit there, and in two when they do not. The files of `MEMORY_OF_FILES` come before the other ones, so each
+of them has a part of its own while there are enough. Inside a part, the files have the order of `TEST_FILES`.
 """
 function share_files(names, times, count)
     parts, get_seconds = make_jobs(count), name -> get(times, name, NEW_WORK)
@@ -73,7 +74,8 @@ function share_files(names, times, count)
     fit_together = PREPARED_STORE + sum(get_seconds, store_files; init = 0) <= cld(sum(get_seconds, names), count)
     store_parts = parts[1:min(isempty(store_files) ? 0 : fit_together ? 1 : 2, count)]
     foreach(part -> part.seconds[] += PREPARED_STORE, store_parts)
-    for (some_names, some_parts) in (store_files => store_parts, setdiff(names, store_files) => parts), name in some_names
+    memory_files = filter(name -> haskey(MEMORY_OF_FILES, name), setdiff(names, store_files))
+    for (some_names, some_parts) in (store_files => store_parts, memory_files => parts, setdiff(names, store_files, memory_files) => parts), name in some_names
         part = argmin(part -> part.seconds[], some_parts)
         push!(part.works, name)
         part.seconds[] += get_seconds(name)
