@@ -85,6 +85,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/trigonometry.gl](../../../library/library/trigonometry.gl) | `sin`, `cos`, `atan`, `sind`, `cosd`, `tand`, `rad2deg`, `deg2rad` | [a `Float64` or an `Int`](#the-angles) |
 | | `atan(y, x)`, `hypot(x, y)` | two values of the type `Float64` or `Int` |
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the type of a number, `Bool` or `Char`. `typemax(Char)` has each bit set, as in Julia, so it is no character. |
+| | `sizeof(type)` | also the type of an address, and a struct or a tuple that can not change and has only numbers, addresses and such values in it: the bytes that C has for it |
 | | `bitcast` | a type and a value of an exact type with the same size: the bits of the value in this type, as `reinterpret`. Julia does not export it, so write `Base.bitcast` there. |
 | | `zero` | a number, or the type of one |
 | | `one` | a number, a text, or the type of one. A text gives the empty text. |
@@ -222,6 +223,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names |
 | | `get!(Type, dictionary, key)` | the type of the value that comes into the dictionary when the key has none |
 | | `delete(tuple, name)` | a tuple with names: a new one without this name, or an equal one when it does not have the name. Julia has it as `Base.delete` |
+| [library/pointer.gl](../../../library/library/pointer.gl) | `pointer(items)`, `pointer(items, index)`, `pointer(matrix)` | [the address of an array](../compiler/language.md#the-address-of-an-array) or of one of its elements, whose type C has too; `pointer(items, index)` needs `library/type.gl` |
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
 | | `number[]` | each number, which is [a value with one place](#a-value-without-a-place) |
 | [library/log.gl](../../../library/library/log.gl) | `log_message`, `with_logger`, `global_logger`, `current_logger`, `make_log_place` | [a line of the log](#the-log), and the logger that takes it. Julia has `@info` and `@warn` in the place of `log_message`. |

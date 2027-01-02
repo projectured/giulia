@@ -3205,6 +3205,7 @@ zip(Any, Any, Any) in7jtsh2i4
 8861 qb8nvsnn3c
 8861(8781) q4s7zcu9n8
 8861(AbstractString) tm253cnnja
+8861(Type) nfoxsujksf
 8861(Type{<:Union{Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}) fhaz0y4lnk
 8861(Union{Char,Float32,Float64,Integer}) ev7c9wrwty
 8861(Vector{<:Union{Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64,UInt8}}) mcsovpmdnu
@@ -5065,6 +5066,13 @@ zip(Any, Any, Any) in7jtsh2i4
 59007(AbstractArray, Int, AbstractArray, Int, Int) ogin2np93m
 59010 rq1o7dxifx
 59011 qh93yf8qsd
+59012 k1rwa8vd25
+59012(Type) vduimfqm1n
+59013 smiuclub0h library/pointer.gl
+59014 h4xe4wrgu0
+59014(Array, Integer) b56irwj72x
+59014(Matrix) fnwmyebrhm
+59014(Vector) cf3qa03gyq
 59020 uynrhgwibn library/grapheme.gl
 59021 cpvyd08pdg
 59022 b7y7anbee0

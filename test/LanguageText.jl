@@ -434,6 +434,16 @@ const TASK_PROGRAM = """
         size = (@atomicswap :monotonic tally.count = size + 1) + @atomic(:acquire, tally.count)
         isempty(items) || @atomic tally.last = items[1]
         task = (Threads.@spawn yield()).queue
+        GC.@preserve items tally write_parts(pointer(items), tally) # in one line
+        first = GC.@preserve items begin         # the first one
+            # from its address
+            address = pointer(items)
+            unsafe_load(address)
+            # the end
+        end
+        GC.@preserve tally for item in items
+            size = (GC.@preserve item read_size(item)) + size # one part
+        end
         ccall(:jl_set_task_tid, Cint, (Any, Cint), task, size - 1)
         return @atomic(tally.count) == 1 ? size : @atomic tally.count
     end
@@ -717,6 +727,13 @@ const PIECES = [
     "Threads.@spawn f(x)", "@spawn f(x)", "Threads.@spawn :default f(x)", "Threads.@spawn :default", "Threads.@spawn :default -x", "Threads.@spawn :default - x", "Threads.@spawn :default [x]",
     "Threads.@spawn :other f(x)", "Threads.@spawn(:default, f(x))", "Threads.@spawn(f(x)).y", "Threads.@spawn", "Threads.@spawn begin f(x) end", "Threads.@spawn :default begin\n f(x)\nend",
     "Threads .@spawn x", "Base.@spawn x", "Threads.@threads x",
+    "GC.@preserve x f(x)", "GC.@preserve x y f(x), 3", "GC.@preserve(x, y, f(x))", "GC.@preserve(x, f(x)).y", "GC.@preserve x begin\n y = f(x)\n y\nend", "GC.@preserve x begin f(x) end",
+    "(GC.@preserve x f(x)) + 1", "f(GC.@preserve(x, f(x)), 3)", "f(GC.@preserve x f(x))", "[GC.@preserve x f(x), 3]", "GC.@preserve x y = f(x)", "GC.@preserve x (y = f(x))", "GC.@preserve x x",
+    "GC.@preserve x -y", "GC.@preserve x - y", "GC.@preserve x (y) + 1", "GC.@preserve x(y)", "GC.@preserve x (y; x)", "GC.@preserve x [y]", "GC.@preserve x[y]", "GC.@preserve x y -> x",
+    "GC.@preserve x for y in x f(y) end", "GC.@preserve x while y f(y) end", "GC.@preserve x if y 1 else 2 end", "GC.@preserve x y ? 1 : 2", "y ? GC.@preserve(x, 1) : 2", "GC.@preserve x y && f(x)",
+    "GC.@preserve x return f(x)", "GC.@preserve", "GC.@preserve x", "GC.@preserve()", "GC.@preserve f(x)", "GC.@preserve x.y f(x)", "GC.@preserve x, y f(x)", "GC.@preserve 1 f(x)", "@preserve x f(x)",
+    "GC .@preserve x f(x)", "x.@preserve y f(y)", "GC.@preserve(x, y = 1)", "GC.@preserve(x; y)", "GC.@preserve x\nf(x)", "(GC.@preserve x f(y) for y in x)", "GC.@preserve x GC.@preserve y f(x, y)",
+    "GC.@preserve x # c\n", "GC.@preserve x f(x) # c\n", "GC.@preserve x \"a\"", "GC.@preserve x :a", "GC.@preserve x @inbounds y[1]", "GC.@preserve x let y = x\n y\nend",
     "rand()", "rand(1:6)", "rand(1:6, 3)", "rand(x, 3)", "rand(1:2:9)", "Random.seed!(1)", " Random.seed!", "Random.rand(1)", " Base.wait", " Base.fetch", " Base.notify", " Base.schedule", "wait(x)", "fetch(x)::Int", "notify(x, 1; all = false)", "schedule(x, 1, error = true)", "schedule(x; error = true)", "yield()", "yield(x)", "Base.isempty(x)", "Base.isempty()", "Base.isempty(x) = 1", " Base.isempty", "Base.isempty(x; y = 1)", "Base._wait2(x, y)", "Base._wait2(x)", "Base._wait2(f(x), y) do z\n z\n end", "errormonitor(x)", "errormonitor(@async x)", "errormonitor()", "sleep(1)", "sleep(x, 1)", "sleep()", "time()", "time() - x", "time = 1", " = time", "time", "x.time", ":time", "time_ns()", "sleep(x; a = 1)", "time -> time()", "current_task()", "Task(x)", "Task(() -> x)", "Task()", "Task", "::Task", "wait", " = wait", "wait()", "x.wait", ":wait", ":Task", "x -> wait(x)",
     "@noinline", "@noinline ", "@noinline\n", "@ noinline ", "@noinline(", "@noinline @noinline ", "@inline ", "@noinline function g(y) return y end", "@noinline function g end\n", "@noinline g(y) = y",
     "@noinline struct B end", "@noinline f(x)", "@noinline function (y) f(y) end", "@noinline #=c=# ", "@noinline;", "x = @noinline f(x)", "noinline", "noinline ",

@@ -152,19 +152,7 @@ const ADDRESS_PROGRAM = """
 
 const ADDRESS_NAMES = ["run_value", "run_block", "run_block_value", "run_functions", "run_events", "run_matrix", "run_sizes", "run_places"]
 
-@testset "the address of an array is as in stock Julia" begin
-    for is_direct in (false, true)
-        @test find_differences(compile_program(ADDRESS_LIBRARY * ADDRESS_PROGRAM; is_direct), TEXT_FUNCTIONS * ADDRESS_PROGRAM, [name => text for name in ADDRESS_NAMES for text in ("abc", "x")]) == []
-    end
-    # A search after each call frees and moves what it can.
-    for settings in (("GIULIA_CHECK_MEMORY" => "1", "GIULIA_SEARCH_EACH" => "1"), ("GIULIA_CHECK_MEMORY" => "1", "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1"))
-        withenv(settings...) do
-            @test find_differences(compile_program(ADDRESS_LIBRARY * ADDRESS_PROGRAM), TEXT_FUNCTIONS * ADDRESS_PROGRAM, [name => "abc" for name in ADDRESS_NAMES]) == []
-        end
-    end
-end
-
-"Programs whose array has no name behind its address. `read_later` frees what it can and writes over the free memory, and then it reads the address."
+"Functions whose array has no name behind its address. `read_later` frees what it can and writes over the free memory, and then it reads the address."
 const LIFE_PROGRAM = """
     mutable struct Held
         items::Vector{Int}
@@ -229,25 +217,68 @@ const LIFE_PROGRAM = """
         address = pointer(pair[1])
         return GC.@preserve pair read_later(held, address)
     end
-    @noinline function read_open_value(held::Held)
-        value = Any[take_items!(held)][1]
-        address = pointer(value)::Ptr{Int}
-        return GC.@preserve value read_later(held, address)
-    end
-    run_block(text::String) = read_in_block(make_held(text))
-    run_last_call(text::String) = read_in_last_call(make_held(text))
-    run_left_block(text::String) = read_in_left_block(make_held(text))
-    run_loop(text::String) = read_in_loop(make_held(text))
-    run_struct(text::String) = read_struct(make_held(text))
-    run_open_value(text::String) = read_open_value(make_held(text))
+    live_block(text::String) = read_in_block(make_held(text))
+    live_last_call(text::String) = read_in_last_call(make_held(text))
+    live_left_block(text::String) = read_in_left_block(make_held(text))
+    live_loop(text::String) = read_in_loop(make_held(text))
+    live_struct(text::String) = read_struct(make_held(text))
     """
 
+"The third element, and whether the array is alive during the block. `live_block` also says whether it is alive behind the block, and `live_loop` reads two arrays, of which the first one is gone then."
+const LIFE_RESULTS = ["live_block" => "4truefalse", "live_last_call" => "4true", "live_left_block" => "4true", "live_loop" => "4true 3false", "live_struct" => "4true"]
+
+const OPEN_PROGRAM = "run_open(text::String) = (value = Any[[1, 2, 3]][1]; pointer(value); text)\n"
+
+"The program of all tests, for each of the two kinds of compile."
+const ADDRESS_PROGRAMS = [compile_program(ADDRESS_LIBRARY * ADDRESS_PROGRAM * LIFE_PROGRAM * OPEN_PROGRAM; is_direct) for is_direct in (false, true)]
+
+@testset "the address of an array is as in stock Julia" begin
+    # A search after each call frees what it can, and with the third setting it also moves each other value.
+    searches = (("GIULIA_CHECK_MEMORY" => "1", "GIULIA_SEARCH_EACH" => "1"), ("GIULIA_CHECK_MEMORY" => "1", "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1"))
+    for (program, runs) in zip(ADDRESS_PROGRAMS, (((), searches...), ((),))), settings in runs
+        calls = [name => text for name in ADDRESS_NAMES for text in (isempty(settings) ? ("abc", "x") : ("abc",))]
+        @test withenv(() -> find_differences(program, TEXT_FUNCTIONS * ADDRESS_PROGRAM, calls), settings...) == []
+    end
+end
+
 @testset "an array lives until the end of its `GC.@preserve`, and not longer" begin
-    for is_direct in (false, true), settings in ((), ("GIULIA_MOVE_ALL" => "1",))
-        program = compile_program(ADDRESS_LIBRARY * LIFE_PROGRAM; is_direct)
-        withenv(settings...) do
-            texts = Dict(result.name => result.text for result in run_calls(program, ["run_block" => "a", "run_last_call" => "a", "run_left_block" => "a", "run_loop" => "a", "run_struct" => "a", "run_open_value" => "a"]))
-            @test texts == Dict()
-        end
+    for program in ADDRESS_PROGRAMS, settings in ((), ("GIULIA_MOVE_ALL" => "1",))
+        results = withenv(() -> run_calls(program, [name => "a" for (name, text) in LIFE_RESULTS]), settings...)
+        @test [result.text for result in results] == last.(LIFE_RESULTS)
+    end
+end
+
+@testset "a value of an open type has no address yet" begin
+    for program in ADDRESS_PROGRAMS
+        @test only(run_calls(program, ["run_open" => "abc"])).text == "C needs Ptr{Nothing}, items gives Vector; test it with `isa` first"
+    end
+end
+
+"The errors of a method with these statements. The method has the arguments `items` and `place`."
+function find_messages(body)
+    text = "struct Pair\n first::Vector{Int}\nend\nkeep(items::Vector{Int}) = length(items)\nfunction f(items::Vector{Int}, place::Int)::Int\n $body\n return 1\nend"
+    try
+        return [error.message for error in check_program(make_program(text))["f(Vector{Int}, Int)"].errors]
+    catch exception
+        exception isa ReadException || rethrow()
+        return [error.message for error in exception.errors]
+    end
+end
+
+@testset "the errors of a `GC.@preserve`" begin
+    form = Compiler.PRESERVE_FORM
+    for value in ("GC.@preserve", "GC.@preserve()", "GC.@preserve[items]", "GC.@preserve 1 keep(items)", "GC.@preserve items.size keep(items)")
+        @test (value, find_messages("y = $value")) == (value, ["`$value`: $form"])
+    end
+    for (body, messages) in ("GC.@preserve missing_items keep(items)" => ["there is no variable or constant missing_items"], "GC.@preserve items missing_function(items)" => ["there is no function or struct missing_function"],
+                             "y = GC.@preserve items \"a\"\n place += y" => ["`+` needs two numbers, it gets Int and String"],
+                             "GC.@preserve items" => ["`items`: nothing uses this value; write `return` before it, or give it to a variable"],
+                             "GC.@preserve items return keep(items)" => ["`return 1`: this can never run, because no path before it continues"])
+        @test (body, find_messages(body)) == (body, messages)
+    end
+    for body in ("GC.@preserve items keep(items)", "GC.@preserve items place keep(items)", "GC.@preserve(items, place, keep(items))", "GC.@preserve keep items keep(items)", "GC.@preserve items begin\n end",
+                 "GC.@preserve items y = keep(items)\n place += y", "place += GC.@preserve items keep(items)", "GC.@preserve keep(items)",
+                 "y = GC.@preserve(items, place = 2)\n place += y")
+        @test (body, find_messages(body)) == (body, String[])
     end
 end

@@ -398,7 +398,7 @@ function sizeof₈₈₆₁(::Type{T})::Int where {T}
 end
 
 # The bytes of a value of a type, and the number whose multiple its place in the memory is, as in C.
-function measure_layout(type::Type)::Tuple{Int,Int}
+function measure_layout₅₉₀₁₂(type::Type)::Tuple{Int,Int}
     if !isstructtype(type)
         size = sizeof(type)
         return (size, size)
@@ -407,10 +407,10 @@ function measure_layout(type::Type)::Tuple{Int,Int}
     largest = 1
     for place in 1:fieldcount(type)
         part, multiple = measure_layout(fieldtype(type, place))
-        size = div(size + multiple - 1, multiple) * multiple + part
+        size = (size + multiple - 1) ÷ multiple * multiple + part
         largest = max(largest, multiple)
     end
-    return (div(size + largest - 1, largest) * largest, largest)
+    return ((size + largest - 1) ÷ largest * largest, largest)
 end
 
 # The bytes of a value of a number type or of `Char`.

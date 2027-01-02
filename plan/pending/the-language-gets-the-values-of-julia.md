@@ -1904,8 +1904,8 @@ sprint(showerror, NoLabel("b"))                 # "there is no label b"
 - **`IOContext(io, :limit => true)` and `get(io, :limit, false)`** are as in Julia. The default print needs them itself: `Float32[1.5]` prints its number without `f0`, and a value that holds itself gets the mark of Julia. The editor
   makes a context at 4 places and reads one at 6, mostly with keys of its own such as `:document_depth`.
 
-**Rejected:** `unsafe_write(io, address, count)` as the one function, as in Julia. An address comes only from C ([decision 128](../../documentation/design/architecture-decisions.md#128-ptrt-is-a-type-as-vectort-is-and-a-program-makes-no-address-from-a-number)),
-so a program can not give the address of a text.
+**Rejected:** `unsafe_write(io, address, count)` as the one function, as in Julia. A program can take the address of its own array ([decision 382](../../documentation/design/architecture-decisions.md#382-a-program-can-take-the-address-of-its-own-array-with-pointer-and-gcpreserve)),
+but not that of a text.
 
 #### Where the print is
 

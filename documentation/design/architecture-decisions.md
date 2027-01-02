@@ -4665,7 +4665,7 @@ end
 - **An `IOBuffer` is a struct with an array of bytes.** Only the code of the language reads its field. A program gets the bytes with `Base.take!`. The name has the `Base.`, so a library can have a function `take!` for its own types.
 - **`return print(…)` is a print and then the end of the function.** The editor has this form in many methods of `show`. A print still gives no value, so `x = print(…)` is an error.
 - **Rejected:** a call of `write` for each value of a print, as in Julia. It costs a call and a copy for each value, and only an own method of `write` sees the difference.
-- **Rejected:** an address and a count as the values of the one function, as `unsafe_write` in Julia. An address comes only from C ([decision 128](#128-ptrt-is-a-type-as-vectort-is-and-a-program-makes-no-address-from-a-number)).
+- **Rejected:** an address and a count as the values of the one function, as `unsafe_write` in Julia. A program has no address of a text, and that of an array needs [`pointer` and `GC.@preserve`](#382-a-program-can-take-the-address-of-its-own-array-with-pointer-and-gcpreserve).
 - **Cost:** `IO`, `IOBuffer` and `write` are names of the language, so a program can not have a struct or a function with such a name. The checker does not assume that the first value of `write` is an `IO`, because a path can stand there later.
 - **Shown by:** [WriteTest.jl](../../test/WriteTest.jl), which compares each form with stock Julia, and has the errors, the facts, the tests that an edit repeats and the answer of `explain`.
 
