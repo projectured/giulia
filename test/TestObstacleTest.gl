@@ -1,6 +1,6 @@
 # The tests that an error stops: the store has them for each program with an error, and `branches` reads them there.
 
-const STOPPED_PROGRAM = "function half(x::Int)\n    return div(x, 2)\nend\n\nfunction third(x::Int)\n    return div(x, 3)\nend\n\nfunction test_half()\n    return half(4) == 2\nend\n\nfunction test_third()\n    return third(9) == 3\nend\n"
+const PROGRAM_OF_HALF_AND_THIRD = "function half(x::Int)\n    return div(x, 2)\nend\n\nfunction third(x::Int)\n    return div(x, 3)\nend\n\nfunction test_half()\n    return half(4) == 2\nend\n\nfunction test_third()\n    return third(9) == 3\nend\n"
 const BROKEN_HALF = "function half(x::Int)\n    return missing_name\nend"
 const GOOD_HALF = "function half(x::Int)\n    return div(x + 0, 2)\nend"
 
@@ -47,7 +47,7 @@ end
 
 function make_stopped_server()::TestServer
     server = make_test_server()
-    change_good(server, "main", "set", ["main.gl"], STOPPED_PROGRAM)
+    change_good(server, "main", "set", ["main.gl"], PROGRAM_OF_HALF_AND_THIRD)
     return server
 end
 
