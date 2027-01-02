@@ -5,7 +5,8 @@
 # GitHub tests each entry, and `main` moves forward to an entry when it and all entries before it are green. So nothing else holds the state of the
 # queue, and the script of any entry can land the entries before its own. The testing guide describes the queue. A branch `queue/test-<name>` of test-branch.sh is no entry.
 #
-# The first job that does not pass ends this command, which prints the failure. The command also stops the run of its entry when the entry leaves the queue.
+# A red run goes to its end, so that it shows all its faults, and then this command prints them. The next run does only the works that were not green for the same files. The command stops the
+# run of its entry when the entry leaves the queue before the end.
 #
 # `--compare` names the short random comparisons that GitHub also runs. `--pause <seconds>` is the time between two looks, and `--patience <seconds>`
 # the time in which GitHub must give a result. The exit code is 0 after the land, 1 when the tests did not pass, 2 when the branch can not
@@ -64,10 +65,6 @@ get_result() {
   local result=${results[$1]-waiting}
   if [ "$result" = waiting ] && (( $(date +%s) - $(git log -1 --format=%ct "$1") > patience )); then result=late; fi
   echo "$result"
-}
-
-has_red_job() {
-  [ "$(gh api "repos/{owner}/{repo}/actions/runs/${runs[$1]}/jobs?per_page=100" --jq 'any(.jobs[]; .conclusion == "failure" or .conclusion == "timed_out")')" = true ]
 }
 
 # Ends the run of an entry that left the queue, so its machines are free. GitHub refuses this for a login that can only read. So this command, and no other one here, takes the login of the
@@ -174,8 +171,6 @@ while true; do
     (( $(date +%s) - $(git log -1 --format=%ct "$commit") <= patience )) || fail 3 "GitHub gives no answer, and $entry stays in the queue"
     continue
   fi
-  # A red job decides the result before the end of the run.
-  if [ -n "${runs[$commit]-}" ] && [ "${results[$commit]}" = waiting ] && has_red_job "$commit"; then results[$commit]=red; fi
   find_chain
   land_green_entries
   if git merge-base --is-ancestor "$commit" origin/main; then echo "main is $(git rev-parse origin/main)"; exit 0; fi
