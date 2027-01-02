@@ -1551,11 +1551,126 @@ function wins_against(program::Program, signature::MethodSignature, other::Metho
     if is_covered(program, signature, other)
         return !is_covered(program, other, signature)
     end
-    # Without a part that repeats, only a union can win against a type that is not above it.
+    # Without a part that repeats and without a union, only a type parameter that names the types of two arguments keeps a call away from the other method.
     if find_repeated_place(program.names, signature.types) + find_repeated_place(program.names, other.types) == 0 && !has_union(program.names, signature.types)
-        return false
+        return is_below_at_places(program, signature, other)
     end
     return is_preferred(program, signature, other)
+end
+
+# Whether Julia prefers the method with a signature to the one with the signature `other`, because its type at each place is the same or below the other one, and below it at one place. No part repeats in the two,
+# and none has a union. Julia compares each place alone, with its type parameters open. So `f(::Box{String,V}, ::AbstractString) where {V}` wins against `f(::Box{K,V}, ::K) where {K,V}`, although some calls
+# of the first one do not fit the second one. This is possible only when a type parameter of the other method stands in two arguments. Such a type parameter without a limit is below `Any` in Julia, so `f(::Any, ::Int)`
+# does not win against `f(::T, ::T) where {T}`. A type below an open union decides nothing (`has_open_union`), so `f(::Vector{<:T}, ::Vector{<:T}) where {T<:Int}` and
+# `f(::Vector{S}, ::Vector{S}) where {S<:Union{Int,String}}` have no order. Inside of a tuple type, Julia prefers a type parameter with two places to one with one place. So `f(::Vector{Int}, ::Tuple{T}) where {T}`
+# and `f(::Vector{T}, ::Tuple{T}) where {T}` have no order. As a limit, it also wins against a part without a limit, so `f(::Vector, ::Vector, ::Vector)` and `f(::T, ::Vector{<:T}, ::T) where {T}` have none.
+function is_below_at_places(program::Program, signature::MethodSignature, other::MethodSignature)
+    names = program.names
+    if length(signature.types) != length(other.types) || has_union(names, other.types) || !shares_parameter_between_places(names, other)
+        return false
+    end
+    is_below = false
+    for index in 1:length(signature.types)
+        single = MethodSignature([signature.types[index]], signature.parameters)
+        other_single = MethodSignature([other.types[index]], other.parameters)
+        if has_open_union(names, signature, signature.types[index]) || has_open_union(names, other, other.types[index]) || !is_covered(program, single, other_single)
+            return false
+        end
+        if signature.types[index] == NAME_ANY && !stands_alone(names, other, index)
+            return false
+        end
+        if has_limit_of_shared_parameter(names, other, other.types[index]) || has_shared_tuple_part(names, other, other.types[index]) && !has_shared_tuple_part(names, signature, signature.types[index])
+            return false
+        end
+        is_below = is_below || !is_covered(program, other_single, single)
+    end
+    return is_below
+end
+
+# Whether a part of a tuple inside of a type is a type parameter that the arguments of the signature name at two places or more.
+function has_shared_tuple_part(names::TextTable, signature::MethodSignature, type::Int)::Bool
+    if is_limit(names, type)
+        return has_shared_tuple_part(names, signature, get_limit_type(names, type))
+    elseif !has_braces(names, type)
+        return false
+    end
+    is_tuple = holds_tuples(names, type)
+    for part in get_type_arguments(names, type)
+        if is_tuple && is_signature_parameter(signature, part) && count_argument_places(names, signature, part) > 1 || has_shared_tuple_part(names, signature, part)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a part of a type has a limit that is a type parameter without a limit, which the arguments of the signature name at two places or more.
+function has_limit_of_shared_parameter(names::TextTable, signature::MethodSignature, type::Int)::Bool
+    limit = 0
+    if is_limit(names, type)
+        limit = get_limit_type(names, type)
+    end
+    for parameter in signature.parameters
+        if parameter.name == type
+            limit = parameter.children[1].name
+        end
+    end
+    if limit != 0
+        for parameter in signature.parameters
+            if parameter.name == limit && parameter.children[1].name == NAME_ANY && count_argument_places(names, signature, limit) > 1
+                return true
+            end
+        end
+        return has_limit_of_shared_parameter(names, signature, limit)
+    elseif !has_braces(names, type)
+        return false
+    end
+    for part in get_type_arguments(names, type)
+        if has_limit_of_shared_parameter(names, signature, part)
+            return true
+        end
+    end
+    return false
+end
+
+function is_signature_parameter(signature::MethodSignature, type::Int)
+    for parameter in signature.parameters
+        if parameter.name == type
+            return true
+        end
+    end
+    return false
+end
+
+# At how many places the arguments of a signature name a type parameter. As in Julia, a place in a limit does not count.
+function count_argument_places(names::TextTable, signature::MethodSignature, name::Int)
+    count = 0
+    for type in signature.types
+        count = count + count_places_without_limits(names, type, name)
+    end
+    return count
+end
+
+function count_places_without_limits(names::TextTable, type::Int, name::Int)::Int
+    if type == name
+        return 1
+    elseif is_limit(names, type) || !has_braces(names, type)
+        return 0
+    end
+    count = 0
+    for part in get_type_arguments(names, type)
+        count = count + count_places_without_limits(names, part, name)
+    end
+    return count
+end
+
+# Whether two arguments of a signature name the same type parameter, also through its limit.
+function shares_parameter_between_places(names::TextTable, signature::MethodSignature)
+    for index in 1:length(signature.types)
+        if !stands_alone(names, signature, index)
+            return true
+        end
+    end
+    return false
 end
 
 function has_union(names::TextTable, types::Vector{Int})
@@ -1671,7 +1786,7 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
                 if is_same && type == NAME_ANY && is_union_type(names, other_type)
                     return false
                 end
-                is_below = is_below || !is_same && !stands_for_union(names, other, other_type)
+                is_below = is_below || !is_same && !stands_for_union(names, other, other_type) && !is_one_type_without_order(program, signature, type, other, other_type)
             elseif !is_same && is_preferred_open_union(program, signature, type, other, other_type)
                 is_below = true
             else
@@ -1729,6 +1844,60 @@ function stands_for_union(names::TextTable, signature::MethodSignature, type::In
         end
     end
     return is_union_type(names, type)
+end
+
+# Whether a type has a union that is open: the limit of a type parameter or of a part, or a union with a type parameter as a member. `Vector{T}` with `T<:Union{Int,String}` and `Vector{Union{Missing,T}}` have one,
+# and `Vector{Union{Int,String}}` has none.
+function has_open_union(names::TextTable, signature::MethodSignature, type::Int)::Bool
+    for parameter in signature.parameters
+        if parameter.name == type
+            return stands_for_union(names, signature, type) || has_open_union(names, signature, parameter.children[1].name)
+        end
+    end
+    if is_limit(names, type)
+        limit = get_limit_type(names, type)
+        return is_union_type(names, limit) || has_open_union(names, signature, limit)
+    elseif !has_braces(names, type)
+        return false
+    elseif is_union_type(names, type) && length(list_used_parameters(names, signature, type)) > 0
+        return true
+    end
+    for part in get_type_arguments(names, type)
+        if has_open_union(names, signature, part)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether two types have one name, and a union in their braces keeps Julia from an order, although the first type is below the other one. There are two cases:
+#
+# - The first type has a union with a type parameter as a member: `Vector{Union{Missing,T}}` beside `Vector`.
+# - The first type names a type parameter, and the other one has an open union: `Box{T}` with `T<:Int` beside `Box{T}` with `T<:Union{Nothing,Int}`. But `Box{T}` with `T<:Union{Int,String}` is preferred to `Box`, and
+#   `Box{Int}` to `Box{T}` with `T<:Union{Int,String}`.
+function is_one_type_without_order(program::Program, signature::MethodSignature, type::Int, other::MethodSignature, other_type::Int)
+    names = program.names
+    if is_union_type(names, type) || get_type_name(names, type) != get_type_name(names, other_type)
+        return false
+    end
+    return has_union_with_parameter(names, signature, type) || uses_own_parameter(program, type, signature) && has_open_union(names, other, other_type)
+end
+
+# Whether a type has a union with a type parameter as a member in its braces, such as `Vector{Union{Missing,T}}`.
+function has_union_with_parameter(names::TextTable, signature::MethodSignature, type::Int)::Bool
+    if is_limit(names, type)
+        return has_union_with_parameter(names, signature, get_limit_type(names, type))
+    elseif !has_braces(names, type)
+        return false
+    elseif is_union_type(names, type) && length(list_used_parameters(names, signature, type)) > 0
+        return true
+    end
+    for part in get_type_arguments(names, type)
+        if has_union_with_parameter(names, signature, part)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether no other value of a signature has a type parameter that the type of the value `place` names. A part that repeats gives a type to more than one value.
