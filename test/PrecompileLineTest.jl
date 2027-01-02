@@ -113,6 +113,12 @@ end
     @test filter(startswith("make_"), codes) == sort!(["make_named(Any; text::Any) where {Int}"; ["$maker(Any) where {Int}" for maker in makers]])
 end
 
+# No argument gives the type parameter a type, so the code of the line has none for it, and the run finds none.
+@testset "a line for a method whose type parameter has no type" begin
+    definitions = "function get_length(text::String) where {P<:Int}\n    return ncodeunits(text)\nend\n"
+    @test compare_calls_with_lines(LINE_PROGRAM * definitions, ["precompile(get_length, (String,))\n"], ["string(get_length(hide(\"ab\")))"]) == ([], ["get_length(String) where {_}"])
+end
+
 # The run selects a code of a line without the types in a tuple, so it knows only `Tuple` for the `T` of a value `(1, 2)`. A code for `Tuple` would show another type than Julia where the method uses `T` itself.
 @testset "a line for a tuple" begin
     types = ["Tuple{Int,Int}", "@NamedTuple{a::Int}"]
