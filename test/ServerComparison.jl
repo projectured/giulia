@@ -276,11 +276,20 @@ count_made_again(folder, judged_records) = only(only(run_store_query(folder, """
     AND other.first_read = new.first_read AND other.first_answer = new.first_answer AND other.number > old.number AND other.number < new.number) < 8)""",
     judged_records[])))
 
-"Look at the records that the store got from a command. The compiler must make no answer that the store had."
+"""
+The number of the questions with a new record that does not begin with the same question as an older one. The store takes the first read of one record for all records of a question, so it can not
+find the others.
+"""
+count_changed_first_reads(folder, judged_records) = only(only(run_store_query(folder, """SELECT COUNT(DISTINCT new.question) FROM records AS new WHERE new.number > ?
+    AND new.first_read > 0 AND EXISTS (SELECT 1 FROM records AS old WHERE old.question = new.question AND old.first_read > 0 AND old.first_read <> new.first_read)""", judged_records[])))
+
+"Look at the records that the store got from a command. The compiler must make no answer that the store had, and each record of a question must begin with the same question."
 function check_new_records!(counts, folder, judged_records, arguments)
     made_again = count_made_again(folder, judged_records)
     made_again == 0 || println("after $(join(arguments, ' ')), the compiler made $made_again answers that the store had")
-    counts[:different] += made_again > 0
+    changed_first_reads = count_changed_first_reads(folder, judged_records)
+    changed_first_reads == 0 || println("after $(join(arguments, ' ')), $changed_first_reads questions read another question first than before")
+    counts[:different] += made_again > 0 || changed_first_reads > 0
     judged_records[] = only(only(run_store_query(folder, "SELECT COALESCE(MAX(number), 0) FROM records")))
 end
 
