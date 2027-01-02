@@ -603,8 +603,13 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
             push!(counted, make_winner_stop(program, combine_texts(["the call ", get_text(names, get_positional_slot(names, slot))]), selected))
         elseif can_have_method || find_language_method(names, name, types) != LANGUAGE_NONE
             fitting = find_possible_methods(program, slot)
+            chosen = fitting
+            if length(selected) == 1
+                # The types select this method, so the keywords of the others mean nothing for this count.
+                chosen = selected
+            end
             push!(counts, count)
-            push!(throwing, throw_for_keywords(program, fitting))
+            push!(throwing, throw_for_keywords(program, chosen))
             push!(counted, make_part_call(program, call, count))
             add_numbers!(called, fitting)
         end

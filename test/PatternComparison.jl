@@ -144,9 +144,14 @@ const PATTERN_TEXT_PROGRAM = """
     end
     """
 
-compile_patterns(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM); starts = RUN_FUNCTIONS, settings...)
+"Literals between three quotes and literals with more than one line."
+const PATTERN_LITERALS = ["r\"\"\"a \"b\" c\"\"\"", "r\"\"\"^([a-z]+) [ ]+   # 1. word\n    ([0-9]+)   # 2. number\n    \"\"\"x", "r\"\"\"\n    a\n      b\\n\n    \"\"\"", "r\"a\n    b\"",
+                          "r\"[a-z] # one\n    \\d\"x", "r\"\"\"\\\"c\\\\\\\\\"\"\"", "r\"\"\"\"a\" \"\"\"", "r\"\"\"\n    \"\"\"", "r\"\"\"(A) \$x|\\\$\"\"\"i"]
+const LITERAL_PROGRAM = join("run_literal_$index(text::String)::String = describe_match(match($literal, text))\n" for (index, literal) in enumerate(PATTERN_LITERALS))
+
+compile_patterns(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM, LITERAL_PROGRAM); starts = RUN_FUNCTIONS, settings...)
 compile_pattern_texts(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_TEXT_PROGRAM); starts = RUN_FUNCTIONS, settings...)
-const STOCK_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM))
+const STOCK_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM, LITERAL_PROGRAM))
 const EXACT_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXACT_EXPRESSION, PATTERN_PROGRAM))
 const EXACT_PATTERN_TEXTS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXACT_EXPRESSION, PATTERN_TEXT_PROGRAM))
 

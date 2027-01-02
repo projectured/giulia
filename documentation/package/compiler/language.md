@@ -530,7 +530,7 @@ sizes .* 2 .+ 1                      # one loop, which makes one list
 - **The shapes must fit.** A list with one element gives it for each place, and so does a matrix with one row or one column. Else the call throws a `DimensionMismatch`.
 - **The result** is a new list, a tuple when each value is a tuple or a single value, a matrix when one is a matrix, and one value when no value has elements. When each element is a `Bool`, it is a `BitVector` or a `BitMatrix`. The type of the elements is
   the one of a [list from a rule](#a-list-from-a-rule).
-- **Ranges stay ranges** for `.+` and `.-` with an `Int`, as `(1:3) .+ 1`, which is `2:4`. Some other operations with a range and a number, as `(1:3) .* 2` and `(1:3) .+ 0.5`, give a range in Julia that the language has not yet. There the run stops with this
+- **Ranges stay ranges** for `.+` and `.-` with an `Int`, as `(1:3) .+ 1`, which is `2:4`. A range with the step 1 and a number can also have other types of whole numbers: `(0x01:0x02) .+ 0x03` is `0x04:0x05`. Some other operations with a range and a number, as `(1:3) .* 2` and `(1:3) .+ 0.5`, give a range in Julia that the language has not yet. There the run stops with this
   reason; write `collect(1:3) .* 2`. When a variable or another value is the operator, as in `operation.(1:2, 4)` with `operation = +`, the result is the list `[5, 6]`, and Julia gives the range `5:6`. The elements are
   the same, and `==` says so.
 - **An operator can have another count of values,** in parentheses: `(+).(a, b, c)` adds the elements of three lists, as `a .+ b .+ c`, but for a range it gives a list, as in Julia. `(==).(names)` gives the function `==(name)` for each name.
@@ -801,7 +801,9 @@ In plain Julia, the line of a function, such as `keeps(area, Algorithm)`, must s
 | a memory of its own for a block | `run_in_arena() do … end`, `make_beside(owner) do … end`, `place_beside(owner, value)`, `search_arena()`, `set_search_limit!(size)` ([below](#open-arenas)) |
 
 A call of C takes and gives only numbers, `Bool` and addresses. An argument with the type `Ptr{T}` takes an address of each type and an array of
-numbers, of addresses or of plain structs. A `Ptr{UInt8}` and a `Ptr{Int8}` also take a text. A `Ptr{S}` and a `Ptr{Cvoid}` take a `Ref{S}` of [the library](../library/library.md#ref),
+numbers, of addresses or of plain structs. A `Ptr{UInt8}` and a `Ptr{Int8}` also take a text. A text that is no `String`, such as a `SubString{String}`, becomes one with a call of `String` before
+the call of C. So C gets a copy of a part, with a zero byte behind it. Julia gives C the address of the part in the whole text, and there the other bytes of the text stand behind it.
+A `Ptr{S}` and a `Ptr{Cvoid}` take a `Ref{S}` of [the library](../library/library.md#ref),
 when `S` is a number, an address or a plain struct. This is the rule of Julia. C gets a struct only by its address, so a program gives C a `Ref` or an array:
 
 ```julia
@@ -886,7 +888,8 @@ a literal. Each step runs in the order of Julia:
 ### The numbers with another base
 
 `0x1f` has the base 16, `0b101` the base 2 and `0o17` the base 8. The number has the smallest type with a place for each digit, also for a 0 at the start, as in Julia: `0x1f` is a `UInt8`, and `0x001f` is a `UInt16`. A
-number of more than 64 bits is an error, and so is a float with the base 16, such as `0x1p3`. A constant can have such a number too, as `const MASK = 0xff`. Its value is that of the call `UInt8(255)`.
+number of more than 64 bits is an error, and so is a float with the base 16, such as `0x1p3`. A constant can have such a number too, as `const MASK = 0xff`. Its value is that of the call `UInt8(255)`. As in Julia, a `+` directly before the
+number is a part of it, and `-0x1f` is the minus before the number. This counts for a macro, which gets `+0x1f` as the number and `-0x1f` as a call.
 
 ### The product without a sign
 
@@ -899,7 +902,7 @@ A mark says something to the compiler of Julia. Giulia keeps it in the text and 
 
 | Mark | Place |
 | --- | --- |
-| `@inline`, `@inbounds` | right before a statement or a value, in the same line, as in `@inbounds return items[1]`, `total + @inbounds(items[1])` and `@inbounds begin` … `end` |
+| `@inline`, `@inbounds` | right before a statement or a value, in the same line, as in `@inbounds return items[1]`, `total + @inbounds(items[1])`, `@inbounds(items[1] = 2)` and `@inbounds begin` … `end` |
 | `@inline`, `Base.@propagate_inbounds` | right before a method |
 | `@simd`, `@simd ivdep` | right before a `for` with one name and without a `break` or a `continue`, also after `@inbounds` |
 | `@nospecialize(x::Type)`, `@nospecialize x` | an argument of a method |
@@ -1298,7 +1301,8 @@ end
 - **The flags are the letters of `Regex(text, flags)`:** `i`, `m`, `s` and `x`. The text of a change has no flags.
 - **A wrong pattern is known at the edit.** Only the library can say that `r"[a-z"` is wrong, so a process of the tests reads each new pattern one time ([PatternCheck.gl](../../../server/PatternCheck.gl)). The answer of the edit has
   the literal in [`wrong_patterns`](../../guide/command-reference.md#faults-and-warnings), and `giulia build` refuses the program. In Julia, the macro `@r_str` throws the same reason when it reads the file.
-- **A literal has one line.** Two forms of Julia are not in the language: a pattern between `"""` and one with a new line in it. Write `\n` for a new line.
+- **A literal can have more than one line,** also between `"""`, as in Julia. Then the lines lose their common spaces, and the printer gives them the spaces of their place. With the flag `x` the
+  pattern can have spaces and comments of its own. A carriage return in the text is a new line, as in Julia. Directly behind a `\` it is an error: write `\r` for it.
 - **The other texts with a name before them,** such as `raw"…"` and `b"…"`, are not in the language.
 
 ## A print
@@ -1608,6 +1612,8 @@ end
 
 - **An index can be a statement when it calls a method,** as in `request[]` and `page.width > 1 && page.request[]`, because the method can do something. An `items[1]` whose element the language
   computes does nothing, so it is an error there: "nothing uses this value; write `return` before it, or give it to a variable". Julia takes it.
+- **Each other value alone in a line is an error too,** such as `a + 1`, and also a field such as `page.width`, where a method `getproperty` of the program could do something
+  ([decision 392](../../design/architecture-decisions.md#392-a-value-alone-in-a-line-is-an-error)). Write `width = page.width` for such a read.
 - **No method takes a call that the language computes.** So no edit changes what `1 + 2` or `values[1]` means. A method that takes only structs and abstract types of the program at one place or more always fits this rule.
   `Base.length(x::Any)`, `Base.length(x::Vector{Color})` and `Base.length(x::Union{Nothing, String})` are refused.
 - **A method can take values of the language when the language computes nothing for them**
@@ -2443,7 +2449,8 @@ end
   keyword without a value and without a default value throws an `UndefKeywordError`. An empty list is a call without keywords, which can select a method that has none, also through a
   default value: `pick(text; options...)` with `pick(text::String, size::Real = 5; scale::Int = 1)` is then `pick(text, 5)`, where a method `pick(::String, ::Int)` wins.
 - **For a list of values whose count only the run knows,** as in `draw(items...; size = 3)`, the methods of the counts can have other keywords. The call is an error only when each method that can fit throws for its keywords. Else the
-  run throws when the method that fits does not have the keyword.
+  run throws when the method that fits does not have the keyword, or when it needs one that the call does not give: with the methods `draw(; size)`
+  and `draw(items::Cell...)`, the call `draw(cells...)` throws only for an empty list.
 - **In the body, `options...` can only stand behind a `;`, and `length(options)` counts the keywords.** In Julia, `options` is a `Base.Pairs`, and a loop over it gives pairs of a name and a value. Here, each other use
   is an error; write `pairs((; options...))` for these pairs. `(; options...)` gives the tuple with names.
 - **A list of pairs behind the `;`** gives the keywords, as `merge(NamedTuple(), items)` of Julia does: an array, a tuple, a `Dict`, a [rule](#a-rule-without-brackets) or another value with an `iterate`, whose elements are pairs or tuples of a symbol and a value.
@@ -3634,7 +3641,7 @@ end
 | ``the code of a value in a command has no backtick; …`` | a command in `$(…)` of a command |
 | ``write one `\` before a backtick in a command`` | another count of `\` there, because Julia reads them in another way |
 | ``a command has one backtick on each side`` | a command between three backticks |
-| ``write a pattern in one line between two `"`, …`` | `r"""a"""`, or a new line in a pattern |
+| ``the text of a pattern holds no byte 0, …`` | a pattern with this byte in it, or with a `\` at the end of a line that ends with a carriage return |
 | ``the flags of a pattern are letters behind the text, …``, ``the text of a change, such as `s"\1"`, has no flags`` | `r"a"I`, `r"a"2`, `s"a"i` |
 | ``write a pattern as `r"[a-z]+"i` for `r_str` ``, ``write the text of a change as `s"\1"` for `s_str` `` | a call of the function of a literal |
 | ``a pattern needs the method `Base.r_str(pattern::String, flags::String)`, …`` | a literal in a program without the library |
@@ -3667,7 +3674,7 @@ end
 | ``write `test ? value : other` with a space before and after the `?` and the `:` `` | `a? b : c` and `a ? b: c`, which Julia refuses too |
 | ``the `:` of a `?` is missing`` | `a ? b` |
 | ``one path gives Int, the other one gives String; …`` | `size = many ? 1 : "a"` |
-| ``nothing uses this value; write `return` before it, or give it to a variable`` | `a + 1` in a line of its own, and `items[1]` there when it calls no method of the program |
+| ``nothing uses this value; write `return` before it, or give it to a variable`` | `a + 1` or `page.width` in a line of its own, and `items[1]` there when it calls no method of the program |
 | ``no path comes to the end of this block, so it gives no value`` | `x = begin … return 1 end`: the assignment never gets a value |
 | ``this can never run, because no path before it continues`` | a statement behind a `return`, a `break`, a `@goto` or a throw, also in a block with a value; behind a `@label` with a jump, a path starts again |
 | ``the function has no label again``, ``the function has another label again`` | a `@goto` without its `@label`, and two labels with one name |

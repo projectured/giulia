@@ -87,6 +87,12 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
         @test compare_readers(["function f(a)\n a && 0x1f\n return a\nend"]) == (; accepted = 0, rejected = 1, stricter = 0, different = 0)
     end
+    @testset "a `+` before a number with a base is a part of the number only directly before it" begin
+        places = ["f(a) = NUMBER", "f(a) = :(NUMBER)", "f(a) = :(a * NUMBER)", "f(a) = :(a^NUMBER)", "f(a) = [a (NUMBER)]", "f(a) = NUMBER + 1", "@m NUMBER", "@m NUMBER [b]", "@m(NUMBER, a)", "macro m(a)\n x = NUMBER\n return x\nend", "macro m(a)\n NUMBER\n return a\nend"]
+        texts = [replace(place, "NUMBER" => sign * number) for place in places for sign in ("+", "+ ", "-", "- ") for number in ("0x1f", "0b11", "0o17", "0x1f_ff", "1_000", "1.5")]
+        @test compare_readers(texts).different == 0
+        @test compare_printed(texts).different == 0
+    end
     @testset "a macro call in a value of a loop with two variables is no statement of the loop" begin
         make_text(statement) = "macro m(b, d)\n y = b\n for a in b, c in d\n $statement\n end\n return y\nend"
         values = ["y = b && @log(c)", "y += (b || c && @log c)", "f(a && @log(c))"]
@@ -295,9 +301,23 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
               "x = [a -1, [b]]", "x = [a -1 b]", "x = [a -2^2 [b]]", "x = [a -9223372036854775808 b]", "x = [a -1 (b)]", "x = f(-1, [b])", "x = f(-1\n[b])", "x = [f(-1) [b]]", "@m -1 [b]"]
     @test compare_statements(places).different == 0
     @test compare_statements(places).accepted > 8
-    # A pattern is in one line between two `"`, with flags or without them. Julia takes three `"`, and both readers refuse a new line in it.
-    patterns = [replace("x = @", "@" => replace(place, "#" => text)) for place in ("#", "(#)", "f(#, a)", "[# a]") for text in ("r\"\"\"a\"\"\"", "r\"\"\"a\"\"\"m", "s\"\"\"a\"\"\"", "r\"\"\"a\nb\"\"\"i", "r\"a\nb\"i")]
-    @test compare_statements(patterns) == (; accepted = 0, rejected = 8, stricter = 12, different = 0)
+    # A pattern stands between two `"` or between three of them, with flags or without them, and it can have more than one line.
+    patterns = [replace("x = @", "@" => replace(place, "#" => text)) for place in ("#", "(#)", "f(#, a)", "[# a]") for text in ("r\"\"\"a\"\"\"", "r\"\"\"a\"\"\"m", "s\"\"\"a\"\"\"", "r\"\"\"a\nb\"\"\"i", "r\"a\nb\"i", "r\"\"\"\n    a \"b\"\n      \\\"\n   \t c\n\n    \"\"\"x", "s\"\"\"\n\n\ta\\\\\n\t b\\\\\"\"\"")]
+    @test compare_statements(patterns) == (; accepted = 28, rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $pattern\n return x\nend" for pattern in patterns) == (; accepted = 28, different = 0)
+    # A carriage return in a pattern is a new line, also together with the one behind it. Behind a `\`, Julia keeps it.
+    returns = [replace(pattern, '\n' => ending) for pattern in patterns if contains(pattern, '\n') for ending in ("\r\n", "\r")]
+    @test compare_statements(returns) == (; accepted = 24, rejected = 8, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $pattern\n return x\nend" for pattern in returns) == (; accepted = 24, different = 0)
+    @test compare_statements(["x = r\"a\0\"", "x = s\"\"\"\n\0\"\"\""]).accepted == 0
+    # An assignment in the parentheses of a mark is the same statement as without them.
+    assignments = [replace(place, "#" => "$mark($assignment)") for mark in ("@inbounds", "@inline") for assignment in ("a[1] = 2", "a.b = 2", "x = a[1]", "a[1] += 2", "a[1] = b = 2") for place in ("#", "a && #", "x = #", "(#; 1)", "x = f(#, 1)", "x = [# 1]", "@m # 1", "x = a ? # : 1")]
+    @test compare_statements(assignments).different == 0
+    @test compare_statements(assignments) == (; accepted = 54, rejected = 26, stricter = 0, different = 0)
+    updates = ["x = [(a[1] += 2) 1]", "x = [(b += 2) 1; 3 4]", "x = Int[(b += 2) 1]", "x = [(b += 2); 1]", "x = [(b += 2), 1]"]
+    @test compare_statements(updates) == (; accepted = 5, rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $assignment\n return x\nend" for assignment in assignments).different == 0
+    @test compare_statements(["@inbounds(a[1] = 2, b)", "@inbounds(; a = 2)", "@inbounds(a[1] = 2) = 3", "@inbounds(a = 1, b = 2)"]).accepted == 0
     # A `~` stands before one value.
     places = ["x = ~a", "x = a == ~b", "x = a * ~b + c", "x = -~a", "x = ~~a", "x = !~a", "x = ~a^2", "x = ~f(a)[1]", "x = [a, ~b]", "x = [a ~b]", "x = f(a, ~b)", "x = a ~ b", "x = a ~b", "x = a~b", "x = ~(a)", "x = ~(a, b)", "x = (~)(a)",
               "x = ~a ? b : c", "x = ~a:b", "x = ~[a]", "~a", "x = .~a", "x = a .~ b", "x = ~a.b", "x = a && ~b", "x ~= a", "x = ~", "x = ~ a", "x = [~a ~b]", "x = [\"a\",~\"b\"]", "x = ~a::Int", "x = ~-1", "x = ~1", "return ~a", "x = ~(a...)", "x = (~)(a...)", "x = f(~a...)", "x = f(a, b... ~ c)", "x = ~(a, b...)", "x = ~(a;)", "x = ~()", "x = .~(a)", "x = (~).(a)", "x = (~).(a, b)", "x = [a ~ b]", "x = [a~b]", "x = [a .~b]", "x = [a ~b c]", "x = [(a ~b)]", "x = [f(a ~b)]", "x = [a ~b; c -~a]", "x = [a + b ~b]", "x = [a == b ~c]", "x = [a\n~b]", "x = Int[a ~b]", "x = a[b ~c]", "x = a ~ b...", "x = ~(a..., b)", "@m a ~b", "@m a ~ b", "x = @async a ~b"]

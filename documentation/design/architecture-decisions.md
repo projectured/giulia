@@ -5811,7 +5811,8 @@ the work. The points about the made slots and about the order of the methods are
   tuple longer, and the code throws a `MethodError`. So the names of the keywords stay in the method, and a new keyword compiles no caller.
 - **An empty list is a call without keywords,** which can select a method that has none. The caller tests the length only when such a method can fit, or when a default value of a method that can fit can select one.
 - **A list of values whose count only the run knows can have a method for one count that does not take the keywords.** This is no error of the call when a method for another count takes them. The made tree then gives this one method its keywords as
-  a list, and the small code of the method throws as for a list whose names only the run knows.
+  a list, and the small code of the method throws as for a list whose names only the run knows. The same holds for a method that needs a keyword which the call does not give. When the types of a count
+  select one method, the keywords of the others mean nothing for this count.
 - **`options` in a body can only go behind a `;`, and `length(options)` counts it.** In Julia it is a `Base.Pairs`, whose loop gives pairs. A tuple with names would give another result without a message, so each other use is an error.
 - **Rejected:** a search for each keyword by its name in the small code. It needs one search for each keyword and one more for the names that the method does not have. The mark needs one walk for all of them.
 - **Rejected:** a code for each list of names, as Julia makes. A call with lists of random names then compiles without an end.
@@ -8636,6 +8637,24 @@ giulia set trial --from 12 --whole --numbers-of editor < all.txt
 - **Rejected: the table "slot, long number".** A slot of a method has the types that the compiler finds, so a program that makes a text does not know it before the compiler read this text.
 - **Rejected: no option.** A thing whose name stays keeps its number in any case. But two empty stores then get different numbers, and a merge between them finds no common thing.
 - **Shown by:** [LoadTest.gl](../../test/LoadTest.gl), the tests `test_load_numbers_of_a_name…`: equal files in two stores, the way through git into a third one, a text with one more definition, and a number that is in use.
+
+## 392. A value alone in a line is an error
+
+**Built** in [Reader.gl](../../compiler/Reader.gl) since the first version. **The user** confirmed it on 2027-01-01 with the words "the error is safer".
+
+```julia
+function f(x)
+    x + 1                 # an error in Giulia, and no message in Julia
+    return x
+end
+```
+
+- **Nothing uses such a value, and mostly a `return` or an assignment is missing.** The error names these two ways.
+- **A field is no exception.** `page.width` alone could call a method `getproperty` of the program. Write `width = page.width` for such a read.
+- **A call can stand alone,** and also `request[]` when it calls a method of the program.
+- **The converter writes the `return` or the variable,** so the text of a package in Julia needs no change by hand.
+- **Rejected: a warning in place of the error,** for each value or only for a field. No definition that was converted up to now needs it.
+- **Shown by:** [ReaderTest.gl](../../test/ReaderTest.gl).
 
 ## 398. `Ref` stays a struct of the library
 
