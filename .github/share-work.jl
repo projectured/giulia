@@ -43,13 +43,20 @@ function read_times(folder)
     return merge(Dict(read_seconds(joinpath(@__DIR__, "times.tsv"))), Dict(work => (last_times = sort(first(values, 5)); last_times[cld(length(last_times), 2)]) for (work, values) in times))
 end
 
-"The comparisons with stock Julia by commands. Each one makes its rounds in three processes, and has no parts."
+"The comparisons with stock Julia by commands. Each one makes its rounds in three processes."
 list_command_kinds() = [found[1] for found in eachmatch(r"^    ([a-z]+) = \(; file"m, read(joinpath(dirname(@__DIR__), "comparison", "compare.jl"), String))]
 
-"A work, or its parts when it needs more time than a part has. More parts than machines would give two parts to one machine."
-function split_work(work, seconds, whole_kinds)
-    (seconds <= LONGEST_PART || work in whole_kinds) && return [work => seconds]
-    count = min(cld(seconds, LONGEST_PART), MACHINES)
+# Of the comparisons by commands, only `library` has parts: almost all of its time goes to its rounds. In the others, the chosen programs need much of it, and one process makes them all.
+const COMMAND_KIND_WITH_PARTS = "library"
+
+"""
+A work, or its parts when it needs more time than a part has. More parts than machines would give two parts to one machine. Each part of a comparison by commands builds its programs again,
+so such a part can be as long as a job.
+"""
+function split_work(work, seconds, command_kinds)
+    longest = work in command_kinds ? LONGEST_JOB : LONGEST_PART
+    (seconds <= longest || work in command_kinds && work != COMMAND_KIND_WITH_PARTS) && return [work => seconds]
+    count = min(cld(seconds, longest), MACHINES)
     return ["$work:$part/$count" => cld(seconds, count) for part in 1:count]
 end
 
