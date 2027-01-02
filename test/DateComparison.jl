@@ -15,6 +15,11 @@ const DATE_HEAD = """
     end
     """
 
+"The bodies with another result than in stock Julia. `functions` are the functions that they call. Julia writes a name of a package with its module, as `Dates.Date(\"2026-11-24\")`, and Giulia has no modules. The message of an `InexactError` has another form."
+compare_dates(functions, bodies) = compare_bodies(DATE_LIBRARY, functions, bodies; julia_head = DATE_HEAD, forget = text -> replace(text, "Dates." => "", r"InexactError: .*" => "InexactError"))
+"A body that joins the texts of a call for each value of a list. `names` are the names of a value in the call."
+write_loop(call, names, list) = "lines = String[]\nfor $names in $list\n    push!(lines, $call)\nend\nreturn join(lines, \"\\n\")"
+
 # A call has a line for each time: the kind of the line, and its arguments with a `\1` between them. The result has a `\2` between the results of the lines.
 const DATE_PROGRAM = """
     function make_period(unit::Int, count::Int)::Period

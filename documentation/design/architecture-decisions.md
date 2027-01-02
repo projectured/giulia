@@ -7478,7 +7478,7 @@ does not measure the compiler. `time()` is the time of the system. The limit of 
 - **`==` and `<` of two periods with different units compare counts,** as in Julia. Without own methods, `Week(1) == Day(7)` would be `false`, because the types differ.
 - **Rejected: `Dates` as a package that the converter reads.** It has 132 definitions that a loop with `@eval` makes, a parser that makes its code from the types of a format, and generated functions. 112 of its methods are needed, and each program would carry the rules for the others.
 - **Rejected: the names `Date` and `DateTime` in a branch that only some programs take.** The formats of ProjecturEd, its files of values and the package JSON all use them.
-- **Shown by:** [DateTest.jl](../../test/DateTest.jl), and [DateComparison.jl](../../test/DateComparison.jl) with random times in each round of the comparison `library`.
+- **Shown by:** [DateTest.jl](../../test/DateTest.jl), [DateTextTest.jl](../../test/DateTextTest.jl) for the texts with a format, and [DateComparison.jl](../../test/DateComparison.jl) with random times in each round of the comparison `library`.
 
 ## 313. A test process gets a folder on the disk, and its parent removes it
 
@@ -8548,7 +8548,7 @@ return size
 - **A variable that gets no value in code that can run has the type `Any`,** as the box of decision 365.
 - **Rejected: a value such as `nothing` before the first assignment.** The variable then has another type, and a missing value stays without an exception.
 - **Rejected: a mark only on the first read.** The code would then need the order in which the parts of a statement run, and LLVM takes the other tests away by itself.
-- **Shown by:** [LateReadTest.jl](../../test/LateReadTest.jl), which compares written and random programs with stock Julia.
+- **Shown by:** [LateReadTest.jl](../../test/LateReadTest.jl) and [RandomLateReadTest.jl](../../test/RandomLateReadTest.jl), which compare written and random programs with stock Julia.
 
 ## 372. A program writes its own executable with `build_program`
 

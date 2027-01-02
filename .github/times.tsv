@@ -125,7 +125,8 @@ ConvertPlaceTest	112
 ConvertTest	48
 ConvertedPartTest	71
 CopyingTest	81
-DateTest	123
+DateTest	103
+DateTextTest	58
 DeepCopyStructTest	45
 DeepCopyTest	105
 DefaultClosureTest	38
@@ -205,7 +206,7 @@ LanguageProgramTest	25
 LanguageServerTest	90
 LanguageTest	138
 LateCodeTest	20
-LateReadTest	156
+LateReadTest	98
 LetValueTest	87
 LibraryFunctionTest	100
 LibraryOutsideTest	107
@@ -318,6 +319,7 @@ PropertyTest	19
 QueryTest	27
 QuestionTest	45
 QueueTest	13
+RandomLateReadTest	63
 RandomMethodTest	119
 RandomReaderTest	52
 RandomTest	19
