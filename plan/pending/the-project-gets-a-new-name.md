@@ -249,8 +249,8 @@ The tools in `~/workspace/bin`, the settings of the shell and of git, and the ot
 
 ## 9. The day of the rename
 
-The times are of 2026-12-31 to 2027-01-02. A time with "about" is an estimate, and nobody measured it. Steps 5 to 12 stop all other lands for about 2 to 3 hours. The owner has work in three steps:
-4, 12 and 13. Step 24 is optional.
+The times are of 2026-12-31 to 2027-01-02. A time with "about" is an estimate, and nobody measured it. Steps 5 to 12 stop all other lands for about 2 to 3 hours. The owner has three things to do:
+the word for the day (step 4), the name at GitHub (step 13), and the word for the land of ProjecturEd (step 20). Step 24 is optional.
 
 "The session of the rename" is the one that wrote the script. It works in the worktree `../giulia-the-new-name`, if a step names no other place.
 
