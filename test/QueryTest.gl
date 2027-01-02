@@ -453,6 +453,31 @@ function test_uses_counts_a_struct_in_a_condition_for_its_condition()
     return true
 end
 
+# Only a run selects the constructor of the box, so it has a general code and no exact one. `show` names it as a caller of the condition, and so does `uses`.
+function test_uses_counts_a_general_constructor_for_the_condition_of_its_struct()
+    declares(outside_effect)
+    server = make_query_server()
+    change_query_shop(server, """
+        struct Box{T}
+            content::T
+
+            function Box{T}(content::T) where {T}
+                return new(content)
+            end
+        end
+
+        maintains(Box, box -> box.content == 1)
+
+        function make_box(content::Any)
+            return Box{Int}(content)
+        end
+        """)
+    check_parts(ask_server(server, ["show", "main", "maintains(Box)"]), ["\"callers\": [\"Box{#1}(#1)\"]"])
+    check_text(find_query_users(server, "maintains(Box)"), "Box{#1}(#1)")
+    end_test_server(server)
+    return true
+end
+
 # A call in a closure is a use in the method that has the closure.
 function test_uses_counts_a_call_in_a_closure_for_its_method()
     declares(outside_effect)
