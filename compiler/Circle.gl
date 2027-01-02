@@ -204,6 +204,7 @@ end
 
 # The place for the computation of a question in a round, with the order of this round.
 function start_round!(program::Program, number::Int, members::CircleMembers, kind::Int, place::Int)
+    requires(place >= 1 && place <= length(members.names))
     order = Int[]
     if number > 1
         order = find_order!(program, number, members)
@@ -245,6 +246,7 @@ end
 
 # The text of a question of the circle as another one sees it in a round, or an empty text when no round before knows it.
 function find_seen_text!(program::Program, round::Round, place::Int)::String
+    requires(place >= 1 && place <= length(round.members.names))
     kind = round.members.kinds[place]
     asked = get_read_round(round, kind, place)
     if asked == 0 && kind == ASK_RESULT_TYPE
@@ -513,12 +515,17 @@ function has_body_question(program::Program, numbers::Vector{Int})
     return false
 end
 
+function get_open_question(worker::Worker, number::Int)
+    requires(worker.open_places[number] >= 1)
+    return worker.open[worker.open_places[number]]
+end
+
 # Keep only some of the open questions from a place on. They wait for the first one of them, which is the next one that the search looks at.
 function keep_open_questions!(program::Program, place::Int, numbers::Vector{Int})
     worker = program.worker
     kept = OpenQuestion[]
     for number in numbers
-        push!(kept, worker.open[worker.open_places[number]])
+        push!(kept, get_open_question(worker, number))
     end
     for number in numbers
         # It stays, so it does not wait for the end of the search.
@@ -641,6 +648,7 @@ end
 
 # The text of an answer of a round, for the search. Each round up to the last one has its answers.
 function find_round_answer!(program::Program, members::CircleMembers, round::Int, member::Int)
+    requires(member >= 1 && member <= length(members.names))
     number = get_question!(program, members.kinds[member], get_round_name!(program, round, members.circle, members.names[member]))
     search_answer!(program, number)
     get_answer_text!(program, program.questions[number].answer)
