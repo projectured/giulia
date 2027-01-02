@@ -3450,9 +3450,17 @@ function add_known_result!(checker::FunctionChecker)
     elseif checker.result_type == 0
         checker.result_type = known
     else
+        if known == NAME_ANY && checker.result_type != NAME_ANY && !checker.hides_types && !is_late_round(checker.program.worker.round.number)
+            add_ordered_warning!(checker, checker.tree.number, describe_growing_result(get_method_text(checker)))
+        end
         checker.result_type = join_value_types(checker, known, checker.result_type)
         give_mixed_type!(checker, checker.tree, 0, 0, checker.result_type)
     end
+end
+
+# The message about a function whose result type only the last round of a circle that grows gives (`LAST_GROWING_ROUND`): its own results do not give `Any`.
+function describe_growing_result(name::String)
+    return combine_texts([name, " gives a larger type each time that it calls itself, so its result type is Any; write a result type behind its arguments"])
 end
 
 # The start of the message about a result of another type than the written one, or than the results before it.

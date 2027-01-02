@@ -8725,7 +8725,7 @@ No one of the two can have its result type before the other. So the compiler fin
 - **The circle** is the one of [decision 360](#360-a-circle-of-questions-gets-its-answers-when-it-is-complete). So no order of the work changes it.
 - **A call without a known result ends its path,** as a call that never comes back. A function without a result at the end never comes back.
 - **A result only grows.** The new result is the one of the round before, joined with the one of this round (`join_mixed_types`, [decision 384](#384-values-of-two-types-have-the-type-of-typejoin-and-a-warning)). So the rounds come to an end. A type that
-  grows without an end, as that of `f(n) = n == 0 ? 0 : (f(n - 1),)`, is `Any` from the round 30 on.
+  grows without an end, as that of `f(n) = n == 0 ? nothing : (f(n - 1),)`, is `Any` from the round 30 on, and the function gets a warning. Most such functions end earlier: with `0` in place of `nothing`, the type of both results is already `Any`.
 - **An error counts only at the end,** because an early round can lack an answer. When a function has an error at the end, more rounds follow in which it has no result type. So the others get the answer that they have outside of a circle.
 - **A question of a round reads the answers of the same round for the ones before it.** The order comes from what each one read in the round before, with a called function in front of its caller. So a ring of 300 functions needs 3 or 4 rounds, and not 300.
 - **Each answer of a round has a record,** as each other answer. So an edit in a large circle checks a function again only when a round gives it something new. Most edits keep the result type in each round, and then no other function is checked.
@@ -8733,5 +8733,5 @@ No one of the two can have its result type before the other. So the compiler fin
 - **Rejected: an error that asks for a written type,** the rule before. Julia needs no such type, so each package of Julia had to get one.
 - **A constant that needs itself stays an error.** The run needs its value before it has one.
 - **A local function that calls itself follows the same rule in the passes of the check of the function around it.** In the first pass a call of its own name ends the path. Each later pass takes the result type of the pass
-  before, until no closure changes. After 30 passes with another type, the type is `Any`.
+  before, until no closure changes. After 30 passes with another type, the type is `Any`, with the same warning.
 - **Shown by:** the random programs of the comparison `circles`, which compare the errors and the types after a history of edits with those of a new program, in many orders.

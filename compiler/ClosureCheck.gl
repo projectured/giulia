@@ -219,8 +219,13 @@ function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int
     end
     if closure.text != "" && !is_written && result_type != 0 && result_type != closure.result_type
         closure.growth_count = closure.growth_count + 1
-        if closure.growth_count >= LAST_GROWING_ROUND
+        if closure.growth_count >= LAST_GROWING_ROUND && result_type != NAME_ANY
             result_type = NAME_ANY
+            name = describe_closure_type(names, type)
+            if node.name != 0
+                name = get_text(names, node.name)
+            end
+            add_ordered_warning!(checker, node.number, describe_growing_result(name))
         end
     end
     closure.result_type = result_type

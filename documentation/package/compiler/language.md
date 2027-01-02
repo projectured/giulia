@@ -3914,6 +3914,7 @@ end
 | `` `getproperty` finds a field by its name; …`` | a number in a function that finds a field or a property, but for `getfield`, `isdefined` and `fieldtype`: `getproperty(label, 1)`, `setfield!(counter, 1, 5)` |
 | `` `getfield` takes no Task, because Julia has other fields there than the language; …`` | `getfield(task, :state)`, `fieldnames(Base.Condition)` |
 | ``limit is Int, the value gives String, so its type is Any; write `limit::Any = …` at its first value``, ``item is Int, text gives String, so its type is Any; give the new value another name`` | a warning: a second value of [a variable](#the-type-of-a-variable) has another type. An argument and the variable of a loop get the second message. The type of a loop variable is that of all items, also of those that the loop gets later in the function |
+| ``f(Int) gives a larger type each time that it calls itself, so its result type is Any; write a result type behind its arguments`` | a warning: `f(n::Int) = n == 0 ? nothing : (f(n - 1),)`, whose type is `Tuple{Tuple{…}}` with one more `Tuple` for each call |
 | ``the field total is Int, the value gives Float64; `setfield!` changes no value into the type of the field`` | `setfield!(counter, :total, 1.0)` |
 | `` `hasfield` needs a type, label gives Label`` | a value in the place of a type; `typeof(label)` gives its type |
 | ``Label has no field depth`` | `getfield(label, :depth)`, `fieldtype(Label, :depth)`, `fieldtype(Label, 3)`, and each symbol that held the number of a field which is gone |

@@ -396,6 +396,15 @@ function test_checker_finds_the_errors_of_local_functions()
         make_body_error_case("Int", make_step_function("::Int", "\"a\""), 4, "the value 1 of Closure {1, f(Int)} is Int, the value gives String")]) == ""
 end
 
+# A result type that gets larger with each call of the own name is `Any`, and the function that calls itself has a warning.
+function test_checker_warns_of_a_result_type_that_grows()
+    return find_first_wrong_message_case([
+        make_body_warning_case("pack(n::Int) = n == 0 ? nothing : (pack(n - 1),)\nreturn pack(k) === nothing", 2,
+                               "pack gives a larger type each time that it calls itself, so its result type is Any; write a result type behind its arguments"),
+        make_body_warning_case("if k == 0\n return nothing\nend\nreturn (f(k - 1),)", 1,
+                               "f(Int) gives a larger type each time that it calls itself, so its result type is Any; write a result type behind its arguments")]) == ""
+end
+
 # What stays outside of the language.
 function test_checker_refuses_a_function_of_the_language_as_a_value()
     return find_first_wrong_body(make_box_and_drop_text(), [
