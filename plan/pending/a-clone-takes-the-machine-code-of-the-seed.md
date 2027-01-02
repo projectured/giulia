@@ -61,7 +61,11 @@ The seed in git grows from 7.28 to about 8.2 MB, which is 13 % more.
 1. the version of LLVM
 2. the hash of `Llvm.gl`, `CodeBlock.gl`, `CallTable.gl` and `FrameSizes.gl`, which hold the order of the passes and the options of LLVM (the line `blocks` of the seed)
 3. the name of the processor and its features
-4. the text for LLVM. It holds the numbers of the slots that it calls, and the conditions of the safety level.
+4. the text for LLVM. It holds the numbers of the slots that it calls, and the conditions of the safety level. The comment with the version of a C library is left out.
+
+**The version of a C library is not a part of the hash (found in the first run at GitHub, 2027-01-02).** The text of each C function starts with a comment that has the hash of the library file, for the results of tests. The computers of GitHub have
+another `libc.so.6` than the one that wrote the seed, so the 88 functions of this library got no block there, and `CloneTest` failed. A start here with another `libc.so.6` showed it:
+7,283 of 7,371 blocks came from the seed, and all 7,372 with the repair. A comment makes no byte of the machine code.
 
 The version of the run process is not a part of it. No C function of the run process works on a block, so a change in `runtime/` leaves each block right.
 

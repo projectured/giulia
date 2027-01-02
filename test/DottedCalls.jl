@@ -1,4 +1,4 @@
-# The library groups and the functions of the programs with a call with a dot, for `DottedCallTest.jl` and `DottedUseTest.jl`.
+# The library groups and the functions of the programs with a call with a dot, for `DottedCallTest.jl`, `DottedUseTest.jl` and `DottedCheckTest.jl`.
 
 load_helpers("Example", "LanguageRun", "LanguageText", "GeneratorUse")
 

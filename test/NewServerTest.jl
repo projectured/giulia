@@ -1427,7 +1427,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             with_new_server(folder) do send
                 @test send("run", "main") == (1, "{\"error\": \"the program has no make_state()\"}\n")
                 @test send("run", "nobody") == (1, "{\"error\": \"there is no branch nobody\"}\n")
-                send("set", "main"; input = replace(EXAMPLE, "return 0" => "return false"))
+                send("set", "main"; input = replace(EXAMPLE, "return 0" => "return missing_name"))
                 @test send("run", "main") == (1, "{\"error\": \"advance(State) can not run, because wrap(Int) has an error\"}\n")
                 send("set", "main"; input = EXAMPLE)
                 @test all(pause -> contains(last(send("run", "main", pause)), "the pause is a number"), ("x", "-1", "3600001"))
@@ -1563,7 +1563,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 send("set", "main"; input = "function test_new()\n return advance(make_state()).position == 3\nend\n")
                 @test explain("test_new()") == string("{\"test\": \"test_new()\", \"outcome\": \"failed\", \"passed_in\": null, \"last_calls\": [",
                                                       "{\"call\": \"make_state()\", \"result\": \"State(0, 2)\"}, {\"call\": \"advance(State(0, 2))\", \"result\": \"State(2, 2)\"}]}\n")
-                send("set", "main"; input = replace(EXAMPLE, "return 0" => "return false"))
+                send("set", "main"; input = replace(EXAMPLE, "return 0" => "return missing_name"))
                 @test explain("test_advance()") == "{\"error\": \"test_advance() can not run, because wrap(Int) has an error\"}\n"
                 # What a test writes to the standard output is not in the answers of the processes that run it.
                 @test contains(last(send("set", "output"; input = OUTPUT_PROGRAM)), "\"passed\": 4, \"problems\": [], \"blocked\": []")

@@ -1013,7 +1013,7 @@ function check_function_once!(checker::FunctionChecker)
         type = find_argument_type!(checker, get_variable_type(program.names, typed.children[1].name), argument)
         if length(typed.children) == 2 && !runs_exact_code(checker)
             count = length(checker.variables)
-            check_fits!(checker, typed.children[2], type, describe_argument(program.names, argument, place))
+            check_default_fits!(checker, argument, place, type)
             remove_variables!(checker, count)
         end
         add_argument!(checker, typed.name, type)
@@ -3546,6 +3546,16 @@ function check_found_type!(checker::FunctionChecker, node::Node, found::Int, typ
     end
 end
 
+# Check that the default value of an argument can fit its type. The run tests a value of an open type: the small code of a method does so for a keyword (`tests_default_value`), and the code of a closure for each
+# argument (`TESTED_VALUE`). For an argument of a method before the `;`, the call without it selects its method with the default value (`make_default_tree`).
+function check_default_fits!(checker::FunctionChecker, argument::Node, place::Int, type::Int)
+    value = get_argument(argument).children[2]
+    found = find_value_type!(checker, value)
+    if found == 0 || !is_open_type(checker.program, found) || !can_meet(checker.program, found, type)
+        check_found_fits!(checker, value, found, type, describe_argument(checker.program.names, argument, place))
+    end
+end
+
 # Check that a value fits a place of a type, which can be open.
 function check_fits!(checker::FunctionChecker, node::Node, type::Int, user::String)
     check_found_fits!(checker, node, find_value_type!(checker, node), type, user)
@@ -5446,7 +5456,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
     elseif node.name == NAME_VECTOR
         return find_method_call_type!(checker, node)
     elseif names_new_array(checker.program.names, node.name)
-        check_type_of!(checker, node.children[1], NAME_INT, "the count of a new array")
+        check_array_count!(checker, node)
         type = find_type!(checker, node.name, node)
         if type == 0
             return 0
@@ -5458,6 +5468,27 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_slot_call_type!(checker, node)
     end
     return find_method_call_type!(checker, node)
+end
+
+# The function of the language around the count of a new array when only the run knows that the count is a whole number. As in Julia, each `Integer` is a count, and another value throws a `MethodError`. Its text
+# names `Vector` without the type in the braces.
+const FIND_ITEM_COUNT = "%find_item_count"
+
+function check_array_count!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    count = node.children[1]
+    if count.kind == NODE_CALL && get_text(program.names, count.name) == FIND_ITEM_COUNT
+        count = count.children[1]            # an earlier check put the call there
+        node.children[1] = count
+    end
+    found = find_value_type!(checker, count)
+    if found == 0 || !is_open_type(program, found) || !can_meet(program, found, NAME_INTEGER)
+        check_found_type!(checker, count, found, NAME_INT, "the count of a new array")
+        return
+    end
+    call = Node(NODE_CALL, get_number!(program.names, FIND_ITEM_COUNT), [count], count.first, count.last, count.line, count.number, 0, 0)
+    node.children[1] = call
+    keep_call_type!(call, find_helper_type!(checker, call, [found]))
 end
 
 # The type of a call that selects a method of the program, or the default constructor of a struct.

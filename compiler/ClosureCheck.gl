@@ -336,7 +336,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     for index in 1:length(arguments)
         typed = get_argument(arguments[index])
         if has_default_value(typed)
-            check_fits!(inner, typed.children[2], inner.variable_types[index], describe_argument(names, arguments[index], index))
+            check_default_fits!(inner, arguments[index], index, inner.variable_types[index])
         end
     end
     for index in 1:length(arguments)
