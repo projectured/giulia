@@ -425,13 +425,55 @@ const REFUSED_OTHER_KEYWORD_CALLS = [
     @test find_value_differences(OTHER_KEYWORD_METHODS, hide_lists([filter(contains("..."), OTHER_KEYWORD_CALLS); REFUSED_OTHER_KEYWORD_CALLS])) == []
 end
 
-const OTHER_KEYWORDS_USE = "`options`: a method can only give its other keywords to a call, as `options...` behind a `;`, and count them with `length(options)`"
+# The value of `options` is the `Base.Pairs` of the keywords.
+const KEYWORD_PAIRS_METHODS = """
+    function find_size(; options...)
+        return haskey(options, :size) ? options[:size] : length(options)
+    end
+    function list_keywords(x; a = 1, options...)
+        found = []
+        for (name, value) in options
+            push!(found, (name, value))
+        end
+        return (found, [name for name in keys(options)], values(options), isempty(options), get(options, :b, 0))
+    end
+    function give_keywords(; options...)
+        return options
+    end
+    function keep_keywords(; options...)
+        return (; options)
+    end
+    function pass_keywords(; options...)
+        return find_width(; options, options...)
+    end
+    function find_width(; options, width = 0)
+        return (width, options[:width], options == pairs((; width)))
+    end
+    function find_later(; options...)
+        find = name -> get(options, name, nothing)
+        return (find(:a), find(:b), map(options -> options + 1, [1, 2]), [options for options in 1:2])
+    end
+    function use_closure(action)
+        return action(; a = 1, b = "two")
+    end
+    function pass_in_order(; options...)
+        return string(options..., "!")
+    end
+    """
+
+@testset "the other keywords as a value" begin
+    values = ["find_size()", "find_size(; size = 3)", "find_size(; a = 3, b = 4)", "list_keywords(1)[1]", "list_keywords(1)[3]", "list_keywords(1)[4]", "list_keywords(1)[5]", "list_keywords(1; b = 2)", "list_keywords(1; a = 3)[1]", "list_keywords(1; a = 3)[4]", "list_keywords(1; c = \"c\", a = 3, b = 2.5)", "give_keywords(; a = 1, b = 2) isa AbstractDict{Symbol,Int}",
+              "give_keywords(; a = 1, b = 2)[:b]", "give_keywords(; a = 1)[:b]", "length(give_keywords())", "string(give_keywords(; a = 1))", "keep_keywords(; a = 1).options[:a]", "pass_keywords(; width = 4)",
+              "find_later(; b = 3)", "use_closure((; options...) -> sum(length(string(name, value)) for (name, value) in options))", "pass_in_order(; a = 1, b = 2)", "pass_in_order()"]
+    @test find_call_differences(KEYWORD_PAIRS_METHODS, ["string($value)" for value in values]; library = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl")) == []
+end
+
+const KEPT_KEYWORDS = "`options`: options has the other keywords of the call and keeps them, so give the new value another name"
 
 @testset "the errors of a method that takes each other keyword" begin
-    for use in ["options.a", "options[1]", "options", "string(options)", "options == (;)", "(options, 1)", "(; options)", "count_all(; a = options)", "length(options, 1)"]
-        @test find_text_errors("function f(x; options...)\n    return $use\nend\n") == [OTHER_KEYWORDS_USE]
+    for statement in ["options = 1", "options = (; options...)", "options, place = (1, 2)", "find = () -> (options = 1; 2)"]
+        @test find_text_errors("function f(x; options...)\n    $statement\n    return 1\nend\n") == [KEPT_KEYWORDS]
     end
-    @test find_text_errors("function f(x; options...)\n    for option in options\n    end\n    return 1\nend\n") == [OTHER_KEYWORDS_USE]
     @test find_text_errors("function f(x; options..., a = 1)\n    return 1\nend\n") == ["`options...`: a keyword with `...` takes each other keyword of a call, so write it as the last one"]
 end
 

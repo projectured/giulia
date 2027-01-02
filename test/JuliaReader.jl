@@ -1034,6 +1034,8 @@ function describe_statement(statement)
     # In code for a macro, a statement can be a value that nothing uses.
     IS_IN_CODE[] && !is_statement(statement) && return describe_value(statement)
     check(statement isa Expr)
+    # A `@noinline` before a local function is a mark.
+    IS_IN_CODE[] || find_noinline_method(statement) === nothing || return describe_statement(find_noinline_method(statement))
     (; head, args) = statement
     if head === :(=) && is_call_definition(args[1])
         return describe_local_function(args[1], args[2])
@@ -1801,7 +1803,7 @@ function describe_invoke(args)
     parts = has_parameters ? [args[1]; args[3:end]] : args
     check(length(parts) >= 3)
     # The method of `hash` for each value.
-    parts[2:3] == [:hash, :(Tuple{Any,UInt64})] && length(parts) == 5 && !has_parameters && return describe_value(:(hash(objectid($(parts[4])), $(parts[5]))))
+    parts[2] === :hash && parts[3] in (:(Tuple{Any,UInt64}), :(Tuple{Any,UInt})) && length(parts) == 5 && !has_parameters && return describe_value(:(hash(objectid($(parts[4])), $(parts[5]))))
     types = describe_question_types(parts)
     return join_parts("invoke", describe_value(Expr(:call, parts[2], (has_parameters ? args[2:2] : [])..., parts[4:end]...)), types)
 end
@@ -1853,7 +1855,7 @@ end
 
 function describe_node(names, node; has_value = false)
     (; kind) = node
-    Compiler.is_enclosed_assignment(node) && return describe_node(names, only(node.children))
+    (Compiler.is_enclosed_assignment(node) || Compiler.is_keyword_pairs(node)) && return describe_node(names, only(node.children))
     # The reader puts the keywords of a call with a list into one tuple. The test of a list from a rule can stand in a block of its own, which the text does not have.
     children = map(Compiler.get_written_test, Compiler.open_keywords(node.children))
     is_struct = kind in (Compiler.NODE_STRUCT, Compiler.NODE_MUTABLE_STRUCT)

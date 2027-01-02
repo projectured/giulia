@@ -50,7 +50,7 @@ const LIST_OF_NAMES_FORM = "write a list of names behind a `;`, as in `(; width 
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
 const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `` \\` ``, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
 const TEXT_VALUE_FORM = "write `\\\$` for the sign, or `\$name` or `\$(value)` for a value"
-const TEXT_NAME_FORM = "write `\$(name)` when another letter, a digit, a `!` or a sign such as `→` follows the name directly"
+const TEXT_NAME_FORM = "write `\$(name)` when another letter, a digit or a `!` follows the name directly"
 const TEXT_CODE_FORM = "`\$(…)` holds one value"
 const TEXT_COMMENT_FORM = "write the comment outside of the text"
 const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with an optional `::Type` after it"
@@ -608,7 +608,7 @@ function starts_with_macro(parser::Parser, node::Node)
 end
 
 # Whether the next tokens are a mark and a statement that starts with a keyword, as in `@inbounds return items[1]`, or `@simd`. A mark before each other statement
-# is that of a value, whose spaces count.
+# is that of a value, whose spaces count. A `@noinline` stands here only before a local function with a name.
 function is_marked_statement(parser::Parser)
     if !is_sign(get_token(parser), NAME_AT)
         return false
@@ -616,12 +616,20 @@ function is_marked_statement(parser::Parser)
     word = get_macro_word_at(parser, parser.place)
     if word == "simd"
         return true
+    elseif word == "noinline"
+        return !parser.is_in_quote && is_named_function_start(parser, parser.place + 2)
     elseif word != "inbounds" && word != "inline"
         return false
     end
     next = parser.tokens[parser.place + 2]
     return get_macro_word_at(parser, parser.place + 2) == "simd" || is_keyword(next, NAME_FOR) || is_keyword(next, NAME_WHILE) || is_keyword(next, NAME_IF) || is_keyword(next, NAME_TRY) ||
            is_keyword(next, NAME_RETURN) || is_keyword(next, NAME_BREAK) || is_keyword(next, NAME_CONTINUE)
+end
+
+# Whether the tokens from a place on are a local function with a name, such as `function add(x)` or `add(x) = x + 1`.
+function is_named_function_start(parser::Parser, place::Int)
+    next = parser.tokens[place]
+    return is_keyword(next, NAME_FUNCTION) && parser.tokens[place + 1].kind == TOKEN_NAME || next.kind == TOKEN_NAME && is_short_method_start(parser, place)
 end
 
 # A statement with a mark before it. The node starts at the mark, and a note keeps the mark. `@simd` can have the word `ivdep` and an `@inbounds` before it.
@@ -2085,7 +2093,7 @@ function parse_prefix!(parser::Parser)::Node
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.name == NAME_MINUS || start.name == NAME_PLUS
         # As in Julia, `+0x1f` is a number, and `-0x1f` is the minus before one.
-        is_based = next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) != 10
+        is_based = next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) != 10 && !is_power_text(parser.text, next.first, next.last)
         if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && (!is_based || start.name == NAME_PLUS)) && is_adjacent(parser) && !has_sign_before_value(parser)
             take_token!(parser)
             if is_based
@@ -3381,7 +3389,7 @@ function parse_value!(parser::Parser)::Node
         return parse_product!(parser, start, make_integer(parser, start))
     elseif start.kind == TOKEN_OTHER_NUMBER
         take_token!(parser)
-        if get_base(parser.text, start.first) != 10
+        if get_base(parser.text, start.first) != 10 && !is_power_text(parser.text, start.first, start.last)
             return parse_product!(parser, start, make_based_number(parser, start, start))
         end
         return parse_product!(parser, start, make_float(parser, start))
@@ -3804,7 +3812,18 @@ function parse_symbol!(parser::Parser, start::Token)::Node
     is_open = token.name == NAME_LEFT_PARENTHESIS || token.name == NAME_LEFT_BRACKET || token.name == NAME_LEFT_BRACE
     is_end = token.name == NAME_RIGHT_PARENTHESIS || token.name == NAME_RIGHT_BRACKET || token.name == NAME_RIGHT_BRACE || token.name == NAME_COMMA ||
              token.name == NAME_SEMICOLON
-    if token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE || is_symbol_token(parser, token)
+    if token.kind == TOKEN_KEYWORD && (token.name == NAME_TRUE || token.name == NAME_FALSE)
+        # As in Julia, `:true` is `:(true)`, which is the value `true` and no symbol.
+        if parser.is_in_quote
+            take_token!(parser)
+            return finish_other(parser, start, QUOTE_IN_QUOTE)
+        end
+        value = 0
+        if take_token!(parser).name == NAME_TRUE
+            value = 1
+        end
+        return finish_node(parser, start, NODE_BOOL, value, Node[])
+    elseif token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD || is_symbol_token(parser, token)
         take_token!(parser)
         if is_value_mark(get_text(parser.names, token.name))
             return finish_other(parser, start, SYMBOL_OF_VALUE_FORM)
@@ -3824,7 +3843,7 @@ function parse_symbol!(parser::Parser, start::Token)::Node
         return make_node(NODE_NONE, 0, Node[])
     elseif is_sign && token.name == NAME_AT
         return fail!(parser, QUOTED_CALL_FORM)
-    elseif token.kind == TOKEN_KEYWORD || is_sign && !is_open
+    elseif is_sign && !is_open
         take_token!(parser)
     elseif has_only_sign(parser, token)
         take_token!(parser)
@@ -4191,7 +4210,10 @@ function make_float(parser::Parser, start::Token)
         width = 32
         type = "Float32"
     end
-    if is_infinity_bits(read_float_bits(parser.text, node.first, node.last), width)
+    bits = read_float_bits(parser.text, node.first, node.last)
+    if bits == NO_FLOAT_BITS
+        return finish_other(parser, start, NUMBER_FORM)
+    elseif is_infinity_bits(bits, width)
         return finish_other(parser, start, combine_texts(["the number does not fit into a `", type, "`"]))
     end
     node.name = get_number!(parser.names, get_text_part(parser.text, node.first, node.last))
@@ -4299,15 +4321,55 @@ function parse_text_value!(parser::Parser, lexer::Lexer)::Node
     name = get_number!(parser.names, get_text_part(parser.text, first + 1, last))
     if name <= LAST_KEYWORD || name == NAME_IN || name == NAME_ISA
         return Node(NODE_OTHER, get_number!(parser.names, TEXT_VALUE_FORM), Node[], first, last, line, 0, 0, 0)
-    elseif continues_name(peek(lexer, 0)) && !(peek(lexer, 0) == 33 && peek(lexer, 1) == 61)
+    elseif continues_name(lexer.text, last + 1) && !(peek(lexer, 0) == 33 && peek(lexer, 1) == 61)
         return Node(NODE_OTHER, get_number!(parser.names, TEXT_NAME_FORM), Node[], first, last, line, 0, 0, 0)
     end
     return Node(NODE_NAME, name, Node[], first + 1, last, line, 0, 0, 0)
 end
 
-# Whether Julia can read a byte after a name as a part of the name. A byte from 128 on belongs to a letter that no name of the language has.
-function continues_name(byte::Int)
-    return byte >= 128 || byte == 33 || is_name_start(byte) || is_digit(byte)
+# Whether the letter at a place behind a name in a text ends the text with an error, as in Julia, which takes it as a part of the name or refuses it.
+function continues_name(text::String, place::Int)
+    byte = peek_byte(text, place)
+    return byte >= 128 && !is_sign_letter(text, place) || byte == 33 || is_name_start(byte) || is_digit(byte)
+end
+
+# Whether Julia takes the letter of two or three bytes at a place behind a name in a text: a letter that starts an operator, such as `→` and `·`, or one that no name can
+# have, such as `…` and `«`. It refuses each other sign, such as `—`. Each range has the first and the last code point. The signs are those of the Latin letters, those from
+# U+2000 to U+2BFF, and those of Chinese and Japanese texts. Another sign of Julia, such as U+FF08, is an error here.
+function is_sign_letter(text::String, place::Int)
+    byte = peek_byte(text, place)
+    size = 2
+    point = byte & 31
+    if byte >= 224
+        size = 3
+        point = byte & 15
+    end
+    if byte < 192 || byte >= 240
+        return false
+    end
+    for distance in 1:(size - 1)
+        next = peek_byte(text, place + distance)
+        if next < 128 || next >= 192
+            return false                     # the bytes are no letter
+        end
+        point = point << 6 | next & 63
+    end
+    ranges = [128, 161, 166, 167, 171, 173, 177, 177, 182, 183, 187, 187, 191, 191, 215, 215, 247, 247, 8192, 8207, 8230, 8230, 8232, 8239,
+              8285, 8285, 8287, 8292, 8294, 8303, 8523, 8523, 8592, 8596, 8602, 8606, 8608, 8608, 8610, 8612, 8614, 8614, 8617, 8620, 8622,
+              8622, 8630, 8631, 8634, 8637, 8640, 8641, 8644, 8644, 8646, 8647, 8649, 8649, 8651, 8656, 8658, 8658, 8660, 8660, 8666, 8669,
+              8672, 8672, 8674, 8674, 8692, 8703, 8712, 8717, 8722, 8724, 8727, 8733, 8740, 8746, 8759, 8760, 8762, 8763, 8765, 8766, 8768,
+              8843, 8845, 8860, 8862, 8867, 8873, 8873, 8876, 8876, 8878, 8878, 8880, 8887, 8891, 8893, 8900, 8903, 8905, 8915, 8917, 8959,
+              9023, 9023, 9655, 9655, 10178, 10178, 10183, 10185, 10193, 10194, 10197, 10199, 10214, 10225, 10229, 10231, 10233, 10239, 10496,
+              10520, 10525, 10528, 10564, 10608, 10615, 10615, 10618, 10618, 10679, 10680, 10684, 10684, 10686, 10689, 10721, 10721, 10723,
+              10725, 10740, 10740, 10742, 10743, 10746, 10747, 10759, 10760, 10781, 10781, 10783, 10783, 10786, 10798, 10800, 10813, 10816,
+              10821, 10826, 10840, 10842, 10851, 10854, 10855, 10858, 10969, 10971, 10971, 10986, 10987, 10999, 11002, 11056, 11076, 11079,
+              11084, 12288, 12288, 12296, 12305, 12308, 12315]
+    for index in 1:2:length(ranges)
+        if point >= ranges[index] && point <= ranges[index + 1]
+            return true
+        end
+    end
+    return false
 end
 
 # The value of the code in the parentheses of a text. The code has a parser of its own, and a fault in it is a fault of the whole text.

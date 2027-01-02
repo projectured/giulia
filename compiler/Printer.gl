@@ -1418,6 +1418,10 @@ function get_last_part(printer::Printer, node::Node)::Node
 end
 
 function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
+    if is_keyword_pairs(node)
+        print_name!(printer, node.children[1].name)
+        return
+    end
     # The reader takes `(@inbounds name = value)`, and not `@inbounds(name = value)`, because Julia reads a name with a value in the parentheses of a call.
     if is_enclosed && node.kind == NODE_MARK && is_atomic(node.children[1]) && find_mark(printer, node) != "@atomic" && node.children[1].kind != NODE_ASSIGNMENT
         # `@atomic(:monotonic, object.field)`
@@ -1471,6 +1475,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, ":")
         print!(printer, get_name_text(printer, node.name))
     elseif node.kind == NODE_BOOL
+        print!(printer, find_note(printer, node, NOTE_FORM))
         if node.name == 1
             print!(printer, "true")
         else
@@ -1687,7 +1692,14 @@ end
 
 # Whether the value of a keyword or of a named part is the variable with its name.
 function is_short_keyword(node::Node)
-    return length(node.children) == 0 || node.children[1].kind == NODE_NAME && node.children[1].name == node.name
+    if length(node.children) == 0
+        return true
+    end
+    value = node.children[1]
+    if is_keyword_pairs(value)
+        value = value.children[1]
+    end
+    return value.kind == NODE_NAME && value.name == node.name
 end
 
 function print_call!(printer::Printer, node::Node, rest::Int)
@@ -2213,13 +2225,13 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     if node.name == NAME_COLON
         for index in 1:(length(node.children) - 1)
             part = node.children[index]
-            is_enclosed = takes_rest(part) || starts_with_comparison(printer, part) || index > 1 && starts_with_colon(part) || index == 1 && has_own_lines(part)
+            is_enclosed = takes_rest(part) || starts_with_comparison(printer, part) || index > 1 && starts_with_colon(printer, part) || index == 1 && has_own_lines(part)
             print_value!(printer, part, is_enclosed, measure_range_rest!(printer, node.children, index, rest))
             print!(printer, ":")
         end
         # Julia reads `a::b` as a value with a type.
         last = node.children[length(node.children)]
-        print_value!(printer, last, takes_rest(last) || starts_with_comparison(printer, last) || starts_with_colon(last), rest)
+        print_value!(printer, last, takes_rest(last) || starts_with_comparison(printer, last) || starts_with_colon(printer, last), rest)
         return
     end
     print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), width)
@@ -2429,13 +2441,13 @@ end
 
 # Print the value at a place of a text with values in it, which stands before a part of the text.
 function print_joined_value!(printer::Printer, node::Node, index::Int)
-    print_text_value!(printer, node.children[index], peek_byte(get_text(printer.names, node.children[index + 1].name), 1))
+    print_text_value!(printer, node.children[index], get_text(printer.names, node.children[index + 1].name), 1)
 end
 
-# Print a value in a text or in a command: a name as `$name`, and each other value in parentheses. `next` is the byte behind it.
-function print_text_value!(printer::Printer, value::Node, next::Int)
+# Print a value in a text or in a command: a name as `$name`, and each other value in parentheses. The place in `text` is the one behind it.
+function print_text_value!(printer::Printer, value::Node, text::String, place::Int)
     append_byte!(printer.bytes, 36)
-    if value.kind == NODE_NAME && is_name_text(get_text(printer.names, value.name), 1, ncodeunits(get_text(printer.names, value.name))) && !continues_name(next)
+    if value.kind == NODE_NAME && is_name_text(get_text(printer.names, value.name), 1, ncodeunits(get_text(printer.names, value.name))) && !continues_name(text, place)
         print_name!(printer, value.name)
     else
         was_flat = printer.is_flat
@@ -2594,8 +2606,8 @@ function starts_with_comparison(printer::Printer, node::Node)::Bool
 end
 
 # Whether the text of a value starts with a `:`. Directly behind the `:` of a range, the two would be one sign.
-function starts_with_colon(node::Node)
-    return node.kind == NODE_SYMBOL || node.kind == NODE_QUOTE
+function starts_with_colon(printer::Printer, node::Node)
+    return node.kind == NODE_SYMBOL || node.kind == NODE_QUOTE || node.kind == NODE_BOOL && find_note(printer, node, NOTE_FORM) == ":"
 end
 
 # Whether the text of a value starts with the `(` of a tuple or of statements. Directly behind a `-` or a `!`, Julia reads the parts as the values of a call.

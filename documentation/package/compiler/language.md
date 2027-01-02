@@ -751,7 +751,7 @@ In plain Julia, the line of a function, such as `keeps(area, Algorithm)`, must s
 | a number, a `Bool`, a text | `12`, `1_000`, `1.5`, `-1.5e3`, `1.5f0`, `true`, `"text"`. A whole number can have another base: `0x1f`, `0b101`, `0o17` ([below](#the-numbers-with-another-base)). A text has `\n`, `\t`, `\r`, `\e`, `\a`, `\b`, `\f`, `\v`, `\\`, `\'`, `\"`, `` \` `` and `\$`, a byte by its number, as `\x41`, and a character by its number, as `\u00e9` and `\U1F600`. |
 | a text with more than one line | `"""…"""`, as in Julia: a new line right after the first quotes is no part of the text, and the lines after the first one lose the spaces and the tabs that all of them start with. A `"` needs no `\` there. It holds values as `"…"` does ([below](#a-text-from-values)), and the lines in the code of a value do not count for the common spaces. |
 | a character | `'a'`, `'é'`, `'\n'`. A character has one letter, or one of the signs of a text that start with `\`, such as `'\x41'`, `'\u00e9'`, `'\e'` and `'\''`. `'''` is the quote too, as in Julia. |
-| a symbol | `:name`, also for a keyword such as `:end`; `:+`, `:.` and `:->` for a sign, with parentheses when it starts with a `=` or a `:`, such as `:(==)` and `:(::)`; and `Symbol(text)` for each other text. `Symbol("row_", index)` with two or more values has the text that `string` makes of them. `==`, `!=`, `===` and `!==` compare two symbols, and `objectid` of a symbol comes from its text. |
+| a symbol | `:name`, also for a keyword such as `:end`; `:+`, `:.` and `:->` for a sign, with parentheses when it starts with a `=` or a `:`, such as `:(==)` and `:(::)`; and `Symbol(text)` for each other text. As in Julia, `:true` is the value `true`. `Symbol("row_", index)` with two or more values has the text that `string` makes of them. `==`, `!=`, `===` and `!==` compare two symbols, and `objectid` of a symbol comes from its text. |
 | a chain of comparisons | `low <= x < high`, which is `low <= x && x < high` with one `x` ([below](#a-value-that-runs-one-time)) |
 | a product without a sign | `2x`, `2(x + 1)`, `2.5items[1]`: a number directly before a name or a bracket ([below](#the-product-without-a-sign)) |
 | an operator | `+`, `-`, `-x`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `≤`, `≥`, `≠`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>`, `>>>`; `f ∘ g`, `x \|> f`, `a => b`, `item in items`, `first:last` and `first:step:last`, which need a method of the program or of the library ([below](#the-signs-without-a-meaning)); `~x`, `+x`, `*(x)`, `\|(x)` and `(&)(x)`, which need one too, and `\|(a, b, c)` for `a \| b \| c` ([below](#an-operator-with-one-value)) |
@@ -915,7 +915,7 @@ a literal. Each step runs in the order of Julia:
 ### The numbers with another base
 
 `0x1f` has the base 16, `0b101` the base 2 and `0o17` the base 8. The number has the smallest type with a place for each digit, also for a 0 at the start, as in Julia: `0x1f` is a `UInt8`, and `0x001f` is a `UInt16`. A
-number of more than 64 bits is an error, and so is a float with the base 16, such as `0x1p3`. A constant can have such a number too, as `const MASK = 0xff`. Its value is that of the call `UInt8(255)`. As in Julia, a `+` directly before the
+number of more than 64 bits is an error. A float with the base 16 has an exponent of two, as `0x1.8p3`, which is `12.0`. A constant can have such a number too, as `const MASK = 0xff`. Its value is that of the call `UInt8(255)`. As in Julia, a `+` directly before the
 number is a part of it, and `-0x1f` is the minus before the number. This counts for a macro, which gets `+0x1f` as the number and `-0x1f` as a call.
 
 ### The product without a sign
@@ -931,10 +931,11 @@ A mark says something to the compiler of Julia. Giulia keeps it in the text and 
 | --- | --- |
 | `@inline`, `@inbounds` | right before a statement or a value, in the same line, as in `@inbounds return items[1]`, `total + @inbounds(items[1])`, `@inbounds(items[1] = 2)` and `@inbounds begin` … `end` |
 | `@inline`, `Base.@propagate_inbounds` | right before a method |
+| `@noinline` | right before a local function with a name, as in `@noinline stop(text) = error(text)` inside a method |
 | `@simd`, `@simd ivdep` | right before a `for` with one name and without a `break` or a `continue`, also after `@inbounds` |
 | `@nospecialize(x::Type)`, `@nospecialize x` | an argument of a method |
 
-`@noinline` is no such mark: it [says that no caller copies the method](#what-a-program-holds). A mark stands before no other mark, and before no `requires`, `provides`, `declares` or `keeps`.
+Before a method of the program, `@noinline` is no such mark: it [says that no caller copies the method](#what-a-program-holds). A mark stands before no other mark, and before no `requires`, `provides`, `declares` or `keeps`.
 
 ### A text above a definition
 
@@ -2478,8 +2479,8 @@ end
 - **For a list of values whose count only the run knows,** as in `draw(items...; size = 3)`, the methods of the counts can have other keywords. The call is an error only when each method that can fit throws for its keywords. Else the
   run throws when the method that fits does not have the keyword, or when it needs one that the call does not give: with the methods `draw(; size)`
   and `draw(items::Cell...)`, the call `draw(cells...)` throws only for an empty list.
-- **In the body, `options...` can only stand behind a `;`, and `length(options)` counts the keywords.** In Julia, `options` is a `Base.Pairs`, and a loop over it gives pairs of a name and a value. Here, each other use
-  is an error; write `pairs((; options...))` for these pairs. `(; options...)` gives the tuple with names.
+- **In the body, `options` is a `Base.Pairs`,** as in Julia: `options[:size]` and `get(options, :size, 12)` give the value of a name, and a loop goes through pairs of a name and a value. `(; options...)` gives the tuple with names.
+  The variable keeps its value, so `options = 1` is an error. `options...` behind a `;` and `length(options)` are the quick uses, because they read the keywords and make no `Base.Pairs`.
 - **A list of pairs behind the `;`** gives the keywords, as `merge(NamedTuple(), items)` of Julia does: an array, a tuple, a `Dict`, a [rule](#a-rule-without-brackets) or another value with an `iterate`, whose elements are pairs or tuples of a symbol and a value.
   The last value of a name wins, at the place of the first one. A name that is no symbol throws a `TypeError`. Only the run knows these names, so the keywords and the parts of `(; items...)` have the type `Any`.
 - **Not in the language yet:** `name => value` behind the `;`, and a list of keywords in a call of a function of the language.
@@ -3651,7 +3652,7 @@ end
 | ``…, and the result can be or hold an object of an argument; when it is a number, write its type, as in `item.size::Int` `` | a method with `keeps(keeps_nothing)` whose result has an open type. The result of a variable gets no advice |
 | ``a test keeps `!outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in report(), `ccall((:getppid, LIBC))` has an effect outside of the program `` | a test that reaches a C function without the pure declaration, and has no `declares(outside_effect)`. A step of the test itself gets ``…, and `ccall((:getppid, LIBC))` has an effect outside of the program`` |
 | ``write `*` between these two values; only a number stands directly before a name or a bracket, as in `2x` `` | a value right after a text, a bracket or a number with another sign before it, which Julia reads as a product, such as `(a)b`, `2true`, `- 2x` or `+(a, b)f(x)` |
-| ``write a number with decimal digits, such as `16` or `1.5`, or a whole number of up to 64 bits as `0x1f`, `0b101` or `0o17` `` | a number such as `0x1p3`, `0b2`, `0x1fy` or one with more than 64 bits |
+| ``write a number with decimal digits, such as `16` or `1.5`, or a whole number of up to 64 bits as `0x1f`, `0b101` or `0o17` `` | a number such as `0x1.8`, `0b2`, `0x1fy` or one with more than 64 bits |
 | ``write a digit after the point of a number, such as `1.0`, and no point right after a number`` | a point that Julia does not read as a part of the number, as in `1.+x` and `1.5.x` |
 | ``write a digit behind `e-` or `f+` in a number, such as `1e-3`, or a space before the sign, as in `2f - x` `` | a number that ends with the sign of its exponent, as in `2e-x`. Julia refuses it too |
 | ``the number does not fit into a `Float64` `` | a float that is too large for its type, such as `1e309`, and the same for `Float32` |
@@ -3993,12 +3994,12 @@ end
 | ``the `Tuple` of `invoke` has 2 types, and the call has another number of values: 1`` | an `invoke` with more or fewer values than types |
 | ``the `invoke` needs Box here, shape gives Circle`` | a value of an `invoke` whose type never fits the written type |
 | ``the value for `typeof(x)` of a value of an open type is `x` itself in an `invoke` `` | `invoke(f, Tuple{typeof(x)}, y)`, where `x` has an open type |
-| ``write `@noinline` right before the `function` of a method, in the same line`` | `@noinline` at another place: before a struct, a `function name end`, a call, a closure or a new line |
+| ``write `@noinline` right before the `function` of a method, in the same line`` | `@noinline` at another place: before a struct, a `function name end`, a call, a closure without a name or a new line |
 | ``write a function as `function name(argument::Type)`, …`` | a function without a name, or a name with another module than `Base` |
 | ``write each argument as `name` or as `name::Type` `` | another value in the place of an argument |
 | ``an argument with `...` takes each other value of a call, …`` | `function f(items..., last)` and `(items..., last) -> last` |
 | ``a keyword with `...` takes each other keyword of a call, …`` | `function f(; options..., last)` |
-| ``a method can only give its other keywords to a call, …`` | another use of `options` in the body of `f(; options...)`, such as `options[1]` or a loop over it |
+| ``options has the other keywords of the call and keeps them, …`` | `options = 1` in the body of `f(; options...)` |
 | ``write the value before `...` in parentheses, …`` | `f(a == b...)`, where Julia reads `a == (b...)` |
 | ``an index with the elements of a list, such as `items[places...]`, …`` | `items[places...]` |
 | … ``with a list whose count only the run knows is not in the language yet`` | `div(items...)` and `-(items...)`, and `f(items...)` where a method of `f` has a type parameter |
@@ -4260,7 +4261,6 @@ end
   then calls the other method.
 - `round` has no rounding mode and no `base`. The values of `base` and `pad` of a `string` are of the type `Int`, and Julia takes each type of whole numbers.
 - `round(x; digits = 2)` with a value of an open type is refused in a program with a method of `round` that can take the value.
-- A float is written with decimal digits. Julia also reads `0x1p3`.
 - A whole number has at most 64 bits. The library has the types `Int128`, `UInt128` and `BigInt` of Julia [by their names only](../library/library.md#the-types-of-the-large-numbers): no value has one of them, and a call
   that would make one, such as `BigInt(5)`, stops with an error.
 - `@nospecialize(x) = value` for an argument is an error, and Julia takes it. Write `@nospecialize(x = value)`.
@@ -4317,7 +4317,7 @@ end
 - `WeakRef(value)` needs a value. Julia also has `WeakRef()`, which is empty from the start: `WeakRef(nothing)` is the same.
 - `==`, `isequal` and `hash` of a `WeakRef` need a value whose type the compiler knows. For a value of an open type, the run ends.
 - `isequal` of a closure and `hash` of it are an error in the function that makes the closure, as `==` is, when that function has no written result type.
-- The mark `@noinline` stands only before the `function` of a method. Julia also takes it before a call.
+- The mark `@noinline` stands only before a method and before a local function with a name. Julia also takes it before a call. Before a local function, it changes nothing.
 - In `function (limit::AtLeast)(value::Int)`, new lines and comments can stand before the first `)`. The parser of Julia 1.12 reads a function without a name there from the third new line on, also when a comment
   stands in the line. The printer writes no new line there.
 - `unsafe_store!` gives no value and needs a value of the exact type. Julia gives the address back and converts the value. `unsafe_load` of a `Ptr{Cvoid}`

@@ -273,7 +273,8 @@ const SERIES_PROGRAM = string("""
     function Base.:(==)(first::Amount, second::Amount)
         return (first.value - second.value) % 12 == 0
     end
-    function Base.hash(amount::Amount, seed::UInt64)
+    # `UInt` is another name of `UInt64`, so this method gives the place of each key that is an amount.
+    function Base.hash(amount::Amount, seed::UInt)
         return hash(((amount.value % 12) + 12) % 12, seed)
     end
     mutable struct Dice

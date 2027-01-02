@@ -13,7 +13,7 @@ const NOTE_FORM = 6                          # the short form of a construct, by
                                              # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; `≤`, `≥` or `≠`
                                              # for a comparison with this sign; a space for a product without a sign, such as `2x`; at a loop, `=` for `for i = 1:3`,
                                              # and a `,` before it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`;
-                                             # `[]` for an empty array of `Any` without the type of its elements
+                                             # `[]` for an empty array of `Any` without the type of its elements; `:` for `:true` and `:false`
 const NOTE_DESCRIPTION = 7                   # the text above a definition or a field, such as `"The area of a box."`, as it is written, with its quotes
 const NOTE_MARK = 8                          # the words of Julia that stand before the code and that the compiler only keeps: `@inline`, `@inbounds`, `@simd` or `@simd ivdep`,
                                              # the last two also with `@inbounds` before them; `Base.@propagate_inbounds` before a method; `@nospecialize` at an argument
@@ -142,10 +142,12 @@ end
 
 # Whether a value or a statement starts with a mark. The first value of an operation can start at the same place as the operation, and the mark is then that of the value. A value that
 # runs one time has its mark in the place where it runs. The facts of a computed constant have the place of its value (`make_constant_parts`), and no mark.
+# The `@noinline` of a method is a part of its tree, and the one of a local function is a mark.
 function has_mark(text::String, node::Node)
     if node.first == 0 || peek_byte(text, node.first) != 64
         return false
-    elseif !is_word_at(text, node.first, "@inbounds") && !is_word_at(text, node.first, "@inline") && !is_word_at(text, node.first, "@simd")
+    elseif !is_word_at(text, node.first, "@inbounds") && !is_word_at(text, node.first, "@inline") && !is_word_at(text, node.first, "@simd") &&
+           !(is_word_at(text, node.first, "@noinline") && node.kind != NODE_FUNCTION)
         return false
     end
     for child in node.children
@@ -241,6 +243,8 @@ function read_spellings!(reader::NoteReader, node::Node)
         end
     elseif kind == NODE_PATTERN && has_line_end(reader.text, node.first, node.last)
         push!(reader.notes, Note(node.number, NOTE_TEXT, "\"\"\""))
+    elseif kind == NODE_BOOL && get_byte(reader.text, node.first) == 58
+        push!(reader.notes, Note(node.number, NOTE_FORM, ":"))
     elseif kind == NODE_CALL && is_based_number(reader.text, node)
         push!(reader.notes, Note(node.number, NOTE_DIGITS, get_text_part(reader.text, node.first, node.last)))
         return
@@ -549,7 +553,7 @@ function has_special_letter(text::String, first::Int, last::Int)
         if get_byte(text, place) == 92
             place = place + 1
             byte = get_byte(text, place)
-            if is_byte_in(byte, "xuUeabfv") || byte == 39 && get_byte(text, first) != 39
+            if is_byte_in(byte, "xuUeabfv") || byte == 96 || byte == 39 && get_byte(text, first) != 39
                 return true
             end
         end

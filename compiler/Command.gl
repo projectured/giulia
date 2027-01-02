@@ -241,7 +241,7 @@ function print_command!(printer::Printer, node::Node)
     for place in 1:ncodeunits(text)
         if get_byte(text, place) == COMMAND_VALUE
             value_count = value_count + 1
-            print_text_value!(printer, node.children[value_count], peek_byte(text, place + 1))
+            print_text_value!(printer, node.children[value_count], text, place + 1)
         else
             append_byte!(printer.bytes, get_byte(text, place))
         end

@@ -1119,7 +1119,8 @@ function test_reader_refuses_a_bad_number()
     return are_refused([
         make_refused_return("0b2", "decimal digits"), make_refused_return("0o8", "decimal digits"), make_refused_return("0x", "decimal digits"),
         make_refused_return("0x1g", "decimal digits"), make_refused_return("0x1_", "decimal digits"), make_refused_return("0x1__2", "decimal digits"), make_refused_return("0x1f.a", "decimal digits"),
-        make_refused_return("0x1p3", "decimal digits"), make_refused_return("(0x1f)(2)", "write `*`"),
+        make_refused_return("0x1.8", "decimal digits"), make_refused_return("0x1p", "decimal digits"), make_refused_return("0x.p3", "decimal digits"), make_refused_return("(0x1f)(2)", "write `*`"),
+        make_refused_return("0x1p2000", "does not fit into a `Float64`"),
         make_refused_return("0x1ffffffffffffffff", "up to 64 bits"), make_refused_return("0x00000000000000001", "up to 64 bits"), make_refused_return("0o2000000000000000000000", "up to 64 bits"),
         make_refused_return("0b10000000000000000000000000000000000000000000000000000000000000000", "up to 64 bits"),
         make_refused_return("1e309", "does not fit into a `Float64`"), make_refused_return("-1e309", "does not fit into a `Float64`"),
@@ -1203,7 +1204,7 @@ function test_reader_refuses_a_bad_form_of_a_value()
         make_refused_return("a[begin]", "`1` for `begin`"),
         make_refused_return("a[1, b = 2]", ""),
         make_refused_return("Cvoid", "a type is"),
-        make_refused_return(":true", "a symbol has the form"), make_refused_return(":==", "a value is missing before `:=`"), make_refused_return(":(end)", "a value is missing before `end`"),
+        make_refused_return(":==", "a value is missing before `:=`"), make_refused_return(":(end)", "a value is missing before `end`"),
         make_refused_return(":≤", "a symbol has the form"), make_refused_return(":(≤)", "a symbol has the form"), make_refused_return(":1", "a symbol has the form"),
         make_refused_return("-:+a", "write `*`"), make_refused_return("getfield(a, :end)", "the name of a field is no keyword"), make_refused_return("getfield(a, :(===))", "the name of a field is no keyword"),
         make_refused_return("≤(a, 1)", "stand only between two values"), make_refused_return("f(≥, a)", "stand only between two values"), make_refused_return("≠", "stand only between two values"),
@@ -1238,7 +1239,7 @@ function test_reader_refuses_a_bad_sign_for_a_value_in_a_text()
     one_value = "`\$(…)` holds one value"
     return are_refused_parts([
         RefusedPart("\$", "\$", sign), RefusedPart("\$1", "\$", sign), RefusedPart("\$end", "\$end", sign), RefusedPart("\$in", "\$in", sign),
-        RefusedPart("\$aé", "\$a", name), RefusedPart("\$a→", "\$a", name),
+        RefusedPart("\$aé", "\$a", name), RefusedPart("\$aπ", "\$a", name),
         RefusedPart("\$()", "()", one_value), RefusedPart("\$(a, b)", "(a, b)", one_value), RefusedPart("\$(a; b)", "(a; b)", one_value),
         RefusedPart("\$(a...)", "(a...)", one_value), RefusedPart("\$(x for x in a)", "(x for x in a)", one_value),
         RefusedPart("\$(a #= b =#)", "(a #= b =#)", "write the comment outside of the text"),
@@ -2601,7 +2602,7 @@ end
 # A text with an error gives each error with its line
 
 function test_reader_gives_each_error_with_its_line()
-    return has_error_lines("# a comment\nstruct A\n x::Dict{}\nend\n\nfunction f()\n return 0x1p3\nend\n", [3, 7])
+    return has_error_lines("# a comment\nstruct A\n x::Dict{}\nend\n\nfunction f()\n return 0b2\nend\n", [3, 7])
 end
 
 function test_reader_gives_the_line_of_a_bad_statement()

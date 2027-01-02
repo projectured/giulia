@@ -375,9 +375,10 @@ function read_number!(lexer::Lexer)
     if peek(lexer, 0) == 48 && is_byte_in(peek(lexer, 1), "xbo")
         kind = TOKEN_OTHER_NUMBER
         lexer.place = first + 2
-        # Behind `0x`, Julia has numbers with a point too, such as `0x1.8p3`, which the language does not have.
-        can_have_point = get_byte(lexer.text, first + 1) == 120
-        while is_name_start(peek(lexer, 0)) || is_digit(peek(lexer, 0)) || can_have_point && peek(lexer, 0) == 46 && (is_name_start(peek(lexer, 1)) || is_digit(peek(lexer, 1)))
+        # Behind `0x`, a float can have a point and an exponent with a sign, such as `0x1.8p-3`.
+        is_hexadecimal = get_byte(lexer.text, first + 1) == 120
+        while is_name_start(peek(lexer, 0)) || is_digit(peek(lexer, 0)) || is_hexadecimal && peek(lexer, 0) == 46 && (is_name_start(peek(lexer, 1)) || is_digit(peek(lexer, 1))) ||
+              is_hexadecimal && is_byte_in(peek(lexer, 0), "+-") && is_byte_in(peek(lexer, -1), "pP") && is_digit(peek(lexer, 1))
             lexer.place = lexer.place + 1
         end
     else

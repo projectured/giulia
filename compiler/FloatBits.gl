@@ -11,6 +11,9 @@ const LARGEST_DECIMAL_EXPONENT = 100000
 # The bits of the float that the text from `first` to `last` gives. A `-` or a `+` can be before the digits, and `_` between them. A text with
 # an `f` gives the 32 bits of a `Float32`, and each other text the 64 bits of a `Float64`. A value that is too large gives the bits of `Inf`.
 function read_float_bits(text::String, first::Int, last::Int)::Int
+    if is_power_text(text, first, last)
+        return read_power_bits(text, first, last)
+    end
     limbs = Int[]
     push!(limbs, 0)
     digit_count = 0                        # the digits from the first one that is not zero
@@ -44,8 +47,93 @@ function read_float_bits(text::String, first::Int, last::Int)::Int
     return compute_float_bits(limbs, digit_count, exponent, is_negative, 53, 1023, 64)
 end
 
-# Whether the text of a float gives a `Float32`.
+# No text of a float has these bits.
+const NO_FLOAT_BITS = -1
+
+# Whether the text of a number with the base 16 has an exponent of two, such as `0x1.8p3`. A `-` or a `+` can be before it.
+function is_power_text(text::String, first::Int, last::Int)
+    start = first
+    if peek_byte(text, first) == 45 || peek_byte(text, first) == 43
+        start = first + 1
+    end
+    if last < start + 2 || get_byte(text, start) != 48 || get_byte(text, start + 1) != 120
+        return false
+    end
+    for index in (start + 2):last
+        if get_byte(text, index) == 112 || get_byte(text, index) == 80
+            return true
+        end
+    end
+    return false
+end
+
+# The bits of such a float, which is a `Float64`, or `NO_FLOAT_BITS` for a text of another form, such as `0x.p3`.
+function read_power_bits(text::String, first::Int, last::Int)::Int
+    limbs = [0]
+    exponent = 0                           # the value is the digits times two to this exponent
+    digit_count = 0
+    is_after_point = false
+    place = first + 2
+    if get_byte(text, first) != 48
+        place = first + 3
+    end
+    while get_byte(text, place) != 112 && get_byte(text, place) != 80
+        digit = read_digit_value(get_byte(text, place))
+        if digit >= 0 && digit < 16
+            multiply_limbs!(limbs, 16, digit)
+            digit_count = digit_count + 1
+            if is_after_point
+                exponent = exponent - 4
+            end
+        elseif get_byte(text, place) == 46 && !is_after_point
+            is_after_point = true
+        elseif !is_gap_in_digits(text, place, last)
+            return NO_FLOAT_BITS
+        end
+        place = place + 1
+    end
+    start = place + 1
+    if peek_byte(text, start) == 45 || peek_byte(text, start) == 43
+        start = start + 1
+    end
+    for index in start:last
+        if !is_digit(get_byte(text, index)) && !is_gap_in_digits(text, index, last)
+            return NO_FLOAT_BITS
+        end
+    end
+    if digit_count == 0 || start > last
+        return NO_FLOAT_BITS
+    end
+    exponent = exponent + read_decimal_exponent(text, place + 1, last)
+    sign = 0
+    if get_byte(text, first) == 45
+        sign = 1 << 63
+    end
+    size = count_limb_bits(limbs)
+    if size == 0 || size + exponent < -1080
+        return sign
+    elseif size + exponent > 1030
+        return sign | 2047 << 52
+    elseif exponent > 0
+        return compute_quotient_bits(shift_limbs(limbs, exponent), [1], sign, 53, 1023)
+    end
+    return compute_quotient_bits(limbs, shift_limbs([1], 0 - exponent), sign, 53, 1023)
+end
+
+# Whether the byte at a place is a `_` with a digit behind it.
+function is_gap_in_digits(text::String, place::Int, last::Int)
+    if get_byte(text, place) != 95 || place >= last
+        return false
+    end
+    digit = read_digit_value(get_byte(text, place + 1))
+    return digit >= 0 && digit < 16
+end
+
+# Whether the text of a float gives a `Float32`. In a number with the base 16, an `f` is a digit.
 function is_single_float_text(text::String, first::Int, last::Int)
+    if is_power_text(text, first, last)
+        return false
+    end
     for index in first:last
         if get_byte(text, index) == 102
             return true
@@ -91,6 +179,14 @@ function compute_float_bits(limbs::Vector{Int}, digit_count::Int, exponent::Int,
     for step in 1:(0 - exponent)
         multiply_limbs!(denominator, 10, 0)
     end
+    return compute_quotient_bits(numerator, denominator, sign, precision, bias)
+end
+
+# The bits of the float nearest to the quotient of two large numbers, with the bit `sign` of the format.
+function compute_quotient_bits(dividend::Vector{Int}, divisor::Vector{Int}, sign::Int, precision::Int, bias::Int)::Int
+    numerator = dividend
+    denominator = divisor
+    infinity = sign | ((2 * bias + 1) << (precision - 1))
     # The quotient gets `precision + 2` or `precision + 3` bits: the bits of the float, a bit for the rounding, and one more.
     shift = precision + 2 - count_limb_bits(numerator) + count_limb_bits(denominator)
     if shift > 0
