@@ -5247,8 +5247,8 @@ the owner approved the design on 2026-12-22, and asked for the loop on 2026-12-2
 - **The state has a variable of its own,** which gets its value before the body, as in Julia. A tuple with one part then ends the loop before the body of its pass, and not after it.
 - **The type of `next` grows with the passes.** The state that the second method gives can have another type than that of the first one. The checker joins the types and checks the second call again, until nothing changes. This comes before the check of the body,
   because the body can not change `next`.
-- **Two tuples of one size join part by part,** when they are results of one open call or of the two calls of a loop. `Tuple{Int,Int}` and `Tuple{Int,Link}` give `Tuple{Int,Any}`. The two values of a variable join to `Tuple`
-  ([decision 194](#194-a-tuple-of-each-length-has-an-open-type-and-the-form-of-a-tuple-in-an-open-place)). A loop over an abstract type needs more: the state of each struct below it has another type, and the element would lose its type with it.
+- **Two tuples of one size join part by part,** when they are results of one open call or of the two calls of a loop. `Tuple{Int,Int}` and `Tuple{Int,Link}` give `Tuple{Int,Any}`. The values of a variable join in the same way
+  ([decision 384](#384-values-of-two-types-have-the-type-of-typejoin-and-a-warning)). A loop over an abstract type needs more: the state of each struct below it has another type, and the element would lose its type with it.
 - **Each call gives `nothing` or a tuple.** When only the run knows the count of parts, as for `Tuple`, a value with fewer than two parts throws a `BoundsError`, as in Julia. Another result is an error of the edit. Julia reads the two fields of each value with `getfield`, so the array `[1, 2]` gives its memory and its size there. No method means this.
 - **`iterate` of an array, a text and a tuple is a tree of the language,** as `==` of two arrays. A struct with an array or a text gives its loop to this value with it, as ten of the 19 methods of the editor do. The state is the next index.
 - **Such a loop has no known last pass.** A rule for a state that grows, such as an index, could show an end for some loops. No program asks for it yet.
@@ -7003,8 +7003,8 @@ Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes
 
 ### The variable
 
-**Built** (`place_variable_value!` in [Checker.gl](../../compiler/Checker.gl)). **The owner** decided on 2026-12-26 that `limit = 1` and then `limit = "none"` stays an error, and that this error names the form `limit::Any = 1` (P8 of
-[the plan](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md)), and approved the build on 2026-12-28. The points below are proposals of the assistant.
+**Built** (`place_variable_value!` in [Checker.gl](../../compiler/Checker.gl)). **The owner** approved the form `limit::Any = 1` on 2026-12-26 (P8 of [the plan](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md)) and the build on
+2026-12-28. What happens without this form is [decision 384](#384-values-of-two-types-have-the-type-of-typejoin-and-a-warning). The points below are proposals of the assistant.
 [language.md](../package/compiler/language.md#the-type-of-a-variable) has the rule.
 
 - **The variable is a place with a type,** as a field is. The check puts the call of `convert` around a value that a method changes, a number changes in the code of the assignment, and the run process changes a value of an open type.
@@ -7012,8 +7012,8 @@ Julia, without a warning (P9 of [the plan](../../plan/pending/the-language-takes
 - **The type stands at the first value in the text.** Julia takes the type at each assignment of the variable, but it takes only one. With one place, a reader of the text finds the type where the variable begins.
 - **The tree keeps the type as the third child of the assignment.** The variable stays the target, so each search for the variables of a function finds it as before. The type is a node of its own, so a new name of a struct reaches it.
 - **A shared variable has its type in the code of the closure too.** The assignment that takes the box out of the closure names the type again.
-- **The error names the nearest type above both,** such as `shape::Shape` for a `Circle` and a `Square`, by the rule of the array. An argument and the variable of a `for`
-  have no first value in the text, so the error there asks for another name.
+- **The warning about values of two types names the nearest type above both,** such as `shape::Shape` for a `Circle` and a `Square`, by the rule of the array. An argument and the variable of a `for`
+  have no first value in the text, so the warning there asks for another name.
 - **A type with `Nothing` joins with a type that it contains.** The compiler takes `Nothing` away from both types, joins the others, and adds `Nothing` again. Before, `[first]` with an element of an open type and then a
   `Union{Nothing,Vector{Int}}` was an error (fault 259).
 - **Rejected: a type for a variable of the instance.** In Julia, a global with a type changes each later value. Here each request gives such a variable a new type, so a written type would promise what the next request does not keep.
@@ -7212,7 +7212,7 @@ Julia keeps the global logger in a variable of the process. Giulia has no such v
 - **Without the place,** a line goes to `stderr` as in Julia. `global_logger(logger)` and a line with `maxlog` throw an error that names the line to write, because nothing could keep the change. A silent loss of the change was no choice.
 - **Not chosen: a scoped value whose first value each run computes for itself.** A program would then need no line at its start, as in Julia. But it changes [decision 48](#48-scoped-values-and-no-other-global-state): each program could keep a state that no argument shows.
 - **Rejected: the logger in the environment of the process,** as `ENV` is outside of the program. The environment holds only texts, and a test that logs would need `declares(outside_effect)`.
-- **Shown by:** [LogTest.jl](../../test/LogTest.jl), with the texts and the loggers beside stock Julia.
+- **Shown by:** [LogTest.jl](../../test/LogTest.jl), with the texts beside stock Julia, and [LogProgramTest.jl](../../test/LogProgramTest.jl), with the loggers of a program.
 
 ## 296. A call that a run repeats finds its row with numbers
 
@@ -8662,6 +8662,31 @@ normalize("é"; stripmark = true)              # e
 - **Rejected: a call of the library of C that Julia uses.** Each executable would need this library.
 - **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
 - **Shown by:** [GraphemeTest.jl](../../test/GraphemeTest.jl), which compares with stock Julia: each character of Unicode with a mark behind it, each pair of parts, and 10,000 random texts.
+
+## 384. Values of two types have the type of `typejoin`, and a warning
+
+**Built** (`join_mixed_types` in [Subtype.gl](../../compiler/Subtype.gl), `note_mixed_value!` and `add_mixed_warnings!` in [Checker.gl](../../compiler/Checker.gl)). **The user** decided it on 2027-01-01 with the words "yes, accept values of two types as Julia does".
+The question was: "Do you want Giulia to accept a function that gives values of two types, with a warning in place of the error?" The points below are proposals of the assistant.
+
+```julia
+make_shape(is_round) = is_round ? Circle(1.0) : Square(2.0)      # the result has the type Shape, and a warning
+```
+
+- **One rule for each place.** A variable, the results of a method, the paths of an `if`, the last value of a block, and a variable that a loop changes all ask `join_mixed_types`. It gives the nearest type above two types, as `typejoin` of Julia, and keeps
+  `Nothing` beside the type of the other values.
+- **`a && b` and `a || b` give a `Bool` or the value of `b`,** so they have the type of both. A condition needs a `Bool`, so a `b` that is never one is an error in `if a && b` and in the left value of another `&&`.
+- **No value changes.** `1` stays an `Int` in a variable of the type `Real`. So `typeof`, `isa`, `===` and the selection of a method give the answers of Julia. A written type is another thing: it changes the value, or refuses it.
+- **A warning stands in place of the error.** In the text of a person, two types are often a mistake, and a call with such a value selects its method in the run. The warning names the form that says the type, and this form has no warning.
+- **The order of the values does not matter** for types that a value can have. Only a written union can matter: `Union{Circle,Square}` joins with a `Circle` before a `Square`, and a `Circle` and a `Square` alone give `Shape`. This is so in `typejoin` too.
+- **The first pass that finds two types keeps the message.** The check of a function runs again when the type of a variable grew. The next pass starts with the type of all values, so it does not see the two types. All passes share the list of the notes, and the last one writes
+  the warnings with the type at the end.
+- **Three places have no warning:** a closure, because its text has no place for a result type; a method with type parameters, because a test such as `T === Int` chooses the result; and the machine code of a method for one list of types, because the method itself has the warning.
+- **Two addresses have the type `Any`.** Julia gives `Ptr`, and a plain `Ptr` is no type of the language.
+- **Rejected: a union of the two types,** as the compiler of Julia has it for a few types. A third value would change the type of each caller, and the code of a union is that of an open type here.
+- **Rejected: an error that names the form.** This was the rule before. Each package of Julia needs then another text, and the converter needs a round to find each place.
+- **The cost:** no exact row is more than 1.7 % worse. The largest one is `set` of one small function with a warning of an exact code, with 1.6 % more instructions. The compiler needs 1.6 % more instructions for the same source, and
+  the executable of the compiler is 0.3 % larger. Each other executable of the measures has the same size.
+- **Shown by:** [JoinedTypeTest.gl](../../test/JoinedTypeTest.gl), [VariableTypeTest.jl](../../test/VariableTypeTest.jl), and the random programs of the comparisons `types` and `language`, which compare the types and the values with stock Julia.
 
 ## 385. The code of a function can hold the name of a thing in its stop message
 

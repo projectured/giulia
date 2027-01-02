@@ -235,7 +235,7 @@ function get_part_limit(names::TextTable, part::Int)
 end
 
 # The nearest type above two types, `typejoin` of Julia. With `is_limit_type`, it is above that of each two values of these types: two values of the type `Box{<:Shape}` have the type `Box`,
-# because `Box{Circle}` and `Box{Square}` are both below `Box{<:Shape}`, and Julia joins no parts in braces.
+# because `Box{Circle}` and `Box{Square}` are both below `Box{<:Shape}`, and Julia joins no parts in braces. Two addresses have the type `Any`, because a plain `Ptr` is no type.
 function find_nearest_type(program::Program, type::Int, other::Int, is_limit_type::Bool)::Int
     names = program.names
     if is_limit_type
@@ -261,7 +261,9 @@ function find_nearest_type(program::Program, type::Int, other::Int, is_limit_typ
             name = NAME_ARRAY
             found = find_type_above(program, above, name)
         end
-        if found != 0
+        if name == NAME_PTR
+            return NAME_ANY
+        elseif found != 0
             return join_type_parts(program, name, current, found)
         end
         current = find_next_supertype(program, current)
