@@ -3975,6 +3975,73 @@ function test_question_new_field_starts_only_the_checks_that_need_the_fields()
            list_checks_of_edit("Disc", "struct Disc <: Shape\n    name::String\n    size::Int\nend") == "get_kind(Type{<:Disc}), make_disc(), measure(Disc)"
 end
 
+# The result type and the whole answer of each method of a program.
+function describe_method_answers(program::Program)::String
+    texts = String[]
+    for method in list_all_methods(program)
+        push!(texts, combine_texts([method, "\n", get_answer_of(program, ASK_RESULT_TYPE, method), "\n", get_answer_of(program, ASK_FUNCTION, method)]))
+    end
+    return join_texts(texts, "\n\n")
+end
+
+const DISC_AS_TYPE = "abstract type Disc <: Shape\nend"
+const DISC_AS_FUNCTION = "function Disc()\n    return 1\nend"
+
+# Functions that use the name `Disc` as a type. None of them calls it, so nothing but the definition of the name says what it is.
+const DISC_USERS = """
+    abstract type Shape end
+    function is_disc(value)
+        return value isa Disc
+    end
+    function get_kind(type::Type{<:Shape})
+        return 1
+    end
+    function get_kind(type::Type{<:Disc})
+        return 2
+    end
+    function measure(disc::Disc)
+        return 3
+    end
+    function measure(shape::Shape)
+        return 4
+    end
+    function measure_shape(shape::Shape)
+        return measure(shape)
+    end
+    """
+
+# A function has no second answer for its name, so the answers that ask whether it is a type read its empty tree. When the name becomes a type, or a type becomes a function, each answer is that of a new program.
+function test_question_name_that_becomes_a_type_or_a_function()
+    with_type = make_program_of_text(combine_texts([DISC_USERS, DISC_AS_TYPE, "\n"]))
+    with_function = make_program_of_text(combine_texts([DISC_USERS, DISC_AS_FUNCTION, "\n"]))
+    type_answers = describe_method_answers(with_type)
+    function_answers = describe_method_answers(with_function)
+    edit_slot!(with_type, "Disc", "")
+    edit_slot!(with_type, "Disc()", DISC_AS_FUNCTION)
+    edit_slot!(with_function, "Disc()", "")
+    edit_slot!(with_function, "Disc", DISC_AS_TYPE)
+    return describe_method_answers(with_type) == function_answers && describe_method_answers(with_function) == type_answers && type_answers != function_answers
+end
+
+# The names in a program with a second answer: the definition without the fields.
+function list_names_with_signature(program::Program)::String
+    names = String[]
+    for question in program.questions
+        if question.kind == ASK_SIGNATURE && question.answer != 0
+            push!(names, get_text(program.names, question.name))
+        end
+    end
+    sort_texts!(names)
+    return join_texts(names, ", ")
+end
+
+# A program has thousands of functions and few types, so the name of a function gets no second answer.
+function test_question_name_of_a_function_has_no_second_answer()
+    program = make_program_of_text("struct Disc\n    size::Int\nend\nfunction count_up(x::Int)\n    return x + 1\nend\nfunction measure(disc::Disc)\n    return count_up(disc.size)\nend\n")
+    describe_method_answers(program)
+    return list_names_with_signature(program) == "Disc"
+end
+
 # Another supertype, `mutable`, and a new method with a type in its signature start each check that depends on them.
 function test_question_new_supertype_starts_the_checks_that_compare_the_type()
     return list_checks_of_edit("Disc", "struct Disc <: Round\n    size::Int\nend") == "get_kind(Type{<:Disc}), get_kind(Type{<:Ring}), make_disc(), measure(Disc)"
