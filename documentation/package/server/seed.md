@@ -91,6 +91,7 @@ A block of machine code holds only for the version of LLVM that made it. So a se
 - **In the folder `server` of a store,** each start that makes new code for the server writes the file. So a store keeps its version when the system gets a newer one, and it compiles nothing again.
 - **The variable `GIULIA_LLVM` is stronger.** When another version makes the code of the server, the store keeps this one from then on, also without the variable.
 - **When the system does not have the version any more,** the server takes the newest one from 20 to 23, and each function gets its code again when a request needs it. For a store, the start says so in one line.
+- **A program that makes new code** opens the version that made its file ([executable.md](../runtime/executable.md#the-own-store-of-a-program)). The variable is stronger here too, and without this version the program takes the newest one.
 - **A store without the file** takes the newest version. It is a store of a server before decision 417, and this version made its code.
 
 ## The program `giulia` of a store

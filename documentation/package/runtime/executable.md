@@ -126,7 +126,8 @@ the store must prove that they fit. [OwnStore.gl](../../../server/OwnStore.gl) h
 - **In the file,** the build writes a part between the code and the end: the path of the folder of the store, its size, the number of the build, and the 8 bytes `giulia:s`. The number is a
   hash of all bytes before the part. Only a program that calls `open_own_store` gets the part, and each other file has no byte more. The run process does not know the part: the program
   reads the last bytes of `/proc/self/exe`, which is its own file also after another file took its path.
-- **In the store,** the table `builds` has a row with the same number, the path of the file, the program and the compiler. The table goes away together with the table `slots`, because a new
+- **In the store,** the table `builds` has a row with the same number, the path of the file, the program, the compiler, and what made the machine code. The program opens the version of LLVM that this row names
+  ([decision 417](../../design/architecture-decisions.md#417-a-server-takes-the-version-of-llvm-that-made-its-code)), so it makes the same code as its server. The table goes away together with the table `slots`, because a new
   table `slots` gives other numbers.
 - **`collect` keeps the program of the last build of each path,** with its answers and its machine code, while the path has a file. It deletes the other rows.
 

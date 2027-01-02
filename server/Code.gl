@@ -3,17 +3,23 @@
 # machine. The numbers of the slots that the code calls never change in a store, so the answer gives all bytes of the block.
 
 const CODE_FILE_START = "code-"
+const MAKER_START = "LLVM "                  # the start of a text of `describe_maker`, before the version of LLVM
 const AFFINITY_SIZE = 128                    # bytes for the processors that this process can use
 
 # What makes the machine code and what runs it, on each processor: the versions of LLVM and of the run process, and the hash `block_source` of the code
 # that makes a block. The result of a test holds only for the same text.
 function describe_maker(block_source::String)
-    return combine_texts(["LLVM ", check_llvm_version(0), "\nrun process ", read_c_text(ccall((:get_runtime_version, RUNTIME), Int, ())), "\nblocks ", block_source])
+    return combine_texts([MAKER_START, check_llvm_version(0), "\nrun process ", read_c_text(ccall((:get_runtime_version, RUNTIME), Int, ())), "\nblocks ", block_source])
 end
 
 # The same with the processor. A block holds only for the same text.
 function describe_machine(processor::Processor, block_source::String)
     return combine_texts([describe_maker(block_source), "\n", processor.name, "\n", processor.features])
+end
+
+# The version of LLVM in a text of `describe_maker` or of `describe_machine`.
+function read_llvm_version(maker::String)
+    return get_text_part(maker, ncodeunits(MAKER_START) + 1, find_byte(maker, 10) - 1)
 end
 
 # The machine code that a request makes: the number of the text of its machine in the store, and the processor that LLVM makes the code for.

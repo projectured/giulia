@@ -1,5 +1,6 @@
 # The library of LLVM, which makes machine code from a text for LLVM. The server opens one version of the system one time, before it makes copies of
-# itself, so all copies share the library. It is the version that made the machine code of this server, because a store compiles each function again for another one.
+# itself, so all copies share the library. It is the version that made the machine code of this server, because a store compiles each function again for another one. A program that makes new code
+# opens the version that made its file, so the same source gives the same bytes in the program and in the server.
 
 const LLVM = ""                              # the program itself: the system finds each function of LLVM in the library that `open_llvm` opened for the whole process
 const FIRST_LLVM_VERSION = 20                # the whole suite of the tests passed with each version from the first to the last
@@ -24,8 +25,21 @@ const DEBUG_VERSION = 3
 const FRAMES_AT_EACH_PLACE = 2               # the value of `uwtable`
 const NO_TABLES_WORD = "no-jump-tables"      # the attribute of LLVM for a function that gets no table of places in its code and no table of constants
 
-# Open the library of LLVM that the variable `GIULIA_LLVM` names, or the one that made the code of this server, or the newest one of the system. Return its version, such as "22.1.3".
+# Open the library of LLVM for a server. The file `llvm-version` beside its code says which version made this code. Return the version of the library, such as "22.1.3".
 function open_llvm()
+    made_version = read_file(combine_texts([get_code_folder(), LLVM_VERSION_FILE]))
+    version = open_best_llvm(made_version, "server")
+    made_number = read_first_number_of_version(made_version)
+    # The first start of a clone says the same about its seed (`describe_seed_use`).
+    if made_number != 0 && made_number != read_first_number_of_version(version) && get_environment("GIULIA_LLVM") == "" && has_own_code()
+        write_text(2, combine_texts(["LLVM ", made_version, " made the code of this store, and the system does not have this version any more. So LLVM ", version, " compiles each function again.\n"]))
+    end
+    return version
+end
+
+# Open the library of LLVM that the variable `GIULIA_LLVM` names, or the version that made the code of the process that runs, or the newest one of the system. `made_version` is the version that made
+# this code, or "". `process_kind` is the word for the process in the message of an error, such as `server`. Return the version of the library.
+function open_best_llvm(made_version::String, process_kind::String)
     chosen = get_environment("GIULIA_LLVM")
     if chosen != ""
         if !open_library(chosen)
@@ -33,7 +47,6 @@ function open_llvm()
         end
         return prepare_llvm(0)
     end
-    made_version = read_file(combine_texts([get_code_folder(), LLVM_VERSION_FILE]))
     made_number = read_first_number_of_version(made_version)
     if open_llvm_version(made_number)
         return prepare_llvm(made_number)
@@ -41,18 +54,13 @@ function open_llvm()
     number = LAST_LLVM_VERSION
     while number >= FIRST_LLVM_VERSION
         if open_llvm_version(number)
-            version = prepare_llvm(number)
-            # The first start of a clone says the same about its seed (`describe_seed_use`).
-            if made_number != 0 && has_own_code()
-                write_text(2, combine_texts(["LLVM ", made_version, " made the code of this store, and the system does not have this version any more. So LLVM ", version, " compiles each function again.\n"]))
-            end
-            return version
+            return prepare_llvm(number)
         end
         number = number - 1
     end
     best = ""
     if made_number != 0
-        best = combine_texts([". The best one is libllvm", make_number_text(made_number), ", which made the code of this server"])
+        best = combine_texts([". The best one is libllvm", make_number_text(made_number), ", which made the code of this ", process_kind])
     end
     error(combine_texts(["the system has no library of LLVM with a version from 20 to 23; install one, which Ubuntu has in the packages libllvm20 to libllvm23, or put the path of the library into the variable GIULIA_LLVM", best]))
 end

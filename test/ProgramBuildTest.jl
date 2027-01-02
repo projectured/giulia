@@ -1,6 +1,18 @@
 # A program that writes its own executable with `build_program`: the file counts from run to run, a build that fails leaves it as it was, and `giulia build` gives the same bytes.
 
-load_helpers("ProgramEditUse")
+load_helpers("ProgramEditUse", "CloneUse")
+
+"""
+Run a function while the system can not open the versions `numbers` of LLVM. A file with the name of a library stands before that of the system, and the search for a name ends at the first file.
+"""
+function without_llvm(run, numbers)
+    return mktempdir() do folder
+        for number in numbers, name in ("libLLVM-$number.so", "libLLVM.so.$number.1")
+            write(joinpath(folder, name), "no library")
+        end
+        withenv(run, "LD_LIBRARY_PATH" => folder, "GIULIA_LLVM" => nothing)
+    end
+end
 
 "Whether a process ends in some seconds after one Ctrl-C. The signal comes when the process used no time of a processor for 0.3 s, so it waits then."
 function ends_with_stop(process, seconds)
@@ -100,6 +112,16 @@ end
         rm(new_path; force = true)
         @test run_step("hook", branch, start) == ["built"] && read(path) == bytes && readdir(home) == ["counter"]
         @test run_step("picture", branch, start) == ["built true"] && read(path) == bytes
+
+        # The program takes the version of LLVM that made its file, and the newest one of the system without this version.
+        maker = only(only(run_store_query(store, "SELECT text FROM texts WHERE number = (SELECT machine FROM builds ORDER BY number DESC LIMIT 1)")))
+        made_number = parse(Int, match(r"^LLVM (\d+)\.", maker)[1])
+        answer = without_llvm(() -> run_step("build", branch, start), Giulia.LLVM_VERSIONS)
+        @test endswith(first(answer), "the variable GIULIA_LLVM. The best one is libllvm$made_number, which made the code of this program\"}") && read(path) == bytes
+        if length(list_llvm_numbers()) > 1
+            @test without_llvm(() -> run_step("build", branch, start), made_number) == ["built"] && read(path) != bytes
+            @test run_step("build", branch, start) == ["built"] && read(path) == bytes
+        end
 
         # The store is not at its place. The first call of a process says so too.
         mv(store, store * "-moved")

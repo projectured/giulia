@@ -8908,14 +8908,16 @@ ProjecturEd writes a list of its own in this way. The language has `write(io::IO
 
 ## 417. A server takes the version of LLVM that made its code
 
-**Built** in [Llvm.gl](../../server/Llvm.gl), [Seed.gl](../../server/Seed.gl) and [Library.jl](../../src/Library.jl). **The user** decided it on 2027-01-02 with the words "yes, take LLVM 22 when the computer has it".
+**Built** in [Llvm.gl](../../server/Llvm.gl), [Seed.gl](../../server/Seed.gl), [NewCode.gl](../../parser/NewCode.gl) and [Library.jl](../../src/Library.jl). **The user** decided it on 2027-01-02 with the words "yes, take LLVM 22 when the computer has it".
 
 LLVM 22 makes the seed in git. Before this decision, a server took the newest LLVM of the system. So the first start of a clone on a computer with LLVM 22 and 23 took no block from the seed, and compiled all 7,372 functions of the server.
 
 ```
-GIULIA_LLVM names a library                       → this library
-the code of the server has a file `llvm-version`  → this version, when the system has it
-else                                              → the newest version from 20 to 23
+GIULIA_LLVM names a library                         → this library
+the code of the server has a file `llvm-version`    → this version, when the system has it
+a program that makes new code, whose store says
+which version made the file of the program          → this version, when the system has it
+else                                                → the newest version from 20 to 23
 ```
 
 - **One file says the version,** and it lies beside the code that the version made: in a seed, and in the folder `server` of a store ([seed.md](../package/server/seed.md#the-version-of-llvm)). `write-seed` and each start that makes new code for the server
@@ -8923,7 +8925,13 @@ else                                              → the newest version from 20
 - **A store keeps its version.** A later start does not see the seed, so the store needs the file too. It then also compiles nothing again after the system gets a newer LLVM.
 - **A store without the file takes the newest version,** which made its code. So the choice of the version makes no store compile its code again. The key of a block has the hash of `Llvm.gl` too, so a store of an older server compiles its
   code once more when it gets the server with this decision, as after each change of this file or of the run process.
+- **A program that makes new code takes the version that made its file.** Its server used this version for the code in the store, and the program uses this code too. So `build_program` gives the same bytes as `giulia build`. The row of
+  the build in the store names the text that says what made the machine code, and this text starts with the version ([executable.md](../package/runtime/executable.md#the-own-store-of-a-program)). `open_best_llvm` has the rule for the
+  server and for a program.
+- **Rejected: a program reads `llvm-version` in the folder `server` of its store.** A store can have no such folder, and after the build the server can take another version.
+- **Rejected: the version in the file of the program.** The store says it already, and a program without its store makes no new code.
 - **Rejected: the version in the head of the file `blocks` alone.** A store and the seed of the tests do not have this file.
 - **Rejected: a constant with the version 22 in the server.** With a seed of another version, the constant and the seed would say different things, and a store would change its version with each such constant.
 - **The package in Julia takes the version of the seed in git,** so the tests and the measures use the same LLVM as a clone.
-- **Shown by:** [SeedBlocksTest.jl](../../test/SeedBlocksTest.jl), which counts the blocks that a start makes, [CloneTest.jl](../../test/CloneTest.jl) and [LibraryTest.jl](../../test/LibraryTest.jl).
+- **Shown by:** [SeedBlocksTest.jl](../../test/SeedBlocksTest.jl), which counts the blocks that a start makes, [CloneTest.jl](../../test/CloneTest.jl), [LibraryTest.jl](../../test/LibraryTest.jl) and, for a program,
+  [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).

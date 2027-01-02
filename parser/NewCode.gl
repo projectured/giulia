@@ -121,12 +121,15 @@ function open_new_code()
         close_own_store!(own)
         error(combine_texts(["new code can not run: ", reason]))
     end
-    statement = prepare_statement(own.database, "SELECT hash, settings FROM compilers WHERE number = ?")
+    statement = prepare_statement(own.database, "SELECT compilers.hash, compilers.settings, texts.text FROM compilers, texts WHERE compilers.number = ? AND texts.number = ?")
     bind_number!(statement, 1, own.compiler)
+    bind_number!(statement, 2, own.machine)
     hash = ""
+    llvm_version = ""
     if next_row!(statement)
         hash = read_text_column(statement, 1)
         own.settings = read_text_column(statement, 2)
+        llvm_version = read_llvm_version(read_text_column(statement, 3))
     end
     ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
     end_reading_own_store!(own)
@@ -134,7 +137,8 @@ function open_new_code()
         close_own_store!(own)
         error("new code can not run: the program has the compiler of another version of Giulia than the server that built it")
     end
-    open_llvm()
+    # The code of the store that the process uses comes from this version, and so does each file that the program builds.
+    open_best_llvm(llvm_version, "program")
     ccall((:add_missing_entries, RUNTIME), Cvoid, ())
     return NewCode(own, make_store(), make_no_version(), make_no_version(), make_code_machine(find_processor()), make_text_table(), make_process_code(),
                    make_text_table(), Int[], Int[], RequestCode[], make_number_map(), Any[], false, false, nothing, [make_program_version(own.program, 0)], 1, make_version_states(), make_own_readers(),
