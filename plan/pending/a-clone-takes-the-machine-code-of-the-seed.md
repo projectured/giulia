@@ -83,7 +83,7 @@ passes: one in the start and two in `write-seed`. With a seed of another version
 - [x] **C2.** A damaged block, or a hash that does not fit its text, never runs: the start compiles. A test shows it.
 - [x] **C3.** The test still proves that the compiler of the seed gives the same text for each function. The guide says what a clone proves, and what it does not prove any more.
 - [x] **C4.** Decisions 81 and 82 describe the new start.
-- [ ] **C5.** The first start is measured before and after, with 4 and with 12 processors, and `CloneTest` in percent of its limit.
+- [x] **C5.** The first start is measured before and after, with 4 and with 12 processors, and `CloneTest` in percent of its limit.
 
 **What a clone does not prove any more:** that LLVM gives the same bytes on this computer. It gives them again when the seed does not have the text, and when the version of LLVM is another one. So a computer with another LLVM gains nothing.
 
@@ -98,13 +98,15 @@ passes: one in the start and two in `write-seed`. With a seed of another version
   **Done on 2027-01-02:** without a change the five tests of `SeedBlocksTest.gl` pass. Each of six changes takes one rule away, and at least one test is then red: the version of LLVM, the code that makes a block, the name of the processor, its
   features, the text, and the check of the file.
 - [x] **Step 4: the documents:** decisions 81, 82 and 391, [seed.md](../../documentation/package/server/seed.md), build-guide.md and testing-guide.md.
-- [ ] **Step 5: the measures** of C5, and one `exact`. The row "the seed in git" passes its step of 5 % with the agreement of the user. *Open:* `exact`, which the join measures one time for all its parts, and the first start with 12 processors.
+- [ ] **Step 5: the measures** of C5, and one `exact`. The row "the seed in git" passes its step of 5 % with the agreement of the user. *Open:* `exact`, which the join measures one time for all its parts.
   The first start on 2027-01-02, c58869ede against a30ae0fc0 with a seed of its source, LLVM 22, the middle of three starts each, at a load of 17 on 32 processors:
 
   | | Before | With the blocks of the seed |
   | --- | --- | --- |
   | 4 processors, until the server is ready | 20.9 s | 8.3 s |
   | 4 processors, the time of all processors together | 61.3 s | 9.3 s |
+  | 12 processors, until the server is ready | 12.8 s | 7.8 s |
+  | 12 processors, the time of all processors together | 67.2 s | 8.7 s |
   | `CloneTest`, in percent of its limit of 490 G instructions | 99 % | 30 % |
   | the same with another version of LLVM, so no block fits | 99 % | 102 % |
 
