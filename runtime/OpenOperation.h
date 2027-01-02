@@ -779,8 +779,9 @@ static int64_t test_operation(char **table, int64_t operation, char *first_value
         return operation == OPERATION_ITERATE && first.kind == VALUE_STRUCT && is_entry_type(table, first.type, first.part, record_type_name);
     }
     if (get_operation(operation) == OPERATION_HASH) return test_hash(table, operation, &first, &second);
-    bool has_own = can_have_method(&first) || can_have_method(&second);
     bool has_method = operation < OPERATION_WITHOUT_METHOD, has_tree = operation < OPERATION_WITHOUT_TREE;
+    // In a code without a tree, each struct is one of the language, such as `missing` or an exception. No method of the program takes it, so the comparison ends here.
+    bool has_own = has_tree && (can_have_method(&first) || can_have_method(&second));
     if (has_own && has_method) return TEST_NEEDS_METHOD;
     operation = get_operation(operation);
     if (operation == OPERATION_IS_EQUAL) return test_isequal(table, &first, &second, has_own, types);
