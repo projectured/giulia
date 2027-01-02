@@ -903,10 +903,11 @@ function print_guard!(printer::Printer, node::Node, rest::Int)
     end
 end
 
-# An assignment is in parentheses. A guard is in them when its operator takes less than the one before it.
+# An assignment is in parentheses, also one with a dot and without a mark. A guard is in them when its operator takes less than the one before it.
 function print_guarded_statement!(printer::Printer, node::Node, rest::Int)
     statement = get_guarded_statement(node)
-    if statement.kind == NODE_ASSIGNMENT || is_conditional(statement) || is_guard(statement) && get_rank(statement.name) < get_rank(node.name)
+    if statement.kind == NODE_ASSIGNMENT || is_dotted(statement) && statement.name == NAME_ASSIGN && find_mark(printer, statement) == "" ||
+       is_conditional(statement) || is_guard(statement) && get_rank(statement.name) < get_rank(node.name)
         print_enclosed_statement!(printer, statement, rest)
     else
         print_simple_statement!(printer, statement, rest)
