@@ -159,6 +159,18 @@ const ARGUMENT_CALLS = ["read_value(Cell(4, Empty()))", "read_value(Empty())", "
     @test find_place_differences(ARGUMENT_METHODS, ARGUMENT_CALLS) == []
 end
 
+@testset "a default value that only the run knows can not stand before a default value that reads a field of its argument" begin
+    find_messages(arguments) = [message for (_, _, message) in find_errors(ask_about("struct Cell\n    value::Int\nend\nfunction hide(value)::Any\n    return value\nend\nfunction get_cell(cell::Cell)\n    return cell\nend\n" *
+        "function f($arguments)\n    return 1\nend\n"))]
+    for value in ("second.value", "getfield(second, :value)", "[second][1].value", "get_cell(second).value", "[second.value for index in 1:2]"), separator in (",", ";")
+        messages = find_messages("first$separator second::Cell = hide(first), third = $value")
+        @test length(messages) == 1 && startswith(messages[1], "the $(separator == "," ? "argument" : "keyword") second needs Cell, ") && contains(messages[1], " gives Any")
+    end
+    for arguments in ("first::Cell, second::Int = hide(1), third = first.value", "first, second::Cell = hide(first), third = second", "first, second = hide(first), third = second.value", "first, second::Cell = get_cell(first), third = second.value")
+        @test find_messages(arguments) == []
+    end
+end
+
 # -------------------------------------------------------------------------------------------------------- the count of a new array, and the functions of the tasks
 
 const COUNT_METHODS = """
