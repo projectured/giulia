@@ -69,7 +69,8 @@ end
   a method.
 
 A default value can use the arguments before it, and its type must fit the type of its argument. When only the run knows the type of the value, as in
-`f(items::Vector{Any}, size::Int = items[1])`, the call without this argument selects its method with the value, and it throws a `MethodError` when no method takes it. A method with default values is also a method
+`f(items::Vector{Any}, size::Int = items[1])`, the call without this argument selects its method with the value, and it throws a `MethodError` when no method takes it. Such a value is an error when a later
+default value names its argument and reads a field, as `size = first.size` in `f(items::Vector{Any}, first::Label = items[1], size = first.size)`, also for keywords. A method with default values is also a method
 for each shorter list of values: `f(a::Int, b::Int = 2)` is also the method `f(Int)`, whose code computes `b = 2` and calls `f(a, b)`. So
 the call selects its method as in Julia, and the method with the fewest types wins. Such a method can not have the types of another method of
 the function, because Julia keeps only the later one of the two.

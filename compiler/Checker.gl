@@ -3560,9 +3560,35 @@ end
 function check_default_fits!(checker::FunctionChecker, argument::Node, place::Int, type::Int)
     value = get_argument(argument).children[2]
     found = find_value_type!(checker, value)
-    if found == 0 || !is_open_type(checker.program, found) || !can_meet(checker.program, found, type)
+    if found == 0 || !is_open_type(checker.program, found) || !can_meet(checker.program, found, type) || reads_field_later(checker.tree, place, get_argument(argument).name)
         check_found_fits!(checker, value, found, type, describe_argument(checker.program.names, argument, place))
     end
+end
+
+# Whether a default value after the argument at `place` names this argument and reads a field. The code that computes the default values knows only the open type of the argument, and a program of a server has
+# the number of the field of one struct there, which needs a value of this struct.
+function reads_field_later(tree::Node, place::Int, name::Int)
+    arguments = tree.children[1].children
+    for index in place+1:length(arguments)
+        typed = get_argument(arguments[index])
+        if length(typed.children) == 2 && count_name_places(typed.children[2], name) > 0 && has_field_use(typed.children[2])
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a tree reads a field, as in `box.value` and `getfield(box, :value)`.
+function has_field_use(node::Node)::Bool
+    if node.kind == NODE_FIELD || node.kind == NODE_FIELD_NAME
+        return true
+    end
+    for child in node.children
+        if has_field_use(child)
+            return true
+        end
+    end
+    return false
 end
 
 # Check that a value fits a place of a type, which can be open.
