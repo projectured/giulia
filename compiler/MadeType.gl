@@ -5,9 +5,9 @@
 # The block `forms Box` says how each type with the name `Box` looks, for a struct or an abstract type with type parameters. It is a list of numbers of 8 bytes: the kind of a
 # value of such a type, where `VALUE_OPEN` is an abstract type; the slot of the block with the calls of such a type itself (`TypeCall.gl`); the list of the calls of such a value with the slot of
 # the questions about them, as in the description of a type; the number of the type parameters; the slot of the block with the calls of `Box{A}`, of `Box{A,B}` and so on, for each count of types
-# below this number (`write_partial_block!`); the form of the limit of each type parameter; the number of the types above the type, and their forms; the number of the fields, and the form of
-# the type of each one; and the numbers of the fields in the order of the memory. In these forms, a type parameter is one of the type. Only the code that makes such a type reaches the block, so a
-# program without general code has none.
+# below this number (`write_partial_block!`); the form of the limit of each type parameter, with the name of the type parameter as a symbol before a limit other than `Any`; the number of the types
+# above the type, and their forms; the number of the fields, and the form of the type of each one; and the numbers of the fields in the order of the memory. In these forms, a type parameter is one of
+# the type. Only the code that makes such a type reaches the block, so a program without general code has none.
 
 const FORMS_SLOT_START = "forms "
 
@@ -56,7 +56,11 @@ function compute_forms_block(program::Program, slot::Int)
         push!(words, write_partial_block!(checker, make_braces_type(names, type, copy_first_types(parts, count))))
     end
     for parameter in parameters
-        add_form!(checker, words, match, replace_parameters(names, parameter.children[1].name, parameters, parts), true)
+        limit = parameter.children[1].name
+        if limit != NAME_ANY
+            add_symbol_form!(words, get_text(names, parameter.name))
+        end
+        add_form!(checker, words, match, replace_parameters(names, limit, parameters, parts), true)
     end
     supertypes = list_described_supertypes(program, filled)
     push!(words, make_number_text(length(supertypes)))

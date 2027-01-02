@@ -3340,6 +3340,7 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | a `setfield!` with a value that has not the type of the field | `TypeError` | `func` is `:setfield!`, `context` is `""` |
 | a value of a keyword that does not fit the type of the keyword | `TypeError` | `func` is `Symbol("keyword argument")`, `context` is the name of the keyword |
 | a value of an `invoke` that has not the written type | `TypeError` | `func` is `Symbol("invoke: argument type error")`, `context` is `""` |
+| a type in braces that is outside of the limit of its type parameter, such as `Bag{kind}` for `struct Bag{T<:Item}`, when only the run knows `kind` | `TypeError` | `func` is the name before the braces, such as `:Bag`, `context` is the name of the type parameter |
 | a call that gives no value for a keyword without a default value, when the program selects the method | `UndefKeywordError` | `var` |
 | a field that the type of the value does not have | `FieldError` | `type`, `field` |
 | a C function or its library that the system does not have | `ErrorException` | `msg` |

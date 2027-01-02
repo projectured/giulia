@@ -1164,6 +1164,7 @@ function add_type_test_step!(facts::LocalFacts, checker::FunctionChecker, type::
     elseif is_run_type(checker, test)
         if !is_subtype(program, type, test) && can_meet(program, type, open_code_type(checker, test))
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+            add_limit_throw!(facts, checker, test, node)
         end
         return
     end
@@ -1295,6 +1296,13 @@ end
 function add_change_make!(facts::LocalFacts, checker::FunctionChecker, found::Int, type::Int, node::Node)
     if length(list_changed_numbers(checker.program, found, type)) > 0
         add_make!(facts, checker, type, node)
+    end
+end
+
+# The run makes a type such as `Box{T}`, and throws when `T` is outside of the limit of the type parameter.
+function add_limit_throw!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
+    if type != 0 && is_run_type(checker, type) && can_miss_limit(checker.program, type)
+        add_throw!(facts, checker, NAME_TYPE_ERROR, node)
     end
 end
 
@@ -1462,6 +1470,7 @@ function add_variable_change!(facts::LocalFacts, checker::FunctionChecker, node:
         add_change_call!(facts, checker, type, value, node)
         add_run_change!(facts, checker, node)
         add_make!(facts, checker, checker.variable_types[variable], node)
+        add_limit_throw!(facts, checker, written, node)
         return value
     end
     add_placed_throws!(facts, checker, type, checker.variable_types[variable], node)
@@ -2333,9 +2342,11 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             end
         elseif node.target == 0 && node.type == NAME_DATA_TYPE && is_run_type(checker, node.name)
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+            add_limit_throw!(facts, checker, node.name, node)
         elseif node.target == 0 && node.type == NAME_TYPE_TYPE && is_run_type(checker, node.name)
             # The run process makes the box of the value, because the type of the value is `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom`.
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+            add_limit_throw!(facts, checker, node.name, node)
             add_make!(facts, checker, node.type, node)
             return add_new_value!(facts, 0, node)
         end
@@ -2378,6 +2389,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             return add_open_property_steps!(facts, checker, node, arguments[1], arguments[2], arguments[length(arguments)], source, source.type)
         elseif kind == NODE_CALL && is_property_name(node.name)
             add_property_throw!(facts, checker, node)
+        elseif kind == NODE_CALL
+            add_limit_throw!(facts, checker, node.name, node)
         end
         return add_method_steps!(facts, checker, node, arguments)
     elseif kind == NODE_FIELD_NAME
@@ -2679,11 +2692,14 @@ function add_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         end
         return value
     elseif node.kind == NODE_TYPED_ARRAY && is_run_type(checker, node.name) || node.kind == NODE_ARRAY && is_open_type(checker.program, node.type)
+        add_limit_throw!(facts, checker, node.name, node)
         return add_run_value_steps!(facts, checker, node)
     elseif is_open_type(checker.program, node.type)
         # `T[]`
         if makes_list_of_value(node)
             add_value_steps!(facts, checker, node.children[1])
+        elseif node.kind == NODE_EMPTY_ARRAY
+            add_limit_throw!(facts, checker, node.children[1].name, node)
         end
         add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
     end
@@ -2933,12 +2949,14 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         made_bytes = UNKNOWN_BYTES
         if is_run_type(checker, name)
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+            add_limit_throw!(facts, checker, name, node)
         elseif node.children[1].kind == NODE_INTEGER && node.children[1].name >= 0
             made_bytes = compute_array_bytes(checker, name, node.children[1].name)
         end
         add_make_step!(facts, checker, STEP_MAKE, node.type, node, made_bytes)
         return add_new_value!(facts, 0, node)
     elseif makes_run_struct(checker, node)
+        add_limit_throw!(facts, checker, find_new_name(checker, node), node)
         return add_run_value_steps!(facts, checker, node)
     elseif makes_struct(program, node)
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct. A struct that can not change is a part of
@@ -3048,7 +3066,12 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     elseif name == NAME_NEEDED_TYPE || name == NAME_BRACES
         add_shown_steps!(facts, checker, node)
         if name == NAME_BRACES
-            add_type_side_steps!(facts, checker, node.children[1], node)
+            family = node.children[1]
+            add_type_side_steps!(facts, checker, family, node)
+            # Only the run compares the types in the braces with the limits.
+            if family.kind != NODE_NAME || family.target != 0 || has_parameter_limits(checker.program, family.name)
+                add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+            end
         end
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)

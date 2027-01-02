@@ -525,6 +525,48 @@ function names_unknown_type(names::TextTable, type::Int)::Bool
     return is_unknown_type(names, type)
 end
 
+# Whether a type that only the run knows can have a type in its braces that is outside of the limit of its type parameter. The run then throws a `TypeError`, as Julia.
+function can_miss_limit(program::Program, type::Int)::Bool
+    names = program.names
+    if is_limit(names, type)
+        return can_miss_limit(program, get_limit_type(names, type))
+    elseif !has_braces(names, type) || !names_unknown_type(names, type)
+        return false
+    end
+    parts = get_type_arguments(names, type)
+    for part in parts
+        if can_miss_limit(program, part)
+            return true
+        end
+    end
+    if !is_struct_name(names, type)
+        return false
+    end
+    parameters = list_type_parameters(program, get_type_family(names, type))
+    filled = get_type_parts(names, fill_open_parts(program, type))
+    for index in 1:length(parts)
+        part = parts[index]
+        if is_limit(names, part)
+            part = get_limit_type(names, part)
+        end
+        limit = replace_parameters(names, parameters[index].children[1].name, parameters, copy_first_types(filled, index - 1))
+        if limit != NAME_ANY && !is_subtype(program, part, limit)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a type parameter of a type has another limit than `Any`.
+function has_parameter_limits(program::Program, name::Int)
+    for parameter in list_type_parameters(program, name)
+        if parameter.children[1].name != NAME_ANY
+            return true
+        end
+    end
+    return false
+end
+
 # --------------------------------------------------------------------------------------------------------------- the faults of a type
 
 # Why the braces of a type do not fit its definition, or "": too many types, or a type that is not below the limit of its type parameter. `T` of the definition

@@ -1494,8 +1494,7 @@ end
 
 """
 The random calls of a type that only the run knows that give another value than in stock Julia. A variable or a type parameter holds the type, and the values stand in the text or in a list. The
-other value has the counts of the calls, of those where the run finds no winner, of those with a value for a field that Giulia does not change for the call by the name either, and of those whose constructor makes a type outside of a limit,
-where Julia throws a `TypeError`.
+other value has the counts of the calls, of those where the run finds no winner, and of those with a value for a field that Giulia does not change for the call by the name either.
 `make_struct` gives the definitions of a struct, the count of its fields, the types to call, and whether one type in braces fills the name.
 """
 function compare_called_types(random, count; make_struct = make_called_struct)
@@ -1540,7 +1539,7 @@ function compare_called_types(random, count; make_struct = make_called_struct)
     program_text = string(text, run_texts...)
     errors = find_errors(ask_about(program_text))
     isempty(errors) || error(join((string(slot, ": ", message) for (slot, _, message) in first(errors, 5)), "\n"))
-    counts = Dict("a call" => length(run_texts), "no winner in the run" => 0, "a change of a value" => 0, "a type outside of a limit" => 0)
+    counts = Dict("a call" => length(run_texts), "no winner in the run" => 0, "a change of a value" => 0)
     differences = String[]
     for ((name, _), (_, expected, _), result) in find_differences(program_text, ["run_$index" => "" for index in eachindex(run_texts)])
         # A code for one type can say already that no constructor takes the values.
@@ -1549,8 +1548,6 @@ function compare_called_types(random, count; make_struct = make_called_struct)
             counts["no winner in the run"] += 1
         elseif startswith(result.text, "Giulia does not change a value of ")
             counts["a change of a value"] += 1
-        elseif expected == "another" && endswith(result.text, ", whose type parameter is outside of its limit, is not in the language yet")
-            counts["a type outside of a limit"] += 1
         else
             push!(differences, "$(shown_texts[parse(Int, chopprefix(name, "run_"))]): Julia gives $expected, and the run $(result.text)")
         end
