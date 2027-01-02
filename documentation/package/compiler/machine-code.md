@@ -221,6 +221,9 @@ A method with type parameters has more than one code. The slot of each code is t
   open type there: `Vector` for `Vector{T}`, `Vector{<:Item}` for `Vector{T}` with `T<:Item`, and the limit of `T` for `T`. So each of these values is one pointer, and the operations with it are those of
   each value of an open type.
 
+**A call whose braces give each type parameter runs the exact code too,** also when only the run knows the types of its values. So `Wide{String}(items)` with `items::AbstractVector` and the constructor `Wide{T}(items) where {T}`
+gives a `Wide{String}`, as in Julia. The selection still compares the values of the call with the types of the methods (`find_named_code`).
+
 **A call whose types only the run knows can also take an exact code,** when a [line `precompile`](language.md#the-line-precompile) names the types. The block of the methods of the call then has these
 exact codes behind its rows: the place of the method, the entry of the code, and the type of each type parameter. When the selection finds the method, it compares the types that it found with those
 of the block, and keeps the entry of the exact code in the row for the types of the call. So a later call with these types finds the exact code with one look into the table, as it finds the general code.
