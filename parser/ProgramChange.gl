@@ -64,7 +64,23 @@ function change_to_program!(new_code::NewCode, program::Int, start::Int)::String
     if reason != ""
         return reason
     end
-    return change_to_version!(new_code, prepare_version!(new_code, program), start)
+    place = prepare_version!(new_code, program)
+    while !new_code.versions[place].is_compared
+        use_version!(new_code, place)
+        reason = find_field_change!(new_code, place)
+        if reason != ""
+            return describe_struct_refusal(reason)
+        end
+        # The program ran a version with these fields since then, so the version fits now. It gets another place, with all that changed.
+        new_code.versions[place].program = 0
+        place = prepare_version!(new_code, program)
+    end
+    return change_to_version!(new_code, place, start)
+end
+
+# The next edit comes on top of the refused one, so without such an edit it is refused too.
+function describe_struct_refusal(reason::String)::String
+    return combine_texts([reason, "; write it as in that version again in the next edit, or give the new struct another name"])
 end
 
 function has_stored_program(database::Int, number::Int)::Bool
@@ -146,8 +162,7 @@ function change_to_version!(new_code::NewCode, place::Int, start::Int)::String
     if reason == ""
         reason = find_struct_change!(new_code, set, kept, place)
         if reason != ""
-            # The next edit comes on top of this one, so without such an edit it is refused too.
-            reason = combine_texts([reason, "; write it as in that version again in the next edit, or give the new struct another name"])
+            reason = describe_struct_refusal(reason)
         end
     end
     if reason == ""
@@ -794,11 +809,23 @@ function compare_type_of_version(new_code::NewCode, old_place::Int, place::Int, 
     if old_type == 0
         return missing
     elseif find_old_kind!(comparison, old_type) != KEPT_TYPE
-        return combine_texts(["the struct ", show_names(bound, shown), " has other fields"])
+        return combine_texts(["the struct ", show_names(bound, find_changed_part(comparison, shown)), " has other fields"])
     elseif has_new_supertypes(comparison, old_type)
         return combine_texts(["the type ", show_names(bound, shown), " has other types above it"])
     end
     return ""
+end
+
+# The name of the struct with other fields, when a comparison of the type `shown` ended at a value that lies in it, such as the struct `Point` for `Vector{Point}`. Otherwise `shown`.
+function find_changed_part(comparison::TypeComparison, shown::String)::String
+    names = comparison.old.program.names
+    kinds = comparison.kinds
+    for place in 1:length(kinds.keys)
+        if kinds.values[place] == 1 + OLD_TYPE && !is_function_type(names, kinds.keys[place])
+            return get_text(names, get_type_name(names, kinds.keys[place]))
+        end
+    end
+    return shown
 end
 
 # The type of a slot, or for a block `forms Box` the type `Box` with unknown types in its braces. The answer is 0 when the program does not have the type.

@@ -1304,17 +1304,18 @@ request can know whether another one still calls a block.
 
 ## 81. A seed is the code of a server with the slots of the store that wrote it
 
-**Built in [Seed.gl](../../server/Seed.gl). A proposal** in [step 3 of the plan](../../plan/pending/the-system-needs-no-julia.md#11-the-design-of-step-3). A seed is three
+**Built in [Seed.gl](../../server/Seed.gl). A proposal** in [step 3 of the plan](../../plan/pending/the-system-needs-no-julia.md#11-the-design-of-step-3). A server runs from three
 files: `code` with a block for each function that `make_state()` and `advance` reach, in the order of their slots; `table` with the header and the slot and
 place of each block; and `source`, a text with the hash of the program, of the compiler and machine that made the code, and of the code that makes a block, and
-then a line for each function of the compiler.
+then a line for each function of the compiler. The seed in git has a fourth file `blocks`, which only the first start of a clone reads
+([decision 391](#391-a-first-start-takes-a-block-of-the-seed-when-the-same-text-made-it)).
 
 - **Why:** a block holds the numbers of the slots that it calls, so a seed must keep the numbers of the store that made the blocks. The server of the seed
   has a program table of its own, so these numbers do not meet those of another store.
 - **The functions of the compiler** are those of the groups whose names start with `compiler/`. A line has the name as `show` writes it and the hash of
   the text for LLVM with the numbers of the slots, so two stores give one program the same lines and the same bytes.
 - **Rejected:** a line with the name of the slot and the answer `ASK_CODE`. Both have the long numbers of things, which each store draws in another way.
-- **Rejected:** the files `parts` and `block-source` beside the other two. The plan asks for three files, and the text of `source` holds both.
+- **Rejected:** the files `parts` and `block-source` beside the other two. The text of `source` holds both.
 - **Shown by:** "the seed in git starts a clone of this commit" in [CloneTest.jl](../../test/CloneTest.jl), where `write-seed` writes the three files of the store.
 
 ## 82. A clone compiles its server until the compiler gives its own code
@@ -1326,6 +1327,8 @@ has `server/groups`, a copy of the server gives the branch `server` the files th
 compiles the branch again. When the result has the same bytes, the server is ready. Else it starts one more time, and the third result must have the bytes of
 the second one.
 
+- **A first start compiles the source of the clone to a text for LLVM for each function.** LLVM compiles only the texts that made no block of the seed
+  ([decision 391](#391-a-first-start-takes-a-block-of-the-seed-when-the-same-text-made-it)).
 - **Why:** the seed is older than the source, and an old compiler can make other code than a new one, also when both are correct. A compiler that is equal
   to the one that made its code gives the same code again, so the hash of the maker saves this compile.
 - **A store with the branch `server`** reads nothing from the clone after its first start. Step 7 of the plan of the compiler gives this branch its updates.
@@ -2563,6 +2566,9 @@ finds each of them, one after the other, and then starts the computation again.
 - **The local facts of a method** ask for the closures of the method together: the check of its body gives their types before a step asks for the layout or
   the slot of one. After an edit of a test with 50 closures, this computation starts 2 times and not 51 times. So the facts read the answer about a
   closure also when no step needs it. This answer is a part of the answer about the body, so it changes only when the body changes.
+- **The code of a function** asks for the copies of the functions that it calls together (`finish_module!`). Their names come from the answer about the function. After a new field of a struct,
+  each of its users has another copy, so a function that calls 2,000 of them starts its code 2 times and not about 2,000 times: this edit needs 5.5 G instructions in place of 241 G. The compiler
+  as a file compiles its source with 14.7 % fewer instructions than with one start for each copy.
 - **Only when the names do not come from the answers:** a computation that continues after a missing answer can ask a question that the real
   computation never asks. So `ask_each` gets its names before it asks, and `ask` alone names one question, as before.
 - **The chain stays:** `open` has the questions that wait for each other, so the loop sees a circle as before. The other questions that a
@@ -5342,14 +5348,22 @@ files. The limit of the jobs is **built** in step 2 ([share-work.jl](../../.gith
 - **The line of a file shows its share of its own limit,** so an agent sees how near it is.
 - **One job each day checks the limits on `main`,** because GitHub can not count instructions. It stops no land. A finding names the files that grew and the lands since the last check, and the session whose land made the
   file too expensive makes room. All files run one time, and the job has 60 minutes: with two runs of all files, the check reaches a limit of 30 minutes and gives no result. The owner decided it on 2026-12-30. A file over its limit runs one more time, because the first run of new code also pays for the work of Julia to compile it.
-- **The jobs share their work by the times of the last runs.** Each green run keeps the seconds of each work, and the next run takes the median of the last five. **Rejected:** a table in the workflow. It was old after
+- **The jobs share their work by the seconds of the last runs.** Each run keeps the seconds of each green work, and the next run takes the median of the last five. **Rejected:** a table in the workflow. It was old after
   two days, and jobs with 450 s in the table needed up to 1,160 s.
+- **The test files have seconds of their own.** **The user**, on 2027-01-02: "the test groups are not divided very evently, one took much longer than the others". With the same number of files in each of 18 parts, one job needed 756 s, and the
+  middle ones about 300 s. With the seconds of this run, each part has 1,209 to 1,211 s of files, which a machine runs in about 330 s. **Rejected:** one part for all files with the prepared store. They need 1,724 s, more than a part has.
 - **One job builds the package and the server for all jobs of a run.** Each job made them again, which was a fifth of the machine time. Julia makes its files for the processor of the machine, so all jobs set
-  `JULIA_CPU_TARGET` to `x86-64-v3`, which each machine of GitHub has. The machine code of Giulia has the processor in its key, so a job on another processor makes it again. **Rejected:** the prepared store in this build. Only one job uses it, and all others wait a minute more.
-- **The test files come first, and the first red job ends the land.** **The owner**, on 2026-12-30: "yes, test files first and stop at the first red job". In nine of 15 red runs the first red job had test files, and a land waited for the end of the run,
-  about 10 minutes after the first red job. The random comparisons wait for the test files, because GitHub starts the jobs of a run in an order of its own. The comparisons with stock Julia by commands use no build, so they run beside it. The price: the
-  run of an entry shows only its first fault. In the run of a branch `queue/test-<name>`, which never lands, a red work does not end the other works of its job, a red job does not end the others of its group, and the random comparisons start also after a red test file. A round has 18 jobs, and not 20: with 20, one job waited for a machine that another repository used, and all jobs of the next round waited for this job. **Rejected:** the workflow stops its own run. It then needs the right to change all runs of the repository, and code of a test could use it. So [land.sh](../../.github/land.sh)
-  stops the run. It takes the login of the owner of the repository from `gh` for this one command. **The owner** allowed it on 2026-12-30. Without this login, the jobs that work go on to their end, and no job starts new work.
+  `JULIA_CPU_TARGET` to `x86-64-v3`, which each machine of GitHub has. The machine code of Giulia has the processor in its key, so a job on another processor makes it again. **Rejected:** the prepared store in this build. Only two jobs use it, and all others wait a minute more.
+- **A red run goes to its end, and the next run does only the works that were not green.** **The user**, on 2027-01-02: "this has to be fixed, we are wasting a lot of time of testing,failure,testing,failure…". In three days, 47 of 77 runs of an
+  entry were not green, and they used 1,137 minutes. Most of them had one red job, so each fault needed a run of its own, and this run did all green works again. Now one run shows all faults, and a work that was green for the same files does not run
+  again ([choose-works.jl](../../.github/choose-works.jl), [the testing guide](../guide/testing-guide.md#the-works-that-run-again)). This replaces the decision of 2026-12-30 to stop at the first red job. The price: an entry behind a red one
+  waits until the end of the red run.
+- **[land.sh](../../.github/land.sh) stops the run of an entry that left the queue before its end,** such as one behind a red entry. It takes the login of the owner of the repository from `gh` for this one command. **The owner** allowed it on
+  2026-12-30. Without this login, the jobs that work go on to their end, and no job starts new work. **Rejected:** the workflow stops its own run. It then needs the right to change all runs of the repository, and code of a test could use it.
+- **A result belongs to the contents of files, and not to a commit.** The key of a work is the hash of the files that it uses. So a run of `test-branch.sh` counts for the land, and no list of the changes between two commits is necessary. All files
+  of Giulia are in each key, because nobody knows which functions a test reaches. **Rejected:** the folders that a work uses, as a table. Nobody corrects it, and then a green result is wrong.
+- **The test files still come first.** The random comparisons wait for them, because GitHub starts the jobs of a run in an order of its own. The comparisons with stock Julia by commands use no build, so they run beside it. A round has 18 jobs, and not
+  20: with 20, one job waited for a machine that another repository used, and all jobs of the next round waited for this job.
 - **The sum stays in the table of the check and in each finding,** so that a jump is seen, such as a file that costs two times more after one land.
 - **A finding names each comparison that makes fewer rounds before a land** than at the last finding. A smaller count is allowed, but it makes the check before a land weaker.
 - **Rejected:** a limit for the sum, which was 60 s with 8 free cores. It cost decisions of the owner and work of the sessions, and made no wait shorter. A share of this old limit for each file, because the number says
@@ -7591,6 +7605,8 @@ each method. Now it goes over them once for each name, and writes down two lists
 - **What it gives:** one `set --whole --all` of the whole editor into a new store needs 247 s in place of 478 s, and both answers are the same 9,759,226 bytes, with 38,434 callers. The part with the search needs about 5 s in place of about 240 s. This is one run of each server with 4 processors.
   The largest memory is 9,865 MB in place of 9,688 MB. It comes at the end of the request, when five more processes work, and not in the search.
 - **The search in the program before the edit does the same** (`OldReachedLists`). It reads the readers from the store, so an edit that gives many methods another result type also needs one statement for each name, and not one for each method.
+- **`uses` makes one search for all methods that a name means** (`UseSearch` in [Query.gl](../../compiler/Query.gl)). The search has the lists and the order of the groups of the program, and each method uses them. `uses Base.getproperty`
+  means 689 methods in the editor. It needs 2.0 s in place of 132 s, and both answers are the same 115,621 bytes. This is one run of each server with 4 processors.
 - **The lists live as long as the search,** as the answers in `ReachedLists` do. Nothing new goes into the store.
 - **A code of a method counts as a caller only when a definition of now needs it** (`is_needed_code`, the rule of [decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them) for errors). With `flip(x::C)` and
   `g(x::P) where {P<:C} = flip(x)`, the call `g(C(1))` makes the code `g(C)`, and this code calls `flip`. The code stays in the store after a delete of the call. A new store with the same program does not have it, so
@@ -8593,3 +8609,31 @@ normalize("é"; stripmark = true)              # e
 - **Rejected: a call of the library of C that Julia uses.** Each executable would need this library.
 - **The cost:** the load of the whole library into a new store needs 20,710 M instructions in place of 20,509 M, which is 0.98 % more. An executable has a table only when its code calls `normalize`.
 - **Shown by:** [GraphemeTest.jl](../../test/GraphemeTest.jl), which compares with stock Julia: each character of Unicode with a mark behind it, each pair of parts, and 10,000 random texts.
+
+## 391. A first start takes a block of the seed when the same text made it
+
+**Built** in [SeedBlocks.gl](../../server/SeedBlocks.gl) and [Seed.gl](../../server/Seed.gl) on the branch `seed-gives-its-code`. **The user** decided it on 2027-01-01. Before it, LLVM compiled each function of the server at the first start of a
+clone, although the seed has the machine code of the same functions. This was 71 % of the work of the start.
+
+```
+the text for LLVM of a function + LLVM 22.1.2 + the code that makes a block + x86-64     → a hash
+the file `blocks` of the seed has this hash                                              → its block goes into the store
+it does not have it, or the file is damaged                                              → LLVM compiles the text
+```
+
+- **The hash covers everything that changes the machine code:** the text, the version of LLVM, the order of its passes, the processor with its features, and the safety level. The text has the safety level and the numbers of the slots. The hash of
+  the source of `Llvm.gl`, `CodeBlock.gl`, `CallTable.gl` and `FrameSizes.gl` has the order of the passes. So a difference can only cost time.
+- **The hash leaves out the version of a C library.** It is a comment in the text of each C function, so the machine code does not depend on it. With it, the start on a computer with another `libc.so.6` than the writer of the seed took 7,283 of 7,371
+  blocks from the seed, LLVM compiled the 88 functions of this library, and a seed of the same source had another hash of all texts. Without it, the start takes each block.
+- **A damaged file gives no block at all.** One hash covers the files `blocks` and `code`, and the start checks it before it takes a block.
+- **The first start still compiles the source of the clone to the text of each function.** So it shows that the seed can compile the source, and the second round still shows that the new compiler gives the same texts. `write-seed` writes one hash of
+  all texts, which does not depend on LLVM, and [CloneTest.jl](../../test/CloneTest.jl) compares it with that of the seed in git when both have the same source.
+- **A first start does not show any more that LLVM of this computer gives the blocks of the seed.** A person who wants this deletes the file `seed/blocks` before the first start ([seed.md](../package/server/seed.md#the-machine-code-that-a-first-start-takes-from-the-seed)).
+- **LLVM 22 makes the seed in git,** because Ubuntu 26.04 and the computers of GitHub have this version. With another version, the first start compiles each function. [make-seed.sh](../../server/make-seed.sh) makes the seed with this version, and
+  `CloneTest` fails when the seed in git has another one. `write-seed` takes each version, because the tests and the profiles write seeds too.
+- **The first start writes a line** with the number of the blocks that the seed gave, and the versions of LLVM.
+- **Only the first round takes blocks from the seed.** The store has all blocks after it. An edit of the branch `server` and `write-seed` use the blocks of the store.
+- **Rejected: a first start that compiles nothing when the program of the seed is that of the clone.** The start would then not show that the seed can compile the source, and a clone with one other function would gain nothing.
+- **Rejected: one hash for the seed and not for each function.** After one changed function, LLVM would compile all of them again.
+- **Shown by:** [SeedBlocksTest.gl](../../test/SeedBlocksTest.gl), where each of these things alone gives another hash and a change of each byte of the file gives no block, and [SeedBlocksTest.jl](../../test/SeedBlocksTest.jl), which starts clones with a seed
+  whose blocks have a mark: the mark runs only when nothing differs.

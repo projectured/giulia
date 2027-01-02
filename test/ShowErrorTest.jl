@@ -2,7 +2,7 @@
 # of `catch_backtrace()`, and what the group `library/output.gl` of the library does with a text and with the keys of an `IOContext`. Stock Julia runs each program
 # too, with its own functions in the place of those of the library.
 
-load_helpers("Example", "InstanceUse", "LanguageRun", "LanguageText", "NamedProgram", "NewServerUse", "ServerUse")
+load_helpers("Example", "InstanceUse", "LanguageRun", "LanguageText", "LibraryCalls", "NamedProgram", "NewServerUse", "ServerUse")
 
 const ERROR_TYPES = """
     struct Point
@@ -979,4 +979,28 @@ const CALL_NAME_NOTE = string("the test gave the same in both programs when it r
             end
         end
     end
+end
+
+@testset "an exception keeps another one with its calls" begin
+    bodies = ["""
+        text = ""
+        try
+            error("a")
+        catch exception
+            kept = CapturedException(exception, catch_backtrace())
+            text = string(typeof(kept.ex), first(split(sprint(showerror, kept), '\\n')), kept isa Exception)
+        end
+        return text""", """
+        text = ""
+        try
+            try
+                text = string([1][3])
+            catch exception
+                throw(CapturedException(exception, catch_backtrace()))
+            end
+        catch exception
+            text = string(typeof(exception), exception.ex isa BoundsError)
+        end
+        return text"""]
+    @test compare_bodies(CALL_LIBRARY * read_groups("exception.gl"), "", bodies) == []
 end

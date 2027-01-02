@@ -24,6 +24,7 @@ jobs:
       early: ${{ steps.jobs.outputs.early }}
       first: ${{ steps.jobs.outputs.first }}
       second: ${{ steps.jobs.outputs.second }}
+      files: ${{ steps.jobs.outputs.files }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,8 +64,8 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           version: '~1.14.0-rc1'
-      # Each green run keeps the seconds of its works in a small file with the name `times`. The file of a pull request from another repository does not count. Without an answer of
-      # GitHub, each work counts the same time.
+      # Each run keeps its green works with their seconds in the file `results`. A file of a pull request from another repository does not count. Without an answer of GitHub, each work runs,
+      # and the seconds in the repository count. choose-works.jl leaves out the works that were green for the same files.
       - name: The jobs
         id: jobs
         shell: bash
@@ -72,16 +73,27 @@ jobs:
           KINDS: ${{ steps.change.outputs.kinds }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "$RUNNER_TEMP/times"
-          cd "$RUNNER_TEMP/times"
+          mkdir -p "$RUNNER_TEMP/results"
+          cd "$RUNNER_TEMP/results"
           if [ -n "${KINDS// /}" ]; then
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=times&per_page=20" --jq '.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id) | .id' | while read -r number; do
-              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$number/zip" > times.zip && unzip -p times.zip > "$number.tsv" || true
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=results&per_page=20" --jq '.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id) | .id' | while read -r number; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$number/zip" > results.zip && unzip -p results.zip > "$number.tsv" || true
             done || true
           fi
           cd "$GITHUB_WORKSPACE"
+          old="$RUNNER_TEMP/results"
+          # A person who starts the workflow by hand wants a new run of all works.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then old="$RUNNER_TEMP/none"; fi
           read -ra kinds <<< "$KINDS"
-          julia .github/share-work.jl "$RUNNER_TEMP/times" "${kinds[@]}" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2) | tee -a "$GITHUB_OUTPUT"
+          julia .github/choose-works.jl "$old" works.tsv "${kinds[@]}" > chosen 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)
+          read -ra works < chosen
+          julia .github/share-work.jl "$RUNNER_TEMP/results" "${works[@]}" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2) | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: works
+          path: works.tsv
+          overwrite: true
+          retention-days: 1
       - name: The check of the documents
         run: julia test/DocumentationTest.jl
 
@@ -117,8 +129,7 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # The next three groups have the jobs with the tests (share-work.jl). A job that does not pass ends the other jobs of its group, and `land.sh` ends the whole run.
-  # A branch `queue/test-<name>` is there to find its faults, so all jobs of a group go on to their end.
+  # The next three groups have the jobs with the tests (share-work.jl). A job that does not pass ends no other job, so one run shows all faults.
   # The comparisons with stock Julia by commands do not use the build, so they do not wait for it.
   early:
     needs: documents
@@ -127,11 +138,12 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
-      fail-fast: ${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}
+      fail-fast: false
       matrix:
         work: ${{ fromJSON(needs.documents.outputs.early) }}
     env: &work
       WORK: ${{ matrix.work }}
+      FILES: ${{ needs.documents.outputs.files }}
     steps:
       # GitHub goes on with the run of an entry that left the queue. A job that starts later ends here, so the machine is free for the entries that wait.
       - &entry
@@ -146,30 +158,32 @@ jobs:
       - *libraries
       # One runner can be two times slower than another one, so a file has more time than on the machine of an agent.
       # A round of a comparison has 600 s, because a round of `executables` or `proof` needs more than 360 s on a slow runner.
-      # The first work that does not pass ends the job. Only in the run of a branch `queue/test-<name>`, the other works run too, and the job is red at its end.
+      # After a work that does not pass, the other works run too, and the job is red at its end. Each green part has a line in `results.tsv`: the work, the part and the seconds. `FILES` has the
+      # test files of this run, and nothing when it has all.
       - &tests
         name: The tests
         shell: bash
         run: |
           code=0
+          IFS=';' read -ra parts <<< "$FILES"
           for work in $WORK; do
             IFS=: read -r kind part <<< "$work"
-            if [ "$kind" = test-files ]; then command=(--project test/runtests.jl --part "${part:-1/1}" --limit 360)
+            part=${part:-1/1}
+            if [ "$kind" = test-files ]; then command=(--project test/runtests.jl ${parts[${part%/*} - 1]} --limit 360 --results results.tsv)
             elif grep -q "^    $kind = (; file" comparison/compare.jl; then command=(--project=comparison comparison/compare.jl "$kind" --land --time 600 --processes 3)
-            else command=(--project test/run-comparisons.jl "$kind" --part "${part:-1/1}" --limit 600); fi
+            else command=(--project test/run-comparisons.jl "$kind" --part "$part" --limit 600); fi
             start=$SECONDS
-            if ! julia "${command[@]}" 2>&1 | tee -a tests.txt; then
-              code=1
-              if [[ "$GITHUB_REF" != refs/heads/queue/test-* ]]; then break; fi
-            fi
-            printf '%s\t%s\n' "$kind" $((SECONDS - start)) >> times.tsv
+            if ! julia "${command[@]}" 2>&1 | tee -a tests.txt; then code=1
+            elif [ "$kind" != test-files ]; then printf '%s\t%s\t%s\n' "$kind" "$part" $((SECONDS - start)) >> results.tsv; fi
           done
           exit $code
-      - &times
+      - &results
         uses: actions/upload-artifact@v7
+        if: ${{ always() }}
         with:
-          name: times of job ${{ github.job }} ${{ strategy.job-index }}
-          path: times.tsv
+          name: results of job ${{ github.job }} ${{ strategy.job-index }}
+          path: results.tsv
+          if-no-files-found: ignore
           overwrite: true
           retention-days: 1
       - &summary
@@ -186,7 +200,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
-      fail-fast: ${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}
+      fail-fast: false
       matrix:
         work: ${{ fromJSON(needs.documents.outputs.first) }}
     env: *work
@@ -207,19 +221,18 @@ jobs:
           if [ -f "$RUNNER_TEMP/build.tar.zst" ]; then tar --zstd -xf "$RUNNER_TEMP/build.tar.zst"; fi
           julia --project -e 'include("test/Workers.jl"); build_package()'
       - *tests
-      - *times
+      - *results
       - *summary
 
-  # The random comparisons start only when the test files passed, so a fault that the test files find needs no more machines. A branch `queue/test-<name>` is there to find its faults, so
-  # there they start after the test files also when one of these is red. They need only the build.
+  # The random comparisons start after the test files, also when one of these is red. They need only the build.
   second:
     needs: [documents, build, first]
-    if: ${{ !cancelled() && (needs.first.result == 'success' || needs.first.result == 'skipped' || startsWith(github.ref, 'refs/heads/queue/test-') && needs.build.result == 'success') && needs.documents.outputs.second != '' && needs.documents.outputs.second != '[]' }}
+    if: ${{ !cancelled() && (needs.first.result == 'success' || needs.first.result == 'skipped' || needs.build.result == 'success') && needs.documents.outputs.second != '' && needs.documents.outputs.second != '[]' }}
     name: ${{ matrix.work }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
-      fail-fast: ${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}
+      fail-fast: false
       matrix:
         work: ${{ fromJSON(needs.documents.outputs.second) }}
     env: *work
@@ -231,7 +244,7 @@ jobs:
       - *download
       - *build
       - *tests
-      - *times
+      - *results
       - *summary
 
   # GitHub takes a commit on `main` only when it has this check, because the names of the other jobs change with each entry.
@@ -239,8 +252,9 @@ jobs:
     needs: [documents, build, early, first, second]
     if: ${{ always() }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
+      - *checkout
       # A group without works has no jobs, and GitHub skips it. It also skips a group when a job before it did not pass.
       - name: The results of the other jobs
         env:
@@ -252,22 +266,42 @@ jobs:
           echo "the documents: $DOCUMENTS"; printf '%s\n' "$EARLY" "$FIRST" "$SECOND"
           [ "$DOCUMENTS" = success ]
           for group in "$EARLY" "$FIRST" "$SECOND"; do [[ "$group" = 'success '* || "$group" = 'skipped []' ]]; done
-      # The next runs share their work by these seconds. A failure of the network here is no fault of the commit.
+      # A failure of the network here is no fault of the commit.
       - uses: actions/download-artifact@v8
-        if: ${{ needs.first.result == 'success' }}
+        id: parts
+        if: ${{ always() }}
         continue-on-error: true
         with:
-          pattern: times of job *
-          path: times
-      - name: The seconds of each work
-        if: ${{ needs.first.result == 'success' }}
-        continue-on-error: true
-        run: cat times/*/times.tsv | awk -F '\t' '{ seconds[$1] += $2 } END { for (work in seconds) printf "%s\t%d\n", work, seconds[work] }' | sort | tee times.tsv
+          pattern: '{works,results of job *}'
+          path: parts
+      # A work is green when all its parts are. The next runs take these results and those that this run took. Each other work of this run is in the summary, with the command that runs it here.
+      - name: The results of the works
+        if: ${{ always() && steps.parts.outcome == 'success' && needs.documents.result == 'success' }}
+        shell: bash
+        run: |
+          find parts -name results.tsv -exec cat {} + > now.tsv
+          awk -F '\t' -v OFS='\t' -v run="$GITHUB_RUN_ID" '
+            FILENAME == "now.tsv" { split($2, part, "/"); if (!seen[$1, $2]++) { green[$1]++; count[$1] = part[2]; seconds[$1] += $3 }; next }
+            $3 != "" { print; next }
+            green[$1] > 0 && green[$1] == count[$1] { print $1, $2, run, seconds[$1]; next }
+            { print $1 > "red.txt" }' now.tsv "$(find parts -name works.tsv)" > results.tsv
+          [ -s results.tsv ] || rm results.tsv
+          [ ! -s red.txt ] || {
+            echo 'These works are not green. Each command runs one of them on your machine:'; echo; echo '```'
+            while read -r work; do
+              if [ -f "test/$work.jl" ]; then echo "repeat: julia --project test/runtests.jl $work"
+              elif grep -q "^    $work = (; file" comparison/compare.jl; then echo "repeat: julia --project=comparison comparison/compare.jl $work --land"
+              else echo "repeat: julia --project test/run-comparisons.jl $work"; fi
+            done < red.txt
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ ! -s red.txt ]
       - uses: actions/upload-artifact@v7
-        if: ${{ needs.first.result == 'success' }}
+        if: ${{ always() }}
         continue-on-error: true
         with:
-          name: times
-          path: times.tsv
+          name: results
+          path: results.tsv
+          if-no-files-found: ignore
           overwrite: true
           retention-days: 90
