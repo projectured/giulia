@@ -88,6 +88,14 @@ const OPEN_TUPLE_PROGRAM = """
     function give_row(value)::Tuple{Radius,Int,Any,Vector{Float64}}
         return value
     end
+    function find_row(kind::Int)
+        if kind == 1
+            return (1, 2, "any", [1, 2])
+        elseif kind == 2
+            return (Radius(1.5), 2, "any", [1.5])
+        end
+        return nothing
+    end
     function push_parts(range)
         rows = @NamedTuple{range::Tuple{Float64,Int}}[]
         push!(rows, (range = range,))
@@ -98,10 +106,10 @@ const OPEN_TUPLE_PROGRAM = """
     end
     const FIRST_RANGES::@NamedTuple{first::Tuple{Float64,Float64},last::Tuple{Float64,Float64}} = (first = get_corner(hide((1, 2, 3, 4))), last = get_corner(hide(Any[5, 6, 7, 8])))
     """
-# An own method of `convert` for each tuple with two parts. It adds 100 to the second part, so the text shows each place that calls it.
+# An own method of `convert` for each tuple with two parts whose second one is an `Int`. It adds 100 to the second part, so the text shows each place that calls it.
 const OWN_TUPLE_METHOD = """
-    function Base.convert(::Type{Tuple{A,B}}, parts::Tuple)::Tuple{A,B} where {A, B}
-        return (convert(A, parts[1])::A, (convert(B, parts[2]) + 100)::B)
+    function Base.convert(::Type{Tuple{A,Int}}, parts::Tuple)::Tuple{A,Int} where {A}
+        return (convert(A, parts[1])::A, (convert(Int, parts[2]) + 100)::Int)
     end
     """
 const GIVEN_RANGES = ["(1, 2)", "(1.0, 2)", "hide((1, 2))", "hide((1.0, 2))", "(hide(1), 2)", "hide((1.5, 2.5))", "hide(\"text\")", "hide((1, \"a\"))"]
@@ -117,7 +125,7 @@ const BOX_PAIRS = ["(1, 2, 30, 40)" => "(100, 200, 31, 43)", "(1.5, 2, 30.0, 40)
     calls = ["string(name_parts($range, $radius, $name))" for range in GIVEN_RANGES for (radius, name) in [("3", ":disc"), ("hide(Radius(3))", "hide(:disc)"), ("hide(\"a\")", ":disc"), ("3", "hide(4)")]]
     append!(calls, ["$place" for range in GIVEN_RANGES for place in ["string(find_parts($range, 4))", "name_inner_parts($range, 4)", "push_parts($range)", "convert_parts($range)", "string(Disc((range = $range, radius = hide(5), name = :disc)).parts)"]])
     append!(calls, ["string(give_parts(hide($parts)))" for parts in GIVEN_PARTS])
-    append!(calls, ["string($place($row)$field)" for (place, field) in ["Row" => ".parts[4]", "give_row" => "[1]"] for row in ["(1, 2, \"any\", [1, 2])", "hide((1, 2, 3, [4]))", "hide((1, 2, 3, 4))", "hide((1, 2, 3))", "(hide(1), 2, nothing, hide([1.5]))"]])
+    append!(calls, ["string($place($row)$field)" for (place, field) in ["Row" => ".parts[4]", "give_row" => "[1]"] for row in ["(1, 2, \"any\", [1, 2])", "hide((1, 2, 3, [4]))", "hide((1, 2, 3, 4))", "hide((1, 2, 3))", "(hide(1), 2, nothing, hide([1.5]))", "find_row(0)", "find_row(1)", "find_row(2)"]])
     @test find_call_differences(OPEN_TUPLE_PROGRAM, calls; library = CONVERT_LIBRARY) == []
     @test find_call_differences(OPEN_TUPLE_PROGRAM * OWN_TUPLE_METHOD, calls; library = CONVERT_LIBRARY) == []
 end

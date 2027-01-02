@@ -69,13 +69,21 @@ function has_convert_to(program::Program, type::Int, found::Int)
     return false
 end
 
-# Whether a place changes a tuple part by part with a call of `convert`, because no method takes the whole tuple, and one can change a part.
+# Whether a place changes a tuple part by part with a call of `convert`, because no method takes the whole tuple, and one can change a part. Of a union, only the types that do not fit the place count.
 function converts_parts(program::Program, found::Int, type::Int)::Bool
     names = program.names
     if found <= 0 || type == 0 || names_unknown_type(names, found) || names_unknown_type(names, type)
         return false
     end
-    return !can_take(program, type, found) && !converts_by_method(program, found, type) && has_converted_part(program, found, get_needed_type(names, type))
+    if can_take(program, type, found) || converts_by_method(program, found, type)
+        return false
+    end
+    for member in get_member_types(names, found)
+        if !can_take(program, type, member) && has_converted_part(program, member, get_needed_type(names, type))
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a value of the type `found` can be a tuple that changes into the tuple type `type` part by part, where a method of `convert` can change one of the parts.
