@@ -7395,7 +7395,7 @@ The other points below are proposals of the assistant.
   call that selects its method in the run knows no type before it.
 - **Rejected: a list in the place of the rule,** as the converter of ProjecturEd writes it. It computes the items behind the one at which `any` or `first` stops, and it takes memory for all of them.
 - **Rejected: a loop that the compiler writes for `sum`, `any` and each other known function.** A function of a program that takes a rule would need the value all the same.
-- **Shown by:** [GeneratorTest.jl](../../test/GeneratorTest.jl), [GeneratorValueTest.jl](../../test/GeneratorValueTest.jl) and [GeneratorPairTest.jl](../../test/GeneratorPairTest.jl), 232 calls with several lists each beside stock Julia, 21 of them with the order in which the rule and the call compute.
+- **Shown by:** [GeneratorTest.jl](../../test/GeneratorTest.jl), [GeneratorErrorTest.jl](../../test/GeneratorErrorTest.jl), [GeneratorValueTest.jl](../../test/GeneratorValueTest.jl) and [GeneratorPairTest.jl](../../test/GeneratorPairTest.jl), 232 calls with several lists each beside stock Julia, 21 of them with the order in which the rule and the call compute.
 
 ## 308. A number is a part of the type of a struct, and the definitions say what a type parameter stands for
 

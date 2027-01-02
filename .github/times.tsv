@@ -167,6 +167,7 @@ FunctionTypeTest	74
 GeneralAnswerServerTest	63
 GeneralCodeTest	114
 GeneralConditionTest	10
+GeneratorErrorTest	40
 GeneratorPairTest	109
 GeneratorTest	115
 GeneratorValueTest	78
