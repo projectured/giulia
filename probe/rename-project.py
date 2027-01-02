@@ -170,6 +170,7 @@ renamed = {path: texts[path] for path in changed if not is_kept(path)}
 questions = {
     "the old name in a longer word": list_lines(rf"(?:[A-Za-z0-9]+(?:{any_form})\w*|\w*(?:{any_form})[A-Za-z0-9]+)", renamed),
     "the old name in other letters": ((path, number, word) for path, number, word in list_lines(rf"(?i:{old})", new_texts) if not is_kept(path)),
+    "the new name, which was there before": list_lines(rf"(?i:\w*{new}\w*)", renamed),
     "a mark with a fixed count of bytes": list_lines(MARK, renamed),
     "an address on the web": list_lines(rf"https?://[^ )\">`]*(?:{any_form})[^ )\">`]*", renamed),
     "a folder outside of the repository": list_lines(rf"(?:~|/home|/var|/opt|/usr)/[\w./-]*(?:{any_form})[\w./-]*", renamed),
