@@ -1154,7 +1154,7 @@ end
 
 # Print a value without a new line. When it does not fit, remove it and return `false`.
 function print_in_line!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
-    if has_long_part(printer, node)
+    if has_too_many_operators(node) || has_long_part(printer, node)
         return false
     end
     count = length(printer.bytes)
@@ -1231,8 +1231,11 @@ function measure_range_rest!(printer::Printer, parts::Vector{Node}, index::Int, 
     return 1 + measure_start!(printer, part, takes_rest(part) || starts_with_comparison(printer, part), measure_range_rest!(printer, parts, index + 1, rest))
 end
 
-# The spaces before the next lines of a list or of an operation that starts here.
+# The spaces before the next lines of a list or of an operation that starts here. Code that stays in its line has no next lines.
 function get_next_column(printer::Printer)
+    if printer.is_flat
+        return 0
+    end
     column = get_width(printer)
     if column > LAST_ALIGNED_COLUMN
         return printer.indent + 8
@@ -2214,6 +2217,18 @@ function print_statement_list!(printer::Printer, node::Node, rest::Int)
         end
     end
     print!(printer, ")")
+end
+
+# Whether the left values of an operation have more operators than one line has room for: an operator and the value behind it have at least two letters. In `a + b + c + d`, the left value of each `+` has
+# all values before it, and the printer asks for each of them whether it fits into one line. A print of each one would need a time that grows with the square of the length of a sum.
+function has_too_many_operators(node::Node)
+    value = node
+    letters = 0
+    while letters <= LINE_LIMIT && is_operation(value) && length(value.children) > 1
+        letters = letters + 2
+        value = value.children[1]
+    end
+    return letters > LINE_LIMIT
 end
 
 # Print an operator between two values. A new line can start after it, but not after the `:` of a range.
