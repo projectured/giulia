@@ -69,7 +69,7 @@ function edit_circle!(program, text)
     Compiler.update_program!(program)
 end
 
-"A new program. A seed above 0 mixes the order in which the compiler finds its answers. With an even one, no walk looks for the questions of a circle, so the rounds find most of them late."
+"A new program. A seed above 0 mixes the order in which the compiler finds its answers. With an even one, no walk looks for the questions of a circle, so the rounds find them."
 function make_circle_program(text, order_seed)
     program = Compiler.make_program()
     program.order_seed = order_seed
@@ -88,9 +88,21 @@ function find_circle_answers(program, names)
     return sort!(found; by = first)
 end
 
-"The list and the solution of each circle of a program. They are the same in each order of the work."
-list_circles(program) = sort!([(text, String(Compiler.get_answer_text!(program, question.answer))) for question in program.questions
-                               for text in (String(Compiler.get_text(program.names, question.name)),) if question.answer != 0 && any(startswith(text), (Compiler.MEMBERS_START, Compiler.SOLUTION_START))])
+"""
+The rows about each circle that an answer of the program uses: its list, its solution, and the orders and the answers of its rounds. They are the same in each order of the work. The program can also have a circle that no
+answer uses, because its last round gave another list. A store never gets its rows.
+"""
+function list_circle_rows(program)
+    get_name(question) = String(Compiler.get_text(program.names, question.name))
+    used = Set{String}()
+    for (number, question) in enumerate(program.questions)
+        question.answer != 0 && Compiler.get_question_state(program, number) == Compiler.STATE_VALID && !Compiler.is_circle_name(program.names, question.name) || continue
+        solution = Compiler.get_record_solution(program, question.reads)
+        solution == 0 || push!(used, split(get_name(program.questions[solution]), ' ')[2])
+    end
+    return sort!([(question.kind, get_name(question), String(Compiler.get_answer_text!(program, question.answer))) for question in program.questions
+                  if question.answer != 0 && Compiler.is_circle_name(program.names, question.name) && any(in(used), split(get_name(question), ' ')[2:min(end, 3)])])
+end
 
 "Whether the program has a circle of functions whose result types come from rounds."
 has_solved_circle(program) = any(question -> startswith(Compiler.get_text(program.names, question.name), Compiler.MEMBERS_START), program.questions)
@@ -103,8 +115,8 @@ end
 
 """
 Make random programs of one function with several methods, a call of it with values of open types, two helpers, and in each second program two constants. Ask for the errors of each program in a new one and after eight histories of one
-to five edits, with questions about some functions after each edit. Ask also in two new programs with other names of the types, and in a new one in another order, which must have the same circles. Return how many
-programs were compared, how many of them have a circle, how many have a constant with a type in a circle, and how many have other errors, result types or circles.
+to five edits, with questions about some functions after each edit. Ask also in two new programs with other names of the types, and in a new one in another order, with or without the walk, which must have the
+same rows about its circles. Return how many programs were compared, how many of them have a circle, how many have a constant with a type in a circle, and how many have other errors, result types or rows.
 """
 function compare_circles(random, program_count)
     circles = constants = different = 0
@@ -117,15 +129,15 @@ function compare_circles(random, program_count)
         expected = find_circle_answers(program, names)
         circles += has_solved_circle(program)
         constants += any(name -> has_solved_type(program, get_circle_slot(name)), filter(in(CIRCLE_CONSTANTS), names))
-        expected_circles = list_circles(program)
+        expected_rows = list_circle_rows(program)
         free_program!(program)
-        program, asked = make_circle_program(make_text(texts), 2 * rand(random, 1:500_000) + 1), shuffle(random, names)
-        found, found_circles = find_circle_answers(program, asked), list_circles(program)
+        program, asked = make_circle_program(make_text(texts), rand(random, 2:1_000_000)), shuffle(random, names)
+        found, found_rows = find_circle_answers(program, asked), list_circle_rows(program)
         free_program!(program)
-        if found != expected || found_circles != expected_circles
+        if found != expected || found_rows != expected_rows
             different += 1
-            println("The program:\n", join(texts[name] for name in names), "\nThe questions: ", join(asked, ", "), "\nThe answers and the circles in the order of the names:\n", join(setdiff([expected; expected_circles], [found; found_circles]), '\n'),
-                    "\nThose in another order:\n", join(setdiff([found; found_circles], [expected; expected_circles]), '\n'), '\n')
+            println("The program:\n", join(texts[name] for name in names), "\nThe questions: ", join(asked, ", "), "\nThe answers and the rows of the circles in the order of the names:\n", join(setdiff([expected; expected_rows], [found; found_rows]), '\n'),
+                    "\nThose in another order:\n", join(setdiff([found; found_rows], [expected; expected_rows]), '\n'), '\n')
         end
         for _ in 1:2
             new_names = Dict(zip(CIRCLE_RULES, shuffle(random, CIRCLE_RULES)))

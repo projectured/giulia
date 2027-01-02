@@ -113,7 +113,7 @@ mutable struct OpenQuestion
     has_news::Bool                           # its computation can come further than before: it did not start yet, or a question that it needed got its answer
     first::Int                               # the place in `Worker.open` of the first question that it waits for, also through other ones, or its own place when there is none before it
     solution::Int                            # the question about the solution of the circle whose questions stand in `Worker.open` from this one on, or 0
-    is_cut::Bool                             # its circle with a type that grows is a part of a larger one that had rounds before (`finish_circle!`)
+    tries::Int                               # how often the last round of its circle gave another list, so that the questions of this list got their own rounds (`finish_circle!`)
 end
 
 const NO_RECORD = -1
@@ -123,7 +123,7 @@ const NO_RECORD = -1
 const INSIDE_LIMIT = 16
 
 function make_open_question(number::Int, place::Int)
-    return OpenQuestion(number, Int[], 0, 1, true, place, 0, false)
+    return OpenQuestion(number, Int[], 0, 1, true, place, 0, 0)
 end
 
 # A method that takes a closure of the method `owner`, so its own answer waits for the check of this method.
@@ -568,6 +568,14 @@ function search_answer!(program::Program, number::Int)::Bool
             end
         end
     end
+    if length(worker.open) == 0
+        # What the worker knows about the questions that wait for a circle holds only in this search.
+        worker.turn = worker.turn + 1
+        if length(worker.explored) > 0
+            worker.explored = place_beside(worker, ExploredQuestion[])
+            worker.explored_places = place_beside(worker, make_number_map())
+        end
+    end
     if get_question_state(program, number) != STATE_VALID
         # It left its group, because the others do not need it (`finish_circle!`). Now they have their answers.
         return search_answer!(program, number)
@@ -601,14 +609,6 @@ function remove_open_questions!(program::Program, place::Int)
             set_value!(worker.explored_places, number, 0)
         end
         worker.open_places[number] = 0
-    end
-    if length(worker.open) == 0
-        # What the worker knows about the questions that wait for a circle holds only in this search.
-        worker.turn = worker.turn + 1
-        if length(worker.explored) > 0
-            worker.explored = place_beside(worker, ExploredQuestion[])
-            worker.explored_places = place_beside(worker, make_number_map())
-        end
     end
     while length(worker.path) > 0 && worker.path[length(worker.path)] >= place
         pop!(worker.path)
