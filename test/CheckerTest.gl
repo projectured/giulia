@@ -1641,6 +1641,9 @@ function test_checker_gives_a_variable_its_union_behind_a_test()
         make_error_case("function f(x::Union{Box,Circle})\n while true\n  if x isa Box\n   print(1)\n  end\n  return Ptr{UInt8}(x)\n end\nend", "f(Union{Box,Circle})", 6, union),
         make_error_case("function f(x::Union{Box,Circle,Int})\n if x isa Box\n  print(1)\n elseif x isa Int\n  return 0\n end\n return Ptr{UInt8}(x)\nend", "f(Union{Box,Circle,Int})", 7, describe_type("Shape")),
         make_error_case("function f(x)\n if x isa Box\n  print(1)\n elseif !(x isa Circle)\n  return 0\n end\n return Ptr{UInt8}(x)\nend", "f(Any)", 7, describe_type("Shape")),
+        # Only two of the three structs are left, but the compiler keeps no smaller union: the whole type of `x` is wider than these two, and never wider than before the `if`.
+        make_error_case("struct Ring\n size::Int\nend\nfunction f(x::Union{Box,Circle,Ring})\n if x isa Ring\n  print(1)\n elseif x isa Box\n  return 0\n end\n return Ptr{UInt8}(x)\nend",
+                        "f(Union{Box,Circle,Ring})", 7, describe_type("Union{Box,Circle,Ring}")),
         make_valid_case("struct Ring\n size::Int\nend\nfunction f(x::Union{Box,Ring})\n if x isa Ring\n  print(1)\n end\n return Ptr{UInt8}(x.size)\nend")]
     return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
 end
