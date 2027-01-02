@@ -415,7 +415,7 @@ end
         program = compile_program(text; is_direct)
         @test find_errors(program.questions) == []
         @test [(result.exception, result.text) for result in run_calls(program, ["hash_number" => "a", "compare_own" => "a", "write_symbol" => "a"])] ==
-              [("TypeError", "in typeassert, expected $expected, got a value of type $given") for (expected, given) in ("UInt64" => "Int64", "Bool" => "Int64", "String" => "Symbol")]
+              [("TypeError", "the value has the type $given, and its place needs a value of the type $expected") for (expected, given) in ("UInt64" => "Int64", "Bool" => "Int64", "String" => "Symbol")]
     end
 end
 
