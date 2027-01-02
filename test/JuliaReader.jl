@@ -1548,7 +1548,10 @@ function describe_value(value)
         end
         # The reader takes `Ptr{T}(address = 1)` too, with one value. The check of the types refuses the keyword.
         value_count = sum(argument -> Meta.isexpr(argument, :parameters) ? length(argument.args) : 1, args[2:end]; init = 0)
-        check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || value_count == 1) && (family !== :Val || length(args) == 1))
+        # The language refuses the call of a `Union{…}` or a `Tuple{…}`. When only the run knows the type, the run gives the error.
+        is_run_type = HAS_RUN_BRACES[] && family in (:Union, :Tuple) && can_be_run_type(args[1])
+        check(is_run_type || !(family in (:Union, :Tuple, :NTuple, :Type)))
+        check((family !== :Ptr || value_count == 1) && (family !== :Val || length(args) == 1))
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:), 1), args[1].args))
         return describe_call(describe_value_type(args[1]), args[2:end]; has_keywords = family !== :new)
     elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
