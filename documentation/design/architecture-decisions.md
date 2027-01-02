@@ -2062,8 +2062,10 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 - **`hasmethod` in the run** gives `false` where the call throws the `MethodError`, as in Julia, and ends the run where the call ends it.
 - **A call with exact types** needs no such rule. The compiler refuses it, and in an exact code it is a stop that no `catch` takes.
 - **A union beside a type with a type parameter** has the winner of Julia in the cases that a comparison shows (`is_preferred_open_union` and `is_one_type_without_order` of
-  [TypeMatch.gl](../../compiler/TypeMatch.gl)), such as `f(::Union{Row,Nothing})` beside `f(::AbstractVector{T}) where {T}`. For 20,398 such pairs of 106,597 random winners, the winner was each time that of
-  `Base.morespecific`. Where Julia alone has a winner, because it compares two types by their names, the call keeps its error.
+  [TypeMatch.gl](../../compiler/TypeMatch.gl)), such as `f(::Union{Row,Nothing})` beside `f(::AbstractVector{T}) where {T}`. For 43,188 winners of 197,970 random pairs with unions, 3,637 of them with two
+  members that have an order with the type beside the union, the winner was each time that of `Base.morespecific`. Julia first drops a member below another one (`list_widest_members`), and then one member below
+  the other type decides, also by its name alone. Without the first step, `f(::Union{Box{Int},Holder{Int}})` wins against `f(::Box)`, and Julia has no winner. Two types without a union that have an order only by
+  their names, such as `Box` beside `Holder{Int}`, keep their error.
 - **Rejected:** the complete order of Julia for unions. Its rule has special cases for unions, for braces and for type parameters, and each one needs a comparison of its own.
 - **Shown by:** the test "a catch takes the end of a call without a winner only when Julia has no winner" of [LanguageTest.jl](../../test/LanguageTest.jl), the test "a method that surely does not win
   against another one does not win in Julia" of [TypeParameterTest.jl](../../test/TypeParameterTest.jl), and the random calls of `compare_run_selections`.

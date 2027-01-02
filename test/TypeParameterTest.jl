@@ -668,6 +668,16 @@ end
     @test answer.text == Base.invokelatest(getglobal(define_in_julia(text), :set_all), "a")
 end
 
+"The differences from Julia for two methods, and how many of the two win against the other one."
+function compare_two_heads(heads)
+    drawn = 0
+    function draw_head(_, name, _)
+        drawn += 1
+        return replace(heads[mod1(drawn, 2)], "f(" => "$name("; count = 1)
+    end
+    return compare_winners(Xoshiro(1), 1, draw_head)
+end
+
 # In the first pair, a call with a `UInt8` fits only the first method, and its type at each place is below. In the second pair, `T` without a limit is below `Any` in Julia. In the third pair, the type at each
 # place is below an open union, which decides nothing in Julia. In the last two pairs, the type parameter with two places wins at one place, inside of a tuple or as a limit, so none of the two methods wins.
 @testset "the place where a type parameter names two arguments decides as in Julia" begin
@@ -685,12 +695,25 @@ end
              ("f(::Box{T}, ::Int...) where {T<:Union{Int,String}}", "f(::Box, ::Int)") => 1,
              ("f(::Box{Int}, ::Int...)", "f(::Box{T}, ::Int) where {T<:Union{Int,String}}") => 1]
     for (heads, winner_count) in pairs
-        drawn = 0
-        function draw_head(_, name, _)
-            drawn += 1
-            return replace(heads[mod1(drawn, 2)], "f(" => "$name("; count = 1)
-        end
-        differences, order_count = compare_winners(Xoshiro(1), 1, draw_head)
+        differences, order_count = compare_two_heads(heads)
+        @test differences == []
+        @test order_count == winner_count
+    end
+end
+
+# In Julia, a member below another member is no member of the union, when none of the two names a type parameter. So `Union{Box{Int},Holder{Int}}` is `Holder{Int}`, which does not win against `Box`.
+@testset "a union wins against a type only with a member that is below no other member" begin
+    pairs = [("f(::Union{AbstractVector{<:Item},Tuple{Item,Vararg{Item}}})", "f(::AbstractVector{T}) where {T}") => 1,
+             ("f(::Union{Box{Int},Holder{String}})", "f(::Holder{<:T}) where {T}") => 1,
+             ("f(::Union{Box{Label},Holder{Int}})", "f(::Box)") => 1,
+             ("f(::Union{Box{Int},Holder{Int}})", "f(::Box)") => 0,
+             ("f(::Union{Holder{T},Box{T},Label}) where {T<:Item}", "f(::Box)") => 1,
+             ("f(::Union{Box{Int},Holder{<:Integer}})", "f(::Holder{<:T}) where {T<:Union{Int,String}}") => 0,
+             ("f(::Union{Vector{Int},AbstractVector{Int}})", "f(::Vector{T}) where {T}") => 0,
+             ("f(::Union{NamedHolder{T,Int},Label}) where {T}", "f(::NamedHolder{T,T}) where {T}") => 0,
+             ("f(::Union{Vector{Int},AbstractArray{String}})", "f(::Vector)") => 0]
+    for (heads, winner_count) in pairs
+        differences, order_count = compare_two_heads(heads)
         @test differences == []
         @test order_count == winner_count
     end

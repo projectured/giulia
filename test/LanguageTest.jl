@@ -277,6 +277,16 @@ end
         function get_length(list::Union{Row,Nothing})
             return "a row"
         end
+        abstract type Item end
+        struct Coin <: Item
+            size::Int
+        end
+        function count_items(items::AbstractVector{T}) where {T}
+            return "values"
+        end
+        function count_items(items::Union{AbstractVector{<:Item},Tuple{Item,Vararg{Item}}})
+            return "items"
+        end
         function get_first(list::List, count)
             return "a list"
         end
@@ -290,6 +300,8 @@ end
              "get_kind(hide(1))", "get_form(hide(Box(1)), 1)",
              # So does a union beside a type with a type parameter, and a union with a type parameter.
              "get_length(hide(Row(1)))", "get_length(Row(1))", "get_length(hide(Chain(1)))", "get_first(hide(Chain(\"a\")), 1)", "get_first(Chain(\"a\"), 1)", "get_first(hide(Row(1)), 1)",
+             # One member of this union has the name of the type beside it, and is below it.
+             "count_items([Coin(1)])", "count_items(hide([Coin(1)]))", "count_items([1])", "count_items((Coin(1), Coin(2)))", "count_items(hide((Coin(1),)))",
              # Julia has no winner here.
              "get_form(hide(Ball(1)), 1)", "get_label(hide(nothing), hide(1))", "add_part(hide(1), hide(1))", "add_part(hide(\"a\"), hide(\"a\"))",
              # Only Julia has one here.
