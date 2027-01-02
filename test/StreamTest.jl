@@ -275,7 +275,7 @@ const TEMPORARY_TEXT = """
     end
     """
 
-const TRUNCATE_LIBRARY = join((CALL_LIBRARY, read_groups("path.gl", "file.gl", "task.gl", "stream.gl", "write.gl")), "\n")
+const TRUNCATE_LIBRARY = join((CALL_LIBRARY, read_groups("path.gl", "file.gl", "task.gl", "stream.gl", "write.gl", "codeunits.gl", "standard.gl", "environment.gl")), "\n")
 const TRUNCATE_TEXT = """
     function describe_buffer(io)
         return string(position(io), " ", eof(io), " ", bytesavailable(io))
@@ -288,10 +288,48 @@ const TRUNCATE_TEXT = """
         end
         return "no exception"
     end
+    function open_value(value)::Any
+        return value
+    end
+
+    # A stream that gives its parts one after the other. The program has no `write` of it.
+    mutable struct PartStream <: IO
+        parts::Vector{String}
+    end
+
+    function eof(stream::PartStream)
+        return isempty(stream.parts)
+    end
+
+    function readavailable(stream::PartStream)
+        return Vector{UInt8}(popfirst!(stream.parts))
+    end
+
+    # The writes of a stream into a stream: the count of the bytes of each one, and then all bytes.
+    function write_streams()
+        output = IOBuffer()
+        counts = Int[]
+        started = IOBuffer("-rest")
+        read(started, UInt8)
+        append!(counts, [write(output, IOBuffer("bytes ")), write(output, started), write(output, PartStream(["one", "", " two"])), write(output, devnull)])
+        for value in (IOBuffer(" more "), PartStream(["three"]), devnull, UInt8[1, 2], Int16[258], 1:2, Float32[], "units")
+            push!(counts, write(open_value(output), open_value(value)))
+        end
+        path, file = mktemp()
+        push!(counts, write(file, IOBuffer(repeat("line\\n", 20000))))
+        close(file)
+        input = open(path)
+        line = readline(input)
+        push!(counts, write(output, open_value(input)))
+        close(input)
+        rm(path)
+        bytes = take!(output)
+        return string(counts, " ", bytes[1:40], " ", length(bytes), " ", sum(bytes), " ", line, " ", position(output))
+    end
     """
 
 # The place in the buffer is before the new end, at it, behind it, and behind the old end.
-@testset "`truncate` of a buffer gives the bytes and the place that it gives in stock Julia" begin
+@testset "`truncate` of a buffer and the write of a stream into another one give the bytes and the place that they give in stock Julia" begin
     bodies = ["""io = IOBuffer()
         write(io, "abcdef")
         seek(io, $place)
@@ -314,7 +352,8 @@ const TRUNCATE_TEXT = """
             described = string(described, " ", unsafe_load(place, index))
         end
         return string(described, " ", describe_buffer(io))""" for count in ("0", "2", "0x03", "5")])
-    @test compare_bodies(TRUNCATE_LIBRARY, TRUNCATE_TEXT, bodies; julia_head = "const LIBC = \"libc.so.6\"\n") == []
+    push!(bodies, "return write_streams()")
+    @test compare_bodies(TRUNCATE_LIBRARY, TRUNCATE_TEXT, bodies; julia_head = "import Base: eof, readavailable\nconst LIBC = \"libc.so.6\"\n") == []
 end
 
 @testset "a new file that nobody needs later" begin

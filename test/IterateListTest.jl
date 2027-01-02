@@ -67,6 +67,99 @@ const LIST_FUNCTIONS = """
     function list_parts(items::A)::Any where {A}
         return (0, items...)
     end
+    function name_parts(first, second)
+        return string(first, "/", second, " ")
+    end
+
+    # The items of a generator over such a value, in variables and in a list. The last one has too few items.
+    function join_generator_parts(value)
+        items = open_value(value)
+        text = ""
+        first, second = (item for item in items)
+        text *= name_parts(first, second)
+        first, second = (string(item, 1) for item in items)
+        text *= name_parts(first, second)
+        first, second = (item for item in items if item !== 2)
+        text *= name_parts(first, second)
+        first, second = ((item, other) for item in items for other in 1:2)
+        text *= name_parts(first, second)
+        list = Any[0, 0]
+        generator = (item for item in items)
+        for round in 1:2
+            list[2], list[1] = generator
+        end
+        text *= name_parts(list[1], list[2])
+        try
+            first, second, third, fourth, fifth = generator
+        catch exception
+            text *= string(typeof(exception), " ")
+        end
+        return text
+    end
+
+    # `merge` of a tuple with names and a list of pairs. Its last value wins for a name that it has two times.
+    function join_merges()
+        names = (a = 1, b = "x")
+        text = string(merge(names, [:b => 2, :c => 3, :b => 4]), merge(names, Dict(:b => 2)), merge(names, (name => string(name) for name in (:b, :c))), merge(names, Any[:d => nothing, (:a, 5)]))
+        for others in ([:b => 2, :c => 3, :b => 4], Dict(:b => 2), (name => string(name) for name in (:b, :c)), Any[:d => nothing, (:a, 5)], Pair{Symbol,Int}[])
+            text *= string(merge(open_value(names), open_value(others)))
+        end
+        return text
+    end
+
+    struct Pack{K,V}
+        keys::Vector{K}
+        values::Vector{V}
+
+        function Pack{K,V}() where {K,V}
+            return new{K,V}(K[], V[])
+        end
+    end
+
+    function Pack{K,V}(pairs::Pair...) where {K,V}
+        pack = Pack{K,V}()
+        for (key, value) in pairs
+            push!(pack.keys, key)
+            push!(pack.values, value)
+        end
+        return pack
+    end
+
+    pack_list(items) = Pack{Symbol,Any}(items...)
+
+    Pack(pairs::Pair...) = Pack{Any,Any}(pairs...)
+
+    struct Tray{T}
+        cells::Vector{T}
+
+        function Tray{T}(items...) where {T}
+            cells = T[]
+            for item in items
+                push!(cells, item)
+            end
+            return new{T}(cells)
+        end
+    end
+
+    function Tray{T}(first::String, others::T...) where {T}
+        return Tray{T}(length(others), length(first), 100)
+    end
+
+    describe_pack(pack::Pack) = string(typeof(pack), " ", pack.keys, " ", pack.values, "; ")
+
+    function join_braces()
+        list = Any[Pack(), Pack(:a => 1), Pack(:a => 1, "b" => 2.5, 3 => nothing)]
+        text = string([describe_pack(pack) for pack in list]..., describe_pack(Pack([:a => 1, :b => 2]...)), describe_pack(pack_list([:a => 1, :b => "c"])), describe_pack(pack_list(Any[:a => 1])), describe_pack(Pack{Symbol,Int}([:a => 1]...)))
+        for items in Any[[1, 2, 3], Int[], ["a"], Any[1, "b"], Any["a", 2], (4, 5)]
+            text *= string(Tray{Any}(items...).cells, " ")
+            try
+                text *= string(Tray{Int}(items...).cells, " ")
+            catch exception
+                text *= string(typeof(exception), " ")
+            end
+        end
+        return text
+    end
     """
 
 const LIST_SOURCES = ["(x + 1 for x in numbers)", "(x for x in numbers if x > 1)", "((x, y) for x in numbers for y in 1:x)", "take(numbers, 2)", "flatten([numbers, [9]])", "Set([7])", "Dict(1 => \"a\")", "keys(Dict(1 => \"a\"))", "values(Dict(1 => \"a\"))",
@@ -93,7 +186,9 @@ const LIST_BODIES = [
         "string((; [:a => 1, :b => 2.5, :a => \"last\"]...), typeof((; (:a => 1, :b => nothing)...)), (; Any[]...))",
         "draw(0; [\"size\" => 1]...)", "draw(0; [1]...)", "draw(0; [:size => 1, 2 => 3]...)")];
     ["visits = Any[]\ntext = gather((note!(visits, x) for x in (note!(visits, \"list\"), 1))..., note!(visits, \"last\"))\nreturn string(visits, text)",
-    "try\n    return gather(open_value(nothing)...)\ncatch exception\n    return string(exception isa MethodError)\nend"]]
+    "try\n    return gather(open_value(nothing)...)\ncatch exception\n    return string(exception isa MethodError)\nend",
+    # The items of a generator in variables, `merge` with a list of pairs, and a constructor whose braces give the type parameters of the method.
+    "return string(join_generator_parts((1, 3)), join_generator_parts([3, 2, 5]), join_generator_parts(\"abc\"))", "return join_merges()", "return join_braces()"]]
 
 @testset "each value that a loop takes can stand before the three dots" begin
     bodies = ["numbers = [1, 2, 3]\n$body" for body in LIST_BODIES]
@@ -109,6 +204,6 @@ const LIST_ERRORS = ["return Tuple(nothing)" => "`Tuple` $LIST_NEEDS, nothing gi
     found = [body => first(string(try last.(find_errors(ask_about("$LIST_LIBRARY\n$(LIST_FUNCTIONS)function run_error()\n    $body\nend\n"))) catch exception exception.msg end), 400) for (body, _) in LIST_ERRORS]
     @test [body => text for ((body, text), (_, expected)) in zip(found, LIST_ERRORS) if !occursin(expected, text)] == []
     # Julia fills the memory. Here the limit of the run stops it.
-    program = compile_program("$LIST_LIBRARY\n$(LIST_FUNCTIONS)function run_endless(text::String)\n    return gather(countfrom()...)\nend\n")
+    program = compile_program("$LIST_LIBRARY\n$(LIST_FUNCTIONS)function run_endless(text::String)\n    return gather(countfrom()...)\nend\n"; starts = RUN_FUNCTIONS)
     @test has_reached_limit(only(run_calls(program, ["run_endless" => ""]; time_limit = 1.0)))
 end
