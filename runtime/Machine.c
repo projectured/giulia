@@ -146,6 +146,13 @@ static struct {
     bool has_pairs;                     // whether each two values behind the first one are a pair in Julia: a key of an `IOContext` and its value
 } refused_call;
 
+// The last type in braces outside of the limit of its type parameter, for a `TypeError` without a value in `thrown`: the symbols of the name before the braces and of the type parameter, a type with the
+// print of the `TypeVar` that Julia puts into `expected`, and the type in the braces or the word of a value there.
+static struct {
+    const Text *func, *parameter;
+    int64_t expected, got;
+} refused_limit;
+
 // The call of a function with `...` that is a value, with a count of values that has no entry of its own: the entry for each other count, and the count.
 static struct {
     char *(*entry)(char **table, const char *const *values, int64_t count);
@@ -854,6 +861,15 @@ static void check_type_value(char **table, int64_t type);
 // The bytes that the name of the type of a thrown tuple can have in the text of a fault.
 enum { TUPLE_NAME_LIMIT = 200 };
 
+// Writes the reason of a run with a type parameter outside of its limit.
+static RARE void write_limit_text(char **table) {
+    const int64_t got = refused_limit.got;
+    char number[24];
+    snprintf(number, sizeof number, "%" PRId64, is_part_value(got) ? get_val_word(got) : 0);
+    const char *text = !is_part_value(got) ? name_type(table, got) : get_val_kind(got) == VAL_NUMBER ? number : get_val_word(got) ? "true" : "false";
+    snprintf(fault_text, sizeof fault_text, "the braces of %.80s have %.120s, and the limit there is %.120s", refused_limit.func->bytes, text, name_type(table, refused_limit.expected));
+}
+
 // Writes the reason of a run that read a field which a `new` left without a value.
 static RARE void write_undefined_text(char **table, int64_t type, const char *name, int64_t size) {
     snprintf(fault_text, sizeof fault_text, "the program reads the field `%.*s` of %s before its first write", (int)size, name, name_type(table, type));
@@ -976,7 +992,9 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_STACK: set_fault(sprintf(fault_text, "the stack is full")); break;
     case FAULT_TYPE: {
         const char *type = second > 0 ? name_type(table, second) : "";
-        if (second < 0)
+        if (!first)
+            write_limit_text(table);
+        else if (second < 0)
             snprintf(fault_text, sizeof fault_text, "non-boolean (%s) used in boolean context", get_type_name(table, first));
         else
             snprintf(fault_text, sizeof fault_text, "the value has the type %s, and its place needs a value of the type %s", get_type_name(table, first),
@@ -1205,6 +1223,19 @@ static const char *find_typed_part(char **table, const char *tuple, int64_t inde
 static int64_t read_expected_type(const int64_t *fields) { return find_julia_part(*(const TypeDescription *const *)fields[2])->type; }
 
 static void read_failed_calls(WaitingCalls *calls, const Task *task);
+static bool is_shown_type(int64_t type);
+
+// Whether the fields are those of a `TypeError` for a type parameter outside of its limit, and then it is the last one.
+static bool take_limit_error(char **table, const int64_t *fields) {
+    const int64_t expected = read_expected_type(fields);
+    if (!is_shown_type(expected)) return false;
+    const char *got = (const char *)fields[3];
+    const bool is_number = has_type_name(table, got, "Int64"), is_bool = has_type_name(table, got, "Bool");
+    refused_limit.func = (const Text *)fields[0];
+    refused_limit.expected = expected;
+    refused_limit.got = is_number ? make_val_word(VAL_NUMBER, *(const int64_t *)got) : is_bool ? make_val_word(VAL_BOOL, *got) : find_julia_part(*(const TypeDescription *const *)got)->type;
+    return true;
+}
 
 // Ends the run at an exception that no `catch` took. The type of the exception and its fields give the fault, so an exception that a `catch` throws
 // again has the reason of its first throw. An exception of a type of the program, or with a text of the program, has its print as the reason.
@@ -1282,6 +1313,7 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
             end_run(table, FAULT_TYPE, fields[3], read_expected_type(fields));
         if (has_text((const Text *)fields[0], "if") && has_text((const Text *)fields[1], ""))
             end_run(table, FAULT_TYPE, fields[3], -read_expected_type(fields));
+        if (take_limit_error(table, fields)) end_run(table, FAULT_TYPE, 0, 0);
     } else if (has_type_name(table, exception, "FieldError")) {
         const int64_t type = find_julia_part((const TypeDescription *)fields[0])->type;
         end_run(table, FAULT_FIELD, type, fields[1]);
@@ -2024,7 +2056,27 @@ static char *take_touched_value(char **table, char *value) {
     return memcpy(make_object(table, entry->header, entry->size), value, entry->size);
 }
 
+// The value of a word in braces that is no symbol.
+static char *make_held_value(char **table, const int64_t *types, int64_t key) {
+    const int64_t word = get_val_word(key);
+    if (get_val_kind(key) == VAL_NUMBER) return make_word(table, types[INT_TYPE], word);
+    char *object = make_object(table, types[BOOL_TYPE], 1);
+    *object = (char)word;
+    return object;
+}
+
+// The `TypeError` for a type parameter outside of its limit: `throw_limit_error` of `runtime/MadeType.h`.
+static char *make_limit_error(char **table, const int64_t *types) {
+    const int64_t got = refused_limit.got;
+    int64_t fields[4] = {(int64_t)refused_limit.func};
+    fields[1] = copy_message(table, types, refused_limit.parameter->bytes);
+    fields[2] = (int64_t)make_word(table, types[DATA_TYPE + get_type_place(table, refused_limit.expected)], (int64_t)table[refused_limit.expected]);
+    fields[3] = (int64_t)(is_part_value(got) ? make_held_value(table, types, got) : make_word(table, types[DATA_TYPE + get_type_place(table, got)], (int64_t)table[got]));
+    return memcpy(make_object(table, types[TYPE_ERROR], sizeof fields), fields, sizeof fields);
+}
+
 static char *make_type_error(char **table, const int64_t *types, int64_t value, int64_t type) {
+    if (!value) return make_limit_error(table, types);
     int64_t *object = (int64_t *)make_object(table, types[TYPE_ERROR], 4 * sizeof value);
     // Each field has a value before the next allocation, which can start a search for free memory.
     object[1] = object[2] = object[3] = value;

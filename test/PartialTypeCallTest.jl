@@ -121,7 +121,7 @@ const RUN_CALLS = [
     "Grid{find_type(1)} === Grid{Int}", "Grid{find_type(:a)}", "Grid{find_type(:a)} === Grid{find_type(:b)}", "Grid{find_type(:a)} == Grid{find_type('b')}", "typeof(Grid{find_type(:a)})", "supertype(Grid{find_type(:a)})",
     "Grid([1]) isa Grid{find_type(1)}", "Grid([1]) isa Grid{find_type(1.5)}", "Grid{Int} <: Grid{find_type(1)}", "Grid{find_type(:a),find_type(1)} <: Grid{find_type(:a)}", "Grid{find_type(:a),find_type(1)} <: Grid{find_type('a')}",
     "Plain{find_type(1)}(1)", "Plain{find_type(1)}(\"a\")", "Plain{find_type(\"a\")}(\"a\")", "Plain{find_type(1)}(1, 2)", "Plain{find_type(1),find_type(2)}(1, 2)", "Bare{find_type(1)}(1, 2)", "Bare{find_type('a')}('a', 2)",
-    "Limited{find_type(Label(\"a\"))}(Label(\"a\"))", "Limited{find_type(Label(\"a\"))}(1)", "Limited{find_type(Label(\"a\")),find_type(:a)}(Label(\"a\"))",
+    "Limited{find_type(Label(\"a\"))}(Label(\"a\"))", "Limited{find_type(Label(\"a\"))}(1)", "Limited{find_type(1)}(1)", "Limited{find_type(Label(\"a\")),find_type(:a)}(Label(\"a\"))",
     "Limited{find_type(Label(\"a\")),find_type(1),find_type(2)}(Label(\"a\"), [1], 2)", "Limited{find_type(Label(\"a\"))}",
     "make_parts(1, \"a\", 'b', nothing)", "make_parts(open_value(:a), open_value(1), 2.5, [1])", "Parts{find_type(1),find_type('a')}(1, 'a', 2, 3)", "Parts{find_type(1),find_type('a'),find_type(2),find_type(3)}(1, 'a', 2, 3)", "Parts{find_type(1),find_type('a')}",
     "Limited{find_type(Label(\"a\")),find_type(1)}(Label(\"a\"); kind = 2)", "Kept{find_type(1),find_type([1])}([1]; is_kept = true)", "Kept{find_type(1),find_type([1])}([1]; wrong = 1)",
@@ -138,13 +138,12 @@ end
 
 "Calls that end the run, each with a part of its text."
 const STOPPED_RUN_CALLS = [
-    "Limited{find_type(1)}(1)" => "outside of its limit",
     "Row{find_type(1)}(1)" => "with fewer types in its braces than it takes is not in the language yet",
     "Filled{find_type(1)}(1, 2, 3; size = 2)" => "is not in the language yet when its constructor takes any number of values",
     "Listed{find_type(1)}(1, 2, 3)" => "is not in the language yet when its constructor takes any number of values",
 ]
 
-@testset "such a type ends the run for a type outside of its limit, for a limit that names one of its types, and for a constructor with any number of values" begin
+@testset "such a type ends the run for a limit that names one of its types, and for a constructor with any number of values" begin
     for (call, text) in STOPPED_RUN_CALLS
         program, runs = make_call_program(GRIDS * RUN_STRUCTS, ["repr(open_value($call))"])
         result = only(run_calls(compile_program(program), runs))
