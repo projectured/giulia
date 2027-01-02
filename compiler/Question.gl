@@ -1903,8 +1903,8 @@ function ask_tree_kind(program::Program, slot::Int)
     return get_byte(text, 1)
 end
 
-# The text of the definition of a type without its fields, or "" for each other name. Most other names are functions, and a function has an empty tree. So for each name that is no type, the open question reads the tree, and a
-# function gets no second answer. The read alone says whether the name is a type: only a type has a definition without the fields, and the tree of each other name shows that it is none. So a new computation reads the same as an
+# The text of the definition of a type without its fields, or "" for each other name. Most other names are functions, and a function has an empty tree. So for each name that is no type, the open question reads the tree, and
+# neither a function nor a constant gets a second answer. The read alone says whether the name is a type: only a type has a definition without the fields, and the tree of each other name shows that it is none. So a new computation reads the same as an
 # older one whose answers still hold, also when the name was a constant in between.
 #
 # The store finds the records of a question by the first question that it read, which must be the same one in each program. So a question that begins with this reads the definition without the fields for each name.
@@ -1915,16 +1915,18 @@ function ask_type_text(program::Program, type::Int)::String
     open_reads = program.worker.open_reads
     is_first_read = length(open_reads) > 0 && length(open_reads[length(open_reads)]) == 0
     number = find_question(program, ASK_SIGNATURE, type)
-    is_known = number != 0 && has_known_answer(program, number)
-    if is_known
+    if number != 0 && has_known_answer(program, number)
         text = get_answer_text!(program, program.questions[number].answer)
-        if text != "" || is_first_read
+        if starts_type_definition(text)
             note_read!(program, number)
             return text
+        elseif is_first_read
+            note_read!(program, number)
+            return ""
         end
     end
     tree = find_question(program, ASK_TREE, type)
-    if !is_first_read && tree != 0 && has_known_answer(program, tree) && (is_known || get_answer_text!(program, program.questions[tree].answer) == "")
+    if !is_first_read && tree != 0 && has_known_answer(program, tree) && !starts_type_definition(get_answer_text!(program, program.questions[tree].answer))
         note_read!(program, tree)
         return ""
     end
@@ -1932,31 +1934,31 @@ function ask_type_text(program::Program, type::Int)::String
     number = find_type_question!(program, type, is_first_read)
     restore_marks!(program, marks)
     note_read!(program, number)
-    if program.questions[number].kind == ASK_TREE || !has_known_answer(program, number)
+    if !has_known_answer(program, number)
         return ""
     end
-    return get_answer_text!(program, program.questions[number].answer)
+    text = get_answer_text!(program, program.questions[number].answer)
+    if !starts_type_definition(text)
+        return ""
+    end
+    return text
 end
 
-# The question that `ask_type_text` reads, with its answer: the definition without the fields for a type and for a first read, and the tree for each other name. A name whose definition without the fields is known and not
-# empty is a type, so a server does not load its tree then.
+# The question that `ask_type_text` reads, with its answer: the definition without the fields for a type and for a first read, and the tree for each other name. The tree says whether the name is a type, so a constant
+# gets no second answer either. A name whose definition without the fields is known is a type, so a server does not load its tree then.
 function find_type_question!(program::Program, name::Int, is_first_read::Bool)
     number = get_question!(program, ASK_SIGNATURE, name)
-    if get_question_state(program, number) == STATE_VALID && get_answer_text!(program, program.questions[number].answer) != ""
+    if get_question_state(program, number) == STATE_VALID && starts_type_definition(get_answer_text!(program, program.questions[number].answer))
         return number
     end
-    tree = 0
     if !is_first_read
         tree = get_question!(program, ASK_TREE, name)
         prepare_answer!(program, tree)
-        if get_answer_text!(program, program.questions[tree].answer) == ""
+        if !starts_type_definition(get_answer_text!(program, program.questions[tree].answer))
             return tree
         end
     end
     prepare_answer!(program, number)
-    if tree != 0 && get_answer_text!(program, program.questions[number].answer) == ""
-        return tree
-    end
     return number
 end
 

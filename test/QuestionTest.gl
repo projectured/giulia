@@ -4111,6 +4111,14 @@ function list_names_with_signature(program::Program)::String
     return join_texts(names, ", ")
 end
 
+# The tree of a constant says that it is no type, so the name of a constant gets no second answer.
+function test_constant_has_no_definition_without_fields()
+    program = make_program_of_text(combine_texts([HOLD_USER, "const Hold = \"a\"\n"]))
+    describe_hold_reads(program)
+    number = find_question(program, ASK_SIGNATURE, get_number!(program.names, "Hold"))
+    return number == 0 || program.questions[number].answer == 0
+end
+
 # A program has thousands of functions and few types, so the name of a function gets no second answer.
 function test_question_name_of_a_function_has_no_second_answer()
     program = make_program_of_text("struct Disc\n    size::Int\nend\nfunction count_up(x::Int)\n    return x + 1\nend\nfunction measure(disc::Disc)\n    return count_up(disc.size)\nend\n")
