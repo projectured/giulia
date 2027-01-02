@@ -157,7 +157,7 @@ this program, and reads from the store only what the holder does not have.
   longest text first, and each copy takes the next function when it is ready
   ([decision 258](../../design/architecture-decisions.md#258-the-compile-processes-take-their-work-from-one-list)). The blocks go into the code file behind the last one, in the order of the request ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
   [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [FrameSizes.gl](../../../server/FrameSizes.gl)).
-- **The memory of a request with copies.** A request that waits for its copies does no search for free memory. So a request with 256 MB or more of garbage and free pages searches and gives them
+- **The memory of a request with copies.** A request that waits for its copies does no search for free memory. So a request with 128 MB or more of garbage and free pages searches and gives them
   back before it makes the copies for the machine code or for the tests (`prepare_copies` in [Holder.gl](../../../server/Holder.gl)). The living values of a large program do not count, so a small request does no search. A copy compiles each function in an arena of its own, so the garbage of a function
   ends with the function.
 - **The late code of the tests.** With the variable [`GIULIA_LATE_CODE`](#the-variables-of-the-environment), a request makes only the data before the tests, and a test waits for a function at its first call

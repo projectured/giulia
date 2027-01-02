@@ -256,7 +256,8 @@ const LABELED_PROGRAMS = ["the example" => EXAMPLE; ["$FUNCTION_COUNT functions,
 Make the edit many times. The results: the time of `set`, which also runs the tests, its instructions, the time of the first edit, and how many
 functions compiled and how many tests ran. The server makes the program itself: after a load of a program with 10,000 functions from the store, each edit
 of it needs up to 52 % more instructions. In a large program, the largest process of the server is a copy of the first edit that makes machine code.
-This number guards the memory of the server. These programs are too small for the search before the copies (`prepare_copies` in `Holder.gl`), so it does not show the gain of that search.
+This number guards the memory of the server. The first edit of a large program makes more than 128 MB of garbage, so its process gives the garbage back
+before it makes the copies (`prepare_copies` in `Holder.gl`).
 """
 function measure_cycles(label, program)
     with_counted_server(; processor_count = EDIT_PROCESSOR_COUNT) do server
