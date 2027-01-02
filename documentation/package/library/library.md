@@ -222,7 +222,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names |
 | | `get!(Type, dictionary, key)` | the type of the value that comes into the dictionary when the key has none |
 | | `delete(tuple, name)` | a tuple with names: a new one without this name, or an equal one when it does not have the name. Julia has it as `Base.delete` |
-| [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
+| [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value`, `isassigned(reference)` | an object that holds one value, also [for a call of C](#ref) |
 | | `number[]` | each number, which is [a value with one place](#a-value-without-a-place) |
 | [library/log.gl](../../../library/library/log.gl) | `log_message`, `with_logger`, `global_logger`, `current_logger`, `make_log_place` | [a line of the log](#the-log), and the logger that takes it. Julia has `@info` and `@warn` in the place of `log_message`. |
 | | `ConsoleLogger`, `SimpleLogger`, `NullLogger`, `AbstractLogger`, `LogLevel` with `Debug`, `Info`, `Warn`, `Error`, `BelowMinLevel` and `AboveMaxLevel` | the loggers and the levels of `Base.CoreLogging` |
@@ -1274,13 +1274,13 @@ ccall((:SDL_GetWindowSize, SDL), Cvoid, (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cint}), wind
 width[] + height[]                           # what C wrote
 ```
 
-- **It is ordinary code:** a struct with one field and three methods. Only the call of C is a rule of the compiler ([language.md](../compiler/language.md)), and it knows the struct by its name and its form.
+- **It is ordinary code:** a struct with one field, its two ways to make one, and three methods. Only the call of C is a rule of the compiler ([language.md](../compiler/language.md)), and it knows the struct by its name and its form.
   So a rename of `Ref` gives an error at each call of C that takes one.
 - **`Ref{T}()` starts with zeros** when `T` is a type of numbers, an address, or a struct with only such fields. In Julia its bytes can be of any value. For another type, such as `String`,
-  the call throws an `UndefRefError`. Julia throws it at the first read. The library does not use [a field without a value](../compiler/language.md#a-field-without-a-value) yet.
+  it is empty until the first write, as [a field without a value](../compiler/language.md#a-field-without-a-value): `isassigned(reference)` is `false`, and a read throws an `UndefRefError`.
 - **A place can take a function of the method**, as in `later[] = () -> length(text)` with `later = Ref{Any}(nothing)`. The method `setindex!` of `Ref` says its result, the `Ref` itself, so the
   compiler knows the result for such a function too.
-- **What is missing:** `Ref(values, 2)`, the `Ref` of an element of an array, `isassigned`, and `Ref` as an abstract type with structs of the program below it.
+- **What is missing:** `Ref(values, 2)`, the `Ref` of an element of an array, and `Ref` as an abstract type with structs of the program below it.
 
 ## A name of a module
 

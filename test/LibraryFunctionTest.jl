@@ -463,12 +463,30 @@ const REFERENCE_PROGRAM = """
         return join_texts([describe(owner.number[]), describe(sum)], ",")
     end
 
-    function run_no_value(text::String)
+    # An empty `Ref` can wait in a field or in a constant of the program until a later write. Only a read before this write throws.
+    struct Waiting
+        names::Ref{Vector{String}}
+        count::Ref{Int}
+    end
+
+    function read_first_name(waiting::Waiting)
         try
-            return Ref{String}()[]
+            return waiting.names[][1]
         catch exception
             return describe(exception isa UndefRefError)
         end
+    end
+
+    function run_no_value(text::String)
+        waiting = Waiting(Ref{Vector{String}}(), Ref{Int}(3))
+        open = Ref{Any}()
+        parts = [read_first_name(waiting), describe(isassigned(waiting.names)), describe(isassigned(waiting.count)), describe(isassigned(open)), describe(isassigned(Ref(text)))]
+        waiting.names[] = [text, "b"]
+        open[] = 7
+        push!(parts, read_first_name(waiting), describe(isassigned(waiting.names)), describe(isassigned(open)), describe(open[]::Int), describe(isassigned(Ref{Rect}())))
+        # Stock Julia has another word for the type, and the same one for the field without a value.
+        push!(parts, describe(endswith(sprint(show, Ref{String}()), "{String}(#undef)")))
+        return join_texts(parts, ",")
     end
     """
 const KEEPER_SOURCE = """
