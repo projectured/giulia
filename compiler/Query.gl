@@ -1297,17 +1297,29 @@ end
 
 # The definitions of some groups.
 struct GroupLists
+    is_complete::Bool                        # whether these are all definitions that the search needs
     places::NumberMap                        # the place of a group in `lists`, or 0
     lists::Vector{Vector{Int}}
 end
 
+# The things whose text can have a word, as the store finds them.
+struct WordThings
+    is_complete::Bool                        # whether these are all of them
+    things::Vector{Int}
+end
+
 const SHORTEST_WORD = 3                      # most definitions contain a shorter one
 
-# The definitions that can contain a word, for each group: those that `load_word_things!` finds, and each one whose text has the text of such a thing inside it.
+# The definitions that can contain a word, for each group: those that `load_word_things!` finds, and each one whose text has the text of such a thing inside it. When `load_word_things!`
+# does not find all of them, the lists are not complete.
 function list_word_definitions!(bound::BoundProgram, word::String)
-    things = load_word_things!(bound, word)
+    found = WordThings(false, Int[])
+    if word != ""
+        found = load_word_things!(bound, word)
+    end
+    lists = GroupLists(found.is_complete, make_number_map(), Vector{Int}[])
+    things = found.things
     known = make_number_map()
-    lists = GroupLists(make_number_map(), Vector{Int}[])
     place = 1
     while place <= length(things)
         index = things[place]
@@ -1376,19 +1388,14 @@ end
 # a word of the text, so only these get their texts.
 function find_definitions(bound::BoundProgram, text::String, part::SearchedPart, size_limit::Int)
     found = make_found_texts(size_limit)
-    word = find_longest_word(text)
-    lists = GroupLists(make_number_map(), Vector{Int}[])
-    is_word_known = word != "" && can_find_words(bound)
-    if is_word_known
-        lists = list_word_definitions!(bound, word)
-    end
+    lists = list_word_definitions!(bound, find_longest_word(text))
     for group in list_group_files(bound)
         if is_group_chosen(part, group.index)
             if is_thing_chosen(part, group.index)
                 add_lines_with!(found, group.index, show_group_comment(bound, group.index), text)
             end
             definitions = Int[]
-            if is_word_known
+            if lists.is_complete
                 definitions = list_group_definitions(bound, lists, group.index)
             else
                 definitions = list_definitions!(bound, group.index)

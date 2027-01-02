@@ -164,13 +164,9 @@ function load_field_users!(bound::BoundProgram, name::Int)
     return get_named_things!(bound, name).field_users
 end
 
-# Whether `load_word_things!` can find the things with a word. A program without a store reads the text of each thing.
-function can_find_words(bound::BoundProgram)
-    return false
-end
-
+# The things that can have a word in their text. A program without a store reads the text of each thing.
 function load_word_things!(bound::BoundProgram, word::String)
-    return Int[]
+    return WordThings(false, Int[])
 end
 
 # The groups of the program.

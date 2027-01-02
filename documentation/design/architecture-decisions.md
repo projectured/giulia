@@ -1186,9 +1186,13 @@ language. The server only writes their answers as JSON.
 - **The limit of 10,000 characters** is for the memory of the agent. The answer says how many entries it left out, so an agent never takes a part for the whole.
 - **`show` has no limit:** an agent that changes a cut text and sends it back would lose the rest of the definition.
 - **A kept text for each definition:** a search in all texts prints only the definitions that changed after the last search.
-- **A search finds the candidates in the store first** (`load_word_things!`). It takes the longest word of the text and asks the store for the things whose name or content had this word in any program. Then it
+- **A search finds the candidates in the store first** (`load_word_things!`). It takes the longest word of the text and looks for the things whose name or content had this word in any program. Then it
   adds the users of the things with such a name, because a content has the number of a thing in the place of its name, and each thing whose text has another one inside it. Only these definitions get a text. So
-  the first search in a program is fast too, and a program that answers questions about itself does not keep all its texts. A text without a word of three letters, and a program of macros, still need each text.
+  the first search in a program is fast too, and a program that answers questions about itself does not keep all its texts.
+- **The names and the contents lie one behind the other in the memory** (`SearchedTexts`), about 1.5 MB for 10,000 definitions. SQLite looks for the row of each text, so a search there needs about 66 million
+  instructions for 10,000 definitions. The first search reads all texts from the store, and each later one only those of the newer programs. The answer of a search still comes from the store: the memory gives the
+  numbers of the texts, and the table `changes` says which things had them.
+- **Each other search needs the text of each definition:** for a text without a word of three letters, for a word that is in more than about one of 16 texts, and in a program with a macro that names a thing of another program.
 - **Rejected:** a table of the words of all texts. The search in the 1.7 MB of text of 10,000 definitions needs 2 ms without it.
 - **Cost:** the first search for a text without a word prints each definition. For 10,000 definitions this takes 0.15 s and 195 MB, which the compiler gives back when it starts again. Each later search looks at each
   definition, to see if its text is still right, and this is most of its time.
