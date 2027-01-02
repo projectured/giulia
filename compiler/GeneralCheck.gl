@@ -17,6 +17,7 @@ function check_general_method(program::Program, slot::Int, tree::Node)
     parameters = get_type_parameters(tree)
     lost_nodes = Node[]
     lost_names = Int[]
+    is_of_keyword = Bool[]                   # for each of them, whether the type of a keyword names it
     signature = MethodSignature(add_called_type(names, list_node_names(list_argument_nodes(tree)), find_made_type(names, tree)), parameters)
     for index in 1:length(parameters)
         if !is_always_found(names, signature, index) && !has_method_for_rest(program, find_function_name(program, slot), signature, index)
@@ -24,13 +25,14 @@ function check_general_method(program::Program, slot::Int, tree::Node)
             if use.kind != NODE_NONE
                 push!(lost_nodes, use)
                 push!(lost_names, parameters[index].name)
+                push!(is_of_keyword, gives_type_by_keyword(names, tree, parameters[index].name))
             end
         end
     end
-    put_unknown_types!(program, tree)
+    put_unknown_types!(program, tree)        # the tree names no type parameter after it
     checker = check_tree(program, slot, tree, false, true)
     for index in 1:length(lost_nodes)
-        if gives_type_by_keyword(names, tree, lost_names[index])
+        if is_of_keyword[index]
             name = get_text(names, lost_names[index])
             insert_check_error!(checker, lost_nodes[index], combine_texts(["the value of a keyword gives ", name, " no type in the language yet, so name ", name,
                 " in the type of an argument before the `;`"]))
