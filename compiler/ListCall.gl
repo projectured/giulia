@@ -954,7 +954,8 @@ function make_operator_tree(program::Program, call::Int, tuple_type::Int)
 end
 
 # The lines of such a text for a list with one value, which Julia gives back: a number, or for `|`, `&` and `xor` a whole number. `+(true)` is the `Int` 1, and `*` takes a text or a character too.
-# Julia also takes `missing` and some arrays there, and throws a `MethodError` for each other value. Here the run ends for all of them.
+# When a method of the program for one value can take the value, such as `*(length::Length)`, the last line calls it. Julia also takes `missing` and some arrays there, and throws a `MethodError`
+# for each other value. Without such a method, the run ends for all of them.
 function list_one_value_lines(program::Program, name::Int, type::Int)
     lines = String[]
     if name == NAME_PLUS && is_subtype(program, type, NAME_BOOL)
@@ -978,6 +979,10 @@ function list_one_value_lines(program::Program, name::Int, type::Int)
                 push!(lines, combine_texts(["if value isa ", get_text(program.names, text), "\nreturn string(value)\nend"]))
             end
         end
+    end
+    if length(find_possible_methods(program, get_slot!(program.names, name, [type]))) > 0
+        push!(lines, combine_texts(["return (", get_text(program.names, name), ")(value)"]))
+        return lines
     end
     push!(lines, combine_texts(["stop_at_missing_form(\"the call of `", get_text(program.names, name), "` with a list of one value that is no number is not in the language yet\")"]))
     return lines

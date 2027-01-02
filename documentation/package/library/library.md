@@ -184,7 +184,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `extrema` | the smallest and the largest item of such a value, also with a function before it. `init` has the first value of both, such as `(0, 0)`. |
 | | `ifelse` | a `Bool` and two values of any types. A call computes both values. |
 | | `invokelatest` | a function or another value with a call, then its values and its keywords: `invokelatest(f, values...; options...)` is `f(values...; options...)`. Each call takes the newest methods, so the name is there only for programs from Julia. |
-| | `ntuple` | a function and the count of the parts |
+| | `ntuple` | a function and the count of the parts, which can also be the number in a `Val` |
 | | `NTuple{4,UInt8}(values)` | a collection, whose first 4 values it takes and converts, or a tuple with 4 parts |
 
 | | `map` | a function or a type, such as `Label`, and [a collection](#a-function-for-each-item), also with a second and a third one |
