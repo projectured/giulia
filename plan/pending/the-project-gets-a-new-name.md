@@ -170,7 +170,7 @@ The script leaves the text of this plan as it is, because this plan compares the
 2. **The test of proposal 6:** "no file has the name of before" in `DocumentationTest.jl`. It reads each file of git and its path. It knows two exceptions: this plan, and one line of the README. A number of a commit
    has only the letters `a` to `f`, so it can not have the name. In a file that is no text, the test looks only for the name, so it is red until the seed is new.
 3. **The numbers of the compiler in a program.** The things of the branches `giulia-parser` and `giulia-compiler` get their long numbers from the name of the branch. So they get other numbers, and two tests name one:
-   `ParseCodeTest.jl` and `RunCodeProgramTest.jl`, `~mpczwxw0sc`.
+   `ParseCodeTest.jl` and `RunCodeProgramTest.jl`. `~mpczwxw0sc` becomes `~yilavimbbv`.
 4. **The seed.** It comes last, because it holds the source of the server. **The seed of before can not start the renamed source:** its compiler takes only names of groups with `.gl`, and it gives the next start the
    variables `GIULIA_…`, which the renamed run process does not read. So `make-seed.sh` alone fails. Julia makes the first server, as for
    [a seed with a new form](../../documentation/guide/build-guide.md#a-new-seed), and this seed starts `make-seed.sh`.

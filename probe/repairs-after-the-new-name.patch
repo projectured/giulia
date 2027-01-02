@@ -80,3 +80,29 @@ index 51136846e..ee602b2cd 100644
  @testset "the help of the command line" begin
      pages = Dict(Pair(split(page, '\n'; limit = 2)...) for page in split(chopprefix(read(joinpath(PROJECT_FOLDER, "runtime", "Help.txt"), String), "== "), "\n== "))
      commands = setdiff(keys(pages), ["leia"])
+diff --git a/test/ParseCodeTest.jl b/test/ParseCodeTest.jl
+index a14f54d88..8bd36108a 100644
+--- a/test/ParseCodeTest.jl
++++ b/test/ParseCodeTest.jl
+@@ -33,7 +33,7 @@ repr_code(code) = code isa Expr ? string("Code(", repr(code.head), ", Any[", joi
+             @test first(send("build", "main", "print_code(Vector{String})", path)) == 0
+             @test read(`$path "limit + 1"`, String) == "Code(:call, Any[:+, :limit, 1])\n"
+             # `RunCodeProgramTest` checks the same number in the branch `leia-compiler`. So a program can take things from both branches.
+-            @test read_struct_number(folder, find_branch_program(send, "leia-parser"), "Code") == "~mpczwxw0sc"
++            @test read_struct_number(folder, find_branch_program(send, "leia-parser"), "Code") == "~yilavimbbv"
+             # A second merge gives the branch no new program, and a new branch has the same things. So neither of them brings anything.
+             number, things = find_branch_program(send, "leia-parser"), read_parser_things(send, folder)
+             code, answer = send(MERGE_OF_PARSER...)
+diff --git a/test/RunCodeProgramTest.jl b/test/RunCodeProgramTest.jl
+index 9e9af008f..b48f0e7f1 100644
+--- a/test/RunCodeProgramTest.jl
++++ b/test/RunCodeProgramTest.jl
+@@ -12,7 +12,7 @@ load_helpers("CompilerMerge")
+             @test has_good_merge(merged)
+             has_good_merge(merged) || (println(last(merged)); return)
+             # `ParseCodeTest` checks the same number in the branch `leia-parser`. So a program can take things from both branches.
+-            @test read_struct_number(store, find_branch_program(send, "leia-compiler"), "Code") == "~mpczwxw0sc"
++            @test read_struct_number(store, find_branch_program(send, "leia-compiler"), "Code") == "~yilavimbbv"
+         end
+     end
+ end
