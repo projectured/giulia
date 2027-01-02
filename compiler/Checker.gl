@@ -2515,10 +2515,21 @@ function join_now_types!(checker::FunctionChecker, other::Vector{Int}, can_end::
             elseif type == 0 || other_type == 0
                 checker.now_types[index] = 0
             else
-                checker.now_types[index] = join_value_types(checker, type, other_type)
+                checker.now_types[index] = join_path_types(checker, index, type, other_type)
             end
         end
     end
+end
+
+# The type of now of a variable that has one type behind a path and another one behind the other path, or 0 for its whole type. The type above two members of its union can be wider than the
+# union, such as `Any` for two structs, and then the whole type says more.
+function join_path_types(checker::FunctionChecker, variable::Int, type::Int, other::Int)
+    joined = join_value_types(checker, type, other)
+    whole = checker.variable_types[variable]
+    if whole != 0 && mixes_types(checker, type, other) && is_subtype(checker.program, whole, joined)
+        return 0
+    end
+    return joined
 end
 
 # Give each variable that a node gives a value, outside the closures in it, its whole type.

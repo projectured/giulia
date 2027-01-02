@@ -4376,3 +4376,21 @@ function test_lines_of_numbers()
     end
     return make_number_lines(Int[]) == ""
 end
+
+# The definitions of another version of Giulia
+
+function find_read_fault(source::String)::String
+    try
+        read_source(make_program(), source)
+    catch exception
+        return exception isa ErrorException ? exception.msg : "another exception"
+    end
+    return ""
+end
+
+# A store can hold a definition that this version can not read. The message names it and gives the reason, because the same text stands in the answer of each command that needs the program.
+function test_definition_that_can_not_be_read_is_named()
+    return starts_with(find_read_fault("# The half.\nfunction half(x::Int)\n    return x +\nend"), "this version of Giulia can not read the definition `function half(x::Int)` of the program: line ") &&
+           find_read_fault("const A = 1\n\nconst B = 2") == "this version of Giulia can not read the definition `const A = 1` of the program: it is not one definition" &&
+           find_read_fault("# One.\nconst A = 1") == ""
+end
