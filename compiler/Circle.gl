@@ -40,7 +40,11 @@ const ROUND_ERROR = 2                        # a function without a result type 
 
 # Whether a name is that of a question about a circle, and not that of a slot.
 function is_circle_name(names::TextTable, name::Int)
-    first = get_byte(get_text(names, name), 1)
+    text = get_text(names, name)
+    if ncodeunits(text) == 0
+        return false                         # the question about the library of a C function in the program itself has an empty name
+    end
+    first = get_byte(text, 1)
     if first != 114 && first != 99 && first != 109 && first != 111
         # The walks over the readers of a question ask this very often.
         return false
