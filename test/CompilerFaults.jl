@@ -1,6 +1,6 @@
 # Puts random faults into the compiler, as a program of the store with tests of its own, and asks for the report of each one.
 
-using Giulia: CompilerInJulia, find_callers, get_branch_state!, get_program, get_slot, restart!
+using Giulia: CompilerInJulia, find_callers, get_branch_state!, get_program, get_slot, get_used_size, restart!
 
 load_helpers("Example", "LanguageText", "NamedProgram", "ServerUse")
 
@@ -127,6 +127,10 @@ with_tested_compiler(action) = without_part_lists() do
     end
 end
 
+# The questions about the compiler keep what each edit and each report added. They start again when they have so many bytes more than after the first check. The server itself does this later,
+# at a quarter of the first check and 256 MB more, and a process then needs over 7 GB.
+const ROOM_FOR_EDITS = 1 << 29
+
 """
 Make random faults until `count` of them make a test of the compiler fail. Call `show_report` with the report of each one and the
 function with the fault. Return the reports, and the number of faults that no test found.
@@ -142,7 +146,10 @@ function explain_random_faults(show_report, server, ask, random, count)
     # The slot of a closure has no text of its own. Its text is a part of its method, which the test also used.
     has_fault_place(slot) = haskey(definitions, slot) && !is_of_test(slot)
     used_slots = sort!(filter!(has_fault_place, [names[slot] for slot in union((result.used_slots for result in values(state.results))...)]))
+    (; questions) = state.checked
+    size_limit = get_used_size(questions) + ROOM_FOR_EDITS
     while length(reports) < count
+        get_used_size(questions) > size_limit && restart!(questions)
         slot = rand(random, used_slots)
         (; text) = definitions[slot]
         fault = make_fault(random, text)
@@ -153,6 +160,8 @@ function explain_random_faults(show_report, server, ask, random, count)
                 hidden_count += 1
             else
                 test, outcome = match(r"\"test\": \"([^\"]*)\", \"outcome\": \"([^\"]*)\"", answer.text)
+                # A report can add 1 GB to the questions in one call.
+                restart!(questions)
                 time = @elapsed answer = ask("explain", "fault", test)
                 found = match(r"\"first_difference\": \{\"call\": \"([^(]*)\(", answer.text)
                 callers = only(values(find_callers(state.checked.checks, [slots[slot]])))
