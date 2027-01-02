@@ -86,7 +86,7 @@ using Random: MersenneTwister
     end
     @testset "the call of a union or of a tuple type is refused only when the text shows the type" begin
         texts(parts) = ["function f(a, b)\n return $type{$part}(b)\nend" for type in ("Union", "Tuple") for part in parts]
-        @test compare_readers(texts(("a", "g(a)", "Nothing,Vector{g(a, 1)}"))) == (; accepted = 6, rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(texts(("a", "g(a)", "a,Nothing", "Nothing,Vector{g(a, 1)}"))) == (; accepted = 8, rejected = 0, stricter = 0, different = 0)
         @test compare_readers(texts(("Int", "Nothing,Vector{Int}"))) == (; accepted = 0, rejected = 4, stricter = 0, different = 0)
     end
     @testset "a number with a base as the last part of a guard is a call" begin
