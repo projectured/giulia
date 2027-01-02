@@ -1056,7 +1056,9 @@ zip(Any, Any, Any) in7jtsh2i4
 5795(IO, Tuple) wsgrt7u9sj
 5796 zxqoxki24j library/reference.gl
 5797 gaokg26i8a
+5797(Any) co6pby0x83
 5797{#1}() zm187nohin
+5797{#1}(Any) ssfau0ebd3
 5798 cykpemubyf
 6757 rpmikhvwcm library/path.gl
 6758 wkzmaibmas
@@ -1722,6 +1724,7 @@ zip(Any, Any, Any) in7jtsh2i4
 7157(#1<:7140, #1) yol9kf0brl
 7157(Function, #1<:7140, #1) g4ta5jepjl
 7157(NamedTuple) w5y0fqswb1
+7157(NamedTuple, Any) e0rw4ctjff
 7157(NamedTuple, NamedTuple) q1glucwntt
 7157(NamedTuple, NamedTuple, Vararg{NamedTuple}) u0i6g4d77l
 7158 onpv291b4l
@@ -1815,6 +1818,7 @@ zip(Any, Any, Any) in7jtsh2i4
 7178(Vector, Any) al9wio5obg
 7178(Vector, Any, Any, Vararg{Any}) rm6xlzjprm
 7179 ecr6cb9hue
+7179(5797) ovtab0dgkv
 7179(AbstractMatrix, Int) yo791xcvz8
 7179(AbstractMatrix, Int, Int) eu6nzzt76o
 7179(Matrix, Int) esmllha5hg
