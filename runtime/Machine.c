@@ -32,7 +32,7 @@ static const size_t KEPT_SIZE = 16 << 20;
 static Machine machine;                 // that of the normal runs
 static bool is_region_kept;             // an instance keeps what its requests made
 static bool has_kept_run;               // and its first run started with a free region
-static char fault_text[4000];
+static LARGE_TABLE(fault_text) char fault_text[4000];
 static LARGE_TABLE(fault) Fault fault;  // why the last run ended
 static char *printed_value;             // the text of the value of a broken condition, which `fault` points to
 static PrintValue *print_value;         // the print of a value in the reason of the end of a run, which the process gives
@@ -7326,7 +7326,7 @@ void give_back_free_memory(void) { give_back_pages(0); }
 const Fault *get_fault(void) { return &fault; }
 
 const char *get_fault_reason(int64_t *size) {
-    static char reason[sizeof fault_text + 100];
+    static LARGE_TABLE(reason) char reason[sizeof fault_text + 100];
     int64_t slot = fault.first % CONDITION_PLACE_UNIT, place = fault.first / CONDITION_PLACE_UNIT;
     int count;
     if (fault.kind == FAULT_REQUIRES)
