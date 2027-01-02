@@ -1,6 +1,7 @@
 # The project gets a new name
 
 > **Status (2027-01-02):** the owner decided the name and the ending, and step 2 is in work on the branch `one-script-renames-the-project`.
+> The near tests passed with the old and with the new name. `CloneTest`, the new seed and the exact measures did not run with the new name yet.
 > The name (decision 431), exact words: "I'd like to start an agent with the project rename plan, it's mostly automated. I accept the planned name Leia (leia)".
 > The ending (decision 432), exact words: "use .leia".
 > The land of step 3, each push and the rename on GitHub need a word of the owner.
@@ -159,11 +160,21 @@ Leia has two letters less than the old name, and `.leia` has two letters more th
 | `[gj]l` in two patterns of `test/Workers.jl` | The same commit writes both endings. |
 | `seed/code` | It is no text, so the script does not change it. It needs a new build. |
 
-The script leaves the text of this plan as it is, because this plan compares the names.
+At the end the script reads all files again with a search of its own, and it prints each place that has the old name or the old ending in any letters, with the reason why it stays. A place
+without a reason gives the exit code 1. On 2027-01-02 three files are left, and each has a reason:
+
+| File | Reason | Gone after |
+|---|---|---|
+| this plan | It compares the two names. | It stays. |
+| `probe/repairs-after-the-new-name.patch` | It brings the sentence of the README about the old name. | the step that applies it |
+| `seed/code` | It is no text. | the new seed |
+
+After the repairs the README has its one sentence about the old name. The script knows this sentence, so a later run does not change it. The plans in `plan/done/` get the new name too, by proposal 4.
+The history of git is no file: messages of commits keep the old name, by proposal 5.
 
 ### 8.2 The repairs by hand after the script
 
-[repairs-after-the-new-name.patch](../../probe/repairs-after-the-new-name.patch) has the first three. It fits to the files after the script.
+`probe/repairs-after-the-new-name.patch` has the first three. It fits to the files after the script, and the step that applies it deletes it.
 
 1. **Texts that are not true after the script.** The table of the open decisions says that the name `giulia` is close to the name of another tool. Decision 64 says that the owner chose `.gl`. Decision 431 is new, and the
    README gets its sentence about the old name.
@@ -210,58 +221,203 @@ So the three things happen on one day, in this order: the land of step 3, the pr
 The same script ran on a clone of ProjecturEd, `main` 9986a9206. It changes 3,420 lines in 181 files and gives 57 files another name. A second run changes nothing. The CI needs two things by hand on the day of the rename:
 `tool/converter/giulia-commit`, which the script renames, must name a commit with the new name, and a clone of the language must come from the new address.
 
-### 8.6 The places outside of the repositories
+### 8.6 The places outside of the two repositories
 
-Nobody changes them before the day of the land.
+This is the state of 2027-01-02. Nobody changes a place before the day of the land. The last column is the step of section 9 that does it.
 
-| Place | What |
-|---|---|
-| timers | `giulia-night.timer` and `giulia-budget.timer` with their services in `~/.config/systemd/user` |
-| folders | the main checkout, `giulia-budget` and `giulia-post` beside it, and `~/.local/state/giulia-measures` with the history of the measures |
-| worktrees | 248 folders `giulia…` in the workspace. A folder keeps its name until its branch lands. |
-| scripts of the coordinator | 85 scripts in `/var/tmp/giulia-coordinator-scripts` have the name or the ending, such as `near-files.py`, `library-identities.py` and `check-merges.py` |
-| variables | `GIULIA_SETTINGS`, `GIULIA_SEED`, `GIULIA_SEARCH_EACH` and 24 more in the scripts of the coordinator and in the converter |
-| notes of the sessions | 231 files |
-| ProjecturEd | the converter, its CI, 15 file names |
-| the private programs that are built on ProjecturEd | rules of the converter on 4 branches |
+| Place | What | Step |
+|---|---|---|
+| GitHub: the project | its name and its address. The text of its description does not have the old name. | 13 |
+| GitHub: assets and caches | No release and no asset is there. The two caches hold packages of Ubuntu, and their keys do not have the name. The artifacts of old runs end by themselves. | none |
+| GitHub: issues | 43 issues and requests have the name in their texts. They are history. The night run finds its open issue by the title, and no title has the name. | none |
+| the web site of ProjecturEd | No file has the name. | none |
+| timers | `giulia-night` (02:17 each night) and `giulia-budget` (08:40 each day), two files each in `~/.config/systemd/user` | 16 |
+| the history of the measures | `~/.local/state/giulia-measures/history.tsv`, 115,431 lines. 68 measures have the old name or the ending in their own names, so a report finds their older lines only after a change of the file. | 17 |
+| folders in the workspace | the main checkout; `giulia-budget` with the checks of each day; `giulia-post` with a text of the owner and its measures, a repository of its own without an address | 15, 22 |
+| worktrees | 359 beside the main checkout: 250 in the workspace, and most of the others in `/var/tmp`. A folder keeps its name until its branch lands. | none |
+| folders in `/var/tmp` | 188 with the name. They end with their branches and jobs. | none |
+| scripts of the coordinator | 624 programs in `/var/tmp/giulia-coordinator-scripts` have the name or the ending. Three are in use: `near-files.py`, `library-identities.py` and `check-merges.py`. Only `near-files.py` reads the ending. | 18 |
+| scripts of the sessions | `keep.py`, `parts.sh` and others that the notes of the start name. Each session changes its own. | 19 |
+| servers that run | programs with the name `giulia start`. Many have a folder that is deleted. They go on with their own program, and the rename does not touch them. | none |
+| notes of the sessions | 231 of 1,101 files, and 164 of them in the name of the file | 23 |
+| the folders of Claude Code | 4 in `~/.claude/projects`. Their names come from the path of the checkout, so a session in the new folder starts a new one. | none |
+| the workspace file of VS Code | line 94 of `projectured.code-workspace`: `"path": "giulia"` | 24 |
+| ProjecturEd | 174 files, 153 of them in the converter, and its CI | 20 |
+| the private programs that are built on ProjecturEd | rules of the converter on 4 branches, and one file | 21 |
 
-## 9. The day of the land
+The tools in `~/workspace/bin`, the settings of the shell and of git, and the other projects of the owner do not have the name.
 
-The owner gives the word for the day. Before this day, the branch with the script and with the constant for the ending is on `main`, and no branch with a word of the owner waits for its land.
+## 9. The day of the rename
 
-| | Step | Who | Command | It worked when |
-|---|---|---|---|---|
-| 1 | No other land runs, until step 7 ends. | coordinator | `git ls-remote origin 'refs/heads/queue/*'` | The list has no `queue/<number>-…`. |
-| 2 | The last commit with the old name gets a tag. | session of the rename | `git fetch origin && git tag before-new-name origin/main` | `git merge-base --is-ancestor <commit of the script> before-new-name` gives 0. |
-| 3 | The script makes its commit, and the commit gets a tag. | session of the rename | `git worktree add -b the-new-name ../giulia-the-new-name before-new-name`, there `python3 -I probe/rename-project.py giulia leia gl leia`, `git commit -am "the project has the name Leia"`, `git tag new-name` | A second run changes 0 lines. A person read the report of the first run. |
-| 4 | The repairs by hand. | session of the rename | `git apply --index probe/repairs-after-the-new-name.patch`, `git rm probe/repairs-after-the-new-name.patch`, `git commit` | `julia test/DocumentationTest.jl` names only `seed/code`. |
-| 5 | The new seed, with a first server from Julia, because the seed of before can not start the renamed source. | session of the rename | [the three steps for a seed with a new form](../../documentation/guide/build-guide.md#a-new-seed): build the server with Julia, copy `build/seed/` into `seed/`, then `sh server/make-seed.sh <new folder>` and copy its seed | `DocumentationTest` is green, and `CloneTest` too. |
-| 6 | The near tests and the exact measures. | session of the rename | the seven `Server…ProgramTest` files, `julia --project test/run-measures.jl exact` | All pass, and no row is more than 0.5 % worse. |
-| 7 | The land. | session of the rename, with the word of the owner | `.github/land.sh the-new-name --compare <kinds>` | The exit code is 0. |
-| 8 | The project at GitHub gets its name. | the owner | the settings of the project, field "Repository name": `leia` | `git ls-remote https://github.com/projectured/leia refs/heads/main` and the same with the old address give the commit of step 7. |
-| 9 | The address in the main checkout. All worktrees share it, and a clone has its own. | coordinator | `git remote set-url origin git@github.com:projectured/leia.git` | `git fetch` works, and `gh repo view` names `projectured/leia`. |
-| 10 | The timers. | coordinator | `systemctl --user disable --now giulia-night.timer giulia-budget.timer`; the four files get the names `leia-…` and the new name in their texts; `systemctl --user daemon-reload`; `systemctl --user enable --now leia-night.timer leia-budget.timer` | `systemctl --user list-timers` shows both, and the next morning has a night run and a check of the limits. |
-| 11 | The history of the measures. | coordinator | `mv ~/.local/state/giulia-measures ~/.local/state/leia-measures` | `julia --project test/run-measures.jl report` shows the rows of before. |
-| 12 | The scripts of the coordinator that are in use: `near-files.py`, `library-identities.py`, `check-merges.py` and the ones that wait for a land. They read `.gl`, and the old one is the state before the rename. | coordinator | by hand | `near-files.py new-name origin/main` gives a list. |
-| 13 | The open branches. | each session | the message below | The second run changes 0 lines. |
-| 14 | ProjecturEd, in one branch: the script, then the number of the commit. | session of the converter | `python3 -I <folder of leia>/probe/rename-project.py giulia leia gl leia`, `git -C ../leia rev-parse origin/main > tool/converter/leia-commit` | The run of the converter at GitHub is green. |
-| 15 | The private programs that are built on ProjecturEd. | their sessions | the same script, on each open branch | as in step 13 |
-| 16 | The folder of the main checkout. The worktrees name its path, so a link with the old name stays until the last old worktree is gone. | coordinator, when no job runs there | `mv giulia leia && ln -s leia giulia` | `git worktree list` has no line with `prunable`. |
-| 17 | The notes of the sessions. One note says that Leia had the name Giulia. The old notes stay. | coordinator | by hand | A new session finds the project with both names. |
+The times are of 2026-12-31 to 2027-01-02. A time with "about" is an estimate, and nobody measured it. Steps 5 to 12 stop all other lands for about 2 to 3 hours. The owner has work in three steps:
+4, 12 and 13. Step 24 is optional.
 
-**The way back:** until step 7 ends, `main` did not change. Delete the branch `the-new-name` and the two tags, and the lands go on. After step 7, a fault gets a repair and no way back, because branches follow at once.
+"The session of the rename" is the one that wrote the script. It works in the worktree `../giulia-the-new-name`, if a step names no other place.
 
-### The message for each session
+### 9.1 Before the day
+
+1. **The branch `one-script-renames-the-project` lands**, in its group or alone.
+   - Who: the land session, with the word of the owner. Time: a normal land.
+   - Right when: `git merge-base --is-ancestor 917cc69f9 origin/main` gives 0, and `probe/rename-project.py` is on `main`.
+   - Back: not necessary. It changes no behaviour.
+2. **The script runs on the last head, in a clone.**
+   - Who: the session of the rename. Time: 1 minute, and 10 minutes to read the report.
+   - Right when: the exit code is 0, a second run changes 0 lines, and the patch applies.
+   - Back: delete the clone.
+3. **A trial of the new seed, in the same clone.** The old seed can not start the renamed source. This comes from the code, and no run showed it. So this step is the one with the largest risk.
+   - Who: the session of the rename, when the coordinator gives the time. Time: about 15 minutes.
+   - Right when: `CloneTest` passes in the clone.
+   - Back: delete the clone.
+4. **The word for the day.**
+   - Who: the owner. Time: one message to the coordinator: "Rename Giulia to Leia today. Land it and push it when the tests are green."
+   - Right when: no branch with a word of the owner waits for its land.
+   - Back: the message "Stop the rename." Until step 12 ends, `main` did not change.
+
+### 9.2 The rename on `main`
+
+5. **No other land runs.**
+   - Who: the coordinator. Time: 1 minute.
+   - Do: `git ls-remote origin 'refs/heads/queue/*'`
+   - Right when: the list has no `queue/<number>-…`.
+   - Back: tell the sessions that the lands go on.
+6. **The last commit with the old name gets a tag.**
+   - Who: the session of the rename. Time: 1 minute.
+   - Do: `git fetch origin && git tag before-new-name origin/main`. The tag stays on this computer, and all worktrees see it.
+   - Right when: `git merge-base --is-ancestor 917cc69f9 before-new-name` gives 0.
+   - Back: `git tag -d before-new-name`
+7. **The script makes its commit.**
+   - Who: the session of the rename. Time: 1 minute, and 10 minutes to read the report.
+   - Do: `git worktree add -b the-new-name ../giulia-the-new-name before-new-name`, there `python3 -I probe/rename-project.py giulia leia gl leia`, `git commit -am "the project has the name Leia"`, `git tag new-name`
+   - Right when: the exit code is 0, and a second run changes 0 lines.
+   - Back: `git worktree remove --force ../giulia-the-new-name`, `git branch -D the-new-name`, `git tag -d new-name`
+8. **The repairs by hand.**
+   - Who: the session of the rename. Time: 1 minute. When the patch does not apply, about 15 minutes.
+   - Do: `git apply --index probe/repairs-after-the-new-name.patch`, `git rm -f probe/repairs-after-the-new-name.patch`, `git commit -m "the texts that the new name makes untrue"`
+   - Right when: `DocumentationTest` names only `seed/code`.
+   - Back: `git reset --hard new-name`
+9. **The new seed**, with a first server from Julia.
+   - Who: the session of the rename. Time: about 15 minutes.
+   - Do: [the three steps for a seed with a new form](../../documentation/guide/build-guide.md#a-new-seed).
+   - Right when: `DocumentationTest` and `CloneTest` are green.
+   - Back: `git reset --hard HEAD~1`
+10. **The tests and the exact measures on this computer.**
+    - Who: the session of the rename. Time: 18 minutes for 57 test files with 8 GB, and 6 minutes for the measures.
+    - Do: the near tests with the seven `Server…ProgramTest` files, then `julia --project test/run-measures.jl exact`
+    - Right when: all pass, and no row is more than 0.5 % worse.
+    - Back: as in step 9. Nothing left this computer until now.
+11. **GitHub tests the branch, and nothing lands.**
+    - Who: the session of the rename. Time: 30 to 75 minutes.
+    - Do: `.github/test-branch.sh the-new-name`
+    - Right when: the run is green. The CI takes the address of the project from GitHub, so it works before step 13.
+    - Back: `git push origin --delete queue/test-the-new-name`
+12. **The land.**
+    - Who: the land session, when the owner gave the word of step 4. Time: 1 to 15 minutes after a green step 11, or else 30 to 75 minutes.
+    - Do: `.github/land.sh the-new-name`
+    - Right when: the exit code is 0.
+    - Back, only before step 19: a land that brings the files of before. A trial in a clone gave exactly the tree of before. Time: 30 to 75 minutes.
+
+      ```sh
+      git fetch origin && git worktree add -b the-old-name ../giulia-the-old-name origin/main && cd ../giulia-the-old-name
+      git read-tree -u --reset before-new-name && git commit -m "the project has the name Giulia again"
+      .github/land.sh the-old-name
+      ```
+13. **The project at GitHub gets its name.** Until then the badge and three links of the README do not work.
+    - Who: the owner. Time: 1 minute.
+    - Do:
+      1. Open <https://github.com/projectured/giulia/settings> in a browser, and sign in as `projectured`.
+      2. In the field "Repository name" at the top of the page, write `leia` in place of `giulia`.
+      3. Click "Rename".
+      4. Do not make a new project with the name `giulia`. Then GitHub forwards the old address no more.
+    - Right when: <https://github.com/projectured/leia> shows the project, and `git ls-remote https://github.com/projectured/giulia refs/heads/main` still gives the commit of step 12. On 2027-01-02 the name was free.
+    - Back: the same clicks at <https://github.com/projectured/leia/settings>, with the name `giulia`.
+
+Now the other lands can go on.
+
+### 9.3 The same day, after the land
+
+14. **The address in the main checkout.** All worktrees share it, and a clone has its own.
+    - Who: the coordinator. Time: 1 minute.
+    - Do: `git remote set-url origin git@github.com:projectured/leia.git`
+    - Right when: `git fetch` works, and `gh repo view` names `projectured/leia`.
+    - Back: the same command with `giulia.git`
+15. **The main checkout gets its second name.** So each path with the new name works before step 22.
+    - Who: the coordinator. Time: 1 minute.
+    - Do: `cd ~/workspace && ln -s giulia leia && ln -s giulia-budget leia-budget`, then `git -C giulia merge --ff-only origin/main`
+    - Right when: `ls ~/workspace/leia/compiler/Edit.leia` finds the file.
+    - Back: `rm ~/workspace/leia ~/workspace/leia-budget`. Both are links, so nothing else goes.
+16. **The timers**, before 02:17 of the next night.
+    - Who: the coordinator. Time: 5 minutes.
+    - Do:
+
+      ```sh
+      cd ~/.config/systemd/user && systemctl --user disable --now giulia-night.timer giulia-budget.timer
+      for file in giulia-*.service giulia-*.timer; do sed 's/giulia/leia/g; s/Giulia/Leia/g' "$file" > "leia${file#giulia}"; done
+      systemctl --user daemon-reload && systemctl --user enable --now leia-night.timer leia-budget.timer
+      ```
+    - Right when: `systemctl --user list-timers` shows both, and the next morning has a night run and a check of the limits. Then delete the four old files.
+    - Back: `systemctl --user disable --now leia-night.timer leia-budget.timer && systemctl --user enable --now giulia-night.timer giulia-budget.timer`
+17. **The history of the measures.** The names of 68 measures change too. The link lets a branch with the old name write into the same file.
+    - Who: the coordinator, when no measure runs. Time: 2 minutes.
+    - Do:
+
+      ```sh
+      cd ~/.local/state && cp giulia-measures/history.tsv history-before-the-new-name.tsv && mv giulia-measures leia-measures && ln -s leia-measures giulia-measures
+      sed -i -E 's/giulia/leia/g; s/Giulia/Leia/g; s/\.gl([^A-Za-z0-9_]|$)/.leia\1/g' leia-measures/history.tsv
+      ```
+    - Right when: `julia --project test/run-measures.jl report` shows the rows of before.
+    - Back: `rm giulia-measures && mv leia-measures giulia-measures && mv history-before-the-new-name.tsv giulia-measures/history.tsv`
+18. **The scripts of the coordinator that are in use.**
+    - Who: the coordinator. Time: about 15 minutes.
+    - Do: first `cp near-files.py near-files-before.py`, and the same for the other two. Then `.gl` becomes `.leia`. A comparison with a commit before the rename needs the old script.
+    - Right when: `near-files.py new-name origin/main` gives a list.
+    - Back: the copies.
+19. **The open branches.**
+    - Who: the coordinator sends the message of section 9.5, and each session does its branch. Time: 5 minutes for a branch, and the time for the conflicts of its normal merge.
+    - Right when: a second run of the script changes 0 lines.
+    - Back: `git reset --hard <the commit of point 1 of the message>`. From here on, a fault on `main` gets a repair and no way back.
+20. **ProjecturEd**, in one branch. Until this lands, its run of each day at 02:47 UTC can not build the newest commit of the language.
+    - Who: the session of the converter, and the land needs the word of the owner. Time: 5 seconds for the script, and about 2 hours for the run of the converter at GitHub.
+    - Do: `python3 -I ~/workspace/leia/probe/rename-project.py giulia leia gl leia`, then `git -C ~/workspace/leia rev-parse origin/main > tool/converter/leia-commit`
+    - Right when: the run of the converter at GitHub is green.
+    - Back: `git revert <the commit of the land>`. GitHub forwards the old address, so the old number of the commit still works.
+21. **The private programs that are built on ProjecturEd.**
+    - Who: their sessions. Time: 5 minutes for a branch.
+    - Do, right when and back: as in step 19.
+
+### 9.4 Later
+
+22. **The folder of the main checkout.** The worktrees name its path, so a link with the old name stays until the last old worktree is gone.
+    - Who: the coordinator, when no job and no session works there. Time: 1 minute.
+    - Do: `cd ~/workspace && rm leia && mv giulia leia && ln -s leia giulia`, and the same for `giulia-budget`. The owner decides about `giulia-post`.
+    - Right when: `git worktree list` has no line with `prunable`.
+    - Back: `cd ~/workspace && rm giulia && mv leia giulia && ln -s giulia leia`
+23. **The notes of the sessions.** One note says that Leia had the name Giulia. The old notes stay.
+    - Who: the coordinator. Time: about 10 minutes.
+    - Right when: a new session finds the project with both names.
+    - Back: delete the note.
+24. **The workspace of VS Code.** This is optional, because the link of step 22 keeps the old path right.
+    - Who: the owner. Time: 1 minute. VS Code can start its extensions again, so do it when no session works in this window.
+    - Do: open `~/workspace/projectured.code-workspace`, and in line 94 write `"path": "leia"` in place of `"path": "giulia"`. Save the file.
+    - Right when: the list of folders shows `leia`.
+    - Back: write `giulia` again.
+25. **The end**, when no branch with the old name goes on.
+    - Who: the session of the rename. Time: a normal land.
+    - Do: delete `probe/rename-project.py`, the two tags, and the links `giulia`, `giulia-budget` and `giulia-measures`.
+    - Right when: the test "no file has the name of before" is green, and no worktree needs a link.
+    - Back: `git revert`, and the links again.
+
+### 9.5 The message for each session
 
 ```
 The project has the name Leia now: the command is `leia`, the package `Leia`, the variables `LEIA_…`, and a file of the language ends in `.leia`.
 Do this one time for each branch that goes on. Do nothing for a branch that does not go on.
+The way back at each point is `git reset --hard <your commit of point 1>`.
 
 1. Commit your work. The script refuses a checkout with changes.
 2. git merge before-new-name
    Solve the conflicts as always. If the merge changed `library/`, make `library/hash` right before you go on.
 3. python3 -I probe/rename-project.py giulia leia gl leia
-   Read its report. It names the places that need a person.
+   Read its report. It names the places that need a person. The exit code 1 says that the old name stays at a place without a reason.
 4. git commit -am "the new name"
 5. git merge -s ours new-name
    Do this only after step 2, because it takes over no text. Check: git merge-base --is-ancestor before-new-name HEAD && echo right
