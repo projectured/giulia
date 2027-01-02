@@ -153,10 +153,20 @@ function find_fitting_definitions(bound::BoundProgram, starts::Vector{Int})
         add_fitting_thing!(reached, index)
         add_open_thing!(reached, index)
     end
+    follow_uses!(reached)
+    # These come last, so each definition that a text uses has this user. No text uses the others, and only one start can name their user.
+    if length(starts) == 1
+        reached.user = starts[1]
+    else
+        reached.user = 0
+    end
+    count = length(reached.things.numbers)
     for index in list_executable_definitions(bound, starts)
         add_fitting_thing!(reached, index)
     end
-    follow_uses!(reached)
+    if length(reached.things.numbers) > count
+        follow_uses!(reached)
+    end
     return reached
 end
 
