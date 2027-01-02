@@ -8740,6 +8740,8 @@ it does not have it, or the file is damaged                                     
 
 - **The hash covers everything that changes the machine code:** the text, the version of LLVM, the order of its passes, the processor with its features, and the safety level. The text has the safety level and the numbers of the slots. The hash of
   the source of `Llvm.gl`, `CodeBlock.gl`, `CallTable.gl` and `FrameSizes.gl` has the order of the passes. So a difference can only cost time.
+- **The hash leaves out the version of a C library.** It is a comment in the text of each C function, so the machine code does not depend on it. With it, the start on a computer with another `libc.so.6` than the writer of the seed took 7,283 of 7,371
+  blocks from the seed, LLVM compiled the 88 functions of this library, and a seed of the same source had another hash of all texts. Without it, the start takes each block.
 - **A damaged file gives no block at all.** One hash covers the files `blocks` and `code`, and the start checks it before it takes a block.
 - **The first start still compiles the source of the clone to the text of each function.** So it shows that the seed can compile the source, and the second round still shows that the new compiler gives the same texts. `write-seed` writes one hash of
   all texts, which does not depend on LLVM, and [CloneTest.jl](../../test/CloneTest.jl) compares it with that of the seed in git when both have the same source.
