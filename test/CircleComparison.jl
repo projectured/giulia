@@ -1,11 +1,15 @@
 # The random comparison of the circles of calls after edits. A call with values of open types needs the result type of each method that can fit it, so an edit of one method can put functions
 # into a circle whose texts did not change. After a history of edits, a program must have the errors and the result types of a new program with the same text, in each order of the answers. The names of
 # the types decide the order of the methods, as the random numbers of the types do in a store. So with other names, the same functions must have an error, and the result types must be the same.
+# Half of the programs have two constants. Each one can need a function that reads a constant, so a constant can stand in a circle too.
+# A store keeps the answers of all its branches. So the record of an answer can name a circle that another branch has, and this one not yet. Two branches with the same edits must have the answers of a
+# store with one branch.
 
-load_helpers("LanguageRun")
+load_helpers("LanguageRun", "NewServerUse", "ServerUse")
 
 const CIRCLE_RULES = ["Apple", "Berry", "Cherry", "Other", "Zebra"]
 const CIRCLE_HELPERS = ["find_place", "find_part"]
+const CIRCLE_CONSTANTS = ["FIRST_PART", "LAST_PART"]
 const CIRCLE_START = """
     abstract type Rule end
     $(join("struct $name <: Rule\nend\n" for name in CIRCLE_RULES))
@@ -15,16 +19,46 @@ const CIRCLE_START = """
     function get_rule(place)::Any
         return (place::Place).rule
     end
+    function take_part(value::Int, place, number)
+        return find_place(place, number)
+    end
+    function take_part(value::Nothing, place, number)
+        return find_part(place, number)
+    end
+    function take_part(value, place, number)
+        return keep_part(value, place, number)
+    end
+    function keep_part(value, place, number)
+        if number === 3
+            return value
+        end
+        return use_rule(get_rule(place), place, number)
+    end
     """
 "The statements of a method. `OPEN` is a call that selects its method in the run, `HELPER` is one of the other functions, and `RULE` one of the types. The name `missing_name` is an error of the method."
 const CIRCLE_BODIES = ["return OPEN", "return OPEN", "return OPEN", "inner = OPEN\n    inner === nothing && return nothing\n    return 1", "if number === 1\n        return HELPER\n    end\n    return nothing",
                        "if number === 1\n        return HELPER\n    end\n    return nothing", "return HELPER", "HELPER\n    return nothing", "return use_rule(RULE(), place, number)", "return number",
                        "return 1", "return missing_name"]
+"""
+The statements of a method that gives the result of another call to `take_part`. So an early result type makes a question about a slot such as `take_part(Int, Any, Any)`, and the last type does not need it: such a question is
+a late one of the circle, and another order of the work finds other ones.
+"""
+const PART_BODIES = ["inner = OPEN\n    return take_part(inner, place, number)", "return take_part(HELPER, place, number)", "return keep_part(HELPER, place, number)",
+                     "inner = HELPER\n    if number === 1\n        return take_part(inner, place, number)\n    end\n    return OPEN", "if number === 1\n        return 1.5\n    end\n    return take_part(OPEN, place, number)",
+                     "if number === 1\n        return \"a\"\n    end\n    return HELPER"]
+"The statements of a method that reads a constant, and the values of a constant. `CONSTANT` is one of the two constants."
+const CONSTANT_BODIES = ["return CONSTANT", "if number === 1\n        return CONSTANT\n    end\n    return HELPER", "if CONSTANT === 1\n        return OPEN\n    end\n    return nothing",
+                         "if number === 1\n        return (CONSTANT, number)\n    end\n    return OPEN"]
+const CONSTANT_VALUES = ["HELPER", "HELPER", "use_rule(RULE(), Place(RULE()), 2)", "use_rule(RULE(), Place(RULE()), 2)", "CONSTANT", "(CONSTANT, 1)", "1", "nothing", "missing_name"]
 
-get_circle_slot(name) = name in CIRCLE_RULES ? "use_rule($name, Any, Any)" : "$name(Any, Any)"
+get_circle_slot(name) = name in CIRCLE_RULES ? "use_rule($name, Any, Any)" : name in CIRCLE_CONSTANTS ? "value $name()" : "$name(Any, Any)"
 
-function make_circle_method(random, name)
-    body = replace(rand(random, CIRCLE_BODIES), "OPEN" => "use_rule(get_rule(place), place, number)", "HELPER" => "$(rand(random, CIRCLE_HELPERS))(place, number)", "RULE" => rand(random, CIRCLE_RULES))
+"The definition of a method or of a constant. Only a program with constants gets a method that reads one."
+function make_circle_method(random, name, has_constants)
+    fill_words(text, place) = replace(text, "OPEN" => "use_rule(get_rule(place), place, number)", "HELPER" => "$(rand(random, CIRCLE_HELPERS))($place)", "RULE" => rand(random, CIRCLE_RULES),
+                                      "CONSTANT" => rand(random, CIRCLE_CONSTANTS))
+    name in CIRCLE_CONSTANTS && return "const $name = $(fill_words(rand(random, CONSTANT_VALUES), "Place($(rand(random, CIRCLE_RULES))()), 2"))\n"
+    body = fill_words(rand(random, has_constants && rand(random) < 0.4 ? CONSTANT_BODIES : rand(random) < 0.3 ? PART_BODIES : CIRCLE_BODIES), "place, number")
     return "function $(name in CIRCLE_RULES ? "use_rule(rule::$name, place, number)" : "$name(place, number)")$(rand(random) < 0.2 ? "::Any" : "")\n    $body\nend\n"
 end
 
@@ -35,10 +69,11 @@ function edit_circle!(program, text)
     Compiler.update_program!(program)
 end
 
-"A new program. A seed above 0 mixes the order in which the compiler finds its answers."
+"A new program. A seed above 0 mixes the order in which the compiler finds its answers. With an even one, no walk looks for the questions of a circle, so the rounds find most of them late."
 function make_circle_program(text, order_seed)
     program = Compiler.make_program()
     program.order_seed = order_seed
+    program.skips_walks = order_seed > 0 && iseven(order_seed)
     edit_circle!(program, text)
     return program
 end
@@ -53,24 +88,45 @@ function find_circle_answers(program, names)
     return sort!(found; by = first)
 end
 
+"The list and the solution of each circle of a program. They are the same in each order of the work."
+list_circles(program) = sort!([(text, String(Compiler.get_answer_text!(program, question.answer))) for question in program.questions
+                               for text in (String(Compiler.get_text(program.names, question.name)),) if question.answer != 0 && any(startswith(text), (Compiler.MEMBERS_START, Compiler.SOLUTION_START))])
+
 "Whether the program has a circle of functions whose result types come from rounds."
 has_solved_circle(program) = any(question -> startswith(Compiler.get_text(program.names, question.name), Compiler.MEMBERS_START), program.questions)
 
+"Whether the result type of a slot comes from the rounds of a circle with a solution: its record names the solution first."
+function has_solved_type(program, slot)
+    number = Compiler.find_question(program, Compiler.ASK_RESULT_TYPE, Compiler.get_number!(program.names, slot))
+    return number != 0 && Compiler.get_record_solution(program, program.questions[number].reads) != 0
+end
+
 """
-Make random programs of one function with several methods, a call of it with values of open types, and two helpers. Ask for the errors of each program in a new one and after eight histories of one
-to five edits, with questions about some functions after each edit. Ask also in two new programs with other names of the types. Return how many programs were compared, how many of them have a
-circle, and how many have other errors or result types after a history or with other names.
+Make random programs of one function with several methods, a call of it with values of open types, two helpers, and in each second program two constants. Ask for the errors of each program in a new one and after eight histories of one
+to five edits, with questions about some functions after each edit. Ask also in two new programs with other names of the types, and in a new one in another order, which must have the same circles. Return how many
+programs were compared, how many of them have a circle, how many have a constant with a type in a circle, and how many have other errors, result types or circles.
 """
 function compare_circles(random, program_count)
-    circles = different = 0
-    for _ in 1:program_count
-        names = [sort!(shuffle(random, CIRCLE_RULES)[1:rand(random, 2:4)]); CIRCLE_HELPERS]
-        texts = Dict(name => make_circle_method(random, name) for name in names)
+    circles = constants = different = 0
+    for index in 1:program_count
+        has_constants = iseven(index)
+        names = [sort!(shuffle(random, CIRCLE_RULES)[1:rand(random, 2:4)]); CIRCLE_HELPERS; has_constants ? CIRCLE_CONSTANTS : String[]]
+        texts = Dict(name => make_circle_method(random, name, has_constants) for name in names)
         make_text(texts) = CIRCLE_START * join(texts[name] for name in names)
         program = make_circle_program(make_text(texts), 0)
         expected = find_circle_answers(program, names)
         circles += has_solved_circle(program)
+        constants += any(name -> has_solved_type(program, get_circle_slot(name)), filter(in(CIRCLE_CONSTANTS), names))
+        expected_circles = list_circles(program)
         free_program!(program)
+        program, asked = make_circle_program(make_text(texts), 2 * rand(random, 1:500_000) + 1), shuffle(random, names)
+        found, found_circles = find_circle_answers(program, asked), list_circles(program)
+        free_program!(program)
+        if found != expected || found_circles != expected_circles
+            different += 1
+            println("The program:\n", join(texts[name] for name in names), "\nThe questions: ", join(asked, ", "), "\nThe answers and the circles in the order of the names:\n", join(setdiff([expected; expected_circles], [found; found_circles]), '\n'),
+                    "\nThose in another order:\n", join(setdiff([found; found_circles], [expected; expected_circles]), '\n'), '\n')
+        end
         for _ in 1:2
             new_names = Dict(zip(CIRCLE_RULES, shuffle(random, CIRCLE_RULES)))
             text = replace(make_text(texts), Regex("\\b($(join(CIRCLE_RULES, '|')))\\b") => name -> new_names[name])
@@ -84,7 +140,7 @@ function compare_circles(random, program_count)
             end
         end
         for _ in 1:8
-            edits = [name => make_circle_method(random, name) for name in rand(random, names, rand(random, 1:5))]
+            edits = [name => make_circle_method(random, name, has_constants) for name in rand(random, names, rand(random, 1:5))]
             program = make_circle_program(make_text(merge(texts, Dict(first(edits)))), rand(random, 0:1_000_000))
             steps = ["The first text has:\n$(last(first(edits)))"]
             for step in eachindex(edits)
@@ -110,5 +166,64 @@ function compare_circles(random, program_count)
             end
         end
     end
-    return (; programs = program_count, circles, different)
+    return (; programs = program_count, circles, constants, different)
+end
+
+"The methods and constants of `main` before the edits of its branches. They are in no circle."
+make_circle_start(names) = CIRCLE_START * join(name in CIRCLE_CONSTANTS ? "const $name = 1\n" : "function $(name in CIRCLE_RULES ? "use_rule(rule::$name, place, number)" : "$name(place, number)")\n    return 1\nend\n"
+                                               for name in names)
+
+"The changes, the result types and the errors in the answer of an edit. The numbers of the versions and of the new results of tests stay out: they count what all branches of the store have."
+remove_store_counts(answer) = replace(answer, r"\"(program|version|function_version|compiled_count|ran_count)\": (\d+|\{[^{}]*\})" => "")
+
+"The answers of some branches of a new store to edits. Each edit is the text of some definitions, and all branches get it before the next one. An answer that needs more than `limit` seconds is an error."
+function find_branch_answers(start_text, branch_count, edits; limit = 20)
+    return mktempdir() do folder
+        with_new_server(folder; seed = 1) do ask
+            code, answer = ask("set", "main"; input = start_text)
+            code == 0 || error("the start of the branches has an error: $answer")
+            foreach(number -> ask("branch", "branch$number", "main"), 1:branch_count)
+            return [[remove_store_counts(last(ask("set", "branch$number", "--all"; input = text, limit))) for number in 1:branch_count] for text in edits]
+        end
+    end
+end
+
+"""
+Make random programs, each with two edits of one start program. Two branches of one store get both edits, and the store has the branches of all programs. Each answer must come in time, and it must be that of a
+store that only has one branch. With `skips_walks`, the rounds in the store of all branches find most questions of a circle late. Return how many programs were compared, and how many have another answer.
+"""
+function compare_circle_branches(random, program_count; skips_walks = false)
+    different = 0
+    names = [CIRCLE_RULES; CIRCLE_HELPERS; CIRCLE_CONSTANTS]
+    start_text = make_circle_start(names)
+    programs = [[join(make_circle_method(random, name, iseven(index)) for name in names) for _ in 1:2] for index in 1:program_count]
+    mktempdir() do folder
+        with_new_server(folder; seed = 1, skips_walks) do ask
+            ask("set", "main"; input = start_text)
+            for (index, edits) in enumerate(programs)
+                expected = only.(find_branch_answers(start_text, 1, edits))
+                branches = ["first$index", "second$index"]
+                foreach(branch -> ask("branch", branch, "main"), branches)
+                for (step, text) in enumerate(edits), branch in branches
+                    found = try
+                        remove_store_counts(last(ask("set", branch, "--all"; input = text, limit = 20)))
+                    catch
+                        println("No answer for the branch $branch. The edits:\n", join(edits, "\nand then:\n"))
+                        rethrow()
+                    end
+                    found == expected[step] && continue
+                    different += 1
+                    println("The edits:\n", join(edits, "\nand then:\n"), "\nThe answer of a store with one branch to the edit $step:\n", expected[step], "\nThe answer of the branch $branch:\n", found, '\n')
+                    break
+                end
+            end
+        end
+    end
+    return (; branch_programs = program_count, different)
+end
+
+"A round of the random comparison: the circles of programs without a store, and those of branches of one store."
+function compare_circle_round(random, program_count, branch_program_count)
+    counts, branch_counts = compare_circles(random, program_count), compare_circle_branches(random, branch_program_count; skips_walks = rand(random, Bool))
+    return merge(counts, branch_counts, (; different = counts.different + branch_counts.different))
 end

@@ -179,6 +179,7 @@ const OWN_VERSION_NAME = "the program"       # stands for the branch in a questi
 function open_program(store::Store, number::Int)::BoundProgram
     program = make_program()
     program.order_seed = read_program_number(get_environment("GIULIA_ORDER_SEED"))
+    program.skips_walks = get_environment("GIULIA_SKIPS_WALKS") == "1"
     link = program.store
     link.store = store
     program.part_names = store.part_numbers

@@ -4319,6 +4319,9 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
         return NEVER
     elseif is_unseen && has_no_pass(checker, loop)
         element = make_union_type(names, Int[])
+    elseif is_unseen && length(checker.error_nodes) == count && length(checker.obstacles) == 0 && !checker.has_unknown_types && length(checker.never_calls) == never_count && checker.program.worker.round.number != 0
+        # A later round can give `iterate` the result with the elements. Without one, the list is a `Union{}[]`, as in Julia.
+        element = make_union_type(names, Int[])
     elseif is_unseen && length(checker.error_nodes) == count && length(checker.obstacles) == 0 && !checker.has_unknown_types && length(checker.never_calls) == never_count
         add_check_error!(checker, node, "no pass of this list gives an element; write the type of the elements before the `[`, as in `Int[x + 1 for x in items]`")
     elseif found != 0 && !is_function_type(names, found) && !is_exact_type(program, found) && !is_empty_union(names, found)

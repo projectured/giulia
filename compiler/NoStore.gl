@@ -191,3 +191,7 @@ function find_last_key(bound::BoundProgram, group::Int)
     end
     return last
 end
+
+# A note of the probe.
+function write_note(text::String)
+end
