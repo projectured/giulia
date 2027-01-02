@@ -50,7 +50,7 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   it is an *open use*. It gets its number when the compiler knows the struct of its object after a later edit. The binder keeps the definitions with an open use by the name of the field, so
   `giulia uses main Label.size` finds those that can mean this field ([decision 184](../../design/architecture-decisions.md#184-a-check-says-which-open-uses-can-mean-a-field)).
 - **What an agent sees** has names. A name has its number, as in `wrap₄₁₂`, only when the name alone does not lead back to the same thing: more than one
-  thing has it, a variable hides it, the object of a field has another type, or the thing is deleted. An agent can always write the number. No long number
+  thing has it, a variable hides it, the object of a field has another type, an error hides the type of this object, or the thing is deleted. An agent can always write the number. No long number
   is in an answer.
 - **A use needs the name and the number of one thing.** `warp₄₁₂` is an error when 412 is `wrap`. In a definition, another name before the number is a new name.
 - **The numbers of a store** come from one counter, so no two things of a store have the same one, and the number of a thing stays. Two stores can give one
