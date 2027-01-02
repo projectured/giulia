@@ -156,6 +156,7 @@ A request takes effect completely, or not at all. So the merge of a request refu
 | one changed the name or the place of a thing, the other one deleted it | the thing stays deleted | refused |
 | one deleted a function, a struct or a group, the other one put something into it | it stays | refused |
 | a use got its thing by itself, because now one thing has the name | no change | no change |
+| a use got its thing by itself on one side, and the other side edited the definition | the edit holds, and the use has this thing | the same |
 | both did this for one use, and each side has another thing with the name | refused | refused |
 
 **A decision about a method means the method with the conflict.** One branch can bring a struct back whose name is open in a method of the other branch. In the merge, this method can then have the types of another method of the function. A delete in the decision takes the method with the conflict away. A text for it is refused, because a function can not have two methods with the same types.

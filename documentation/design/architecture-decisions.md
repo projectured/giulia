@@ -201,7 +201,8 @@ last common programs than the rest ([decision 134](#134-a-small-merge-notes-an-o
   case.
 - **Cost:** a merge can ask for a resolution that is not necessary.
 - **No change of a side:** a use that got its thing by itself, because one thing has the name now. Nobody asked for it, so it gives no conflict. When the use got one
-  thing on one side and another one on the other side, it is a conflict, because the merge can not know which one it means.
+  thing on one side and another one on the other side, it is a conflict, because the merge can not know which one it means. When only one side edited the definition, its text gets the things that
+  the other side gave to the open names. Otherwise `List{Part}()` stayed open when the other side brought the struct `List` and gave `Part` the name `List` too.
 - **Both versions of a conflict have the names of the merged program.** An agent can change one of them and send it back.
 - **Shown by:** [MergeTest.jl](../../test/MergeTest.jl), and 100,000 random steps in which a second description of the rules gave the same versions and the same
   conflicts.

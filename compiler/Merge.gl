@@ -540,7 +540,7 @@ function choose_content!(merge::Merge, item::Int)
     has_source_edit = !has_only_new_things(merge, item, source, true)
     has_target_edit = !has_only_new_things(merge, item, target, false)
     if !has_source_edit && has_target_edit
-        return target
+        return give_new_things(merge, item, target, source, true)
     elseif has_source_edit == has_target_edit
         joined = ""
         if !has_source_edit
@@ -554,7 +554,7 @@ function choose_content!(merge::Merge, item::Int)
             return target
         end
     end
-    return take_source_content!(merge, item, source, target)
+    return take_source_content!(merge, item, give_new_things(merge, item, source, target, false), target)
 end
 
 # The content of the source, for a thing that the target did not edit. A function, a type, a call of a macro or a group that the source deleted stays here, and
@@ -616,7 +616,8 @@ end
 
 # Give the open names in the uses of a definition the things that another version of it has. `is_source` says whose version it is. A type can have more
 # than one use, and they are beside each other. Their count and their order can differ from those of the other version: a union sorts its members, and
-# an open name can get a thing that the type has already. So the types are compared one by one, and not the uses.
+# an open name can get a thing that the type has already. So the types are compared one by one, and not the uses. Two things of the other version can have
+# the name, as in `C{C}()` after a rename. The open name then gets one that stands there more times than here.
 function bind_to_version!(merge::Merge, uses::Vector{Use}, others::Vector{Use}, is_source::Bool)
     names = merge.bound.program.names
     start = 1
@@ -627,17 +628,33 @@ function bind_to_version!(merge::Merge, uses::Vector{Use}, others::Vector{Use}, 
         for index in start:stop
             open_name = get_used_name(names, uses[index])
             if is_open_name(names, open_name)
+                chosen = 0
                 for place in other_start:other_stop
                     name = get_used_name(names, others[place])
-                    if !is_open_name(names, name) && get_side_name(merge, name, is_source) == get_text(names, open_name)
-                        set_used_name!(names, uses[index], name)
+                    if !is_open_name(names, name) && get_side_name(merge, name, is_source) == get_text(names, open_name) &&
+                       (chosen == 0 || count_used_name(names, uses, start, stop, chosen) >= count_used_name(names, others, other_start, other_stop, chosen))
+                        chosen = name
                     end
+                end
+                if chosen != 0
+                    set_used_name!(names, uses[index], chosen)
                 end
             end
         end
         start = stop + 1
         other_start = other_stop + 1
     end
+end
+
+# How many of the uses from `start` to `stop` have a name.
+function count_used_name(names::TextTable, uses::Vector{Use}, start::Int, stop::Int, name::Int)
+    count = 0
+    for index in start:stop
+        if get_used_name(names, uses[index]) == name
+            count = count + 1
+        end
+    end
+    return count
 end
 
 # The last use of the node that has the use at `start`.
@@ -664,6 +681,47 @@ function get_side_name(merge::Merge, number::Int, is_source::Bool)
         end
     end
     return get_thing_name(merge.bound, index)
+end
+
+# The content of the side that edited it, whose open names get the things that the other side gave them. Without this, two things with the name in the merged program leave the name open.
+# `is_source` says whether the other side is the source. The other side only gave things to open names, or it has no content.
+function give_new_things(merge::Merge, item::Int, content::String, other::String, is_source::Bool)
+    base = get_version(merge, item, 1, PART_CONTENT)
+    if content == "" || other == "" || base == "" || is_group_content(content)
+        return content
+    end
+    bound = merge.bound
+    names = bound.program.names
+    definition = read_content_text(bound, content)
+    others = collect_uses(names, read_content_text(bound, other).tree)
+    olds = collect_uses(names, read_content_text(bound, base).tree)
+    for use in collect_uses(names, definition.tree)
+        open_name = get_used_name(names, use)
+        if is_open_name(names, open_name)
+            given = find_given_thing(merge, get_text(names, open_name), others, olds, is_source)
+            if given != 0
+                set_used_name!(names, use, given)
+            end
+        end
+    end
+    return print_content(names, definition.tree, definition.notes)
+end
+
+# The only thing with a name that stands in the uses of a side more times than in those of the base, or 0.
+function find_given_thing(merge::Merge, text::String, uses::Vector{Use}, olds::Vector{Use}, is_source::Bool)
+    names = merge.bound.program.names
+    found = 0
+    for use in uses
+        name = get_used_name(names, use)
+        if name != found && !is_open_name(names, name) && get_side_name(merge, name, is_source) == text &&
+           count_used_name(names, uses, 1, length(uses), name) > count_used_name(names, olds, 1, length(olds), name)
+            if found != 0
+                return 0
+            end
+            found = name
+        end
+    end
+    return found
 end
 
 # A content with the things that both sides have for its open names, or "" when one use has two things.
