@@ -1,7 +1,7 @@
 # The project gets a new name
 
 > **Status (2027-01-02):** the owner decided the name and the ending, and step 2 is in work on the branch `one-script-renames-the-project`.
-> The near tests passed with the old and with the new name, and so did a trial of the new seed with `CloneTest`. The seven `Server…ProgramTest` files and the complete exact measures did not run with the new name yet.
+> The near tests passed with the old and with the new name, and so did a trial of the new seed with `CloneTest`. The seven `Server…ProgramTest` files and the other groups of the exact measures did not run with the new name yet.
 > The name (decision 431), exact words: "I'd like to start an agent with the project rename plan, it's mostly automated. I accept the planned name Leia (leia)".
 > The ending (decision 432), exact words: "use .leia".
 > The land of step 3, each push and the rename on GitHub need a word of the owner.
@@ -262,6 +262,9 @@ It ran on 2027-01-02 in a fresh clone with the script and the patch, in a job wi
 **One fault came up beside it.** The exact measures compile the source of the old commit 2bb1785, and after the script they looked for files with the new ending there. The near tests and GitHub do not run these
 measures. `test/run-measures.jl` finds the files of this commit with any ending now. The probe `conditions-of-50-methods.jl` reads files of an old commit by their ending too. Its work is done, so it
 stays as it is.
+
+**The new name changes almost no measure.** The group `executables` of the exact measures ran with both names on the same commit. Of its 17 rows that are no time, the largest difference is 0.13 %: 296,077,350
+instructions became 296,455,778 for a build without an edit. The compiler as a file has 64 bytes more.
 
 ## 9. The day of the rename
 
