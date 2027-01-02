@@ -170,6 +170,7 @@ GeneralConditionTest	10
 GeneratorErrorTest	40
 GeneratorPairTest	109
 GeneratorTest	115
+GeneratorTextTest	40
 GeneratorValueTest	78
 GitBranchTest	24
 GraphemeTest	65
