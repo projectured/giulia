@@ -378,7 +378,7 @@ function sort_method_blocks(text)
                  for (side, relation) in enumerate(relations) for (place, method) in enumerate(methods)]
         return join([lines; codes; join(sort(replace.(words[begin:(end - length(rows))], r"\$\d+" => "\$")), ' ')], '\n')
     end)
-    text = replace(text, r"\d+:(?=; the methods that can fit )" => "\n", r"(?<=\))(?=\d+:\w)" => "\n")
+    text = replace(text, r"\d+:(?=; the methods that can fit )" => "\n", r"(?<=[)}])(?=\d+:\w)" => "\n")
     return join(split(text, '\n'; keepempty = false), '\n')
 end
 
