@@ -3,7 +3,7 @@
 #
 # After each edit of the own method, stock Julia says what each form gives, and the list of the blocked tests has exactly the forms that can reach an error.
 
-load_helpers("InstanceUse", "NamedProgram", "NewServerUse", "ServerUse", "OwnMethodForms")
+load_helpers("InstanceUse", "LanguageRun", "NamedProgram", "NewServerUse", "ServerUse", "OwnMethodForms")
 
 # The own `hash` gives each `Label` one hash, so each own equality keeps the rule that equal values have one hash.
 const LABEL_HASH = "function Base.hash(value::Label, seed::UInt64)\n    return hash(1, seed)\nend\n"
@@ -345,5 +345,98 @@ end
         @test find_problems() == []
         ask("delete", "iterate(Shelf, Int)", "--all")
         @test sort(find_problems()) == without
+    end
+end
+
+# The compiler makes no tree for a comparison when no value of the program can reach it, and the run process then compares each struct itself. So a value of the program must never come to such a
+# code, also when its struct is newer than the code.
+const COMPARED_NAMES = ["==", "!=", "<", "<=", ">", ">=", "isequal"]
+const COMPARED_FORMS = ["open" => "first, second", "left" => "first, second::Int", "right" => "first::Int, second", "missing" => "first::Union{Missing,Int}, second::Union{Missing,Int}",
+                        "nothing" => "first::Union{Nothing,Int}, second::Union{Nothing,Int}", "fault" => "first::Union{ErrorException,Int}, second::Union{ErrorException,Int}",
+                        "half" => "first, second::Union{Nothing,Int}", "real" => "first::Union{Nothing,Real}, second::Union{Nothing,Real}"]
+const COMPARISON_PROGRAM = """
+    function hide(value)::Any
+        return Any[value][1]
+    end
+
+    function catch_call(run)::String
+        try
+            return string(run())
+        catch exception
+            return string(typeof(exception))
+        end
+    end
+
+    """ * join("function compare_$(form)_$index($parameters)\n    return $(name == "isequal" ? "isequal(first, second)" : "first $name second")\nend\n\n" for (form, parameters) in COMPARED_FORMS for (index, name) in enumerate(COMPARED_NAMES))
+
+"The structs of the program with their own comparisons. `<` holds when the sizes do so for `sign`."
+write_own_comparisons(sign) = """
+    struct Label
+        size::Int
+    end
+
+    struct Money <: Real
+        size::Int
+    end
+
+    function Base.:(==)(first::Label, second::Label)
+        return first.size % 10 == second.size % 10
+    end
+
+    function Base.:(==)(first::Label, second::Int)
+        return first.size $sign second
+    end
+
+    function Base.:(==)(first::Int, second::Label)
+        return first $sign second.size
+    end
+
+    function Base.isless(first::Label, second::Label)
+        return first.size $sign second.size
+    end
+
+    function Base.isless(first::Label, second::Int)
+        return first.size $sign second
+    end
+
+    function Base.isless(first::Int, second::Label)
+        return first $sign second.size
+    end
+
+    function Base.:(==)(first::Money, second::Money)
+        return first.size % 10 == second.size % 10
+    end
+
+    function Base.:<(first::Money, second::Money)
+        return first.size $sign second.size
+    end
+
+    function Base.:<=(first::Money, second::Money)
+        return first.size $sign second.size + 1
+    end
+
+    """
+
+"A test for each form and for each pair of values of `pairs`, which makes all comparisons. Stock Julia says what they give."
+function write_compared_tests(program, pairs, start)
+    julia_module = define_in_julia(program)
+    calls = ["string($(join(("catch_call(() -> compare_$(form)_$index(hide($first), hide($second)))" for index in eachindex(COMPARED_NAMES)), ", \" \", ")))" for (form, _) in COMPARED_FORMS for (first, second) in pairs]
+    return join("function test_$(start)_$index()\n    return $call == $(repr(Base.invokelatest(Core.eval, julia_module, Meta.parse(call))))\nend\n\n" for (index, call) in enumerate(calls))
+end
+
+@testset "an own comparison of a struct that an edit adds wins in each code from before the edit" begin
+    numbers = write_compared_tests(COMPARISON_PROGRAM, ["1" => "2", "2" => "2", "3" => "2"], "number")
+    pairs = ["Label(1)" => "Label(11)", "Label(3)" => "Label(2)", "Label(1)" => "1", "2" => "Label(1)", "Money(1)" => "Money(11)", "Money(3)" => "Money(2)", "nothing" => "Label(1)"]
+    with_both_servers() do ask
+        find_problems() = [problem["test"] => problem["outcome"] for problem in first(read_json_value(ask("test", "--all")))["problems"]]
+        ask("set", "--whole", "--all"; input = "# group main.gl\n" * COMPARISON_PROGRAM * numbers)
+        @test find_problems() == []
+        for sign in (">", "<")
+            own = write_own_comparisons(sign)
+            ask("set", "--whole", "--all"; input = "# group main.gl\n" * COMPARISON_PROGRAM * numbers * own * write_compared_tests(COMPARISON_PROGRAM * own, pairs, "own"))
+            @test find_problems() == []
+        end
+        ask("set", "--whole", "--all"; input = "# group main.gl\n" * COMPARISON_PROGRAM * numbers)
+        @test find_problems() == []
     end
 end
