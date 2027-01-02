@@ -666,8 +666,8 @@ means a thing is the long number of this thing. The compiler gets this text.
   know that this is no change.
 - **The long numbers are random,** with 10 characters, so two stores do not give one to two things. But the long number of a group comes from its
   name. So two branches that make a group with one name make the same group.
-- **An answer about a program has long numbers too,** also in its errors, and the server writes the names when an agent reads it. Three facts still come from a
-  name: if the program has the thing, if the name is that of a test, and if it is that of a type for which Julia has more constructors, such as `Set`.
+- **An answer about a program has long numbers too,** also in its errors, and the server writes the names when an agent reads it. Four facts still come from a
+  name: if the program has the thing, if the name is that of a test, if it is `map`, and if it is that of a type for which Julia has more constructors, such as `Set`.
   `ASK_NAME_ROLE` gives only these. So a new name makes the compiler check no function again, unless one of these facts changes.
 - **In part:** a declaration that a function of C depends only on its arguments is a name (decision 9). A new name of the library ends it, the tests that call the
   function then run again, and their results can be old.

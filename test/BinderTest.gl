@@ -360,6 +360,32 @@ function test_binder_renames_a_struct_and_the_function_of_a_method_inside_it()
     return show_named(bound, "Node") == replace_part(replace_part(text, "struct Raw", "struct Node"), "    Raw(", "    Node(") && show_named(bound, "build(Any)") == "Node.build(size) = new(size)"
 end
 
+# The kinds of the questions that the answer about the tree of a slot read.
+function list_read_kinds(program::Program, slot::Int)
+    ask_tree(program, slot)
+    reads = program.questions[get_question!(program, ASK_TREE, slot)].reads
+    kinds = Int[]
+    place = 1
+    while place < length(reads)
+        push!(kinds, program.questions[reads[place]].kind)
+        place = place + 2
+    end
+    return kinds
+end
+
+# The language has the tree of the call of a type with a value of an open type, and that of a `map` of a tuple with names. It asks what the name says and not for the name. So the tree stays when an
+# edit gives a struct another name.
+function test_tree_of_a_type_call_asks_for_the_role_of_a_name()
+    bound = make_bound_program(make_program())
+    if edit_text!(bound, "struct Item\n    size::Int\nend", false) != ""
+        return false
+    end
+    program = bound.program
+    number = load_thing!(bound, find_things(bound, "Item")[1]).number
+    kinds = list_read_kinds(program, get_number!(program.names, combine_texts(["language ", get_text(program.names, number), "(Any)"])))
+    return has_number(kinds, ASK_NAME_ROLE) && !has_number(kinds, ASK_NAME)
+end
+
 # A text with one other part. The part stands in it.
 function replace_part(text::String, part::String, other::String)
     place = find_part(text, part, 1)
