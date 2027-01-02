@@ -160,6 +160,10 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     arguments = get_argument_types(shown)
     result_type = ask_function_answer(bound, start).result_type
     result = get_text(names, result_type)
+    if result == "Nothing"
+        # A function that ends with `return nothing` gives no byte, as one without a value.
+        result = "nothing"
+    end
     if (arguments != "" && arguments != "Vector{String}") || (result != "Int" && result != "nothing")
         advice = ""
         if is_open_type(program, result_type)

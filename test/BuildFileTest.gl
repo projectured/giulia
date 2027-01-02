@@ -677,6 +677,32 @@ function test_functions_that_start_no_executable()
     return is_missing
 end
 
+# A function that ends with `return nothing` has the result `Nothing`, and one without a `return` has the result `nothing`. Each of them can start an executable.
+function test_start_function_that_returns_nothing()
+    declares(outside_effect)
+    server = make_build_server("""
+        function show_start()
+            println("started")
+            return nothing
+        end
+        function show_end()
+            println("ended")
+        end
+        function show_arguments(arguments::Vector{String})
+            println(length(arguments), " arguments")
+            return nothing
+        end
+        """)
+    build_file(server, "show_start()", "start", String[])
+    check_run([get_built_path(server, "start")], 0, "started\n", "")
+    build_file(server, "show_end()", "end", String[])
+    check_run([get_built_path(server, "end")], 0, "ended\n", "")
+    build_file(server, "show_arguments(Vector{String})", "arguments", String[])
+    check_run([get_built_path(server, "arguments"), "one", "two"], 0, "2 arguments\n", "")
+    end_test_server(server)
+    return true
+end
+
 # ---------------------------------------------------------------------------------------------------------------------------------- the ends of a run
 
 const ENDS_PROGRAM = """
