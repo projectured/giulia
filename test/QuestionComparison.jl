@@ -82,10 +82,25 @@ end
 describe_question(program, number) = (question = program.questions[number]; (question.kind, get_name(program, question)))
 
 """
+The questions of the circle of a question, or none when its answer is in no circle. The first question of a circle reads the others, and each other one reads the first, and each of them can be the
+first. So a read is in the same circle when it reads the question too, or when one of its reads in a circle does.
+"""
+function find_circle(program, number)
+    is_in_circle(number) = program.questions[number].is_in_circle
+    find_reads(number) = filter(is_in_circle, program.questions[number].reads[1:2:end])
+    comes_back(read, number) = number in find_reads(read) || any(other -> number in find_reads(other), find_reads(read))
+    circle = is_in_circle(number) ? [number] : Int[]
+    for member in circle
+        append!(circle, unique(filter(read -> !(read in circle) && comes_back(read, member), find_reads(member))))
+    end
+    return circle
+end
+
+"""
 The answer to each question that the definitions of a program and their code need, and the summary and each fact of each function, with the
 questions that it read. The code needs that of each slot that it calls, and the compiler makes some of them, such as `select f(T)`. The numbers of the
-sets of compiler functions are different in each program, so such a set has the names of its functions. The first question of a circle reads the others, and each other one reads the first
-(`connect_circle!`). Each question of the circle can be the first, so an answer in a circle is here without its reads of other answers in a circle.
+sets of compiler functions are different in each program, so such a set has the names of its functions. The reads inside a circle depend on the order of the questions
+(`connect_circle!`), so an answer in a circle has the members of its circle in their place.
 """
 function collect_answers(questions)
     (; program) = questions
@@ -107,8 +122,8 @@ function collect_answers(questions)
         reads = question.reads[1:2:end]
         answer = question.kind == Compiler.ASK_COMPILER_PARTS ? "" : program.answers.texts[question.answer]
         is_current = Compiler.get_question_state(program, number) == Compiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
-        compared_reads = filter(read -> !(question.is_in_circle && program.questions[read].is_in_circle), reads)
-        answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, compared_reads)))
+        circle = find_circle(program, number)
+        answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, setdiff(reads, circle))), Set(map(describe_read, circle)))
         append!(waiting, reads)
         question.kind in (Compiler.ASK_CODE, Compiler.ASK_DIRECT_CODE) || continue
         for slot in Compiler.read_code(program, answer).slots
