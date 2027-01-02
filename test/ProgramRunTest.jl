@@ -115,9 +115,11 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
                 @test change("2)\nend" => "3)\nend") == """"changed": []"""                                  # `make_state` ran already
                 # The places in memory are the same here, but the values would change their meaning.
                 @test change("position::Int\n    speed" => "speed::Int\n    position") == "\"refused\": \"$OTHER_STATE\""
-                @test change("return 0" => "return false") == """"refused": "advance(State) can not run, because wrap(Int) has an error\""""
-                @test change("function advance(state::State)" => "function advance(state::State)\n    if true\n        return 1\n    end") ==
+                @test change("return 0" => "return missing_name") == """"refused": "advance(State) can not run, because wrap(Int) has an error\""""
+                @test change("function advance(state::State)" => "function advance(state::State)\n    if true\n        return missing_name\n    end") ==
                     """"refused": "advance(State) has an error\""""
+                @test change("function advance(state::State)" => "function advance(state::State)\n    if true\n        return 1\n    end") ==
+                    """"refused": "advance(State) gives Any and not State\""""
                 @test change("    return State(wrap(state.position + state.speed), state.speed)" => "    return state.speed") == """"refused": "advance(State) gives Int and not State\""""
                 @test change(; command = ["delete", "main", "advance(State)"]) == """"refused": "the program has no advance(State)\""""
                 @test change("make_state()\n    return State(0, 2)" => "make_state()\n    return 0") == """"changed": []"""
@@ -297,7 +299,7 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         with_open_server() do server, send
             @test send("run", "main") == (1, "{\"error\": \"the program has no make_state()\"}\n")
             @test send("run", "nobody") == (1, "{\"error\": \"there is no branch nobody\"}\n")
-            send("set", "main"; input = replace(EXAMPLE, "return 0" => "return false"))
+            send("set", "main"; input = replace(EXAMPLE, "return 0" => "return missing_name"))
             @test send("run", "main") == (1, "{\"error\": \"advance(State) can not run, because wrap(Int) has an error\"}\n")
             send("set", "main"; input = EXAMPLE)
             @test all(pause -> contains(last(send("run", "main", pause)), "the pause is a number"), ("x", "-1", "3600001"))
