@@ -102,6 +102,17 @@ function list_loop_values(loop::Node)
     return [values]
 end
 
+# The parts of `[f(x) for x in items if test]` that the closure of the rule has in Julia: all but the values of the outermost loop. `Item[f(x) for x in items]` makes no closure.
+function list_closure_parts(rule::Node)
+    parts = Node[]
+    if rule.children[1].kind == NODE_NONE
+        for index in 2:length(rule.children[2].children)
+            push!(parts, rule.children[2].children[index])
+        end
+    end
+    return parts
+end
+
 # The tuple that each pass of a loop over an `enumerate` or a `zip` makes.
 function get_joined_pass(loop::Node)::Node
     requires(has_joined_values(loop))

@@ -701,17 +701,25 @@ function test_checker_reads_the_limit_of_a_type_parameter()
 end
 
 function test_checker_finds_a_type_parameter_that_a_call_can_leave_without_a_type()
-    lost = "1: a call can leave T without a type, and this place uses it"
-    return find_first_wrong_own_error([
+    lost = "1: a call can leave T without a type, and this place uses it, so the run can stop there; `@isdefined(T)` says whether it has one"
+    cases = [
         OwnErrorCase("function f(item::Union{Nothing,T}) where {T} return T[] end", "f(Any)", lost),
         OwnErrorCase("function f(items::Vector{Union{Nothing,T}}) where {T} return T[] end", "f(Vector{Union{Nothing,#1}})", lost),
         OwnErrorCase("function f(items::Vector{Union{Nothing,Vector{T}}}) where {T} return T[] end", "f(Vector{Union{Nothing,Vector{#1}}})", ""),
         OwnErrorCase("function f(item::Union{Nothing,T}) where {T} return item end", "f(Any)", ""),
+        OwnErrorCase("function f(item::Union{Nothing,T}) where {T} return @isdefined(T) ? T : Int end", "f(Any)", ""),
         OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end", "f(Type{Union{Nothing,#1}})", lost),
         # A second method takes exactly the calls that give T no type.
         OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end\nfunction f(::Type{Nothing}) return Int end", "f(Type{Union{Nothing,#1}})", ""),
-        OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end\nfunction f(::Type{Int}) return Int end", "f(Type{Union{Nothing,#1}})", lost),
-        # The method itself is no second method for a T that only a keyword names.
+        OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end\nfunction f(::Type{Int}) return Int end", "f(Type{Union{Nothing,#1}})", lost)]
+    for entry in cases
+        text = combine_texts([make_generic_definitions(), entry.text])
+        if find_errors_of_slot(text, entry.slot) != "" || find_warnings_of_slot(text, entry.slot) != entry.errors
+            return false
+        end
+    end
+    return find_first_wrong_own_error([
+        # The method itself is no second method for a T that only a keyword names. Julia gives T a type there, so this is an error.
         OwnErrorCase("function f(item::Int; size::T = 1) where {T} return T[] end", "f(Int)",
                      "1: the value of a keyword gives T no type in the language yet, so name T in the type of an argument before the `;`")]) == ""
 end

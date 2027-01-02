@@ -202,10 +202,10 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **A method has one slot, also when it has type parameters.** `f(a::Item)` and `f(a::A) where {A<:Item}` accept the same calls, so they are one method with the slot `f(Item)`. A parameter
   that a type of the text can not replace gets a number: `f(a::A, b::A) where {A<:Item}` has the slot `f(#1<:Item, #1)`, and a command can name the method by it.
 - **A call finds the types as Julia does.** `f(a::T, b::T)` needs two values of one type, and `f(a::Vector{<:Tuple{T,T}})` takes no `[(1, "a")]`. A limit can use another type parameter. `T` gets a type from
-  `Vector{Box{<:Vector{T}}}`, and none from `Vector{Box{<:T}}` alone. A type parameter that no value gives a type is an error at its use in the method. A method without such a use runs: `pick(value::Union{Nothing,T}) where {T}` takes `nothing`, and the type of `value` is then `Nothing`. A second method can also take exactly these calls. So
+  `Vector{Box{<:Vector{T}}}`, and none from `Vector{Box{<:T}}` alone. A call can leave a type parameter without a type: `pick(value::Union{Nothing,T}) where {T}` takes `nothing`, and the type of `value` is then `Nothing`. As in Julia, only a use of `T` in the run of such a call throws the exception ``UndefVarError: `T` not defined in static parameter matching``, and a closure that names `T` throws it where the method makes the closure. The edit gives a warning at the first use, and a method that asks `@isdefined(T)` gets none. A second method can also take exactly these calls. So
   `find_rest(::Type{Union{Missing,T}}) where {T}` can use `T` when the program has the method `find_rest(::Type{Missing})`. The same rule holds for a `T` with a limit, such as `T<:Item`. Julia
   gives this `T` the type `Union{}` for the call `find_rest(Missing)`, because no other type fits the limit. The value of a keyword gives no type yet. A list can be empty, so
-  `Object(pairs::Pair{K,V}...) where {K,V}` with `Object{K,V}(…)` in its body has this error, also when a method `Object()` takes the call without arguments. The way out is a first argument that gives the types:
+  `Object(pairs::Pair{K,V}...) where {K,V}` with `Object{K,V}(…)` in its body has this warning, also when a method `Object()` takes the call without arguments. A first argument that gives the types takes it away:
   `Object(pair::Pair{K,V}, pairs::Pair{K,V}...) where {K,V}`.
 - **The limit of a struct is a part of the type without braces.** For `struct Amount{T<:Real}`, `f(a::Amount)` accepts fewer types than `f(a::Amount{<:Number})`, as in Julia. So a call with an `Amount{Int}` goes to
   the first one.
@@ -322,7 +322,7 @@ end
 - **A computed number is no part of a type.** `Point{N + 1,T}` is refused.
 - **`NTuple{N,T}` is a tuple with `N` parts of the type `T`.** `Vararg{T,N}` at the end of a `Tuple` is the same for the last parts. For `()`, no value gives `T` a type. So a method with `f(parts::NTuple{N,T}) where {N,T}` can use `N`, and the checker
   refuses each use of `T` in it. A second argument, such as `point::Point{N,T}`, gives `T` its type.
-- **A call that leaves a type parameter without a type makes no struct.** `Point(())` is an error of the call, where Julia throws an `UndefVarError`. Write `Point{0,Int}(())`.
+- **A call that leaves a type parameter without a type makes no struct.** `Point(())` throws an `UndefVarError` in the run, as in Julia, and the edit gives a warning. Write `Point{0,Int}(())`.
 - **A limit takes a number only through `Any`.** `Tag{3}` fits `Tag{<:Any}` and `Tag`, and not `Tag{<:Real}`, as in Julia. For `f(x::Tag{<:T}, y::T) where {T}` and `Tag{3}`, `T` is `Any`. The run stops when only it knows such a value. A method such as
   `f(x::Tag{<:T}) where {T}` is an error of the call with `Tag{3}`, because `T` is then the number itself.
 - **A number at the place of a type has no meaning.** Such places are `x::K`, `Box{K}(1)` and `Vector{K}(undef, 2)`. The run ends with a message for a `Tag{3}`, and no `catch` takes this end. Julia throws an exception there. The questions about a type, such as `nameof(K)`,
@@ -529,7 +529,7 @@ sizes .* 2 .+ 1                      # one loop, which makes one list
 - **The shapes must fit.** A list with one element gives it for each place, and so does a matrix with one row or one column. Else the call throws a `DimensionMismatch`.
 - **The result** is a new list, a tuple when each value is a tuple or a single value, a matrix when one is a matrix, and one value when no value has elements. When each element is a `Bool`, it is a `BitVector` or a `BitMatrix`. The type of the elements is
   the one of a [list from a rule](#a-list-from-a-rule).
-- **Ranges stay ranges** for `.+` and `.-` with an `Int`, as `(1:3) .+ 1`, which is `2:4`. Some other operations with a range and a number, as `(1:3) .* 2` and `(1:3) .+ 0.5`, give a range in Julia that the language has not yet. There the run stops with this
+- **Ranges stay ranges** for `.+` and `.-` with an `Int`, as `(1:3) .+ 1`, which is `2:4`. A range with the step 1 and a number can also have other types of whole numbers: `(0x01:0x02) .+ 0x03` is `0x04:0x05`. Some other operations with a range and a number, as `(1:3) .* 2` and `(1:3) .+ 0.5`, give a range in Julia that the language has not yet. There the run stops with this
   reason; write `collect(1:3) .* 2`. When a variable or another value is the operator, as in `operation.(1:2, 4)` with `operation = +`, the result is the list `[5, 6]`, and Julia gives the range `5:6`. The elements are
   the same, and `==` says so.
 - **An operator can have another count of values,** in parentheses: `(+).(a, b, c)` adds the elements of three lists, as `a .+ b .+ c`, but for a range it gives a list, as in Julia. `(==).(names)` gives the function `==(name)` for each name.
@@ -800,7 +800,9 @@ In plain Julia, the line of a function, such as `keeps(area, Algorithm)`, must s
 | a memory of its own for a block | `run_in_arena() do … end`, `make_beside(owner) do … end`, `place_beside(owner, value)`, `search_arena()`, `set_search_limit!(size)` ([below](#open-arenas)) |
 
 A call of C takes and gives only numbers, `Bool` and addresses. An argument with the type `Ptr{T}` takes an address of each type and an array of
-numbers, of addresses or of plain structs. A `Ptr{UInt8}` and a `Ptr{Int8}` also take a text. A `Ptr{S}` and a `Ptr{Cvoid}` take a `Ref{S}` of [the library](../library/library.md#ref),
+numbers, of addresses or of plain structs. A `Ptr{UInt8}` and a `Ptr{Int8}` also take a text. A text that is no `String`, such as a `SubString{String}`, becomes one with a call of `String` before
+the call of C. So C gets a copy of a part, with a zero byte behind it. Julia gives C the address of the part in the whole text, and there the other bytes of the text stand behind it.
+A `Ptr{S}` and a `Ptr{Cvoid}` take a `Ref{S}` of [the library](../library/library.md#ref),
 when `S` is a number, an address or a plain struct. This is the rule of Julia. C gets a struct only by its address, so a program gives C a `Ref` or an array:
 
 ```julia
@@ -885,7 +887,8 @@ a literal. Each step runs in the order of Julia:
 ### The numbers with another base
 
 `0x1f` has the base 16, `0b101` the base 2 and `0o17` the base 8. The number has the smallest type with a place for each digit, also for a 0 at the start, as in Julia: `0x1f` is a `UInt8`, and `0x001f` is a `UInt16`. A
-number of more than 64 bits is an error, and so is a float with the base 16, such as `0x1p3`. A constant can have such a number too, as `const MASK = 0xff`. Its value is that of the call `UInt8(255)`.
+number of more than 64 bits is an error, and so is a float with the base 16, such as `0x1p3`. A constant can have such a number too, as `const MASK = 0xff`. Its value is that of the call `UInt8(255)`. As in Julia, a `+` directly before the
+number is a part of it, and `-0x1f` is the minus before the number. This counts for a macro, which gets `+0x1f` as the number and `-0x1f` as a call.
 
 ### The product without a sign
 
@@ -898,7 +901,7 @@ A mark says something to the compiler of Julia. Giulia keeps it in the text and 
 
 | Mark | Place |
 | --- | --- |
-| `@inline`, `@inbounds` | right before a statement or a value, in the same line, as in `@inbounds return items[1]`, `total + @inbounds(items[1])` and `@inbounds begin` … `end` |
+| `@inline`, `@inbounds` | right before a statement or a value, in the same line, as in `@inbounds return items[1]`, `total + @inbounds(items[1])`, `@inbounds(items[1] = 2)` and `@inbounds begin` … `end` |
 | `@inline`, `Base.@propagate_inbounds` | right before a method |
 | `@simd`, `@simd ivdep` | right before a `for` with one name and without a `break` or a `continue`, also after `@inbounds` |
 | `@nospecialize(x::Type)`, `@nospecialize x` | an argument of a method |
@@ -1297,7 +1300,8 @@ end
 - **The flags are the letters of `Regex(text, flags)`:** `i`, `m`, `s` and `x`. The text of a change has no flags.
 - **A wrong pattern is known at the edit.** Only the library can say that `r"[a-z"` is wrong, so a process of the tests reads each new pattern one time ([PatternCheck.gl](../../../server/PatternCheck.gl)). The answer of the edit has
   the literal in [`wrong_patterns`](../../guide/command-reference.md#faults-and-warnings), and `giulia build` refuses the program. In Julia, the macro `@r_str` throws the same reason when it reads the file.
-- **A literal has one line.** Two forms of Julia are not in the language: a pattern between `"""` and one with a new line in it. Write `\n` for a new line.
+- **A literal can have more than one line,** also between `"""`, as in Julia. Then the lines lose their common spaces, and the printer gives them the spaces of their place. With the flag `x` the
+  pattern can have spaces and comments of its own. A carriage return in the text is a new line, as in Julia. Directly behind a `\` it is an error: write `\r` for it.
 - **The other texts with a name before them,** such as `raw"…"` and `b"…"`, are not in the language.
 
 ## A print
@@ -1607,6 +1611,8 @@ end
 
 - **An index can be a statement when it calls a method,** as in `request[]` and `page.width > 1 && page.request[]`, because the method can do something. An `items[1]` whose element the language
   computes does nothing, so it is an error there: "nothing uses this value; write `return` before it, or give it to a variable". Julia takes it.
+- **Each other value alone in a line is an error too,** such as `a + 1`, and also a field such as `page.width`, where a method `getproperty` of the program could do something
+  ([decision 392](../../design/architecture-decisions.md#392-a-value-alone-in-a-line-is-an-error)). Write `width = page.width` for such a read.
 - **No method takes a call that the language computes.** So no edit changes what `1 + 2` or `values[1]` means. A method that takes only structs and abstract types of the program at one place or more always fits this rule.
   `Base.length(x::Any)`, `Base.length(x::Vector{Color})` and `Base.length(x::Union{Nothing, String})` are refused.
 - **A method can take values of the language when the language computes nothing for them**
@@ -3631,7 +3637,7 @@ end
 | ``the code of a value in a command has no backtick; …`` | a command in `$(…)` of a command |
 | ``write one `\` before a backtick in a command`` | another count of `\` there, because Julia reads them in another way |
 | ``a command has one backtick on each side`` | a command between three backticks |
-| ``write a pattern in one line between two `"`, …`` | `r"""a"""`, or a new line in a pattern |
+| ``the text of a pattern holds no byte 0, …`` | a pattern with this byte in it, or with a `\` at the end of a line that ends with a carriage return |
 | ``the flags of a pattern are letters behind the text, …``, ``the text of a change, such as `s"\1"`, has no flags`` | `r"a"I`, `r"a"2`, `s"a"i` |
 | ``write a pattern as `r"[a-z]+"i` for `r_str` ``, ``write the text of a change as `s"\1"` for `s_str` `` | a call of the function of a literal |
 | ``a pattern needs the method `Base.r_str(pattern::String, flags::String)`, …`` | a literal in a program without the library |
@@ -3664,7 +3670,7 @@ end
 | ``write `test ? value : other` with a space before and after the `?` and the `:` `` | `a? b : c` and `a ? b: c`, which Julia refuses too |
 | ``the `:` of a `?` is missing`` | `a ? b` |
 | ``one path gives Int, the other one gives String; …`` | `size = many ? 1 : "a"` |
-| ``nothing uses this value; write `return` before it, or give it to a variable`` | `a + 1` in a line of its own, and `items[1]` there when it calls no method of the program |
+| ``nothing uses this value; write `return` before it, or give it to a variable`` | `a + 1` or `page.width` in a line of its own, and `items[1]` there when it calls no method of the program |
 | ``no path comes to the end of this block, so it gives no value`` | `x = begin … return 1 end`: the assignment never gets a value |
 | ``this can never run, because no path before it continues`` | a statement behind a `return`, a `break`, a `@goto` or a throw, also in a block with a value; behind a `@label` with a jump, a path starts again |
 | ``the function has no label again``, ``the function has another label again`` | a `@goto` without its `@label`, and two labels with one name |
@@ -3742,8 +3748,6 @@ end
 | ``area is no type, so nothing stands in braces behind the name of its method`` | `function area{T}(x) where {T}` |
 | ``` `new` needs a type for each type parameter of Box, as in `new{T}(value)` ``` | `new(value)` in a method `Box(…)` of `struct Box{T}` |
 | ``` `new` leaves the field text of Row without a value, which only a `mutable struct` permits``` | `new(1)` for `struct Row` with the fields `size::Int` and `text::String` |
-| ``a call can leave T without a type, and this place uses it`` | `T` in the body, when no argument gives it a type and the method does not ask `@isdefined(T)` |
-| ``the call leaves T without a type, and this place uses it`` | the same in a method that asks, for a call such as `f(nothing)`; a run that comes to the call stops |
 | ``the value of a keyword gives T no type in the language yet, so name T in the type of an argument before the `;` `` | a type parameter that only a keyword names |
 | ``with T = Label: …`` | an error of the method that only the code for this type has, such as a wrong `declares` |
 | ``get_largest(Vector{T}) with T = Label, line 5: …, so the run stops there`` | a warning: this call leads to a place where the type does not fit |
@@ -3760,7 +3764,6 @@ end
 | ``K is a value in braces, as in `Val{K}` or `NTuple{K,Int}`, and no type`` | the type parameter of a value at the place of a type, such as `x::K` |
 | ``Point{Int,Int} has no value: the count of the parts of a tuple is Int, and no whole number from 0 to 100`` | the call of a struct whose field has a wrong count of parts |
 | ``Box{3} has no value: 3 is a value in braces, and no type`` | the call of a struct whose field has a number as its type |
-| ``the values give T of Point no type, so write the type in braces behind Point`` | `Point(())`, and `Holder(nothing)` for a field `value::Union{Nothing,T}` |
 | ``a symbol in the braces of `Val` has no comma, no brace, no quote, …`` | `Val{Symbol("a,b")}` |
 | ``write `Val{:dark}()` without a value, or `Val(name)` with one`` | `Val{:dark}(x)` |
 | ``write each type in the braces here, and not a limit such as `<:Item` `` | `<:Item` in the braces of a supertype or of a call |
@@ -4232,7 +4235,6 @@ end
 - [`test ? 1 : "a"`](#a-block-with-a-value) is refused, where Julia gives the value of the path with its own type.
 - Two `local` with one name in one block, and a `local` with the name of a variable that has a value there, are refused. Julia takes the first form, and the second one in some places.
 - A closure can not stand before the `local` of its variable in the same block, which Julia takes.
-- A use of a type parameter that a call leaves without a type is an error of this call, where Julia throws an `UndefVarError`. `@isdefined(T)` keeps a use away from such a call.
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its
   number, so `'\xc3\xa9'` is refused. Julia reads all of them.
 - The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.

@@ -16,21 +16,30 @@ function check_general_method(program::Program, slot::Int, tree::Node)
     names = program.names
     parameters = get_type_parameters(tree)
     lost_nodes = Node[]
-    lost_messages = String[]
+    lost_names = Int[]
     signature = MethodSignature(add_called_type(names, list_node_names(list_argument_nodes(tree)), find_made_type(names, tree)), parameters)
     for index in 1:length(parameters)
         if !is_always_found(names, signature, index) && !has_method_for_rest(program, find_function_name(program, slot), signature, index)
             use = find_parameter_use(names, tree, parameters[index].name)
             if use.kind != NODE_NONE
                 push!(lost_nodes, use)
-                push!(lost_messages, describe_lost_parameter(names, tree, parameters[index].name))
+                push!(lost_names, parameters[index].name)
             end
         end
     end
     put_unknown_types!(program, tree)
     checker = check_tree(program, slot, tree, false, true)
     for index in 1:length(lost_nodes)
-        insert_check_error!(checker, lost_nodes[index], lost_messages[index])
+        if gives_type_by_keyword(names, tree, lost_names[index])
+            name = get_text(names, lost_names[index])
+            insert_check_error!(checker, lost_nodes[index], combine_texts(["the value of a keyword gives ", name, " no type in the language yet, so name ", name,
+                " in the type of an argument before the `;`"]))
+        else
+            # As in Julia, only a call that leaves the type parameter without a type stops, at the place that uses it.
+            name = get_text(names, lost_names[index])
+            add_ordered_warning!(checker, lost_nodes[index].number, combine_texts(["a call can leave ", name, " without a type, and this place uses it, so the run can stop there; `@isdefined(",
+                name, ")` says whether it has one"]))
+        end
     end
     parameter = find_hidden_braces(program, ask_signature(program, slot))
     if parameter != 0
@@ -103,19 +112,18 @@ function write_general_method(program::Program, slot::Int)
     return write_function_answer(program, answer)
 end
 
-# Why a type parameter can have no type. In Julia the value of a keyword gives its type too.
-function describe_lost_parameter(names::TextTable, tree::Node, parameter::Int)
-    name = get_text(names, parameter)
+# Whether the type of a keyword names a type parameter. In Julia the value of the keyword gives its type then.
+function gives_type_by_keyword(names::TextTable, tree::Node, parameter::Int)
     for argument in tree.children[1].children
         if argument.kind == NODE_KEYWORD && count_uses(names, get_argument(argument).children[1].name, parameter, USE_AT_EACH_PLACE) != 0
-            return combine_texts(["the value of a keyword gives ", name, " no type in the language yet, so name ", name, " in the type of an argument before the `;`"])
+            return true
         end
     end
-    return combine_texts(["a call can leave ", name, " without a type, and this place uses it"])
+    return false
 end
 
 # The first type parameter of a struct that a call of its default constructor leaves without a type, as `Holder(nothing)` leaves `T` of a field `value::Union{Nothing,T}`, or 0.
-# Julia throws an `UndefVarError` for each such call.
+# Each such call throws an `UndefVarError`, as in Julia.
 function find_lost_name(program::Program, constructor::Int, struct_name::Int)
     if !is_exact_slot(program.names, constructor)
         return 0
@@ -133,7 +141,7 @@ end
 function describe_lost_name(names::TextTable, struct_name::Int, parameter::Int)
     name = get_text(names, struct_name)
     lost = get_text(names, parameter)
-    return combine_texts(["the values give ", lost, " of ", name, " no type, so write the type in braces behind ", name])
+    return combine_texts(["the values give ", lost, " of ", name, " no type, and no braces behind ", name, " name it"])
 end
 
 # The answer about an exact code whose method is not valid, or "": the method is the obstacle. While the check of the method waits, the answer is "" too.

@@ -164,7 +164,7 @@ end
 const KNOWN_NUMBER_LIMITS = ("is not in the language yet", "only the run knows whether ", "none of them accepts fewer types")
 # The language changes no tuple and no array into one of another type, as Julia does for `Point{2,Float64}((1, 2))`.
 is_changed_list(message) = contains(message, r"^field \w+ needs .*(Tuple|Vector)\{.*, the value gives (Tuple|Vector)\b")
-const SURE_NUMBER_ERRORS = ("there is no ", " no type, so write the type in braces behind ", " has no value: ", "the value gives ")
+const SURE_NUMBER_ERRORS = ("there is no ", " has no value: ", "the value gives ")
 
 function compare_number_calls(definitions, expressions)
     runs = ["""

@@ -877,8 +877,10 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
         checker = check_passes!(checker)
         drop_unsure_answers!(checker)
     end
-    if runs_exact_code(checker)
+    if !is_request && !has_unknown_types
         add_stop_warnings!(checker, tree.children[3])
+    end
+    if runs_exact_code(checker)
         add_default_warning!(checker, tree.children[3].children)
     end
     add_mixed_warnings!(checker)
@@ -4232,12 +4234,20 @@ function find_list_rule_type!(checker::FunctionChecker, node::Node)
     written = node.children[1]
     loop = node.children[2]
     element = 0
+    lost = find_lost_parameter(checker, node)
+    if lost != 0
+        add_check_error!(checker, node, describe_lost_use(names, lost))
+        return 0
+    elseif written.kind != NODE_NONE && find_first_name(names, written.name, list_lost_parameters(checker)) != 0
+        make_pushed_steps!(names, node, true)
+        return find_steps_type!(checker, node)
+    end
     if written.kind != NODE_NONE
         element = find_type!(checker, written.name, written)
         if element != 0 && !check_inner_union!(checker, element, written)
             element = 0
         elseif element != 0 && is_run_type(checker, element)
-            make_pushed_steps!(names, node)
+            make_pushed_steps!(names, node, find_first_name(names, element, list_unsure_types(program, checker.slot)) != 0)
             return find_steps_type!(checker, node)
         end
     end
@@ -6756,17 +6766,22 @@ function needs_parse_method(program::Program, first::Node, type::Int)
     return type == 0 || first.kind != NODE_NAME || !is_number_type(first.name) && first.name != NAME_BOOL || !is_subtype(program, type, NAME_ABSTRACT_STRING)
 end
 
-# The run process reads the bytes of a `String`. Another text, such as a `SubString{String}`, becomes one in a call of `String` around the value.
+# The run process reads the bytes of a `String`.
 function check_parsed_text!(checker::FunctionChecker, node::Node, type::Int)
     value = node.children[2]
     if type == 0 || type == NAME_STRING || !is_subtype(checker.program, type, NAME_ABSTRACT_STRING)
         check_found_type!(checker, value, type, NAME_STRING, get_text(checker.program.names, node.name))
         return
     end
-    text = make_inner_node(value, NODE_CALL, NAME_STRING, [value])
-    keep_call_type!(text, find_selected_type!(checker, text, [type]))
-    node.children[2] = text
+    change_to_string!(checker, node, 2, type)
     return
+end
+
+# Put a call of `String` around a child of a node that is another text, such as a `SubString{String}`, and return the type of the call, or 0 when it has none.
+function change_to_string!(checker::FunctionChecker, node::Node, index::Int, type::Int)
+    text = make_inner_node(node.children[index], NODE_CALL, NAME_STRING, [node.children[index]])
+    node.children[index] = text
+    return keep_call_type!(text, find_selected_type!(checker, text, [type]))
 end
 
 # The number of the bits of a `primitive type` of the program, or 0 for each other type.
@@ -6916,8 +6931,12 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
             lost = find_lost_name(program, method, made)
             # A field with a type that is not in the language takes each value and gives no type, so the definition of the struct is then the obstacle.
             if lost != 0 && is_layout_valid(get_layout!(checker, get_type_name(program.names, made)))
-                add_check_error!(checker, node, describe_lost_name(program.names, made, lost))
-                return 0
+                # As in Julia, the call computes its values, and then the constructor of the struct has no type for its type parameter.
+                node.kind = NODE_STOP
+                node.name = get_number!(program.names, describe_lost_name(program.names, made, lost))
+                node.target = STOP_PARAMETER
+                node.type = lost
+                return NEVER
             end
             return find_struct_type!(checker, node, made, get_slot_types(program.names, slot))
         end
@@ -7365,26 +7384,27 @@ function describe_unknown_name(checker::FunctionChecker, name::Int, start::Strin
     end
     if has_number(variables, name)
         return combine_texts(["a path reads ", get_text(checker.program.names, name), " before it has a value"])
-    elseif is_lost_parameter(checker, name)
-        return combine_texts(["the call leaves ", get_text(checker.program.names, name), " without a type, and this place uses it"])
+    elseif has_number(list_lost_parameters(checker), name)
+        return describe_lost_use(checker.program.names, name)
     end
     return describe_missing_thing(checker.program, name, start, role)
 end
 
-# Whether a name is that of a type parameter that the call of this exact code leaves without a type.
-function is_lost_parameter(checker::FunctionChecker, name::Int)
+# The names of the type parameters that the call of this exact code leaves without a type.
+function list_lost_parameters(checker::FunctionChecker)
     names = checker.program.names
-    if !is_exact_slot(names, checker.slot)
-        return false
+    lost = Int[]
+    if !is_exact_slot(names, checker.slot) || !has_number(get_exact_types(names, checker.slot), 0)
+        return lost
     end
     types = get_exact_types(names, checker.slot)
     parameters = get_type_parameters(ask_tree(checker.program, get_general_slot(names, checker.slot)))
     for index in 1:length(parameters)
-        if parameters[index].name == name && index <= length(types) && types[index] == 0
-            return true
+        if index <= length(types) && types[index] == 0
+            push!(lost, parameters[index].name)
         end
     end
-    return false
+    return lost
 end
 
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
