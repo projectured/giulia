@@ -197,8 +197,9 @@ JoinedTextTest	36
 JoinedValueTest	52
 JumpTest	98
 KeeperTest	12
-KeptAnswerTest	98
+KeptAnswerTest	75
 KeptBoundTest	162
+KeptCycleTest	75
 KeptBuildTest	11
 KeywordValueTest	96
 LandTest	47

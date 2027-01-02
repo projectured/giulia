@@ -556,16 +556,20 @@ function load_text_users!(bound::BoundProgram, name::Int)
     return things
 end
 
+# The groups of the program, in the order of their places in the memory. The list of the store and the list of the memory have all of them, and no other thing needs a look: a request can have
+# thousands of things in the memory, such as the callers of one function.
 function load_groups!(bound::BoundProgram)
-    for index in load_listed_things!(bound, LIST_GROUPS)
-        load_thing!(bound, index)
+    indices = load_listed_things!(bound, LIST_GROUPS)
+    for index in bound.new_groups
+        push!(indices, index)
     end
     groups = Int[]
-    for index in 1:length(bound.things)
-        thing = bound.things[index]
-        if thing.kind == KIND_GROUP
+    last = 0
+    for index in sort_numbers(indices)
+        if index != last && load_thing!(bound, index).kind == KIND_GROUP
             push!(groups, index)
         end
+        last = index
     end
     return groups
 end

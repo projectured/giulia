@@ -75,6 +75,7 @@ mutable struct BoundProgram
     thing_places::Vector{Int}                # the place of a thing in `things`, by its number in the table of the names; or 0
     short_places::Vector{Int}                # the same by its short number
     last_short_number::Int                   # the next new thing gets the number after it
+    new_groups::Vector{Int}                  # the things that became a group in the memory; the store has a list of the others
     named_things::Vector{NamedThings}
     name_places::Vector{Int}                 # the same for `named_things`
     changed_things::Vector{Int}              # what the last edit changed
@@ -101,7 +102,7 @@ mutable struct BoundProgram
 end
 
 function make_bound_program(program::Program)
-    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], KeptField[], Int[], Int[], Int[], Int[], false, UInt64(0), "", "", Int[], String[], SavedText[],
+    return BoundProgram(program, Thing[], Int[], Int[], 0, Int[], NamedThings[], Int[], Int[], Int[], Int[], Int[], KeptField[], Int[], Int[], Int[], Int[], false, UInt64(0), "", "", Int[], String[], SavedText[],
                         SavedText[], make_saved_text(), 0, 0, BoundProgram[])
 end
 
@@ -542,6 +543,9 @@ function set_kind!(bound::BoundProgram, index::Int, kind::Int)
         end
         was_field = is_field(thing)
         thing.kind = kind
+        if kind == KIND_GROUP
+            push!(bound.new_groups, index)
+        end
         add_to_names!(bound, index)
         give_name!(bound, index)
         # `give_name!` does it for each thing that is a field or can be one.

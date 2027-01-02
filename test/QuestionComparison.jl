@@ -563,6 +563,13 @@ function make_programs(random)
     return [make_definitions() for _ in 1:8]
 end
 
+"Give the program of some questions one definition more, or a new text for one that it has."
+function put_definition!(questions, text)
+    definitions, definition = copy(questions.known.definitions), only(read_definitions(text))
+    definitions[get_slot(definition)] = definition
+    Giulia.set_program!(questions, Giulia.Program(definitions))
+end
+
 """
 Make random edits of a program, of the compiler and of its setting. The first program has definitions of all kinds. After each edit, compare each answer and its record with those
 of an empty program. Return how many answers were compared, and how many edits gave a difference. Return also what the edits gave the facts
@@ -580,9 +587,9 @@ those with a call that selects its method and has the facts of a set. For the fa
 step of their own against it. For the condition of the tally, return the functions with a step that can break it. For the depth of the calls, return the
 functions with a call whose depth the compiler finds, those of them whose depth rests on a declared one, and those whose depth it does not know. A depth that a walk through the calls does not find, a rule that does not agree with the facts, a code that
 does not agree with the exact types, and steps that do not agree with the text of a function count as a difference. The program starts again with new questions
-when it has more than `largest_memory` bytes before an edit.
+when it has more than `largest_memory` bytes before an edit. `ring_chance` is the share of the edits that only change a function of the ring, so they make and break cycles of calls.
 """
-function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
+function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY, ring_chance = 0.0)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
@@ -601,8 +608,11 @@ function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
                 free_questions!(questions)
                 questions = make_new_questions(known, limit)
             end
+            is_ring_edit = ring_chance > 0 && rand(random) < ring_chance
             choice = rand(random)
-            if choice < 0.2
+            if is_ring_edit
+                put_definition!(questions, make_ring_definition(random, "r$(rand(random, 1:RING_SIZE))"))
+            elseif choice < 0.2
                 switch_compiler!(questions, rand(random, eachindex(COMPILER_CHANGES)))
             elseif choice < 0.25
                 limit = rand(random, COPY_LIMITS)
@@ -614,14 +624,11 @@ function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
                 foreach(slot -> definitions[slot] = other[slot], rand(random, sort!(collect(keys(other))), rand(random, 1:2)))
                 Giulia.set_program!(questions, Giulia.Program(definitions))
             elseif choice < 0.8
-                definitions = copy(questions.known.definitions)
                 chance = rand(random)
                 text = chance < 0.1 ? make_set_definition(random) : chance < 0.25 ? make_function_set(random) : chance < 0.35 ? make_source_definition(random) :
                        chance < 0.45 ? make_plain_definition(random) : chance < 0.55 ? make_tally_condition(random) :
                        make_ring_definition(random, "r$(rand(random, 1:RING_SIZE))")
-                definition = only(read_definitions(text))
-                definitions[get_slot(definition)] = definition
-                Giulia.set_program!(questions, Giulia.Program(definitions))
+                put_definition!(questions, text)
             else
                 definitions = copy(questions.known.definitions)
                 for _ in 1:rand(random, 1:2)
@@ -909,11 +916,12 @@ const DISC_SUPERTYPES = ["", " <: Shape", " <: Round"]
 const DISC_PARAMETERS = ["", "{T}", "{T <: Number}", "{T, S}"]
 const DISC_CONSTRUCTORS = ["", "    Disc() = new()\n", "    Disc(size::Int) = new(size)\n"]
 
-# The ways to change `Disc`. The last two change the methods around it: a new method takes a `Disc`, or it goes away.
-const DISC_CHANGES = (:first_field, :middle_field, :last_field, :field_type, :no_field, :field_order, :supertype, :parameters, :is_mutable, :constructor, :method)
+# The ways to change `Disc`. One of them makes the name a function in place of a type, or a type again. The last two change the methods around it: a new method takes
+# a `Disc`, or it goes away.
+const DISC_CHANGES = (:is_type, :first_field, :middle_field, :last_field, :field_type, :no_field, :field_order, :supertype, :parameters, :is_mutable, :constructor, :method)
 const DISC_METHODS = ["", "choose(disc::Disc) = disc", "read_one(disc::Disc) = disc", "read_open(disc::Disc) = 1", "get_kind(::Type{<:Round}) = :round", "get_kind(::Type{Disc}) = 3", "choose(disc::Disc) = disc\nread_one(disc::Disc) = 1"]
 
-"The definition of a struct `Disc` in parts."
+"The definition of a struct `Disc` in parts, or of two functions with this name."
 mutable struct DiscForm
     fields::Vector{Pair{String,Int}}         # the name of a field and the number of its type
     supertype::String
@@ -921,9 +929,11 @@ mutable struct DiscForm
     is_mutable::Bool
     constructor::String
     methods::String
+    is_type::Bool
 end
 
 function write_disc(form)
+    form.is_type || return "Disc() = Ring(1)\nDisc(size::Int) = Ring(size)\n$(form.methods)\n"
     types = Dict(DISC_FIELDS)
     fields = join("    $name::$(types[name][place])\n" for (name, place) in form.fields)
     return "$(form.is_mutable ? "mutable " : "")struct Disc$(form.parameters)$(form.supertype)\n$fields$(form.constructor)end\n$(form.methods)\n"
@@ -953,6 +963,8 @@ function change_disc!(random, form, change)
     elseif change == :parameters
         form.parameters = rand(random, DISC_PARAMETERS)
         isempty(form.parameters) && filter!(field -> first(field) != "item", fields)
+    elseif change == :is_type
+        form.is_type = !form.is_type
     elseif change == :is_mutable
         form.is_mutable = !form.is_mutable
     elseif change == :constructor
@@ -968,7 +980,7 @@ Make random edits of the struct `Disc`. Each one changes one part of its definit
 answers were compared, how many edits gave a difference, and for each way how many edits took it.
 """
 function compare_struct_edits(random, edit_count)
-    form = DiscForm(["size" => 1], " <: Shape", "", false, "", "")
+    form = DiscForm(["size" => 1], " <: Shape", "", false, "", "", true)
     make_known() = Giulia.Program(Dict{String,Giulia.Definition}(get_slot(definition) => definition for definition in read_definitions(DISC_USES * write_disc(form))))
     questions, answers, different = Giulia.Questions(), 0, 0
     counts = Dict(change => 0 for change in DISC_CHANGES)
