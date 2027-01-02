@@ -563,6 +563,13 @@ function make_programs(random)
     return [make_definitions() for _ in 1:8]
 end
 
+"Give the program of some questions one definition more, or a new text for one that it has."
+function put_definition!(questions, text)
+    definitions, definition = copy(questions.known.definitions), only(read_definitions(text))
+    definitions[get_slot(definition)] = definition
+    Giulia.set_program!(questions, Giulia.Program(definitions))
+end
+
 """
 Make random edits of a program, of the compiler and of its setting. The first program has definitions of all kinds. After each edit, compare each answer and its record with those
 of an empty program. Return how many answers were compared, and how many edits gave a difference. Return also what the edits gave the facts
@@ -580,9 +587,9 @@ those with a call that selects its method and has the facts of a set. For the fa
 step of their own against it. For the condition of the tally, return the functions with a step that can break it. For the depth of the calls, return the
 functions with a call whose depth the compiler finds, those of them whose depth rests on a declared one, and those whose depth it does not know. A depth that a walk through the calls does not find, a rule that does not agree with the facts, a code that
 does not agree with the exact types, and steps that do not agree with the text of a function count as a difference. The program starts again with new questions
-when it has more than `largest_memory` bytes before an edit.
+when it has more than `largest_memory` bytes before an edit. `ring_chance` is the share of the edits that only change a function of the ring, so they make and break cycles of calls.
 """
-function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
+function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY, ring_chance = 0.0)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
@@ -601,8 +608,11 @@ function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
                 free_questions!(questions)
                 questions = make_new_questions(known, limit)
             end
+            is_ring_edit = ring_chance > 0 && rand(random) < ring_chance
             choice = rand(random)
-            if choice < 0.2
+            if is_ring_edit
+                put_definition!(questions, make_ring_definition(random, "r$(rand(random, 1:RING_SIZE))"))
+            elseif choice < 0.2
                 switch_compiler!(questions, rand(random, eachindex(COMPILER_CHANGES)))
             elseif choice < 0.25
                 limit = rand(random, COPY_LIMITS)
@@ -614,14 +624,11 @@ function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
                 foreach(slot -> definitions[slot] = other[slot], rand(random, sort!(collect(keys(other))), rand(random, 1:2)))
                 Giulia.set_program!(questions, Giulia.Program(definitions))
             elseif choice < 0.8
-                definitions = copy(questions.known.definitions)
                 chance = rand(random)
                 text = chance < 0.1 ? make_set_definition(random) : chance < 0.25 ? make_function_set(random) : chance < 0.35 ? make_source_definition(random) :
                        chance < 0.45 ? make_plain_definition(random) : chance < 0.55 ? make_tally_condition(random) :
                        make_ring_definition(random, "r$(rand(random, 1:RING_SIZE))")
-                definition = only(read_definitions(text))
-                definitions[get_slot(definition)] = definition
-                Giulia.set_program!(questions, Giulia.Program(definitions))
+                put_definition!(questions, text)
             else
                 definitions = copy(questions.known.definitions)
                 for _ in 1:rand(random, 1:2)
