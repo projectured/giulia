@@ -413,8 +413,8 @@ function can_end_without_value(program::Program, slot::Int)::Bool
     return length(methods) == 0
 end
 
-# The methods that the call with all values in a slot `default f(Int)` can select. Only the check of this call knows the types of the default values, and each one
-# fits the written type of its argument.
+# The methods that the call with all values in a slot `default f(Int)` can select. Only the check of this call knows the types of the default values. A literal fits the written type of its argument. Each
+# other default value can have an open type, and then the run can select a method with another type at this place.
 function list_methods_of_default_values(program::Program, slot::Int)
     names = program.names
     call = get_general_slot(names, get_positional_slot(names, slot))
@@ -423,6 +423,12 @@ function list_methods_of_default_values(program::Program, slot::Int)
         return Int[]
     end
     types = copy_first_types(find_widest_types(program, method), count_fixed_arguments(names, get_slot_types(names, method)))
+    arguments = ask_tree(program, method).children[1].children
+    for index in (length(get_slot_types(names, call)) + 1):length(types)
+        if !is_literal(get_argument(arguments[index]).children[2])
+            types[index] = NAME_ANY
+        end
+    end
     return find_possible_methods(program, get_slot!(names, find_method_name(program, call), types))
 end
 

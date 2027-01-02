@@ -90,6 +90,13 @@ function find_open_question_type!(checker::FunctionChecker, node::Node)
     elseif takes_field_name(node.name)
         push!(types, NAME_SYMBOL)
     end
+    return find_open_call_type!(checker, node, types)
+end
+
+# The type of a call of the language with a value of an open type, which goes to a method of the language for such values, such as `language nameof(Any)` or `language sleep(Any)`. The method tests the
+# values in the run, and throws the exception of Julia when none of its tests holds.
+function find_open_call_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    names = checker.program.names
     return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, node.name, types)))
 end
 
