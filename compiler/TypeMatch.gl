@@ -1551,7 +1551,9 @@ end
 
 # Whether Julia prefers the method with a signature to the one with the signature `other`, because its type at each place is the same or below the other one, and below it at one place. No part repeats in the two,
 # and none has a union. Julia compares each place alone, with its type parameters open. So `f(::Box{String,V}, ::AbstractString) where {V}` wins against `f(::Box{K,V}, ::K) where {K,V}`, although some calls
-# of the first one do not fit the second one. This is possible only when a type parameter of the other method stands in two arguments.
+# of the first one do not fit the second one. This is possible only when a type parameter of the other method stands in two arguments. Such a type parameter without a limit is below `Any` in Julia, so `f(::Any, ::Int)`
+# does not win against `f(::T, ::T) where {T}`. A type below an open union decides nothing (`has_open_union`), so `f(::Vector{<:T}, ::Vector{<:T}) where {T<:Int}` and
+# `f(::Vector{S}, ::Vector{S}) where {S<:Union{Int,String}}` have no order.
 function is_below_at_places(program::Program, signature::MethodSignature, other::MethodSignature)
     names = program.names
     if length(signature.types) != length(other.types) || has_union(names, other.types) || !shares_parameter_between_places(names, other)
@@ -1561,7 +1563,10 @@ function is_below_at_places(program::Program, signature::MethodSignature, other:
     for index in 1:length(signature.types)
         single = MethodSignature([signature.types[index]], signature.parameters)
         other_single = MethodSignature([other.types[index]], other.parameters)
-        if stands_for_union(names, signature, signature.types[index]) || stands_for_union(names, other, other.types[index]) || !is_covered(program, single, other_single)
+        if has_open_union(names, signature, signature.types[index]) || has_open_union(names, other, other.types[index]) || !is_covered(program, single, other_single)
+            return false
+        end
+        if signature.types[index] == NAME_ANY && !stands_alone(names, other, index)
             return false
         end
         is_below = is_below || !is_covered(program, other_single, single)
@@ -1746,6 +1751,30 @@ function stands_for_union(names::TextTable, signature::MethodSignature, type::In
         end
     end
     return is_union_type(names, type)
+end
+
+# Whether a type has a union that is open: the limit of a type parameter or of a part, or a union with a type parameter as a member. `Vector{T}` with `T<:Union{Int,String}` and `Vector{Union{Missing,T}}` have one,
+# and `Vector{Union{Int,String}}` has none.
+function has_open_union(names::TextTable, signature::MethodSignature, type::Int)::Bool
+    for parameter in signature.parameters
+        if parameter.name == type
+            return stands_for_union(names, signature, type) || has_open_union(names, signature, parameter.children[1].name)
+        end
+    end
+    if is_limit(names, type)
+        limit = get_limit_type(names, type)
+        return is_union_type(names, limit) || has_open_union(names, signature, limit)
+    elseif !has_braces(names, type)
+        return false
+    elseif is_union_type(names, type) && length(list_used_parameters(names, signature, type)) > 0
+        return true
+    end
+    for part in get_type_arguments(names, type)
+        if has_open_union(names, signature, part)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether no other value of a signature has a type parameter that the type of the value `place` names. A part that repeats gives a type to more than one value.
