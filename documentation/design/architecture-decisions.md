@@ -1260,9 +1260,9 @@ makes a copy of itself for each request. The copy opens the store, reads only wh
 - **Cost:** a request that reads the whole program, such as `show` of all of it, reads each thing from the store: 193 ms for `show main` with 10,000 functions. [Decision 94](#94-a-holder-keeps-the-newest-program-of-a-branch)
   plans a holder for each branch, which keeps this program in memory.
 - **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which compares the answers and the stores of the two servers, the probe [store-requests.c](../../probe/store-requests.c), and the
-  testsets "a process of the server that gets SIGKILL stops only its own work" and "a copy of load that gets SIGKILL stops the load, and the store keeps each program whole" of
-  [NewServerTest.jl](../../test/NewServerTest.jl). They kill each kind of process, and a process that holds the lock of SQLite for a write. The test "a fault in the answer of a request changes no branch" of
-  the same file and of [ServerTest.jl](../../test/ServerTest.jl) puts a fault into the answers of `set`, `merge` and `load`, and in the server in the language into that of `evaluate` too.
+  testsets "a process of the server that gets SIGKILL stops only its own work" of [NewServerTest.jl](../../test/NewServerTest.jl) and "a copy of load that gets SIGKILL stops the load, and the store keeps
+  each program whole" of [LoadServerTest.jl](../../test/LoadServerTest.jl). They kill each kind of process, and a process that holds the lock of SQLite for a write. The test "a fault in the answer of a
+  request changes no branch" of NewServerTest.jl and of [ServerTest.jl](../../test/ServerTest.jl) puts a fault into the answers of `set`, `merge` and `load`, and in the server in the language into that of `evaluate` too.
 
 ## 78. A check is apart from its program
 
