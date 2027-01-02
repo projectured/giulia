@@ -30,10 +30,7 @@ What the time of `edit_program` has:
   of another agent still needs the search.
 - [x] **2. A struct with other fields refuses the version first.** The comparison starts with the structs of the edit, and it ends there when the program can not have the version. The message names the struct that the
   edit changed. Before, it named a type that has the struct in place, such as `Vector`.
-- [x] **3. `list` with a word makes only the texts that can have it.** The assistant must find the function before it changes it. Before, `list circle` made the text of each definition of the editor, in 4.9 to
-  8.5 s. Now the store finds the things whose name or content has the longest word of the text. Their users and the things around them come with them, because a text shows a name where the content has a number.
-  The answer is equal to the one of the complete search, with the same order and the same limits. A test compares both for many parts of the texts, also after a name changed in a branch.
-- [ ] **4. The assistant of the tab can do it.** It gets a text that says how to change the editor, and a test with an agent without a model plays the requests. This part is in ProjecturEd.
-- [ ] **5. The picture:** find which parts of the window a change makes again without need.
-- [ ] **6. The list of the errors,** and the look at the stacks.
+- [ ] **3. The assistant of the tab can do it.** It gets a text that says how to change the editor, and a test with an agent without a model plays the requests. This part is in ProjecturEd.
+- [ ] **4. The picture:** find which parts of the window a change makes again without need.
+- [ ] **5. The list of the errors,** and the look at the stacks.
 
