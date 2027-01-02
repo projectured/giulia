@@ -58,7 +58,7 @@
 #   lost-types 25 edits that take structs with type parameters away, give them back, change the number of their type parameters, or make them abstract types or
 #              constants, while the program still has the questions about the exact codes for them: each kept answer is equal to a new one
 #   struct-edits 25 edits of a struct that methods, structs and unions of the program name: a new field at the start, in the middle or at the end, another type or no field, another order, supertype, type
-#              parameter or constructor, `mutable` or not, and a method that takes it: each kept answer is equal to a new one
+#              parameter or constructor, `mutable` or not, a method that takes it, and two functions with its name in place of it: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say. Two branches also each add a struct of one name, and give the types of
 #              two methods the same name

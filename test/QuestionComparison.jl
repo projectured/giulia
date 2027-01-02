@@ -909,11 +909,12 @@ const DISC_SUPERTYPES = ["", " <: Shape", " <: Round"]
 const DISC_PARAMETERS = ["", "{T}", "{T <: Number}", "{T, S}"]
 const DISC_CONSTRUCTORS = ["", "    Disc() = new()\n", "    Disc(size::Int) = new(size)\n"]
 
-# The ways to change `Disc`. The last two change the methods around it: a new method takes a `Disc`, or it goes away.
-const DISC_CHANGES = (:first_field, :middle_field, :last_field, :field_type, :no_field, :field_order, :supertype, :parameters, :is_mutable, :constructor, :method)
+# The ways to change `Disc`. One of them makes the name a function in place of a type, or a type again. The last two change the methods around it: a new method takes
+# a `Disc`, or it goes away.
+const DISC_CHANGES = (:is_type, :first_field, :middle_field, :last_field, :field_type, :no_field, :field_order, :supertype, :parameters, :is_mutable, :constructor, :method)
 const DISC_METHODS = ["", "choose(disc::Disc) = disc", "read_one(disc::Disc) = disc", "read_open(disc::Disc) = 1", "get_kind(::Type{<:Round}) = :round", "get_kind(::Type{Disc}) = 3", "choose(disc::Disc) = disc\nread_one(disc::Disc) = 1"]
 
-"The definition of a struct `Disc` in parts."
+"The definition of a struct `Disc` in parts, or of two functions with this name."
 mutable struct DiscForm
     fields::Vector{Pair{String,Int}}         # the name of a field and the number of its type
     supertype::String
@@ -921,9 +922,11 @@ mutable struct DiscForm
     is_mutable::Bool
     constructor::String
     methods::String
+    is_type::Bool
 end
 
 function write_disc(form)
+    form.is_type || return "Disc() = Ring(1)\nDisc(size::Int) = Ring(size)\n$(form.methods)\n"
     types = Dict(DISC_FIELDS)
     fields = join("    $name::$(types[name][place])\n" for (name, place) in form.fields)
     return "$(form.is_mutable ? "mutable " : "")struct Disc$(form.parameters)$(form.supertype)\n$fields$(form.constructor)end\n$(form.methods)\n"
@@ -953,6 +956,8 @@ function change_disc!(random, form, change)
     elseif change == :parameters
         form.parameters = rand(random, DISC_PARAMETERS)
         isempty(form.parameters) && filter!(field -> first(field) != "item", fields)
+    elseif change == :is_type
+        form.is_type = !form.is_type
     elseif change == :is_mutable
         form.is_mutable = !form.is_mutable
     elseif change == :constructor
@@ -968,7 +973,7 @@ Make random edits of the struct `Disc`. Each one changes one part of its definit
 answers were compared, how many edits gave a difference, and for each way how many edits took it.
 """
 function compare_struct_edits(random, edit_count)
-    form = DiscForm(["size" => 1], " <: Shape", "", false, "", "")
+    form = DiscForm(["size" => 1], " <: Shape", "", false, "", "", true)
     make_known() = Giulia.Program(Dict{String,Giulia.Definition}(get_slot(definition) => definition for definition in read_definitions(DISC_USES * write_disc(form))))
     questions, answers, different = Giulia.Questions(), 0, 0
     counts = Dict(change => 0 for change in DISC_CHANGES)
