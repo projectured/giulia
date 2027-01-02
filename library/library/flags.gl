@@ -57,6 +57,18 @@ function fill!₈₂₈₉(flags::BitVector, flag::S)::BitVector where {S}
     return flags
 end
 
+# The flags of Julia stand in numbers of 64 flags, so each 64 flags give 8 bytes.
+function Base.write(io::IO, flags::BitVector)::Int
+    bytes = fill(0x00, 8 * ((length(flags) + 63) ÷ 64))
+    for place in 1:length(flags)
+        if flags[place]
+            index = (place - 1) ÷ 8 + 1
+            bytes[index] = bytes[index] | (0x01 << ((place - 1) % 8))
+        end
+    end
+    return write(io, bytes)
+end
+
 # Flags and other lists of flags give flags, as in Julia.
 function start_joined_list₂₀₉₂₇(::Type{Bool}, first::BitVector)::BitVector
     return falses(0)

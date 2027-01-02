@@ -93,22 +93,6 @@ function Base.write(io::IO, items::AbstractArray)::Int
     return write(io, bytes)
 end
 
-# A `BitVector` of Julia has 64 flags in each number, so each 64 flags give 8 bytes.
-function Base.write(io::IO, flags::F)::Int where {F<:Union{BitMatrix,BitVector}}
-    numbers = UInt64[]
-    count = 0
-    for flag in flags
-        if count % 64 == 0
-            push!(numbers, UInt64(0))
-        end
-        if flag
-            numbers[end] = numbers[end] | (UInt64(1) << (count % 64))
-        end
-        count = count + 1
-    end
-    return write(io, numbers)
-end
-
 function Base.write(io::IO, range::R)::Int where {R<:AbstractRange}
     return write(io, collect(range))
 end
