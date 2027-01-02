@@ -174,6 +174,9 @@ end
     append!(calls, ["string(with_object_field((a = 1, b = \"b\"), $name, $value))" for name in (":a", ":b", ":c") for value in NAMED_VALUES])
     append!(calls, ["change_piece(Address(\"http\", $host, \"/a\"), $piece, $value)" for host in ("nothing", "\"h\"") for piece in (":scheme", ":host", ":path", ":port") for value in ("nothing", "\"x\"", "8080")])
     append!(calls, ["string(read_theme((:a, :b), (a = 1, c = 2)))", "string(read_theme((:b, :a), (a = 1, b = 2), (b = 5, d = 1)))", "string(read_theme((), (;), (;)))"])
+    # A list of pairs behind a tuple with names. Its last value wins for a name that it has two times.
+    pairs_of = ["Dict(:b => 2)", "[:b => 2, :a => 3, :b => 4]", "Any[:d => nothing, (:a, 5)]", "Any[]", "()"]
+    append!(calls, ["string(merge($hide($first), $hide($others)))" for first in tuples[1:4] for others in pairs_of for hide in ("", "hide")])
     @test find_merge_differences(calls) == []
 end
 

@@ -1,4 +1,4 @@
-# The writes of a character, of a symbol, of a number, of an array of numbers and of several values into an output. Each one gives the count of its bytes. The language has the writes of a
+# The writes of a character, of a symbol, of a number, of an array of numbers, of another stream and of several values into an output. Each one gives the count of its bytes. The language has the writes of a
 # text, of a byte and of an array of bytes into an `IOBuffer` and into an own type, and each stream of the library has its own. All other writes are made from these.
 
 function Base.write(io::T, character::Char)::Int where {T<:IO}
@@ -64,4 +64,13 @@ end
 
 function Base.write(io::IO, range::R)::Int where {R<:AbstractRange}
     return write(io, collect(range))
+end
+
+# All bytes that the stream `input` still has. An own type of the program needs an `eof` and a `readavailable` for it.
+function Base.write(output::IO, input::IO)::Int
+    count = 0
+    while !eof(input)
+        count += write(output, readavailable(input))
+    end
+    return count
 end

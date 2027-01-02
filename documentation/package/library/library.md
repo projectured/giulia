@@ -220,7 +220,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `in!`, `sizehint!` | a key and a set, and a set with a count of keys |
 | [library/joinedset.gl](../../../library/library/joinedset.gl) | `union`, `intersect`, `intersect!`, `symdiff`, `symdiff!` | a set and a second value with a loop, as for `union!`; it needs `library/type.gl`, and `library/set.gl` does not |
 | [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `IdDict{K,V}()`, `IdDict(a => b, c => d)`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `getkey` of a `Dict`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
-| | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names |
+| | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names, and a tuple with names and a list of pairs, such as a generator |
 | | `get!(Type, dictionary, key)` | the type of the value that comes into the dictionary when the key has none |
 | | `delete(tuple, name)` | a tuple with names: a new one without this name, or an equal one when it does not have the name. Julia has it as `Base.delete` |
 | [library/pointer.gl](../../../library/library/pointer.gl) | `pointer(items)`, `pointer(items, index)`, `pointer(matrix)` | [the address of an array](../compiler/language.md#the-address-of-an-array) or of one of its elements, whose type C has too; `pointer(items, index)` needs `library/type.gl` |
@@ -273,7 +273,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `eof`, `peek`, each `read`, `readline`, `readlines`, `eachline`, `readuntil`, `position`, `seek`, `seekstart`, `seekend`, `skip`, `truncate`, `isreadable`, `iswritable`, `bytesavailable` | an `IOBuffer` ([below](#the-reads-of-a-buffer)) |
 | [library/write.gl](../../../library/library/write.gl) | `write(stream, 'c')`, `write(stream, first, second, others...)` | a character, and several values in one call, for each `IO`: a file, a process, `stdout`, `stderr`, `devnull`, an `IOBuffer`, an `IOContext` and an own type |
 | | `write(stream, codeunits(text))`, `write(stream, view(bytes, 1:count))`, `write(stream, 1:3)` | the bytes of a text, a part of a list, and the numbers of a range: the groups `codeunits.gl`, `view.gl` and `write.gl` have them, for each `IO` too |
-| | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)` | a number, a `Bool`, a symbol, and a `Vector` of numbers ([below](#the-writes-of-other-values)) |
+| | `write(stream, number)`, `write(stream, :name)`, `write(stream, numbers)`, `write(stream, input)` | a number, a `Bool`, a symbol, a `Vector` of numbers, and another stream ([below](#the-writes-of-other-values)) |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
 | | `displaysize` | nothing, or an output: [the lines and the columns](#the-standard-streams) for a text |
 | | `atexit`, `exit` | [the end of a program](#the-end-of-a-program) |
@@ -1492,7 +1492,7 @@ end
 - **A pipe and a terminal** have no position, so `position` and `seek` throw a `SystemError`.
 - **Where stock Julia is wrong, Giulia gives the right bytes.** After a read, `truncate` of Julia to a size before the position leaves a wrong size of its buffer, so later reads give other bytes or end Julia. And `readuntil(file, byte)`
   keeps a byte from 128 on when the buffer did not have it yet. The random comparison leaves out both cases, and [StreamTest.jl](../../../test/StreamTest.jl) has them with fixed values.
-- **What is missing:** `readbytes!`, `read!`, `readavailable`, `bytesavailable`, `countlines`, `fd`, the other types of numbers and `Char` in `read(file, Type)`, and the keyword `lock` of `open`.
+- **What is missing:** `readbytes!`, `read!`, `countlines`, `fd`, the other types of numbers and `Char` in `read(file, Type)`, and the keyword `lock` of `open`.
 
 ### A new file that nobody needs later
 
@@ -1545,12 +1545,14 @@ end
 | a `Char`, a `Symbol` | those of its text |
 | a number | the bytes that it has in memory, the lowest one first. `write(io, 1)` writes 8 bytes. |
 | a `Bool` | one byte, 0 or 1 |
-| a `Vector` of numbers | those of each number |
+| a `Vector` of numbers, a range | those of each number |
+| another stream | all bytes that it still has |
 | several values | those of each value, one after the other |
 
 - **An own type below `IO`** needs only a `write` of a byte, and gets all of these.
 - **`flush(io)`** gives `nothing` for an `IOBuffer` and for an own type, and a program can add a method for its own type. For an `IOContext` it is an error, because the library does not know the output inside. In Julia, it reaches this output. So call `flush` with the output itself.
-- **What is missing:** a `write` of a struct, of a `Vector{Bool}` or a `Vector{Char}`, and of a tuple.
+- **An own type below `IO` that a `write` reads** needs an `eof` and a `readavailable`, as in Julia.
+- **What is missing:** a `write` of a struct, of a `Vector{Bool}` or a `Vector{Char}`, of a list type of the program or a view, and of a tuple.
 
 ### The standard streams
 

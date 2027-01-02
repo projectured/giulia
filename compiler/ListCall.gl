@@ -614,15 +614,17 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
             add_numbers!(called, fitting)
         end
     end
-    methods = list_repeated_methods(program, opened, parts)
+    methods = sort_methods(program, list_repeated_methods(program, opened, parts))
+    codes = Int[]                            # the slot that the tree calls for each of the methods
     for method in methods
-        if has_type_parameters(ask_tree(program, method)) || takes_named_type(names, get_method_types(program, method))
+        code = find_braces_code(program, name, method)
+        push!(codes, code)
+        if code == method && has_type_parameters(ask_tree(program, method)) || takes_named_type(names, get_method_types(program, code))
             return make_node(NODE_OTHER, get_number!(names, combine_texts(["the call of ", get_text(names, method),
                 " with a list whose count only the run knows is not in the language yet: the method has a type parameter or an argument for one type"])), Node[])
         end
     end
-    methods = sort_methods(program, methods)
-    add_numbers!(called, methods)
+    add_numbers!(called, codes)
     is_certain = have_certain_ends(program, opened, called)
     gives_value = is_certain || have_results(program, called)
     for method in methods
@@ -647,13 +649,13 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
         push!(statements, make_node(NODE_IF, 0, [test, make_last_block(counted[index], gives_value), make_node(NODE_BLOCK, 0, Node[])]))
     end
     for index in 1:length(methods)
-        body = make_last_block(make_body_call(program, call, opened, methods[index], can_fit && throwing[length(counts) + index]), gives_value)
-        body.children = join_nodes(make_rival_stops(program, methods, index), body.children)
-        if is_subtype(program, tuple_type, make_tuple_type(names, get_method_types(program, methods[index])))
+        body = make_last_block(make_body_call(program, call, opened, codes[index], can_fit && throwing[length(counts) + index]), gives_value)
+        body.children = join_nodes(make_rival_stops(program, methods, codes, index), body.children)
+        if is_subtype(program, tuple_type, make_tuple_type(names, get_method_types(program, codes[index])))
             # Each list that is left fits this method.
             return make_list_call_tree(names, is_certain, make_spread_arguments(names, call, tuple_type), join_nodes(statements, body.children))
         end
-        push!(statements, make_node(NODE_IF, 0, [make_list_test(program, methods[index]), body, make_node(NODE_BLOCK, 0, Node[])]))
+        push!(statements, make_node(NODE_IF, 0, [make_list_test(program, codes[index]), body, make_node(NODE_BLOCK, 0, Node[])]))
     end
     open_types = Int[]
     for type in parts.types
@@ -743,7 +745,7 @@ function make_push_tree(program::Program, call::Int, tuple_type::Int)
             taken = make_body_call(program, call, call, methods[index], false)
         end
         body = make_last_block(taken, gives_value)
-        body.children = join_nodes(make_rival_stops(program, methods, index), body.children)
+        body.children = join_nodes(make_rival_stops(program, methods, methods, index), body.children)
         if is_subtype(program, tuple_type, make_tuple_type(names, types))
             return make_list_call_tree(names, false, arguments, join_nodes(statements, body.children))
         end
@@ -1002,12 +1004,12 @@ function has_changed_value(program::Program, parts::TupleParts)::Bool
     return parts.repeated != 0 && !is_subtype(program, parts.repeated, element)
 end
 
-# The ends of the run for the methods that take the same list as the method at a place, where none wins.
-function make_rival_stops(program::Program, methods::Vector{Int}, index::Int)
+# The ends of the run for the methods that take the same list as the method at a place, where none wins. `codes` has the slot of each method whose types a test reads.
+function make_rival_stops(program::Program, methods::Vector{Int}, codes::Vector{Int}, index::Int)
     stops = Node[]
     for other in find_rivals(program, methods, index)
         stop = make_winner_stop(program, "a list", [methods[index], other])
-        push!(stops, make_node(NODE_IF, 0, [make_list_test(program, other), make_node(NODE_BLOCK, 0, [stop]), make_node(NODE_BLOCK, 0, Node[])]))
+        push!(stops, make_node(NODE_IF, 0, [make_list_test(program, codes[find_number_place(methods, other)]), make_node(NODE_BLOCK, 0, [stop]), make_node(NODE_BLOCK, 0, Node[])]))
     end
     return stops
 end
@@ -1149,6 +1151,24 @@ function list_repeated_methods(program::Program, call::Int, parts::TupleParts)
         return keep_keyword_methods(program, methods)
     end
     return methods
+end
+
+# The code of a method for the types that the braces of a call give, as in `Shelf{Int}(items...)`, or the method itself when they do not give each type parameter.
+function find_braces_code(program::Program, name::Int, method::Int)
+    names = program.names
+    if !has_braces(names, name) || names_unknown_type(names, name)
+        return method
+    end
+    signature = ask_signature(program, method)
+    if length(signature.parameters) == 0
+        return method
+    end
+    made = MethodSignature([signature.types[length(signature.types)]], signature.parameters)
+    found = find_parameter_types(program, [get_vector_type(names, name)], made, Int[], false)
+    if length(found) == 0 || has_number(found, 0)
+        return method
+    end
+    return make_exact_slot(names, method, found)
 end
 
 # Whether a method has an argument such as `::Type{Int}`. In a tuple, the type of the value `Int` is `DataType`, so a test of the tuple does not find it.
